@@ -30,6 +30,7 @@ pub enum TerrainError {
     Header(String),
     Dimensions { cols: u32, rows: u32 },
     Cell(f64),
+    TooLarge { cols: u32, rows: u32 },
     HeightCount { expected: usize, actual: usize },
     HeightBytes { expected: usize, actual: usize },
     NonFinite,
@@ -46,6 +47,9 @@ impl std::fmt::Display for TerrainError {
                 )
             }
             Self::Cell(c) => write!(f, "terrain cell size must be positive, found {c}"),
+            Self::TooLarge { cols, rows } => {
+                write!(f, "terrain of {cols} × {rows} samples is too large")
+            }
             Self::HeightCount { expected, actual } => {
                 write!(f, "expected {expected} height samples, found {actual}")
             }
@@ -58,6 +62,13 @@ impl std::fmt::Display for TerrainError {
 }
 
 impl std::error::Error for TerrainError {}
+
+/// Samples in a `cols × rows` grid. Checked, because `usize` is 32 bits on wasm32.
+fn sample_count(cols: u32, rows: u32) -> Result<usize, TerrainError> {
+    (cols as usize)
+        .checked_mul(rows as usize)
+        .ok_or(TerrainError::TooLarge { cols, rows })
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Terrain {
@@ -82,7 +93,7 @@ impl Terrain {
         if !(cell_m.is_finite() && cell_m > 0.0) {
             return Err(TerrainError::Cell(cell_m));
         }
-        let expected = cols as usize * rows as usize;
+        let expected = sample_count(cols, rows)?;
         if heights.len() != expected {
             return Err(TerrainError::HeightCount {
                 expected,
@@ -110,7 +121,13 @@ impl Terrain {
                 h.format
             )));
         }
-        let expected = h.cols as usize * h.rows as usize * 2;
+        let expected =
+            sample_count(h.cols, h.rows)?
+                .checked_mul(2)
+                .ok_or(TerrainError::TooLarge {
+                    cols: h.cols,
+                    rows: h.rows,
+                })?;
         if height_bytes.len() != expected {
             return Err(TerrainError::HeightBytes {
                 expected,
@@ -356,6 +373,18 @@ mod tests {
             Terrain::from_parts("{", &[0; 8]),
             Err(TerrainError::Header(_))
         ));
+    }
+
+    #[test]
+    fn rejects_a_header_whose_size_overflows() {
+        let header = r#"{"format":"skein-terrain-v1","name":"t","cols":4294967295,"rows":4294967295,
+            "cell_m":10,"height_scale_m":0.1,"height_offset_m":0,"heights":"height.u16"}"#;
+        let err = Terrain::from_parts(header, &[0; 8]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("4294967295 × 4294967295 samples is too large"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -9,6 +9,12 @@ use skein_model::roads::{RoadError, RoadGraph};
 use skein_model::terrain::{Terrain, TerrainError};
 
 pub const SCENARIO_FORMAT: &str = "skein-scenario-v1";
+/// Longest accepted scenario, seconds.
+pub const MAX_DURATION_S: f64 = 1_000_000.0;
+/// Largest accepted `fleet.count`.
+pub const MAX_DRONES: u32 = 10_000;
+/// Largest accepted `vehicles.count`.
+pub const MAX_VEHICLES: u32 = 10_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -114,6 +120,21 @@ impl ScenarioBundle {
                 s.duration_s
             ));
         }
+        // Sanity bounds: far beyond any real scenario, they turn a corrupt file into a clear error.
+        if s.duration_s > MAX_DURATION_S {
+            return invalid(format!(
+                "duration_s must be at most {MAX_DURATION_S}, found {}",
+                s.duration_s
+            ));
+        }
+        for (label, count, max) in [
+            ("fleet.count", s.fleet.count, MAX_DRONES),
+            ("vehicles.count", s.vehicles.count, MAX_VEHICLES),
+        ] {
+            if count > max {
+                return invalid(format!("{label} must be at most {max}, found {count}"));
+            }
+        }
         for (label, p) in [
             ("ground_station", s.ground_station),
             ("fleet.launch_center", s.fleet.launch_center),
@@ -197,6 +218,31 @@ mod tests {
         assert!(with(|s| s.format = "other".into()).is_err());
         let err = with(|s| s.drone.min_agl = 500.0).unwrap_err();
         assert!(err.to_string().contains("min_agl"), "{err}");
+    }
+
+    #[test]
+    fn rejects_sizes_beyond_the_sanity_bounds() {
+        assert!(with(|s| s.duration_s = 1_000_000.0).is_ok());
+        let err = with(|s| s.duration_s = 1_000_000.5).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("duration_s must be at most 1000000"),
+            "{err}"
+        );
+        assert!(with(|s| s.fleet.count = 10_000).is_ok());
+        let err = with(|s| s.fleet.count = 10_001).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("fleet.count must be at most 10000"),
+            "{err}"
+        );
+        assert!(with(|s| s.vehicles.count = 10_000).is_ok());
+        let err = with(|s| s.vehicles.count = 10_001).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("vehicles.count must be at most 10000"),
+            "{err}"
+        );
     }
 
     #[test]
