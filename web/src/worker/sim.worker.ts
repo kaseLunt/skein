@@ -54,15 +54,21 @@ function loop(): void {
   if (!s) return;
   const n = pacer.due(performance.now(), MAX_TICKS_PER_LOOP);
   if (n === 0) return;
-  const t0 = performance.now();
-  let stepped = 0;
-  // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
-  while (stepped < n && Number(s.tick()) < duration) {
-    stepOnce(s);
-    stepped++;
+  try {
+    const t0 = performance.now();
+    let stepped = 0;
+    // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
+    while (stepped < n && Number(s.tick()) < duration) {
+      stepOnce(s);
+      stepped++;
+    }
+    const ms = performance.now() - t0;
+    if (stepped > 0) postFrame(s, ms / stepped, stepped);
+  } catch (e) {
+    // A WASM trap: stop stepping and show the error instead of a frozen scene.
+    pacer.setRate(0, performance.now());
+    post({ type: 'error', message: message(e) });
   }
-  const ms = performance.now() - t0;
-  if (stepped > 0) postFrame(s, ms / stepped, stepped);
 }
 
 async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {

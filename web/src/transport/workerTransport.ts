@@ -5,6 +5,7 @@ import type { OperatorInput, QueryKind, QueryResults, SessionInfo, SimTransport 
 export interface WorkerLike {
   postMessage(msg: ToWorker): void;
   addEventListener(type: 'message', cb: (e: MessageEvent<FromWorker>) => void): void;
+  addEventListener(type: 'error', cb: (e: ErrorEvent) => void): void;
   terminate(): void;
 }
 
@@ -24,6 +25,8 @@ export class WorkerTransport implements SimTransport {
 
   constructor(private readonly worker: WorkerLike) {
     worker.addEventListener('message', (e) => this.handle(e.data));
+    // An uncaught exception or WASM trap in the worker, or a worker script that failed to load.
+    worker.addEventListener('error', (e) => this.fail(e.message || 'the simulation worker stopped unexpectedly'));
   }
 
   static create(): WorkerTransport {
@@ -47,6 +50,10 @@ export class WorkerTransport implements SimTransport {
     }
   }
 
+  private fail(message: string): void {
+    for (const cb of this.errorListeners) cb(message);
+  }
+
   private handle(msg: FromWorker): void {
     switch (msg.type) {
       case 'frame':
@@ -67,7 +74,7 @@ export class WorkerTransport implements SimTransport {
           this.pending.delete(msg.requestId);
           p.reject(new Error(msg.message));
         } else {
-          for (const cb of this.errorListeners) cb(msg.message);
+          this.fail(msg.message);
         }
         break;
       }

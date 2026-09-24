@@ -6,15 +6,23 @@ import { WorkerTransport, type WorkerLike } from './workerTransport';
 class FakeWorker implements WorkerLike {
   sent: ToWorker[] = [];
   private listener?: (e: MessageEvent<FromWorker>) => void;
+  private errorListener?: (e: ErrorEvent) => void;
   postMessage(msg: ToWorker): void {
     this.sent.push(msg);
   }
-  addEventListener(_type: 'message', cb: (e: MessageEvent<FromWorker>) => void): void {
-    this.listener = cb;
+  addEventListener(type: 'message', cb: (e: MessageEvent<FromWorker>) => void): void;
+  addEventListener(type: 'error', cb: (e: ErrorEvent) => void): void;
+  addEventListener(type: 'message' | 'error', cb: ((e: MessageEvent<FromWorker>) => void) | ((e: ErrorEvent) => void)): void {
+    if (type === 'message') this.listener = cb as (e: MessageEvent<FromWorker>) => void;
+    else this.errorListener = cb as (e: ErrorEvent) => void;
   }
   terminate(): void {}
   emit(msg: FromWorker): void {
     this.listener?.({ data: msg } as MessageEvent<FromWorker>);
+  }
+  /** The worker's own `error` event: an uncaught exception, a WASM trap or a failed load. */
+  crash(message?: string): void {
+    this.errorListener?.({ message } as ErrorEvent);
   }
   seeks(): Extract<ToWorker, { type: 'seek' }>[] {
     return this.sent.filter((m): m is Extract<ToWorker, { type: 'seek' }> => m.type === 'seek');
@@ -58,4 +66,15 @@ test('delivers frames and unsolicited errors to listeners until unsubscribed', (
   w.emit({ type: 'error', message: 'boom' });
   expect(frames).toEqual([5]);
   expect(errors).toEqual(['boom']);
+});
+
+test('forwards the worker error event to error listeners', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const errors: string[] = [];
+  t.onError((m) => errors.push(m));
+  w.crash('Uncaught RuntimeError: unreachable');
+  // A module that fails to load raises an error event without a message.
+  w.crash();
+  expect(errors).toEqual(['Uncaught RuntimeError: unreachable', 'the simulation worker stopped unexpectedly']);
 });
