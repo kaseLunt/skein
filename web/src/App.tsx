@@ -5,7 +5,7 @@ import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
 import { Timeline } from './ui/Timeline';
 
-export const DEFAULT_SCENARIO = '/test-ridges.json';
+export const DEFAULT_SCENARIO = '/valley-watch-m0.json';
 
 function startParams(): { scenario: string; seed: bigint } {
   const q = new URLSearchParams(window.location.search);

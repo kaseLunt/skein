@@ -1,7 +1,8 @@
 # Skein roadmap
 
-Status: **M0 Foundations — planned** ·
-[System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md)
+Status: **M0 Foundations — complete** ·
+[System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md) ·
+[M0 release note](releases/m0.md)
 
 Every milestone ships a hosted, working demo and a one-page release note. Each later milestone
 gets its own short spec when the previous one is nearly done; this table keeps all of them in
@@ -9,8 +10,8 @@ view until then.
 
 | # | Milestone | Headline visible result | Status | Foundations already laid for it |
 |---|---|---|---|---|
-| M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Planned | — |
-| M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Next | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
+| M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
+| M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Next — spec to write | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator orders pend. **Application-ready release and 45 s video** | — | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule |
 | M4 | Attrition | Drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric |
