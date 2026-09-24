@@ -1,5 +1,13 @@
 import type { RoadsFile, ScenarioFile, TerrainHeader } from '../transport/types';
 
+/** The resolved URL of every file a scenario is made of. */
+export interface ScenarioUrls {
+  scenario: string;
+  header: string;
+  heights: string;
+  roads: string;
+}
+
 export interface LoadedScenario {
   scenarioJson: string;
   scenario: ScenarioFile;
@@ -8,11 +16,13 @@ export interface LoadedScenario {
   heights: Uint8Array;
   roadsJson: string;
   roads: RoadsFile;
+  urls: ScenarioUrls;
 }
 
 export type FetchLike = (url: string) => Promise<{
   ok: boolean;
   status: number;
+  headers?: { get(name: string): string | null };
   text(): Promise<string>;
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
@@ -20,6 +30,10 @@ export type FetchLike = (url: string) => Promise<{
 async function get(fetchFn: FetchLike, url: string, what: string) {
   const response = await fetchFn(url);
   if (!response.ok) throw new Error(`could not load ${what} (${url}): HTTP ${response.status}`);
+  // Vite's servers (and many static hosts) answer a missing path with the app's index.html.
+  if (response.headers?.get('content-type')?.toLowerCase().startsWith('text/html')) {
+    throw new Error(`could not load ${what} (${url}): not found (server returned an HTML page)`);
+  }
   return response;
 }
 
@@ -43,5 +57,27 @@ export async function loadScenario(fetchFn: FetchLike, scenarioUrl: string, base
   const heights = new Uint8Array(await (await get(fetchFn, heightsAt.href, 'terrain heights')).arrayBuffer());
   const roadsAt = new URL(scenario.roads, scenarioAt);
   const roadsJson = await (await get(fetchFn, roadsAt.href, 'roads')).text();
-  return { scenarioJson, scenario, headerJson, header, heights, roadsJson, roads: parse<RoadsFile>(roadsJson, 'roads', roadsAt.href) };
+  const urls = { scenario: scenarioAt.href, header: headerAt.href, heights: heightsAt.href, roads: roadsAt.href };
+  return {
+    scenarioJson,
+    scenario,
+    headerJson,
+    header,
+    heights,
+    roadsJson,
+    roads: parse<RoadsFile>(roadsJson, 'roads', roadsAt.href),
+    urls,
+  };
+}
+
+// Engine messages about the height file itself (`TerrainError::HeightBytes`, `HeightCount`, `NonFinite`).
+const HEIGHTS_PROBLEM = /^terrain: (expected \d+ (bytes of heights|height samples)|terrain contains a non-finite height)/;
+
+/** Prefix an engine load error (`ScenarioError` text) with the URL of the file it concerns. */
+export function withFileUrl(message: string, urls: ScenarioUrls): string {
+  let url: string | undefined;
+  if (message.startsWith('scenario JSON') || message.startsWith('invalid scenario')) url = urls.scenario;
+  else if (message.startsWith('roads')) url = urls.roads;
+  else if (message.startsWith('terrain:')) url = HEIGHTS_PROBLEM.test(message) ? urls.heights : urls.header;
+  return url ? `${url}: ${message}` : message;
 }

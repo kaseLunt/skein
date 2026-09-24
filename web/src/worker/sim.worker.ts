@@ -1,7 +1,7 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import type { Frame } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
-import { loadScenario } from './load';
+import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
 import { InputLog, SNAPSHOT_INTERVAL, clampTick, planSeek } from './session';
@@ -70,7 +70,12 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     await init();
     const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
     sim?.free();
-    const s = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
+    let s: WasmSim;
+    try {
+      s = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
+    } catch (e) {
+      throw new Error(withFileUrl(message(e), loaded.urls), { cause: e });
+    }
     sim = s;
     duration = Number(s.durationTicks());
     snapshots.clear();

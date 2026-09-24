@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { type FetchLike, loadScenario } from './load';
+import { type FetchLike, loadScenario, withFileUrl } from './load';
 
 function fakeFetch(files: Record<string, string | Uint8Array>): FetchLike {
   return async (url) => {
@@ -10,6 +10,22 @@ function fakeFetch(files: Record<string, string | Uint8Array>): FetchLike {
       status: body === undefined ? 404 : 200,
       text: async () => (typeof body === 'string' ? body : ''),
       arrayBuffer: async () => (body instanceof Uint8Array ? (body.slice().buffer as ArrayBuffer) : new ArrayBuffer(0)),
+    };
+  };
+}
+
+/** Like Vite's dev and preview servers: a missing path answers 200 with the app's index.html. */
+function spaFetch(files: Record<string, string | Uint8Array>): FetchLike {
+  const real = fakeFetch(files);
+  const page = '<!doctype html><html></html>';
+  return async (url) => {
+    if (files[new URL(url).pathname] !== undefined) return real(url);
+    return {
+      ok: true,
+      status: 200,
+      headers: { get: (name: string) => (name.toLowerCase() === 'content-type' ? 'text/html; charset=utf-8' : null) },
+      text: async () => page,
+      arrayBuffer: async () => new TextEncoder().encode(page).buffer as ArrayBuffer,
     };
   };
 }
@@ -41,9 +57,47 @@ describe('loadScenario', () => {
     );
   });
 
+  test('treats an HTML page served for a missing data file as not found', async () => {
+    await expect(loadScenario(spaFetch({ '/s.json': scenario }), '/s.json', 'http://x/')).rejects.toThrow(
+      'could not load terrain header (http://x/tiles/t/tile.json): not found (server returned an HTML page)',
+    );
+    const withoutHeights = { '/s.json': scenario, '/tiles/t/tile.json': header, '/tiles/t/roads.json': roads };
+    await expect(loadScenario(spaFetch(withoutHeights), '/s.json', 'http://x/')).rejects.toThrow(
+      'could not load terrain heights (http://x/tiles/t/height.u16): not found (server returned an HTML page)',
+    );
+  });
+
   test('rejects a scenario that is not JSON', async () => {
     await expect(loadScenario(fakeFetch({ '/s.json': '<html>' }), '/s.json', 'http://x/')).rejects.toThrow(
       /scenario http:\/\/x\/s\.json is not valid JSON/,
     );
+  });
+});
+
+describe('withFileUrl', () => {
+  const urls = {
+    scenario: 'http://x/s.json',
+    header: 'http://x/t/tile.json',
+    heights: 'http://x/t/height.u16',
+    roads: 'http://x/t/roads.json',
+  };
+  // Message texts as `ScenarioError`'s Display writes them.
+  test.each([
+    ['scenario JSON: unknown field `surprise`', urls.scenario],
+    ['invalid scenario: duration_s must be positive, found 0', urls.scenario],
+    ['terrain: expected 32768 bytes of heights, found 100', urls.heights],
+    ['terrain: expected 4 height samples, found 3', urls.heights],
+    ['terrain: terrain contains a non-finite height', urls.heights],
+    ['terrain: terrain header: missing field `height_scale_m`', urls.header],
+    ['terrain: terrain must be at least 2 × 2 samples, found 1 × 5', urls.header],
+    ['terrain: terrain of 4294967295 × 4294967295 samples is too large', urls.header],
+    ['roads: roads JSON: EOF while parsing a list at line 1 column 1', urls.roads],
+    ['roads: road edge 3 has zero length', urls.roads],
+  ])('%s', (message, url) => {
+    expect(withFileUrl(message, urls)).toBe(`${url}: ${message}`);
+  });
+
+  test('leaves other messages unchanged', () => {
+    expect(withFileUrl('unreachable', urls)).toBe('unreachable');
   });
 });

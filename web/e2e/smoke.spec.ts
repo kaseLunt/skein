@@ -59,5 +59,8 @@ test('rapid seeks settle on the last target', async ({ page }) => {
 
 test('shows a readable error for a missing scenario', async ({ page }) => {
   await page.goto('/?scenario=/does-not-exist.json');
-  await expect(page.getByRole('alert')).toContainText('Could not start the simulation');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Could not start the simulation');
+  await expect(alert).toContainText('does-not-exist.json');
+  await expect(alert).toContainText('not found');
 });
