@@ -34,6 +34,17 @@ impl Flags {
         }
         Ok(Self(map))
     }
+    /// Reject any flag `command` does not accept, so a typo cannot silently fall back to a default.
+    fn accept(&self, command: &str, accepted: &[&str]) -> Result<(), CliError> {
+        match self.0.keys().find(|k| !accepted.contains(&k.as_str())) {
+            Some(k) => Err(CliError(format!(
+                "unknown flag --{k} for {command}
+
+{USAGE}"
+            ))),
+            None => Ok(()),
+        }
+    }
     fn get(&self, key: &str) -> Option<&str> {
         self.0.get(key).map(String::as_str)
     }
@@ -72,6 +83,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
     let flags = Flags::parse(rest)?;
     match command.as_str() {
         "run" | "digest" => {
+            flags.accept(command, &["scenario", "seed", "ticks", "inputs", "out"])?;
             let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
@@ -90,6 +102,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
         }
         "bench" => {
+            flags.accept(command, &["scenario", "seed", "ticks", "drones"])?;
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
             let drones = flags
                 .get("drones")
@@ -104,6 +117,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             emit(to_json(&result), None)
         }
         "bench-los" => {
+            flags.accept(command, &["scenario", "seed", "drones", "range", "rounds"])?;
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
             let result = bench_los(
                 &bundle,
@@ -115,12 +129,14 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             emit(to_json(&result), None)
         }
         "gen-test-tile" => {
+            flags.accept(command, &["out"])?;
             for path in write_test_world(Path::new(flags.required("out")?))? {
                 println!("wrote {}", path.display());
             }
             Ok(())
         }
         "help" | "--help" | "-h" => {
+            flags.accept(command, &[])?;
             println!("{USAGE}");
             Ok(())
         }
@@ -136,5 +152,21 @@ fn main() -> ExitCode {
             eprintln!("error: {e}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn args(list: &[&str]) -> Vec<String> {
+        list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn rejects_a_flag_the_command_does_not_accept() {
+        let err = cli(&args(&["run", "--scenario", "x.json", "--seeed", "5"])).unwrap_err();
+        assert!(err.0.starts_with("unknown flag --seeed for run"), "{err}");
+        assert!(err.0.contains("usage: skein"), "{err}");
     }
 }
