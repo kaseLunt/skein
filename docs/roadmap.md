@@ -1,6 +1,6 @@
 # Skein roadmap
 
-Status: **M0 Foundations — complete locally; CI activation pending** ·
+Status: **M0 Foundations — complete** ·
 [System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md) ·
 [M0 release note](releases/m0.md)
 
@@ -10,7 +10,7 @@ view until then.
 
 | # | Milestone | Headline visible result | Status | Foundations already laid for it |
 |---|---|---|---|---|
-| M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete locally — CI pending | — |
+| M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
 | M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Next — spec to write | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator orders pend. **Application-ready release and 45 s video** | — | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule |
@@ -23,5 +23,5 @@ view until then.
 ## Open owner decisions
 
 - ~~Terrain tile for M0~~ — decided: `valley-of-fire` (Valley of Fire, NV).
-- GitHub repository creation and CI activation (M0 Task 17).
+- ~~GitHub repository creation and CI activation~~ — decided: private repository `kaseLunt/skein`; CI green on PR #1.
 - First public URL (at the M1 release).
