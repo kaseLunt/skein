@@ -21,6 +21,6 @@ view until then.
 
 ## Open owner decisions
 
-- Terrain tile for M0 (shortlist produced by M0 Task 5).
+- ~~Terrain tile for M0~~ — decided: `valley-of-fire` (Valley of Fire, NV).
 - GitHub repository creation and CI activation (M0 Task 17).
 - First public URL (at the M1 release).
