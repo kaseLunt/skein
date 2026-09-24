@@ -1,0 +1,2 @@
+# name scenario seed ticks inputs
+test-ridges scenarios/test-ridges.json 7 3000 scenarios/inputs/test-ridges-parity.json
