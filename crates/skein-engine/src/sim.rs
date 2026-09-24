@@ -342,6 +342,105 @@ impl Sim {
     }
 }
 
+const SNAPSHOT_FORMAT: u32 = 1;
+
+#[derive(Serialize)]
+struct SnapshotRef<'a> {
+    format: u32,
+    scenario: &'a str,
+    drones: u32,
+    vehicles: u32,
+    state: &'a SimState,
+}
+
+#[derive(Deserialize)]
+struct SnapshotOwned {
+    format: u32,
+    scenario: String,
+    drones: u32,
+    vehicles: u32,
+    state: SimState,
+}
+
+/// What the "why?" query returns for one drone.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DroneInfo {
+    pub id: NodeId,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub record: DecisionRecord,
+    pub command: Option<MotionCommand>,
+}
+
+impl Sim {
+    /// BLAKE3 digest of the complete simulation state.
+    pub fn digest(&self) -> [u8; 32] {
+        let bytes = postcard::to_allocvec(&self.state).expect("simulation state always serializes");
+        *blake3::hash(&bytes).as_bytes()
+    }
+
+    pub fn digest_hex(&self) -> String {
+        let bytes = postcard::to_allocvec(&self.state).expect("simulation state always serializes");
+        blake3::hash(&bytes).to_hex().to_string()
+    }
+
+    pub fn snapshot(&self) -> Vec<u8> {
+        let sc = &self.bundle.scenario;
+        postcard::to_allocvec(&SnapshotRef {
+            format: SNAPSHOT_FORMAT,
+            scenario: &sc.name,
+            drones: sc.fleet.count,
+            vehicles: sc.vehicles.count,
+            state: &self.state,
+        })
+        .expect("snapshot always serializes")
+    }
+
+    pub fn load_snapshot(&mut self, bytes: &[u8]) -> Result<(), SimError> {
+        let snap: SnapshotOwned = postcard::from_bytes(bytes)
+            .map_err(|e| SimError::Snapshot(format!("unreadable snapshot: {e}")))?;
+        if snap.format != SNAPSHOT_FORMAT {
+            return Err(SimError::Snapshot(format!(
+                "snapshot format {} is not supported (expected {SNAPSHOT_FORMAT})",
+                snap.format
+            )));
+        }
+        let sc = &self.bundle.scenario;
+        if snap.scenario != sc.name
+            || snap.drones != sc.fleet.count
+            || snap.vehicles != sc.vehicles.count
+            || snap.state.drones.len() != sc.fleet.count as usize
+            || snap.state.vehicles.len() != sc.vehicles.count as usize
+        {
+            return Err(SimError::Snapshot(format!(
+                "snapshot is for \"{}\" with {} drones and {} vehicles, not \"{}\" with {} and {}",
+                snap.scenario,
+                snap.drones,
+                snap.vehicles,
+                sc.name,
+                sc.fleet.count,
+                sc.vehicles.count
+            )));
+        }
+        self.state = snap.state;
+        for inbox in &mut self.inboxes {
+            inbox.clear();
+        }
+        self.events.clear();
+        Ok(())
+    }
+
+    pub fn drone_info(&self, id: NodeId) -> Option<DroneInfo> {
+        self.drone(id).map(|d| DroneInfo {
+            id: d.id,
+            pos: d.kin.pos,
+            vel: d.kin.vel,
+            record: d.record.clone(),
+            command: d.command,
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -476,5 +575,83 @@ mod tests {
             assert!(d.kin.pos.u.is_finite());
         }
         assert_eq!(s.vehicles().len(), 4);
+    }
+
+    fn digests(s: &mut Sim, ticks: u64) -> Vec<String> {
+        (0..ticks)
+            .map(|_| {
+                s.step();
+                s.digest_hex()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn same_seed_same_digests_different_seed_different_digests() {
+        let a = digests(&mut sim(4), 1000);
+        assert_eq!(a, digests(&mut sim(4), 1000));
+        assert_ne!(a[999], digests(&mut sim(5), 1000)[999]);
+    }
+
+    #[test]
+    fn restore_resumes_identically_including_pending_inputs() {
+        let mut a = sim(6);
+        a.schedule(ScheduledInput {
+            tick: 700,
+            input: area(900.0, 900.0),
+        })
+        .unwrap();
+        for _ in 0..400 {
+            a.step();
+        }
+        let snap = a.snapshot();
+        let rest_a = digests(&mut a, 600);
+        let mut b = sim(6);
+        b.load_snapshot(&snap).unwrap();
+        assert_eq!(b.tick(), 400);
+        assert_eq!(digests(&mut b, 600), rest_a);
+    }
+
+    #[test]
+    fn clear_and_reschedule_after_restore_matches_a_direct_run() {
+        // The worker's seek: restore an earlier snapshot, drop its pending inputs, reschedule
+        // from the session log.
+        let log = [
+            ScheduledInput {
+                tick: 150,
+                input: area(600.0, 1800.0),
+            },
+            ScheduledInput {
+                tick: 900,
+                input: area(1800.0, 600.0),
+            },
+        ];
+        let mut direct = sim(2);
+        for s in &log {
+            direct.schedule(s.clone()).unwrap();
+        }
+        let mut early = sim(2);
+        early.apply(area(10.0, 10.0)); // an input the log does not contain
+        let mut seeking = sim(2);
+        seeking.load_snapshot(&early.snapshot()).unwrap();
+        seeking.clear_pending_inputs();
+        for s in &log {
+            seeking.schedule(s.clone()).unwrap();
+        }
+        assert_eq!(digests(&mut seeking, 1000), digests(&mut direct, 1000));
+    }
+
+    #[test]
+    fn rejects_foreign_or_corrupt_snapshots() {
+        let mut s = sim(1);
+        assert!(matches!(
+            s.load_snapshot(&[1, 2, 3]),
+            Err(SimError::Snapshot(_))
+        ));
+        let mut other = (*s.bundle()).clone();
+        other.scenario.fleet.count = 3;
+        let foreign = Sim::new(Arc::new(other), 1).snapshot();
+        let err = s.load_snapshot(&foreign).unwrap_err();
+        assert!(err.to_string().contains("3 drones"), "{err}");
     }
 }
