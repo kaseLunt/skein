@@ -1,0 +1,54 @@
+/** Floats per entity. Must match `skein_engine::frame`. */
+export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
+export const VEHICLE_STRIDE = 4; // e, n, u, heading
+export const FLEET_STRIDE = 5; // id, e, n, u, age_s
+export const HEADING_OFFSET = 3;
+
+export interface FrameStats {
+  /** Mean WASM time per stepped tick in this frame, ms. */
+  stepMs: number;
+  /** Ticks stepped since the previous frame; 0 marks a discontinuity (start or seek). */
+  ticksStepped: number;
+}
+
+export interface Frame {
+  tick: number;
+  drones: Float32Array;
+  vehicles: Float32Array;
+  fleet: Float32Array;
+  stats: FrameStats;
+}
+
+/** Interpolate angles (radians) along the shorter arc. */
+export function lerpAngle(a: number, b: number, t: number): number {
+  let d = (b - a) % (2 * Math.PI);
+  if (d > Math.PI) d -= 2 * Math.PI;
+  else if (d < -Math.PI) d += 2 * Math.PI;
+  return a + d * t;
+}
+
+/** Write the interpolation a→b into `out`. When entity counts differ, copy `b`. */
+export function interpolateInto(
+  out: Float32Array,
+  a: Float32Array,
+  b: Float32Array,
+  stride: number,
+  angleOffset: number,
+  t: number,
+): void {
+  if (a.length !== b.length) {
+    out.set(b.subarray(0, out.length));
+    return;
+  }
+  const n = Math.min(out.length, b.length);
+  for (let i = 0; i < n; i++) {
+    out[i] = i % stride === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
+  }
+}
+
+/** Interpolation factor at `now`: 0 when the newest frame arrives, 1 one frame interval later. */
+export function alphaAt(now: number, prevAt: number, currAt: number): number {
+  const span = currAt - prevAt;
+  if (span <= 0) return 1;
+  return Math.min(1, Math.max(0, (now - currAt) / span));
+}
