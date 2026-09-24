@@ -75,7 +75,11 @@ pub fn step(
     let guarded = pos.u < floor;
     if guarded {
         pos.u = floor;
-        vel.u = vel.u.max(0.0);
+        // An explicit comparison: `f64::max` may return either zero when given ±0, and native
+        // and WASM builds need not agree on which.
+        if vel.u < 0.0 {
+            vel.u = 0.0;
+        }
     }
     *k = Kinematics { pos, vel };
     guarded
