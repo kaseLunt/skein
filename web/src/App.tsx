@@ -1,7 +1,9 @@
 import { useEffect } from 'react';
+import { Scene } from './scene/Scene';
 import { useStore } from './state/store';
 import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
+import { Timeline } from './ui/Timeline';
 
 export const DEFAULT_SCENARIO = '/test-ridges.json';
 
@@ -55,6 +57,8 @@ export function App() {
   return (
     <div className="app">
       <Hud />
+      <Scene session={session} />
+      <Timeline />
     </div>
   );
 }
