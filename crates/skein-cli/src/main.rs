@@ -1,3 +1,140 @@
-fn main() {
-    println!("skein: commands arrive in M0 Task 12");
+use skein_cli::{
+    CliError, bench_los, bench_steps, digest_stream, load_bundle, read_inputs, run,
+    write_test_world,
+};
+use std::collections::BTreeMap;
+use std::path::Path;
+use std::process::ExitCode;
+use std::sync::Arc;
+
+const USAGE: &str = "usage: skein <command> [--flag value …]
+
+commands:
+  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE]
+  digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
+  bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
+  bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
+  gen-test-tile --out DIR
+  help";
+
+struct Flags(BTreeMap<String, String>);
+
+impl Flags {
+    fn parse(args: &[String]) -> Result<Self, CliError> {
+        let mut map = BTreeMap::new();
+        let mut it = args.iter();
+        while let Some(key) = it.next() {
+            let name = key
+                .strip_prefix("--")
+                .ok_or_else(|| CliError(format!("unexpected argument {key}\n\n{USAGE}")))?;
+            let value = it
+                .next()
+                .ok_or_else(|| CliError(format!("--{name} needs a value")))?;
+            map.insert(name.to_owned(), value.clone());
+        }
+        Ok(Self(map))
+    }
+    fn get(&self, key: &str) -> Option<&str> {
+        self.0.get(key).map(String::as_str)
+    }
+    fn required(&self, key: &str) -> Result<&str, CliError> {
+        self.get(key)
+            .ok_or_else(|| CliError(format!("missing --{key}\n\n{USAGE}")))
+    }
+    fn number<T: std::str::FromStr>(&self, key: &str, default: T) -> Result<T, CliError> {
+        match self.get(key) {
+            None => Ok(default),
+            Some(v) => v
+                .parse()
+                .map_err(|_| CliError(format!("--{key}: not a number: {v}"))),
+        }
+    }
+}
+
+fn emit(json: String, out: Option<&str>) -> Result<(), CliError> {
+    match out {
+        Some(path) => std::fs::write(path, json).map_err(|e| CliError(format!("{path}: {e}"))),
+        None => {
+            println!("{json}");
+            Ok(())
+        }
+    }
+}
+
+fn to_json<T: serde::Serialize>(value: &T) -> String {
+    serde_json::to_string_pretty(value).expect("CLI output serializes")
+}
+
+fn cli(args: &[String]) -> Result<(), CliError> {
+    let (command, rest) = args
+        .split_first()
+        .ok_or_else(|| CliError(USAGE.to_owned()))?;
+    let flags = Flags::parse(rest)?;
+    match command.as_str() {
+        "run" | "digest" => {
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let seed = flags.number("seed", 1u64)?;
+            let ticks = flags.number("ticks", bundle.duration_ticks())?;
+            let inputs = read_inputs(flags.get("inputs").map(Path::new))?;
+            if command == "run" {
+                emit(
+                    to_json(&run(bundle, seed, ticks, &inputs)?),
+                    flags.get("out"),
+                )
+            } else {
+                let stream = digest_stream(bundle, seed, ticks, &inputs)?;
+                emit(
+                    serde_json::to_string(&stream).expect("digests serialize"),
+                    Some(flags.required("out")?),
+                )
+            }
+        }
+        "bench" => {
+            let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
+            let drones = flags
+                .get("drones")
+                .map(|_| flags.number("drones", 0u32))
+                .transpose()?;
+            let result = bench_steps(
+                &bundle,
+                drones,
+                flags.number("seed", 1u64)?,
+                flags.number("ticks", 1000u64)?,
+            );
+            emit(to_json(&result), None)
+        }
+        "bench-los" => {
+            let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
+            let result = bench_los(
+                &bundle,
+                flags.number("drones", 50u32)?,
+                flags.number("range", 5000.0f64)?,
+                flags.number("rounds", 5u32)?,
+                flags.number("seed", 1u64)?,
+            );
+            emit(to_json(&result), None)
+        }
+        "gen-test-tile" => {
+            for path in write_test_world(Path::new(flags.required("out")?))? {
+                println!("wrote {}", path.display());
+            }
+            Ok(())
+        }
+        "help" | "--help" | "-h" => {
+            println!("{USAGE}");
+            Ok(())
+        }
+        other => Err(CliError(format!("unknown command {other}\n\n{USAGE}"))),
+    }
+}
+
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match cli(&args) {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
