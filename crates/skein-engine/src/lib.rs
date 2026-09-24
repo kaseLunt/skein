@@ -1,11 +1,14 @@
 //! The Skein simulation engine: world truth, physics, the channel, the tick loop and frames.
 
+pub mod channel;
 pub mod kinematics;
 pub mod scenario;
+pub mod sim;
 pub mod testworld;
 pub mod vehicles;
 
 pub use scenario::{Scenario, ScenarioBundle, ScenarioError};
+pub use sim::{Sim, SimError};
 
 /// Engine version reported to the UI and recorded with sessions.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
