@@ -3,6 +3,7 @@
 pub mod kinematics;
 pub mod scenario;
 pub mod testworld;
+pub mod vehicles;
 
 pub use scenario::{Scenario, ScenarioBundle, ScenarioError};
 
