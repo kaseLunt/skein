@@ -1,4 +1,13 @@
 //! The Skein simulation engine: world truth, physics, the channel, the tick loop and frames.
 
+pub mod scenario;
+pub mod testworld;
+
+pub use scenario::{Scenario, ScenarioBundle, ScenarioError};
+
 /// Engine version reported to the UI and recorded with sessions.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Simulation ticks per second.
+pub const TICK_HZ: u32 = 10;
+/// Seconds per tick.
+pub const DT: f64 = 0.1;

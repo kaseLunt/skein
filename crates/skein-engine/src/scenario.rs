@@ -1,0 +1,236 @@
+//! Scenario files and the loaded bundle the engine runs.
+
+use crate::TICK_HZ;
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec2;
+use skein_model::msg::PatrolArea;
+use skein_model::params::DroneParams;
+use skein_model::roads::{RoadError, RoadGraph};
+use skein_model::terrain::{Terrain, TerrainError};
+
+pub const SCENARIO_FORMAT: &str = "skein-scenario-v1";
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Scenario {
+    pub format: String,
+    pub name: String,
+    /// Terrain header file, relative to the scenario file.
+    pub terrain: String,
+    /// Road graph file, relative to the scenario file.
+    pub roads: String,
+    pub duration_s: f64,
+    pub ground_station: Vec2,
+    pub fleet: FleetSpec,
+    pub vehicles: VehicleSpec,
+    pub patrol: PatrolArea,
+    #[serde(default)]
+    pub drone: DroneParams,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FleetSpec {
+    pub count: u32,
+    pub launch_center: Vec2,
+    pub launch_radius: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VehicleSpec {
+    pub count: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum ScenarioError {
+    Json(String),
+    Terrain(TerrainError),
+    Roads(RoadError),
+    Invalid(String),
+}
+
+impl std::fmt::Display for ScenarioError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Json(m) => write!(f, "scenario JSON: {m}"),
+            Self::Terrain(e) => write!(f, "terrain: {e}"),
+            Self::Roads(e) => write!(f, "roads: {e}"),
+            Self::Invalid(m) => write!(f, "invalid scenario: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for ScenarioError {}
+
+impl Scenario {
+    pub fn from_json(json: &str) -> Result<Self, ScenarioError> {
+        serde_json::from_str(json).map_err(|e| ScenarioError::Json(e.to_string()))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct ScenarioBundle {
+    pub scenario: Scenario,
+    pub terrain: Terrain,
+    pub roads: RoadGraph,
+}
+
+fn invalid(message: String) -> Result<(), ScenarioError> {
+    Err(ScenarioError::Invalid(message))
+}
+
+impl ScenarioBundle {
+    pub fn from_parts(
+        scenario_json: &str,
+        terrain_header_json: &str,
+        height_bytes: &[u8],
+        roads_json: &str,
+    ) -> Result<Self, ScenarioError> {
+        let scenario = Scenario::from_json(scenario_json)?;
+        let terrain = Terrain::from_parts(terrain_header_json, height_bytes)
+            .map_err(ScenarioError::Terrain)?;
+        let roads = RoadGraph::from_json(roads_json).map_err(ScenarioError::Roads)?;
+        let bundle = Self {
+            scenario,
+            terrain,
+            roads,
+        };
+        bundle.validate()?;
+        Ok(bundle)
+    }
+
+    pub fn validate(&self) -> Result<(), ScenarioError> {
+        let s = &self.scenario;
+        if s.format != SCENARIO_FORMAT {
+            return invalid(format!(
+                "expected format {SCENARIO_FORMAT}, found {}",
+                s.format
+            ));
+        }
+        if !(s.duration_s.is_finite() && s.duration_s > 0.0) {
+            return invalid(format!(
+                "duration_s must be positive, found {}",
+                s.duration_s
+            ));
+        }
+        for (label, p) in [
+            ("ground_station", s.ground_station),
+            ("fleet.launch_center", s.fleet.launch_center),
+            ("patrol.center", s.patrol.center),
+        ] {
+            if !self.terrain.contains(p) {
+                return invalid(format!(
+                    "{label} ({:.0}, {:.0}) is outside the {:.0} × {:.0} m tile",
+                    p.e,
+                    p.n,
+                    self.terrain.width_m(),
+                    self.terrain.depth_m()
+                ));
+            }
+        }
+        if !(s.fleet.launch_radius.is_finite() && s.fleet.launch_radius >= 0.0) {
+            return invalid(format!(
+                "fleet.launch_radius must be non-negative, found {}",
+                s.fleet.launch_radius
+            ));
+        }
+        if !(s.patrol.radius.is_finite() && s.patrol.radius > 0.0) {
+            return invalid(format!(
+                "patrol.radius must be positive, found {}",
+                s.patrol.radius
+            ));
+        }
+        if s.vehicles.count > 0 && self.roads.is_empty() {
+            return invalid(format!(
+                "vehicles.count is {} but the road graph is empty",
+                s.vehicles.count
+            ));
+        }
+        s.drone.validate().map_err(ScenarioError::Invalid)
+    }
+
+    pub fn duration_ticks(&self) -> u64 {
+        (self.scenario.duration_s * f64::from(TICK_HZ)).round() as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testworld::test_ridges_files;
+
+    fn with(edit: impl FnOnce(&mut Scenario)) -> Result<ScenarioBundle, ScenarioError> {
+        let f = test_ridges_files();
+        let mut s = Scenario::from_json(&f.scenario_json).unwrap();
+        edit(&mut s);
+        ScenarioBundle::from_parts(
+            &serde_json::to_string(&s).unwrap(),
+            &f.terrain_header_json,
+            &f.heights,
+            &f.roads_json,
+        )
+    }
+
+    #[test]
+    fn test_world_files_form_a_valid_bundle() {
+        let b = with(|_| {}).unwrap();
+        assert_eq!(b.terrain.name(), "test-ridges");
+        assert_eq!(b.scenario.fleet.count, 8);
+        assert_eq!(b.duration_ticks(), 6000);
+        assert!(!b.roads.is_empty());
+    }
+
+    #[test]
+    fn rejects_points_outside_the_tile() {
+        let err = with(|s| s.ground_station = Vec2::new(-10.0, 50.0)).unwrap_err();
+        assert!(err.to_string().contains("ground_station"), "{err}");
+        let err = with(|s| s.patrol.center = Vec2::new(10_000.0, 50.0)).unwrap_err();
+        assert!(err.to_string().contains("patrol.center"), "{err}");
+    }
+
+    #[test]
+    fn rejects_bad_values() {
+        assert!(with(|s| s.duration_s = 0.0).is_err());
+        assert!(with(|s| s.patrol.radius = -1.0).is_err());
+        assert!(with(|s| s.fleet.launch_radius = f64::NAN).is_err());
+        assert!(with(|s| s.format = "other".into()).is_err());
+        let err = with(|s| s.drone.min_agl = 500.0).unwrap_err();
+        assert!(err.to_string().contains("min_agl"), "{err}");
+    }
+
+    #[test]
+    fn rejects_vehicles_without_roads() {
+        let f = test_ridges_files();
+        let empty = r#"{"format":"skein-roads-v1","nodes":[],"edges":[]}"#;
+        let err =
+            ScenarioBundle::from_parts(&f.scenario_json, &f.terrain_header_json, &f.heights, empty)
+                .unwrap_err();
+        assert!(err.to_string().contains("road graph is empty"), "{err}");
+    }
+
+    #[test]
+    fn reports_which_file_is_broken() {
+        let f = test_ridges_files();
+        let e = ScenarioBundle::from_parts("{", &f.terrain_header_json, &f.heights, &f.roads_json)
+            .unwrap_err();
+        assert!(e.to_string().starts_with("scenario JSON"), "{e}");
+        let e = ScenarioBundle::from_parts(
+            &f.scenario_json,
+            &f.terrain_header_json,
+            &f.heights[1..],
+            &f.roads_json,
+        )
+        .unwrap_err();
+        assert!(e.to_string().starts_with("terrain"), "{e}");
+        let e =
+            ScenarioBundle::from_parts(&f.scenario_json, &f.terrain_header_json, &f.heights, "[")
+                .unwrap_err();
+        assert!(e.to_string().starts_with("roads"), "{e}");
+        let unknown = f.scenario_json.replacen('{', r#"{"surprise": 1,"#, 1);
+        assert!(
+            ScenarioBundle::from_parts(&unknown, &f.terrain_header_json, &f.heights, &f.roads_json)
+                .is_err()
+        );
+    }
+}
