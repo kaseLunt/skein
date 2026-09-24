@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../.."
 wasm-pack build crates/skein-wasm --release --target nodejs --out-dir pkg-node --out-name skein_wasm
 cargo build --release -p skein-cli
 mkdir -p target/parity
-while read -r name scenario seed ticks inputs; do
+while read -r name scenario seed ticks inputs || [ -n "${name:-}" ]; do
   case "${name:-#}" in \#*) continue ;; esac
   ./target/release/skein digest --scenario "$scenario" --seed "$seed" --ticks "$ticks" --inputs "$inputs" --out "target/parity/$name-native.json"
   node tools/parity/run-wasm.mjs --scenario "$scenario" --seed "$seed" --ticks "$ticks" --inputs "$inputs" --out "target/parity/$name-wasm.json"
