@@ -1,0 +1,139 @@
+//! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
+
+use skein_engine::scenario::ScenarioBundle;
+use skein_engine::sim::Sim;
+use skein_model::msg::{OperatorInput, ScheduledInput};
+use std::sync::Arc;
+use wasm_bindgen::prelude::*;
+
+fn js_err(e: impl std::fmt::Display) -> JsError {
+    JsError::new(&e.to_string())
+}
+
+#[wasm_bindgen]
+pub struct WasmSim {
+    sim: Sim,
+    scratch: Vec<f32>,
+}
+
+#[wasm_bindgen]
+impl WasmSim {
+    #[wasm_bindgen(constructor)]
+    pub fn new(
+        scenario_json: &str,
+        terrain_header_json: &str,
+        heights: &[u8],
+        roads_json: &str,
+        seed: u64,
+    ) -> Result<WasmSim, JsError> {
+        let bundle =
+            ScenarioBundle::from_parts(scenario_json, terrain_header_json, heights, roads_json)
+                .map_err(js_err)?;
+        Ok(Self {
+            sim: Sim::new(Arc::new(bundle), seed),
+            scratch: Vec::new(),
+        })
+    }
+
+    #[wasm_bindgen(js_name = engineVersion)]
+    pub fn engine_version() -> String {
+        skein_engine::ENGINE_VERSION.to_owned()
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.sim.tick()
+    }
+
+    #[wasm_bindgen(js_name = durationTicks)]
+    pub fn duration_ticks(&self) -> u64 {
+        self.sim.duration_ticks()
+    }
+
+    #[wasm_bindgen(js_name = droneCount)]
+    pub fn drone_count(&self) -> u32 {
+        self.sim.drones().len() as u32
+    }
+
+    #[wasm_bindgen(js_name = vehicleCount)]
+    pub fn vehicle_count(&self) -> u32 {
+        self.sim.vehicles().len() as u32
+    }
+
+    #[wasm_bindgen(js_name = scenarioName)]
+    pub fn scenario_name(&self) -> String {
+        self.sim.bundle().scenario.name.clone()
+    }
+
+    pub fn step(&mut self) {
+        self.sim.step();
+    }
+
+    #[wasm_bindgen(js_name = stepN)]
+    pub fn step_n(&mut self, n: u32) {
+        for _ in 0..n {
+            self.sim.step();
+        }
+    }
+
+    /// Queue an operator input (serde JSON) for the next tick; returns that tick.
+    #[wasm_bindgen(js_name = applyInput)]
+    pub fn apply_input(&mut self, input_json: &str) -> Result<u64, JsError> {
+        let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        Ok(self.sim.apply(input).tick)
+    }
+
+    #[wasm_bindgen(js_name = scheduleInput)]
+    pub fn schedule_input(&mut self, tick: u64, input_json: &str) -> Result<(), JsError> {
+        let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        self.sim
+            .schedule(ScheduledInput { tick, input })
+            .map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = clearPendingInputs)]
+    pub fn clear_pending_inputs(&mut self) {
+        self.sim.clear_pending_inputs();
+    }
+
+    #[wasm_bindgen(js_name = digestHex)]
+    pub fn digest_hex(&self) -> String {
+        self.sim.digest_hex()
+    }
+
+    pub fn snapshot(&self) -> Vec<u8> {
+        self.sim.snapshot()
+    }
+
+    #[wasm_bindgen(js_name = loadSnapshot)]
+    pub fn load_snapshot(&mut self, bytes: &[u8]) -> Result<(), JsError> {
+        self.sim.load_snapshot(bytes).map_err(js_err)
+    }
+
+    pub fn drones(&mut self) -> js_sys::Float32Array {
+        self.sim.write_drones(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    pub fn vehicles(&mut self) -> js_sys::Float32Array {
+        self.sim.write_vehicles(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    #[wasm_bindgen(js_name = fleetPicture)]
+    pub fn fleet_picture(&mut self) -> js_sys::Float32Array {
+        self.sim.write_fleet_picture(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    #[wasm_bindgen(js_name = drainEventsJson)]
+    pub fn drain_events_json(&mut self) -> String {
+        serde_json::to_string(&self.sim.drain_events()).unwrap_or_else(|_| "[]".to_owned())
+    }
+
+    #[wasm_bindgen(js_name = droneInfoJson)]
+    pub fn drone_info_json(&self, id: u32) -> Option<String> {
+        self.sim
+            .drone_info(id)
+            .and_then(|info| serde_json::to_string(&info).ok())
+    }
+}

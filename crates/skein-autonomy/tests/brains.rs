@@ -1,0 +1,207 @@
+use skein_autonomy::{DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain};
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::msg::{Dest, GROUND_STATION, Message, OperatorInput, PatrolArea, Payload};
+use skein_model::params::DroneParams;
+use skein_model::rng::AgentKey;
+use skein_model::roads::RoadGraph;
+use skein_model::terrain::Terrain;
+use skein_model::view::{
+    Intents, LocalView, MissionPublic, NavState, PublicMap, Reason, StationIntents, StationView,
+};
+
+struct World {
+    terrain: Terrain,
+    roads: RoadGraph,
+    mission: MissionPublic,
+    params: DroneParams,
+}
+
+fn world() -> World {
+    // 1,000 m square, flat at 500 m.
+    let area = PatrolArea {
+        center: Vec2::new(500.0, 500.0),
+        radius: 250.0,
+    };
+    World {
+        terrain: Terrain::from_heights("flat", 101, 101, 10.0, vec![500.0; 101 * 101]).unwrap(),
+        roads: RoadGraph::empty(),
+        mission: MissionPublic {
+            ground_station: Vec2::new(500.0, 500.0),
+            initial_patrol: area,
+        },
+        params: DroneParams::default(),
+    }
+}
+
+fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -> LocalView<'a> {
+    LocalView {
+        tick,
+        dt: 0.1,
+        id,
+        nav: NavState {
+            pos: pos.with_up(750.0),
+            vel: Vec3::ZERO,
+        },
+        inbox,
+        map: PublicMap {
+            terrain: &w.terrain,
+            roads: &w.roads,
+        },
+        mission: &w.mission,
+        params: &w.params,
+        rng_key: AgentKey::derive(9, id),
+    }
+}
+
+fn area_msg(from: u32, seq: u64, center: Vec2) -> Message {
+    Message {
+        from,
+        to: Dest::Broadcast,
+        sent_tick: 1,
+        payload: Payload::PatrolArea {
+            area: PatrolArea {
+                center,
+                radius: 100.0,
+            },
+            seq,
+        },
+    }
+}
+
+#[test]
+fn patrol_picks_waypoints_inside_the_area() {
+    let w = world();
+    for tick in 0..200 {
+        let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+        let mut out = Intents::default();
+        brain.decide(&view(&w, tick, 3, Vec2::new(500.0, 500.0), &[]), &mut out);
+        let wp = brain.waypoint().unwrap();
+        assert!((wp - Vec2::new(500.0, 500.0)).norm() <= 250.0 + 1e-9);
+        assert_eq!(out.motion.unwrap().goal, wp);
+        assert_eq!(out.motion.unwrap().agl, w.params.search_agl);
+    }
+}
+
+#[test]
+fn patrol_waypoints_keep_a_margin_from_the_tile_edge() {
+    let w = world();
+    let mut brain = PatrolBrain::new(PatrolArea {
+        center: Vec2::new(0.0, 0.0),
+        radius: 400.0,
+    });
+    for tick in 0..200 {
+        let mut out = Intents::default();
+        let here = brain.waypoint().unwrap_or(Vec2::new(10.0, 10.0));
+        brain.decide(&view(&w, tick, 4, here, &[]), &mut out);
+        let wp = brain.waypoint().unwrap();
+        assert!(
+            (200.0..=800.0).contains(&wp.e) && (200.0..=800.0).contains(&wp.n),
+            "{wp:?}"
+        );
+    }
+}
+
+#[test]
+fn patrol_adopts_only_newer_areas_from_the_ground_station() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    let mut out = Intents::default();
+    let from_peer = [area_msg(3, 5, Vec2::new(100.0, 100.0))];
+    brain.decide(
+        &view(&w, 1, 1, Vec2::new(500.0, 500.0), &from_peer),
+        &mut out,
+    );
+    assert_eq!(brain.area(), w.mission.initial_patrol);
+
+    let newer = [area_msg(GROUND_STATION, 5, Vec2::new(300.0, 300.0))];
+    brain.decide(&view(&w, 2, 1, Vec2::new(500.0, 500.0), &newer), &mut out);
+    assert_eq!(brain.area().center, Vec2::new(300.0, 300.0));
+    assert_eq!(out.record.reason, Reason::NewPatrolArea);
+    assert_eq!(out.record.last_change_tick, 2);
+
+    let older = [area_msg(GROUND_STATION, 4, Vec2::new(700.0, 700.0))];
+    brain.decide(&view(&w, 3, 1, Vec2::new(500.0, 500.0), &older), &mut out);
+    assert_eq!(brain.area().center, Vec2::new(300.0, 300.0));
+}
+
+#[test]
+fn arriving_selects_a_new_waypoint() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    let mut out = Intents::default();
+    brain.decide(&view(&w, 1, 2, Vec2::new(500.0, 500.0), &[]), &mut out);
+    let first = brain.waypoint().unwrap();
+    brain.decide(&view(&w, 2, 2, first, &[]), &mut out);
+    assert_ne!(brain.waypoint().unwrap(), first);
+    assert_eq!(out.record.reason, Reason::ReachedWaypoint);
+}
+
+#[test]
+fn heartbeat_once_per_period() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    let mut beats = 0;
+    for tick in 0..100 {
+        let mut out = Intents::default();
+        brain.decide(&view(&w, tick, 7, Vec2::new(500.0, 500.0), &[]), &mut out);
+        beats += out
+            .outbox
+            .iter()
+            .filter(|o| matches!(o.payload, Payload::Heartbeat { .. }))
+            .count();
+    }
+    assert_eq!(beats as u64, 100 / HEARTBEAT_PERIOD_TICKS);
+}
+
+#[test]
+fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
+    let w = world();
+    let map = PublicMap {
+        terrain: &w.terrain,
+        roads: &w.roads,
+    };
+    let beat = |sent_tick, e| Message {
+        from: 4,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Heartbeat {
+            pos: Vec3::new(e, 0.0, 0.0),
+            vel: Vec3::ZERO,
+        },
+    };
+    let mut station = StationBrain::default();
+    let mut out = StationIntents::default();
+    let inbox = [beat(20, 2.0), beat(10, 1.0)];
+    let first = OperatorInput::SetPatrolArea(PatrolArea {
+        center: Vec2::new(1.0, 1.0),
+        radius: 10.0,
+    });
+    let second = OperatorInput::SetPatrolArea(PatrolArea {
+        center: Vec2::new(2.0, 2.0),
+        radius: 10.0,
+    });
+    let inputs = [first, second];
+    station.decide(
+        &StationView {
+            tick: 21,
+            dt: 0.1,
+            inbox: &inbox,
+            operator_inputs: &inputs,
+            map,
+            mission: &w.mission,
+        },
+        &mut out,
+    );
+    let entry = station.fleet()[&4];
+    assert_eq!((entry.reported_tick, entry.pos.e), (20, 2.0));
+    let seqs: Vec<u64> = out
+        .outbox
+        .iter()
+        .map(|o| match o.payload {
+            Payload::PatrolArea { seq, .. } => seq,
+            Payload::Heartbeat { .. } => panic!("station sends no heartbeats"),
+        })
+        .collect();
+    assert_eq!(seqs, vec![1, 2]);
+    assert!(out.outbox.iter().all(|o| o.to == Dest::Broadcast));
+}

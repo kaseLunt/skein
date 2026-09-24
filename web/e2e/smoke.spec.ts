@@ -1,0 +1,173 @@
+import { type BrowserContext, expect, test } from '@playwright/test';
+
+type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: number } };
+
+interface TestStore {
+  getState(): {
+    curr: { tick: number; drones: Float32Array; vehicles: Float32Array } | null;
+    session: { durationTicks: number; drones: number; vehicles: number; scenario: { name: string } } | null;
+    transport: { send(input: PatrolInput): void; query(kind: 'digest', id: number): Promise<string> } | null;
+    playing: boolean;
+    seek(tick: number): Promise<void>;
+    setRate(ticksPerSecond: number): void;
+    play(): void;
+    pause(): void;
+  };
+}
+
+declare global {
+  interface Window {
+    __skeinStore: TestStore;
+  }
+}
+
+test('loads the test world, renders and simulates without errors', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
+  await expect(page.getByTestId('clock')).not.toHaveText('00:00');
+  expect(errors).toEqual([]);
+});
+
+test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
+  const sample = () =>
+    page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      const drones = Array.from(s.curr!.drones);
+      return {
+        name: s.session!.scenario.name,
+        drones: s.session!.drones,
+        vehicles: s.session!.vehicles,
+        droneFloats: drones.length,
+        vehicleFloats: s.curr!.vehicles.length,
+        playing: s.playing,
+        tick: s.curr!.tick,
+        // e, n, u of every drone (DRONE_STRIDE 6: e, n, u, heading, speed, activity).
+        positions: drones.filter((_, i) => i % 6 < 3),
+      };
+    });
+  const first = await sample();
+  expect(first.name).toContain('Valley Watch');
+  expect({ drones: first.drones, vehicles: first.vehicles }).toEqual({ drones: 50, vehicles: 12 });
+  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (4) floats per frame.
+  expect({ droneFloats: first.droneFloats, vehicleFloats: first.vehicleFloats }).toEqual({
+    droneFloats: 300,
+    vehicleFloats: 48,
+  });
+  expect(first.playing).toBe(true);
+  await page.waitForTimeout(1_200);
+  const later = await sample();
+  expect(later.tick).toBeGreaterThan(first.tick);
+  expect(later.droneFloats).toBe(300);
+  expect(later.vehicleFloats).toBe(48);
+  expect(later.positions).not.toEqual(first.positions);
+  expect(errors).toEqual([]);
+});
+
+test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const ticks = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(1234);
+    const a = window.__skeinStore.getState().curr?.tick;
+    await s.seek(10);
+    const b = window.__skeinStore.getState().curr?.tick;
+    await s.seek(10_000_000);
+    const c = window.__skeinStore.getState().curr?.tick;
+    return [a, b, c, s.session?.durationTicks];
+  });
+  expect(ticks).toEqual([1234, 10, 6000, 6000]);
+});
+
+test('rapid seeks settle on the last target', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const tick = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await Promise.all([s.seek(500), s.seek(3000), s.seek(1500), s.seek(4200)]);
+    return window.__skeinStore.getState().curr?.tick;
+  });
+  expect(tick).toBe(4200);
+});
+
+type Step = { seek: number } | { input: PatrolInput };
+
+/** Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest. */
+async function digestAfter(context: BrowserContext, steps: Step[]): Promise<string> {
+  const page = await context.newPage();
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const digest = await page.evaluate(async (list) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const transport = s.transport!;
+    for (const step of list) {
+      // Worker messages are ordered, so an input sent here is applied before the next seek runs.
+      if ('seek' in step) await s.seek(step.seek);
+      else transport.send(step.input);
+    }
+    return transport.query('digest', 0);
+  }, steps);
+  await page.close();
+  return digest;
+}
+
+test('seek and branch equal direct simulation', async ({ context }) => {
+  // A restores from a snapshot a later seek created; B runs straight from the start.
+  const restored = await digestAfter(context, [{ seek: 3000 }, { seek: 1234 }]);
+  const direct = await digestAfter(context, [{ seek: 1234 }]);
+  expect(restored).toMatch(/^[0-9a-f]{64}$/);
+  expect(restored).toBe(direct);
+
+  // An input after seeking back branches the timeline: the old future and its snapshots are gone.
+  const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  const branched = await digestAfter(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
+  const straight = await digestAfter(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
+  expect(branched).toMatch(/^[0-9a-f]{64}$/);
+  expect(branched).toBe(straight);
+  // The input changed the outcome, so equality above is not vacuous.
+  expect(branched).not.toBe(await digestAfter(context, [{ seek: 2000 }]));
+});
+
+test('playback continues after reaching the end and seeking back', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.setRate(160);
+    s.play();
+    await s.seek(s.session!.durationTicks);
+    // Stay at the end long enough for the worker's loop to run there.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await s.seek(100);
+  });
+  // No Play press in between: the simulation must move on by itself.
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 100, undefined, {
+    timeout: 5_000,
+  });
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
+});
+
+test('shows a readable error for a missing scenario', async ({ page }) => {
+  await page.goto('/?scenario=/does-not-exist.json');
+  const alert = page.getByRole('alert');
+  await expect(alert).toContainText('Could not start the simulation');
+  await expect(alert).toContainText('does-not-exist.json');
+  await expect(alert).toContainText('not found');
+});

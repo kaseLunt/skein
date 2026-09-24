@@ -1,0 +1,80 @@
+import { expect, test } from 'vitest';
+import type { FromWorker, ToWorker } from '../worker/protocol';
+import type { Frame } from './frame';
+import { WorkerTransport, type WorkerLike } from './workerTransport';
+
+class FakeWorker implements WorkerLike {
+  sent: ToWorker[] = [];
+  private listener?: (e: MessageEvent<FromWorker>) => void;
+  private errorListener?: (e: ErrorEvent) => void;
+  postMessage(msg: ToWorker): void {
+    this.sent.push(msg);
+  }
+  addEventListener(type: 'message', cb: (e: MessageEvent<FromWorker>) => void): void;
+  addEventListener(type: 'error', cb: (e: ErrorEvent) => void): void;
+  addEventListener(type: 'message' | 'error', cb: ((e: MessageEvent<FromWorker>) => void) | ((e: ErrorEvent) => void)): void {
+    if (type === 'message') this.listener = cb as (e: MessageEvent<FromWorker>) => void;
+    else this.errorListener = cb as (e: ErrorEvent) => void;
+  }
+  terminate(): void {}
+  emit(msg: FromWorker): void {
+    this.listener?.({ data: msg } as MessageEvent<FromWorker>);
+  }
+  /** The worker's own `error` event: an uncaught exception, a WASM trap or a failed load. */
+  crash(message?: string): void {
+    this.errorListener?.({ message } as ErrorEvent);
+  }
+  seeks(): Extract<ToWorker, { type: 'seek' }>[] {
+    return this.sent.filter((m): m is Extract<ToWorker, { type: 'seek' }> => m.type === 'seek');
+  }
+}
+
+test('coalesces seeks to the most recent target', async () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const first = t.seek(100);
+  const second = t.seek(200);
+  const third = t.seek(300);
+  expect(w.seeks().map((m) => m.tick)).toEqual([100]);
+  w.emit({ type: 'seeked', requestId: w.seeks()[0].requestId });
+  await first;
+  expect(w.seeks().map((m) => m.tick)).toEqual([100, 300]);
+  w.emit({ type: 'seeked', requestId: w.seeks()[1].requestId });
+  await Promise.all([second, third]);
+});
+
+test('rejects a request when the worker reports its error', async () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const started = t.start('/missing.json', 1n);
+  const msg = w.sent[0] as Extract<ToWorker, { type: 'start' }>;
+  w.emit({ type: 'error', requestId: msg.requestId, message: 'could not load scenario' });
+  await expect(started).rejects.toThrow('could not load scenario');
+});
+
+test('delivers frames and unsolicited errors to listeners until unsubscribed', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const frames: number[] = [];
+  const errors: string[] = [];
+  const off = t.onFrame((f) => frames.push(f.tick));
+  t.onError((m) => errors.push(m));
+  const frame = { tick: 5 } as Frame;
+  w.emit({ type: 'frame', frame });
+  off();
+  w.emit({ type: 'frame', frame });
+  w.emit({ type: 'error', message: 'boom' });
+  expect(frames).toEqual([5]);
+  expect(errors).toEqual(['boom']);
+});
+
+test('forwards the worker error event to error listeners', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const errors: string[] = [];
+  t.onError((m) => errors.push(m));
+  w.crash('Uncaught RuntimeError: unreachable');
+  // A module that fails to load raises an error event without a message.
+  w.crash();
+  expect(errors).toEqual(['Uncaught RuntimeError: unreachable', 'the simulation worker stopped unexpectedly']);
+});

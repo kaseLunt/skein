@@ -1,0 +1,106 @@
+//! M0 patrol: fly random waypoints inside the current patrol area and report position at 1 Hz.
+
+use crate::DroneAutonomy;
+use core::f64::consts::TAU;
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec2;
+use skein_model::msg::{Dest, GROUND_STATION, PatrolArea, Payload};
+use skein_model::view::{
+    Activity, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
+};
+
+pub const ARRIVAL_RADIUS_M: f64 = 40.0;
+pub const HEARTBEAT_PERIOD_TICKS: u64 = 10;
+pub const EDGE_MARGIN_M: f64 = 200.0;
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PatrolBrain {
+    area: PatrolArea,
+    area_seq: Option<u64>,
+    waypoint: Option<Vec2>,
+    record: DecisionRecord,
+}
+
+impl PatrolBrain {
+    pub fn new(area: PatrolArea) -> Self {
+        Self {
+            area,
+            area_seq: None,
+            waypoint: None,
+            record: DecisionRecord::default(),
+        }
+    }
+
+    pub fn area(&self) -> PatrolArea {
+        self.area
+    }
+
+    pub fn waypoint(&self) -> Option<Vec2> {
+        self.waypoint
+    }
+
+    fn change(&mut self, tick: u64, reason: Reason) {
+        self.record.reason = reason;
+        self.record.last_change_tick = tick;
+    }
+}
+
+impl DroneAutonomy for PatrolBrain {
+    fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        for msg in view.inbox {
+            if msg.from != GROUND_STATION {
+                continue;
+            }
+            if let Payload::PatrolArea { area, seq } = msg.payload
+                && self.area_seq.is_none_or(|s| seq > s)
+            {
+                self.area = area;
+                self.area_seq = Some(seq);
+                self.waypoint = None;
+                self.change(view.tick, Reason::NewPatrolArea);
+            }
+        }
+
+        let here = view.nav.pos.horiz();
+        if let Some(wp) = self.waypoint
+            && (wp - here).norm() < ARRIVAL_RADIUS_M
+        {
+            self.waypoint = None;
+            self.change(view.tick, Reason::ReachedWaypoint);
+        }
+
+        let waypoint = match self.waypoint {
+            Some(wp) => wp,
+            None => {
+                let mut rng = view.rng();
+                let radius = self.area.radius * rng.unit().sqrt();
+                let theta = TAU * rng.unit();
+                let candidate = self.area.center + Vec2::from_heading(theta) * radius;
+                let wp = view.map.terrain.clamp_with_margin(candidate, EDGE_MARGIN_M);
+                if self.record.activity == Activity::Idle {
+                    self.change(view.tick, Reason::Started);
+                }
+                self.record.activity = Activity::Patrol;
+                self.waypoint = Some(wp);
+                wp
+            }
+        };
+        self.record.target = Some(waypoint);
+        out.motion = Some(MotionCommand {
+            goal: waypoint,
+            agl: view.params.search_agl,
+            speed: view.params.cruise_speed,
+        });
+
+        if (view.tick + u64::from(view.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Heartbeat {
+                    pos: view.nav.pos,
+                    vel: view.nav.vel,
+                },
+            });
+        }
+        out.record = self.record.clone();
+    }
+}

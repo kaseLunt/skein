@@ -1,0 +1,120 @@
+use skein_cli::{bench_los, digest_stream, load_bundle, read_inputs, run, write_test_world};
+use skein_engine::testworld::{test_ridges_bundle, test_ridges_files};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+fn repo() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
+}
+
+#[test]
+fn committed_test_world_matches_the_generator() {
+    let f = test_ridges_files();
+    let dir = repo().join("scenarios");
+    let read = |p: &str| std::fs::read_to_string(dir.join(p)).unwrap();
+    assert_eq!(read("test-ridges.json"), format!("{}\n", f.scenario_json));
+    assert_eq!(
+        read("tiles/test-ridges/tile.json"),
+        format!("{}\n", f.terrain_header_json)
+    );
+    assert_eq!(
+        read("tiles/test-ridges/roads.json"),
+        format!("{}\n", f.roads_json)
+    );
+    assert_eq!(
+        std::fs::read(dir.join("tiles/test-ridges/height.u16")).unwrap(),
+        f.heights
+    );
+}
+
+#[test]
+fn loads_the_committed_scenario_like_the_generator() {
+    let loaded = load_bundle(&repo().join("scenarios/test-ridges.json")).unwrap();
+    assert_eq!(loaded, test_ridges_bundle());
+}
+
+#[test]
+fn reports_missing_and_broken_files_by_name() {
+    let err = load_bundle(Path::new("no/such/scenario.json")).unwrap_err();
+    assert!(err.to_string().contains("scenario.json"), "{err}");
+    let tmp = std::env::temp_dir().join("skein-cli-broken");
+    std::fs::create_dir_all(&tmp).unwrap();
+    let bad = tmp.join("bad.json");
+    std::fs::write(&bad, "{").unwrap();
+    let err = load_bundle(&bad).unwrap_err();
+    assert!(
+        err.to_string().contains("bad.json") && err.to_string().contains("scenario JSON"),
+        "{err}"
+    );
+}
+
+/// A fresh copy of the test world in its own temporary directory.
+fn world_copy(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    write_test_world(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn blames_a_truncated_height_file() {
+    let dir = world_copy("skein-cli-truncated-heights");
+    let heights = dir.join("tiles/test-ridges/height.u16");
+    let bytes = std::fs::read(&heights).unwrap();
+    std::fs::write(&heights, &bytes[..100]).unwrap();
+    let err = load_bundle(&dir.join("test-ridges.json"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("height.u16"), "{err}");
+    assert!(err.contains("bytes of heights"), "{err}");
+}
+
+#[test]
+fn blames_a_broken_road_file_and_not_the_scenario() {
+    let dir = world_copy("skein-cli-broken-roads");
+    std::fs::write(dir.join("tiles/test-ridges/roads.json"), "[").unwrap();
+    let err = load_bundle(&dir.join("test-ridges.json"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("roads.json"), "{err}");
+    assert!(!err.contains("test-ridges.json"), "{err}");
+}
+
+#[test]
+fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
+    let bundle = Arc::new(test_ridges_bundle());
+    let inputs = read_inputs(Some(
+        &repo().join("scenarios/inputs/test-ridges-parity.json"),
+    ))
+    .unwrap();
+    assert_eq!(inputs.len(), 3);
+    let with = digest_stream(bundle.clone(), 7, 200, &inputs).unwrap();
+    let without = digest_stream(bundle.clone(), 7, 200, &[]).unwrap();
+    assert_eq!(with.digests.len(), 200);
+    assert_eq!(
+        with.digests,
+        digest_stream(bundle.clone(), 7, 200, &inputs)
+            .unwrap()
+            .digests
+    );
+    // Pending inputs are part of the state, so the streams differ from the first tick.
+    assert_ne!(with.digests[0], without.digests[0]);
+    let summary = run(bundle, 7, 200, &inputs).unwrap();
+    assert_eq!(summary.final_digest, with.digests[199]);
+    assert_eq!(summary.metrics.inputs_applied, 2);
+}
+
+#[test]
+fn los_bench_counts_pairs_in_range() {
+    let r = bench_los(&test_ridges_bundle(), 20, 1_000_000.0, 1, 1);
+    assert_eq!(r.pairs_in_range, 190);
+}
+
+#[test]
+fn writes_the_test_world_files() {
+    let tmp = std::env::temp_dir().join("skein-cli-world");
+    let _ = std::fs::remove_dir_all(&tmp);
+    let written = write_test_world(&tmp).unwrap();
+    assert_eq!(written.len(), 4);
+    assert!(load_bundle(&tmp.join("test-ridges.json")).is_ok());
+}

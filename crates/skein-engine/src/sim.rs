@@ -1,0 +1,656 @@
+//! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
+
+use crate::channel::{ChannelModel, IdealChannel};
+use crate::kinematics::{self, Kinematics};
+use crate::scenario::ScenarioBundle;
+use crate::vehicles::{self, VehicleState};
+use crate::{DT, TICK_HZ};
+use core::f64::consts::TAU;
+use serde::{Deserialize, Serialize};
+use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain};
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
+use skein_model::rng::{self, AgentKey, Stream};
+use skein_model::view::{
+    DecisionRecord, Intents, LocalView, MissionPublic, MotionCommand, NavState, PublicMap,
+    StationIntents, StationView,
+};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+/// The decision policy running on a drone. New policies (M1 custody, M5 baselines) are new variants.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum DroneBrain {
+    Patrol(PatrolBrain),
+}
+
+impl DroneBrain {
+    fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        match self {
+            Self::Patrol(b) => b.decide(view, out),
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct DroneSlot {
+    pub id: NodeId,
+    pub kin: Kinematics,
+    pub brain: DroneBrain,
+    /// The command decided last tick, flown this tick.
+    pub command: Option<MotionCommand>,
+    pub record: DecisionRecord,
+    rng_key: AgentKey,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Metrics {
+    pub clearance_interventions: u64,
+    pub messages_sent: u64,
+    pub messages_delivered: u64,
+    pub inputs_applied: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct SimState {
+    pub(crate) tick: u64,
+    pub(crate) seed: u64,
+    pub(crate) drones: Vec<DroneSlot>,
+    pub(crate) vehicles: Vec<VehicleState>,
+    pub(crate) station: StationBrain,
+    pub(crate) channel: ChannelModel,
+    pub(crate) pending: Vec<ScheduledInput>,
+    pub(crate) metrics: Metrics,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Event {
+    pub tick: u64,
+    pub kind: EventKind,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub enum EventKind {
+    OperatorInput(OperatorInput),
+    ClearanceGuard { drone: NodeId },
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum SimError {
+    InputInPast { tick: u64, current: u64 },
+    Snapshot(String),
+}
+
+impl std::fmt::Display for SimError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::InputInPast { tick, current } => {
+                write!(
+                    f,
+                    "input scheduled for tick {tick}, but the simulation is already at tick {current}"
+                )
+            }
+            Self::Snapshot(m) => write!(f, "snapshot: {m}"),
+        }
+    }
+}
+
+impl std::error::Error for SimError {}
+
+pub struct Sim {
+    bundle: Arc<ScenarioBundle>,
+    mission: MissionPublic,
+    pub(crate) state: SimState,
+    inboxes: Vec<Vec<Message>>,
+    intents: Vec<Intents>,
+    station_intents: StationIntents,
+    due_inputs: Vec<OperatorInput>,
+    events: Vec<Event>,
+    /// Test hook: run decisions in reverse order to prove order independence.
+    pub(crate) decide_reversed: bool,
+}
+
+impl Sim {
+    pub fn new(bundle: Arc<ScenarioBundle>, seed: u64) -> Self {
+        let sc = &bundle.scenario;
+        let drones: Vec<DroneSlot> = (1..=sc.fleet.count)
+            .map(|id| {
+                let key = u64::from(id);
+                let a = rng::unit(rng::draw(seed, Stream::DroneLaunch, key, 0, 0));
+                let b = rng::unit(rng::draw(seed, Stream::DroneLaunch, key, 0, 1));
+                let offset = Vec2::from_heading(TAU * b) * (sc.fleet.launch_radius * a.sqrt());
+                let p = bundle.terrain.clamp(sc.fleet.launch_center + offset);
+                let pos = p.with_up(bundle.terrain.height_at(p) + sc.drone.search_agl);
+                DroneSlot {
+                    id,
+                    kin: Kinematics {
+                        pos,
+                        vel: Vec3::ZERO,
+                    },
+                    brain: DroneBrain::Patrol(PatrolBrain::new(sc.patrol)),
+                    command: None,
+                    record: DecisionRecord::default(),
+                    rng_key: AgentKey::derive(seed, id),
+                }
+            })
+            .collect();
+        let vehicles = (0..sc.vehicles.count)
+            .map(|i| vehicles::spawn(&bundle.roads, seed, i))
+            .collect();
+        let mission = MissionPublic {
+            ground_station: sc.ground_station,
+            initial_patrol: sc.patrol,
+        };
+        let n = drones.len();
+        Self {
+            mission,
+            state: SimState {
+                tick: 0,
+                seed,
+                drones,
+                vehicles,
+                station: StationBrain::default(),
+                channel: ChannelModel::Ideal(IdealChannel::default()),
+                pending: Vec::new(),
+                metrics: Metrics::default(),
+            },
+            inboxes: vec![Vec::new(); n + 1],
+            intents: vec![Intents::default(); n],
+            station_intents: StationIntents::default(),
+            due_inputs: Vec::new(),
+            events: Vec::new(),
+            decide_reversed: false,
+            bundle,
+        }
+    }
+
+    pub fn bundle(&self) -> &ScenarioBundle {
+        &self.bundle
+    }
+    pub fn tick(&self) -> u64 {
+        self.state.tick
+    }
+    pub fn seed(&self) -> u64 {
+        self.state.seed
+    }
+    pub fn tick_hz(&self) -> u32 {
+        TICK_HZ
+    }
+    pub fn duration_ticks(&self) -> u64 {
+        self.bundle.duration_ticks()
+    }
+    pub fn drones(&self) -> &[DroneSlot] {
+        &self.state.drones
+    }
+    pub fn drone(&self, id: NodeId) -> Option<&DroneSlot> {
+        self.state.drones.get((id as usize).checked_sub(1)?)
+    }
+    pub fn vehicles(&self) -> &[VehicleState] {
+        &self.state.vehicles
+    }
+    pub fn station_fleet(&self) -> &BTreeMap<NodeId, FleetEntry> {
+        self.state.station.fleet()
+    }
+    pub fn metrics(&self) -> &Metrics {
+        &self.state.metrics
+    }
+    pub fn pending_inputs(&self) -> &[ScheduledInput] {
+        &self.state.pending
+    }
+    pub fn drain_events(&mut self) -> Vec<Event> {
+        std::mem::take(&mut self.events)
+    }
+
+    /// Queue an operator input for the next tick and return its scheduled form for the session log.
+    pub fn apply(&mut self, input: OperatorInput) -> ScheduledInput {
+        let s = ScheduledInput {
+            tick: self.state.tick + 1,
+            input,
+        };
+        self.insert_pending(s.clone());
+        s
+    }
+
+    /// Queue an input for a future tick (replay). Inputs for the same tick keep insertion order.
+    pub fn schedule(&mut self, s: ScheduledInput) -> Result<(), SimError> {
+        if s.tick <= self.state.tick {
+            return Err(SimError::InputInPast {
+                tick: s.tick,
+                current: self.state.tick,
+            });
+        }
+        self.insert_pending(s);
+        Ok(())
+    }
+
+    pub fn clear_pending_inputs(&mut self) {
+        self.state.pending.clear();
+    }
+
+    fn insert_pending(&mut self, s: ScheduledInput) {
+        let at = self.state.pending.partition_point(|p| p.tick <= s.tick);
+        self.state.pending.insert(at, s);
+    }
+
+    /// Advance one tick in the fixed order of spec §5.1.
+    pub fn step(&mut self) {
+        let t = self.state.tick + 1;
+        let bundle = Arc::clone(&self.bundle);
+        let terrain = &bundle.terrain;
+        let roads = &bundle.roads;
+        let params = &bundle.scenario.drone;
+        let seed = self.state.seed;
+        let st = &mut self.state;
+
+        // 1. Operator inputs scheduled for this tick.
+        let due = st.pending.partition_point(|p| p.tick <= t);
+        self.due_inputs.clear();
+        for s in st.pending.drain(..due) {
+            self.events.push(Event {
+                tick: t,
+                kind: EventKind::OperatorInput(s.input.clone()),
+            });
+            self.due_inputs.push(s.input);
+        }
+        st.metrics.inputs_applied += self.due_inputs.len() as u64;
+
+        // 2. World truth advances under last tick's commands.
+        for (i, v) in st.vehicles.iter_mut().enumerate() {
+            vehicles::step(v, roads, seed, i as u32, DT);
+        }
+        for d in &mut st.drones {
+            if kinematics::step(&mut d.kin, d.command.as_ref(), params, terrain, DT) {
+                st.metrics.clearance_interventions += 1;
+                self.events.push(Event {
+                    tick: t,
+                    kind: EventKind::ClearanceGuard { drone: d.id },
+                });
+            }
+        }
+
+        // 3. Sensing arrives in M1.
+
+        // 4. Deliver messages sent during the previous tick.
+        st.metrics.messages_delivered += st.channel.deliver(t, &mut self.inboxes);
+
+        // 5. Every drone decides against the same frozen state.
+        let map = PublicMap { terrain, roads };
+        let n = st.drones.len();
+        for k in 0..n {
+            let i = if self.decide_reversed { n - 1 - k } else { k };
+            let d = &mut st.drones[i];
+            let view = LocalView {
+                tick: t,
+                dt: DT,
+                id: d.id,
+                nav: NavState {
+                    pos: d.kin.pos,
+                    vel: d.kin.vel,
+                },
+                inbox: &self.inboxes[d.id as usize],
+                map,
+                mission: &self.mission,
+                params,
+                rng_key: d.rng_key,
+            };
+            let out = &mut self.intents[i];
+            out.clear();
+            d.brain.decide(&view, out);
+        }
+
+        // 6. Apply every drone's intents together.
+        for (d, out) in st.drones.iter_mut().zip(self.intents.iter_mut()) {
+            d.command = out.motion;
+            d.record = out.record.clone();
+            for o in out.outbox.drain(..) {
+                st.channel.send(Message {
+                    from: d.id,
+                    to: o.to,
+                    sent_tick: t,
+                    payload: o.payload,
+                });
+                st.metrics.messages_sent += 1;
+            }
+        }
+
+        // 7. The ground station processes what it received and relays operator intent.
+        let station_view = StationView {
+            tick: t,
+            dt: DT,
+            inbox: &self.inboxes[GROUND_STATION as usize],
+            operator_inputs: &self.due_inputs,
+            map,
+            mission: &self.mission,
+        };
+        self.station_intents.outbox.clear();
+        st.station.decide(&station_view, &mut self.station_intents);
+        for o in self.station_intents.outbox.drain(..) {
+            st.channel.send(Message {
+                from: GROUND_STATION,
+                to: o.to,
+                sent_tick: t,
+                payload: o.payload,
+            });
+            st.metrics.messages_sent += 1;
+        }
+
+        // 8. Inboxes are consumed.
+        for inbox in &mut self.inboxes {
+            inbox.clear();
+        }
+        st.tick = t;
+    }
+}
+
+const SNAPSHOT_FORMAT: u32 = 1;
+
+#[derive(Serialize)]
+struct SnapshotRef<'a> {
+    format: u32,
+    scenario: &'a str,
+    drones: u32,
+    vehicles: u32,
+    state: &'a SimState,
+}
+
+#[derive(Deserialize)]
+struct SnapshotOwned {
+    format: u32,
+    scenario: String,
+    drones: u32,
+    vehicles: u32,
+    state: SimState,
+}
+
+/// What the "why?" query returns for one drone.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DroneInfo {
+    pub id: NodeId,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub record: DecisionRecord,
+    pub command: Option<MotionCommand>,
+}
+
+impl Sim {
+    /// BLAKE3 digest of the complete simulation state.
+    pub fn digest(&self) -> [u8; 32] {
+        let bytes = postcard::to_allocvec(&self.state).expect("simulation state always serializes");
+        *blake3::hash(&bytes).as_bytes()
+    }
+
+    pub fn digest_hex(&self) -> String {
+        blake3::Hash::from(self.digest()).to_hex().to_string()
+    }
+
+    pub fn snapshot(&self) -> Vec<u8> {
+        let sc = &self.bundle.scenario;
+        postcard::to_allocvec(&SnapshotRef {
+            format: SNAPSHOT_FORMAT,
+            scenario: &sc.name,
+            drones: sc.fleet.count,
+            vehicles: sc.vehicles.count,
+            state: &self.state,
+        })
+        .expect("snapshot always serializes")
+    }
+
+    pub fn load_snapshot(&mut self, bytes: &[u8]) -> Result<(), SimError> {
+        let snap: SnapshotOwned = postcard::from_bytes(bytes)
+            .map_err(|e| SimError::Snapshot(format!("unreadable snapshot: {e}")))?;
+        if snap.format != SNAPSHOT_FORMAT {
+            return Err(SimError::Snapshot(format!(
+                "snapshot format {} is not supported (expected {SNAPSHOT_FORMAT})",
+                snap.format
+            )));
+        }
+        let sc = &self.bundle.scenario;
+        if snap.scenario != sc.name
+            || snap.drones != sc.fleet.count
+            || snap.vehicles != sc.vehicles.count
+            || snap.state.drones.len() != sc.fleet.count as usize
+            || snap.state.vehicles.len() != sc.vehicles.count as usize
+        {
+            return Err(SimError::Snapshot(format!(
+                "snapshot is for \"{}\" with {} drones and {} vehicles, not \"{}\" with {} and {}",
+                snap.scenario,
+                snap.drones,
+                snap.vehicles,
+                sc.name,
+                sc.fleet.count,
+                sc.vehicles.count
+            )));
+        }
+        self.state = snap.state;
+        for inbox in &mut self.inboxes {
+            inbox.clear();
+        }
+        self.events.clear();
+        Ok(())
+    }
+
+    pub fn drone_info(&self, id: NodeId) -> Option<DroneInfo> {
+        self.drone(id).map(|d| DroneInfo {
+            id: d.id,
+            pos: d.kin.pos,
+            vel: d.kin.vel,
+            record: d.record.clone(),
+            command: d.command,
+        })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testworld::test_ridges_bundle;
+    use skein_model::geom::Vec2;
+    use skein_model::msg::PatrolArea;
+    use skein_model::view::Reason;
+
+    fn sim(seed: u64) -> Sim {
+        Sim::new(Arc::new(test_ridges_bundle()), seed)
+    }
+
+    fn area(e: f64, n: f64) -> OperatorInput {
+        OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::new(e, n),
+            radius: 300.0,
+        })
+    }
+
+    fn patrol_area(s: &Sim, id: NodeId) -> PatrolArea {
+        match &s.drone(id).unwrap().brain {
+            DroneBrain::Patrol(b) => b.area(),
+        }
+    }
+
+    #[test]
+    fn heartbeats_build_the_operator_fleet_picture() {
+        let mut s = sim(1);
+        for _ in 0..12 {
+            s.step();
+        }
+        assert_eq!(s.station_fleet().len(), 8);
+        for entry in s.station_fleet().values() {
+            assert!(s.tick() - entry.reported_tick <= 11);
+        }
+        assert!(s.metrics().messages_sent >= 8);
+        assert!(s.metrics().messages_delivered > s.metrics().messages_sent);
+    }
+
+    #[test]
+    fn operator_input_reaches_drones_through_the_ground_station() {
+        let mut s = sim(1);
+        let scheduled = s.apply(area(600.0, 600.0));
+        assert_eq!(scheduled.tick, 1);
+        s.step(); // tick 1: the station relays
+        assert_ne!(patrol_area(&s, 1).center, Vec2::new(600.0, 600.0));
+        s.step(); // tick 2: drones receive it
+        for d in s.drones() {
+            assert_eq!(patrol_area(&s, d.id).center, Vec2::new(600.0, 600.0));
+            assert_eq!(d.record.reason, Reason::NewPatrolArea);
+            assert_eq!(d.record.last_change_tick, 2);
+        }
+        let events = s.drain_events();
+        assert_eq!(events.len(), 1);
+        assert_eq!(events[0].tick, 1);
+        assert!(s.drain_events().is_empty());
+    }
+
+    #[test]
+    fn inputs_in_the_same_tick_apply_in_order_and_the_last_one_wins() {
+        let mut s = sim(1);
+        s.apply(area(600.0, 600.0));
+        s.apply(area(1800.0, 1800.0));
+        s.step();
+        s.step();
+        assert_eq!(patrol_area(&s, 3).center, Vec2::new(1800.0, 1800.0));
+        assert_eq!(s.metrics().inputs_applied, 2);
+    }
+
+    #[test]
+    fn schedule_rejects_the_past_and_clear_drops_pending() {
+        let mut s = sim(1);
+        for _ in 0..5 {
+            s.step();
+        }
+        let past = ScheduledInput {
+            tick: 5,
+            input: area(1.0, 1.0),
+        };
+        assert_eq!(
+            s.schedule(past),
+            Err(SimError::InputInPast {
+                tick: 5,
+                current: 5
+            })
+        );
+        s.schedule(ScheduledInput {
+            tick: 9,
+            input: area(600.0, 600.0),
+        })
+        .unwrap();
+        s.schedule(ScheduledInput {
+            tick: 7,
+            input: area(700.0, 700.0),
+        })
+        .unwrap();
+        assert_eq!(
+            s.pending_inputs()
+                .iter()
+                .map(|p| p.tick)
+                .collect::<Vec<_>>(),
+            vec![7, 9]
+        );
+        s.clear_pending_inputs();
+        assert!(s.pending_inputs().is_empty());
+    }
+
+    #[test]
+    fn decisions_do_not_depend_on_iteration_order() {
+        let bundle = Arc::new(test_ridges_bundle());
+        let mut forward = Sim::new(bundle.clone(), 3);
+        let mut reversed = Sim::new(bundle, 3);
+        reversed.decide_reversed = true;
+        forward.apply(area(800.0, 1600.0));
+        reversed.apply(area(800.0, 1600.0));
+        for _ in 0..600 {
+            forward.step();
+            reversed.step();
+        }
+        assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn a_long_run_stays_finite_and_needs_no_guard() {
+        let mut s = sim(9);
+        for _ in 0..6000 {
+            s.step();
+        }
+        assert_eq!(s.metrics().clearance_interventions, 0);
+        for d in s.drones() {
+            assert!(s.bundle().terrain.contains(d.kin.pos.horiz()));
+            assert!(d.kin.pos.u.is_finite());
+        }
+        assert_eq!(s.vehicles().len(), 4);
+    }
+
+    fn digests(s: &mut Sim, ticks: u64) -> Vec<String> {
+        (0..ticks)
+            .map(|_| {
+                s.step();
+                s.digest_hex()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn same_seed_same_digests_different_seed_different_digests() {
+        let a = digests(&mut sim(4), 1000);
+        assert_eq!(a, digests(&mut sim(4), 1000));
+        assert_ne!(a[999], digests(&mut sim(5), 1000)[999]);
+    }
+
+    #[test]
+    fn restore_resumes_identically_including_pending_inputs() {
+        let mut a = sim(6);
+        a.schedule(ScheduledInput {
+            tick: 700,
+            input: area(900.0, 900.0),
+        })
+        .unwrap();
+        for _ in 0..400 {
+            a.step();
+        }
+        let snap = a.snapshot();
+        let rest_a = digests(&mut a, 600);
+        let mut b = sim(6);
+        b.load_snapshot(&snap).unwrap();
+        assert_eq!(b.tick(), 400);
+        assert_eq!(digests(&mut b, 600), rest_a);
+    }
+
+    #[test]
+    fn clear_and_reschedule_after_restore_matches_a_direct_run() {
+        // The worker's seek: restore an earlier snapshot, drop its pending inputs, reschedule
+        // from the session log.
+        let log = [
+            ScheduledInput {
+                tick: 150,
+                input: area(600.0, 1800.0),
+            },
+            ScheduledInput {
+                tick: 900,
+                input: area(1800.0, 600.0),
+            },
+        ];
+        let mut direct = sim(2);
+        for s in &log {
+            direct.schedule(s.clone()).unwrap();
+        }
+        let mut early = sim(2);
+        early.apply(area(10.0, 10.0)); // an input the log does not contain
+        let mut seeking = sim(2);
+        seeking.load_snapshot(&early.snapshot()).unwrap();
+        seeking.clear_pending_inputs();
+        for s in &log {
+            seeking.schedule(s.clone()).unwrap();
+        }
+        assert_eq!(digests(&mut seeking, 1000), digests(&mut direct, 1000));
+    }
+
+    #[test]
+    fn rejects_foreign_or_corrupt_snapshots() {
+        let mut s = sim(1);
+        assert!(matches!(
+            s.load_snapshot(&[1, 2, 3]),
+            Err(SimError::Snapshot(_))
+        ));
+        let mut other = (*s.bundle()).clone();
+        other.scenario.fleet.count = 3;
+        let foreign = Sim::new(Arc::new(other), 1).snapshot();
+        let err = s.load_snapshot(&foreign).unwrap_err();
+        assert!(err.to_string().contains("3 drones"), "{err}");
+    }
+}

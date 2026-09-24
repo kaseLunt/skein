@@ -1,0 +1,40 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Test Ridges",
+  "terrain": "tiles/test-ridges/tile.json",
+  "roads": "tiles/test-ridges/roads.json",
+  "duration_s": 600.0,
+  "ground_station": {
+    "e": 1270.0,
+    "n": 1270.0
+  },
+  "fleet": {
+    "count": 8,
+    "launch_center": {
+      "e": 1270.0,
+      "n": 1270.0
+    },
+    "launch_radius": 200.0
+  },
+  "vehicles": {
+    "count": 4
+  },
+  "patrol": {
+    "center": {
+      "e": 1270.0,
+      "n": 1270.0
+    },
+    "radius": 1000.0
+  },
+  "drone": {
+    "cruise_speed": 18.0,
+    "max_speed": 25.0,
+    "max_accel": 4.0,
+    "max_turn_rate": 1.0471975511965979,
+    "max_climb": 5.0,
+    "max_descent": 5.0,
+    "min_agl": 60.0,
+    "search_agl": 250.0,
+    "max_agl": 400.0
+  }
+}

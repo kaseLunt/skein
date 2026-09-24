@@ -1,0 +1,11 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Valley Watch (M0) — Valley of Fire, NV",
+  "terrain": "tiles/valley-of-fire/tile.json",
+  "roads": "tiles/valley-of-fire/roads.json",
+  "duration_s": 1200.0,
+  "ground_station": { "e": 5115.0, "n": 5115.0 },
+  "fleet": { "count": 50, "launch_center": { "e": 5115.0, "n": 5115.0 }, "launch_radius": 300.0 },
+  "vehicles": { "count": 12 },
+  "patrol": { "center": { "e": 5115.0, "n": 5115.0 }, "radius": 4500.0 }
+}

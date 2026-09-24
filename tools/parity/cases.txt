@@ -1,0 +1,3 @@
+# name scenario seed ticks inputs
+test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
+valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json

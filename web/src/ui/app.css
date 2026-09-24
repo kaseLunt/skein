@@ -1,0 +1,22 @@
+:root {
+  color-scheme: dark;
+  --bg: #0b0f14;
+  --panel: #121922;
+  --text: #d7dee6;
+  --muted: #8593a1;
+  --line: #243140;
+  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
+.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
+.hud { display: flex; gap: 20px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
+.hud .brand { letter-spacing: 0.18em; }
+.hud .clock { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+.scene { width: 100%; height: 100%; }
+.timeline { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
+.timeline input[type='range'] { flex: 1; }
+.timeline button, .timeline select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; font: inherit; }
+.loading, .error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--muted); }
+.error { color: #f0a36b; }

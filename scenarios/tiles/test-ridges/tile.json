@@ -1,0 +1,13 @@
+{
+  "format": "skein-terrain-v1",
+  "name": "test-ridges",
+  "cols": 128,
+  "rows": 128,
+  "cell_m": 20.0,
+  "height_scale_m": 0.1,
+  "height_offset_m": 600.0,
+  "heights": "height.u16",
+  "provenance": {
+    "generator": "skein_engine::testworld"
+  }
+}

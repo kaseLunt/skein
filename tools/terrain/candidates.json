@@ -1,0 +1,6 @@
+[
+  { "id": "red-rock", "name": "Red Rock escarpment, NV", "lat": 36.14, "lon": -115.47 },
+  { "id": "queen-valley", "name": "Queen Valley, CA", "lat": 33.97, "lon": -116.12 },
+  { "id": "valley-of-fire", "name": "Valley of Fire, NV", "lat": 36.43, "lon": -114.52 },
+  { "id": "panamint", "name": "Panamint Valley, CA", "lat": 36.34, "lon": -117.47 }
+]

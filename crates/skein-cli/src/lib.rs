@@ -1,0 +1,290 @@
+//! Native tools: headless runs, digest streams, benchmarks and test-world files.
+
+use serde::Serialize;
+use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
+use skein_engine::sim::{Metrics, Sim};
+use skein_engine::testworld::test_ridges_files;
+use skein_model::geom::Vec2;
+use skein_model::msg::ScheduledInput;
+use skein_model::rng::{Stream, draw, unit};
+use skein_model::terrain::{TerrainError, TerrainHeader};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+#[derive(Debug)]
+pub struct CliError(pub String);
+
+impl std::fmt::Display for CliError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CliError {}
+
+fn read_bytes(path: &Path) -> Result<Vec<u8>, CliError> {
+    std::fs::read(path).map_err(|e| CliError(format!("{}: {e}", path.display())))
+}
+
+fn read_text(path: &Path) -> Result<String, CliError> {
+    std::fs::read_to_string(path).map_err(|e| CliError(format!("{}: {e}", path.display())))
+}
+
+fn write_text(path: &Path, text: &str) -> Result<(), CliError> {
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(|e| CliError(format!("{}: {e}", dir.display())))?;
+    }
+    std::fs::write(path, text).map_err(|e| CliError(format!("{}: {e}", path.display())))
+}
+
+/// Load a scenario file and the terrain and road files it references.
+pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
+    let at = |path: &Path, e: &dyn std::fmt::Display| CliError(format!("{}: {e}", path.display()));
+    let scenario_json = read_text(scenario_path)?;
+    let scenario = Scenario::from_json(&scenario_json).map_err(|e| at(scenario_path, &e))?;
+    let base = scenario_path.parent().unwrap_or(Path::new("."));
+    let header_path = base.join(&scenario.terrain);
+    let header_json = read_text(&header_path)?;
+    let header: TerrainHeader = serde_json::from_str(&header_json)
+        .map_err(|e| CliError(format!("{}: terrain header: {e}", header_path.display())))?;
+    let heights_path = header_path.parent().unwrap_or(base).join(&header.heights);
+    let heights = read_bytes(&heights_path)?;
+    let roads_path = base.join(&scenario.roads);
+    let roads_json = read_text(&roads_path)?;
+    ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json).map_err(|e| {
+        // Name the file that caused the error.
+        let path = match &e {
+            ScenarioError::Json(_) | ScenarioError::Invalid(_) => scenario_path,
+            ScenarioError::Terrain(
+                TerrainError::HeightBytes { .. }
+                | TerrainError::HeightCount { .. }
+                | TerrainError::NonFinite,
+            ) => &heights_path,
+            ScenarioError::Terrain(_) => &header_path,
+            ScenarioError::Roads(_) => &roads_path,
+        };
+        at(path, &e)
+    })
+}
+
+pub fn read_inputs(path: Option<&Path>) -> Result<Vec<ScheduledInput>, CliError> {
+    match path {
+        None => Ok(Vec::new()),
+        Some(p) => serde_json::from_str(&read_text(p)?)
+            .map_err(|e| CliError(format!("{}: {e}", p.display()))),
+    }
+}
+
+fn scheduled_sim(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    inputs: &[ScheduledInput],
+) -> Result<Sim, CliError> {
+    let mut sim = Sim::new(bundle, seed);
+    for s in inputs {
+        sim.schedule(s.clone())
+            .map_err(|e| CliError(e.to_string()))?;
+    }
+    Ok(sim)
+}
+
+#[derive(Debug, Serialize)]
+pub struct DigestStream {
+    pub scenario: String,
+    pub seed: u64,
+    pub ticks: u64,
+    pub digests: Vec<String>,
+}
+
+pub fn digest_stream(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[ScheduledInput],
+) -> Result<DigestStream, CliError> {
+    let scenario = bundle.scenario.name.clone();
+    let mut sim = scheduled_sim(bundle, seed, inputs)?;
+    let mut digests = Vec::with_capacity(ticks as usize);
+    for _ in 0..ticks {
+        sim.step();
+        digests.push(sim.digest_hex());
+    }
+    Ok(DigestStream {
+        scenario,
+        seed,
+        ticks,
+        digests,
+    })
+}
+
+#[derive(Debug, Serialize)]
+pub struct RunSummary {
+    pub scenario: String,
+    pub seed: u64,
+    pub ticks: u64,
+    pub final_digest: String,
+    pub drones: usize,
+    pub vehicles: usize,
+    pub metrics: Metrics,
+}
+
+pub fn run(
+    bundle: Arc<ScenarioBundle>,
+    seed: u64,
+    ticks: u64,
+    inputs: &[ScheduledInput],
+) -> Result<RunSummary, CliError> {
+    let scenario = bundle.scenario.name.clone();
+    let mut sim = scheduled_sim(bundle, seed, inputs)?;
+    for _ in 0..ticks {
+        sim.step();
+    }
+    Ok(RunSummary {
+        scenario,
+        seed,
+        ticks,
+        final_digest: sim.digest_hex(),
+        drones: sim.drones().len(),
+        vehicles: sim.vehicles().len(),
+        metrics: sim.metrics().clone(),
+    })
+}
+
+#[allow(
+    clippy::disallowed_methods,
+    reason = "benchmark timing is measurement, not simulation"
+)]
+fn now() -> std::time::Instant {
+    std::time::Instant::now()
+}
+
+#[derive(Debug, Serialize)]
+pub struct StepBench {
+    pub scenario: String,
+    pub drones: u32,
+    pub vehicles: u32,
+    pub ticks: u64,
+    pub total_ms: f64,
+    pub mean_tick_us: f64,
+}
+
+/// Time `ticks` steps, optionally overriding the fleet size (the scale probe).
+pub fn bench_steps(
+    bundle: &ScenarioBundle,
+    drones: Option<u32>,
+    seed: u64,
+    ticks: u64,
+) -> StepBench {
+    let mut b = bundle.clone();
+    if let Some(n) = drones {
+        b.scenario.fleet.count = n;
+    }
+    let (scenario, count, vehicles) = (
+        b.scenario.name.clone(),
+        b.scenario.fleet.count,
+        b.scenario.vehicles.count,
+    );
+    let mut sim = Sim::new(Arc::new(b), seed);
+    let start = now();
+    for _ in 0..ticks {
+        sim.step();
+    }
+    let total_ms = start.elapsed().as_secs_f64() * 1000.0;
+    StepBench {
+        scenario,
+        drones: count,
+        vehicles,
+        ticks,
+        total_ms,
+        mean_tick_us: total_ms * 1000.0 / ticks as f64,
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct LosBench {
+    pub drones: u32,
+    pub range_m: f64,
+    pub pairs_in_range: u64,
+    pub rounds: u32,
+    pub mean_round_ms: f64,
+    pub mean_pair_us: f64,
+}
+
+/// Cost of one round of pairwise terrain line-of-sight checks among `drones` at search altitude,
+/// limited to pairs within `range_m`. Informs the M2 radio model's browser budget.
+pub fn bench_los(
+    bundle: &ScenarioBundle,
+    drones: u32,
+    range_m: f64,
+    rounds: u32,
+    seed: u64,
+) -> LosBench {
+    let t = &bundle.terrain;
+    let agl = bundle.scenario.drone.search_agl;
+    let points: Vec<_> = (0..u64::from(drones))
+        .map(|i| {
+            let p = Vec2::new(
+                unit(draw(seed, Stream::DroneLaunch, i, 1, 0)) * t.width_m(),
+                unit(draw(seed, Stream::DroneLaunch, i, 1, 1)) * t.depth_m(),
+            );
+            p.with_up(t.height_at(p) + agl)
+        })
+        .collect();
+    let mut pairs = 0u64;
+    let mut visible = 0u64;
+    let start = now();
+    for _ in 0..rounds.max(1) {
+        pairs = 0;
+        for (i, &a) in points.iter().enumerate() {
+            for &b in &points[i + 1..] {
+                if (a - b).norm() <= range_m {
+                    pairs += 1;
+                    visible += u64::from(t.line_of_sight(a, b));
+                }
+            }
+        }
+    }
+    std::hint::black_box(visible);
+    let rounds = rounds.max(1);
+    let total_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let mean_round_ms = total_ms / f64::from(rounds);
+    LosBench {
+        drones,
+        range_m,
+        pairs_in_range: pairs,
+        rounds,
+        mean_round_ms,
+        mean_pair_us: if pairs == 0 {
+            0.0
+        } else {
+            mean_round_ms * 1000.0 / pairs as f64
+        },
+    }
+}
+
+/// Write the synthetic test world into `scenarios_dir` (normally the repository's `scenarios/`).
+pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> {
+    let f = test_ridges_files();
+    let tile = scenarios_dir.join("tiles/test-ridges");
+    let files = [
+        (
+            scenarios_dir.join("test-ridges.json"),
+            format!("{}\n", f.scenario_json),
+        ),
+        (
+            tile.join("tile.json"),
+            format!("{}\n", f.terrain_header_json),
+        ),
+        (tile.join("roads.json"), format!("{}\n", f.roads_json)),
+    ];
+    let mut written = Vec::new();
+    for (path, text) in files {
+        write_text(&path, &text)?;
+        written.push(path);
+    }
+    let heights = tile.join("height.u16");
+    std::fs::write(&heights, &f.heights)
+        .map_err(|e| CliError(format!("{}: {e}", heights.display())))?;
+    written.push(heights);
+    Ok(written)
+}
