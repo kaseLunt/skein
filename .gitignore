@@ -1,0 +1,13 @@
+/target/
+/build/
+**/node_modules/
+/web/dist/
+/web/src/wasm/pkg/
+/crates/skein-wasm/pkg-node/
+/web/test-results/
+/web/playwright-report/
+__pycache__/
+*.pyc
+.env
+.env.*
+.claude/settings.local.json

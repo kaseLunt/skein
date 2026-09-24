@@ -1,0 +1,31 @@
+# Determinism rules (spec §5.4). Platform float functions differ in the last bit between native
+# and WASM builds; the simulation uses the pure-Rust `libm` crate instead.
+disallowed-methods = [
+    { path = "f64::sin", reason = "platform libm; use libm::sin" },
+    { path = "f64::cos", reason = "platform libm; use libm::cos" },
+    { path = "f64::tan", reason = "platform libm; use libm::tan" },
+    { path = "f64::sin_cos", reason = "platform libm; use libm::sincos" },
+    { path = "f64::asin", reason = "platform libm; use libm::asin" },
+    { path = "f64::acos", reason = "platform libm; use libm::acos" },
+    { path = "f64::atan", reason = "platform libm; use libm::atan" },
+    { path = "f64::atan2", reason = "platform libm; use libm::atan2" },
+    { path = "f64::exp", reason = "platform libm; use libm::exp" },
+    { path = "f64::exp2", reason = "platform libm; use libm::exp2" },
+    { path = "f64::ln", reason = "platform libm; use libm::log" },
+    { path = "f64::log2", reason = "platform libm; use libm::log2" },
+    { path = "f64::log10", reason = "platform libm; use libm::log10" },
+    { path = "f64::powf", reason = "platform libm; use libm::pow" },
+    { path = "f64::powi", reason = "unspecified precision; multiply explicitly" },
+    { path = "f64::hypot", reason = "platform libm; use libm::hypot" },
+    { path = "f64::cbrt", reason = "platform libm; use libm::cbrt" },
+    { path = "f64::mul_add", reason = "fused multiply-add changes results across platforms" },
+    { path = "f32::mul_add", reason = "fused multiply-add changes results across platforms" },
+    { path = "std::time::Instant::now", reason = "no wall clock in the simulation" },
+    { path = "std::time::SystemTime::now", reason = "no wall clock in the simulation" },
+    { path = "std::env::var", reason = "no ambient configuration in the simulation" },
+    { path = "std::env::var_os", reason = "no ambient configuration in the simulation" },
+]
+disallowed-types = [
+    { path = "std::collections::HashMap", reason = "iteration order is unspecified; use BTreeMap" },
+    { path = "std::collections::HashSet", reason = "iteration order is unspecified; use BTreeSet" },
+]

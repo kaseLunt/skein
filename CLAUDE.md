@@ -1,0 +1,36 @@
+# Skein — working instructions
+
+Skein is a browser-based C2 interface over a decentralized drone team in a contested
+reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `docs/roadmap.md`.
+
+## Non-negotiables
+- Content boundary: sensing, tracking, comms, coordination and human supervision only. No
+  weapons, targeting-for-engagement, effectors or damage models. Vehicles have unknown affiliation.
+- Every change visibly alters the demo or its measurements, or is required by one that does.
+- `skein-autonomy` depends only on `skein-model`. Decision code never sees world truth.
+- Determinism in model/autonomy/engine: only `+ − × ÷ sqrt` on f64; transcendentals via `libm`;
+  no `mul_add`, `powi`, float `%`, HashMap/HashSet, wall clock, threads, I/O or globals.
+  Randomness only via `skein_model::rng::draw` (world) or `LocalView::rng()` (agents).
+- Native and WASM digests must match (`bash tools/parity/parity.sh`). Never loosen the check.
+- No dependency beyond the spec's list (§10) and the M0 plan's approved tooling without owner approval.
+
+## Conventions
+- Rust 1.93, edition 2024. Web: React 19, TypeScript, React Three Fiber, zustand.
+- Engine uses ENU meters; three.js maps (e, n, u) → (x = e, y = u, z = −n). Headings are
+  clockwise from north.
+- Tests: algorithm unit tests, property tests, behavior scenarios, parity. Byte-exact
+  comparisons only for parity and replay.
+- Conventional commits, staged by file name. No Co-Authored-By trailers.
+- README and release-note claims cite a test or a measurement in the repository.
+
+## Commands
+- `cargo test --workspace` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo fmt --all`
+- `python tools/check_boundary.py` — information boundary between crates
+- `bash tools/parity/parity.sh` — native vs WASM digest parity
+- `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
+- `cd web && npm test && npm run build && npm run smoke`
+- `python tools/terrain/build_tile.py --help` — terrain tiles
+
+## UI work
+Follow spec §9 readability rules: color only for meaning, screen-space symbols, the tactical map
+as the default view, no label overlap.
