@@ -4,7 +4,10 @@ interface TestStore {
   getState(): {
     curr: { tick: number } | null;
     session: { durationTicks: number } | null;
+    playing: boolean;
     seek(tick: number): Promise<void>;
+    setRate(ticksPerSecond: number): void;
+    play(): void;
     pause(): void;
   };
 }
@@ -55,6 +58,25 @@ test('rapid seeks settle on the last target', async ({ page }) => {
     return window.__skeinStore.getState().curr?.tick;
   });
   expect(tick).toBe(4200);
+});
+
+test('playback continues after reaching the end and seeking back', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.setRate(160);
+    s.play();
+    await s.seek(s.session!.durationTicks);
+    // Stay at the end long enough for the worker's loop to run there.
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    await s.seek(100);
+  });
+  // No Play press in between: the simulation must move on by itself.
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 100, undefined, {
+    timeout: 5_000,
+  });
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
 });
 
 test('shows a readable error for a missing scenario', async ({ page }) => {

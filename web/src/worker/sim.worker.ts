@@ -56,12 +56,12 @@ function loop(): void {
   if (n === 0) return;
   const t0 = performance.now();
   let stepped = 0;
+  // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
   while (stepped < n && Number(s.tick()) < duration) {
     stepOnce(s);
     stepped++;
   }
   const ms = performance.now() - t0;
-  if (Number(s.tick()) >= duration) pacer.setRate(0, performance.now());
   if (stepped > 0) postFrame(s, ms / stepped, stepped);
 }
 
