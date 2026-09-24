@@ -1,9 +1,12 @@
-import { expect, test } from '@playwright/test';
+import { type BrowserContext, expect, test } from '@playwright/test';
+
+type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: number } };
 
 interface TestStore {
   getState(): {
     curr: { tick: number } | null;
     session: { durationTicks: number } | null;
+    transport: { send(input: PatrolInput): void; query(kind: 'digest', id: number): Promise<string> } | null;
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -58,6 +61,45 @@ test('rapid seeks settle on the last target', async ({ page }) => {
     return window.__skeinStore.getState().curr?.tick;
   });
   expect(tick).toBe(4200);
+});
+
+type Step = { seek: number } | { input: PatrolInput };
+
+/** Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest. */
+async function digestAfter(context: BrowserContext, steps: Step[]): Promise<string> {
+  const page = await context.newPage();
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const digest = await page.evaluate(async (list) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const transport = s.transport!;
+    for (const step of list) {
+      // Worker messages are ordered, so an input sent here is applied before the next seek runs.
+      if ('seek' in step) await s.seek(step.seek);
+      else transport.send(step.input);
+    }
+    return transport.query('digest', 0);
+  }, steps);
+  await page.close();
+  return digest;
+}
+
+test('seek and branch equal direct simulation', async ({ context }) => {
+  // A restores from a snapshot a later seek created; B runs straight from the start.
+  const restored = await digestAfter(context, [{ seek: 3000 }, { seek: 1234 }]);
+  const direct = await digestAfter(context, [{ seek: 1234 }]);
+  expect(restored).toMatch(/^[0-9a-f]{64}$/);
+  expect(restored).toBe(direct);
+
+  // An input after seeking back branches the timeline: the old future and its snapshots are gone.
+  const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  const branched = await digestAfter(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
+  const straight = await digestAfter(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
+  expect(branched).toMatch(/^[0-9a-f]{64}$/);
+  expect(branched).toBe(straight);
+  // The input changed the outcome, so equality above is not vacuous.
+  expect(branched).not.toBe(await digestAfter(context, [{ seek: 2000 }]));
 });
 
 test('playback continues after reaching the end and seeking back', async ({ page }) => {

@@ -63,6 +63,8 @@ export interface DroneInfo {
 
 export interface QueryResults {
   drone: DroneInfo | null;
+  /** Debug: hex state digest at the current tick (the query's `id` is ignored). */
+  digest: string;
 }
 
 export type QueryKind = keyof QueryResults;

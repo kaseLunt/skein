@@ -142,6 +142,11 @@ function input(msg: Extract<ToWorker, { type: 'input' }>): void {
 }
 
 function query(msg: Extract<ToWorker, { type: 'query' }>): void {
+  if (msg.kind === 'digest') {
+    if (sim) post({ type: 'queryResult', requestId: msg.requestId, result: sim.digestHex() });
+    else post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
+    return;
+  }
   const json = sim?.droneInfoJson(msg.id);
   post({ type: 'queryResult', requestId: msg.requestId, result: json ? JSON.parse(json) : null });
 }
