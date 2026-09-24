@@ -380,8 +380,7 @@ impl Sim {
     }
 
     pub fn digest_hex(&self) -> String {
-        let bytes = postcard::to_allocvec(&self.state).expect("simulation state always serializes");
-        blake3::hash(&bytes).to_hex().to_string()
+        blake3::Hash::from(self.digest()).to_hex().to_string()
     }
 
     pub fn snapshot(&self) -> Vec<u8> {
