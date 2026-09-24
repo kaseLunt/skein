@@ -1,0 +1,635 @@
+# Skein — system design and milestones M0–M1
+
+Status: draft for owner review · 2026-09-24
+
+Skein is a browser-based command-and-control (C2) interface over a decentralized drone team
+conducting a contested reconnaissance mission. The visitor is the operator: they state intent,
+grant authority and answer escalations while a heterogeneous team keeps custody of moving
+ground vehicles in mountainous desert terrain as radios, GPS and drones fail. A skein is a flock
+of geese in flight and a length of interwoven thread; the project is about both the swarm and
+the mesh that holds it together.
+
+This document defines the shared architecture every milestone builds on and specifies M0
+(foundations) and M1 (custody) in detail. Later milestones get their own short specs on top of
+this one.
+
+---
+
+## 1. Purpose and audience
+
+**Goal.** A flagship portfolio project that makes hiring staff at defense-tech and autonomy
+companies want to interview the author. A separate later push (M7) raises cinematic quality.
+
+**Primary audience.** Engineers and hiring managers for mission-autonomy, C2, multi-agent
+planning, and autonomy integration/test roles. The closest published role is Anduril's
+Full-Stack Software Engineer, Mission Autonomy (Rust/Go/C++ backend, React/TypeScript
+operator UI, "real-time backend data flows seamlessly into an operator's UI", multi-agent
+autonomy, GenAI agents that let operators direct autonomous assets). Shield AI's Hivemind and
+discrete-planning roles emphasize GPS-denied and contested operation, multi-agent task
+allocation, attrition handling and simulation-based testing.
+
+**How it is judged.**
+
+| Stage | Reader | Time | What must work |
+|---|---|---|---|
+| Screen | Recruiter | ~30 s | Resume line with accurate keywords; a live URL |
+| Evaluate | Hiring manager | 2–5 min | Live link and a 45 s video; something visibly smart happens within a minute |
+| Interview | Engineers | ~1 h | Depth: estimation, fusion, allocation, comms, determinism, verification, failure cases |
+
+**Success.** In 10 seconds a reviewer sees a swarm doing something visibly intelligent in
+contested conditions. In 2 minutes they understand that it is decentralized, measured and
+honest. In an interview the author can go deep on every mechanism, including where it loses.
+
+## 2. Product principles
+
+1. **The visitor is the operator.** Autonomy owns *how*; the operator owns *what* and *why*.
+   The operator sets intent, grants authority and answers escalations. The demo also works
+   hands-off: a guided opening and autoplay serve viewers who never touch the controls.
+2. **Mission command.** Operator commands travel over the same radio mesh as everything else.
+   When the mesh partitions, commands wait as *pending* and drones continue executing the last
+   intent they actually received. Decentralization exists because the commander cannot always
+   reach the team, not because central planning is weak. Where central planning wins (healthy
+   links), the product says so.
+3. **Knowledge versus truth.** Every participant, including the operator's ground station,
+   acts only on what it has received. The UI distinguishes the operator picture, a selected
+   drone's local view and evaluator truth.
+4. **Every increment is visible.** Each milestone ships a hosted, working demo. Each change
+   alters what the demo shows or what its measurements say. Process and evidence stay
+   proportionate to that.
+5. **Honest, not hedged.** Claims in the README are backed by a test or benchmark in the
+   repository. Model simplifications live in one "About the model" panel, not as caveats on
+   every label. Losses and weaknesses are retained and shown.
+6. **Readable at Lattice's bar.** Clarity is a requirement, not polish (§9). Skein meets that
+   bar with its own identity; it does not copy Lattice's appearance, branding or names.
+
+### Content boundary
+
+Skein models sensing, tracking, communications, coordination and human supervision. The
+mission ends with information delivered to a human operator. There is no weapon, targeting-for-
+engagement, effector or damage model. Ground vehicles have *unknown* affiliation. Operator tasks
+are limited to sensing, movement, relay, priorities and permissions.
+
+## 3. Milestones
+
+Each milestone ships to the same URL with a one-page release note.
+
+| # | Milestone | Headline visible result |
+|---|---|---|
+| M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
+| M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator commands pend. First application-ready release plus 45 s video |
+| M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
+| M4 | Attrition | Drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
+| M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, replay verification, tamper demonstration |
+| M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
+| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, models, effects, trailer |
+| M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
+
+M0 and M1 are specified below. The rest are intent; each gets its own spec.
+
+## 4. Architecture
+
+### 4.1 Repository layout
+
+```
+skein/
+├─ crates/
+│  ├─ skein-model/      shared vocabulary: geometry, observations, messages, LocalView, Intents, Terrain (read-only)
+│  ├─ skein-autonomy/   drone and ground-station decision logic; depends ONLY on skein-model
+│  ├─ skein-engine/     world truth, physics, sensing, channel, scheduler, evaluator
+│  ├─ skein-wasm/       thin wasm-bindgen facade over skein-engine
+│  └─ skein-cli/        native headless runs, digests, benchmarks (Monte Carlo from M5)
+├─ web/                 Vite + React + TypeScript + React Three Fiber
+│  └─ src/ transport/ worker/ scene/ cop/ ui/ state/
+├─ scenarios/           scenario files and preprocessed terrain/road tiles
+├─ tools/terrain/       elevation and road preprocessing (Python; not shipped)
+└─ docs/                specs/, plans/, roadmap.md, release notes
+```
+
+### 4.2 Crate boundary as an information boundary
+
+```
+skein-model     ◀── skein-autonomy
+     ▲                  ▲
+     └──── skein-engine ┘   (engine drives autonomy; autonomy cannot name World)
+```
+
+`skein-autonomy` has no dependency on `skein-engine`, so decision code cannot reference world
+state. A drone's decision function:
+
+```rust
+pub trait Autonomy {
+    fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents);
+}
+```
+
+- `self` holds the agent's own memory: tracks, coverage map, claims, beliefs.
+- `LocalView` exposes only: own kinematic state (from M4, the navigation *estimate*), the
+  current tick, observations produced by its own sensor this tick, messages delivered to it
+  this tick, the public map (terrain and road graph), public mission data (areas,
+  ground-station location) and its own type parameters.
+- `Intents` carries motion targets, messages to send and a compact `DecisionRecord` for "why?".
+
+The ground station implements the same pattern with its own `LocalView` (received messages and
+operator inputs) and produces the operator picture.
+
+### 4.3 Runtime and data flow
+
+```
+UI thread (60 fps)                      Web Worker
+┌─────────────────┐   OperatorInput    ┌────────────────────────┐
+│ React + R3F     │ ─────────────────▶ │ Sim (skein-engine.wasm)│
+│ interpolates    │                    │ fixed 10 Hz tick       │
+│ between frames  │ ◀───────────────── │ writes Frame buffers   │
+└─────────────────┘  Frame (typed      └────────────────────────┘
+                     arrays, transfer)
+```
+
+- The engine is a deterministic state machine: `Sim::new(scenario, seed)`, `apply(input)`
+  queues an operator input for the next tick, `step()` advances one tick, `frame()` writes
+  render state into struct-of-arrays buffers.
+- The worker owns the `Sim`, steps it at the playback rate, and posts at most 60 frames per
+  second, each carrying the latest two ticks' state (coalescing ticks at high playback rates).
+  Events accumulate between posts.
+- The UI never computes simulation state. It interpolates between the two latest ticks and
+  draws.
+- Frames are transferable `ArrayBuffer`s. No `SharedArrayBuffer`, so no cross-origin
+  isolation headers are required.
+
+**Frame layers.**
+
+| Layer | Content | Source |
+|---|---|---|
+| Truth | Drone and vehicle true poses | World state; shown only in the Truth lens |
+| Operator picture | Ground-station tracks: state, covariance, age, ID; coverage staleness | Ground-station autonomy output |
+| Selected drone | Its tracks, coverage, claims, decision record | Fetched on demand through `query` |
+| Events | Detections, track confirm/drop, claims, handoffs, operator inputs | Engine event stream |
+
+**`SimTransport`** is the single seam between UI and simulation:
+
+```ts
+interface SimTransport {
+  start(scenarioId: string, seed: bigint): Promise<SessionInfo>;
+  send(input: OperatorInput): void;          // queued for the next tick; recorded
+  onFrame(cb: (frame: Frame) => void): Unsubscribe;
+  query<K extends QueryKind>(kind: K, id: EntityId): Promise<QueryResult<K>>;
+  seek(tick: number): Promise<void>;
+  setRate(ticksPerSecond: number): void;
+}
+```
+
+M1 implements `WorkerTransport`. M8's server mode is a second implementation; no UI change.
+
+**Seek and replay.** The worker keeps an engine snapshot every 100 ticks (10 s of simulation).
+Seeking restores the nearest earlier snapshot and re-simulates forward, which is exact because
+the engine is deterministic. A session is fully described by scenario ID, seed, engine version
+and the operator input log; that fits in a share URL (M3).
+
+**Channels.** All inter-agent and agent–ground-station information travels as messages through
+a `Channel`. M1 uses `IdealChannel`: every message is delivered to every node at the next tick.
+M2 replaces it with an RF channel (terrain blocking, range, jamming, capacity) without changing
+autonomy code.
+
+## 5. Simulation core
+
+### 5.1 Time and tick order
+
+A fixed 10 Hz tick (dt = 0.1 s) on an integer `u64` tick counter. Slower subsystems run on tick
+multiples (allocation rounds at 1 Hz; coverage gossip at 1 Hz; custodian track reports at
+2 Hz). Every tick executes in this order:
+
+1. Apply operator inputs scheduled for this tick.
+2. Advance the world: vehicles move along roads; drones integrate the last commanded motion.
+3. Sensing: compute detections per drone (range, field of regard, terrain line of sight,
+   detection probability, measurement noise) into that drone's observations.
+4. Channel: deliver messages sent during the previous tick.
+5. Autonomy: every drone's `decide()` runs against the same frozen state.
+6. Apply all intents together: set motion targets; enqueue messages.
+7. Ground station: runs its autonomy (fusion) on what it received → operator picture.
+8. Emit events and update evaluator metrics.
+
+Steps 5–6 are two-phase, so no agent observes another agent's same-tick decision and results
+do not depend on iteration order.
+
+### 5.2 Frames and units
+
+SI units. Simulation state uses a local east-north-up (ENU) frame in meters, anchored at the
+terrain tile's south-west corner. Geodetic coordinates and grid references appear only in the
+terrain pipeline and UI display.
+
+### 5.3 Motion
+
+Drones: 3D point mass with semi-implicit Euler integration. M1 has one drone type:
+
+| Parameter | Default |
+|---|---|
+| Cruise / max speed | 18 / 25 m/s |
+| Max acceleration | 4 m/s² |
+| Max turn rate | 60 °/s |
+| Max climb / descent | 5 / 5 m/s |
+| Operating altitude | 120–400 m above ground level (AGL) |
+| Search altitude | 250 m AGL |
+| Observation-point altitudes | 150, 250 or 350 m AGL (chosen by scoring, §6.5) |
+| Minimum clearance | 60 m AGL (terrain-following guard) |
+
+M1 drones have unlimited endurance; energy and return arrive in M4.
+
+Vehicles: follow the road graph at 5–20 m/s with per-segment speed variation, dwell stops and
+hidden route choices at junctions drawn from counter-based randomness. Vehicle altitude is the
+terrain height. Vehicles do not react to observation in M1.
+
+### 5.4 Determinism rules
+
+- Core math uses `f64` with only IEEE-exact `+ − × ÷ sqrt`. Trigonometric, `exp` and `ln` come
+  from the pure-Rust `libm` crate. `f64::sin` and similar platform-backed methods and
+  `mul_add` are forbidden in simulation crates.
+- No `HashMap`/`HashSet` in simulation state; use `Vec` and `BTreeMap` with sorted IDs.
+- No wall clock, threads, global mutable state or I/O in `skein-model`, `skein-autonomy` or
+  `skein-engine`.
+- Randomness is counter-based: each draw is a pure hash of
+  `(seed, stream, entity, tick, index)`. Adding a draw in one subsystem never shifts another,
+  and different policies (M5) face the same underlying world.
+- Clippy `disallowed_methods` / `disallowed_types` enforce the forbidden APIs.
+- `Sim::digest()` hashes the canonical serialized state with BLAKE3. CI compares native and
+  WASM digest streams tick-by-tick over complete scenarios; any mismatch fails CI.
+
+### 5.5 Scenarios
+
+A scenario file declares: terrain tile, road graph, ground-station position, fleet (type,
+count, launch area), vehicles (count, start roads, speed profiles), mission areas and
+priorities, duration, and an optional scripted operator (guided opening and autoplay).
+Parameters in §5.3 and §6 are scenario-overridable defaults.
+
+### 5.6 Terrain and roads
+
+- Elevation: USGS 3DEP 1/3 arc-second (≈10 m) DEM, public domain.
+- Roads: US Census TIGER/Line, public domain.
+- The pipeline (`tools/terrain`, Python with `rasterio` and `numpy`) crops a ≈10 × 10 km tile,
+  reprojects to the local ENU frame, quantizes elevation to a 16-bit height map at 0.1 m
+  resolution and builds the road graph snapped to the terrain.
+- The engine and web app load the same tile file, so terrain queries and rendering agree.
+- Terrain queries: bilinear height, surface normal, and line of sight by stepping along the ray
+  at half-cell spacing.
+
+**Tile selection (M0 task).** A desert mountain area on US public land (Mojave / Great Basin),
+not an active military installation or real conflict region. Criteria: 300–900 m relief, at
+least three valleys connected by roads, at least 40 km of roads, visible ridges separating
+valleys. M0 shortlists candidates with rendered previews; the owner picks.
+
+## 6. M1 autonomy
+
+All algorithms live in `skein-autonomy`, written lean. V2's estimator and V1's CBBA are
+reference material (§12), not copied code.
+
+### 6.1 Sensing (engine)
+
+An abstract gimbaled electro-optical sensor:
+
+| Parameter | Default |
+|---|---|
+| Maximum slant range R | 1,500 m |
+| Field of regard | Depression angle ≥ 10° below horizontal |
+| Line of sight | Required; terrain ray test from sensor to vehicle |
+| Detection probability | `Pd(r) = 0.95 · (1 − (r/R)²)` per tick |
+| Position noise (per axis) | `σ(r) = 3 m + 0.01 · r` |
+
+Detections carry a ground-plane position with covariance and no vehicle identity. M1 has no
+false alarms.
+
+### 6.2 Tracking (each drone)
+
+- Four-state constant-velocity Kalman filter `[e, n, ve, vn]` per track with white-noise
+  acceleration process noise tuned for road vehicles.
+- Association: chi-square gating on Mahalanobis distance, then global nearest neighbor via an
+  optimal assignment solver over the gated cost matrix.
+- Track lifecycle: tentative → confirmed after 2 detections in 3 consecutive sensing
+  opportunities → dropped after coasting without updates (default 15 s for drone-local
+  tracks, 30 s at the ground station).
+- NIS is computed online and reported in decision records. NEES uses truth and is computed only
+  by the evaluator.
+
+### 6.3 Fusion (swarm and ground station)
+
+- Custodians broadcast track reports at 2 Hz: track ID, state, covariance, measurement time,
+  source drone.
+- Reports from other nodes are associated to local tracks by gated Mahalanobis distance and
+  fused with Covariance Intersection (weight chosen to minimize the fused covariance trace).
+- Track identity converges deterministically: when two tracks merge, the lower originating
+  `(drone_id, local_seq)` identity wins.
+- The ground station runs the same association and fusion code on received reports. Its output
+  is the operator picture. Each operator track carries its age since the last contributing
+  measurement.
+
+### 6.4 Search
+
+- Each drone keeps a coverage grid (100 m cells) of the last tick each cell was observed.
+- Coverage is shared at 1 Hz as `(cell, tick)` pairs; merge takes the maximum. The merge is
+  idempotent and order-independent, so duplicates and delays are harmless.
+- A searching drone selects a target cell by `staleness × area priority ÷ travel cost`, with a
+  penalty for cells near teammates' announced search targets. It re-selects on arrival or when
+  a significantly better cell appears.
+
+### 6.5 Custody allocation
+
+- **Tasks.** Each confirmed track yields custody slots: one slot by default, two for
+  high-priority tracks. Search is the fallback activity for drones without a slot.
+- **Scoring.** A drone's bid for a slot combines track priority, predicted visibility (below),
+  travel cost and a small bonus for continuity with its current task.
+- **Protocol.** Consensus-based auction (CBBA with bundle length 1): each drone bids on its
+  best slot where its bid exceeds the best known winning bid; drones gossip their winning-bid
+  tables; for each slot the highest bid wins, ties broken by lowest drone ID; outbid drones
+  release and rebid.
+- **Leases.** A winning claim expires unless its holder refreshes it (default lease 5 s,
+  refreshed every allocation round). This keeps the protocol live when claims stop arriving
+  (partitions in M2, losses in M4).
+- **Hysteresis.** A bid displaces the current holder only when it exceeds the holder's bid by a
+  margin (default 10%). This prevents oscillation after convergence.
+- **Positioning.** A custodian samples candidate observation points on rings around the
+  track's predicted position at the three observation-point altitudes (§5.3) and flies to the
+  best-scoring point (line of sight, range, travel), re-evaluating at 1 Hz.
+
+### 6.6 Anticipatory handoff
+
+The predicted path snaps the track to its nearest road segment and propagates it along the
+public road graph at the track's estimated speed, continuing straight-most through junctions.
+(The Kalman filter itself stays unconstrained; road-following is used only for this forecast.)
+Predicted visibility is the fraction of points sampled every 2 s along that path over the next
+20 s that have line of sight from the bidder's candidate observation point. As a
+vehicle approaches a ridge, the current custodian's score falls and a drone positioned beyond
+the ridge outbids it before line of sight is lost. Handoff is make-before-break: the previous
+custodian keeps the slot until the new custodian reports a confirmed contributing detection.
+
+### 6.7 Decision records
+
+Every `decide()` writes a `DecisionRecord`: current activity, the top three alternatives with
+score breakdowns (priority, visibility, travel, continuity, penalties), the claims it knows
+about, the most recent reason for change (for example "outbid by D07", "line of sight
+predicted lost in 14 s", "lease expired"), and current NIS for held tracks.
+
+### 6.8 Evaluator (engine only)
+
+Computed from truth and ground-station state; unreachable from `skein-autonomy`.
+
+| Metric | Definition |
+|---|---|
+| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate and is associated with that vehicle |
+| Time to first detection | Per vehicle, from scenario start or first entry into a mission area |
+| Track breaks / ID swaps | Count of custody losses and identity changes per vehicle |
+| NEES | Per track, against truth; reported against chi-square bounds |
+| Operator-picture error / age | Position error and age distribution of operator tracks |
+| Message load | Messages and bytes per node per second |
+
+### 6.9 M1 simplifications (published in "About the model")
+
+Ideal channel; no false alarms; perfect own navigation; abstract sensor without imagery;
+vehicles do not react to observation; unlimited endurance; one drone type.
+
+### 6.10 Known stronger alternatives and upgrade triggers
+
+| Piece | M1 choice | Stronger option | Upgrade when |
+|---|---|---|---|
+| Motion model | Constant-velocity Kalman | IMM (constant velocity, coordinated turn, stopped) | NEES shows overconfidence at junctions and stops |
+| Association | Global nearest neighbor | JPDA or multiple-hypothesis tracking | ID swaps when vehicles cross or travel in convoy |
+| Fusion | Covariance Intersection | Channel filters (tree networks only) | Not planned; CI suits arbitrary meshes |
+| Allocation | CBBA-style auction | Central optimal assignment (Hungarian) | Not a replacement; becomes the M5 central baseline and upper bound |
+| Search | Staleness map | Road-aware probability map | Reacquisition after lost tracks is slow |
+
+Each upgrade retains its predecessor for comparison.
+
+## 7. M1 operator view
+
+### 7.1 Screen
+
+The exercise name comes from the terrain tile selected in M0.
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│ SKEIN ▸ Exercise: <tile name>    00:12:40   ▮▮ 4×   ● 11/12 held │
+├──────────────────────────────────────────────┬───────────────────┤
+│                                              │ D12 · CUSTODY T-07│
+│   tactical map on real terrain               │ 180 m AGL         │
+│   drones with height stalks                  │ ─ Why? ────────── │
+│   track ellipses fading with age             │ ▸ hold T-07  0.82 │
+│   custody links drone → track                │   search C4  0.41 │
+│   staleness heat map (subtle tint)           │   hold T-03  0.38 │
+│                                              │ outbid D07 @12:31 │
+│ [Operator picture | Truth | View as D12]     │ LOS loss in 14 s  │
+├──────────────────────────────────────────────┴───────────────────┤
+│ ◀ ▶ ──●──────── timeline with event ticks ──────────  next ▸     │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+### 7.2 World rendering
+
+- Chunked terrain mesh from the shared tile; hillshade and contour lines in the terrain shader;
+  roads and mission areas draped on the surface.
+- Two camera modes on one renderer: the **tactical map** (default operating view, top-down or
+  tilted up to 30°) and **3D perspective** (one keypress; for terrain and line-of-sight
+  reasoning and the establishing shot), with a smooth transition.
+- Symbols follow MIL-STD-2525 / APP-6 frame logic: affiliation by frame shape, state by fill
+  pattern and modifiers. Own drones use the friendly air frame; vehicles use the unknown ground
+  frame; the ground station uses the friendly installation frame. Glyphs are hand-built.
+- Drones show a height stalk to the ground and an altitude figure. Selected drones show their
+  sensor footprint on the terrain.
+- Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age maps to one
+  staleness ramp used everywhere: fresh under 5 s, fading to amber by 30 s, removed when the
+  ground station drops the track.
+- Custody links connect custodians to tracks; during make-before-break both links show.
+
+### 7.3 Lenses
+
+- **Operator picture** (default): what the ground station has.
+- **Truth**: hollow ghost markers at true vehicle positions and an error line from each
+  associated track; visibly styled as the evaluator's view.
+- **View as Dnn**: the scene re-renders from one drone's knowledge: its tracks, its coverage
+  grid and the claims it knows.
+
+### 7.4 Selection and inspection
+
+- Drone: activity, altitude, current slot, "Why?" (top three options with score bars and the
+  last reason for change).
+- Track: contributing drones, covariance, age, NIS history, custody history.
+- Focus and context: selection highlights related entities and dims the rest to ~40%.
+
+### 7.5 Timeline and controls
+
+Play/pause, rates 1×–16×, scrubbing via seek, event ticks (detections, handoffs, drops), and
+"next event". M1 operator inputs: draw a priority watch area; set a track to high priority
+(two custody slots). Both pass through the ground station as recorded `OperatorInput`s.
+
+### 7.6 HUD
+
+Mission clock, fleet status by activity, custody summary ("11/12 held"), message rate.
+
+## 8. Quality
+
+### 8.1 Tests
+
+| Layer | Examples |
+|---|---|
+| Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
+| Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis |
+| Behavior scenario | Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds. Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
+| Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
+| Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
+| Web unit (vitest) | Frame decoding, transport, label placement, lens state |
+| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured |
+| Accessibility | axe contrast checks on the running app |
+
+Byte-exact comparisons are limited to native/WASM parity and replay. Everything else asserts
+behavior.
+
+### 8.2 Performance budgets
+
+| Budget | Target |
+|---|---|
+| Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core) |
+| Render frame time, p95, owner's machine | ≤ 16.7 ms |
+| Time to interactive | ≤ 3 s |
+| WASM size, gzipped | ≤ 1.5 MB |
+| Terrain tile | ≤ 5 MB |
+| Seek to any tick | ≤ 500 ms |
+| Scale probe (headless, 200 and 500 drones) | Reported, not gated |
+
+### 8.3 CI
+
+One GitHub Actions workflow: Rust format, clippy (with determinism lints), tests, WASM build and
+parity check; web lint, typecheck, unit tests, build and Playwright smoke. Pull requests get a
+Vercel preview. Production deploys only after the owner approves the first public release.
+
+### 8.4 Evidence policy
+
+No per-increment receipts, contracts or evidence ladders. Evidence is tests in CI, committed
+metrics summaries, and one release note per milestone with a metrics table and a clip. README
+claims cite a test or benchmark.
+
+## 9. Readability rules
+
+1. Color is reserved for meaning. Dark desaturated base map; relief through light, not hue.
+   Blue friendly, yellow unknown, amber/red only for attention. One staleness ramp everywhere.
+2. Symbols are screen-space: constant pixel size, dark halo for contrast over any terrain.
+   Altitude is a stalk and a number, never perspective shrinkage.
+3. The tactical map is the default operating view; 3D perspective is one keypress away.
+4. Labels never overlap: collision-aware placement prioritized selected > high priority >
+   alerts > others; low priority hides first; displaced labels get leader lines. Tested: zero
+   overlaps in reference scenes.
+5. Detail follows zoom: aggregated badges ("6 searching") when zoomed out, individuals zoomed in.
+6. Focus and context: selection highlights related entities and dims others to ~40%.
+7. One type family, tabular figures, ≥12 px, WCAG AA contrast; changing values update at a
+   limited rate so they do not jitter.
+8. Motion means something: entities move because they move; the only other animation is a brief
+   pulse on a state change or alert.
+9. Video-safe: lines ≥ 1.5 px, no hairlines.
+
+Validation: automated contrast, overlap and symbol-size checks; the five-second test at each
+milestone (from one screenshot, a newcomer can say how many vehicles are held and which one is
+in trouble); the `readability-auditor` agent (§11).
+
+## 10. Dependencies
+
+| Area | Package | Purpose |
+|---|---|---|
+| Rust core | `libm` | Deterministic transcendental functions |
+| | `serde`, `serde_json` | Scenario files |
+| | `postcard` | Compact snapshots |
+| | `blake3` | State digests |
+| Rust WASM | `wasm-bindgen`, `js-sys` | Browser facade |
+| Rust dev | `proptest`, `criterion` | Property tests, benchmarks |
+| Build tool | `wasm-pack` | WASM builds for the browser and for the Node-based parity check |
+| Web | `react`, `react-dom`, `three`, `@react-three/fiber`, `@react-three/drei`, `zustand` | UI and rendering |
+| Web dev | `vite`, `typescript`, `vitest`, `@playwright/test`, `@axe-core/playwright`, `eslint` | Build and test |
+| Terrain tool | Python, `rasterio`, `numpy` | Tile preparation; not shipped |
+
+Data: USGS 3DEP elevation and US Census TIGER/Line roads (public domain). Adding a dependency
+beyond this list requires owner approval.
+
+## 11. Development workflow
+
+- **Loop.** Per milestone: short spec → implementation plan → small pull requests to `main`,
+  each passing CI and each changing something testable → hosted preview → release note.
+- **Status.** `docs/roadmap.md`, one screen: milestone table and current focus.
+- **Project instructions.** A lean `CLAUDE.md` (under 60 lines) carrying the content boundary,
+  determinism rules, crate boundary, readability rules and evidence policy.
+- **Review agents** (in `.claude/agents/`, started fresh for each review):
+  - `cold-visitor`: receives only a URL and "you are a hiring manager at a defense-tech autonomy
+    company". Drives the app through browser automation tools without repository access.
+    Reports its 5-second and 3-minute conclusions and every point of confusion.
+  - `readability-auditor`: captures fixed viewports and zoom levels and reports pass/fail with
+    screenshots for each rule in §9.
+  - `autonomy-reviewer`: adversarial review of tracking, fusion and allocation changes: leaks
+    past `LocalView`, determinism violations, consistency math, correctness against the
+    literature. Runs the tests.
+- **Cross-model review.** Codex review for changes to the determinism core and estimation math.
+
+## 12. Reuse from earlier work
+
+Algorithms and lessons are re-implemented; code is not copied wholesale. All sources are the
+owner's own repositories.
+
+| Source | Informs |
+|---|---|
+| `anduril/v2/engine/src/estimator.rs` | Constant-velocity Kalman filter, NIS/NEES handling |
+| `anduril/v2/engine/src/geometry.rs`, `motion.rs` | Line-of-sight queries; determinism doctrine (IEEE-exact core, vendored transcendentals) |
+| `anduril/v2/engine/src/channel.rs` | RF link budget and jamming (M2) |
+| Legacy V1 `autonomy/src/coordination/engagement_cbba.rs` | CBBA structure, re-targeted from engagement to sensing custody |
+| Legacy V1 `autonomy/src/coordination/gossip.rs` | Gossip patterns (M2) |
+| `swarm-observatory/src/ui/Scene.tsx` | Instanced rendering, zero-allocation frame loop, frame-rate-independent camera easing |
+| Observatory tamper demonstration | M5 tamper moment |
+| Certus civilian campaign design | Counter-based randomness keyed to world coordinates; retaining losses; fair baselines |
+
+`certus-civilian`, `swarm-observatory` and `anduril` remain unchanged as references.
+
+## 13. M0 and M1 scope and exit criteria
+
+### M0 Foundations (internal)
+
+Scope: workspace and crates (§4.1); lean `CLAUDE.md`; CI workflow; terrain pipeline and tile
+shortlist; engine skeleton (tick loop, scenario loading, counter-based randomness, digests,
+snapshot/restore, drones flying waypoints, vehicles on roads); WASM worker behind
+`SimTransport`; web rendering of terrain and instanced truth entities with interpolation.
+
+Exit criteria:
+- Native/WASM parity passes in CI.
+- 50 drones and 12 vehicles move over the selected real terrain in the local web build.
+- Seek restores and re-simulates correctly.
+- Performance baseline recorded against §8.2.
+
+### M1 Custody (first public release)
+
+Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicles, ≈10 × 10 km,
+20 min), Ridge Handoff, Crossing and Convergence.
+
+Exit criteria:
+- Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds.
+- Convergence: conflict-free, non-oscillating assignments (property tests pass).
+- Valley Watch: custody fraction meets the threshold set from its first recorded baseline.
+- NEES within chi-square bounds on straight road segments; failures at turns recorded as the
+  IMM upgrade case.
+- Determinism: parity and exact seek/replay pass.
+- All §8.2 budgets met.
+- Readability: automated checks pass; the `cold-visitor` passes the five-second test; findings
+  are fixed or recorded in the release note.
+- Released: Vercel preview, owner approval, public URL; README with GIF, one architecture
+  diagram and the "About the model" panel.
+
+Out of M1: RF and jamming (M2); full command layer (M3); attrition, GPS denial, energy and
+multiple drone types (M4); baselines and Monte Carlo (M5); plain-language tasking (M6);
+cinematic presentation (M7).
+
+## 14. Risks
+
+| Risk | Mitigation |
+|---|---|
+| Process outgrows product again | Visible-progress rule; one-screen roadmap; evidence policy (§8.4) |
+| Browser CPU ceiling, especially M2 pairwise links with terrain tests | Spatial hashing and range culling; comms at reduced rate; scale probe in M0 |
+| A dependency or API breaks native/WASM determinism | Parity gate on every PR; clippy bans |
+| Tracking or fusion errors visible to domain experts | `autonomy-reviewer`, cross-model review, NEES/NIS evaluation, literature-referenced tests |
+| Clutter at 50+ entities | Aggregation by zoom, label priority, readability tests |
+| Terrain/road preprocessing takes longer than expected | Pipeline and shortlist are M0 work; a single tile suffices for M1 |
+
+## 15. Decisions deferred to later specs
+
+- The exact terrain tile (M0 shortlist; owner selects).
+- M2 RF parameters, jammer model and partition visualization.
+- M6 language-model provider, key handling and hosting of any proxy.
+- Timing of making the repository public (owner decision at M1 release).
