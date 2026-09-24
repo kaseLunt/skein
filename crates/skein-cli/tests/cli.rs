@@ -48,6 +48,38 @@ fn reports_missing_and_broken_files_by_name() {
     );
 }
 
+/// A fresh copy of the test world in its own temporary directory.
+fn world_copy(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    write_test_world(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn blames_a_truncated_height_file() {
+    let dir = world_copy("skein-cli-truncated-heights");
+    let heights = dir.join("tiles/test-ridges/height.u16");
+    let bytes = std::fs::read(&heights).unwrap();
+    std::fs::write(&heights, &bytes[..100]).unwrap();
+    let err = load_bundle(&dir.join("test-ridges.json"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("height.u16"), "{err}");
+    assert!(err.contains("bytes of heights"), "{err}");
+}
+
+#[test]
+fn blames_a_broken_road_file_and_not_the_scenario() {
+    let dir = world_copy("skein-cli-broken-roads");
+    std::fs::write(dir.join("tiles/test-ridges/roads.json"), "[").unwrap();
+    let err = load_bundle(&dir.join("test-ridges.json"))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("roads.json"), "{err}");
+    assert!(!err.contains("test-ridges.json"), "{err}");
+}
+
 #[test]
 fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
     let bundle = Arc::new(test_ridges_bundle());

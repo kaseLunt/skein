@@ -1,13 +1,13 @@
 //! Native tools: headless runs, digest streams, benchmarks and test-world files.
 
 use serde::Serialize;
-use skein_engine::scenario::{Scenario, ScenarioBundle};
+use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::test_ridges_files;
 use skein_model::geom::Vec2;
 use skein_model::msg::ScheduledInput;
 use skein_model::rng::{Stream, draw, unit};
-use skein_model::terrain::TerrainHeader;
+use skein_model::terrain::{TerrainError, TerrainHeader};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -39,18 +39,32 @@ fn write_text(path: &Path, text: &str) -> Result<(), CliError> {
 
 /// Load a scenario file and the terrain and road files it references.
 pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
-    let context = |e: &dyn std::fmt::Display| CliError(format!("{}: {e}", scenario_path.display()));
+    let at = |path: &Path, e: &dyn std::fmt::Display| CliError(format!("{}: {e}", path.display()));
     let scenario_json = read_text(scenario_path)?;
-    let scenario = Scenario::from_json(&scenario_json).map_err(|e| context(&e))?;
+    let scenario = Scenario::from_json(&scenario_json).map_err(|e| at(scenario_path, &e))?;
     let base = scenario_path.parent().unwrap_or(Path::new("."));
     let header_path = base.join(&scenario.terrain);
     let header_json = read_text(&header_path)?;
     let header: TerrainHeader = serde_json::from_str(&header_json)
         .map_err(|e| CliError(format!("{}: terrain header: {e}", header_path.display())))?;
-    let heights = read_bytes(&header_path.parent().unwrap_or(base).join(&header.heights))?;
-    let roads_json = read_text(&base.join(&scenario.roads))?;
-    ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json)
-        .map_err(|e| context(&e))
+    let heights_path = header_path.parent().unwrap_or(base).join(&header.heights);
+    let heights = read_bytes(&heights_path)?;
+    let roads_path = base.join(&scenario.roads);
+    let roads_json = read_text(&roads_path)?;
+    ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json).map_err(|e| {
+        // Name the file that caused the error.
+        let path = match &e {
+            ScenarioError::Json(_) | ScenarioError::Invalid(_) => scenario_path,
+            ScenarioError::Terrain(
+                TerrainError::HeightBytes { .. }
+                | TerrainError::HeightCount { .. }
+                | TerrainError::NonFinite,
+            ) => &heights_path,
+            ScenarioError::Terrain(_) => &header_path,
+            ScenarioError::Roads(_) => &roads_path,
+        };
+        at(path, &e)
+    })
 }
 
 pub fn read_inputs(path: Option<&Path>) -> Result<Vec<ScheduledInput>, CliError> {
