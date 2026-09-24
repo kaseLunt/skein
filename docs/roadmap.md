@@ -1,0 +1,26 @@
+# Skein roadmap
+
+Status: **M0 Foundations — planned** ·
+[System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md)
+
+Every milestone ships a hosted, working demo and a one-page release note. Each later milestone
+gets its own short spec when the previous one is nearly done; this table keeps all of them in
+view until then.
+
+| # | Milestone | Headline visible result | Status | Foundations already laid for it |
+|---|---|---|---|---|
+| M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Planned | — |
+| M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Next | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator orders pend. **Application-ready release and 45 s video** | — | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured |
+| M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule |
+| M4 | Attrition | Drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric |
+| M5 | Evidence | Monte Carlo, fair baselines (central with fallback, independent), disruption sweep with crossover, replay verification, tamper demonstration | — | M0: counter-based randomness for matched worlds, headless CLI summaries, state digests, brain enum for swappable policies |
+| M6 | Voice | Plain-language tasking produces a typed task the operator confirms | — | M0: operator inputs as a JSON contract across the engine boundary |
+| M7 | Cinematic | Lighting, atmosphere, models, effects, trailer | — | M0: renderer isolated in `web/src/scene`; display-rate interpolation |
+| M8 | Optional | Wildfire scenario; multi-operator server mode; Lattice-style export | — | M0: `SimTransport` seam; versioned scenario format |
+
+## Open owner decisions
+
+- Terrain tile for M0 (shortlist produced by M0 Task 5).
+- GitHub repository creation and CI activation (M0 Task 17).
+- First public URL (at the M1 release).

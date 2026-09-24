@@ -149,10 +149,11 @@ UI thread (60 fps)                      Web Worker
   queues an operator input for the next tick, `step()` advances one tick, `frame()` writes
   render state into struct-of-arrays buffers.
 - The worker owns the `Sim`, steps it at the playback rate, and posts at most 60 frames per
-  second, each carrying the latest two ticks' state (coalescing ticks at high playback rates).
-  Events accumulate between posts.
-- The UI never computes simulation state. It interpolates between the two latest ticks and
-  draws.
+  second, each carrying the latest state (coalescing ticks at high playback rates). Events
+  accumulate between posts.
+- The UI never computes simulation state. It keeps the two most recently received frames,
+  interpolates between them at display rate, and draws. Frames produced by a seek or a start are
+  marked so the UI snaps instead of sliding.
 - Frames are transferable `ArrayBuffer`s. No `SharedArrayBuffer`, so no cross-origin
   isolation headers are required.
 
