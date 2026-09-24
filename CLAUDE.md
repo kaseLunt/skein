@@ -11,6 +11,8 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - Determinism in model/autonomy/engine: only `+ − × ÷ sqrt` on f64; transcendentals via `libm`;
   no `mul_add`, `powi`, float `%`, HashMap/HashSet, wall clock, threads, I/O or globals.
   Randomness only via `skein_model::rng::draw` (world) or `LocalView::rng()` (agents).
+  Clippy (`clippy.toml`) bans the platform math, clocks, env and hash collections it can express;
+  float `%` and the rest (threads, I/O, globals, the randomness rule) are enforced by review.
 - Native and WASM digests must match (`bash tools/parity/parity.sh`). Never loosen the check.
 - No dependency beyond the spec's list (§10) and the M0 plan's approved tooling without owner approval.
 
