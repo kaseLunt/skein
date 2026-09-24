@@ -54,8 +54,10 @@ pub fn normal(b1: u64, b2: u64) -> f64 {
     radius * libm::cos(core::f64::consts::TAU * unit(b2))
 }
 
-/// An agent's own randomness key. Derived one-way with BLAKE3, so decision code cannot recover
-/// the world seed, and with it hidden vehicle routes, from its own key.
+/// An agent's own randomness key, derived one-way from the world seed and agent id with BLAKE3,
+/// so the key is not the seed and does not expose it directly. This is not a secrecy guarantee
+/// (small seeds can be found by trying them); autonomy code must still draw only via
+/// `LocalView::rng()`, which is a review rule.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct AgentKey(u64);
 
