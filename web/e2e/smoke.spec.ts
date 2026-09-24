@@ -4,8 +4,8 @@ type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: 
 
 interface TestStore {
   getState(): {
-    curr: { tick: number } | null;
-    session: { durationTicks: number } | null;
+    curr: { tick: number; drones: Float32Array; vehicles: Float32Array } | null;
+    session: { durationTicks: number; drones: number; vehicles: number; scenario: { name: string } } | null;
     transport: { send(input: PatrolInput): void; query(kind: 'digest', id: number): Promise<string> } | null;
     playing: boolean;
     seek(tick: number): Promise<void>;
@@ -31,6 +31,49 @@ test('loads the test world, renders and simulates without errors', async ({ page
   await expect(page.locator('canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
   await expect(page.getByTestId('clock')).not.toHaveText('00:00');
+  expect(errors).toEqual([]);
+});
+
+test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await expect(page.locator('canvas')).toBeVisible();
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
+  const sample = () =>
+    page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      const drones = Array.from(s.curr!.drones);
+      return {
+        name: s.session!.scenario.name,
+        drones: s.session!.drones,
+        vehicles: s.session!.vehicles,
+        droneFloats: drones.length,
+        vehicleFloats: s.curr!.vehicles.length,
+        playing: s.playing,
+        tick: s.curr!.tick,
+        // e, n, u of every drone (DRONE_STRIDE 6: e, n, u, heading, speed, activity).
+        positions: drones.filter((_, i) => i % 6 < 3),
+      };
+    });
+  const first = await sample();
+  expect(first.name).toContain('Valley Watch');
+  expect({ drones: first.drones, vehicles: first.vehicles }).toEqual({ drones: 50, vehicles: 12 });
+  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (4) floats per frame.
+  expect({ droneFloats: first.droneFloats, vehicleFloats: first.vehicleFloats }).toEqual({
+    droneFloats: 300,
+    vehicleFloats: 48,
+  });
+  expect(first.playing).toBe(true);
+  await page.waitForTimeout(1_200);
+  const later = await sample();
+  expect(later.tick).toBeGreaterThan(first.tick);
+  expect(later.droneFloats).toBe(300);
+  expect(later.vehicleFloats).toBe(48);
+  expect(later.positions).not.toEqual(first.positions);
   expect(errors).toEqual([]);
 });
 
