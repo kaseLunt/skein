@@ -3,4 +3,5 @@
 
 pub mod geom;
 pub mod rng;
+pub mod roads;
 pub mod terrain;
