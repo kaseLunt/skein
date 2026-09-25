@@ -4,6 +4,7 @@
 //! decision uses arrives through a `LocalView` or a `StationView`.
 
 pub mod auction;
+pub mod custody;
 pub mod forecast;
 pub mod observe;
 pub mod patrol;
@@ -11,6 +12,7 @@ pub mod search;
 pub mod station;
 pub mod track;
 
+pub use custody::{CustodyBrain, Duty};
 pub use patrol::{ARRIVAL_RADIUS_M, EDGE_MARGIN_M, HEARTBEAT_PERIOD_TICKS, PatrolBrain};
 pub use station::{FleetEntry, StationBrain};
 pub use track::{Perception, Role, Track, TrackStatus};

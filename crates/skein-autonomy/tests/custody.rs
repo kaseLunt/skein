@@ -1,0 +1,319 @@
+//! The custody brain (spec §6.4–6.7) driven through `decide` with hand-built views: search, claim,
+//! watch, hand over make-before-break, leases, reporting authority and the decision record.
+
+mod common;
+
+use common::{DT, World, det, drone_view, id, report, world};
+use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty};
+use skein_model::geom::Vec2;
+use skein_model::msg::{Claim, Dest, Message, Payload, SlotId, TrackId};
+use skein_model::sensor::Detection;
+use skein_model::view::{Activity, Alternative, Intents, Reason};
+
+const HERE: Vec2 = Vec2::new(1500.0, 1500.0);
+
+/// A vehicle 200 m east of the drone, driving east at 10 m/s.
+fn vehicle(tick: u64) -> Vec2 {
+    Vec2::new(1700.0 + 10.0 * tick as f64 * DT, 1500.0)
+}
+
+fn slot(track: TrackId) -> SlotId {
+    SlotId { track, index: 0 }
+}
+
+/// Drone `from`'s allocation gossip holding one claim.
+fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
+    Message {
+        from,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Allocation {
+            claims: vec![Claim {
+                holder: from,
+                slot: Some(s),
+                bid,
+                tick: sent_tick,
+            }],
+            search: None,
+        },
+    }
+}
+
+struct Run {
+    w: World,
+    brain: CustodyBrain,
+    out: Intents,
+}
+
+impl Run {
+    fn new() -> Self {
+        let w = world();
+        let brain = CustodyBrain::new(&w.mission.grid);
+        Self {
+            w,
+            brain,
+            out: Intents::default(),
+        }
+    }
+
+    /// One tick for drone 1 at `HERE`.
+    fn tick(&mut self, tick: u64, inbox: &[Message], seen: &[Detection]) {
+        self.out.clear();
+        let v = drone_view(&self.w, tick, 1, HERE, inbox, seen);
+        self.brain.decide(&v, &mut self.out);
+    }
+
+    /// Ticks `from..=to` seeing the vehicle every tick.
+    fn watch(&mut self, from: u64, to: u64) {
+        for k in from..=to {
+            self.tick(k, &[], &[det(k, vehicle(k))]);
+        }
+    }
+
+    fn reports(&self) -> Vec<TrackId> {
+        self.out
+            .outbox
+            .iter()
+            .filter_map(|o| match &o.payload {
+                Payload::TrackReport(r) => Some(r.id),
+                _ => None,
+            })
+            .collect()
+    }
+}
+
+#[test]
+fn a_searching_drone_claims_the_vehicle_it_finds_and_watches_it() {
+    let mut r = Run::new();
+    r.tick(1, &[], &[]);
+    assert_eq!(r.out.record.activity, Activity::Search);
+    // Drone 1's allocation round falls on ticks 9, 19, …; it gossips its search goal.
+    r.tick(9, &[], &[]);
+    let goal = r.out.record.target.expect("a search goal");
+    assert!(r.out.outbox.iter().any(|o| matches!(
+        o.payload,
+        Payload::Allocation { search: Some(p), .. } if p == goal
+    )));
+    // It sees a vehicle from tick 10; the track confirms on the second detection and the next
+    // round claims it.
+    r.watch(10, 19);
+    let Duty::Custody { slot: held, point } = r.brain.duty() else {
+        panic!("custody expected, found {:?}", r.brain.duty());
+    };
+    assert_eq!(held, slot(id(1, 0)));
+    assert_eq!(r.out.record.activity, Activity::Custody);
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: held,
+            from: None
+        }
+    );
+    let m = r.out.motion.unwrap();
+    assert_eq!((m.goal, m.agl), (point.at, point.agl));
+    assert_eq!(m.speed, r.w.params.max_speed);
+    // As custodian it reports the track on its 2 Hz phase.
+    r.watch(20, 24);
+    assert_eq!(r.reports(), vec![id(1, 0)]);
+}
+
+#[test]
+fn the_decision_record_explains_a_custodian() {
+    let mut r = Run::new();
+    r.watch(1, 19);
+    let rec = &r.out.record;
+    assert_eq!(rec.slot, Some(slot(id(1, 0))));
+    assert!(rec.nis.is_some());
+    assert!((1..=3).contains(&rec.alternatives.len()));
+    assert!(
+        rec.alternatives
+            .windows(2)
+            .all(|w| w[0].score() >= w[1].score())
+    );
+    let Alternative::Hold {
+        priority,
+        visibility,
+        travel,
+        continuity,
+        score,
+        ..
+    } = rec.alternatives[0]
+    else {
+        panic!("{:?}", rec.alternatives[0]);
+    };
+    assert!((score - priority * visibility * travel * (1.0 + continuity)).abs() < 1e-12);
+    assert!(visibility > 0.0 && travel > 0.0);
+    assert!(
+        rec.claims
+            .iter()
+            .any(|c| c.holder == 1 && c.slot == Some(slot(id(1, 0))))
+    );
+}
+
+#[test]
+fn an_outbid_custodian_keeps_watching_until_the_new_one_reports() {
+    let mut r = Run::new();
+    r.watch(1, 25);
+    // Drone 2 claims the slot with a far higher bid.
+    r.tick(
+        26,
+        &[claim_msg(2, 25, slot(id(1, 0)), 10.0)],
+        &[det(26, vehicle(26))],
+    );
+    r.watch(27, 29);
+    assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
+    assert_eq!(r.out.record.activity, Activity::Handover);
+    assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
+    // Still reporting while handing over (make-before-break).
+    r.watch(30, 34);
+    assert_eq!(r.reports(), vec![id(1, 0)]);
+    // Drone 2's first contributing report completes the handover.
+    let theirs = report(2, 34, id(1, 0), vehicle(34), Vec2::new(10.0, 0.0));
+    r.tick(35, &[theirs], &[det(35, vehicle(35))]);
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(r.out.record.reason, Reason::HandedOver { to: 2 });
+}
+
+#[test]
+fn an_outbid_drone_that_never_saw_the_vehicle_lets_go_at_once() {
+    let mut r = Run::new();
+    // Drone 1 knows the vehicle only from drone 3's reports.
+    let far = Vec2::new(1900.0, 1500.0);
+    for k in 1..=9 {
+        let inbox = [report(3, k - 1, id(3, 0), far, Vec2::ZERO)];
+        r.tick(k, &inbox, &[]);
+    }
+    assert!(matches!(r.brain.duty(), Duty::Custody { .. }));
+    let inbox = [
+        report(3, 18, id(3, 0), far, Vec2::ZERO),
+        claim_msg(2, 18, slot(id(3, 0)), 10.0),
+    ];
+    r.tick(19, &inbox, &[]);
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert!(matches!(r.out.record.reason, Reason::Outbid { by: 2, .. }));
+}
+
+#[test]
+fn a_slot_whose_lease_expired_is_free_to_claim() {
+    let mut r = Run::new();
+    let far = Vec2::new(1900.0, 1500.0);
+    // Drone 2 claimed the track at tick 5 and then fell silent.
+    let first = [
+        report(3, 4, id(3, 0), far, Vec2::ZERO),
+        claim_msg(2, 5, slot(id(3, 0)), 10.0),
+    ];
+    r.tick(6, &first, &[]);
+    for k in (9..=59).step_by(10) {
+        r.tick(k, &[report(3, k - 1, id(3, 0), far, Vec2::ZERO)], &[]);
+        if k < 59 {
+            assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
+        }
+    }
+    // Tick 59 is more than 50 ticks (the 5 s lease) after drone 2's claim.
+    assert_eq!(
+        r.out.record.reason,
+        Reason::LeaseExpired {
+            slot: slot(id(3, 0))
+        }
+    );
+}
+
+#[test]
+fn only_the_custodian_reports_a_held_track() {
+    let mut r = Run::new();
+    // Drone 2 holds the vehicle as (2, 0) and reports it; drone 1 sees it too.
+    for k in 1..=40 {
+        let theirs = report(2, k - 1, id(2, 0), vehicle(k - 1), Vec2::new(10.0, 0.0));
+        let claim = claim_msg(2, k - 1, slot(id(2, 0)), 10.0);
+        r.tick(k, &[theirs, claim], &[det(k, vehicle(k))]);
+        assert!(r.reports().is_empty(), "drone 1 reported at tick {k}");
+    }
+    assert_eq!(r.brain.perception().tracks()[0].id, id(2, 0));
+}
+
+#[test]
+fn a_busy_custodian_announces_a_vehicle_nobody_holds_once_its_track_settles() {
+    let mut r = Run::new();
+    r.watch(1, 19);
+    assert!(matches!(r.brain.duty(), Duty::Custody { .. }));
+    // From tick 20 a second vehicle stands 200 m north. Drone 1 keeps its slot, so the new track
+    // stays unclaimed; drone 1 reports it from its first report phase at least 0.5 s after birth.
+    let other = Vec2::new(1500.0, 1700.0);
+    let mut first = None;
+    for k in 20..=34 {
+        let mut seen = [det(k, vehicle(k)), det(k, other)];
+        skein_model::sensor::sort_detections(&mut seen);
+        r.tick(k, &[], &seen);
+        if first.is_none() && r.reports().contains(&id(1, 1)) {
+            first = Some(k);
+        }
+    }
+    // Born at tick 20; report phases 24 (too young), 29.
+    assert_eq!(first, Some(29));
+    assert_eq!(r.brain.slot(), Some(slot(id(1, 0))));
+}
+
+#[test]
+fn a_custodians_slot_follows_its_track_to_a_new_identity() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    let mut step = |brain: &mut CustodyBrain, k: u64, inbox: &[Message]| {
+        out.clear();
+        let seen = [det(k, vehicle(k))];
+        brain.decide(&drone_view(&w, k, 5, HERE, inbox, &seen), &mut out);
+        out.outbox.clone()
+    };
+    // Drone 5 claims the vehicle as (5, 0) on its round at tick 5 and reports it (public).
+    for k in 1..=15 {
+        step(&mut brain, k, &[]);
+    }
+    assert_eq!(brain.slot(), Some(slot(id(5, 0))));
+    // Drone 3 reports the same vehicle under the lower public identity (3, 4): the track takes
+    // it, and the held slot follows at once.
+    let theirs = report(3, 15, id(3, 4), vehicle(15), Vec2::new(10.0, 0.0));
+    step(&mut brain, 16, &[theirs]);
+    assert_eq!(brain.slot(), Some(slot(id(3, 4))));
+    assert!(matches!(brain.duty(), Duty::Custody { .. }));
+    // The next round claims the renamed slot.
+    let mut claims = Vec::new();
+    for k in 17..=25 {
+        for o in step(&mut brain, k, &[]) {
+            if let Payload::Allocation { claims: c, .. } = o.payload {
+                claims.extend(c);
+            }
+        }
+    }
+    assert!(
+        claims
+            .iter()
+            .any(|c| c.holder == 5 && c.slot == Some(slot(id(3, 4))))
+    );
+}
+
+#[test]
+fn a_vehicle_outside_every_mission_area_is_held_at_the_outside_priority() {
+    let mut r = Run::new();
+    let far_away = skein_model::mission::MissionArea {
+        name: "south-west".into(),
+        priority: 1.0,
+        polygon: vec![
+            Vec2::new(0.0, 0.0),
+            Vec2::new(500.0, 0.0),
+            Vec2::new(500.0, 500.0),
+            Vec2::new(0.0, 500.0),
+        ],
+    };
+    r.w.mission = skein_model::view::MissionPublic::new(
+        r.w.mission.ground_station,
+        r.w.mission.initial_patrol,
+        vec![far_away],
+        r.w.mission.grid,
+    );
+    r.watch(1, 19);
+    assert!(matches!(r.brain.duty(), Duty::Custody { .. }));
+    let Alternative::Hold { priority, .. } = r.out.record.alternatives[0] else {
+        panic!("{:?}", r.out.record.alternatives[0]);
+    };
+    assert_eq!(priority, r.w.custody.outside_priority);
+}
