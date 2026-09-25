@@ -8,6 +8,8 @@ Internal increment of M1 Custody. Engine source: `0bf8036`. Measured on Intel(R)
   depression, terrain line of sight, Pd(r) = 0.95 · (1 − (r/R)²), σ(r) = 3 m + 0.01 · r), track them with
   a constant-velocity Kalman filter and optimal assignment, and fuse one another's 2 Hz track reports with
   Covariance Intersection. The ground station fuses the same reports into the operator picture.
+- A detection's reported covariance is computed from the measured geometry (the drone's own position and
+  the measured point), never from the true range (found by the Codex cross-model review, spec §11).
 - The web app draws each operator track as its 2σ ellipse with a velocity leader, fading from yellow to
   amber by 30 s, when the ground station drops it. The HUD counts tracks.
 - An engine-only evaluator measures custody, first detection, breaks, identity changes and swaps, NEES,
@@ -19,9 +21,9 @@ Internal increment of M1 Custody. Engine source: `0bf8036`. Measured on Intel(R)
 ## Tracking quality (seed 1, `docs/metrics/`)
 | Scenario | Custody | Breaks | Identity changes | Swaps (crowded) | Steady NEES (samples) | Maneuvering NEES (samples) | Mean error | Mean age | Messages / bytes per drone-second |
 |---|---|---|---|---|---|---|---|---|---|
-| valley-watch-m0 | 0.8206 | 289 | 175 | 138 (134) | 1.9570 (619) | 2.6207 (1751) | 6.3087 m | 0.4248 s | 2.9469 / 383.9612 |
-| straight-road | 0.9966 | 4 | 0 | 0 (0) | 1.7486 (108) | 3.6821 (12) | 5.7776 m | 0.7683 s | 2.4588 / 300.9233 |
-| test-ridges | 0.9868 | 57 | 17 | 7 (6) | 2.0974 (428) | 4.0948 (47) | 4.9282 m | 0.2850 s | 4.9108 / 717.6252 |
+| valley-watch-m0 | 0.8207 | 303 | 174 | 141 (137) | 2.0159 (619) | 2.6086 (1751) | 6.3132 m | 0.4249 s | 2.9476 / 384.0802 |
+| straight-road | 0.9966 | 4 | 0 | 0 (0) | 1.7720 (108) | 3.7341 (12) | 5.7919 m | 0.7683 s | 2.4588 / 300.9233 |
+| test-ridges | 0.9867 | 59 | 17 | 7 (6) | 2.0908 (428) | 4.1233 (47) | 4.9432 m | 0.2850 s | 4.9108 / 717.6252 |
 
 Table values are truncated to four decimal places for readability; source figures (uncut) are in
 `docs/metrics/valley-watch-m0.json`, `docs/metrics/straight-road.json`, `docs/metrics/test-ridges.json`.
@@ -38,9 +40,9 @@ to cap track age for custody is an owner / M1b decision to make before the M1 cu
   NEES and NIS inside their two-sided 95 % bounds.
 - Straight road, 10 seeds (`cargo test -p skein-engine --test straight_road -- --nocapture`):
   ```
-  steady NEES over 1085 samples: 1.896 (95 % bounds 3.833–4.170)
-  steady position NEES: 1.396 (95 % bounds 1.883–2.121)
-  maneuvering NEES over 68 samples: 6.441
+  steady NEES over 1085 samples: 1.902 (95 % bounds 3.833–4.170)
+  steady position NEES: 1.399 (95 % bounds 1.883–2.121)
+  maneuvering NEES over 68 samples: 6.421
   ```
   Not overconfident on steady road; conservative below the lower bound there, because process noise sized
   for maneuvers covers accelerations a steady vehicle does not make; above 4 while maneuvering: the IMM
@@ -104,7 +106,7 @@ backward and does not delete the tick-4,400–10,900 snapshots already taken, so
   name different vehicles at different nodes, and a final-review probe (not committed) found cases where
   identity-first fusion blends the estimates of different vehicles this way. Resolving cross-node identity
   collisions, and whether to gate identity matches, is an M1b design item.
-- Identity swaps concentrate where vehicles drive within 100 m of one another (Valley Watch: 134 of 138
+- Identity swaps concentrate where vehicles drive within 100 m of one another (Valley Watch: 137 of 141
   swaps); M0 vehicles have no following model and can overlap on shared roads. JPDA or
   multiple-hypothesis tracking is the upgrade (spec §6.10).
 - An instant reversal at a dead end occasionally breaks a track; the old track keeps its velocity and
@@ -146,3 +148,5 @@ backward and does not delete the tick-4,400–10,900 snapshots already taken, so
   `SNAPSHOT_FORMAT` whenever `SimState` changes.
 - M1c: the frame stride check verifies stride but not field order; tracks beyond 256 are not drawn while
   the HUD counts them; parameter sanity ranges so absurd values fail with the field name.
+- M4: the sensor position used for the reported covariance (`crates/skein-engine/src/sensing.rs`) must
+  become the drone's navigation estimate of its own position, not its true position.
