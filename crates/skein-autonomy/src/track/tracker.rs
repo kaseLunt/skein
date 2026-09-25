@@ -183,12 +183,13 @@ impl Perception {
         self.tick = tick;
     }
 
-    /// Fuse every received track report, one source at a time in ascending source order.
+    /// Fuse every received track report, one source at a time in ascending source order. A
+    /// report that is not `usable` is dropped here, so it can neither start nor touch a track.
     fn ingest_reports(&mut self, inbox: &[Message], tick: u64, dt: f64, p: &TrackingParams) {
         let mut reports: Vec<Received> = inbox
             .iter()
             .filter_map(|msg| match &msg.payload {
-                Payload::TrackReport(r) => Some(Received {
+                Payload::TrackReport(r) if usable(r) => Some(Received {
                     source: r.source,
                     id: r.id,
                     est: kf::predict(
@@ -388,10 +389,21 @@ fn same_object(a: &Estimate, b: &Estimate, gate: f64) -> bool {
     linalg::mahalanobis2(&d, &linalg::add(&a.p, &b.p)).is_some_and(|d2| d2 < gate)
 }
 
+/// Whether a received report can be fused: a finite state and a finite, positive-definite
+/// covariance.
+fn usable(r: &TrackReport) -> bool {
+    r.state.iter().all(|v| v.is_finite())
+        && r.cov.iter().flatten().all(|v| v.is_finite())
+        && linalg::cholesky(&r.cov).is_some()
+}
+
+/// Fuse a report into a track. When Covariance Intersection fails the report contributes
+/// nothing, so the track keeps its estimate, measurement tick, identity and status.
 fn fuse_into(track: &mut Track, r: &Received) {
-    if let Some(f) = covariance_intersection(&track.est, &r.est) {
-        track.est = f.est;
-    }
+    let Some(f) = covariance_intersection(&track.est, &r.est) else {
+        return;
+    };
+    track.est = f.est;
     track.meas_tick = track.meas_tick.max(r.meas_tick);
     track.id = track.id.min(r.id);
     track.status = TrackStatus::Confirmed;
@@ -408,4 +420,37 @@ fn merge_into(keep: &mut Track, gone: &Track) {
     }
     keep.hits |= gone.hits;
     keep.opportunities = keep.opportunities.max(gone.opportunities);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Controller ruling R17 (final review): when Covariance Intersection fails, the report
+    // contributes nothing, so the track must not look refreshed, renamed or confirmed by it.
+    #[test]
+    fn a_failed_intersection_leaves_the_track_untouched() {
+        let est = Estimate {
+            x: [1000.0, 1000.0, 10.0, 0.0],
+            p: linalg::diag([16.0, 16.0, 9.0, 9.0]),
+        };
+        let mut track = Track {
+            status: TrackStatus::Tentative,
+            ..Track::confirmed(TrackId { origin: 7, seq: 3 }, est, 10)
+        };
+        let before = track.clone();
+        // A lower identity, a later measurement and a covariance CI cannot use.
+        let r = Received {
+            source: 2,
+            id: TrackId { origin: 1, seq: 0 },
+            est: Estimate {
+                x: est.x,
+                p: [[f64::NAN; 4]; 4],
+            },
+            meas_tick: 20,
+        };
+        assert!(covariance_intersection(&track.est, &r.est).is_none());
+        fuse_into(&mut track, &r);
+        assert_eq!(track, before);
+    }
 }

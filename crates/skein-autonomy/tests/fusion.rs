@@ -5,7 +5,7 @@ mod common;
 use common::{det, drone_view, id, report, station_view, world};
 use skein_autonomy::{Perception, Role, StationBrain, TrackStatus};
 use skein_model::geom::Vec2;
-use skein_model::msg::Payload;
+use skein_model::msg::{Message, Payload, TrackReport};
 use skein_model::view::StationIntents;
 
 const P: Vec2 = Vec2::new(1000.0, 1000.0);
@@ -118,6 +118,57 @@ fn copies_of_one_source_identity_never_yield_two_tracks_with_that_identity() {
     ];
     s.step_station(&station_view(&w, 11, &inbox));
     assert_eq!(s.tracks().len(), 1);
+}
+
+/// `msg` with its track report edited.
+fn corrupt(mut msg: Message, edit: fn(&mut TrackReport)) -> Message {
+    if let Payload::TrackReport(r) = &mut msg.payload {
+        edit(r);
+    }
+    msg
+}
+
+const NAN_STATE: fn(&mut TrackReport) = |r| r.state[2] = f64::NAN;
+const NOT_POSITIVE_DEFINITE: fn(&mut TrackReport) = |r| r.cov[1][1] = -16.0;
+/// Non-finite only above the diagonal, which a Cholesky factorization never reads.
+const NAN_COVARIANCE: fn(&mut TrackReport) = |r| r.cov[0][3] = f64::NAN;
+
+// Controller ruling R17 (final review): report fusion fails closed. A report whose state is not
+// finite or whose covariance is not finite and positive definite is dropped at ingest: it starts
+// no track and leaves an existing track exactly as it was, its measurement tick included.
+#[test]
+fn a_report_with_a_non_finite_state_or_a_non_positive_definite_covariance_is_ignored() {
+    let w = world();
+    let mut s = Perception::default();
+    let inbox = [
+        corrupt(report(4, 10, id(4, 0), P, EAST), NAN_STATE),
+        corrupt(
+            report(5, 10, id(5, 0), P + Vec2::new(500.0, 0.0), EAST),
+            NOT_POSITIVE_DEFINITE,
+        ),
+        corrupt(
+            report(6, 10, id(6, 0), P + Vec2::new(0.0, 500.0), EAST),
+            NAN_COVARIANCE,
+        ),
+    ];
+    s.step_station(&station_view(&w, 11, &inbox));
+    assert!(s.tracks().is_empty(), "{:?}", s.tracks());
+
+    let mut clean = Perception::default();
+    clean.step_station(&station_view(&w, 11, &[report(4, 10, id(4, 0), P, EAST)]));
+    let mut hit = clean.clone();
+    clean.step_station(&station_view(&w, 21, &[]));
+    // Bad reports ten ticks later: the same identity from its source, and two new identities
+    // exactly where the track is predicted to be.
+    let here = P + Vec2::new(10.0, 0.0);
+    let inbox = [
+        corrupt(report(4, 20, id(4, 0), here, EAST), NAN_STATE),
+        corrupt(report(5, 20, id(5, 0), here, EAST), NOT_POSITIVE_DEFINITE),
+        corrupt(report(6, 20, id(6, 0), here, EAST), NAN_COVARIANCE),
+    ];
+    hit.step_station(&station_view(&w, 21, &inbox));
+    assert_eq!(hit.tracks(), clean.tracks());
+    assert_eq!(hit.tracks()[0].meas_tick, 10);
 }
 
 #[test]
