@@ -138,13 +138,16 @@ impl<'a> Planner<'a> {
     /// `(point, visibility, travel)`. Candidates: staying where the drone is, and the ring points
     /// around the forecast position at mid-horizon. A candidate scores `visibility × travel`;
     /// candidates are tried in order of falling travel factor, so the search stops once travel
-    /// alone cannot beat the best. `None` when nothing scores above `floor`.
+    /// alone cannot beat the best. `None` for an empty path or when nothing scores above `floor`.
     pub fn best_point(
         &self,
         here: Vec3,
         path: &[Vec2],
         floor: f64,
     ) -> Option<(ObsPoint, f64, f64)> {
+        if path.is_empty() {
+            return None;
+        }
         let rings = self.ring_points(path[path.len() / 2]);
         let mut candidates: Vec<(f64, ObsPoint)> = Vec::with_capacity(1 + rings.len());
         candidates.push((1.0, self.stay(here)));
@@ -238,6 +241,14 @@ mod tests {
         assert!(point.at.e >= 1480.0, "{point:?}");
         assert!(v > 0.5 && tr < 1.0);
         assert!(d.observation_agl.contains(&point.agl));
+    }
+
+    #[test]
+    fn best_point_of_an_empty_path_is_none() {
+        let t = walled();
+        let (d, c) = (DroneParams::default(), CustodyParams::default());
+        let here = Vec2::new(900.0, 1500.0).with_up(700.0);
+        assert_eq!(planner(&d, &c, &t).best_point(here, &[], 0.0), None);
     }
 
     #[test]
