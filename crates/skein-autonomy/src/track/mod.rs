@@ -3,3 +3,6 @@
 pub mod assign;
 pub mod fusion;
 pub mod kf;
+pub mod tracker;
+
+pub use tracker::{Perception, Role, Track, TrackStatus};

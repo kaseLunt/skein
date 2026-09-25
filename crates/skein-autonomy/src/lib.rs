@@ -9,6 +9,7 @@ pub mod track;
 
 pub use patrol::{ARRIVAL_RADIUS_M, EDGE_MARGIN_M, HEARTBEAT_PERIOD_TICKS, PatrolBrain};
 pub use station::{FleetEntry, StationBrain};
+pub use track::{Perception, Role, Track, TrackStatus};
 
 use skein_model::view::{Intents, LocalView};
 
