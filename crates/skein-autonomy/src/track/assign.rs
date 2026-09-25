@@ -10,8 +10,15 @@
 /// than this (gated squared distances are below 20 each).
 const FORBIDDEN: f64 = 1.0e6;
 
-/// Assign rows to columns. `cost(r, c)` is `None` for a forbidden pair. Returns, for each row, its
-/// column or `None`. Ties resolve by index order, so the result is deterministic.
+/// Validate a cost: finite, non-negative costs are allowed; `None`, non-finite, and negative
+/// costs are all treated as forbidden.
+fn allowed(c: Option<f64>) -> Option<f64> {
+    c.filter(|v| v.is_finite() && *v >= 0.0)
+}
+
+/// Assign rows to columns. `cost(r, c)` is `None` for a forbidden pair, and non-finite or
+/// negative costs are also treated as forbidden. Returns, for each row, its column or `None`.
+/// Ties resolve by index order, so the result is deterministic.
 pub fn assign(
     rows: usize,
     cols: usize,
@@ -30,7 +37,7 @@ pub fn assign(
     };
     let at = |i: usize, j: usize| -> f64 {
         let c = if transposed { cost(j, i) } else { cost(i, j) };
-        c.unwrap_or(FORBIDDEN)
+        allowed(c).unwrap_or(FORBIDDEN)
     };
     let mut a = vec![0.0; (n + 1) * (m + 1)];
     for i in 1..=n {
@@ -98,7 +105,7 @@ pub fn assign(
         } else {
             (i - 1, j - 1)
         };
-        if cost(r, c).is_some() {
+        if allowed(cost(r, c)).is_some() {
             out[r] = Some(c);
         }
     }
@@ -169,6 +176,18 @@ mod tests {
     fn handles_more_rows_than_columns() {
         let t = vec![vec![Some(5.0)], vec![Some(1.0)], vec![Some(3.0)]];
         assert_eq!(assign(3, 1, table(&t)), vec![None, Some(0), None]);
+    }
+
+    #[test]
+    fn non_finite_or_negative_costs_are_treated_as_forbidden() {
+        // NaN, INFINITY, and negative costs should all result in no assignment.
+        assert_eq!(assign(1, 1, |_, _| Some(f64::NAN)), vec![None]);
+        assert_eq!(assign(1, 1, |_, _| Some(f64::INFINITY)), vec![None]);
+        assert_eq!(assign(1, 1, |_, _| Some(-1.0)), vec![None]);
+
+        // 2×2 case: one pair is NaN, other valid pairs should assign optimally
+        let t = vec![vec![Some(f64::NAN), Some(1.0)], vec![Some(2.0), Some(3.0)]];
+        assert_eq!(assign(2, 2, table(&t)), vec![Some(1), Some(0)]);
     }
 
     proptest! {
