@@ -3,11 +3,11 @@
 Status: **M1 Custody — in progress: M1a Sense and track complete; M1b Search and custody next** ·
 [System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md) ·
 [M0 release note](releases/m0.md) · [M1a plan](plans/2026-09-24-m1a-sense-and-track.md) ·
-[M1a release note](releases/m1a.md)
+[M1a release note](releases/m1a.md) · [M1a study note](study/m1a-sense-and-track.md)
 
-Every milestone ships a hosted, working demo and a one-page release note. Each later milestone
-gets its own short spec when the previous one is nearly done; this table keeps all of them in
-view until then.
+Every milestone ships a hosted, working demo, a one-page release note and a study note that
+explains its mechanisms for interview preparation. Each later milestone gets its own short spec
+when the previous one is nearly done; this table keeps all of them in view until then.
 
 | # | Milestone | Headline visible result | Status | Foundations already laid for it |
 |---|---|---|---|---|

@@ -71,9 +71,10 @@ are limited to sensing, movement, relay, priorities and permissions.
 
 ## 3. Milestones
 
-Each milestone ships to the same URL with a one-page release note. The application-ready release,
-the one put in front of hiring managers, is the finished roadmap (M7); earlier releases are
-working checkpoints.
+Each milestone ships to the same URL with a one-page release note, plus a study note in
+`docs/study/` that explains its mechanisms for the author's interview preparation. The
+application-ready release, the one put in front of hiring managers, is the finished roadmap
+(M7); earlier releases are working checkpoints.
 
 | # | Milestone | Headline visible result |
 |---|---|---|
@@ -105,7 +106,7 @@ skein/
 │  └─ src/ transport/ worker/ scene/ cop/ ui/ state/
 ├─ scenarios/           scenario files and preprocessed terrain/road tiles
 ├─ tools/terrain/       elevation and road preprocessing (Python; not shipped)
-└─ docs/                specs/, plans/, roadmap.md, release notes
+└─ docs/                specs/, plans/, roadmap.md, release notes, study notes
 ```
 
 ### 4.2 Crate boundary as an information boundary
@@ -601,7 +602,8 @@ beyond this list requires owner approval.
 ## 11. Development workflow
 
 - **Loop.** Per milestone: short spec → implementation plan → small pull requests to `main`,
-  each passing CI and each changing something testable → hosted preview → release note.
+  each passing CI and each changing something testable → hosted preview → release note and
+  study note.
 - **Status.** `docs/roadmap.md`, one screen: milestone table and current focus.
 - **Project instructions.** A lean `CLAUDE.md` (under 60 lines) carrying the content boundary,
   determinism rules, crate boundary, readability rules and evidence policy.

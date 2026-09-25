@@ -24,6 +24,8 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
   comparisons only for parity and replay.
 - Conventional commits, staged by file name. No Co-Authored-By trailers.
 - README and release-note claims cite a test or a measurement in the repository.
+- Each milestone adds a study note in `docs/study/` modeled on `m1a-sense-and-track.md`: the idea,
+  key equations, tuning, measured results, limits, and interview questions with answers.
 
 ## Commands
 - `cargo test --workspace` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo fmt --all`
