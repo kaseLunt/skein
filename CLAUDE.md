@@ -32,6 +32,10 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `python tools/check_boundary.py` — information boundary between crates
 - `bash tools/parity/parity.sh` — native vs WASM digest parity
 - `bash tools/metrics/summaries.sh` — regenerate the committed per-scenario metrics (CI runs `--check`)
+- `./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` — Ridge Handoff
+- `./target/release/skein handoff --ridge-height 350 --seeds 100 --min 0` — tall-ridge diagnostic (not gated)
+- `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80`
+- `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick and snapshot size (after parity)
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm test && npm run build && npm run smoke`
 - `python tools/terrain/build_tile.py --help` — terrain tiles
