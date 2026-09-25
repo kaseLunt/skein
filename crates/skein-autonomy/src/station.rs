@@ -1,6 +1,7 @@
-//! M0 ground station: builds the operator's picture of its own fleet from heartbeats and relays
-//! operator intent to the fleet.
+//! The ground station: builds the operator's picture of its own fleet from heartbeats, fuses the
+//! drones' track reports into the operator picture (M1a) and relays operator intent to the fleet.
 
+use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::msg::{Dest, NodeId, OperatorInput, Payload};
@@ -19,6 +20,7 @@ pub struct FleetEntry {
 pub struct StationBrain {
     fleet: BTreeMap<NodeId, FleetEntry>,
     patrol_seq: u64,
+    picture: Perception,
 }
 
 impl StationBrain {
@@ -26,7 +28,13 @@ impl StationBrain {
         &self.fleet
     }
 
+    /// The operator picture: the station's fused tracks, in identity order (spec §6.3).
+    pub fn picture(&self) -> &[Track] {
+        self.picture.tracks()
+    }
+
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
+        self.picture.step_station(view);
         for msg in view.inbox {
             if let Payload::Heartbeat { pos, vel } = msg.payload
                 && self

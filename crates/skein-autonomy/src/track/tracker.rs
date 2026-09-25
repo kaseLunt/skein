@@ -1,14 +1,18 @@
-//! Per-node perception (spec §6.2). A drone predicts its tracks, associates its own detections,
-//! confirms and drops tracks and reports the tracks it observes. Everything iterates in
-//! track-identity order, so the result never depends on the order in which nodes are processed.
+//! Per-node perception (spec §6.2–6.3). A drone predicts its tracks, fuses the track reports it
+//! received, associates its own detections, confirms and drops tracks, merges duplicates and
+//! reports the tracks it observes. The ground station runs the same code on reports alone; its
+//! tracks are the operator picture. Everything iterates in track-identity or source order, so the
+//! result never depends on the order in which nodes are processed.
 
 use crate::track::assign::assign;
+use crate::track::fusion::covariance_intersection;
 use crate::track::kf::{self, Estimate};
 use serde::{Deserialize, Serialize};
-use skein_model::msg::{Dest, NodeId, Payload, TrackId, TrackReport};
+use skein_model::linalg;
+use skein_model::msg::{Dest, Message, NodeId, Payload, TrackId, TrackReport};
 use skein_model::params::TrackingParams;
 use skein_model::sensor::{Detection, observable};
-use skein_model::view::{LocalView, Outgoing};
+use skein_model::view::{LocalView, Outgoing, StationView};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum TrackStatus {
@@ -61,6 +65,14 @@ impl Track {
     }
 }
 
+/// A report received this tick, predicted to the receiver's tick.
+struct Received {
+    source: NodeId,
+    id: TrackId,
+    est: Estimate,
+    meas_tick: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Perception {
     role: Role,
@@ -107,15 +119,27 @@ impl Perception {
             .map(|i| &self.tracks[i])
     }
 
-    /// One tick for a drone: predict, associate own detections, confirm or delete tentative
-    /// tracks, start new ones and drop stale tracks.
+    /// One tick for a drone: predict, fuse received reports, associate own detections, confirm
+    /// or delete tentative tracks, start new ones, drop stale tracks and merge duplicates.
     pub fn step_drone(&mut self, view: &LocalView<'_>) {
         let p = view.tracking;
         self.advance(view.tick, view.dt, p);
+        self.ingest_reports(view.inbox, view.tick, view.dt, p);
         let (updated, used) = self.ingest_detections(view.observations, view.tick, p);
         self.lifecycle(view, &updated);
         self.births(view.observations, &used, view.id, view.tick, p);
         self.drop_stale(view.tick, TrackingParams::ticks(p.drone_drop_s, view.dt));
+        self.merge_duplicates(p);
+    }
+
+    /// One tick for the ground station: predict, fuse received reports, drop stale tracks and
+    /// merge duplicates.
+    pub fn step_station(&mut self, view: &StationView<'_>) {
+        let p = view.tracking;
+        self.advance(view.tick, view.dt, p);
+        self.ingest_reports(view.inbox, view.tick, view.dt, p);
+        self.drop_stale(view.tick, TrackingParams::ticks(p.station_drop_s, view.dt));
+        self.merge_duplicates(p);
     }
 
     /// On this drone's 2 Hz phase, report every confirmed track that `wanted` accepts and that one
@@ -157,6 +181,69 @@ impl Perception {
             }
         }
         self.tick = tick;
+    }
+
+    /// Fuse every received track report, one source at a time in ascending source order.
+    fn ingest_reports(&mut self, inbox: &[Message], tick: u64, dt: f64, p: &TrackingParams) {
+        let mut reports: Vec<Received> = inbox
+            .iter()
+            .filter_map(|msg| match &msg.payload {
+                Payload::TrackReport(r) => Some(Received {
+                    source: r.source,
+                    id: r.id,
+                    est: kf::predict(
+                        &Estimate {
+                            x: r.state,
+                            p: r.cov,
+                        },
+                        p.process_noise,
+                        tick.saturating_sub(msg.sent_tick) as f64 * dt,
+                    ),
+                    meas_tick: r.meas_tick,
+                }),
+                _ => None,
+            })
+            .collect();
+        reports.sort_by(|a, b| a.source.cmp(&b.source).then(a.id.cmp(&b.id)));
+        // A relayed duplicate (M2) must not create a second track with the same identity.
+        reports.dedup_by(|a, b| a.source == b.source && a.id == b.id);
+        let mut start = 0;
+        while start < reports.len() {
+            let source = reports[start].source;
+            let len = reports[start..].partition_point(|r| r.source == source);
+            self.ingest_source(&reports[start..start + len], p);
+            start += len;
+        }
+    }
+
+    /// Reports from one source: identity matches first, then gated global nearest neighbour on
+    /// position; each report left over starts a confirmed track under the reporter's identity.
+    fn ingest_source(&mut self, reports: &[Received], p: &TrackingParams) {
+        let mut taken = vec![false; self.tracks.len()];
+        let mut pending = Vec::new();
+        for (i, r) in reports.iter().enumerate() {
+            match self.tracks.binary_search_by(|t| t.id.cmp(&r.id)) {
+                Ok(k) if !taken[k] => {
+                    taken[k] = true;
+                    fuse_into(&mut self.tracks[k], r);
+                }
+                _ => pending.push(i),
+            }
+        }
+        let free: Vec<usize> = (0..self.tracks.len()).filter(|&k| !taken[k]).collect();
+        let tracks = &self.tracks;
+        let pairs = assign(pending.len(), free.len(), |a, b| {
+            position_distance2(&tracks[free[b]].est, &reports[pending[a]].est)
+                .filter(|&d2| d2 <= p.gate)
+        });
+        for (a, pick) in pairs.iter().enumerate() {
+            let r = &reports[pending[a]];
+            match pick {
+                Some(b) => fuse_into(&mut self.tracks[free[*b]], r),
+                None => self.tracks.push(Track::confirmed(r.id, r.est, r.meas_tick)),
+            }
+        }
+        self.tracks.sort_by(|a, b| a.id.cmp(&b.id));
     }
 
     /// Associate this tick's detections with tracks (gated global nearest neighbour) and update
@@ -264,4 +351,61 @@ impl Perception {
         self.tracks
             .retain(|t| tick.saturating_sub(t.meas_tick) <= after);
     }
+
+    /// Merge pairs of tracks whose full states agree within `merge_gate` (4-dof chi-square). The
+    /// lower identity survives (spec §6.3).
+    fn merge_duplicates(&mut self, p: &TrackingParams) {
+        'scan: loop {
+            for i in 0..self.tracks.len() {
+                for j in (i + 1)..self.tracks.len() {
+                    if same_object(&self.tracks[i].est, &self.tracks[j].est, p.merge_gate) {
+                        let gone = self.tracks.remove(j);
+                        merge_into(&mut self.tracks[i], &gone);
+                        continue 'scan;
+                    }
+                }
+            }
+            break;
+        }
+    }
+}
+
+/// Squared Mahalanobis distance between two position estimates, `S = Pa + Pb`.
+fn position_distance2(a: &Estimate, b: &Estimate) -> Option<f64> {
+    let d = [b.x[0] - a.x[0], b.x[1] - a.x[1]];
+    linalg::mahalanobis2(&d, &linalg::add(&a.pos_cov(), &b.pos_cov()))
+}
+
+/// Whether two estimates' full states agree within `gate`, with `S = Pa + Pb`. The full distance
+/// is at least `|Δp|² / trace(S_pos)`, which rejects most pairs without a factorization.
+fn same_object(a: &Estimate, b: &Estimate, gate: f64) -> bool {
+    let (de, dn) = (b.x[0] - a.x[0], b.x[1] - a.x[1]);
+    let pos_trace = a.p[0][0] + a.p[1][1] + b.p[0][0] + b.p[1][1];
+    if de * de + dn * dn > gate * pos_trace {
+        return false;
+    }
+    let d = linalg::vec_sub(&b.x, &a.x);
+    linalg::mahalanobis2(&d, &linalg::add(&a.p, &b.p)).is_some_and(|d2| d2 < gate)
+}
+
+fn fuse_into(track: &mut Track, r: &Received) {
+    if let Some(f) = covariance_intersection(&track.est, &r.est) {
+        track.est = f.est;
+    }
+    track.meas_tick = track.meas_tick.max(r.meas_tick);
+    track.id = track.id.min(r.id);
+    track.status = TrackStatus::Confirmed;
+}
+
+fn merge_into(keep: &mut Track, gone: &Track) {
+    if let Some(f) = covariance_intersection(&keep.est, &gone.est) {
+        keep.est = f.est;
+    }
+    keep.meas_tick = keep.meas_tick.max(gone.meas_tick);
+    keep.own_tick = keep.own_tick.max(gone.own_tick);
+    if gone.is_confirmed() {
+        keep.status = TrackStatus::Confirmed;
+    }
+    keep.hits |= gone.hits;
+    keep.opportunities = keep.opportunities.max(gone.opportunities);
 }
