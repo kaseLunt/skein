@@ -1,6 +1,7 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{ChannelModel, IdealChannel};
+use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
 use crate::scenario::ScenarioBundle;
 use crate::sensing::{self, SensingInput};
@@ -82,6 +83,9 @@ pub(crate) struct SimState {
     pub(crate) channel: ChannelModel,
     pub(crate) pending: Vec<ScheduledInput>,
     pub(crate) metrics: Metrics,
+    /// Presentation of truth, never read by steps 1–7. It lives in the state so snapshots, seek
+    /// and the parity check cover it: restored metrics equal a direct run's.
+    pub(crate) evaluator: Evaluator,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -131,6 +135,7 @@ pub struct Sim {
     /// Which vehicles some drone detected this tick (for the evaluator).
     detected: Vec<bool>,
     vehicle_ground: Vec<Vec2>,
+    vehicle_truth: Vec<VehicleTruth>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -184,6 +189,7 @@ impl Sim {
                     bytes_by_node: vec![0; n + 1],
                     ..Metrics::default()
                 },
+                evaluator: Evaluator::new(vehicle_count),
             },
             inboxes: vec![Vec::new(); n + 1],
             intents: vec![Intents::default(); n],
@@ -192,6 +198,7 @@ impl Sim {
             observations: vec![Vec::new(); n],
             detected: vec![false; vehicle_count],
             vehicle_ground: Vec::with_capacity(vehicle_count),
+            vehicle_truth: Vec::with_capacity(vehicle_count),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -228,6 +235,10 @@ impl Sim {
     /// The operator picture: the ground station's tracks, in identity order.
     pub fn operator_picture(&self) -> &[Track] {
         self.state.station.picture()
+    }
+    /// Tracking quality so far, measured against truth (spec §6.8).
+    pub fn evaluation(&self) -> Evaluation {
+        self.state.evaluator.summary(DT)
     }
     /// Each drone's detections from the latest tick, by drone index.
     pub fn observations(&self) -> &[Vec<Detection>] {
@@ -402,7 +413,26 @@ impl Sim {
             st.channel.send(msg);
         }
 
-        // 8. Inboxes are consumed.
+        // 8. The evaluator compares the operator picture with truth. Nothing reads it back.
+        self.vehicle_truth.clear();
+        self.vehicle_truth.extend(
+            st.vehicles
+                .iter()
+                .zip(&self.vehicle_ground)
+                .map(|(v, &pos)| VehicleTruth {
+                    pos,
+                    vel: vehicles::velocity(v, roads),
+                }),
+        );
+        st.evaluator.update(
+            t,
+            DT,
+            &self.vehicle_truth,
+            st.station.picture(),
+            &self.detected,
+        );
+
+        // Inboxes are consumed.
         for inbox in &mut self.inboxes {
             inbox.clear();
         }
@@ -691,6 +721,22 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn the_evaluator_never_feeds_back_into_the_simulation() {
+        let mut a = sim(4);
+        let mut b = sim(4);
+        for _ in 0..600 {
+            a.step();
+            b.step();
+            // Wipe b's evaluator every tick: nothing else may change.
+            b.state.evaluator = Evaluator::new(b.vehicles().len());
+        }
+        assert!(a.evaluation().custody_fraction > 0.0);
+        let mut wiped = a.state.clone();
+        wiped.evaluator = b.state.evaluator.clone();
+        assert_eq!(wiped, b.state);
     }
 
     #[test]
