@@ -1,5 +1,15 @@
 //! The evaluator (spec §6.8): measures the operator picture against truth after every tick. It
 //! lives in the engine, which alone sees truth, and nothing in the simulation reads it back.
+//!
+//! Custody follows spec §6.8 literally: a track holds a vehicle when the vehicle's true position
+//! is inside the track's own 3σ gate. The gate grows with the track's covariance, so an old track
+//! with a wide covariance can hold a vehicle hundreds of metres away. Whether to cap track age
+//! for custody is an owner / M1b decision to make before the M1 custody threshold is fixed.
+//!
+//! NEES is sampled only while the vehicle is held, that is with its true position inside the 3σ
+//! gate of its associated operator track. That truncates the overconfident tail, so the reported
+//! NEES is conditioned on custody and biased low. The samples left out are the sample ticks
+//! without custody, so the truncated share is bounded by 1 − custody fraction.
 
 use serde::{Deserialize, Serialize};
 use skein_autonomy::Track;
@@ -11,10 +21,12 @@ use skein_model::stats::mean_bounds_95;
 use std::collections::BTreeMap;
 
 /// A vehicle is held when a track contains its true position within Mahalanobis distance 3
-/// ("inside its 3σ gate") and the vehicle–track assignment pairs them.
+/// ("inside its 3σ gate") and the vehicle–track assignment pairs them. The distance is scaled by
+/// the track's own covariance, with no cap on track age (see the module comment).
 pub const CUSTODY_GATE: f64 = 9.0;
 /// NEES is sampled this far apart (5 s), long enough for the samples to be treated as
-/// independent when the chi-square bounds are computed.
+/// independent when the chi-square bounds are computed, and only while the vehicle is held (see
+/// the module comment).
 pub const NEES_PERIOD_TICKS: u64 = 50;
 /// A vehicle is steady (straight road, constant speed) once its velocity has changed by at most
 /// `STEADY_DV` per tick for `STEADY_TICKS` ticks (10 s).
