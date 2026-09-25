@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import { HEADING_OFFSET, VEHICLE_STRIDE, alphaAt, interpolateInto } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { headingToYaw } from './coords';
+import { COLORS } from './palette';
 
 const LIFT_M = 5;
 
@@ -33,7 +34,8 @@ export function Vehicles({ session }: { session: SessionInfo }) {
 
   return (
     <instancedMesh ref={mesh} args={[geometry, undefined, count]} frustumCulled={false}>
-      <meshBasicMaterial color="#e8c547" />
+      {/* Truth: the evaluator's view, neutral so the operator picture's tracks carry the colour. */}
+      <meshBasicMaterial color={COLORS.truth} />
     </instancedMesh>
   );
 }
