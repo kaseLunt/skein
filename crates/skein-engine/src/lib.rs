@@ -4,6 +4,7 @@ pub mod channel;
 pub mod frame;
 pub mod kinematics;
 pub mod scenario;
+pub mod sensing;
 pub mod sim;
 pub mod testworld;
 pub mod vehicles;
