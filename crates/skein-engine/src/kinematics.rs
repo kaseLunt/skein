@@ -1,8 +1,11 @@
-//! Drone point-mass kinematics: speed, acceleration, turn-rate and climb limits, terrain
-//! following, and a clearance guard that should never fire in normal flight.
+//! Drone point-mass kinematics for a multirotor: speed, horizontal acceleration and climb limits,
+//! terrain following, and a clearance guard that should never fire in normal flight. A multirotor
+//! accelerates in any direction up to its tilt limit, so there is no separate turn-rate limit: a
+//! turn at speed is bounded by `max_accel` (radius `v² / max_accel`), and reversing is a straight
+//! deceleration, not a loop.
 
 use serde::{Deserialize, Serialize};
-use skein_model::geom::{Vec2, Vec3, wrap_angle};
+use skein_model::geom::{Vec2, Vec3};
 use skein_model::params::DroneParams;
 use skein_model::terrain::Terrain;
 use skein_model::view::MotionCommand;
@@ -15,8 +18,6 @@ pub const VERTICAL_TIME_CONSTANT_S: f64 = 2.0;
 pub const GUARD_FRACTION: f64 = 0.5;
 /// Slowest horizontal speed, as a fraction of the commanded speed, when climbing hard.
 pub const MIN_SPEED_FRACTION: f64 = 0.2;
-/// Below this horizontal speed the drone may turn freely (a multirotor can pivot in place).
-pub const TURN_MIN_SPEED: f64 = 2.0;
 /// Within this distance of the goal the drone brakes to a stop.
 pub const STOP_RADIUS_M: f64 = 0.5;
 
@@ -48,7 +49,6 @@ pub fn step(
         desired = desired * (p.max_climb / needed_climb).max(MIN_SPEED_FRACTION);
     }
 
-    let desired = limit_turn(vel_h, desired, p.max_turn_rate * dt);
     let dv = desired - vel_h;
     let dv_mag = dv.norm();
     let max_dv = p.max_accel * dt;
@@ -58,9 +58,8 @@ pub fn step(
         desired
     };
 
-    let agl = cmd
-        .map_or(p.search_agl, |c| c.agl)
-        .clamp(p.min_agl, p.max_agl);
+    // Commanded heights stay inside the operating band (spec §5.3); `min_agl` is only the guard.
+    let agl = p.operating_agl(cmd.map_or(p.search_agl, |c| c.agl));
     let target_u = (terrain.height_at(here) + agl).max(ground_ahead + p.min_agl);
     let vz = ((target_u - k.pos.u) / VERTICAL_TIME_CONSTANT_S).clamp(-p.max_descent, p.max_climb);
 
@@ -96,25 +95,11 @@ fn arrive_velocity(here: Vec2, cmd: &MotionCommand, p: &DroneParams) -> Vec2 {
     to_goal * (speed / dist)
 }
 
-/// Rotate `desired` so its heading differs from `current` by at most `max_angle`.
-fn limit_turn(current: Vec2, desired: Vec2, max_angle: f64) -> Vec2 {
-    let speed = desired.norm();
-    if current.norm() < TURN_MIN_SPEED || speed < 1e-9 {
-        return desired;
-    }
-    let from = current.heading();
-    let delta = wrap_angle(desired.heading() - from);
-    if delta.abs() <= max_angle {
-        return desired;
-    }
-    Vec2::from_heading(from + max_angle.copysign(delta)) * speed
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::testworld::test_ridges_bundle;
-    use skein_model::geom::{Vec2, Vec3, wrap_angle};
+    use skein_model::geom::{Vec2, Vec3};
     use skein_model::params::DroneParams;
     use skein_model::terrain::Terrain;
     use skein_model::view::MotionCommand;
@@ -125,7 +110,7 @@ mod tests {
         MotionCommand {
             goal: Vec2::new(e, n),
             agl: 250.0,
-            speed: 18.0,
+            speed: 15.0,
         }
     }
 
@@ -134,32 +119,53 @@ mod tests {
     }
 
     #[test]
-    fn respects_acceleration_turn_and_climb_limits() {
+    fn respects_acceleration_speed_and_climb_limits() {
         let p = DroneParams::default();
         let t = flat();
         let mut k = Kinematics {
             pos: Vec3::new(1000.0, 200.0, 250.0),
-            vel: Vec3::new(0.0, 18.0, 0.0),
+            vel: Vec3::new(0.0, 15.0, 0.0),
         };
         // Reverse direction and climb: every limit is exercised.
         let c = MotionCommand {
             goal: Vec2::new(1000.0, 100.0),
             agl: 400.0,
-            speed: 18.0,
+            speed: 20.0,
         };
         for _ in 0..300 {
             let before = k;
             step(&mut k, Some(&c), &p, &t, DT);
             let dv = (k.vel.horiz() - before.vel.horiz()).norm();
             assert!(dv <= p.max_accel * DT + 1e-9, "dv {dv}");
-            if before.vel.horiz().norm() >= TURN_MIN_SPEED && k.vel.horiz().norm() >= TURN_MIN_SPEED
-            {
-                let turn = wrap_angle(k.vel.horiz().heading() - before.vel.horiz().heading()).abs();
-                assert!(turn <= p.max_turn_rate * DT + 1e-9, "turn {turn}");
-            }
             assert!((-p.max_descent - 1e-9..=p.max_climb + 1e-9).contains(&k.vel.u));
             assert!(k.vel.horiz().norm() <= p.max_speed + 1e-9);
         }
+    }
+
+    #[test]
+    fn a_multirotor_reverses_in_a_straight_line() {
+        let p = DroneParams::default();
+        let t = flat();
+        let mut k = Kinematics {
+            pos: Vec3::new(1000.0, 1000.0, 250.0),
+            vel: Vec3::new(0.0, p.cruise_speed, 0.0),
+        };
+        let behind = MotionCommand {
+            goal: Vec2::new(1000.0, 500.0),
+            agl: 250.0,
+            speed: p.cruise_speed,
+        };
+        let mut furthest: f64 = 0.0;
+        let mut ticks = 0;
+        while k.vel.n >= 0.0 {
+            step(&mut k, Some(&behind), &p, &t, DT);
+            furthest = furthest.max((k.pos.e - 1000.0).abs());
+            ticks += 1;
+        }
+        // It stops within v² / 2a = 22.5 m and 3 s, never swinging sideways.
+        assert!(k.pos.n - 1000.0 <= 23.0, "overshoot {}", k.pos.n - 1000.0);
+        assert!(ticks <= 31, "{ticks} ticks to stop");
+        assert!(furthest < 1e-9, "swung {furthest} m sideways");
     }
 
     #[test]
@@ -220,14 +226,14 @@ mod tests {
         let p = DroneParams::default();
         let mut k = Kinematics {
             pos: Vec3::new(200.0, 1000.0, 100.0),
-            vel: Vec3::new(18.0, 0.0, 0.0),
+            vel: Vec3::new(15.0, 0.0, 0.0),
         };
         let c = MotionCommand {
             goal: Vec2::new(1900.0, 1000.0),
-            agl: 100.0,
-            speed: 18.0,
+            agl: 120.0,
+            speed: 15.0,
         };
-        let mut slowest: f64 = 18.0;
+        let mut slowest: f64 = 15.0;
         for _ in 0..2000 {
             assert!(!step(&mut k, Some(&c), &p, &t, DT));
             slowest = slowest.min(k.vel.horiz().norm());
@@ -241,6 +247,25 @@ mod tests {
             "should still make progress, at {}",
             k.pos.e
         );
+    }
+
+    #[test]
+    fn commanded_heights_below_the_operating_floor_are_raised_to_it() {
+        let p = DroneParams::default();
+        let t = flat();
+        let mut k = Kinematics {
+            pos: Vec3::new(500.0, 500.0, 250.0),
+            vel: Vec3::ZERO,
+        };
+        let low = MotionCommand {
+            goal: Vec2::new(500.0, 500.0),
+            agl: 80.0,
+            speed: 0.0,
+        };
+        for _ in 0..600 {
+            step(&mut k, Some(&low), &p, &t, DT);
+        }
+        assert!((k.pos.u - p.min_operating_agl).abs() < 1.0, "{}", k.pos.u);
     }
 
     #[test]

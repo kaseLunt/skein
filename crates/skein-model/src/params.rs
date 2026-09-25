@@ -1,9 +1,13 @@
 //! Per-type parameters: drone flight (spec §5.3), sensor (§6.1) and tracking (§6.2–6.3).
 //! Scenario files may override any field.
 
-use core::f64::consts::{FRAC_PI_3, PI};
+use core::f64::consts::PI;
 use serde::{Deserialize, Serialize};
 
+/// A small ISR multirotor (spec §5.3). Defaults follow public figures for two Blue UAS-cleared
+/// aircraft of the class, Skydio X10D and Parrot ANAFI USA. It accelerates in any direction up to
+/// its tilt limit, so its turn rate at speed follows from `max_accel` (19°/s at cruise); it has no
+/// fixed turn rate.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DroneParams {
@@ -11,34 +15,37 @@ pub struct DroneParams {
     pub cruise_speed: f64,
     /// m/s
     pub max_speed: f64,
-    /// m/s², horizontal
+    /// m/s², horizontal: a conservative figure for the class (about 27° of tilt)
     pub max_accel: f64,
-    /// rad/s
-    pub max_turn_rate: f64,
     /// m/s
     pub max_climb: f64,
     /// m/s
     pub max_descent: f64,
     /// m above ground: the terrain-following guard
     pub min_agl: f64,
+    /// m above ground: the lowest altitude a drone is ever commanded to (the operating floor)
+    pub min_operating_agl: f64,
     /// m above ground while searching
     pub search_agl: f64,
-    /// m above ground
+    /// m above ground: the operating ceiling
     pub max_agl: f64,
+    /// m above ground: the altitudes a custodian chooses among for an observation point
+    pub observation_agl: [f64; 3],
 }
 
 impl Default for DroneParams {
     fn default() -> Self {
         Self {
-            cruise_speed: 18.0,
-            max_speed: 25.0,
-            max_accel: 4.0,
-            max_turn_rate: FRAC_PI_3,
-            max_climb: 5.0,
-            max_descent: 5.0,
+            cruise_speed: 15.0,
+            max_speed: 20.0,
+            max_accel: 5.0,
+            max_climb: 6.0,
+            max_descent: 4.0,
             min_agl: 60.0,
+            min_operating_agl: 120.0,
             search_agl: 250.0,
             max_agl: 400.0,
+            observation_agl: [150.0, 250.0, 350.0],
         }
     }
 }
@@ -49,10 +56,10 @@ impl DroneParams {
             ("cruise_speed", self.cruise_speed),
             ("max_speed", self.max_speed),
             ("max_accel", self.max_accel),
-            ("max_turn_rate", self.max_turn_rate),
             ("max_climb", self.max_climb),
             ("max_descent", self.max_descent),
             ("min_agl", self.min_agl),
+            ("min_operating_agl", self.min_operating_agl),
             ("search_agl", self.search_agl),
             ("max_agl", self.max_agl),
         ];
@@ -64,10 +71,30 @@ impl DroneParams {
         if self.cruise_speed > self.max_speed {
             return Err("drone.cruise_speed must not exceed drone.max_speed".into());
         }
-        if !(self.min_agl < self.search_agl && self.search_agl <= self.max_agl) {
-            return Err("drone altitudes must satisfy min_agl < search_agl <= max_agl".into());
+        if !(self.min_agl < self.min_operating_agl
+            && self.min_operating_agl <= self.search_agl
+            && self.search_agl <= self.max_agl)
+        {
+            return Err(
+                "drone altitudes must satisfy min_agl < min_operating_agl <= search_agl <= max_agl"
+                    .into(),
+            );
+        }
+        for agl in self.observation_agl {
+            if !(self.min_operating_agl <= agl && agl <= self.max_agl) {
+                return Err(format!(
+                    "drone.observation_agl must lie within [min_operating_agl, max_agl] = [{}, {}], \
+                     found {agl}",
+                    self.min_operating_agl, self.max_agl
+                ));
+            }
         }
         Ok(())
+    }
+
+    /// A commanded height above ground, held inside the operating band.
+    pub fn operating_agl(&self, agl: f64) -> f64 {
+        agl.clamp(self.min_operating_agl, self.max_agl)
     }
 }
 
@@ -241,6 +268,46 @@ impl TrackingParams {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drone_defaults_describe_a_small_isr_multirotor() {
+        let d = DroneParams::default();
+        assert!(d.validate().is_ok());
+        assert_eq!(
+            (d.cruise_speed, d.max_speed, d.max_accel),
+            (15.0, 20.0, 5.0)
+        );
+        assert_eq!((d.max_climb, d.max_descent), (6.0, 4.0));
+        // A turn at cruise is bounded by the acceleration limit: radius v²/a = 45 m.
+        assert_eq!(d.cruise_speed * d.cruise_speed / d.max_accel, 45.0);
+        assert_eq!(
+            (d.min_agl, d.min_operating_agl, d.max_agl),
+            (60.0, 120.0, 400.0)
+        );
+        assert_eq!(d.observation_agl, [150.0, 250.0, 350.0]);
+    }
+
+    #[test]
+    fn commanded_heights_stay_inside_the_operating_band() {
+        let d = DroneParams::default();
+        assert_eq!(d.operating_agl(60.0), 120.0);
+        assert_eq!(d.operating_agl(250.0), 250.0);
+        assert_eq!(d.operating_agl(900.0), 400.0);
+    }
+
+    #[test]
+    fn drone_validation_names_the_field() {
+        let bad = |edit: fn(&mut DroneParams)| {
+            let mut d = DroneParams::default();
+            edit(&mut d);
+            d.validate().unwrap_err()
+        };
+        assert!(bad(|d| d.min_operating_agl = 50.0).contains("min_operating_agl"));
+        assert!(bad(|d| d.min_operating_agl = 300.0).contains("min_operating_agl"));
+        assert!(bad(|d| d.observation_agl[0] = 100.0).contains("drone.observation_agl"));
+        assert!(bad(|d| d.observation_agl[2] = 450.0).contains("drone.observation_agl"));
+        assert!(bad(|d| d.max_accel = 0.0).contains("drone.max_accel"));
+    }
 
     #[test]
     fn sensor_defaults_follow_the_spec() {

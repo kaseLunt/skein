@@ -227,16 +227,19 @@ Drones: 3D point mass with semi-implicit Euler integration. M1 has one drone typ
 
 | Parameter | Default |
 |---|---|
-| Cruise / max speed | 18 / 25 m/s |
-| Max acceleration | 4 m/s² |
-| Max turn rate | 60 °/s |
-| Max climb / descent | 5 / 5 m/s |
+| Cruise / max speed | 15 / 20 m/s |
+| Max horizontal acceleration | 5 m/s², a conservative figure for the class (about 27° of tilt) |
+| Turning | No separate turn-rate limit: a multirotor accelerates in any direction, so a turn at speed is bounded by the acceleration (radius v²/a, 45 m at cruise) and reversing is a straight deceleration |
+| Max climb / descent | 6 / 4 m/s |
 | Operating altitude | 120–400 m above ground level (AGL) |
 | Search altitude | 250 m AGL |
 | Observation-point altitudes | 150, 250 or 350 m AGL (chosen by scoring, §6.5) |
 | Minimum clearance | 60 m AGL (terrain-following guard) |
 
-M1 drones have unlimited endurance; energy and return arrive in M4.
+These are representative public figures for the multirotor class below, set at the owner's
+direction in M1b from two Blue UAS-cleared aircraft: Skydio X10D (20 m/s maximum, 6 m/s climb,
+4 m/s descent) and Parrot ANAFI USA (14.7 m/s maximum). M1 drones have unlimited endurance; energy
+and return arrive in M4.
 
 **Planned fleet: unarmed platform classes.** Real units field a mix of unarmed reconnaissance
 and relay aircraft across DoD UAS Groups 1–3, and Skein's fleet grows into that mix: many cheap
