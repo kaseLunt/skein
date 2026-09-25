@@ -5,6 +5,7 @@
 
 pub mod patrol;
 pub mod station;
+pub mod track;
 
 pub use patrol::{ARRIVAL_RADIUS_M, EDGE_MARGIN_M, HEARTBEAT_PERIOD_TICKS, PatrolBrain};
 pub use station::{FleetEntry, StationBrain};
