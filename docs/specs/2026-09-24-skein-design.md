@@ -604,8 +604,10 @@ Exit criteria:
 - Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds.
 - Convergence: conflict-free, non-oscillating assignments (property tests pass).
 - Valley Watch: custody fraction meets the threshold set from its first recorded baseline.
-- NEES within chi-square bounds on straight road segments; failures at turns recorded as the
-  IMM upgrade case.
+- NEES on straight road segments does not exceed the chi-square upper bound (no overconfidence).
+  A filter tuned for real maneuvers is conservative while a vehicle holds its velocity, so the
+  lower side is reported, not gated; the filter's two-sided consistency is shown against truth
+  generated from its own model. Failures at turns are recorded as the IMM upgrade case.
 - Determinism: parity and exact seek/replay pass.
 - All §8.2 budgets met.
 - Readability: automated checks pass; the `cold-visitor` passes the five-second test; findings
