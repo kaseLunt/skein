@@ -95,12 +95,12 @@ backward and does not delete the tick-4,400–10,900 snapshots already taken, so
   multiple-hypothesis tracking is the upgrade (spec §6.10).
 - An instant reversal at a dead end occasionally breaks a track; the old track keeps its velocity and
   fades out over 30 s beside the new one.
-- Two vehicles driving side by side within roughly 12–16 m of each other are merged into one track by the
-  merge gate: a resolution limit of this sensor noise and merge gate, not a bug (Task 7 review, reviewer
-  probe result — no committed test measures the exact distance; `merge_gate` itself is a 4-dof chi-square
-  threshold, not a metres figure, in `crates/skein-model/src/params.rs`). The JPDA/multiple-hypothesis
-  upgrade in spec §6.10 is the fix.
-- Valley Watch vehicle 7 never enters any drone's field of regard (custody 0).
+- Vehicles driving side by side 12 m or less apart were merged into one track, and at 16 m or more they
+  were tracked separately, in a reviewer probe during the Task 7 review (σ = 5 m detections, same
+  velocity) — not a committed test; it is a resolution limit of this sensor noise and merge gate (the
+  JPDA/MHT upgrade case, spec §6.10).
+- Valley Watch vehicle 7 is never detected (custody 0, no first detection —
+  `docs/metrics/valley-watch-m0.json`).
 - Seeking ahead of simulated time costs about 608 ms per 1,000 re-simulated ticks (mean over the three
   ahead-of-simulated-time seeks above: 6,417.599999964237 ms over 10,560 ticks) and misses the 500 ms
   budget. Proposed fix (M1c): a background look-ahead simulation in the worker that fills snapshots ahead
