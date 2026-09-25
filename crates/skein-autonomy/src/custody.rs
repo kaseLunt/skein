@@ -99,10 +99,8 @@ impl CustodyBrain {
         self.record.last_change_tick = tick;
     }
 
-    /// Follow this step's identity changes for the held slot and for every stored claim (Review
-    /// Focus 1): a report fusion can rename a track at any node, and a claim left naming the old
-    /// identity would look unclaimed to a teammate that renamed the same track, free for it to
-    /// win.
+    /// Follow this step's identity changes for the held slot: a report fusion can rename a
+    /// track at any node.
     fn follow_renames(&mut self) {
         let renames = self.perception.renames();
         if let Duty::Custody { slot, .. } | Duty::Handover { slot, .. } = &mut self.duty {
@@ -112,7 +110,16 @@ impl CustodyBrain {
                 }
             }
         }
-        for &(old, new) in renames {
+    }
+
+    /// Follow this step's identity changes for every stored claim (Review Focus 1), once this
+    /// step's inbox is merged: a claim naming the old identity can arrive in the very inbox
+    /// whose report causes the rename, so renaming claims before `ingest` would let `merge`
+    /// (which keeps a claim only when it is strictly newer) store the old identity again, and a
+    /// teammate that renamed the same track would then see the new identity's slot as unclaimed,
+    /// free for it to win before the holder's next round.
+    fn rename_claims(&mut self) {
+        for &(old, new) in self.perception.renames() {
             self.claims.rename(old, new);
         }
     }
@@ -568,6 +575,7 @@ impl DroneAutonomy for CustodyBrain {
         self.perception.step_drone(view);
         self.follow_renames();
         self.ingest(view);
+        self.rename_claims();
         self.check_duty(view);
 
         if view.on_phase(TrackingParams::ticks(view.search.gossip_period_s, view.dt)) {

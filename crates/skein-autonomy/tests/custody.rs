@@ -397,3 +397,30 @@ fn a_renamed_slots_claim_still_shows_its_holder_to_a_teammate() {
     }
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
 }
+
+#[test]
+fn a_claim_arriving_with_the_renaming_report_still_shows_its_holder() {
+    let mut r = Run::new();
+    // Drone 1 first knows the vehicle as (5, 0), but has not yet heard drone 5's claim on it.
+    r.tick(
+        1,
+        &[report(5, 1, id(5, 0), vehicle(1), Vec2::new(10.0, 0.0))],
+        &[],
+    );
+    // Drone 3's renaming report and drone 5's claim on the pre-rename identity (5, 0) arrive in
+    // the very same inbox: `ingest` must not merge the claim's old identity after the rename has
+    // already run, or the merged claim would be stuck naming a slot nothing tracks any more.
+    let theirs = report(3, 2, id(3, 4), vehicle(2), Vec2::new(10.0, 0.0));
+    let claim = claim_msg(5, 1, slot(id(5, 0)), 10.0);
+    r.tick(2, &[theirs, claim], &[]);
+    assert_eq!(
+        r.brain.claims().get(5).and_then(|c| c.slot),
+        Some(slot(id(3, 4)))
+    );
+    // At its own next allocation round, drone 1 is still a searcher: it must not win the renamed
+    // slot for free before drone 5's next round.
+    for k in 3..=9 {
+        r.tick(k, &[], &[]);
+    }
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+}
