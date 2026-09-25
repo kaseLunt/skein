@@ -71,18 +71,20 @@ are limited to sensing, movement, relay, priorities and permissions.
 
 ## 3. Milestones
 
-Each milestone ships to the same URL with a one-page release note.
+Each milestone ships to the same URL with a one-page release note. The application-ready release,
+the one put in front of hiring managers, is the finished roadmap (M7); earlier releases are
+working checkpoints.
 
 | # | Milestone | Headline visible result |
 |---|---|---|
 | M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
 | M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
-| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend. First application-ready release plus 45 s video |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend |
 | M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
 | M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
 | M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, trailer |
+| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, 45 s trailer. Application-ready release |
 | M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
 
 M0 and M1 are specified below. The rest are intent; each gets its own spec.
@@ -514,11 +516,31 @@ behavior.
 
 ### 8.2 Performance budgets
 
+Lattice publishes no interface performance budgets. Its public claims are sub-second latency from
+sensor data to command and control, operator views on desktops and mobile phones, and edge
+hardware at the tactical edge. Skein's budgets follow those claims and the standard web
+responsiveness thresholds (RAIL: respond within 100 ms, 16.7 ms frames; Core Web Vitals "good":
+interaction to next paint ≤ 200 ms, largest contentful paint ≤ 2.5 s, layout shift ≤ 0.1).
+Sources: [Anduril C2](https://www.anduril.com/command-and-control/),
+[Lattice SDK](https://www.anduril.com/lattice/lattice-sdk),
+[Lattice for public safety](https://www.anduril.com/news/anduril-s-lattice-a-trusted-dual-use-commercial-and-military-platform-for-public-safety-security),
+[Voyager Gateway 1](https://www.anduril.com/news/anduril-introduces-voyager-gateway-1-rugged-edge-compute-for-the-dismounted-operator),
+[Menace edge software](https://defensescoop.com/2025/05/07/anduril-palantir-partnership-menace-edge-software/),
+[RAIL](https://web.dev/articles/rail), [Core Web Vitals](https://web.dev/articles/vitals).
+
+Reference hardware: the owner's desktop; a mid-range laptop with integrated graphics (the machine a
+hiring manager is likely to use); a current mid-range phone. Laptop and phone rows are measured from
+M1c on.
+
 | Budget | Target |
 |---|---|
 | Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core) |
-| Render frame time, p95, owner's machine | ≤ 16.7 ms |
-| Time to interactive | ≤ 3 s |
+| Render frame time, p95, desktop and laptop | ≤ 16.7 ms |
+| Interaction response (select, lens switch, scrub, command), desktop and laptop | Visible response ≤ 100 ms; interaction to next paint ≤ 200 ms |
+| Engine state to screen, 1× playback | ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network) |
+| Time to interactive, desktop and laptop | ≤ 3 s |
+| Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
+| Phone | The picture renders and the guided opening plays; full operator interaction targets desktop and laptop |
 | WASM size, gzipped | ≤ 1.5 MB |
 | Terrain tile | ≤ 5 MB |
 | Seek to any tick | ≤ 500 ms |
