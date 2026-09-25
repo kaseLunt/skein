@@ -145,6 +145,11 @@ pub enum Reason {
     },
     /// The held track is no longer among this drone's tracks.
     TrackLost,
+    /// The track's slot count no longer reaches this slot's index: it left the mission area
+    /// whose priority gave it a second slot (spec §6.5).
+    SlotRetired {
+        slot: SlotId,
+    },
 }
 
 /// One option a drone weighed at its latest allocation round, with its score breakdown.

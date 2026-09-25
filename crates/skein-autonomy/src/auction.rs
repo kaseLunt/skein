@@ -9,7 +9,7 @@
 //! unclaimed slots, and slots whose winning bid its own exceeds by the hysteresis margin.
 
 use serde::{Deserialize, Serialize};
-use skein_model::msg::{Claim, NodeId, SlotId};
+use skein_model::msg::{Claim, NodeId, SlotId, TrackId};
 use std::collections::BTreeMap;
 
 /// The latest claim of every drone heard from, indexed by drone id.
@@ -70,6 +70,20 @@ impl ClaimTable {
         out.sort();
         out.dedup();
         out
+    }
+
+    /// Rename every stored claim on track `from` to name `to` instead, keeping its slot's index,
+    /// its holder, its bid and its tick. A track's identity can change (a report fusion, spec
+    /// §6.3); without this, a claim on the old identity stays stored under it, and a node that
+    /// applies the same rename to its own tracks sees the new identity's slot as unclaimed.
+    pub fn rename(&mut self, from: TrackId, to: TrackId) {
+        for c in self.latest.iter_mut().flatten() {
+            if let Some(slot) = &mut c.slot
+                && slot.track == from
+            {
+                slot.track = to;
+            }
+        }
     }
 }
 
@@ -174,6 +188,29 @@ mod tests {
         assert_eq!(t.winners(150, 50).len(), 1);
         assert!(t.winners(151, 50).is_empty());
         assert_eq!(t.expired_slots(151, 50), vec![slot(0)]);
+    }
+
+    #[test]
+    fn renaming_a_track_moves_its_claims_slot_but_keeps_everything_else() {
+        let mut t = ClaimTable::default();
+        t.merge(claim(2, Some(0), 0.5, 10));
+        // A claim on a different track is untouched.
+        t.merge(claim(5, Some(1), 0.3, 10));
+        let renamed = TrackId { origin: 1, seq: 9 };
+        t.rename(TrackId { origin: 1, seq: 0 }, renamed);
+        assert_eq!(
+            t.get(2),
+            Some(Claim {
+                holder: 2,
+                slot: Some(SlotId {
+                    track: renamed,
+                    index: 0,
+                }),
+                bid: 0.5,
+                tick: 10,
+            })
+        );
+        assert_eq!(t.get(5), Some(claim(5, Some(1), 0.3, 10)));
     }
 
     #[test]

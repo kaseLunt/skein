@@ -317,3 +317,83 @@ fn a_vehicle_outside_every_mission_area_is_held_at_the_outside_priority() {
     };
     assert_eq!(priority, r.w.custody.outside_priority);
 }
+
+#[test]
+fn a_second_slot_is_retired_when_the_track_leaves_the_high_priority_area() {
+    let mut r = Run::new();
+    let hot = skein_model::mission::MissionArea {
+        name: "hot".into(),
+        priority: 2.0,
+        polygon: vec![
+            Vec2::new(1800.0, 1400.0),
+            Vec2::new(2000.0, 1400.0),
+            Vec2::new(2000.0, 1600.0),
+            Vec2::new(1800.0, 1600.0),
+        ],
+    };
+    r.w.mission = skein_model::view::MissionPublic::new(
+        r.w.mission.ground_station,
+        r.w.mission.initial_patrol,
+        vec![hot],
+        r.w.mission.grid,
+    );
+    let far = Vec2::new(1900.0, 1500.0);
+    // Drone 1 knows the vehicle only from drone 3's reports; drone 2 already holds the track's
+    // first slot, so drone 1's cheapest slot to win is its second, high-priority-only slot.
+    for k in 1..=9 {
+        let mut inbox = vec![report(3, k - 1, id(3, 0), far, Vec2::ZERO)];
+        if k == 1 {
+            inbox.push(claim_msg(2, 1, slot(id(3, 0)), 10.0));
+        }
+        r.tick(k, &inbox, &[]);
+    }
+    let second = SlotId {
+        track: id(3, 0),
+        index: 1,
+    };
+    let Duty::Custody { slot: held, .. } = r.brain.duty() else {
+        panic!(
+            "custody of the second slot expected, found {:?}",
+            r.brain.duty()
+        );
+    };
+    assert_eq!(held, second);
+    // The area's priority drops: the track keeps only its first slot, held by drone 2.
+    r.w.mission = skein_model::view::MissionPublic::new(
+        r.w.mission.ground_station,
+        r.w.mission.initial_patrol,
+        Vec::new(),
+        r.w.mission.grid,
+    );
+    for k in 10..=18 {
+        r.tick(k, &[report(3, k - 1, id(3, 0), far, Vec2::ZERO)], &[]);
+    }
+    r.tick(19, &[report(3, 18, id(3, 0), far, Vec2::ZERO)], &[]);
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(r.out.record.reason, Reason::SlotRetired { slot: second });
+}
+
+#[test]
+fn a_renamed_slots_claim_still_shows_its_holder_to_a_teammate() {
+    let mut r = Run::new();
+    // Drone 1 first knows the vehicle as (5, 0), reported and claimed by drone 5.
+    let theirs = report(5, 1, id(5, 0), vehicle(1), Vec2::new(10.0, 0.0));
+    let claim = claim_msg(5, 1, slot(id(5, 0)), 10.0);
+    r.tick(1, &[theirs, claim], &[]);
+    // Drone 3 reports the same vehicle under the lower identity (3, 4): drone 1's own copy of
+    // the track renames (as in `a_custodians_slot_follows_its_track_to_a_new_identity`), and its
+    // stored claim on (5, 0) follows at once, keeping drone 5 as the slot's holder.
+    let theirs2 = report(3, 2, id(3, 4), vehicle(2), Vec2::new(10.0, 0.0));
+    r.tick(2, &[theirs2], &[]);
+    assert_eq!(
+        r.brain.claims().get(5).and_then(|c| c.slot),
+        Some(slot(id(3, 4)))
+    );
+    // At its own next allocation round, drone 1 is still a searcher: the renamed slot's holder
+    // is visible in its claim table, so it cannot claim the slot for free in the window before
+    // drone 5's next round.
+    for k in 3..=9 {
+        r.tick(k, &[], &[]);
+    }
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+}

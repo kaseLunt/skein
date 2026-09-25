@@ -99,7 +99,10 @@ impl CustodyBrain {
         self.record.last_change_tick = tick;
     }
 
-    /// Follow this step's identity changes for the held slot.
+    /// Follow this step's identity changes for the held slot and for every stored claim (Review
+    /// Focus 1): a report fusion can rename a track at any node, and a claim left naming the old
+    /// identity would look unclaimed to a teammate that renamed the same track, free for it to
+    /// win.
     fn follow_renames(&mut self) {
         let renames = self.perception.renames();
         if let Duty::Custody { slot, .. } | Duty::Handover { slot, .. } = &mut self.duty {
@@ -108,6 +111,9 @@ impl CustodyBrain {
                     slot.track = new;
                 }
             }
+        }
+        for &(old, new) in renames {
+            self.claims.rename(old, new);
         }
     }
 
@@ -176,6 +182,20 @@ impl CustodyBrain {
                 1
             },
         )
+    }
+
+    /// Whether `slot`'s index no longer fits the track's current slot count (spec §6.5): a track
+    /// keeps its second slot only while it stays high priority, so its holder releases the slot
+    /// once the track leaves the area that gave it one. Uses the same slot-count computation
+    /// `bid_for_slot` uses, so the two cannot disagree; slot 0 never retires, so no
+    /// make-before-break is needed.
+    fn slot_retired(&self, view: &LocalView<'_>, slot: SlotId) -> bool {
+        let t = self
+            .perception
+            .track(slot.track)
+            .expect("check_duty keeps the held or handed-over track");
+        let (_, slots) = Self::priority(view, t.est.pos());
+        slot.index >= slots
     }
 
     /// The forecast path of track `t` (spec §6.6).
@@ -269,6 +289,12 @@ impl CustodyBrain {
         };
         match self.duty {
             Duty::Search { .. } => {}
+            Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
+                if self.slot_retired(view, slot) =>
+            {
+                self.duty = SEARCHING;
+                self.change(view.tick, Reason::SlotRetired { slot });
+            }
             Duty::Custody { slot, point } => {
                 let (t, point, bid) = self.rebid(view, slot, point, true, &mut alternatives);
                 match winners.get(&slot) {
