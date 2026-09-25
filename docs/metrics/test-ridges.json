@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "ac3135012116d03ac4a756baa57bc96c323830a100012142a7dc9c7a64f695b0",
+  "final_digest": "9cb8f999c0dd92ec4380b08fda1ee13546faa103a841695f495a67e8404aca80",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -51,41 +51,90 @@
   },
   "evaluation": {
     "ticks": 6000,
-    "custody_fraction": 0.9660833333333334,
-    "breaks": 43,
+    "custody_rule": {
+      "MaxAge": {
+        "max_age_s": 5.0
+      }
+    },
+    "custody_fraction": 0.9392499999999999,
+    "custody_by_rule": [
+      {
+        "rule": "ThreeSigma",
+        "custody_fraction": 0.9660833333333334
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 5.0
+          }
+        },
+        "custody_fraction": 0.9392499999999999
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 10.0
+          }
+        },
+        "custody_fraction": 0.9484166666666667
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 25.0
+          }
+        },
+        "custody_fraction": 0.9367916666666666
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 50.0
+          }
+        },
+        "custody_fraction": 0.9438333333333333
+      }
+    ],
+    "time_to_first_detection": {
+      "entered": 4,
+      "detected": 4,
+      "mean_s": 0.0,
+      "max_s": 0.0
+    },
+    "breaks": 45,
     "id_changes": 10,
     "swaps": 5,
     "crowded_swaps": 4,
     "nees_steady": {
-      "samples": 421,
-      "mean": 1.9676429744551134,
+      "samples": 414,
+      "mean": 1.9903966962389608,
       "bounds": [
-        3.7343453154490778,
-        4.2746525748226984
+        3.7321474775304937,
+        4.277002530563502
       ],
-      "mean_position": 1.425565384793858,
+      "mean_position": 1.4398755913793917,
       "bounds_position": [
-        1.8134890171924807,
-        2.1955076854973825
+        1.8119576295532265,
+        2.1971911504586017
       ]
     },
     "nees_maneuvering": {
-      "samples": 42,
-      "mean": 3.6787434438731363,
+      "samples": 37,
+      "mean": 3.9248234353526166,
       "bounds": [
-        3.1904570592761483,
-        4.899628645297083
+        3.140738367804996,
+        4.961502771456487
       ],
-      "mean_position": 1.383596669812586,
+      "mean_position": 1.4232288023250272,
       "bounds_position": [
-        1.4412722470420465,
-        2.648694083147545
+        1.4079980818598146,
+        2.69408923004338
       ]
     },
     "position_error_m": {
-      "samples": 23186,
-      "mean": 7.509451738225129,
-      "max": 418.6181675729022,
+      "samples": 22542,
+      "mean": 4.827454961580787,
+      "max": 41.19221512767137,
       "edges": [
         5.0,
         10.0,
@@ -95,13 +144,13 @@
         200.0
       ],
       "counts": [
-        13809,
-        7478,
-        1467,
-        109,
-        86,
-        103,
-        134
+        13705,
+        7380,
+        1410,
+        47,
+        0,
+        0,
+        0
       ]
     },
     "track_age_s": {
@@ -129,10 +178,12 @@
     "vehicles": [
       {
         "vehicle": 0,
-        "custody_fraction": 0.983,
+        "custody_fraction": 0.979,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
-        "breaks": 17,
+        "breaks": 18,
         "id_changes": 5,
         "swaps": 4,
         "crowded_fraction": 0.20833333333333334,
@@ -140,10 +191,12 @@
       },
       {
         "vehicle": 1,
-        "custody_fraction": 0.9778333333333333,
+        "custody_fraction": 0.941,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
-        "breaks": 5,
+        "breaks": 6,
         "id_changes": 1,
         "swaps": 0,
         "crowded_fraction": 0.0,
@@ -151,7 +204,9 @@
       },
       {
         "vehicle": 2,
-        "custody_fraction": 0.9245,
+        "custody_fraction": 0.8996666666666666,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
         "breaks": 16,
@@ -162,7 +217,9 @@
       },
       {
         "vehicle": 3,
-        "custody_fraction": 0.979,
+        "custody_fraction": 0.9373333333333334,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
         "breaks": 5,

@@ -11,7 +11,7 @@ use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::mission::CellGrid;
+use skein_model::mission::{CellGrid, area_priority};
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
@@ -429,6 +429,8 @@ impl Sim {
                 .map(|(v, &pos)| VehicleTruth {
                     pos,
                     vel: vehicles::velocity(v, roads),
+                    in_area: self.mission.areas.is_empty()
+                        || area_priority(&self.mission.areas, pos).is_some(),
                 }),
         );
         st.evaluator.update(

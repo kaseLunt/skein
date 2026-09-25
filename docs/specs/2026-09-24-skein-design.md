@@ -411,7 +411,7 @@ Computed from truth and ground-station state; unreachable from `skein-autonomy`.
 
 | Metric | Definition |
 |---|---|
-| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate and is associated with that vehicle |
+| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate, has a contributing measurement at most 5 s old, and is associated with that vehicle (owner decision at the M1b plan review, 2026-09-25; the other candidate rules are reported beside it) |
 | Time to first detection | Per vehicle, from scenario start or first entry into a mission area |
 | Track breaks / ID swaps | Count of custody losses and identity changes per vehicle |
 | NEES | Per track, against truth; reported against chi-square bounds |

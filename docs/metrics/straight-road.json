@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "9a50f0f032aa0bf9d5fe2a35e2bf9c633cb14580401feeecd1a7c6f3e98f2ac1",
+  "final_digest": "322bed84e4178f7639ee0cc0f5e8fefd8a54202061dfca05b280db1730c8acb9",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -41,41 +41,90 @@
   },
   "evaluation": {
     "ticks": 6000,
-    "custody_fraction": 0.9895,
-    "breaks": 5,
+    "custody_rule": {
+      "MaxAge": {
+        "max_age_s": 5.0
+      }
+    },
+    "custody_fraction": 0.9745,
+    "custody_by_rule": [
+      {
+        "rule": "ThreeSigma",
+        "custody_fraction": 0.9895
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 5.0
+          }
+        },
+        "custody_fraction": 0.9745
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 10.0
+          }
+        },
+        "custody_fraction": 0.9828333333333333
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 25.0
+          }
+        },
+        "custody_fraction": 0.9688333333333333
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 50.0
+          }
+        },
+        "custody_fraction": 0.9766666666666667
+      }
+    ],
+    "time_to_first_detection": {
+      "entered": 1,
+      "detected": 1,
+      "mean_s": 0.0,
+      "max_s": 0.0
+    },
+    "breaks": 6,
     "id_changes": 0,
     "swaps": 0,
     "crowded_swaps": 0,
     "nees_steady": {
-      "samples": 108,
-      "mean": 1.9708006543255923,
+      "samples": 107,
+      "mean": 1.974276520497834,
       "bounds": [
-        3.4842935092419207,
-        4.550768183063247
+        3.481973146502865,
+        4.553416054926766
       ],
-      "mean_position": 1.4440773914427623,
+      "mean_position": 1.4468776489633075,
       "bounds_position": [
-        1.6406053932021467,
-        2.3944382507032347
+        1.6390143967312034,
+        2.3963564173378535
       ]
     },
     "nees_maneuvering": {
-      "samples": 12,
-      "mean": 3.5482648736863305,
+      "samples": 11,
+      "mean": 3.3403403344200253,
       "bounds": [
-        2.5621201499815975,
-        5.7521350471579895
+        2.5059077693842857,
+        5.836770959832156
       ],
-      "mean_position": 1.8284608856160396,
+      "mean_position": 1.9451045233824338,
       "bounds_position": [
-        1.0322516405131714,
-        3.2805395193577325
+        0.9970345815363587,
+        3.3439015646829957
       ]
     },
     "position_error_m": {
-      "samples": 5937,
-      "mean": 6.4275381655458785,
-      "max": 98.48298981242901,
+      "samples": 5847,
+      "mean": 5.474764738649333,
+      "max": 65.8280159747337,
       "edges": [
         5.0,
         10.0,
@@ -88,8 +137,8 @@
         3501,
         1819,
         370,
-        149,
-        98,
+        147,
+        10,
         0,
         0
       ]
@@ -119,10 +168,12 @@
     "vehicles": [
       {
         "vehicle": 0,
-        "custody_fraction": 0.9895,
+        "custody_fraction": 0.9745,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
-        "breaks": 5,
+        "breaks": 6,
         "id_changes": 0,
         "swaps": 0,
         "crowded_fraction": 0.0,
