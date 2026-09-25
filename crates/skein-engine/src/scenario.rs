@@ -4,7 +4,7 @@ use crate::TICK_HZ;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::msg::PatrolArea;
-use skein_model::params::DroneParams;
+use skein_model::params::{DroneParams, SensorParams, TrackingParams};
 use skein_model::roads::{RoadError, RoadGraph};
 use skein_model::terrain::{Terrain, TerrainError};
 
@@ -32,6 +32,10 @@ pub struct Scenario {
     pub patrol: PatrolArea,
     #[serde(default)]
     pub drone: DroneParams,
+    #[serde(default)]
+    pub sensor: SensorParams,
+    #[serde(default)]
+    pub tracking: TrackingParams,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -168,7 +172,9 @@ impl ScenarioBundle {
                 s.vehicles.count
             ));
         }
-        s.drone.validate().map_err(ScenarioError::Invalid)
+        s.drone.validate().map_err(ScenarioError::Invalid)?;
+        s.sensor.validate().map_err(ScenarioError::Invalid)?;
+        s.tracking.validate().map_err(ScenarioError::Invalid)
     }
 
     pub fn duration_ticks(&self) -> u64 {
@@ -218,6 +224,26 @@ mod tests {
         assert!(with(|s| s.format = "other".into()).is_err());
         let err = with(|s| s.drone.min_agl = 500.0).unwrap_err();
         assert!(err.to_string().contains("min_agl"), "{err}");
+        let err = with(|s| s.sensor.max_range_m = -1.0).unwrap_err();
+        assert!(err.to_string().contains("sensor.max_range_m"), "{err}");
+        let err = with(|s| s.tracking.confirm_window = 1).unwrap_err();
+        assert!(err.to_string().contains("tracking.confirm_hits"), "{err}");
+    }
+
+    #[test]
+    fn sensor_and_tracking_sections_are_optional_and_strict() {
+        let f = test_ridges_files();
+        let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        obj.remove("sensor");
+        obj.remove("tracking");
+        let s = Scenario::from_json(&v.to_string()).unwrap();
+        assert_eq!(s.sensor, SensorParams::default());
+        assert_eq!(s.tracking, TrackingParams::default());
+        let typo = f
+            .scenario_json
+            .replacen("\"max_range_m\"", "\"max_rang_m\"", 1);
+        assert!(Scenario::from_json(&typo).is_err());
     }
 
     #[test]

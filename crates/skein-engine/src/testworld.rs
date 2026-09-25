@@ -8,7 +8,7 @@ use crate::scenario::{FleetSpec, SCENARIO_FORMAT, Scenario, ScenarioBundle, Vehi
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
 use skein_model::msg::PatrolArea;
-use skein_model::params::DroneParams;
+use skein_model::params::{DroneParams, SensorParams, TrackingParams};
 use skein_model::roads::{RoadClass, RoadGraph};
 use skein_model::terrain::{TERRAIN_FORMAT, TerrainHeader, encode_heights};
 
@@ -95,6 +95,8 @@ pub fn test_ridges_files() -> TestWorldFiles {
             radius: 1000.0,
         },
         drone: DroneParams::default(),
+        sensor: SensorParams::default(),
+        tracking: TrackingParams::default(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),

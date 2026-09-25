@@ -239,6 +239,8 @@ impl Sim {
         let terrain = &bundle.terrain;
         let roads = &bundle.roads;
         let params = &bundle.scenario.drone;
+        let sensor = &bundle.scenario.sensor;
+        let tracking = &bundle.scenario.tracking;
         let seed = self.state.seed;
         let st = &mut self.state;
 
@@ -288,9 +290,12 @@ impl Sim {
                     vel: d.kin.vel,
                 },
                 inbox: &self.inboxes[d.id as usize],
+                observations: &[],
                 map,
                 mission: &self.mission,
                 params,
+                sensor,
+                tracking,
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];
@@ -321,6 +326,7 @@ impl Sim {
             operator_inputs: &self.due_inputs,
             map,
             mission: &self.mission,
+            tracking,
         };
         self.station_intents.outbox.clear();
         st.station.decide(&station_view, &mut self.station_intents);

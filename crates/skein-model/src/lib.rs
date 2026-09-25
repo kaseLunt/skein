@@ -6,5 +6,6 @@ pub mod msg;
 pub mod params;
 pub mod rng;
 pub mod roads;
+pub mod sensor;
 pub mod terrain;
 pub mod view;

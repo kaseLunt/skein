@@ -2,9 +2,10 @@
 
 use crate::geom::{Vec2, Vec3};
 use crate::msg::{Dest, Message, NodeId, OperatorInput, PatrolArea, Payload};
-use crate::params::DroneParams;
+use crate::params::{DroneParams, SensorParams, TrackingParams};
 use crate::rng::{AgentKey, AgentRng};
 use crate::roads::RoadGraph;
+use crate::sensor::Detection;
 use crate::terrain::Terrain;
 use serde::{Deserialize, Serialize};
 
@@ -37,9 +38,13 @@ pub struct LocalView<'a> {
     pub nav: NavState,
     /// Messages delivered to this drone this tick.
     pub inbox: &'a [Message],
+    /// This drone's own detections this tick, in position order (spec §6.1).
+    pub observations: &'a [Detection],
     pub map: PublicMap<'a>,
     pub mission: &'a MissionPublic,
     pub params: &'a DroneParams,
+    pub sensor: &'a SensorParams,
+    pub tracking: &'a TrackingParams,
     pub rng_key: AgentKey,
 }
 
@@ -114,6 +119,7 @@ pub struct StationView<'a> {
     pub operator_inputs: &'a [OperatorInput],
     pub map: PublicMap<'a>,
     pub mission: &'a MissionPublic,
+    pub tracking: &'a TrackingParams,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

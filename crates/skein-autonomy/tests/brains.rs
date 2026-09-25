@@ -1,7 +1,7 @@
 use skein_autonomy::{DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{Dest, GROUND_STATION, Message, OperatorInput, PatrolArea, Payload};
-use skein_model::params::DroneParams;
+use skein_model::params::{DroneParams, SensorParams, TrackingParams};
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::terrain::Terrain;
@@ -14,6 +14,8 @@ struct World {
     roads: RoadGraph,
     mission: MissionPublic,
     params: DroneParams,
+    sensor: SensorParams,
+    tracking: TrackingParams,
 }
 
 fn world() -> World {
@@ -30,6 +32,8 @@ fn world() -> World {
             initial_patrol: area,
         },
         params: DroneParams::default(),
+        sensor: SensorParams::default(),
+        tracking: TrackingParams::default(),
     }
 }
 
@@ -43,12 +47,15 @@ fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -
             vel: Vec3::ZERO,
         },
         inbox,
+        observations: &[],
         map: PublicMap {
             terrain: &w.terrain,
             roads: &w.roads,
         },
         mission: &w.mission,
         params: &w.params,
+        sensor: &w.sensor,
+        tracking: &w.tracking,
         rng_key: AgentKey::derive(9, id),
     }
 }
@@ -189,6 +196,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
             operator_inputs: &inputs,
             map,
             mission: &w.mission,
+            tracking: &w.tracking,
         },
         &mut out,
     );
@@ -200,6 +208,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
         .map(|o| match o.payload {
             Payload::PatrolArea { seq, .. } => seq,
             Payload::Heartbeat { .. } => panic!("station sends no heartbeats"),
+            Payload::TrackReport(_) => panic!("station sends no track reports"),
         })
         .collect();
     assert_eq!(seqs, vec![1, 2]);
