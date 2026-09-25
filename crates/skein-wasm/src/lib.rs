@@ -1,6 +1,6 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
-use skein_engine::frame::{DRONE_STRIDE, FLEET_STRIDE, TRACK_STRIDE, VEHICLE_STRIDE};
+use skein_engine::frame::{DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, VEHICLE_STRIDE};
 use skein_engine::scenario::ScenarioBundle;
 use skein_engine::sim::Sim;
 use skein_model::msg::{OperatorInput, ScheduledInput};
@@ -45,7 +45,7 @@ impl WasmSim {
     #[wasm_bindgen(js_name = frameStrides)]
     pub fn frame_strides() -> String {
         format!(
-            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE}}}"#
+            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE}}}"#
         )
     }
 
@@ -134,6 +134,12 @@ impl WasmSim {
         js_sys::Float32Array::from(self.scratch.as_slice())
     }
 
+    #[wasm_bindgen(js_name = custodyLinks)]
+    pub fn custody_links(&mut self) -> js_sys::Float32Array {
+        self.sim.write_custody_links(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
     #[wasm_bindgen(js_name = fleetPicture)]
     pub fn fleet_picture(&mut self) -> js_sys::Float32Array {
         self.sim.write_fleet_picture(&mut self.scratch);
@@ -162,7 +168,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 4, "fleet": 5, "track": 11 })
+            serde_json::json!({ "drone": 6, "vehicle": 4, "fleet": 5, "track": 11, "link": 4 })
         );
     }
 }

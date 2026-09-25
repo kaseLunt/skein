@@ -4,6 +4,8 @@
 use crate::DT;
 use crate::sim::Sim;
 use crate::vehicles;
+use skein_autonomy::Duty;
+use skein_model::msg::TrackId;
 use skein_model::view::Activity;
 
 /// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
@@ -16,6 +18,13 @@ pub const FLEET_STRIDE: usize = 5;
 /// station's tracks in identity order, with the position covariance (m²) and the age since the
 /// last contributing measurement (s). `u` is the terrain height under the track.
 pub const TRACK_STRIDE: usize = 11;
+/// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
+/// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
+/// (make-before-break), so both links show during a handoff.
+pub const LINK_STRIDE: usize = 4;
+/// A custodian's own track matches the operator track with its identity, or failing that the
+/// operator track nearest its estimate within this distance, m.
+pub const LINK_MATCH_M: f64 = 100.0;
 
 fn activity_code(a: Activity) -> f32 {
     match a {
@@ -74,6 +83,39 @@ impl Sim {
                 t.est.p[1][1] as f32,
                 age_s as f32,
             ]);
+        }
+    }
+
+    /// The operator track a custodian holds: the one with the same identity, or the nearest to the
+    /// custodian's own estimate within `LINK_MATCH_M`. Presentation only.
+    fn operator_track_for(&self, own: TrackId, pos: skein_model::geom::Vec2) -> Option<TrackId> {
+        let picture = self.operator_picture();
+        if picture.binary_search_by(|t| t.id.cmp(&own)).is_ok() {
+            return Some(own);
+        }
+        picture
+            .iter()
+            .map(|t| (t.id, (t.est.pos() - pos).norm()))
+            .filter(|(_, d)| *d <= LINK_MATCH_M)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+
+    pub fn write_custody_links(&self, out: &mut Vec<f32>) {
+        out.clear();
+        for d in self.drones() {
+            let Some(b) = d.brain.custody() else { continue };
+            let (slot, kind) = match b.duty() {
+                Duty::Custody { slot, .. } => (slot, 0.0),
+                Duty::Handover { slot, .. } => (slot, 1.0),
+                Duty::Search { .. } => continue,
+            };
+            let Some(own) = b.perception().track(slot.track) else {
+                continue;
+            };
+            if let Some(id) = self.operator_track_for(own.id, own.est.pos()) {
+                out.extend_from_slice(&[d.id as f32, id.origin as f32, id.seq as f32, kind]);
+            }
         }
     }
 
@@ -145,5 +187,38 @@ mod tests {
         // Identities ascend, so the web app can match tracks between frames in one pass.
         let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
         assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn custody_links_join_custodians_to_operator_tracks() {
+        use crate::testworld::crossing_bundle;
+        let mut s = Sim::new(Arc::new(crossing_bundle()), 1);
+        let mut seen_links = 0;
+        let mut handovers = 0;
+        let mut links = Vec::new();
+        for _ in 0..3000 {
+            s.step();
+            s.write_custody_links(&mut links);
+            assert_eq!(links.len() % LINK_STRIDE, 0);
+            let picture = s.operator_picture();
+            for l in links.chunks(LINK_STRIDE) {
+                let drone = s.drone(l[0] as u32).expect("links name drones");
+                assert!(drone.brain.custody().unwrap().slot().is_some());
+                let id = TrackId {
+                    origin: l[1] as u32,
+                    seq: l[2] as u32,
+                };
+                assert!(
+                    picture.iter().any(|t| t.id == id),
+                    "{id:?} is an operator track"
+                );
+                handovers += usize::from(l[3] == 1.0);
+                seen_links += 1;
+            }
+            // Drone order, like the drone layer.
+            assert!(links.chunks(LINK_STRIDE).map(|l| l[0]).is_sorted());
+        }
+        assert!(seen_links > 1000, "{seen_links} links");
+        assert!(handovers > 0, "make-before-break shows both links");
     }
 }

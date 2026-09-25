@@ -101,7 +101,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   // TRACK_STRIDE (11): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s.
   expect(seen.floats).toBeGreaterThan(0);
   expect(seen.floats % 11).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 4, fleet: 5, track: 11 });
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 });
   await expect(page.getByTestId('tracks')).not.toHaveText('0 tracks');
   expect(errors).toEqual([]);
 });

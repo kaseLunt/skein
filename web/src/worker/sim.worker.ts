@@ -36,10 +36,17 @@ function postFrame(s: WasmSim, stepMs: number, ticksStepped: number): void {
     vehicles: s.vehicles(),
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
+    links: s.custodyLinks(),
     stats: { stepMs, ticksStepped },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
-  const buffers = [frame.drones.buffer, frame.vehicles.buffer, frame.fleet.buffer, frame.tracks.buffer] as ArrayBuffer[];
+  const buffers = [
+    frame.drones.buffer,
+    frame.vehicles.buffer,
+    frame.fleet.buffer,
+    frame.tracks.buffer,
+    frame.links.buffer,
+  ] as ArrayBuffer[];
   post({ type: 'frame', frame }, buffers);
 }
 

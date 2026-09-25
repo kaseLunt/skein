@@ -62,9 +62,10 @@ describe('interpolateTracksInto', () => {
 
 describe('strideMismatches', () => {
   test('is empty when the engine agrees and names each disagreement', () => {
-    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 11 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 })).toEqual([]);
     expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 12, extra: 2 })).toEqual([
       'extra: engine 2, web none',
+      'link: engine none, web 4',
       'track: engine 12, web 11',
     ]);
   });
