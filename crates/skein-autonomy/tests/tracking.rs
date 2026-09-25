@@ -164,6 +164,51 @@ fn two_vehicles_side_by_side_keep_their_own_tracks() {
     );
 }
 
+/// Vehicle A (`vehicle`) is tracked alone for 5 s. From tick 51 vehicle B drives beside it,
+/// `offset(tick)` metres to the north, so at A's velocity while the offset is constant.
+/// Detections are noiseless (declared σ = 5 m). Returns the most tracks the drone held after any
+/// tick and its tracks after tick 400.
+fn beside_a_tracked_vehicle(offset: impl Fn(u64) -> f64) -> (usize, usize) {
+    let w = world();
+    let mut p = Perception::new(Role::Drone);
+    let mut most = 0;
+    for k in 1..=400 {
+        let mut d = vec![det(k, vehicle(k))];
+        if k > 50 {
+            d.push(det(k, vehicle(k) + Vec2::new(0.0, offset(k))));
+        }
+        skein_model::sensor::sort_detections(&mut d);
+        p.step_drone(&drone_view(&w, k, 3, HERE, &[], &d));
+        most = most.max(p.tracks().len());
+    }
+    (most, p.tracks().len())
+}
+
+// Final review Important 2: the limit on vehicles close together is new-track suppression. A
+// track born from B's first detection has a 25 m² position covariance and a zero velocity with a
+// 15 m/s standard deviation, so within about 16 m of A's track the full-state merge gate folds it
+// into A's track the tick it is born, and B never gets a track of its own. Two tracks that
+// already exist are not merged at that spacing. Printed for the release note
+// (`cargo test -p skein-autonomy --test tracking -- --nocapture`).
+#[test]
+fn a_vehicle_first_seen_close_beside_a_tracked_one_is_absorbed_into_its_track() {
+    for metres in [8.0, 12.0, 16.0, 17.0, 20.0] {
+        let (_, end) = beside_a_tracked_vehicle(|_| metres);
+        println!(
+            "vehicle B first seen {metres} m beside tracked vehicle A: {end} track(s) at the end"
+        );
+    }
+    assert_eq!(beside_a_tracked_vehicle(|_| 12.0), (1, 1));
+    assert_eq!(beside_a_tracked_vehicle(|_| 20.0), (2, 2));
+    // B first seen 20 m away, then closing at 0.5 m/s to 12 m (ticks 101–260) and holding there.
+    let closing = |k: u64| 20.0 - 0.05 * (k.clamp(100, 260) - 100) as f64;
+    let (_, end) = beside_a_tracked_vehicle(closing);
+    println!(
+        "vehicle B first seen 20 m beside A, then held 12 m beside it: {end} track(s) at the end"
+    );
+    assert_eq!(end, 2);
+}
+
 #[test]
 fn the_patrol_brain_tracks_what_it_sees_and_reports_it() {
     let w = world();
