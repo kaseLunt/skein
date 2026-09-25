@@ -1,8 +1,9 @@
 //! The information boundary. Decision code receives only these views and writes only intents.
 
 use crate::geom::{Vec2, Vec3};
-use crate::msg::{Dest, Message, NodeId, OperatorInput, PatrolArea, Payload};
-use crate::params::{DroneParams, SensorParams, TrackingParams};
+use crate::mission::{CellGrid, MissionArea, SearchCell, search_cells};
+use crate::msg::{Claim, Dest, Message, NodeId, OperatorInput, PatrolArea, Payload, SlotId};
+use crate::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use crate::rng::{AgentKey, AgentRng};
 use crate::roads::RoadGraph;
 use crate::sensor::Detection;
@@ -16,11 +17,34 @@ pub struct PublicMap<'a> {
     pub roads: &'a RoadGraph,
 }
 
-/// Public mission data.
+/// Public mission data: the ground station, the mission areas with their priorities (spec §5.5)
+/// and the search grid over the tile (§6.4).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MissionPublic {
     pub ground_station: Vec2,
     pub initial_patrol: PatrolArea,
+    pub areas: Vec<MissionArea>,
+    pub grid: CellGrid,
+    /// The grid cells inside mission areas, with their priority, in cell order.
+    pub search_cells: Vec<SearchCell>,
+}
+
+impl MissionPublic {
+    pub fn new(
+        ground_station: Vec2,
+        initial_patrol: PatrolArea,
+        areas: Vec<MissionArea>,
+        grid: CellGrid,
+    ) -> Self {
+        let search_cells = search_cells(&grid, &areas);
+        Self {
+            ground_station,
+            initial_patrol,
+            areas,
+            grid,
+            search_cells,
+        }
+    }
 }
 
 /// A drone's own navigation solution. M0 fills it from truth; M4 adds drift and GPS denial.
@@ -45,6 +69,8 @@ pub struct LocalView<'a> {
     pub params: &'a DroneParams,
     pub sensor: &'a SensorParams,
     pub tracking: &'a TrackingParams,
+    pub search: &'a SearchParams,
+    pub custody: &'a CustodyParams,
     pub rng_key: AgentKey,
 }
 
@@ -52,6 +78,12 @@ impl LocalView<'_> {
     /// This drone's randomness for this tick.
     pub fn rng(&self) -> AgentRng {
         AgentRng::new(self.rng_key, self.tick)
+    }
+
+    /// Whether this tick is this drone's turn in a cycle of `period` ticks, staggered by id so
+    /// the fleet's periodic work spreads evenly over the ticks.
+    pub fn on_phase(&self, period: u64) -> bool {
+        (self.tick + u64::from(self.id)).is_multiple_of(period.max(1))
     }
 }
 
@@ -68,24 +100,105 @@ pub enum Activity {
     #[default]
     Idle,
     Patrol,
+    /// Flying to a stale grid cell (spec §6.4).
+    Search,
+    /// Holding a custody slot (spec §6.5).
+    Custody,
+    /// Outbid, still watching until the new custodian reports (make-before-break, spec §6.6).
+    Handover,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+/// The most recent reason the activity changed (spec §6.7).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub enum Reason {
     #[default]
     None,
     Started,
     ReachedWaypoint,
     NewPatrolArea,
+    /// Search: arrived at the goal cell.
+    ReachedCell,
+    /// Search: another cell scored `reselect_ratio` times higher than the goal.
+    BetterCell,
+    /// Custody: this drone's claim won `slot`, displacing `from` when another drone held it.
+    Won {
+        slot: SlotId,
+        from: Option<NodeId>,
+    },
+    /// Custody: a higher claim by `by` displaced this drone's. `los_loss_s` is when line of sight
+    /// from here to the forecast path was predicted lost, if within the horizon.
+    Outbid {
+        by: NodeId,
+        los_loss_s: Option<f64>,
+    },
+    /// Handover complete: the new custodian reported a contributing detection.
+    HandedOver {
+        to: NodeId,
+    },
+    /// The new custodian did not report within the handover timeout.
+    HandoverTimedOut {
+        to: NodeId,
+    },
+    /// The winning claim on the slot was not refreshed within the lease.
+    LeaseExpired {
+        slot: SlotId,
+    },
+    /// The held track is no longer among this drone's tracks.
+    TrackLost,
 }
 
-/// Why a drone is doing what it is doing. Powers the "why?" panel.
+/// One option a drone weighed at its latest allocation round, with its score breakdown.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Alternative {
+    /// Hold a custody slot: `score = priority × visibility × travel × (1 + continuity)`.
+    Hold {
+        slot: SlotId,
+        priority: f64,
+        /// Range-weighted fraction of the forecast path the best observation point would see.
+        visibility: f64,
+        travel: f64,
+        continuity: f64,
+        score: f64,
+    },
+    /// Search a cell: `score = urgency × priority ÷ travel_cost × penalty`, where urgency is
+    /// `s / (s + search.staleness_half_s)` for staleness `s`, and 1 for a cell never observed.
+    Search {
+        cell: u32,
+        priority: f64,
+        /// Seconds since the cell was last observed; `None` if it never was.
+        staleness_s: Option<f64>,
+        travel_cost: f64,
+        /// 1, or the teammate factor when a teammate's search goal is near.
+        penalty: f64,
+        score: f64,
+    },
+}
+
+impl Alternative {
+    pub fn score(&self) -> f64 {
+        match self {
+            Self::Hold { score, .. } | Self::Search { score, .. } => *score,
+        }
+    }
+}
+
+/// Why a drone is doing what it is doing (spec §6.7). Powers the "why?" panel.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct DecisionRecord {
     pub activity: Activity,
+    /// Where the drone is flying: a patrol waypoint, a search cell's center or an observation
+    /// point.
     pub target: Option<Vec2>,
+    /// The custody slot held, or being handed over.
+    pub slot: Option<SlotId>,
     pub reason: Reason,
     pub last_change_tick: u64,
+    /// The best options at the latest allocation round, best first, at most three.
+    pub alternatives: Vec<Alternative>,
+    /// The winning claims this drone knows, in slot order.
+    pub claims: Vec<Claim>,
+    /// Normalized innovation squared of the held track's latest own update.
+    pub nis: Option<f64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

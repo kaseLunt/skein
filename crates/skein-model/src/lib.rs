@@ -3,6 +3,7 @@
 
 pub mod geom;
 pub mod linalg;
+pub mod mission;
 pub mod msg;
 pub mod params;
 pub mod rng;

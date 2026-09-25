@@ -11,6 +11,7 @@ use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::CellGrid;
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
@@ -144,6 +145,11 @@ pub struct Sim {
 impl Sim {
     pub fn new(bundle: Arc<ScenarioBundle>, seed: u64) -> Self {
         let sc = &bundle.scenario;
+        let grid = CellGrid::covering(
+            bundle.terrain.width_m(),
+            bundle.terrain.depth_m(),
+            sc.search.cell_m,
+        );
         let drones: Vec<DroneSlot> = (1..=sc.fleet.count)
             .map(|id| {
                 let key = u64::from(id);
@@ -166,12 +172,9 @@ impl Sim {
             })
             .collect();
         let vehicles = (0..sc.vehicles.count)
-            .map(|i| vehicles::spawn(&bundle.roads, seed, i))
+            .map(|i| vehicles::spawn(&bundle.roads, &sc.vehicles.start_edges, seed, i))
             .collect();
-        let mission = MissionPublic {
-            ground_station: sc.ground_station,
-            initial_patrol: sc.patrol,
-        };
+        let mission = MissionPublic::new(sc.ground_station, sc.patrol, sc.areas.clone(), grid);
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
         Self {
@@ -294,6 +297,8 @@ impl Sim {
         let params = &bundle.scenario.drone;
         let sensor = &bundle.scenario.sensor;
         let tracking = &bundle.scenario.tracking;
+        let search = &bundle.scenario.search;
+        let custody = &bundle.scenario.custody;
         let seed = self.state.seed;
         let st = &mut self.state;
 
@@ -367,6 +372,8 @@ impl Sim {
                 params,
                 sensor,
                 tracking,
+                search,
+                custody,
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];

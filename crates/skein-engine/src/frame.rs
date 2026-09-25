@@ -6,7 +6,7 @@ use crate::sim::Sim;
 use crate::vehicles;
 use skein_model::view::Activity;
 
-/// `e, n, u, heading, speed, activity`
+/// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
 pub const DRONE_STRIDE: usize = 6;
 /// `e, n, u, heading`
 pub const VEHICLE_STRIDE: usize = 4;
@@ -21,6 +21,9 @@ fn activity_code(a: Activity) -> f32 {
     match a {
         Activity::Idle => 0.0,
         Activity::Patrol => 1.0,
+        Activity::Search => 2.0,
+        Activity::Custody => 3.0,
+        Activity::Handover => 4.0,
     }
 }
 

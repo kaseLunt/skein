@@ -1,5 +1,5 @@
-//! Per-type parameters: drone flight (spec §5.3), sensor (§6.1) and tracking (§6.2–6.3).
-//! Scenario files may override any field.
+//! Per-type parameters: drone flight (spec §5.3), sensor (§6.1), tracking (§6.2–6.3), search
+//! (§6.4) and custody (§6.5–6.6). Scenario files may override any field.
 
 use core::f64::consts::PI;
 use serde::{Deserialize, Serialize};
@@ -270,6 +270,208 @@ impl TrackingParams {
     }
 }
 
+/// Search (spec §6.4): the coverage grid, its gossip and the choice of cell to search.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SearchParams {
+    /// Coverage grid cell size, m.
+    pub cell_m: f64,
+    /// Seconds between one drone's coverage updates, each gossiped at once (1 Hz).
+    pub gossip_period_s: f64,
+    /// Horizontal radius around the drone inside which a cell can count as observed, m.
+    pub footprint_m: f64,
+    /// Each coverage update tests one of this many interleaved subsets of the footprint, so every
+    /// footprint cell is tested once per `footprint_stride` updates.
+    pub footprint_stride: u32,
+    /// The travel cost of a cell at distance `d` is `1 + d / travel_scale_m`.
+    pub travel_scale_m: f64,
+    /// Cells within this distance of a teammate's announced search goal are penalized, m.
+    pub teammate_radius_m: f64,
+    /// The score of a penalized cell is multiplied by this factor.
+    pub teammate_factor: f64,
+    /// A searching drone changes goal early only for a cell scoring this many times higher.
+    pub reselect_ratio: f64,
+    /// Staleness enters a cell's score as `s / (s + staleness_half_s)`, so search scores share
+    /// the custody bids' 0–1 scale in decision records.
+    pub staleness_half_s: f64,
+}
+
+impl Default for SearchParams {
+    fn default() -> Self {
+        Self {
+            cell_m: 100.0,
+            gossip_period_s: 1.0,
+            footprint_m: 600.0,
+            footprint_stride: 2,
+            travel_scale_m: 1000.0,
+            teammate_radius_m: 600.0,
+            teammate_factor: 0.25,
+            reselect_ratio: 1.5,
+            staleness_half_s: 300.0,
+        }
+    }
+}
+
+impl SearchParams {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value) in [
+            ("cell_m", self.cell_m),
+            ("gossip_period_s", self.gossip_period_s),
+            ("footprint_m", self.footprint_m),
+            ("travel_scale_m", self.travel_scale_m),
+            ("teammate_radius_m", self.teammate_radius_m),
+            ("staleness_half_s", self.staleness_half_s),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("search.{name} must be positive, found {value}"));
+            }
+        }
+        if self.cell_m < 10.0 {
+            return Err(format!(
+                "search.cell_m must be at least 10, found {}",
+                self.cell_m
+            ));
+        }
+        if !(1..=16).contains(&self.footprint_stride) {
+            return Err(format!(
+                "search.footprint_stride must be in 1..=16, found {}",
+                self.footprint_stride
+            ));
+        }
+        if !(self.teammate_factor >= 0.0 && self.teammate_factor <= 1.0) {
+            return Err(format!(
+                "search.teammate_factor must be in [0, 1], found {}",
+                self.teammate_factor
+            ));
+        }
+        if !(self.reselect_ratio.is_finite() && self.reselect_ratio >= 1.0) {
+            return Err(format!(
+                "search.reselect_ratio must be at least 1, found {}",
+                self.reselect_ratio
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Custody allocation (spec §6.5) and anticipatory handoff (§6.6).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CustodyParams {
+    /// Seconds between one drone's allocation rounds (1 Hz).
+    pub round_period_s: f64,
+    /// A claim its holder has not refreshed for this long expires, s.
+    pub lease_s: f64,
+    /// A bid displaces the current holder only when it exceeds the holder's bid by this fraction.
+    pub hysteresis: f64,
+    /// A holder's bid for the slot it holds is raised by this fraction.
+    pub continuity: f64,
+    /// Priority of a track outside every mission area.
+    pub outside_priority: f64,
+    /// A track inside a mission area of at least this priority is high priority: two slots.
+    pub high_priority: f64,
+    /// Predicted visibility looks this far ahead along the forecast path, s.
+    pub horizon_s: f64,
+    /// ... sampling it this often, s.
+    pub sample_s: f64,
+    /// Observation-point candidates lie on rings this far from the predicted position, m.
+    pub ring_radii_m: [f64; 2],
+    /// Candidates per ring and altitude.
+    pub ring_bearings: u32,
+    /// The travel factor of a point at distance `d` is `1 / (1 + d / travel_scale_m)`.
+    pub travel_scale_m: f64,
+    /// A drone bids only on tracks within this distance, m.
+    pub bid_radius_m: f64,
+    /// A custodian that was outbid keeps watching until its successor reports, at most this long, s.
+    pub handover_timeout_s: f64,
+    /// Observation planning treats the sensor's minimum depression angle as this much larger,
+    /// degrees, so a chosen point keeps a margin inside the field of regard.
+    pub planning_margin_deg: f64,
+}
+
+impl Default for CustodyParams {
+    fn default() -> Self {
+        Self {
+            round_period_s: 1.0,
+            lease_s: 5.0,
+            hysteresis: 0.10,
+            continuity: 0.05,
+            outside_priority: 0.5,
+            high_priority: 2.0,
+            horizon_s: 20.0,
+            sample_s: 2.0,
+            ring_radii_m: [350.0, 700.0],
+            ring_bearings: 8,
+            travel_scale_m: 500.0,
+            bid_radius_m: 3000.0,
+            handover_timeout_s: 30.0,
+            planning_margin_deg: 3.0,
+        }
+    }
+}
+
+impl CustodyParams {
+    pub fn validate(&self) -> Result<(), String> {
+        for (name, value) in [
+            ("round_period_s", self.round_period_s),
+            ("lease_s", self.lease_s),
+            ("outside_priority", self.outside_priority),
+            ("high_priority", self.high_priority),
+            ("horizon_s", self.horizon_s),
+            ("sample_s", self.sample_s),
+            ("ring_radii_m[0]", self.ring_radii_m[0]),
+            ("ring_radii_m[1]", self.ring_radii_m[1]),
+            ("travel_scale_m", self.travel_scale_m),
+            ("bid_radius_m", self.bid_radius_m),
+            ("handover_timeout_s", self.handover_timeout_s),
+        ] {
+            if !(value.is_finite() && value > 0.0) {
+                return Err(format!("custody.{name} must be positive, found {value}"));
+            }
+        }
+        for (name, value) in [
+            ("hysteresis", self.hysteresis),
+            ("continuity", self.continuity),
+        ] {
+            if !(value.is_finite() && (0.0..=1.0).contains(&value)) {
+                return Err(format!("custody.{name} must be in [0, 1], found {value}"));
+            }
+        }
+        if !(self.planning_margin_deg >= 0.0 && self.planning_margin_deg < 30.0) {
+            return Err(format!(
+                "custody.planning_margin_deg must be in [0, 30), found {}",
+                self.planning_margin_deg
+            ));
+        }
+        if self.lease_s < 2.0 * self.round_period_s {
+            return Err(format!(
+                "custody.lease_s ({}) must be at least two allocation rounds ({} s)",
+                self.lease_s,
+                2.0 * self.round_period_s
+            ));
+        }
+        let samples = self.horizon_s / self.sample_s;
+        if !(1.0..=64.0).contains(&samples) {
+            return Err(format!(
+                "custody.horizon_s / custody.sample_s must give 1 to 64 samples, found {samples}"
+            ));
+        }
+        if !(1..=32).contains(&self.ring_bearings) {
+            return Err(format!(
+                "custody.ring_bearings must be in 1..=32, found {}",
+                self.ring_bearings
+            ));
+        }
+        Ok(())
+    }
+
+    /// Forecast sample times in seconds: `0, sample_s, …` up to `horizon_s`.
+    pub fn sample_times(&self) -> impl Iterator<Item = f64> + '_ {
+        let n = (self.horizon_s / self.sample_s).floor() as u32;
+        (0..=n).map(|k| f64::from(k) * self.sample_s)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -312,6 +514,47 @@ mod tests {
         assert!(bad(|d| d.observation_agl[0] = 100.0).contains("drone.observation_agl"));
         assert!(bad(|d| d.observation_agl[2] = 450.0).contains("drone.observation_agl"));
         assert!(bad(|d| d.max_accel = 0.0).contains("drone.max_accel"));
+    }
+
+    #[test]
+    fn search_and_custody_defaults_follow_the_spec() {
+        let s = SearchParams::default();
+        assert!(s.validate().is_ok());
+        assert_eq!((s.cell_m, s.gossip_period_s), (100.0, 1.0));
+        let c = CustodyParams::default();
+        assert!(c.validate().is_ok());
+        assert_eq!(
+            (c.round_period_s, c.lease_s, c.hysteresis),
+            (1.0, 5.0, 0.10)
+        );
+        assert_eq!((c.horizon_s, c.sample_s), (20.0, 2.0));
+        let times: Vec<f64> = c.sample_times().collect();
+        assert_eq!(times.len(), 11);
+        assert_eq!((times[0], times[10]), (0.0, 20.0));
+    }
+
+    #[test]
+    fn search_and_custody_validation_names_the_field() {
+        let s = |edit: fn(&mut SearchParams)| {
+            let mut p = SearchParams::default();
+            edit(&mut p);
+            p.validate().unwrap_err()
+        };
+        assert!(s(|p| p.cell_m = 5.0).contains("search.cell_m"));
+        assert!(s(|p| p.footprint_stride = 0).contains("search.footprint_stride"));
+        assert!(s(|p| p.teammate_factor = 1.5).contains("search.teammate_factor"));
+        assert!(s(|p| p.reselect_ratio = 0.5).contains("search.reselect_ratio"));
+        let c = |edit: fn(&mut CustodyParams)| {
+            let mut p = CustodyParams::default();
+            edit(&mut p);
+            p.validate().unwrap_err()
+        };
+        assert!(c(|p| p.lease_s = 1.0).contains("custody.lease_s"));
+        assert!(c(|p| p.hysteresis = -0.1).contains("custody.hysteresis"));
+        assert!(c(|p| p.sample_s = 0.1).contains("custody.horizon_s / custody.sample_s"));
+        assert!(c(|p| p.ring_bearings = 0).contains("custody.ring_bearings"));
+        assert!(c(|p| p.planning_margin_deg = 45.0).contains("custody.planning_margin_deg"));
+        assert!(c(|p| p.ring_radii_m[1] = f64::NAN).contains("custody.ring_radii_m[1]"));
     }
 
     #[test]

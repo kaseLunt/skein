@@ -11,7 +11,7 @@ use crate::scenario::{FleetSpec, SCENARIO_FORMAT, Scenario, ScenarioBundle, Vehi
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
 use skein_model::msg::PatrolArea;
-use skein_model::params::{DroneParams, SensorParams, TrackingParams};
+use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::roads::{RoadClass, RoadGraph};
 use skein_model::terrain::{TERRAIN_FORMAT, TerrainHeader, encode_heights};
 
@@ -92,14 +92,20 @@ pub fn test_ridges_files() -> TestWorldFiles {
             launch_center: center,
             launch_radius: 200.0,
         },
-        vehicles: VehicleSpec { count: 4 },
+        vehicles: VehicleSpec {
+            count: 4,
+            start_edges: Vec::new(),
+        },
         patrol: PatrolArea {
             center,
             radius: 1000.0,
         },
+        areas: Vec::new(),
         drone: DroneParams::default(),
         sensor: SensorParams::default(),
         tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -162,15 +168,21 @@ pub fn straight_road_files() -> TestWorldFiles {
             launch_center: center,
             launch_radius: 100.0,
         },
-        vehicles: VehicleSpec { count: 1 },
+        vehicles: VehicleSpec {
+            count: 1,
+            start_edges: Vec::new(),
+        },
         // Waypoints keep 200 m from the tile edge, so the drones stay within 300 m of the road.
         patrol: PatrolArea {
             center,
             radius: 1800.0,
         },
+        areas: Vec::new(),
         drone: DroneParams::default(),
         sensor: SensorParams::default(),
         tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),

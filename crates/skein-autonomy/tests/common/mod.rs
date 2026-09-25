@@ -2,8 +2,9 @@
 #![allow(dead_code, reason = "each test file uses a different subset")]
 
 use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::CellGrid;
 use skein_model::msg::{Dest, Message, PatrolArea, Payload, TrackId, TrackReport};
-use skein_model::params::{DroneParams, SensorParams, TrackingParams};
+use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::sensor::Detection;
@@ -20,6 +21,8 @@ pub struct World {
     pub params: DroneParams,
     pub sensor: SensorParams,
     pub tracking: TrackingParams,
+    pub search: SearchParams,
+    pub custody: CustodyParams,
 }
 
 /// 3,000 m square, flat at 500 m.
@@ -31,13 +34,17 @@ pub fn world() -> World {
     World {
         terrain: Terrain::from_heights("flat", 301, 301, 10.0, vec![GROUND_M; 301 * 301]).unwrap(),
         roads: RoadGraph::empty(),
-        mission: MissionPublic {
-            ground_station: Vec2::new(1500.0, 1500.0),
-            initial_patrol: area,
-        },
+        mission: MissionPublic::new(
+            Vec2::new(1500.0, 1500.0),
+            area,
+            Vec::new(),
+            CellGrid::covering(3000.0, 3000.0, 100.0),
+        ),
         params: DroneParams::default(),
         sensor: SensorParams::default(),
         tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
     }
 }
 
@@ -68,6 +75,8 @@ pub fn drone_view<'a>(
         params: &w.params,
         sensor: &w.sensor,
         tracking: &w.tracking,
+        search: &w.search,
+        custody: &w.custody,
         rng_key: AgentKey::derive(1, id),
     }
 }

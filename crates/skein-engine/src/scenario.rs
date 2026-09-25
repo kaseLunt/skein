@@ -3,8 +3,9 @@
 use crate::TICK_HZ;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
+use skein_model::mission::MissionArea;
 use skein_model::msg::PatrolArea;
-use skein_model::params::{DroneParams, SensorParams, TrackingParams};
+use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::roads::{RoadError, RoadGraph};
 use skein_model::terrain::{Terrain, TerrainError};
 
@@ -30,12 +31,19 @@ pub struct Scenario {
     pub fleet: FleetSpec,
     pub vehicles: VehicleSpec,
     pub patrol: PatrolArea,
+    /// Mission areas and their priorities (spec §5.5); none means the whole tile at priority 1.
+    #[serde(default)]
+    pub areas: Vec<MissionArea>,
     #[serde(default)]
     pub drone: DroneParams,
     #[serde(default)]
     pub sensor: SensorParams,
     #[serde(default)]
     pub tracking: TrackingParams,
+    #[serde(default)]
+    pub search: SearchParams,
+    #[serde(default)]
+    pub custody: CustodyParams,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -50,6 +58,9 @@ pub struct FleetSpec {
 #[serde(deny_unknown_fields)]
 pub struct VehicleSpec {
     pub count: u32,
+    /// Road edges vehicles start on (spec §5.5 "start roads"); empty means any edge.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub start_edges: Vec<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -172,9 +183,26 @@ impl ScenarioBundle {
                 s.vehicles.count
             ));
         }
+        let edges = self.roads.edges().len();
+        if let Some(e) = s
+            .vehicles
+            .start_edges
+            .iter()
+            .find(|&&e| e as usize >= edges)
+        {
+            return invalid(format!(
+                "vehicles.start_edges names edge {e}, but the road graph has {edges} edges"
+            ));
+        }
+        for (i, area) in s.areas.iter().enumerate() {
+            area.validate(&format!("areas[{i}]"))
+                .map_err(ScenarioError::Invalid)?;
+        }
         s.drone.validate().map_err(ScenarioError::Invalid)?;
         s.sensor.validate().map_err(ScenarioError::Invalid)?;
-        s.tracking.validate().map_err(ScenarioError::Invalid)
+        s.tracking.validate().map_err(ScenarioError::Invalid)?;
+        s.search.validate().map_err(ScenarioError::Invalid)?;
+        s.custody.validate().map_err(ScenarioError::Invalid)
     }
 
     pub fn duration_ticks(&self) -> u64 {
@@ -243,6 +271,60 @@ mod tests {
         let typo = f
             .scenario_json
             .replacen("\"max_range_m\"", "\"max_rang_m\"", 1);
+        assert!(Scenario::from_json(&typo).is_err());
+    }
+
+    #[test]
+    fn mission_areas_and_start_edges_load_and_validate() {
+        let b = with(|s| {
+            s.vehicles.start_edges = vec![0, 2];
+            s.areas = vec![MissionArea {
+                name: "north".into(),
+                priority: 2.0,
+                polygon: vec![
+                    Vec2::new(0.0, 1500.0),
+                    Vec2::new(2540.0, 1500.0),
+                    Vec2::new(2540.0, 2540.0),
+                ],
+            }];
+        })
+        .unwrap();
+        assert_eq!(b.scenario.areas[0].priority, 2.0);
+        assert_eq!(b.scenario.vehicles.start_edges, vec![0, 2]);
+        let err = with(|s| s.vehicles.start_edges = vec![99]).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("vehicles.start_edges names edge 99"),
+            "{err}"
+        );
+        let err = with(|s| {
+            s.areas = vec![MissionArea {
+                name: "line".into(),
+                priority: 1.0,
+                polygon: vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 1.0)],
+            }]
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("areas[0].polygon"), "{err}");
+        let err = with(|s| s.custody.lease_s = 0.5).unwrap_err();
+        assert!(err.to_string().contains("custody.lease_s"), "{err}");
+        let err = with(|s| s.search.cell_m = 1.0).unwrap_err();
+        assert!(err.to_string().contains("search.cell_m"), "{err}");
+    }
+
+    #[test]
+    fn the_new_sections_are_optional_and_strict() {
+        let f = test_ridges_files();
+        let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
+        let obj = v.as_object_mut().unwrap();
+        for key in ["areas", "search", "custody"] {
+            obj.remove(key);
+        }
+        let s = Scenario::from_json(&v.to_string()).unwrap();
+        assert!(s.areas.is_empty() && s.vehicles.start_edges.is_empty());
+        assert_eq!(s.search, SearchParams::default());
+        assert_eq!(s.custody, CustodyParams::default());
+        let typo = f.scenario_json.replacen("\"lease_s\"", "\"lease\"", 1);
         assert!(Scenario::from_json(&typo).is_err());
     }
 
