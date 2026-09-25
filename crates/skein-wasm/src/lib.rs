@@ -1,5 +1,6 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
+use skein_engine::frame::{DRONE_STRIDE, FLEET_STRIDE, TRACK_STRIDE, VEHICLE_STRIDE};
 use skein_engine::scenario::ScenarioBundle;
 use skein_engine::sim::Sim;
 use skein_model::msg::{OperatorInput, ScheduledInput};
@@ -38,6 +39,14 @@ impl WasmSim {
     #[wasm_bindgen(js_name = engineVersion)]
     pub fn engine_version() -> String {
         skein_engine::ENGINE_VERSION.to_owned()
+    }
+
+    /// Floats per entity in each frame layer, for the web app to check against its own constants.
+    #[wasm_bindgen(js_name = frameStrides)]
+    pub fn frame_strides() -> String {
+        format!(
+            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE}}}"#
+        )
     }
 
     pub fn tick(&self) -> u64 {
@@ -119,6 +128,12 @@ impl WasmSim {
         js_sys::Float32Array::from(self.scratch.as_slice())
     }
 
+    #[wasm_bindgen(js_name = operatorTracks)]
+    pub fn operator_tracks(&mut self) -> js_sys::Float32Array {
+        self.sim.write_operator_tracks(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
     #[wasm_bindgen(js_name = fleetPicture)]
     pub fn fleet_picture(&mut self) -> js_sys::Float32Array {
         self.sim.write_fleet_picture(&mut self.scratch);
@@ -135,5 +150,19 @@ impl WasmSim {
         self.sim
             .drone_info(id)
             .and_then(|info| serde_json::to_string(&info).ok())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WasmSim;
+
+    #[test]
+    fn frame_strides_are_json_the_web_app_can_check() {
+        let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
+        assert_eq!(
+            v,
+            serde_json::json!({ "drone": 6, "vehicle": 4, "fleet": 5, "track": 11 })
+        );
     }
 }

@@ -1,5 +1,5 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
-import type { Frame } from '../transport/frame';
+import { type Frame, strideMismatches } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
@@ -35,10 +35,11 @@ function postFrame(s: WasmSim, stepMs: number, ticksStepped: number): void {
     drones: s.drones(),
     vehicles: s.vehicles(),
     fleet: s.fleetPicture(),
+    tracks: s.operatorTracks(),
     stats: { stepMs, ticksStepped },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
-  const buffers = [frame.drones.buffer, frame.vehicles.buffer, frame.fleet.buffer] as ArrayBuffer[];
+  const buffers = [frame.drones.buffer, frame.vehicles.buffer, frame.fleet.buffer, frame.tracks.buffer] as ArrayBuffer[];
   post({ type: 'frame', frame }, buffers);
 }
 
@@ -74,6 +75,11 @@ function loop(): void {
 async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
   try {
     await init();
+    const frameStrides = JSON.parse(WasmSim.frameStrides()) as Record<string, number>;
+    const mismatches = strideMismatches(frameStrides);
+    if (mismatches.length > 0) {
+      throw new Error(`the engine and the web app disagree on the frame layout (${mismatches.join('; ')}); rebuild the WASM package`);
+    }
     const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
     sim?.free();
     let s: WasmSim;
@@ -96,6 +102,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
       vehicles: s.vehicleCount(),
       terrain: { header: loaded.header, heights },
       roads: loaded.roads,
+      frameStrides,
     };
     pacer.setRate(0, performance.now());
     post({ type: 'started', requestId: msg.requestId, session }, [heights.buffer as ArrayBuffer]);

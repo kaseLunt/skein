@@ -1,8 +1,28 @@
-/** Floats per entity. Must match `skein_engine::frame`. */
+/** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
 export const VEHICLE_STRIDE = 4; // e, n, u, heading
 export const FLEET_STRIDE = 5; // id, e, n, u, age_s
+export const TRACK_STRIDE = 11; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s
 export const HEADING_OFFSET = 3;
+
+/** Field offsets within one operator track. */
+export const TRACK = { origin: 0, seq: 1, e: 2, n: 3, u: 4, ve: 5, vn: 6, cee: 7, cen: 8, cnn: 9, age: 10 } as const;
+
+export const STRIDES: Readonly<Record<string, number>> = {
+  drone: DRONE_STRIDE,
+  vehicle: VEHICLE_STRIDE,
+  fleet: FLEET_STRIDE,
+  track: TRACK_STRIDE,
+};
+
+/** Layers whose stride differs between the engine (`WasmSim.frameStrides()`) and this file. */
+export function strideMismatches(engine: Record<string, number>): string[] {
+  const names = new Set([...Object.keys(engine), ...Object.keys(STRIDES)]);
+  return [...names]
+    .sort()
+    .filter((k) => engine[k] !== STRIDES[k])
+    .map((k) => `${k}: engine ${engine[k] ?? 'none'}, web ${STRIDES[k] ?? 'none'}`);
+}
 
 export interface FrameStats {
   /** Mean WASM time per stepped tick in this frame, ms. */
@@ -16,6 +36,8 @@ export interface Frame {
   drones: Float32Array;
   vehicles: Float32Array;
   fleet: Float32Array;
+  /** The operator picture, in track-identity order. */
+  tracks: Float32Array;
   stats: FrameStats;
 }
 
@@ -44,6 +66,30 @@ export function interpolateInto(
   for (let i = 0; i < n; i++) {
     out[i] = i % stride === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
   }
+}
+
+/**
+ * Interpolate the operator picture a→b into `out`, matching tracks by identity: both frames list
+ * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied.
+ * Returns the number of tracks written (those of `b`, up to the capacity of `out`).
+ */
+export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Float32Array, t: number): number {
+  const s = TRACK_STRIDE;
+  const n = Math.min(Math.floor(b.length / s), Math.floor(out.length / s));
+  const na = Math.floor(a.length / s);
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const ob = i * s;
+    const origin = b[ob];
+    const seq = b[ob + 1];
+    while (j < na && (a[j * s] < origin || (a[j * s] === origin && a[j * s + 1] < seq))) j++;
+    const oa = j * s;
+    const match = j < na && a[oa] === origin && a[oa + 1] === seq;
+    out[ob] = origin;
+    out[ob + 1] = seq;
+    for (let k = 2; k < s; k++) out[ob + k] = match ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+  }
+  return n;
 }
 
 /** Interpolation factor at `now`: 0 when the newest frame arrives, 1 one frame interval later. */

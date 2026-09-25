@@ -1,5 +1,14 @@
 import { describe, expect, test } from 'vitest';
-import { DRONE_STRIDE, HEADING_OFFSET, alphaAt, interpolateInto, lerpAngle } from './frame';
+import {
+  DRONE_STRIDE,
+  HEADING_OFFSET,
+  TRACK_STRIDE,
+  alphaAt,
+  interpolateInto,
+  interpolateTracksInto,
+  lerpAngle,
+  strideMismatches,
+} from './frame';
 
 describe('lerpAngle', () => {
   test('takes the short way across ±π', () => {
@@ -23,6 +32,41 @@ describe('interpolateInto', () => {
     const b = new Float32Array([1, 2, 3, 4, 5, 6]);
     interpolateInto(out, new Float32Array(0), b, DRONE_STRIDE, HEADING_OFFSET, 0.5);
     expect(Array.from(out)).toEqual([1, 2, 3, 4, 5, 6]);
+  });
+});
+
+/** One operator track: identity (origin, seq), east position and age; other fields fixed. */
+function track(origin: number, seq: number, e: number, age: number): number[] {
+  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age];
+}
+
+describe('interpolateTracksInto', () => {
+  test('matches tracks by identity, not by index', () => {
+    // Track 2:0 appears in b, so the other tracks shift index between the frames.
+    const a = new Float32Array([...track(1, 0, 0, 0), ...track(3, 5, 1000, 2)]);
+    const b = new Float32Array([...track(1, 0, 10, 0), ...track(2, 0, 500, 0), ...track(3, 5, 1020, 4)]);
+    const out = new Float32Array(8 * TRACK_STRIDE);
+    const n = interpolateTracksInto(out, a, b, 0.5);
+    expect(n).toBe(3);
+    const at = (i: number, k: number) => out[i * TRACK_STRIDE + k];
+    expect([at(0, 0), at(0, 1), at(0, 2)]).toEqual([1, 0, 5]);
+    expect([at(1, 0), at(1, 1), at(1, 2)]).toEqual([2, 0, 500]); // new: copied from b
+    expect([at(2, 0), at(2, 1), at(2, 2), at(2, 10)]).toEqual([3, 5, 1010, 3]);
+  });
+
+  test('writes no more tracks than the output holds', () => {
+    const b = new Float32Array([...track(1, 0, 0, 0), ...track(1, 1, 0, 0)]);
+    expect(interpolateTracksInto(new Float32Array(TRACK_STRIDE), new Float32Array(0), b, 0.5)).toBe(1);
+  });
+});
+
+describe('strideMismatches', () => {
+  test('is empty when the engine agrees and names each disagreement', () => {
+    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 11 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 12, extra: 2 })).toEqual([
+      'extra: engine 2, web none',
+      'track: engine 12, web 11',
+    ]);
   });
 });
 
