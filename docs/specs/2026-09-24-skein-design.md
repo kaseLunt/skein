@@ -235,21 +235,24 @@ Drones: 3D point mass with semi-implicit Euler integration. M1 has one drone typ
 
 M1 drones have unlimited endurance; energy and return arrive in M4.
 
-**Planned fleet: unarmed platform classes.** Real units field a mix of small unarmed
-reconnaissance and relay aircraft, and Skein's fleet grows into that mix. M1's single type is the
-multirotor row below. Figures are approximate public figures; the M4 spec sets per-class defaults
+**Planned fleet: unarmed platform classes.** Real units field a mix of unarmed reconnaissance
+and relay aircraft across DoD UAS Groups 1–3, and Skein's fleet grows into that mix: many cheap
+Group 1 aircraft for close work, a few Group 1–2 fixed-wing and VTOL aircraft for search, and one
+or two Group 2–3 aircraft for overwatch and relay, the scarcest tier because it needs launch and
+recovery infrastructure. M1's single type is the multirotor row below. Figures are approximate
+public figures; the M4 spec sets per-class defaults and fleet compositions per scenario
 (scenario-overridable) and cites sources. Armed variants of these airframes are out of scope
 (content boundary, §2).
 
-| Class | Public examples | What sets it apart in the model | Role in Skein | Arrives |
-|---|---|---|---|---|
-| Multirotor quadcopter | Skydio X10D class | Hovers and turns in place; under 1 h endurance; short radio range | Close custody and re-acquisition | M1 (endurance from M4) |
-| Nano multirotor | Black Hornet class | Very small sensor and radio range; well under 1 h; low altitude | Short look close to the ground station or into terrain folds | M4 |
-| Hand-launched fixed-wing | RQ-20 Puma, RQ-11 Raven class | Cannot hover: minimum airspeed and bank-limited turn radius, so it orbits instead of holding a point; hours of endurance | Wide-area search; standoff custody by orbiting | M4 |
-| VTOL fixed-wing hybrid | V-BAT, Penguin VTOL class | Hovers or cruises fast, with a transition cost; many hours of endurance; launches and recovers anywhere | Long-range search and custody; GPS-denied operation | M4 |
-| Small unmanned helicopter | Ghost class | Hovers; heavier sensor with longer range; about an hour or more | Overwatch custody from farther away | M4 |
-| Catapult-launched long-endurance fixed-wing | ScanEagle, RQ-21 class | Half a day or more aloft; higher altitude; larger sensor and radio range; needs launch and recovery sites; few per team | High overwatch and communications relay | M4 |
-| Tethered multirotor mast | Tethered-UAS class | Fixed above the ground station at about 100 m; unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
+| Class | DoD group | Public examples | What sets it apart in the model | Role in Skein | Arrives |
+|---|---|---|---|---|---|
+| Multirotor quadcopter | 1 | Skydio X10D class | Hovers and turns in place; under 1 h endurance; short radio range | Close custody and re-acquisition | M1 (endurance from M4) |
+| Nano multirotor | 1 | Black Hornet class | Very small sensor and radio range; well under 1 h; low altitude | Short look close to the ground station or into terrain folds | M4 |
+| Hand-launched fixed-wing | 1 | RQ-20 Puma, RQ-11 Raven class | Cannot hover: minimum airspeed and bank-limited turn radius, so it orbits instead of holding a point; hours of endurance | Wide-area search; standoff custody by orbiting | M4 |
+| VTOL fixed-wing hybrid | 1–3 | Quantum-Systems Vector class (Group 1–2) up to V-BAT (Group 3) | Hovers or cruises fast, with a transition cost; hours (small) to over half a day (large) of endurance; launches and recovers anywhere | Search and custody at range; GPS-denied operation | M4 |
+| Small unmanned helicopter | 2 | Ghost class | Hovers; heavier sensor with longer range; about an hour or more | Overwatch custody from farther away | M4 |
+| Catapult-launched long-endurance fixed-wing | 2–3 | ScanEagle (Group 2); RQ-21 Blackjack, Aerosonde class (Group 3) | Half a day or more aloft; higher altitude; larger sensor and radio range; needs launch and recovery sites; few per team | High overwatch and communications relay | M4 |
+| Tethered multirotor mast | 1–2 | Tethered-UAS class | Fixed above the ground station at about 100 m; unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
 
 Modeling consequences, specified in M4: kinematic families (hovering point mass as today;
 fixed-wing with minimum speed and turn radius, where custody positioning becomes orbit selection;
