@@ -440,8 +440,9 @@ impl Sim {
     }
 }
 
-/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state).
-const SNAPSHOT_FORMAT: u32 = 2;
+/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state; 3: M1b's
+/// custody brain, track identity state and decision records).
+const SNAPSHOT_FORMAT: u32 = 3;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {

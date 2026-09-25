@@ -1,15 +1,23 @@
 //! Per-node perception (spec §6.2–6.3). A drone predicts its tracks, fuses the track reports it
 //! received, associates its own detections, confirms and drops tracks, merges duplicates and
-//! reports the tracks it observes. The ground station runs the same code on reports alone; its
+//! reports the tracks it is asked to. The ground station runs the same code on reports alone; its
 //! tracks are the operator picture. Everything iterates in track-identity or source order, so the
 //! result never depends on the order in which nodes are processed.
+//!
+//! Identity (spec §6.3, sharpened in M1b). A track's identity is *private* until this node
+//! reports it; a track adopted from a report is *public*. When a report fuses into a track, a
+//! private identity yields to the report's; between two public identities the lower wins. A
+//! report matches the local track of the same identity only inside `identity_gate`; outside it
+//! the identity names a different object at the reporter, so the report is associated by position
+//! alone and never renames a track to an identity another local track already holds; a report
+//! that starts a track under such a colliding identity gets a fresh identity from this node.
 
 use crate::track::assign::assign;
 use crate::track::fusion::covariance_intersection;
 use crate::track::kf::{self, Estimate};
 use serde::{Deserialize, Serialize};
 use skein_model::linalg;
-use skein_model::msg::{Dest, Message, NodeId, Payload, TrackId, TrackReport};
+use skein_model::msg::{Dest, GROUND_STATION, Message, NodeId, Payload, TrackId, TrackReport};
 use skein_model::params::TrackingParams;
 use skein_model::sensor::{Detection, observable};
 use skein_model::view::{LocalView, Outgoing, StationView};
@@ -39,6 +47,10 @@ pub struct Track {
     pub own_tick: Option<u64>,
     /// Normalized innovation squared of the latest own update (spec §6.2).
     pub nis: f64,
+    /// Whether other nodes may know this identity: adopted from a report, or reported by this node.
+    pub public: bool,
+    /// The tick this node started the track.
+    pub born: u64,
     /// Tentative tracks: detections among sensing opportunities, newest in bit 0.
     hits: u8,
     /// Tentative tracks: sensing opportunities since birth, saturating.
@@ -55,6 +67,8 @@ impl Track {
             meas_tick,
             own_tick: None,
             nis: 0.0,
+            public: true,
+            born: meas_tick,
             hits: 0,
             opportunities: 0,
         }
@@ -83,6 +97,11 @@ pub struct Perception {
     tick: u64,
     /// The tick of this drone's previous report round (0 before the first).
     last_report_tick: u64,
+    /// Identity changes during the latest step, in order: `(old, new)`.
+    renames: Vec<(TrackId, TrackId)>,
+    /// Report fusions and report-born tracks during the latest step: the source and the identity
+    /// of the track it fused into, or was born under, as of the end of the step.
+    fused: Vec<(NodeId, TrackId)>,
 }
 
 /// The ground station's perception.
@@ -100,6 +119,8 @@ impl Perception {
             next_seq: 0,
             tick: 0,
             last_report_tick: 0,
+            renames: Vec::new(),
+            fused: Vec::new(),
         }
     }
 
@@ -119,12 +140,26 @@ impl Perception {
             .map(|i| &self.tracks[i])
     }
 
+    /// Identity changes during the latest step, in order: `(old, new)`. Following them from an
+    /// identity held before the step leads to its identity after the step.
+    pub fn renames(&self) -> &[(TrackId, TrackId)] {
+        &self.renames
+    }
+
+    /// Report fusions and report-born tracks during the latest step: `(source, identity of the
+    /// track it fused into or was born under)`.
+    pub fn fused(&self) -> &[(NodeId, TrackId)] {
+        &self.fused
+    }
+
     /// One tick for a drone: predict, fuse received reports, associate own detections, confirm
     /// or delete tentative tracks, start new ones, drop stale tracks and merge duplicates.
     pub fn step_drone(&mut self, view: &LocalView<'_>) {
         let p = view.tracking;
+        self.renames.clear();
+        self.fused.clear();
         self.advance(view.tick, view.dt, p);
-        self.ingest_reports(view.inbox, view.tick, view.dt, p);
+        self.ingest_reports(view.inbox, view.tick, view.dt, view.id, p);
         let (updated, used) = self.ingest_detections(view.observations, view.tick, p);
         self.lifecycle(view, &updated);
         self.births(view.observations, &used, view.id, view.tick, p);
@@ -136,14 +171,17 @@ impl Perception {
     /// merge duplicates.
     pub fn step_station(&mut self, view: &StationView<'_>) {
         let p = view.tracking;
+        self.renames.clear();
+        self.fused.clear();
         self.advance(view.tick, view.dt, p);
-        self.ingest_reports(view.inbox, view.tick, view.dt, p);
+        self.ingest_reports(view.inbox, view.tick, view.dt, GROUND_STATION, p);
         self.drop_stale(view.tick, TrackingParams::ticks(p.station_drop_s, view.dt));
         self.merge_duplicates(p);
     }
 
     /// On this drone's 2 Hz phase, report every confirmed track that `wanted` accepts and that one
-    /// of this drone's own detections updated since its previous report round (spec §6.3).
+    /// of this drone's own detections updated since its previous report round (spec §6.3). A
+    /// reported identity becomes public.
     pub fn reports(
         &mut self,
         view: &LocalView<'_>,
@@ -154,9 +192,10 @@ impl Perception {
         if !(view.tick + u64::from(view.id)).is_multiple_of(period) {
             return;
         }
-        for t in &self.tracks {
+        for t in &mut self.tracks {
             let fresh = t.own_tick.is_some_and(|k| k > self.last_report_tick);
             if t.is_confirmed() && fresh && wanted(t) {
+                t.public = true;
                 out.push(Outgoing {
                     to: Dest::Broadcast,
                     payload: Payload::TrackReport(TrackReport {
@@ -185,7 +224,14 @@ impl Perception {
 
     /// Fuse every received track report, one source at a time in ascending source order. A
     /// report that is not `usable` is dropped here, so it can neither start nor touch a track.
-    fn ingest_reports(&mut self, inbox: &[Message], tick: u64, dt: f64, p: &TrackingParams) {
+    fn ingest_reports(
+        &mut self,
+        inbox: &[Message],
+        tick: u64,
+        dt: f64,
+        node: NodeId,
+        p: &TrackingParams,
+    ) {
         let mut reports: Vec<Received> = inbox
             .iter()
             .filter_map(|msg| match &msg.payload {
@@ -212,21 +258,26 @@ impl Perception {
         while start < reports.len() {
             let source = reports[start].source;
             let len = reports[start..].partition_point(|r| r.source == source);
-            self.ingest_source(&reports[start..start + len], p);
+            self.ingest_source(&reports[start..start + len], node, p);
             start += len;
         }
     }
 
-    /// Reports from one source: identity matches first, then gated global nearest neighbour on
-    /// position; each report left over starts a confirmed track under the reporter's identity.
-    fn ingest_source(&mut self, reports: &[Received], p: &TrackingParams) {
+    /// Reports from one source: identity matches inside `identity_gate` first, then gated global
+    /// nearest neighbour on position; each report left over starts a confirmed track under the
+    /// reporter's identity, or under a fresh identity when a local track already holds that one.
+    fn ingest_source(&mut self, reports: &[Received], node: NodeId, p: &TrackingParams) {
         let mut taken = vec![false; self.tracks.len()];
         let mut pending = Vec::new();
         for (i, r) in reports.iter().enumerate() {
             match self.tracks.binary_search_by(|t| t.id.cmp(&r.id)) {
-                Ok(k) if !taken[k] => {
+                Ok(k)
+                    if !taken[k]
+                        && position_distance2(&self.tracks[k].est, &r.est)
+                            .is_none_or(|d2| d2 <= p.identity_gate) =>
+                {
                     taken[k] = true;
-                    fuse_into(&mut self.tracks[k], r);
+                    self.fuse(k, r);
                 }
                 _ => pending.push(i),
             }
@@ -237,14 +288,80 @@ impl Perception {
             position_distance2(&tracks[free[b]].est, &reports[pending[a]].est)
                 .filter(|&d2| d2 <= p.gate)
         });
+        let mut born = Vec::new();
         for (a, pick) in pairs.iter().enumerate() {
             let r = &reports[pending[a]];
             match pick {
-                Some(b) => fuse_into(&mut self.tracks[free[*b]], r),
-                None => self.tracks.push(Track::confirmed(r.id, r.est, r.meas_tick)),
+                Some(b) => self.fuse(free[*b], r),
+                None => born.push(pending[a]),
             }
         }
+        for i in born {
+            let r = &reports[i];
+            let id = if self.holds(r.id) {
+                self.fresh_id(node)
+            } else {
+                r.id
+            };
+            self.tracks.push(Track::confirmed(id, r.est, r.meas_tick));
+            self.fused.push((r.source, id));
+        }
         self.tracks.sort_by(|a, b| a.id.cmp(&b.id));
+    }
+
+    /// Whether some local track holds identity `id`.
+    fn holds(&self, id: TrackId) -> bool {
+        self.tracks.iter().any(|t| t.id == id)
+    }
+
+    fn fresh_id(&mut self, node: NodeId) -> TrackId {
+        let id = TrackId {
+            origin: node,
+            seq: self.next_seq,
+        };
+        self.next_seq += 1;
+        id
+    }
+
+    /// Fuse a report into track `k`. When Covariance Intersection fails the report contributes
+    /// nothing, so the track keeps its estimate, measurement tick, identity and status. Otherwise
+    /// the track takes the report's identity when its own is private, or the lower of the two
+    /// when both are public, unless another local track already holds the report's identity.
+    fn fuse(&mut self, k: usize, r: &Received) {
+        let Some(f) = covariance_intersection(&self.tracks[k].est, &r.est) else {
+            return;
+        };
+        let old = self.tracks[k].id;
+        let new = if self.tracks[k].public {
+            old.min(r.id)
+        } else {
+            r.id
+        };
+        let new = if new != old && self.holds(new) {
+            old
+        } else {
+            new
+        };
+        let t = &mut self.tracks[k];
+        t.est = f.est;
+        t.meas_tick = t.meas_tick.max(r.meas_tick);
+        t.status = TrackStatus::Confirmed;
+        if new != old {
+            t.id = new;
+            t.public = true;
+            self.rename(old, new);
+        }
+        self.fused.push((r.source, new));
+    }
+
+    /// Record that identity `old` is now `new`, following it in this step's fusion log.
+    fn rename(&mut self, old: TrackId, new: TrackId) {
+        self.renames.push((old, new));
+        for f in &mut self.fused {
+            if f.1 == old {
+                f.1 = new;
+            }
+        }
     }
 
     /// Associate this tick's detections with tracks (gated global nearest neighbour) and update
@@ -318,8 +435,8 @@ impl Perception {
         self.tracks.retain(|_| flags.next().unwrap_or(true));
     }
 
-    /// Start a tentative track for every detection no track took: its first sensing opportunity
-    /// and its first hit.
+    /// Start a tentative track with a private identity for every detection no track took: its
+    /// first sensing opportunity and its first hit.
     fn births(
         &mut self,
         dets: &[Detection],
@@ -329,11 +446,7 @@ impl Perception {
         p: &TrackingParams,
     ) {
         for (det, _) in dets.iter().zip(used).filter(|(_, u)| !**u) {
-            let id = TrackId {
-                origin: node,
-                seq: self.next_seq,
-            };
-            self.next_seq += 1;
+            let id = self.fresh_id(node);
             self.tracks.push(Track {
                 id,
                 status: TrackStatus::Tentative,
@@ -341,6 +454,8 @@ impl Perception {
                 meas_tick: tick,
                 own_tick: Some(tick),
                 nis: 0.0,
+                public: false,
+                born: tick,
                 hits: 1,
                 opportunities: 1,
             });
@@ -354,14 +469,29 @@ impl Perception {
     }
 
     /// Merge pairs of tracks whose full states agree within `merge_gate` (4-dof chi-square). The
-    /// lower identity survives (spec §6.3).
+    /// survivor takes the public identity when exactly one of the two is public, and the lower
+    /// identity otherwise (spec §6.3).
     fn merge_duplicates(&mut self, p: &TrackingParams) {
         'scan: loop {
             for i in 0..self.tracks.len() {
                 for j in (i + 1)..self.tracks.len() {
                     if same_object(&self.tracks[i].est, &self.tracks[j].est, p.merge_gate) {
                         let gone = self.tracks.remove(j);
+                        let keep_old = self.tracks[i].id;
+                        let survivor = if gone.public && !self.tracks[i].public {
+                            gone.id
+                        } else {
+                            keep_old
+                        };
                         merge_into(&mut self.tracks[i], &gone);
+                        if survivor != keep_old {
+                            self.tracks[i].id = survivor;
+                            self.tracks[i].public = true;
+                            self.rename(keep_old, survivor);
+                            self.tracks.sort_by(|a, b| a.id.cmp(&b.id));
+                        } else {
+                            self.rename(gone.id, keep_old);
+                        }
                         continue 'scan;
                     }
                 }
@@ -397,22 +527,14 @@ fn usable(r: &TrackReport) -> bool {
         && linalg::cholesky(&r.cov).is_some()
 }
 
-/// Fuse a report into a track. When Covariance Intersection fails the report contributes
-/// nothing, so the track keeps its estimate, measurement tick, identity and status.
-fn fuse_into(track: &mut Track, r: &Received) {
-    let Some(f) = covariance_intersection(&track.est, &r.est) else {
+/// Fold a duplicate into the track that survives. When Covariance Intersection fails the
+/// duplicate contributes nothing: the survivor keeps its estimate, measurement ticks, status and
+/// confirmation history.
+fn merge_into(keep: &mut Track, gone: &Track) {
+    let Some(f) = covariance_intersection(&keep.est, &gone.est) else {
         return;
     };
-    track.est = f.est;
-    track.meas_tick = track.meas_tick.max(r.meas_tick);
-    track.id = track.id.min(r.id);
-    track.status = TrackStatus::Confirmed;
-}
-
-fn merge_into(keep: &mut Track, gone: &Track) {
-    if let Some(f) = covariance_intersection(&keep.est, &gone.est) {
-        keep.est = f.est;
-    }
+    keep.est = f.est;
     keep.meas_tick = keep.meas_tick.max(gone.meas_tick);
     keep.own_tick = keep.own_tick.max(gone.own_tick);
     if gone.is_confirmed() {
@@ -426,31 +548,71 @@ fn merge_into(keep: &mut Track, gone: &Track) {
 mod tests {
     use super::*;
 
+    fn est(e: f64) -> Estimate {
+        Estimate {
+            x: [e, 1000.0, 10.0, 0.0],
+            p: linalg::diag([16.0, 16.0, 9.0, 9.0]),
+        }
+    }
+
     // Controller ruling R17 (final review): when Covariance Intersection fails, the report
     // contributes nothing, so the track must not look refreshed, renamed or confirmed by it.
     #[test]
     fn a_failed_intersection_leaves_the_track_untouched() {
-        let est = Estimate {
-            x: [1000.0, 1000.0, 10.0, 0.0],
-            p: linalg::diag([16.0, 16.0, 9.0, 9.0]),
-        };
-        let mut track = Track {
+        let mut p = Perception::default();
+        p.tracks.push(Track {
             status: TrackStatus::Tentative,
-            ..Track::confirmed(TrackId { origin: 7, seq: 3 }, est, 10)
-        };
-        let before = track.clone();
+            ..Track::confirmed(TrackId { origin: 7, seq: 3 }, est(1000.0), 10)
+        });
+        let before = p.tracks[0].clone();
         // A lower identity, a later measurement and a covariance CI cannot use.
         let r = Received {
             source: 2,
             id: TrackId { origin: 1, seq: 0 },
             est: Estimate {
-                x: est.x,
+                x: before.est.x,
                 p: [[f64::NAN; 4]; 4],
             },
             meas_tick: 20,
         };
-        assert!(covariance_intersection(&track.est, &r.est).is_none());
-        fuse_into(&mut track, &r);
-        assert_eq!(track, before);
+        assert!(covariance_intersection(&before.est, &r.est).is_none());
+        p.fuse(0, &r);
+        assert_eq!(p.tracks[0], before);
+        assert!(p.renames().is_empty() && p.fused().is_empty());
+    }
+
+    // Carried forward from M1a: merging a duplicate fails closed like report fusion does.
+    #[test]
+    fn a_failed_merge_leaves_the_survivor_untouched() {
+        let mut keep = Track {
+            status: TrackStatus::Tentative,
+            own_tick: Some(10),
+            hits: 0b1,
+            opportunities: 1,
+            ..Track::confirmed(TrackId { origin: 1, seq: 0 }, est(1000.0), 10)
+        };
+        let before = keep.clone();
+        let gone = Track {
+            est: Estimate {
+                x: est(1000.0).x,
+                p: [[f64::NAN; 4]; 4],
+            },
+            own_tick: Some(20),
+            hits: 0b110,
+            opportunities: 3,
+            ..Track::confirmed(TrackId { origin: 1, seq: 1 }, est(1000.0), 20)
+        };
+        merge_into(&mut keep, &gone);
+        assert_eq!(keep, before);
+        // With a usable duplicate the merge refreshes the survivor as before.
+        let good = Track {
+            own_tick: Some(20),
+            ..Track::confirmed(TrackId { origin: 1, seq: 1 }, est(1001.0), 20)
+        };
+        merge_into(&mut keep, &good);
+        assert_eq!(
+            (keep.meas_tick, keep.own_tick, keep.status),
+            (20, Some(20), TrackStatus::Confirmed)
+        );
     }
 }

@@ -2,22 +2,22 @@
   "scenario": "Valley Watch (M0) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "7c69993162b8e3639a191edffeb11e655567ddda38381b0ed773b28b47ba3999",
+  "final_digest": "b28770caedf7107da4de97d9d7849a80b6c1012a4a49af26d11cac5d84d03a8a",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 178934,
-    "messages_delivered": 8945750,
+    "messages_sent": 178974,
+    "messages_delivered": 8947750,
     "inputs_applied": 0,
-    "bytes_sent": 23397744,
+    "bytes_sent": 23405539,
     "sent_by_node": [
       0,
       4843,
-      4189,
+      4195,
       2391,
       2419,
-      5444,
+      5451,
       2319,
       6251,
       4293,
@@ -37,8 +37,8 @@
       2050,
       4906,
       1855,
-      6702,
-      3697,
+      6709,
+      3703,
       2315,
       2743,
       2553,
@@ -51,47 +51,47 @@
       3720,
       4499,
       3389,
-      3934,
+      3937,
       2809,
-      4962,
+      4963,
       3257,
       3463,
-      4397,
+      4401,
       5566,
       1994,
-      4402,
-      4767,
+      4404,
+      4771,
       1902,
       4526
     ],
     "bytes_by_node": [
       0,
-      682856,
-      571718,
+      682866,
+      572738,
       266045,
       270817,
-      785067,
+      786257,
       253792,
       922257,
       589397,
       269963,
-      421434,
+      421550,
       207379,
-      603848,
+      603937,
       393557,
       434867,
       566581,
       378899,
-      476178,
+      476179,
       280483,
-      576987,
-      251268,
-      924638,
+      577125,
+      251316,
+      924818,
       208088,
       693573,
       174935,
-      998928,
-      488077,
+      1000241,
+      489097,
       253137,
       325897,
       293597,
@@ -104,16 +104,16 @@
       491953,
       624415,
       435717,
-      528367,
+      528877,
       337118,
-      703128,
-      413253,
+      703298,
+      413421,
       448297,
-      607077,
-      805807,
+      607757,
+      805929,
       198567,
-      607927,
-      669977,
+      608267,
+      670657,
       182897,
       629008
     ]
@@ -124,30 +124,30 @@
       "bytes_per_s": 0.0
     },
     "drone_mean": {
-      "messages_per_s": 2.9822333333333333,
-      "bytes_per_s": 389.9624
+      "messages_per_s": 2.9829,
+      "bytes_per_s": 390.0923166666667
     },
     "drone_max": {
-      "messages_per_s": 5.585,
-      "bytes_per_s": 832.44
+      "messages_per_s": 5.590833333333333,
+      "bytes_per_s": 833.5341666666667
     },
     "busiest_drone": 25
   },
   "evaluation": {
     "ticks": 12000,
-    "custody_fraction": 0.7943749999999999,
-    "breaks": 309,
-    "id_changes": 163,
-    "swaps": 109,
-    "crowded_swaps": 108,
+    "custody_fraction": 0.794361111111111,
+    "breaks": 310,
+    "id_changes": 166,
+    "swaps": 110,
+    "crowded_swaps": 109,
     "nees_steady": {
       "samples": 602,
-      "mean": 2.057357697022083,
+      "mean": 2.0573586373950663,
       "bounds": [
         3.777220505787446,
         4.229072288440453
       ],
-      "mean_position": 1.4571026579845476,
+      "mean_position": 1.4571034823995712,
       "bounds_position": [
         1.8434029812290542,
         2.1628892321960196
@@ -155,20 +155,20 @@
     },
     "nees_maneuvering": {
       "samples": 1687,
-      "mean": 2.6172009798457707,
+      "mean": 2.6221073101311334,
       "bounds": [
         3.8661565750518445,
         4.136089119669861
       ],
-      "mean_position": 1.5708788698617007,
+      "mean_position": 1.5724927890638276,
       "bounds_position": [
         1.9056895050625686,
         2.096556115701595
       ]
     },
     "position_error_m": {
-      "samples": 114390,
-      "mean": 6.31936218820332,
+      "samples": 114388,
+      "mean": 6.3201304738435375,
       "max": 563.0611304539718,
       "edges": [
         5.0,
@@ -179,9 +179,9 @@
         200.0
       ],
       "counts": [
-        71201,
-        35720,
-        5541,
+        71184,
+        35734,
+        5542,
         852,
         425,
         390,
@@ -189,8 +189,8 @@
       ]
     },
     "track_age_s": {
-      "samples": 115219,
-      "mean": 0.4319400446102283,
+      "samples": 115253,
+      "mean": 0.43188290109538063,
       "max": 30.0,
       "edges": [
         1.0,
@@ -201,7 +201,7 @@
         30.0
       ],
       "counts": [
-        112626,
+        112660,
         540,
         437,
         466,
@@ -239,21 +239,21 @@
         "first_detection_s": 301.0,
         "first_held_s": 301.90000000000003,
         "breaks": 18,
-        "id_changes": 12,
+        "id_changes": 10,
         "swaps": 8,
         "crowded_fraction": 0.1315,
         "crowded_swaps": 7
       },
       {
         "vehicle": 3,
-        "custody_fraction": 0.9564166666666667,
+        "custody_fraction": 0.95625,
         "first_detection_s": 23.200000000000003,
         "first_held_s": 26.400000000000002,
-        "breaks": 64,
-        "id_changes": 31,
-        "swaps": 22,
+        "breaks": 65,
+        "id_changes": 27,
+        "swaps": 21,
         "crowded_fraction": 0.30925,
-        "crowded_swaps": 22
+        "crowded_swaps": 21
       },
       {
         "vehicle": 4,
@@ -261,10 +261,10 @@
         "first_detection_s": 236.0,
         "first_held_s": 236.9,
         "breaks": 27,
-        "id_changes": 8,
-        "swaps": 5,
+        "id_changes": 9,
+        "swaps": 6,
         "crowded_fraction": 0.1195,
-        "crowded_swaps": 5
+        "crowded_swaps": 6
       },
       {
         "vehicle": 5,
@@ -272,7 +272,7 @@
         "first_detection_s": 0.1,
         "first_held_s": 0.30000000000000004,
         "breaks": 9,
-        "id_changes": 4,
+        "id_changes": 3,
         "swaps": 2,
         "crowded_fraction": 0.008166666666666666,
         "crowded_swaps": 2
@@ -327,10 +327,10 @@
         "first_detection_s": 21.6,
         "first_held_s": 24.400000000000002,
         "breaks": 74,
-        "id_changes": 48,
-        "swaps": 29,
+        "id_changes": 57,
+        "swaps": 30,
         "crowded_fraction": 0.35783333333333334,
-        "crowded_swaps": 29
+        "crowded_swaps": 30
       },
       {
         "vehicle": 11,

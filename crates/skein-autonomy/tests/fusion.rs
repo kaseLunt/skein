@@ -42,18 +42,47 @@ fn reports_about_one_vehicle_converge_on_the_lower_identity() {
 }
 
 #[test]
-fn a_reporter_is_followed_by_identity_through_a_maneuver() {
+fn a_reporter_is_followed_by_identity_through_a_turn() {
     let w = world();
     let mut s = Perception::default();
     s.step_station(&station_view(&w, 11, &[report(4, 10, id(4, 0), P, EAST)]));
-    // Two seconds later the vehicle has turned back: 130 m from the prediction, far outside the
-    // gate. The same identity still fuses instead of starting a second track.
-    let back = [report(4, 30, id(4, 0), Vec2::new(900.0, 1000.0), -EAST)];
-    s.step_station(&station_view(&w, 31, &back));
+    // Half a second later (a custodian's report period) the vehicle has turned north: 5 m from
+    // where constant velocity puts it, inside the identity gate, so the same identity fuses.
+    let turned = [report(
+        4,
+        15,
+        id(4, 0),
+        P + Vec2::new(0.0, 5.0),
+        Vec2::new(0.0, 10.0),
+    )];
+    s.step_station(&station_view(&w, 16, &turned));
     assert_eq!(s.tracks().len(), 1);
     let t = &s.tracks()[0];
-    assert_eq!((t.id, t.meas_tick), (id(4, 0), 30));
-    assert!((t.est.pos() - Vec2::new(899.0, 1000.0)).norm() < 20.0);
+    assert_eq!((t.id, t.meas_tick), (id(4, 0), 15));
+}
+
+// Carried forward from M1a: one identity can name different vehicles at different nodes. A
+// report whose identity the station holds, but hundreds of metres from that track, must not blend
+// the two vehicles: it starts a track of its own under a fresh station identity, and the original
+// track is left exactly as it was.
+#[test]
+fn one_identity_naming_two_vehicles_never_blends_them() {
+    let w = world();
+    let mut s = Perception::default();
+    s.step_station(&station_view(&w, 11, &[report(3, 10, id(3, 0), P, EAST)]));
+    let mut alone = s.clone();
+    let far = P + Vec2::new(500.0, 0.0);
+    s.step_station(&station_view(
+        &w,
+        12,
+        &[report(5, 11, id(3, 0), far, -EAST)],
+    ));
+    alone.step_station(&station_view(&w, 12, &[]));
+    assert_eq!(s.tracks().len(), 2);
+    assert_eq!(s.track(id(3, 0)), alone.track(id(3, 0)));
+    let other = s.tracks().iter().find(|t| t.id != id(3, 0)).unwrap();
+    assert_eq!(other.id.origin, 0, "a fresh ground-station identity");
+    assert!((other.est.pos() - (far - EAST * 0.1)).norm() < 1e-6);
 }
 
 #[test]
@@ -208,4 +237,55 @@ fn the_station_brain_builds_the_operator_picture() {
     );
     assert_eq!(station.picture().len(), 1);
     assert_eq!(station.picture()[0].id, id(4, 0));
+}
+
+/// Drone 5 tracking a vehicle moving east from (1600, 1500) at 10 m/s for ticks `1..=last`.
+fn tracked_by_drone_5(last: u64) -> (common::World, Perception) {
+    let w = world();
+    let here = Vec2::new(1500.0, 1500.0);
+    let mut p = Perception::new(Role::Drone);
+    for k in 1..=last {
+        let at = Vec2::new(1600.0 + k as f64, 1500.0);
+        p.step_drone(&drone_view(&w, k, 5, here, &[], &[det(k, at)]));
+    }
+    (w, p)
+}
+
+#[test]
+fn a_private_identity_yields_to_a_reported_one_and_the_rename_is_logged() {
+    let (w, mut p) = tracked_by_drone_5(2);
+    assert_eq!((p.tracks()[0].id, p.tracks()[0].public), (id(5, 0), false));
+    // A higher identity from drone 9: the private (5, 0) yields rather than competing.
+    let at = Vec2::new(1603.0, 1500.0);
+    let inbox = [report(9, 2, id(9, 2), Vec2::new(1602.0, 1500.0), EAST)];
+    p.step_drone(&drone_view(
+        &w,
+        3,
+        5,
+        Vec2::new(1500.0, 1500.0),
+        &inbox,
+        &[det(3, at)],
+    ));
+    let t = &p.tracks()[0];
+    assert_eq!((p.tracks().len(), t.id, t.public), (1, id(9, 2), true));
+    assert_eq!(p.renames(), &[(id(5, 0), id(9, 2))]);
+    assert_eq!(p.fused(), &[(9, id(9, 2))]);
+}
+
+#[test]
+fn between_public_identities_the_lower_wins() {
+    let (w, mut p) = tracked_by_drone_5(5);
+    // Reporting makes (5, 0) public.
+    let v = drone_view(&w, 5, 5, Vec2::new(1500.0, 1500.0), &[], &[]);
+    let mut out = Vec::new();
+    p.reports(&v, |_| true, &mut out);
+    assert!(p.tracks()[0].public && !out.is_empty());
+    let here = Vec2::new(1500.0, 1500.0);
+    let higher = [report(9, 5, id(9, 2), Vec2::new(1605.0, 1500.0), EAST)];
+    p.step_drone(&drone_view(&w, 6, 5, here, &higher, &[]));
+    assert_eq!(p.tracks()[0].id, id(5, 0));
+    let lower = [report(2, 6, id(2, 8), Vec2::new(1606.0, 1500.0), EAST)];
+    p.step_drone(&drone_view(&w, 7, 5, here, &lower, &[]));
+    assert_eq!(p.tracks()[0].id, id(2, 8));
+    assert_eq!(p.renames(), &[(id(5, 0), id(2, 8))]);
 }

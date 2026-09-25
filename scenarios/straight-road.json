@@ -58,6 +58,7 @@
     "confirm_window": 3,
     "drone_drop_s": 15.0,
     "station_drop_s": 30.0,
-    "report_period_s": 0.5
+    "report_period_s": 0.5,
+    "identity_gate": 18.4207
   }
 }

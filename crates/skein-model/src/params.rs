@@ -199,6 +199,9 @@ pub struct TrackingParams {
     pub station_drop_s: f64,
     /// Seconds between one drone's track reports (2 Hz).
     pub report_period_s: f64,
+    /// Chi-square gate on the 2-dof position distance inside which a report fuses into the local
+    /// track of the same identity (99.99 %); outside it the identity names another object.
+    pub identity_gate: f64,
 }
 
 impl Default for TrackingParams {
@@ -213,6 +216,7 @@ impl Default for TrackingParams {
             drone_drop_s: 15.0,
             station_drop_s: 30.0,
             report_period_s: 0.5,
+            identity_gate: 18.4207,
         }
     }
 }
@@ -227,6 +231,7 @@ impl TrackingParams {
             ("drone_drop_s", self.drone_drop_s),
             ("station_drop_s", self.station_drop_s),
             ("report_period_s", self.report_period_s),
+            ("identity_gate", self.identity_gate),
         ] {
             if !(value.is_finite() && value > 0.0) {
                 return Err(format!("tracking.{name} must be positive, found {value}"));
@@ -368,6 +373,7 @@ mod tests {
         assert!(bad(|t| t.confirm_hits = 0).contains("tracking.confirm_hits"));
         assert!(bad(|t| t.confirm_hits = 4).contains("tracking.confirm_hits"));
         assert!(bad(|t| t.confirm_window = 9).contains("tracking.confirm_window"));
+        assert!(bad(|t| t.identity_gate = 0.0).contains("tracking.identity_gate"));
         // Controller ruling R4: Task 4's Hungarian assignment uses 1e6 as its forbidden cost and
         // assumes gated costs are far below it, so gate and merge_gate are capped at 100.
         assert!(bad(|t| t.gate = 250.0).contains("tracking.gate must be at most 100, found 250"));

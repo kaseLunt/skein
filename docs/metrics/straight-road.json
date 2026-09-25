@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "e15b0af98f387d4df34abfed198339855cad4341558a7481e7d5aedb8954f87e",
+  "final_digest": "48a771535c6823831560b5a2a7bed08ef585a9e3f3d525e64bc14fea335da1df",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
