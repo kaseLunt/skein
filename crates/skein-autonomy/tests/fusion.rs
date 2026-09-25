@@ -104,6 +104,22 @@ fn a_report_delivered_twice_in_one_tick_fuses_only_once() {
     assert_eq!(twice.tracks()[0].est, once.tracks()[0].est);
 }
 
+// The bit-exact test above catches a missing dedup only through CI rounding noise. This asserts
+// the identity invariant the dedup actually exists for: two copies of one source's report on the
+// same identity must never leave two tracks holding that identity, however far apart their
+// positions are (well beyond merge_gate, so a spatial merge cannot be what collapses them).
+#[test]
+fn copies_of_one_source_identity_never_yield_two_tracks_with_that_identity() {
+    let w = world();
+    let mut s = Perception::default();
+    let inbox = [
+        report(4, 10, id(4, 0), P, EAST),
+        report(4, 10, id(4, 0), P + Vec2::new(300.0, 0.0), EAST), // beyond merge_gate
+    ];
+    s.step_station(&station_view(&w, 11, &inbox));
+    assert_eq!(s.tracks().len(), 1);
+}
+
 #[test]
 fn a_drone_fuses_a_report_into_its_own_track_and_reports_the_shared_identity() {
     let w = world();
