@@ -77,12 +77,12 @@ Each milestone ships to the same URL with a one-page release note.
 |---|---|---|
 | M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
 | M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
-| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator commands pend. First application-ready release plus 45 s video |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend. First application-ready release plus 45 s video |
 | M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
-| M4 | Attrition | Drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
-| M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, replay verification, tamper demonstration |
+| M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
+| M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, models, effects, trailer |
+| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, trailer |
 | M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
 
 M0 and M1 are specified below. The rest are intent; each gets its own spec.
@@ -234,6 +234,28 @@ Drones: 3D point mass with semi-implicit Euler integration. M1 has one drone typ
 | Minimum clearance | 60 m AGL (terrain-following guard) |
 
 M1 drones have unlimited endurance; energy and return arrive in M4.
+
+**Planned fleet: unarmed platform classes.** Real units field a mix of small unarmed
+reconnaissance and relay aircraft, and Skein's fleet grows into that mix. M1's single type is the
+multirotor row below. Figures are approximate public figures; the M4 spec sets per-class defaults
+(scenario-overridable) and cites sources. Armed variants of these airframes are out of scope
+(content boundary, §2).
+
+| Class | Public examples | What sets it apart in the model | Role in Skein | Arrives |
+|---|---|---|---|---|
+| Multirotor quadcopter | Skydio X10D class | Hovers and turns in place; under 1 h endurance; short radio range | Close custody and re-acquisition | M1 (endurance from M4) |
+| Nano multirotor | Black Hornet class | Very small sensor and radio range; well under 1 h; low altitude | Short look close to the ground station or into terrain folds | M4 |
+| Hand-launched fixed-wing | RQ-20 Puma, RQ-11 Raven class | Cannot hover: minimum airspeed and bank-limited turn radius, so it orbits instead of holding a point; hours of endurance | Wide-area search; standoff custody by orbiting | M4 |
+| VTOL fixed-wing hybrid | V-BAT, Penguin VTOL class | Hovers or cruises fast, with a transition cost; many hours of endurance; launches and recovers anywhere | Long-range search and custody; GPS-denied operation | M4 |
+| Small unmanned helicopter | Ghost class | Hovers; heavier sensor with longer range; about an hour or more | Overwatch custody from farther away | M4 |
+| Catapult-launched long-endurance fixed-wing | ScanEagle, RQ-21 class | Half a day or more aloft; higher altitude; larger sensor and radio range; needs launch and recovery sites; few per team | High overwatch and communications relay | M4 |
+| Tethered multirotor mast | Tethered-UAS class | Fixed above the ground station at about 100 m; unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
+
+Modeling consequences, specified in M4: kinematic families (hovering point mass as today;
+fixed-wing with minimum speed and turn radius, where custody positioning becomes orbit selection;
+VTOL with both modes), energy and return per class, sensor field of regard and range per class,
+radio range and relay capability per class (M2 link budget), launch and recovery constraints, and
+platform-aware allocation (hover for close custody, endurance for search, altitude for relay).
 
 Vehicles: follow the road graph at 5–20 m/s with per-segment speed variation, dwell stops and
 hidden route choices at junctions drawn from counter-based randomness. Vehicle altitude is the
