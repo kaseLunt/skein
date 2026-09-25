@@ -1,0 +1,13 @@
+{
+  "format": "skein-terrain-v1",
+  "name": "crossing",
+  "cols": 151,
+  "rows": 151,
+  "cell_m": 20.0,
+  "height_scale_m": 0.1,
+  "height_offset_m": 400.0,
+  "heights": "height.u16",
+  "provenance": {
+    "generator": "skein_engine::testworld"
+  }
+}

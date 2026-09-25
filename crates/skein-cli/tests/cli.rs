@@ -1,8 +1,7 @@
-use skein_cli::{bench_los, digest_stream, load_bundle, read_inputs, run, write_test_world};
-use skein_engine::testworld::{
-    TestWorldFiles, straight_road_bundle, straight_road_files, test_ridges_bundle,
-    test_ridges_files,
+use skein_cli::{
+    bench_los, digest_stream, load_bundle, read_inputs, run, test_worlds, write_test_world,
 };
+use skein_engine::testworld::{crossing_bundle, straight_road_bundle, test_ridges_bundle};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -12,13 +11,9 @@ fn repo() -> PathBuf {
 
 #[test]
 fn committed_test_worlds_match_the_generator() {
-    let worlds: [(&str, TestWorldFiles); 2] = [
-        ("test-ridges", test_ridges_files()),
-        ("straight-road", straight_road_files()),
-    ];
     let dir = repo().join("scenarios");
     let read = |p: &str| std::fs::read_to_string(dir.join(p)).unwrap();
-    for (name, f) in worlds {
+    for (name, f) in test_worlds() {
         assert_eq!(
             read(&format!("{name}.json")),
             format!("{}\n", f.scenario_json)
@@ -48,6 +43,10 @@ fn loads_the_committed_scenarios_like_the_generator() {
     assert_eq!(
         load_bundle(&scenarios.join("straight-road.json")).unwrap(),
         straight_road_bundle()
+    );
+    assert_eq!(
+        load_bundle(&scenarios.join("crossing.json")).unwrap(),
+        crossing_bundle()
     );
 }
 
@@ -149,7 +148,11 @@ fn writes_the_test_world_files() {
     let tmp = std::env::temp_dir().join("skein-cli-world");
     let _ = std::fs::remove_dir_all(&tmp);
     let written = write_test_world(&tmp).unwrap();
-    assert_eq!(written.len(), 8);
-    assert!(load_bundle(&tmp.join("test-ridges.json")).is_ok());
-    assert!(load_bundle(&tmp.join("straight-road.json")).is_ok());
+    assert_eq!(written.len(), 12);
+    for name in ["test-ridges", "straight-road", "crossing"] {
+        assert!(
+            load_bundle(&tmp.join(format!("{name}.json"))).is_ok(),
+            "{name}"
+        );
+    }
 }

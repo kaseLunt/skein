@@ -14,7 +14,8 @@
       "e": 1270.0,
       "n": 1270.0
     },
-    "launch_radius": 200.0
+    "launch_radius": 200.0,
+    "policy": "patrol"
   },
   "vehicles": {
     "count": 4

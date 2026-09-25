@@ -6,8 +6,10 @@
 //! - `straight-road`: a flat 4 × 1 km strip with one straight 3.6 km road along its middle, one
 //!   vehicle and three drones patrolling the strip: the setting for the NEES consistency check
 //!   (spec §13) and fusion behaviour tests. The vehicle turns back at each dead end.
+//! - `crossing`: a flat 3 km square with two roads crossing at its center, four vehicles and six
+//!   custody drones: identity swaps where vehicles meet (spec §8.1).
 
-use crate::scenario::{FleetSpec, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec};
+use crate::scenario::{FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec};
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
 use skein_model::msg::PatrolArea;
@@ -91,6 +93,7 @@ pub fn test_ridges_files() -> TestWorldFiles {
             count: 8,
             launch_center: center,
             launch_radius: 200.0,
+            policy: Policy::Patrol,
         },
         vehicles: VehicleSpec {
             count: 4,
@@ -167,6 +170,7 @@ pub fn straight_road_files() -> TestWorldFiles {
             count: 3,
             launch_center: center,
             launch_radius: 100.0,
+            policy: Policy::Patrol,
         },
         vehicles: VehicleSpec {
             count: 1,
@@ -194,4 +198,81 @@ pub fn straight_road_files() -> TestWorldFiles {
 
 pub fn straight_road_bundle() -> ScenarioBundle {
     bundle(&straight_road_files())
+}
+
+pub const CROSSING_NAME: &str = "crossing";
+const CROSSING_SIDE: u32 = 151;
+const CROSSING_CELL: f64 = 20.0;
+const CROSSING_GROUND_M: f64 = 400.0;
+
+/// `crossing` (spec §8.1): a flat 3 km square with two straight roads crossing at its center, four
+/// vehicles choosing a branch at random at the junction and turning back at the ends, and six
+/// drones holding custody. Identity swaps where vehicles meet are counted and reported.
+pub fn crossing_files() -> TestWorldFiles {
+    let header = TerrainHeader {
+        format: TERRAIN_FORMAT.to_owned(),
+        name: CROSSING_NAME.to_owned(),
+        cols: CROSSING_SIDE,
+        rows: CROSSING_SIDE,
+        cell_m: CROSSING_CELL,
+        height_scale_m: SCALE,
+        height_offset_m: CROSSING_GROUND_M,
+        heights: "height.u16".to_owned(),
+        provenance: Some(serde_json::json!({ "generator": "skein_engine::testworld" })),
+    };
+    let heights_m = vec![CROSSING_GROUND_M; (CROSSING_SIDE * CROSSING_SIDE) as usize];
+    let c = Vec2::new(1500.0, 1500.0);
+    let ends = [
+        Vec2::new(200.0, 1500.0),
+        Vec2::new(2800.0, 1500.0),
+        Vec2::new(1500.0, 200.0),
+        Vec2::new(1500.0, 2800.0),
+    ];
+    let mut nodes = vec![c];
+    nodes.extend(ends);
+    let roads = RoadGraph::from_parts(
+        nodes,
+        (0..4)
+            .map(|k| (0, k + 1, RoadClass::Local, line(c, ends[k as usize])))
+            .collect(),
+    )
+    .expect("the crossing roads are valid");
+    let scenario = Scenario {
+        format: SCENARIO_FORMAT.to_owned(),
+        name: "Crossing".to_owned(),
+        terrain: "tiles/crossing/tile.json".to_owned(),
+        roads: "tiles/crossing/roads.json".to_owned(),
+        duration_s: 600.0,
+        ground_station: c,
+        fleet: FleetSpec {
+            count: 6,
+            launch_center: c,
+            launch_radius: 200.0,
+            policy: Policy::Custody,
+        },
+        vehicles: VehicleSpec {
+            count: 4,
+            start_edges: Vec::new(),
+        },
+        patrol: PatrolArea {
+            center: c,
+            radius: 1200.0,
+        },
+        areas: Vec::new(),
+        drone: DroneParams::default(),
+        sensor: SensorParams::default(),
+        tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
+    };
+    TestWorldFiles {
+        scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
+        terrain_header_json: serde_json::to_string_pretty(&header).expect("header serializes"),
+        heights: encode_heights(&heights_m, CROSSING_GROUND_M, SCALE),
+        roads_json: roads.to_json(),
+    }
+}
+
+pub fn crossing_bundle() -> ScenarioBundle {
+    bundle(&crossing_files())
 }

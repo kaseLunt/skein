@@ -5,7 +5,9 @@ use skein_engine::DT;
 use skein_engine::evaluator::Evaluation;
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
-use skein_engine::testworld::{TestWorldFiles, straight_road_files, test_ridges_files};
+use skein_engine::testworld::{
+    TestWorldFiles, crossing_files, straight_road_files, test_ridges_files,
+};
 use skein_model::geom::Vec2;
 use skein_model::msg::ScheduledInput;
 use skein_model::rng::{Stream, draw, unit};
@@ -318,14 +320,21 @@ pub fn bench_los(
     }
 }
 
+/// Every generated world: its name and files.
+pub fn test_worlds() -> [(&'static str, TestWorldFiles); 3] {
+    [
+        ("test-ridges", test_ridges_files()),
+        ("straight-road", straight_road_files()),
+        ("crossing", crossing_files()),
+    ]
+}
+
 /// Write the synthetic test worlds into `scenarios_dir` (normally the repository's `scenarios/`).
 pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> {
-    let mut written = write_world(scenarios_dir, "test-ridges", &test_ridges_files())?;
-    written.extend(write_world(
-        scenarios_dir,
-        "straight-road",
-        &straight_road_files(),
-    )?);
+    let mut written = Vec::new();
+    for (name, files) in test_worlds() {
+        written.extend(write_world(scenarios_dir, name, &files)?);
+    }
     Ok(written)
 }
 

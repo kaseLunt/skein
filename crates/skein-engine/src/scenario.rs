@@ -46,12 +46,25 @@ pub struct Scenario {
     pub custody: CustodyParams,
 }
 
+/// The decision policy every drone of the fleet runs.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Policy {
+    /// M0: random waypoints inside the patrol area, reporting every track observed.
+    #[default]
+    Patrol,
+    /// M1: search the mission areas and hold custody of tracks (spec §6.4–6.6).
+    Custody,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FleetSpec {
     pub count: u32,
     pub launch_center: Vec2,
     pub launch_radius: f64,
+    #[serde(default)]
+    pub policy: Policy,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -326,6 +339,24 @@ mod tests {
         assert_eq!(s.custody, CustodyParams::default());
         let typo = f.scenario_json.replacen("\"lease_s\"", "\"lease\"", 1);
         assert!(Scenario::from_json(&typo).is_err());
+    }
+
+    #[test]
+    fn the_fleet_policy_defaults_to_patrol_and_reads_custody() {
+        let f = test_ridges_files();
+        let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
+        v["fleet"].as_object_mut().unwrap().remove("policy");
+        assert_eq!(
+            Scenario::from_json(&v.to_string()).unwrap().fleet.policy,
+            Policy::Patrol
+        );
+        v["fleet"]["policy"] = serde_json::json!("custody");
+        assert_eq!(
+            Scenario::from_json(&v.to_string()).unwrap().fleet.policy,
+            Policy::Custody
+        );
+        v["fleet"]["policy"] = serde_json::json!("auction");
+        assert!(Scenario::from_json(&v.to_string()).is_err());
     }
 
     #[test]
