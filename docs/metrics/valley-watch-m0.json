@@ -2,7 +2,7 @@
   "scenario": "Valley Watch (M0) — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "b28770caedf7107da4de97d9d7849a80b6c1012a4a49af26d11cac5d84d03a8a",
+  "final_digest": "108c7b929a3da69b48c97c9f181f5836a316df51c845e3cbfb9043dbe8cb4d15",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -135,11 +135,11 @@
   },
   "evaluation": {
     "ticks": 12000,
-    "custody_fraction": 0.794361111111111,
-    "breaks": 310,
-    "id_changes": 166,
-    "swaps": 110,
-    "crowded_swaps": 109,
+    "custody_fraction": 0.7943749999999999,
+    "breaks": 309,
+    "id_changes": 162,
+    "swaps": 108,
+    "crowded_swaps": 107,
     "nees_steady": {
       "samples": 602,
       "mean": 2.0573586373950663,
@@ -167,8 +167,8 @@
       ]
     },
     "position_error_m": {
-      "samples": 114388,
-      "mean": 6.3201304738435375,
+      "samples": 114390,
+      "mean": 6.32019005961983,
       "max": 563.0611304539718,
       "edges": [
         5.0,
@@ -180,8 +180,8 @@
       ],
       "counts": [
         71184,
-        35734,
-        5542,
+        35735,
+        5543,
         852,
         425,
         390,
@@ -189,8 +189,8 @@
       ]
     },
     "track_age_s": {
-      "samples": 115253,
-      "mean": 0.43188290109538063,
+      "samples": 115255,
+      "mean": 0.4318780096303492,
       "max": 30.0,
       "edges": [
         1.0,
@@ -201,7 +201,7 @@
         30.0
       ],
       "counts": [
-        112660,
+        112662,
         540,
         437,
         466,
@@ -246,10 +246,10 @@
       },
       {
         "vehicle": 3,
-        "custody_fraction": 0.95625,
+        "custody_fraction": 0.9564166666666667,
         "first_detection_s": 23.200000000000003,
         "first_held_s": 26.400000000000002,
-        "breaks": 65,
+        "breaks": 64,
         "id_changes": 27,
         "swaps": 21,
         "crowded_fraction": 0.30925,
@@ -327,10 +327,10 @@
         "first_detection_s": 21.6,
         "first_held_s": 24.400000000000002,
         "breaks": 74,
-        "id_changes": 57,
-        "swaps": 30,
+        "id_changes": 53,
+        "swaps": 28,
         "crowded_fraction": 0.35783333333333334,
-        "crowded_swaps": 30
+        "crowded_swaps": 28
       },
       {
         "vehicle": 11,

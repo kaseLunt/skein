@@ -49,7 +49,8 @@ pub struct Track {
     pub nis: f64,
     /// Whether other nodes may know this identity: adopted from a report, or reported by this node.
     pub public: bool,
-    /// The tick this node started the track.
+    /// The tick of the measurement the track started from at this node: this node's own first
+    /// detection, or the reporter's measurement tick for a track born from a report.
     pub born: u64,
     /// Tentative tracks: detections among sensing opportunities, newest in bit 0.
     hits: u8,
@@ -303,7 +304,10 @@ impl Perception {
             } else {
                 r.id
             };
-            self.tracks.push(Track::confirmed(id, r.est, r.meas_tick));
+            self.tracks.push(Track {
+                public: id == r.id,
+                ..Track::confirmed(id, r.est, r.meas_tick)
+            });
             self.fused.push((r.source, id));
         }
         self.tracks.sort_by(|a, b| a.id.cmp(&b.id));

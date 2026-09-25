@@ -289,3 +289,40 @@ fn between_public_identities_the_lower_wins() {
     assert_eq!(p.tracks()[0].id, id(2, 8));
     assert_eq!(p.renames(), &[(id(5, 0), id(2, 8))]);
 }
+
+// Controller ruling (Task 2 review, finding 2): a report-born track under a fresh local identity
+// must be private, or it can never yield — between two public identities the lower wins, and a
+// fresh station identity (origin 0) is the lowest one there is, so a public fresh identity would
+// keep it forever, even after the collision that forced the fresh identity is long gone.
+#[test]
+fn a_report_born_track_under_a_fresh_identity_is_private_and_still_yields() {
+    let w = world();
+    let mut s = Perception::default();
+    s.step_station(&station_view(&w, 11, &[report(3, 10, id(3, 0), P, EAST)]));
+    // Drone 5's report collides with the local (3, 0) track by identity but is a different
+    // vehicle 500 m away, so it is born under a fresh station identity instead.
+    let far = P + Vec2::new(500.0, 0.0);
+    s.step_station(&station_view(
+        &w,
+        12,
+        &[report(5, 11, id(3, 0), far, -EAST)],
+    ));
+    let fresh = s.tracks().iter().find(|t| t.id != id(3, 0)).unwrap().id;
+    assert_eq!(fresh.origin, 0, "a fresh ground-station identity");
+    assert!(
+        !s.track(fresh).unwrap().public,
+        "nobody else can know an identity this node just minted"
+    );
+    // The same object, now reported under a higher, previously unheld identity. A public fresh
+    // identity would win a lower-wins contest against it forever; a private one must yield.
+    s.step_station(&station_view(
+        &w,
+        13,
+        &[report(5, 12, id(5, 7), far, -EAST)],
+    ));
+    assert_eq!(s.tracks().len(), 2);
+    assert!(s.track(fresh).is_none(), "the fresh identity is retired");
+    assert!(s.track(id(5, 7)).unwrap().public);
+    assert_eq!(s.renames(), &[(fresh, id(5, 7))]);
+    assert_eq!(s.fused(), &[(5, id(5, 7))]);
+}
