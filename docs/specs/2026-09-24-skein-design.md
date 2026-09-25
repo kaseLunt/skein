@@ -260,6 +260,13 @@ VTOL with both modes), energy and return per class, sensor field of regard and r
 radio range and relay capability per class (M2 link budget), launch and recovery constraints, and
 platform-aware allocation (hover for close custody, endurance for search, altitude for relay).
 
+Realism over the M1 envelope (owner decision): per-class operating altitudes replace M1's single
+120–400 m AGL band where a class realistically flies higher (Group 2–3 overwatch aircraft at around
+1–3 km), and the scenario area may grow beyond the ≈10 × 10 km tile (a larger tile, a coarser tile,
+or several tiles) so that long-endurance aircraft do not see the whole area from one orbit. The M4
+spec chooses the altitudes and area, and revisits the §8.2 terrain-tile and tick budgets that
+depend on them.
+
 Vehicles: follow the road graph at 5–20 m/s with per-segment speed variation, dwell stops and
 hidden route choices at junctions drawn from counter-based randomness. Vehicle altitude is the
 terrain height. Vehicles do not react to observation in M1.
