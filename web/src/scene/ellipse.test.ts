@@ -42,4 +42,15 @@ describe('ellipseInto', () => {
     const e = ellipseInto(blank(), 1e-9, 1e-9, 1e-9);
     expect(Number.isNaN(e.minor)).toBe(false);
   });
+
+  test('non-finite covariances yield a finite zero ellipse', () => {
+    for (const [cee, cen, cnn] of [
+      [NaN, 0, 4],
+      [Infinity, 0, 4],
+      [4, NaN, 4],
+    ] as const) {
+      const e = ellipseInto(blank(), cee, cen, cnn);
+      expect(e).toEqual({ major: 0, minor: 0, angle: 0 });
+    }
+  });
 });

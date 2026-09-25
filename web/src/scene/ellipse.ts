@@ -15,10 +15,28 @@ export interface Ellipse {
  * allocates. Display only: the engine never sees the result.
  */
 export function ellipseInto(out: Ellipse, cee: number, cen: number, cnn: number, k = 2): Ellipse {
+  if (!Number.isFinite(cee) || !Number.isFinite(cen) || !Number.isFinite(cnn)) {
+    out.major = 0;
+    out.minor = 0;
+    out.angle = 0;
+    return out;
+  }
   const mean = (cee + cnn) / 2;
   const radius = Math.hypot((cee - cnn) / 2, cen);
-  out.major = k * Math.sqrt(Math.max(mean + radius, 0));
-  out.minor = k * Math.sqrt(Math.max(mean - radius, 0));
-  out.angle = 0.5 * Math.atan2(2 * cen, cee - cnn);
+  const major = k * Math.sqrt(Math.max(mean + radius, 0));
+  const minor = k * Math.sqrt(Math.max(mean - radius, 0));
+  const angle = 0.5 * Math.atan2(2 * cen, cee - cnn);
+  // Defence in depth (Review Focus 2, as Task 4's linalg NaN guard): a finite input should
+  // always give a finite ellipse, but a non-finite result here must never reach Tracks.tsx's
+  // instance matrices, so fall back to a zero-size ellipse rather than propagate it.
+  if (!Number.isFinite(major) || !Number.isFinite(minor) || !Number.isFinite(angle)) {
+    out.major = 0;
+    out.minor = 0;
+    out.angle = 0;
+    return out;
+  }
+  out.major = major;
+  out.minor = minor;
+  out.angle = angle;
   return out;
 }
