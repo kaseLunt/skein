@@ -34,6 +34,8 @@ jobs:
           tool: wasm-pack
       - name: Native vs WASM digests
         run: bash tools/parity/parity.sh
+      - name: Committed metrics summaries are current
+        run: bash tools/metrics/summaries.sh --check
 
   web:
     runs-on: ubuntu-latest

@@ -1,0 +1,348 @@
+{
+  "scenario": "Valley Watch (M0) — Valley of Fire, NV",
+  "seed": 1,
+  "ticks": 12000,
+  "final_digest": "a35a1a9cb0e69cb21df6bc2e684e9b4ba5d087108c914c8241ba3bd7eda47a71",
+  "drones": 50,
+  "vehicles": 12,
+  "metrics": {
+    "clearance_interventions": 0,
+    "messages_sent": 176816,
+    "messages_delivered": 8840000,
+    "inputs_applied": 0,
+    "bytes_sent": 23037672,
+    "sent_by_node": [
+      0,
+      2715,
+      3108,
+      2677,
+      2264,
+      6849,
+      1964,
+      4427,
+      4126,
+      2786,
+      2428,
+      2091,
+      1779,
+      4335,
+      3546,
+      4105,
+      4465,
+      5097,
+      2076,
+      3916,
+      2057,
+      2839,
+      4130,
+      4481,
+      3645,
+      3946,
+      2531,
+      2354,
+      5162,
+      2975,
+      3403,
+      4694,
+      3264,
+      4145,
+      1896,
+      5428,
+      3865,
+      4916,
+      3106,
+      2798,
+      2534,
+      4173,
+      2174,
+      4211,
+      4864,
+      3919,
+      3989,
+      4362,
+      4103,
+      1999,
+      4099
+    ],
+    "bytes_by_node": [
+      0,
+      321096,
+      387948,
+      314665,
+      244467,
+      1023917,
+      193442,
+      612177,
+      561007,
+      333197,
+      272344,
+      215029,
+      162018,
+      596537,
+      462407,
+      557401,
+      618599,
+      726075,
+      212483,
+      525307,
+      209278,
+      342218,
+      561688,
+      621323,
+      479235,
+      530407,
+      289857,
+      259767,
+      737127,
+      365337,
+      438062,
+      657568,
+      414468,
+      564221,
+      181897,
+      782347,
+      516603,
+      695305,
+      387607,
+      335247,
+      290368,
+      568998,
+      229141,
+      575457,
+      686467,
+      525817,
+      537717,
+      601127,
+      557097,
+      199387,
+      556418
+    ]
+  },
+  "load": {
+    "station": {
+      "messages_per_s": 0.0,
+      "bytes_per_s": 0.0
+    },
+    "drone_mean": {
+      "messages_per_s": 2.9469333333333334,
+      "bytes_per_s": 383.9612
+    },
+    "drone_max": {
+      "messages_per_s": 5.7075,
+      "bytes_per_s": 853.2641666666667
+    },
+    "busiest_drone": 5
+  },
+  "evaluation": {
+    "ticks": 12000,
+    "custody_fraction": 0.8206458333333334,
+    "breaks": 289,
+    "id_changes": 175,
+    "swaps": 138,
+    "crowded_swaps": 134,
+    "nees_steady": {
+      "samples": 619,
+      "mean": 1.957069728013822,
+      "bounds": [
+        3.780257668939447,
+        4.225862317696369
+      ],
+      "mean_position": 1.3326630581958536,
+      "bounds_position": [
+        1.8455248548064251,
+        2.1605945824909156
+      ]
+    },
+    "nees_maneuvering": {
+      "samples": 1751,
+      "mean": 2.6207661880779582,
+      "bounds": [
+        3.8686049261322966,
+        4.13355868983331
+      ],
+      "mean_position": 1.5289246087628627,
+      "bounds_position": [
+        1.9074086103984744,
+        2.0947549369171923
+      ]
+    },
+    "position_error_m": {
+      "samples": 118173,
+      "mean": 6.3087097386767805,
+      "max": 355.29424572926763,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        70371,
+        37719,
+        7578,
+        1429,
+        592,
+        211,
+        273
+      ]
+    },
+    "track_age_s": {
+      "samples": 119297,
+      "mean": 0.42485645070666345,
+      "max": 30.0,
+      "edges": [
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        20.0,
+        30.0
+      ],
+      "counts": [
+        116079,
+        878,
+        632,
+        622,
+        773,
+        312,
+        1
+      ]
+    },
+    "vehicles": [
+      {
+        "vehicle": 0,
+        "custody_fraction": 0.7871666666666667,
+        "first_detection_s": 233.9,
+        "first_held_s": 244.8,
+        "breaks": 9,
+        "id_changes": 8,
+        "swaps": 5,
+        "crowded_fraction": 0.008166666666666666,
+        "crowded_swaps": 4
+      },
+      {
+        "vehicle": 1,
+        "custody_fraction": 0.9635833333333333,
+        "first_detection_s": 17.8,
+        "first_held_s": 20.1,
+        "breaks": 38,
+        "id_changes": 18,
+        "swaps": 18,
+        "crowded_fraction": 0.15133333333333332,
+        "crowded_swaps": 18
+      },
+      {
+        "vehicle": 2,
+        "custody_fraction": 0.7709166666666667,
+        "first_detection_s": 168.70000000000002,
+        "first_held_s": 170.60000000000002,
+        "breaks": 20,
+        "id_changes": 18,
+        "swaps": 15,
+        "crowded_fraction": 0.1315,
+        "crowded_swaps": 14
+      },
+      {
+        "vehicle": 3,
+        "custody_fraction": 0.9594166666666667,
+        "first_detection_s": 22.6,
+        "first_held_s": 26.400000000000002,
+        "breaks": 39,
+        "id_changes": 37,
+        "swaps": 27,
+        "crowded_fraction": 0.30925,
+        "crowded_swaps": 27
+      },
+      {
+        "vehicle": 4,
+        "custody_fraction": 0.85675,
+        "first_detection_s": 162.60000000000002,
+        "first_held_s": 163.10000000000002,
+        "breaks": 23,
+        "id_changes": 20,
+        "swaps": 13,
+        "crowded_fraction": 0.1195,
+        "crowded_swaps": 12
+      },
+      {
+        "vehicle": 5,
+        "custody_fraction": 0.9326666666666666,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.30000000000000004,
+        "breaks": 15,
+        "id_changes": 4,
+        "swaps": 2,
+        "crowded_fraction": 0.008166666666666666,
+        "crowded_swaps": 2
+      },
+      {
+        "vehicle": 6,
+        "custody_fraction": 0.9734166666666667,
+        "first_detection_s": 20.900000000000002,
+        "first_held_s": 22.1,
+        "breaks": 34,
+        "id_changes": 16,
+        "swaps": 15,
+        "crowded_fraction": 0.08341666666666667,
+        "crowded_swaps": 15
+      },
+      {
+        "vehicle": 7,
+        "custody_fraction": 0.0,
+        "first_detection_s": null,
+        "first_held_s": null,
+        "breaks": 0,
+        "id_changes": 0,
+        "swaps": 0,
+        "crowded_fraction": 0.0,
+        "crowded_swaps": 0
+      },
+      {
+        "vehicle": 8,
+        "custody_fraction": 0.9276666666666666,
+        "first_detection_s": 65.10000000000001,
+        "first_held_s": 70.0,
+        "breaks": 13,
+        "id_changes": 1,
+        "swaps": 0,
+        "crowded_fraction": 0.0,
+        "crowded_swaps": 0
+      },
+      {
+        "vehicle": 9,
+        "custody_fraction": 0.8404166666666667,
+        "first_detection_s": 169.9,
+        "first_held_s": 170.60000000000002,
+        "breaks": 23,
+        "id_changes": 16,
+        "swaps": 14,
+        "crowded_fraction": 0.07166666666666667,
+        "crowded_swaps": 14
+      },
+      {
+        "vehicle": 10,
+        "custody_fraction": 0.94875,
+        "first_detection_s": 18.7,
+        "first_held_s": 18.900000000000002,
+        "breaks": 61,
+        "id_changes": 36,
+        "swaps": 28,
+        "crowded_fraction": 0.35783333333333334,
+        "crowded_swaps": 28
+      },
+      {
+        "vehicle": 11,
+        "custody_fraction": 0.887,
+        "first_detection_s": 131.1,
+        "first_held_s": 131.5,
+        "breaks": 14,
+        "id_changes": 1,
+        "swaps": 1,
+        "crowded_fraction": 0.0,
+        "crowded_swaps": 0
+      }
+    ]
+  }
+}

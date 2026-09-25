@@ -123,6 +123,22 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
 }
 
 #[test]
+fn run_summary_reports_tracking_quality_and_message_load() {
+    let summary = run(Arc::new(test_ridges_bundle()), 1, 600, &[]).unwrap();
+    let e = &summary.evaluation;
+    assert_eq!(e.ticks, 600);
+    assert_eq!(e.vehicles.len(), 4);
+    assert!(e.custody_fraction > 0.0 && e.custody_fraction <= 1.0);
+    // Heartbeats alone are 1 message per drone per second; track reports come on top.
+    let load = &summary.load;
+    assert!(load.drone_mean.messages_per_s > 1.0, "{load:?}");
+    assert!(load.drone_max.bytes_per_s >= load.drone_mean.bytes_per_s);
+    assert_eq!(load.station.messages_per_s, 0.0);
+    let json = serde_json::to_value(&summary).unwrap();
+    assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
+}
+
+#[test]
 fn los_bench_counts_pairs_in_range() {
     let r = bench_los(&test_ridges_bundle(), 20, 1_000_000.0, 1, 1);
     assert_eq!(r.pairs_in_range, 190);

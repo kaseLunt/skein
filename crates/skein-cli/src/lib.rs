@@ -1,6 +1,8 @@
 //! Native tools: headless runs, digest streams, benchmarks and test-world files.
 
 use serde::Serialize;
+use skein_engine::DT;
+use skein_engine::evaluator::Evaluation;
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::{TestWorldFiles, straight_road_files, test_ridges_files};
@@ -117,6 +119,56 @@ pub fn digest_stream(
     })
 }
 
+/// Messages and encoded bytes one node sends per second.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct NodeLoad {
+    pub messages_per_s: f64,
+    pub bytes_per_s: f64,
+}
+
+/// Message load (spec §6.8): the ground station, the mean drone and the busiest drone.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct MessageLoad {
+    pub station: NodeLoad,
+    pub drone_mean: NodeLoad,
+    pub drone_max: NodeLoad,
+    pub busiest_drone: Option<u32>,
+}
+
+pub fn message_load(m: &Metrics, seconds: f64) -> MessageLoad {
+    let rate = |msgs: f64, bytes: f64| NodeLoad {
+        messages_per_s: msgs / seconds.max(f64::MIN_POSITIVE),
+        bytes_per_s: bytes / seconds.max(f64::MIN_POSITIVE),
+    };
+    let node = |i: usize| {
+        (
+            m.sent_by_node.get(i).copied().unwrap_or(0),
+            m.bytes_by_node.get(i).copied().unwrap_or(0),
+        )
+    };
+    let drones = m.sent_by_node.len().saturating_sub(1);
+    let (mut msgs, mut bytes) = (0u64, 0u64);
+    let mut busiest: Option<(usize, u64)> = None;
+    for i in 1..=drones {
+        let (n, b) = node(i);
+        msgs += n;
+        bytes += b;
+        if busiest.is_none_or(|(_, most)| b > most) {
+            busiest = Some((i, b));
+        }
+    }
+    let count = drones.max(1) as f64;
+    let (station_msgs, station_bytes) = node(0);
+    let (max_msgs, max_bytes) = busiest.map_or((0, 0), |(i, _)| node(i));
+    MessageLoad {
+        station: rate(station_msgs as f64, station_bytes as f64),
+        drone_mean: rate(msgs as f64 / count, bytes as f64 / count),
+        drone_max: rate(max_msgs as f64, max_bytes as f64),
+        busiest_drone: busiest.map(|(i, _)| i as u32),
+    }
+}
+
+/// `skein run` output; committed per scenario under `docs/metrics/` (spec §8.1).
 #[derive(Debug, Serialize)]
 pub struct RunSummary {
     pub scenario: String,
@@ -126,6 +178,8 @@ pub struct RunSummary {
     pub drones: usize,
     pub vehicles: usize,
     pub metrics: Metrics,
+    pub load: MessageLoad,
+    pub evaluation: Evaluation,
 }
 
 pub fn run(
@@ -147,6 +201,8 @@ pub fn run(
         drones: sim.drones().len(),
         vehicles: sim.vehicles().len(),
         metrics: sim.metrics().clone(),
+        load: message_load(sim.metrics(), ticks as f64 * DT),
+        evaluation: sim.evaluation(),
     })
 }
 
