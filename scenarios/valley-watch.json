@@ -1,0 +1,54 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Valley Watch — Valley of Fire, NV",
+  "terrain": "tiles/valley-of-fire/tile.json",
+  "roads": "tiles/valley-of-fire/roads.json",
+  "duration_s": 1200.0,
+  "ground_station": { "e": 5115.0, "n": 5115.0 },
+  "fleet": { "count": 50, "launch_center": { "e": 5115.0, "n": 5115.0 }, "launch_radius": 300.0, "policy": "custody" },
+  "vehicles": { "count": 12 },
+  "patrol": { "center": { "e": 5115.0, "n": 5115.0 }, "radius": 4500.0 },
+  "areas": [
+    {
+      "name": "Highway corridor",
+      "priority": 1.0,
+      "polygon": [
+        { "e": 0.0, "n": 1900.0 }, { "e": 6200.0, "n": 1900.0 }, { "e": 10230.0, "n": 3700.0 },
+        { "e": 10230.0, "n": 5600.0 }, { "e": 6200.0, "n": 5500.0 }, { "e": 3700.0, "n": 5600.0 },
+        { "e": 1300.0, "n": 4600.0 }, { "e": 0.0, "n": 3200.0 }
+      ]
+    },
+    {
+      "name": "North road",
+      "priority": 1.0,
+      "polygon": [
+        { "e": 3900.0, "n": 5500.0 }, { "e": 6100.0, "n": 5500.0 }, { "e": 6100.0, "n": 8300.0 },
+        { "e": 5100.0, "n": 10230.0 }, { "e": 3900.0, "n": 10230.0 }
+      ]
+    },
+    {
+      "name": "Northwest spur",
+      "priority": 1.0,
+      "polygon": [
+        { "e": 2700.0, "n": 5500.0 }, { "e": 3700.0, "n": 5500.0 }, { "e": 3700.0, "n": 7800.0 },
+        { "e": 2700.0, "n": 7800.0 }
+      ]
+    },
+    {
+      "name": "Northeast basin",
+      "priority": 1.0,
+      "polygon": [
+        { "e": 8200.0, "n": 8400.0 }, { "e": 10230.0, "n": 8400.0 }, { "e": 10230.0, "n": 10230.0 },
+        { "e": 8200.0, "n": 10230.0 }
+      ]
+    },
+    {
+      "name": "Junction watch",
+      "priority": 2.0,
+      "polygon": [
+        { "e": 2700.0, "n": 4400.0 }, { "e": 3800.0, "n": 4400.0 }, { "e": 3800.0, "n": 5500.0 },
+        { "e": 2700.0, "n": 5500.0 }
+      ]
+    }
+  ]
+}

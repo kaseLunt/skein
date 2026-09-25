@@ -4,3 +4,4 @@ straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json
 ridge-handoff scenarios/ridge-handoff.json 7 4000 scenarios/inputs/ridge-handoff-parity.json
 crossing scenarios/crossing.json 3 6000 scenarios/inputs/crossing-parity.json
+valley-watch scenarios/valley-watch.json 1 12000 scenarios/inputs/valley-watch-parity.json

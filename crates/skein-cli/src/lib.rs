@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 use skein_engine::DT;
-use skein_engine::evaluator::Evaluation;
+use skein_engine::evaluator::{CUSTODY_RULE, CustodyRule, Evaluation};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
@@ -245,6 +245,48 @@ pub fn ridge_world(height_m: f64) -> Result<ScenarioBundle, CliError> {
         )));
     }
     Ok(ridge_handoff_bundle_with(height_m))
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SeedCustody {
+    pub seed: u64,
+    pub custody_fraction: f64,
+}
+
+/// The mean custody fraction over seeds `1..=seeds`, run to each scenario's full duration, under
+/// the evaluator's custody rule (spec §13: the Valley Watch threshold).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct CustodyCheck {
+    pub scenario: String,
+    pub rule: CustodyRule,
+    pub seeds: Vec<SeedCustody>,
+    pub mean: f64,
+    pub threshold: f64,
+    pub passed: bool,
+}
+
+pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -> CustodyCheck {
+    let list: Vec<u64> = (1..=seeds).collect();
+    let ticks = bundle.duration_ticks();
+    let seeds: Vec<SeedCustody> = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        for _ in 0..ticks {
+            sim.step();
+        }
+        SeedCustody {
+            seed,
+            custody_fraction: sim.evaluation().custody_fraction,
+        }
+    });
+    let mean = seeds.iter().map(|s| s.custody_fraction).sum::<f64>() / seeds.len().max(1) as f64;
+    CustodyCheck {
+        scenario: bundle.scenario.name.clone(),
+        rule: CUSTODY_RULE,
+        seeds,
+        mean,
+        threshold,
+        passed: mean >= threshold,
+    }
 }
 
 #[allow(

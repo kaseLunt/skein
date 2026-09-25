@@ -1,6 +1,6 @@
 use skein_cli::{
-    CliError, bench_los, bench_steps, digest_stream, handoff, load_bundle, read_inputs,
-    ridge_world, run, write_test_world,
+    CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
+    read_inputs, ridge_world, run, write_test_world,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,6 +15,7 @@ commands:
   bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
+  check-custody --scenario FILE --seeds N --min F
   gen-test-tile --out DIR
   help";
 
@@ -155,6 +156,27 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 return Err(CliError(format!(
                     "ridge handoff succeeded in {} of {} seeds ({}), below {min}",
                     s.successes, s.seeds, s.success_fraction
+                )));
+            }
+            Ok(())
+        }
+        "check-custody" => {
+            flags.accept(command, &["scenario", "seeds", "min"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let min: f64 = flags
+                .required("min")?
+                .parse()
+                .map_err(|_| CliError("--min: not a number".into()))?;
+            let seeds: u64 = flags
+                .required("seeds")?
+                .parse()
+                .map_err(|_| CliError("--seeds: not a number".into()))?;
+            let c = check_custody(&bundle, seeds, min);
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "mean custody fraction {} over {seeds} seeds is below the threshold {min}",
+                    c.mean
                 )));
             }
             Ok(())

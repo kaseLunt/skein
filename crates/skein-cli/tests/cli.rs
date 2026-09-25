@@ -1,6 +1,6 @@
 use skein_cli::{
-    bench_los, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run, test_worlds,
-    write_test_world,
+    bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run,
+    test_worlds, write_test_world,
 };
 use skein_engine::testworld::{
     crossing_bundle, ridge_handoff_bundle, straight_road_bundle, test_ridges_bundle,
@@ -190,4 +190,20 @@ fn the_tall_ridge_diagnostic_classifies_every_lost_tick() {
     let lost: u64 = s.failures.iter().map(|c| c.lost_ticks()).sum();
     assert!(lost > 0);
     assert_eq!(s.infeasible_ticks + s.missed_ticks, lost);
+}
+
+#[test]
+fn the_custody_check_averages_seeds_in_order_against_the_threshold() {
+    let mut bundle = crossing_bundle();
+    bundle.scenario.duration_s = 60.0;
+    let bundle = Arc::new(bundle);
+    let c = check_custody(&bundle, 3, 0.5);
+    assert_eq!(
+        c.seeds.iter().map(|s| s.seed).collect::<Vec<_>>(),
+        vec![1, 2, 3]
+    );
+    let mean = c.seeds.iter().map(|s| s.custody_fraction).sum::<f64>() / 3.0;
+    assert_eq!(c.mean, mean);
+    assert!(c.passed);
+    assert!(!check_custody(&bundle, 3, 1.01).passed);
 }
