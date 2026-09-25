@@ -12,7 +12,7 @@ interface PerfStore {
   };
 }
 
-test('@perf M0 baseline on Valley Watch', async ({ page }) => {
+test('@perf M1a on Valley Watch', async ({ page }) => {
   const t0 = Date.now();
   await page.goto('/?scenario=/valley-watch-m0.json&seed=1');
   await page.waitForFunction(() => (window as unknown as { __skeinStore: PerfStore }).__skeinStore.getState().curr !== null);
@@ -47,18 +47,22 @@ test('@perf M0 baseline on Valley Watch', async ({ page }) => {
     const p95FrameMs = sorted[Math.floor(sorted.length * 0.95)];
     const meanStepMs = stepMs.reduce((a, b) => a + b, 0) / Math.max(1, stepMs.length);
     const duration = s.session!.durationTicks;
-    const seeks: number[] = [];
+    // How far playback got: seeks beyond it must simulate forward from the latest snapshot.
+    const reachedTick = store.getState().curr!.tick;
+    const seeks: { from: number; target: number; ms: number }[] = [];
     for (const target of [Math.floor(duration * 0.37), Math.floor(duration * 0.91), 55, duration]) {
+      const from = store.getState().curr!.tick;
       const a = performance.now();
       await s.seek(target);
-      seeks.push(performance.now() - a);
+      seeks.push({ from, target, ms: performance.now() - a });
     }
-    return { p95FrameMs, meanStepMs, maxSeekMs: Math.max(...seeks), frames: deltas.length };
+    const maxSeekMs = Math.max(...seeks.map((x) => x.ms));
+    return { p95FrameMs, meanStepMs, reachedTick, seeks, maxSeekMs, frames: deltas.length };
   });
 
   const out = { timeToFirstFrameMs, ...result, measuredAt: new Date().toISOString() };
   mkdirSync('test-results', { recursive: true });
-  writeFileSync('test-results/perf-m0.json', JSON.stringify(out, null, 2));
+  writeFileSync('test-results/perf-m1a.json', JSON.stringify(out, null, 2));
   console.log(JSON.stringify(out));
   expect(result.frames).toBeGreaterThan(0);
 });
