@@ -1,9 +1,11 @@
 //! The Skein simulation engine: world truth, physics, the channel, the tick loop and frames.
 
 pub mod channel;
+pub mod evaluator;
 pub mod frame;
 pub mod kinematics;
 pub mod scenario;
+pub mod sensing;
 pub mod sim;
 pub mod testworld;
 pub mod vehicles;

@@ -1,0 +1,133 @@
+{
+  "scenario": "Straight Road",
+  "seed": 1,
+  "ticks": 6000,
+  "final_digest": "714806a1b2e95c46cf472ed079bb5476756e98ef507e16ec844f0367730dffc5",
+  "drones": 3,
+  "vehicles": 1,
+  "metrics": {
+    "clearance_interventions": 0,
+    "messages_sent": 4426,
+    "messages_delivered": 13278,
+    "inputs_applied": 0,
+    "bytes_sent": 541662,
+    "sent_by_node": [
+      0,
+      1370,
+      1589,
+      1467
+    ],
+    "bytes_by_node": [
+      0,
+      162646,
+      199881,
+      179135
+    ]
+  },
+  "load": {
+    "station": {
+      "messages_per_s": 0.0,
+      "bytes_per_s": 0.0
+    },
+    "drone_mean": {
+      "messages_per_s": 2.4588888888888887,
+      "bytes_per_s": 300.92333333333335
+    },
+    "drone_max": {
+      "messages_per_s": 2.6483333333333334,
+      "bytes_per_s": 333.135
+    },
+    "busiest_drone": 2
+  },
+  "evaluation": {
+    "ticks": 6000,
+    "custody_fraction": 0.9966666666666667,
+    "breaks": 4,
+    "id_changes": 0,
+    "swaps": 0,
+    "crowded_swaps": 0,
+    "nees_steady": {
+      "samples": 108,
+      "mean": 1.7720345178640078,
+      "bounds": [
+        3.4842935092419207,
+        4.550768183063247
+      ],
+      "mean_position": 1.26487487044451,
+      "bounds_position": [
+        1.6406053932021467,
+        2.3944382507032347
+      ]
+    },
+    "nees_maneuvering": {
+      "samples": 12,
+      "mean": 3.734122543928759,
+      "bounds": [
+        2.5621201499815975,
+        5.7521350471579895
+      ],
+      "mean_position": 1.6949869281969046,
+      "bounds_position": [
+        1.0322516405131714,
+        3.2805395193577325
+      ]
+    },
+    "position_error_m": {
+      "samples": 5980,
+      "mean": 5.791974697086639,
+      "max": 179.4429606578727,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        3774,
+        1598,
+        450,
+        122,
+        15,
+        21,
+        0
+      ]
+    },
+    "track_age_s": {
+      "samples": 5996,
+      "mean": 0.7683622414943486,
+      "max": 24.900000000000002,
+      "edges": [
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        20.0,
+        30.0
+      ],
+      "counts": [
+        5692,
+        58,
+        46,
+        50,
+        100,
+        50,
+        0
+      ]
+    },
+    "vehicles": [
+      {
+        "vehicle": 0,
+        "custody_fraction": 0.9966666666666667,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.5,
+        "breaks": 4,
+        "id_changes": 0,
+        "swaps": 0,
+        "crowded_fraction": 0.0,
+        "crowded_swaps": 0
+      }
+    ]
+  }
+}

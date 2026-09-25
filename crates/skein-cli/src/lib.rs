@@ -1,9 +1,11 @@
 //! Native tools: headless runs, digest streams, benchmarks and test-world files.
 
 use serde::Serialize;
+use skein_engine::DT;
+use skein_engine::evaluator::Evaluation;
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
-use skein_engine::testworld::test_ridges_files;
+use skein_engine::testworld::{TestWorldFiles, straight_road_files, test_ridges_files};
 use skein_model::geom::Vec2;
 use skein_model::msg::ScheduledInput;
 use skein_model::rng::{Stream, draw, unit};
@@ -117,6 +119,56 @@ pub fn digest_stream(
     })
 }
 
+/// Messages and encoded bytes one node sends per second.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct NodeLoad {
+    pub messages_per_s: f64,
+    pub bytes_per_s: f64,
+}
+
+/// Message load (spec §6.8): the ground station, the mean drone and the busiest drone.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct MessageLoad {
+    pub station: NodeLoad,
+    pub drone_mean: NodeLoad,
+    pub drone_max: NodeLoad,
+    pub busiest_drone: Option<u32>,
+}
+
+pub fn message_load(m: &Metrics, seconds: f64) -> MessageLoad {
+    let rate = |msgs: f64, bytes: f64| NodeLoad {
+        messages_per_s: msgs / seconds.max(f64::MIN_POSITIVE),
+        bytes_per_s: bytes / seconds.max(f64::MIN_POSITIVE),
+    };
+    let node = |i: usize| {
+        (
+            m.sent_by_node.get(i).copied().unwrap_or(0),
+            m.bytes_by_node.get(i).copied().unwrap_or(0),
+        )
+    };
+    let drones = m.sent_by_node.len().saturating_sub(1);
+    let (mut msgs, mut bytes) = (0u64, 0u64);
+    let mut busiest: Option<(usize, u64)> = None;
+    for i in 1..=drones {
+        let (n, b) = node(i);
+        msgs += n;
+        bytes += b;
+        if busiest.is_none_or(|(_, most)| b > most) {
+            busiest = Some((i, b));
+        }
+    }
+    let count = drones.max(1) as f64;
+    let (station_msgs, station_bytes) = node(0);
+    let (max_msgs, max_bytes) = busiest.map_or((0, 0), |(i, _)| node(i));
+    MessageLoad {
+        station: rate(station_msgs as f64, station_bytes as f64),
+        drone_mean: rate(msgs as f64 / count, bytes as f64 / count),
+        drone_max: rate(max_msgs as f64, max_bytes as f64),
+        busiest_drone: busiest.map(|(i, _)| i as u32),
+    }
+}
+
+/// `skein run` output; committed per scenario under `docs/metrics/` (spec §8.1).
 #[derive(Debug, Serialize)]
 pub struct RunSummary {
     pub scenario: String,
@@ -126,6 +178,8 @@ pub struct RunSummary {
     pub drones: usize,
     pub vehicles: usize,
     pub metrics: Metrics,
+    pub load: MessageLoad,
+    pub evaluation: Evaluation,
 }
 
 pub fn run(
@@ -147,6 +201,8 @@ pub fn run(
         drones: sim.drones().len(),
         vehicles: sim.vehicles().len(),
         metrics: sim.metrics().clone(),
+        load: message_load(sim.metrics(), ticks as f64 * DT),
+        evaluation: sim.evaluation(),
     })
 }
 
@@ -262,13 +318,26 @@ pub fn bench_los(
     }
 }
 
-/// Write the synthetic test world into `scenarios_dir` (normally the repository's `scenarios/`).
+/// Write the synthetic test worlds into `scenarios_dir` (normally the repository's `scenarios/`).
 pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> {
-    let f = test_ridges_files();
-    let tile = scenarios_dir.join("tiles/test-ridges");
+    let mut written = write_world(scenarios_dir, "test-ridges", &test_ridges_files())?;
+    written.extend(write_world(
+        scenarios_dir,
+        "straight-road",
+        &straight_road_files(),
+    )?);
+    Ok(written)
+}
+
+fn write_world(
+    scenarios_dir: &Path,
+    name: &str,
+    f: &TestWorldFiles,
+) -> Result<Vec<PathBuf>, CliError> {
+    let tile = scenarios_dir.join("tiles").join(name);
     let files = [
         (
-            scenarios_dir.join("test-ridges.json"),
+            scenarios_dir.join(format!("{name}.json")),
             format!("{}\n", f.scenario_json),
         ),
         (

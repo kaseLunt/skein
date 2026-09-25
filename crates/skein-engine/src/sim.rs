@@ -1,16 +1,19 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
 use crate::channel::{ChannelModel, IdealChannel};
+use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
 use crate::scenario::ScenarioBundle;
+use crate::sensing::{self, SensingInput};
 use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
-use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain};
+use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
 use skein_model::rng::{self, AgentKey, Stream};
+use skein_model::sensor::Detection;
 use skein_model::view::{
     DecisionRecord, Intents, LocalView, MissionPublic, MotionCommand, NavState, PublicMap,
     StationIntents, StationView,
@@ -49,6 +52,25 @@ pub struct Metrics {
     pub messages_sent: u64,
     pub messages_delivered: u64,
     pub inputs_applied: u64,
+    /// Encoded (postcard) size of every message sent.
+    pub bytes_sent: u64,
+    /// Messages and bytes sent by each node; index = node id (0 is the ground station).
+    pub sent_by_node: Vec<u64>,
+    pub bytes_by_node: Vec<u64>,
+}
+
+impl Metrics {
+    fn record_send(&mut self, msg: &Message) {
+        let bytes = postcard::experimental::serialized_size(msg).unwrap_or(0) as u64;
+        self.messages_sent += 1;
+        self.bytes_sent += bytes;
+        if let Some(n) = self.sent_by_node.get_mut(msg.from as usize) {
+            *n += 1;
+        }
+        if let Some(b) = self.bytes_by_node.get_mut(msg.from as usize) {
+            *b += bytes;
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -61,6 +83,9 @@ pub(crate) struct SimState {
     pub(crate) channel: ChannelModel,
     pub(crate) pending: Vec<ScheduledInput>,
     pub(crate) metrics: Metrics,
+    /// Presentation of truth, never read by steps 1–7. It lives in the state so snapshots, seek
+    /// and the parity check cover it: restored metrics equal a direct run's.
+    pub(crate) evaluator: Evaluator,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -105,6 +130,12 @@ pub struct Sim {
     intents: Vec<Intents>,
     station_intents: StationIntents,
     due_inputs: Vec<OperatorInput>,
+    /// Step 3 output, consumed in step 5 of the same tick: each drone's detections.
+    observations: Vec<Vec<Detection>>,
+    /// Which vehicles some drone detected this tick (for the evaluator).
+    detected: Vec<bool>,
+    vehicle_ground: Vec<Vec2>,
+    vehicle_truth: Vec<VehicleTruth>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -142,6 +173,7 @@ impl Sim {
             initial_patrol: sc.patrol,
         };
         let n = drones.len();
+        let vehicle_count = sc.vehicles.count as usize;
         Self {
             mission,
             state: SimState {
@@ -152,12 +184,21 @@ impl Sim {
                 station: StationBrain::default(),
                 channel: ChannelModel::Ideal(IdealChannel::default()),
                 pending: Vec::new(),
-                metrics: Metrics::default(),
+                metrics: Metrics {
+                    sent_by_node: vec![0; n + 1],
+                    bytes_by_node: vec![0; n + 1],
+                    ..Metrics::default()
+                },
+                evaluator: Evaluator::new(vehicle_count),
             },
             inboxes: vec![Vec::new(); n + 1],
             intents: vec![Intents::default(); n],
             station_intents: StationIntents::default(),
             due_inputs: Vec::new(),
+            observations: vec![Vec::new(); n],
+            detected: vec![false; vehicle_count],
+            vehicle_ground: Vec::with_capacity(vehicle_count),
+            vehicle_truth: Vec::with_capacity(vehicle_count),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -190,6 +231,18 @@ impl Sim {
     }
     pub fn station_fleet(&self) -> &BTreeMap<NodeId, FleetEntry> {
         self.state.station.fleet()
+    }
+    /// The operator picture: the ground station's tracks, in identity order.
+    pub fn operator_picture(&self) -> &[Track] {
+        self.state.station.picture()
+    }
+    /// Tracking quality so far, measured against truth (spec §6.8).
+    pub fn evaluation(&self) -> Evaluation {
+        self.state.evaluator.summary(DT)
+    }
+    /// Each drone's detections from the latest tick, by drone index.
+    pub fn observations(&self) -> &[Vec<Detection>] {
+        &self.observations
     }
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
@@ -239,6 +292,8 @@ impl Sim {
         let terrain = &bundle.terrain;
         let roads = &bundle.roads;
         let params = &bundle.scenario.drone;
+        let sensor = &bundle.scenario.sensor;
+        let tracking = &bundle.scenario.tracking;
         let seed = self.state.seed;
         let st = &mut self.state;
 
@@ -268,7 +323,25 @@ impl Sim {
             }
         }
 
-        // 3. Sensing arrives in M1.
+        // 3. Sensing: each drone's detections of the vehicles it can see.
+        self.vehicle_ground.clear();
+        self.vehicle_ground.extend(
+            st.vehicles
+                .iter()
+                .map(|v| vehicles::pose(v, roads, terrain).0.horiz()),
+        );
+        sensing::sense(
+            &SensingInput {
+                seed,
+                tick: t,
+                params: sensor,
+                terrain,
+                vehicles: &self.vehicle_ground,
+            },
+            st.drones.iter().map(|d| (d.id, d.kin.pos)),
+            &mut self.observations,
+            &mut self.detected,
+        );
 
         // 4. Deliver messages sent during the previous tick.
         st.metrics.messages_delivered += st.channel.deliver(t, &mut self.inboxes);
@@ -288,9 +361,12 @@ impl Sim {
                     vel: d.kin.vel,
                 },
                 inbox: &self.inboxes[d.id as usize],
+                observations: &self.observations[i],
                 map,
                 mission: &self.mission,
                 params,
+                sensor,
+                tracking,
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];
@@ -303,13 +379,14 @@ impl Sim {
             d.command = out.motion;
             d.record = out.record.clone();
             for o in out.outbox.drain(..) {
-                st.channel.send(Message {
+                let msg = Message {
                     from: d.id,
                     to: o.to,
                     sent_tick: t,
                     payload: o.payload,
-                });
-                st.metrics.messages_sent += 1;
+                };
+                st.metrics.record_send(&msg);
+                st.channel.send(msg);
             }
         }
 
@@ -321,20 +398,41 @@ impl Sim {
             operator_inputs: &self.due_inputs,
             map,
             mission: &self.mission,
+            tracking,
         };
         self.station_intents.outbox.clear();
         st.station.decide(&station_view, &mut self.station_intents);
         for o in self.station_intents.outbox.drain(..) {
-            st.channel.send(Message {
+            let msg = Message {
                 from: GROUND_STATION,
                 to: o.to,
                 sent_tick: t,
                 payload: o.payload,
-            });
-            st.metrics.messages_sent += 1;
+            };
+            st.metrics.record_send(&msg);
+            st.channel.send(msg);
         }
 
-        // 8. Inboxes are consumed.
+        // 8. The evaluator compares the operator picture with truth. Nothing reads it back.
+        self.vehicle_truth.clear();
+        self.vehicle_truth.extend(
+            st.vehicles
+                .iter()
+                .zip(&self.vehicle_ground)
+                .map(|(v, &pos)| VehicleTruth {
+                    pos,
+                    vel: vehicles::velocity(v, roads),
+                }),
+        );
+        st.evaluator.update(
+            t,
+            DT,
+            &self.vehicle_truth,
+            st.station.picture(),
+            &self.detected,
+        );
+
+        // Inboxes are consumed.
         for inbox in &mut self.inboxes {
             inbox.clear();
         }
@@ -342,7 +440,8 @@ impl Sim {
     }
 }
 
-const SNAPSHOT_FORMAT: u32 = 1;
+/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state).
+const SNAPSHOT_FORMAT: u32 = 2;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
@@ -424,6 +523,9 @@ impl Sim {
         self.state = snap.state;
         for inbox in &mut self.inboxes {
             inbox.clear();
+        }
+        for list in &mut self.observations {
+            list.clear();
         }
         self.events.clear();
         Ok(())
@@ -560,6 +662,116 @@ mod tests {
             reversed.step();
         }
         assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn drones_detect_vehicles_and_the_station_builds_an_operator_picture() {
+        let mut s = sim(1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let b = s.bundle();
+        let truth: Vec<Vec2> = s
+            .vehicles()
+            .iter()
+            .map(|v| vehicles::pose(v, &b.roads, &b.terrain).0.horiz())
+            .collect();
+        let fresh: Vec<_> = s
+            .operator_picture()
+            .iter()
+            .filter(|t| s.tick() - t.meas_tick <= 10)
+            .collect();
+        assert!(!fresh.is_empty(), "no fresh operator track after 60 s");
+        for t in fresh {
+            let miss = truth
+                .iter()
+                .map(|p| (*p - t.est.pos()).norm())
+                .fold(f64::INFINITY, f64::min);
+            assert!(
+                miss < 60.0,
+                "track {:?} is {miss} m from every vehicle",
+                t.id
+            );
+        }
+    }
+
+    #[test]
+    fn identities_stay_unique_and_covariances_healthy_through_a_long_run() {
+        let mut s = sim(5);
+        for _ in 0..3000 {
+            s.step();
+            let mut pictures: Vec<&[Track]> = s
+                .drones()
+                .iter()
+                .map(|d| match &d.brain {
+                    DroneBrain::Patrol(b) => b.perception().tracks(),
+                })
+                .collect();
+            pictures.push(s.operator_picture());
+            for tracks in pictures {
+                // Strictly ascending identities: sorted and never duplicated.
+                assert!(tracks.windows(2).all(|w| w[0].id < w[1].id));
+                for t in tracks {
+                    assert!(t.est.x.iter().all(|v| v.is_finite()));
+                    assert!(
+                        skein_model::linalg::cholesky(&t.est.p).is_some(),
+                        "covariance of {:?} is not positive definite at tick {}",
+                        t.id,
+                        s.tick()
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_evaluator_never_feeds_back_into_the_simulation() {
+        let mut a = sim(4);
+        let mut b = sim(4);
+        for _ in 0..600 {
+            a.step();
+            b.step();
+            // Wipe b's evaluator every tick: nothing else may change.
+            b.state.evaluator = Evaluator::new(b.vehicles().len());
+        }
+        assert!(a.evaluation().custody_fraction > 0.0);
+        let mut wiped = a.state.clone();
+        wiped.evaluator = b.state.evaluator.clone();
+        assert_eq!(wiped, b.state);
+    }
+
+    #[test]
+    fn observations_are_this_ticks_and_sorted() {
+        let mut s = sim(2);
+        let mut seen = 0;
+        for _ in 0..200 {
+            s.step();
+            for list in s.observations() {
+                seen += list.len();
+                assert!(list.iter().all(|d| d.tick == s.tick()));
+                assert!(list.windows(2).all(|w| w[0].pos.e <= w[1].pos.e));
+            }
+        }
+        assert!(seen > 0);
+    }
+
+    #[test]
+    fn every_message_is_counted_with_its_encoded_size() {
+        let mut s = sim(1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let m = s.metrics();
+        assert_eq!(m.sent_by_node.len(), 9);
+        assert_eq!(m.sent_by_node.iter().sum::<u64>(), m.messages_sent);
+        assert_eq!(m.bytes_by_node.iter().sum::<u64>(), m.bytes_sent);
+        assert_eq!(
+            m.sent_by_node[0], 0,
+            "the station sends nothing without operator input"
+        );
+        let mean = m.bytes_sent as f64 / m.messages_sent as f64;
+        // Heartbeats encode to about 53 bytes and track reports to about 175.
+        assert!((40.0..200.0).contains(&mean), "mean message size {mean}");
     }
 
     #[test]

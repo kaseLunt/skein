@@ -51,6 +51,8 @@ export interface SessionInfo {
   vehicles: number;
   terrain: { header: TerrainHeader; heights: Uint16Array };
   roads: RoadsFile;
+  /** Floats per entity in each frame layer, as the engine reports them. */
+  frameStrides: Record<string, number>;
 }
 
 export interface DroneInfo {

@@ -1,5 +1,8 @@
 use skein_cli::{bench_los, digest_stream, load_bundle, read_inputs, run, write_test_world};
-use skein_engine::testworld::{test_ridges_bundle, test_ridges_files};
+use skein_engine::testworld::{
+    TestWorldFiles, straight_road_bundle, straight_road_files, test_ridges_bundle,
+    test_ridges_files,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -8,29 +11,44 @@ fn repo() -> PathBuf {
 }
 
 #[test]
-fn committed_test_world_matches_the_generator() {
-    let f = test_ridges_files();
+fn committed_test_worlds_match_the_generator() {
+    let worlds: [(&str, TestWorldFiles); 2] = [
+        ("test-ridges", test_ridges_files()),
+        ("straight-road", straight_road_files()),
+    ];
     let dir = repo().join("scenarios");
     let read = |p: &str| std::fs::read_to_string(dir.join(p)).unwrap();
-    assert_eq!(read("test-ridges.json"), format!("{}\n", f.scenario_json));
-    assert_eq!(
-        read("tiles/test-ridges/tile.json"),
-        format!("{}\n", f.terrain_header_json)
-    );
-    assert_eq!(
-        read("tiles/test-ridges/roads.json"),
-        format!("{}\n", f.roads_json)
-    );
-    assert_eq!(
-        std::fs::read(dir.join("tiles/test-ridges/height.u16")).unwrap(),
-        f.heights
-    );
+    for (name, f) in worlds {
+        assert_eq!(
+            read(&format!("{name}.json")),
+            format!("{}\n", f.scenario_json)
+        );
+        assert_eq!(
+            read(&format!("tiles/{name}/tile.json")),
+            format!("{}\n", f.terrain_header_json)
+        );
+        assert_eq!(
+            read(&format!("tiles/{name}/roads.json")),
+            format!("{}\n", f.roads_json)
+        );
+        assert_eq!(
+            std::fs::read(dir.join(format!("tiles/{name}/height.u16"))).unwrap(),
+            f.heights
+        );
+    }
 }
 
 #[test]
-fn loads_the_committed_scenario_like_the_generator() {
-    let loaded = load_bundle(&repo().join("scenarios/test-ridges.json")).unwrap();
-    assert_eq!(loaded, test_ridges_bundle());
+fn loads_the_committed_scenarios_like_the_generator() {
+    let scenarios = repo().join("scenarios");
+    assert_eq!(
+        load_bundle(&scenarios.join("test-ridges.json")).unwrap(),
+        test_ridges_bundle()
+    );
+    assert_eq!(
+        load_bundle(&scenarios.join("straight-road.json")).unwrap(),
+        straight_road_bundle()
+    );
 }
 
 #[test]
@@ -105,6 +123,22 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
 }
 
 #[test]
+fn run_summary_reports_tracking_quality_and_message_load() {
+    let summary = run(Arc::new(test_ridges_bundle()), 1, 600, &[]).unwrap();
+    let e = &summary.evaluation;
+    assert_eq!(e.ticks, 600);
+    assert_eq!(e.vehicles.len(), 4);
+    assert!(e.custody_fraction > 0.0 && e.custody_fraction <= 1.0);
+    // Heartbeats alone are 1 message per drone per second; track reports come on top.
+    let load = &summary.load;
+    assert!(load.drone_mean.messages_per_s > 1.0, "{load:?}");
+    assert!(load.drone_max.bytes_per_s >= load.drone_mean.bytes_per_s);
+    assert_eq!(load.station.messages_per_s, 0.0);
+    let json = serde_json::to_value(&summary).unwrap();
+    assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
+}
+
+#[test]
 fn los_bench_counts_pairs_in_range() {
     let r = bench_los(&test_ridges_bundle(), 20, 1_000_000.0, 1, 1);
     assert_eq!(r.pairs_in_range, 190);
@@ -115,6 +149,7 @@ fn writes_the_test_world_files() {
     let tmp = std::env::temp_dir().join("skein-cli-world");
     let _ = std::fs::remove_dir_all(&tmp);
     let written = write_test_world(&tmp).unwrap();
-    assert_eq!(written.len(), 4);
+    assert_eq!(written.len(), 8);
     assert!(load_bundle(&tmp.join("test-ridges.json")).is_ok());
+    assert!(load_bundle(&tmp.join("straight-road.json")).is_ok());
 }

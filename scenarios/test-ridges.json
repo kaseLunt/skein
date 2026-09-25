@@ -36,5 +36,23 @@
     "min_agl": 60.0,
     "search_agl": 250.0,
     "max_agl": 400.0
+  },
+  "sensor": {
+    "max_range_m": 1500.0,
+    "min_depression_deg": 10.0,
+    "pd_max": 0.95,
+    "sigma_base_m": 3.0,
+    "sigma_per_m": 0.01
+  },
+  "tracking": {
+    "process_noise": 10.0,
+    "initial_speed_sd": 15.0,
+    "gate": 13.8155,
+    "merge_gate": 9.4877,
+    "confirm_hits": 2,
+    "confirm_window": 3,
+    "drone_drop_s": 15.0,
+    "station_drop_s": 30.0,
+    "report_period_s": 0.5
   }
 }

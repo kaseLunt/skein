@@ -12,6 +12,10 @@ pub const DRONE_STRIDE: usize = 6;
 pub const VEHICLE_STRIDE: usize = 4;
 /// `id, e, n, u, age_s` — the ground station's last heartbeat from each drone.
 pub const FLEET_STRIDE: usize = 5;
+/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s` — the operator picture: the ground
+/// station's tracks in identity order, with the position covariance (m²) and the age since the
+/// last contributing measurement (s). `u` is the terrain height under the track.
+pub const TRACK_STRIDE: usize = 11;
 
 fn activity_code(a: Activity) -> f32 {
     match a {
@@ -44,6 +48,29 @@ impl Sim {
         for v in self.vehicles() {
             let (p, heading) = vehicles::pose(v, &b.roads, &b.terrain);
             out.extend_from_slice(&[p.e as f32, p.n as f32, p.u as f32, heading as f32]);
+        }
+    }
+
+    pub fn write_operator_tracks(&self, out: &mut Vec<f32>) {
+        out.clear();
+        let now = self.tick();
+        let terrain = &self.bundle().terrain;
+        for t in self.operator_picture() {
+            let p = t.est.pos();
+            let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
+            out.extend_from_slice(&[
+                t.id.origin as f32,
+                t.id.seq as f32,
+                p.e as f32,
+                p.n as f32,
+                terrain.height_at(p) as f32,
+                t.est.x[2] as f32,
+                t.est.x[3] as f32,
+                t.est.p[0][0] as f32,
+                t.est.p[0][1] as f32,
+                t.est.p[1][1] as f32,
+                age_s as f32,
+            ]);
         }
     }
 
@@ -93,5 +120,27 @@ mod tests {
         // Buffers are reused, not appended to.
         s.write_drones(&mut d);
         assert_eq!(d.len(), 8 * DRONE_STRIDE);
+    }
+
+    #[test]
+    fn operator_tracks_follow_the_picture_in_identity_order() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let mut t = Vec::new();
+        s.write_operator_tracks(&mut t);
+        let picture = s.operator_picture();
+        assert!(!picture.is_empty());
+        assert_eq!(t.len(), picture.len() * TRACK_STRIDE);
+        let first = &picture[0];
+        assert_eq!((t[0], t[1]), (first.id.origin as f32, first.id.seq as f32));
+        assert_eq!((t[2], t[3]), (first.est.x[0] as f32, first.est.x[1] as f32));
+        assert_eq!(t[8], first.est.p[0][1] as f32);
+        assert!(t[7] > 0.0 && t[9] > 0.0);
+        assert_eq!(t[10], ((s.tick() - first.meas_tick) as f64 * DT) as f32);
+        // Identities ascend, so the web app can match tracks between frames in one pass.
+        let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
+        assert!(ids.windows(2).all(|w| w[0] < w[1]));
     }
 }

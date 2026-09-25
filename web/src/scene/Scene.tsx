@@ -6,7 +6,9 @@ import { Drones } from './Drones';
 import { GroundStation } from './GroundStation';
 import { Roads } from './Roads';
 import { Terrain } from './Terrain';
+import { Tracks } from './Tracks';
 import { Vehicles } from './Vehicles';
+import { COLORS } from './palette';
 
 export function Scene({ session }: { session: SessionInfo }) {
   const { header, heights } = session.terrain;
@@ -18,11 +20,12 @@ export function Scene({ session }: { session: SessionInfo }) {
       camera={{ position: [center[0] - size * 0.3, center[1] + size * 0.6, center[2] + size * 0.75], fov: 45, near: 5, far: size * 10 }}
       dpr={[1, 2]}
     >
-      <color attach="background" args={['#0b0f14']} />
+      <color attach="background" args={[COLORS.background]} />
       <Terrain session={session} />
       <Roads session={session} />
       <GroundStation session={session} />
       <Vehicles session={session} />
+      <Tracks />
       <Drones session={session} />
       <OrbitControls target={center} maxPolarAngle={Math.PI * 0.48} makeDefault />
     </Canvas>

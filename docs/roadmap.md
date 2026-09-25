@@ -1,8 +1,9 @@
 # Skein roadmap
 
-Status: **M0 Foundations — complete** ·
+Status: **M1 Custody — in progress: M1a Sense and track complete; M1b Search and custody next** ·
 [System design](specs/2026-09-24-skein-design.md) · [M0 plan](plans/2026-09-24-m0-foundations.md) ·
-[M0 release note](releases/m0.md)
+[M0 release note](releases/m0.md) · [M1a plan](plans/2026-09-24-m1a-sense-and-track.md) ·
+[M1a release note](releases/m1a.md)
 
 Every milestone ships a hosted, working demo and a one-page release note. Each later milestone
 gets its own short spec when the previous one is nearly done; this table keeps all of them in
@@ -11,7 +12,7 @@ view until then.
 | # | Milestone | Headline visible result | Status | Foundations already laid for it |
 |---|---|---|---|---|
 | M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
-| M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Next — spec to write | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
+| M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | In progress (M1a: sensing, tracking, fusion, operator picture) | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator orders pend. **Application-ready release and 45 s video** | — | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule |
 | M4 | Attrition | Drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric |
@@ -25,3 +26,5 @@ view until then.
 - ~~Terrain tile for M0~~ — decided: `valley-of-fire` (Valley of Fire, NV).
 - ~~GitHub repository creation and CI activation~~ — decided: private repository `kaseLunt/skein`; CI green on PR #1.
 - First public URL (at the M1 release).
+- Seek ahead of simulated time misses the 500 ms budget since M1a (see the M1a release note): fix in M1c
+  with look-ahead snapshots, or earlier.

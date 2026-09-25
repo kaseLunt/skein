@@ -1,3 +1,4 @@
-# name scenario seed ticks inputs
+# name scenario seed ticks inputs (every committed scenario, over its full duration)
 test-ridges scenarios/test-ridges.json 7 6000 scenarios/inputs/test-ridges-parity.json
+straight-road scenarios/straight-road.json 3 6000 scenarios/inputs/straight-road-parity.json
 valley-watch-m0 scenarios/valley-watch-m0.json 1 12000 scenarios/inputs/valley-watch-m0-parity.json

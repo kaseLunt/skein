@@ -1,0 +1,4 @@
+[
+  { "tick": 1000, "input": { "SetPatrolArea": { "center": { "e": 1000.0, "n": 500.0 }, "radius": 800.0 } } },
+  { "tick": 3000, "input": { "SetPatrolArea": { "center": { "e": 2000.0, "n": 500.0 }, "radius": 1800.0 } } }
+]

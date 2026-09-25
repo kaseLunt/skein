@@ -1,0 +1,4 @@
+# name scenario seed — each runs its full duration without operator inputs
+test-ridges scenarios/test-ridges.json 1
+straight-road scenarios/straight-road.json 1
+valley-watch-m0 scenarios/valley-watch-m0.json 1

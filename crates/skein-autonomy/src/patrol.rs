@@ -1,6 +1,8 @@
 //! M0 patrol: fly random waypoints inside the current patrol area and report position at 1 Hz.
+//! Since M1a the drone also tracks what its sensor sees and reports its tracks at 2 Hz.
 
 use crate::DroneAutonomy;
+use crate::track::{Perception, Role};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
@@ -19,6 +21,7 @@ pub struct PatrolBrain {
     area_seq: Option<u64>,
     waypoint: Option<Vec2>,
     record: DecisionRecord,
+    perception: Perception,
 }
 
 impl PatrolBrain {
@@ -28,6 +31,7 @@ impl PatrolBrain {
             area_seq: None,
             waypoint: None,
             record: DecisionRecord::default(),
+            perception: Perception::new(Role::Drone),
         }
     }
 
@@ -37,6 +41,11 @@ impl PatrolBrain {
 
     pub fn waypoint(&self) -> Option<Vec2> {
         self.waypoint
+    }
+
+    /// This drone's tracks and fusion state.
+    pub fn perception(&self) -> &Perception {
+        &self.perception
     }
 
     fn change(&mut self, tick: u64, reason: Reason) {
@@ -101,6 +110,9 @@ impl DroneAutonomy for PatrolBrain {
                 },
             });
         }
+        self.perception.step_drone(view);
+        // Without custody allocation (M1b) every drone reports every track it observes.
+        self.perception.reports(view, |_| true, &mut out.outbox);
         out.record = self.record.clone();
     }
 }

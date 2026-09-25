@@ -3,7 +3,7 @@
 //! on the tick or on anything the drones do.
 
 use serde::{Deserialize, Serialize};
-use skein_model::geom::Vec3;
+use skein_model::geom::{Vec2, Vec3};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::roads::{RoadClass, RoadGraph};
 use skein_model::terrain::Terrain;
@@ -119,6 +119,13 @@ pub fn step(v: &mut VehicleState, roads: &RoadGraph, seed: u64, id: u32, dt: f64
     }
 }
 
+/// Ground velocity, m/s: zero while dwelling.
+pub fn velocity(v: &VehicleState, roads: &RoadGraph) -> Vec2 {
+    let (_, tangent) = roads.edge(v.edge).point_at(v.s);
+    let dir = if v.forward { tangent } else { -tangent };
+    dir * v.speed
+}
+
 /// Ground position and heading (clockwise from north).
 pub fn pose(v: &VehicleState, roads: &RoadGraph, terrain: &Terrain) -> (Vec3, f64) {
     let (p, tangent) = roads.edge(v.edge).point_at(v.s);
@@ -130,7 +137,7 @@ pub fn pose(v: &VehicleState, roads: &RoadGraph, terrain: &Terrain) -> (Vec3, f6
 mod tests {
     use super::*;
     use crate::testworld::test_ridges_bundle;
-    use skein_model::geom::Vec2;
+    use skein_model::geom::wrap_angle;
     use skein_model::roads::{RoadClass, RoadGraph};
 
     const DT: f64 = 0.1;
@@ -163,6 +170,21 @@ mod tests {
                 assert!(
                     p.e.is_finite() && p.n.is_finite() && p.u.is_finite() && heading.is_finite()
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn velocity_has_the_speed_and_heading_of_the_pose() {
+        let b = test_ridges_bundle();
+        let mut v = spawn(&b.roads, 3, 1);
+        for _ in 0..3000 {
+            step(&mut v, &b.roads, 3, 1, DT);
+            let vel = velocity(&v, &b.roads);
+            assert!((vel.norm() - v.speed).abs() < 1e-9);
+            if v.speed > 0.0 {
+                let (_, heading) = pose(&v, &b.roads, &b.terrain);
+                assert!(wrap_angle(vel.heading() - heading).abs() < 1e-9);
             }
         }
     }

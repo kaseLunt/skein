@@ -26,6 +26,8 @@ pub enum Stream {
     VehicleSpeed = 3,
     VehicleDwell = 4,
     DroneLaunch = 5,
+    SensorDetect = 6,
+    SensorNoise = 7,
     Autonomy = 100,
 }
 

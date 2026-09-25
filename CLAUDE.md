@@ -29,6 +29,7 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `cargo test --workspace` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo fmt --all`
 - `python tools/check_boundary.py` — information boundary between crates
 - `bash tools/parity/parity.sh` — native vs WASM digest parity
+- `bash tools/metrics/summaries.sh` — regenerate the committed per-scenario metrics (CI runs `--check`)
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm test && npm run build && npm run smoke`
 - `python tools/terrain/build_tile.py --help` — terrain tiles
