@@ -1,8 +1,11 @@
-//! A small deterministic world for tests, benchmarks and the parity check.
-//!
-//! 128 × 128 samples at 20 m (2.54 km square): north–south ridges with a gentle east–west swell,
-//! a perimeter road loop and two diagonal trails that meet in the middle. `skein gen-test-tile`
+//! Small deterministic worlds for tests, benchmarks and the parity check. `skein gen-test-tile`
 //! writes these exact files to `scenarios/`.
+//!
+//! - `test-ridges`: 128 × 128 samples at 20 m (2.54 km square): north–south ridges with a gentle
+//!   east–west swell, a perimeter road loop and two diagonal trails that meet in the middle.
+//! - `straight-road`: a flat 4 × 1 km strip with one straight 3.6 km road along its middle, one
+//!   vehicle and three drones patrolling the strip: the setting for the NEES consistency check
+//!   (spec §13) and fusion behaviour tests. The vehicle turns back at each dead end.
 
 use crate::scenario::{FleetSpec, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec};
 use core::f64::consts::TAU;
@@ -106,9 +109,7 @@ pub fn test_ridges_files() -> TestWorldFiles {
     }
 }
 
-/// The test world exactly as the engine sees it when loaded from its files.
-pub fn test_ridges_bundle() -> ScenarioBundle {
-    let f = test_ridges_files();
+fn bundle(f: &TestWorldFiles) -> ScenarioBundle {
     ScenarioBundle::from_parts(
         &f.scenario_json,
         &f.terrain_header_json,
@@ -116,4 +117,69 @@ pub fn test_ridges_bundle() -> ScenarioBundle {
         &f.roads_json,
     )
     .expect("test world is valid")
+}
+
+/// The test world exactly as the engine sees it when loaded from its files.
+pub fn test_ridges_bundle() -> ScenarioBundle {
+    bundle(&test_ridges_files())
+}
+
+pub const STRAIGHT_ROAD_NAME: &str = "straight-road";
+const STRIP_COLS: u32 = 401;
+const STRIP_ROWS: u32 = 101;
+const STRIP_CELL: f64 = 10.0;
+const STRIP_GROUND_M: f64 = 500.0;
+
+pub fn straight_road_files() -> TestWorldFiles {
+    let header = TerrainHeader {
+        format: TERRAIN_FORMAT.to_owned(),
+        name: STRAIGHT_ROAD_NAME.to_owned(),
+        cols: STRIP_COLS,
+        rows: STRIP_ROWS,
+        cell_m: STRIP_CELL,
+        height_scale_m: SCALE,
+        height_offset_m: STRIP_GROUND_M,
+        heights: "height.u16".to_owned(),
+        provenance: Some(serde_json::json!({ "generator": "skein_engine::testworld" })),
+    };
+    let heights_m = vec![STRIP_GROUND_M; (STRIP_COLS * STRIP_ROWS) as usize];
+    let (west, east) = (Vec2::new(200.0, 500.0), Vec2::new(3800.0, 500.0));
+    let roads = RoadGraph::from_parts(
+        vec![west, east],
+        vec![(0, 1, RoadClass::Primary, line(west, east))],
+    )
+    .expect("the straight road is valid");
+    let center = Vec2::new(2000.0, 500.0);
+    let scenario = Scenario {
+        format: SCENARIO_FORMAT.to_owned(),
+        name: "Straight Road".to_owned(),
+        terrain: "tiles/straight-road/tile.json".to_owned(),
+        roads: "tiles/straight-road/roads.json".to_owned(),
+        duration_s: 600.0,
+        ground_station: center,
+        fleet: FleetSpec {
+            count: 3,
+            launch_center: center,
+            launch_radius: 100.0,
+        },
+        vehicles: VehicleSpec { count: 1 },
+        // Waypoints keep 200 m from the tile edge, so the drones stay within 300 m of the road.
+        patrol: PatrolArea {
+            center,
+            radius: 1800.0,
+        },
+        drone: DroneParams::default(),
+        sensor: SensorParams::default(),
+        tracking: TrackingParams::default(),
+    };
+    TestWorldFiles {
+        scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
+        terrain_header_json: serde_json::to_string_pretty(&header).expect("header serializes"),
+        heights: encode_heights(&heights_m, STRIP_GROUND_M, SCALE),
+        roads_json: roads.to_json(),
+    }
+}
+
+pub fn straight_road_bundle() -> ScenarioBundle {
+    bundle(&straight_road_files())
 }

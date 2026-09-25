@@ -3,7 +3,7 @@
 use serde::Serialize;
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
-use skein_engine::testworld::test_ridges_files;
+use skein_engine::testworld::{TestWorldFiles, straight_road_files, test_ridges_files};
 use skein_model::geom::Vec2;
 use skein_model::msg::ScheduledInput;
 use skein_model::rng::{Stream, draw, unit};
@@ -262,13 +262,26 @@ pub fn bench_los(
     }
 }
 
-/// Write the synthetic test world into `scenarios_dir` (normally the repository's `scenarios/`).
+/// Write the synthetic test worlds into `scenarios_dir` (normally the repository's `scenarios/`).
 pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> {
-    let f = test_ridges_files();
-    let tile = scenarios_dir.join("tiles/test-ridges");
+    let mut written = write_world(scenarios_dir, "test-ridges", &test_ridges_files())?;
+    written.extend(write_world(
+        scenarios_dir,
+        "straight-road",
+        &straight_road_files(),
+    )?);
+    Ok(written)
+}
+
+fn write_world(
+    scenarios_dir: &Path,
+    name: &str,
+    f: &TestWorldFiles,
+) -> Result<Vec<PathBuf>, CliError> {
+    let tile = scenarios_dir.join("tiles").join(name);
     let files = [
         (
-            scenarios_dir.join("test-ridges.json"),
+            scenarios_dir.join(format!("{name}.json")),
             format!("{}\n", f.scenario_json),
         ),
         (
