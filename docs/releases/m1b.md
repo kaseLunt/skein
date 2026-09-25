@@ -68,8 +68,8 @@ behaviour change), and `Planner::best_point` returns `None` for an empty path.
 The plan's prototype recorded Valley Watch (M1), seed 1, as custody 0.8725, 111 identity changes and
 90 swaps; the shipped code gives 0.8665, 139 and 116. Over seeds 1–20 the differences are within
 seed-to-seed noise (identity changes +0.9 ± 4.1, swaps −1.1 ± 3.6, custody +0.0009 ± 0.0014), apart
-from R2's saving of about 6 % of bytes per drone-second
-([`m1b-attribution.md`](m1b-attribution.md)). One seed cannot resolve a change in identity changes
+from a saving of about 5 % of bytes per drone-second (24.2 of 486.0), which the variants trace to R2
+(R2 alone over seeds 1–10: 29.5 of 493.8, 5.9 %) ([`m1b-attribution.md`](m1b-attribution.md)). One seed cannot resolve a change in identity changes
 smaller than about 20, so identity figures of two code versions are compared over many seeds, never
 on seed 1 alone. The Crossing figures also differ from the plan's prototype (10 seeds: 373 identity
 changes, 318 swaps and 132 custody transfers there; 390, 339 and 155 here); they were not attributed
@@ -125,7 +125,8 @@ to first detection is 0.
   mean 0.8284 sd 0.0402 min 0.7738 max 0.9188 threshold 0.8104
   ```
   Mean minus two standard errors is 0.8104; rounded down to two decimals, the formula now gives 0.81.
-  The owner set 0.80 from the plan's baseline (0.8275, which gives 0.8085). The shipped code's
+  The owner set 0.80 from the plan's baseline (the plan's printed values: mean 0.8275, threshold
+  0.8085). The shipped code's
   baseline is higher, and 0.80 is still below its mean minus two standard errors, so the gate keeps
   the owner's 0.80. The owner may raise it to 0.81.
 - **Convergence**: the property test `the_auction_converges_to_a_stable_conflict_free_assignment`
@@ -157,7 +158,7 @@ the cause was not investigated.
 ## Budgets (spec §8.2)
 | Budget | Target | Measured | Source |
 |---|---|---|---|
-| Engine tick, Valley Watch (M1), WASM | ≤ 3 ms | 0.9273123833333332 ms (Node; slowest 100-tick window 1.245084999999999 ms), 1.418102931398463 ms (WASM tick, Chromium (headed)) | `tools/perf/wasm-tick.mjs`; perf-m1b.json `meanStepMs` |
+| Engine tick, Valley Watch (M1), WASM | ≤ 3 ms | 0.9273123833333332 ms (Node; 1.245084999999999 ms per tick in the slowest 100-tick window), 1.418102931398463 ms (WASM tick, Chromium (headed)) | `tools/perf/wasm-tick.mjs`; perf-m1b.json `meanStepMs` |
 | Engine tick, Valley Watch (M1), native | — | 799.3641500000001 µs | skein bench --ticks 12000 |
 | Render frame p95, desktop | ≤ 16.7 ms | 2.900000000000091 ms (3,523 frames in 10 s) | perf-m1b.json |
 | Render frame p95, laptop | ≤ 16.7 ms | not yet measured (M1c adds the probes) | — |
@@ -172,8 +173,8 @@ the cause was not investigated.
 | Seek within simulated time | ≤ 500 ms | 55.89999997615814 ms | perf-m1b.json `seeks` (backward) |
 | Seek ahead of simulated time | ≤ 500 ms | 9,000.100000023842 ms (6,520 ticks): missed | perf-m1b.json `seeks` (forward) |
 
-The browser probe (`PERF=1 npx playwright test --grep @perf --headed`) runs a GPU-backed, headed
-Chromium on the desktop; headless Chromium renders in software. Its frame time is the interval between
+The browser probe (`PERF=1 npx playwright test --grep @perf --headed`) runs a headed Chromium
+on the desktop; headless Chromium renders in software. Its frame time is the interval between
 `requestAnimationFrame` callbacks during 10 s of 160× playback.
 
 ### Seek detail
@@ -192,8 +193,8 @@ the first seek.
 | 4 | 55 | 12,000 | 10,900 | 1,100 | 1,561.7999999523163 ms | ahead of simulated time: missed |
 
 Snapshot size at the end of Valley Watch (M1): 1,111,624 bytes (`tools/perf/wasm-tick.mjs`); Valley
-Watch (M0): 109,218 bytes. The Node probe's Valley Watch (M0) tick is 0.4091174 ms (slowest window
-0.6221979999999985 ms).
+Watch (M0): 109,218 bytes. The Node probe's Valley Watch (M0) tick is 0.4091174 ms (0.6221979999999985 ms
+per tick in the slowest 100-tick window).
 
 ## Scale probe (reported, not gated)
 | Drones | Native mean tick, Valley Watch (M1) | Source |
@@ -228,12 +229,18 @@ scenarios/valley-watch-m0.json --ticks 12000`).
 - Search scores staleness, not probability, and the forecast takes the straightest branch at every
   junction.
 - Bundle length 1: a drone holds at most one slot.
-- Snapshots are 1,111,624 bytes, and the 50 coverage grids (10,609 cells each) take 888,350 of them.
-  That split is a one-off measurement made for this note (serializing each drone's `Coverage` at tick
-  12,000 in a scratch build; the example is not committed). Seeking ahead of simulated time costs
-  1,378.0 ms per 1,000 re-simulated ticks (14,414.899999976158 ms over 10,460 ticks, the three
-  ahead-of-simulated-time seeks above; 1,378.0975… truncated), up from M1a's 607.7 ms, and misses the
-  500 ms budget. Fix in M1c: look-ahead snapshots, thinned.
+- Snapshots are 1,111,624 bytes (`tools/perf/wasm-tick.mjs`), and the coverage grids are a large
+  share, by a bound from the code: each drone's `Coverage` is a `Vec<u32>` of 10,609 cells
+  (`crates/skein-autonomy/src/search.rs:17`), and postcard, which encodes snapshots, writes a `u32`
+  as a varint of 1 byte below 128 and 2 bytes below 16,384. Every cell holds 0 or a tick of at most
+  12,000, so the 50 grids' cells take between 530,450 and 1,060,900 bytes (50 × 10,609 × 1 or 2),
+  47.7–95.4 % of the snapshot. Seeking ahead of simulated time costs 1,378.0 ms per 1,000 re-simulated
+  ticks (14,414.899999976158 ms over 10,460 ticks, the three ahead-of-simulated-time seeks above;
+  1,378.0975… truncated), against M1a's 607.7 ms on Valley Watch (M0), and misses the 500 ms budget.
+  The rise is mostly workload: in this release Valley Watch (M1)'s tick is 2.2× Valley Watch (M0)'s in
+  Node WASM (0.9273 against 0.4091 ms) and 2.3× natively (799.36 against 333.98 µs), about the ratio
+  of the two seek costs (2.2×), and its snapshot, taken every 100 re-simulated ticks, is 10.1× the
+  size (1,111,624 against 109,218 bytes). Fix in M1c: look-ahead snapshots, thinned.
 - Several §8.2 budgets have no probe yet: interaction response, engine state to screen, largest
   contentful paint and layout shift, and everything on the laptop and the phone.
 - Still open from M1a: maneuvering NEES (straight road 8.740: the IMM case); a vehicle first seen
@@ -244,9 +251,11 @@ scenarios/valley-watch-m0.json --ticks 12000`).
 - M1c: the "Why?" panel renders the decision records; operator inputs (priority watch areas, high
   priority) rebuild `MissionPublic`; look-ahead and thinned snapshots; custody summary in the HUD; the
   missing §8.2 probes. `Reason::Started` fires only on a drone's first tick, and only for the drones
-  whose allocation phase falls on it (in Valley Watch (M1), seed 1, drones 9, 19, 29, 39 and 49 at tick
-  1): `reselect` records it only while the activity is `Idle`, and `motion()` sets the activity every
-  tick, so a drone that returns to search never records it.
+  whose allocation phase falls on it: `on_phase` (`crates/skein-model/src/view.rs:85-87`) with the
+  10-tick round period selects, at tick 1, the drones with (1 + id) mod 10 = 0 (ids 9, 19, 29, 39 and
+  49 in a 50-drone fleet). `reselect` records it only while the activity is `Idle`
+  (`crates/skein-autonomy/src/custody.rs:518`), and `motion()` sets the activity every tick
+  (`custody.rs:548`, `:557`), so a drone that returns to search never records it.
 - M2: coverage and claim gossip under loss and partitions (leases retire silent holders); preserve
   `sent_tick` through relays. Three latent items the reviews found, unreachable on M1b's ideal
   channel:
@@ -256,8 +265,9 @@ scenarios/valley-watch-m0.json --ticks 12000`).
   - The teammates map keeps the last `Allocation` per sender in inbox order; it should keep the newest
     by `sent_tick`.
   - `ClaimTable::merge` keeps a claim only when it is strictly newer, so after a local rename two
-    same-tick copies of one claim (one relayed through a node that renamed it) resolve by arrival
-    order: merge is no longer commutative once relays exist.
+    same-tick copies of one claim (one re-gossiped by a node that renamed it) resolve by arrival
+    order, and merge is not commutative. On M1b's ideal channel the holder's own copy always arrives
+    first, a tick before any re-gossiped copy, so the result is fixed; under M2's delays it is not.
 - M4: per-class planners and flight models (orbit for fixed-wing); the sensor position in reported
   covariances becomes the navigation estimate.
 - M1c or M5: transit-aware positioning for tall ridges, judged by the 350 m diagnostic together with

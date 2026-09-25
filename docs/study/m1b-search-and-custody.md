@@ -146,8 +146,10 @@ that ratio, two cells with nearly equal scores make a drone dither between them.
 **Where it breaks.** Staleness is not probability: a vehicle that just vanished near a junction is
 searched for like any stale cell. Spec §6.10's upgrade is a road-aware probability map, triggered
 when reacquisition after a lost track is slow. The grid also costs memory: every drone carries all
-10,609 cells, and at the end of Valley Watch the 50 grids take 888,350 of a snapshot's 1,111,624
-bytes (a one-off measurement for the release note, from a scratch build).
+10,609 cells as `u32`s ([`Coverage`](../../crates/skein-autonomy/src/search.rs#L16)), and postcard,
+which encodes snapshots, writes a `u32` as a varint of 1 byte below 128 and 2 bytes below 16,384.
+Every cell holds 0 or a tick of at most 12,000, so at the end of Valley Watch the 50 grids' cells
+take between 530,450 and 1,060,900 bytes of a 1,111,624-byte snapshot (47.7–95.4 %).
 
 ---
 
@@ -172,8 +174,15 @@ it. A product, not a sum: a drone that cannot see the vehicle at all bids zero h
 
 **Claims and winners.** A claim is `(holder, slot, bid, tick)`
 ([`Claim`](../../crates/skein-model/src/msg.rs#L57)). Each drone keeps the latest claim from every
-drone ([`ClaimTable::merge`](../../crates/skein-autonomy/src/auction.rs#L23)), last-writer-wins per
-holder, another semilattice. The winner of a slot is the highest unexpired bid, ties to the lower
+drone ([`ClaimTable::merge`](../../crates/skein-autonomy/src/auction.rs#L23)): a claim replaces its
+holder's stored one only when its tick is strictly newer. Every holder makes at most one claim per
+tick, so while all copies of a claim are identical this is last-writer-wins per holder, another
+semilattice: drones that have received the same claims store the same table. Copies can differ,
+though. Drones re-gossip the winners they know, and a drone that renames a track rewrites its stored
+claims (below), so two copies of one claim with the same tick can name different identities; then
+the first to arrive stays. On M1b's ideal channel the holder's own copy always arrives first, a tick
+before any re-gossiped copy, so the outcome is fixed; under M2's delays it is not, and the release
+note carries that forward. The winner of a slot is the highest unexpired bid, ties to the lower
 drone id ([`winners`](../../crates/skein-autonomy/src/auction.rs#L43)). A claim expires when
 `now − tick > lease` (5 s).
 
@@ -194,9 +203,13 @@ A custodian re-bids its own slot every round with the 5 % continuity bonus
 slot, the custodian keeps it only with a bid beyond that winner's by the same 10 % margin; otherwise
 it is outbid.
 
-**Why it settles.** On static bids, every change of hands raises that slot's winning bid by at least
-10 %. Bids lie in [0.01, 1], so a slot can change hands at most ⌊ln 100 / ln 1.1⌋ = 48 times, and the
-auction stops. In practice it is much faster: the property test
+**Why it settles.** Take static bids. A drone takes a held slot only with a bid above the winner's by
+the 10 % margin, and a holder lets go only when outbid, so each slot's winning bid only rises, and
+strictly at every change of hands. Each drone has one fixed bid per slot, so no bid can win the same
+slot twice: a slot changes hands fewer times than there are drones, and the auction stops. (Shipped
+bids are `p · V · T · (1 + c)`: up to 2.1 in Valley Watch's priority-2 area, with no positive lower
+bound. The property test draws bids from [0.01, 1], where the margin alone also bounds it: at most
+⌊ln 100 / ln 1.1⌋ = 48 changes per slot.) In practice it is much faster: the property test
 ([`the_auction_converges_to_a_stable_conflict_free_assignment`](../../crates/skein-autonomy/src/auction.rs#L339))
 checks settling within `drones × slots + 2` rounds, no reassignment afterwards, no slot held twice,
 agreement between drones and maximality (an idle drone could not have won anything), and
@@ -230,8 +243,8 @@ retires, so no make-before-break is needed. The check uses the same slot count a
 two cannot disagree. Test:
 [`a_second_slot_is_retired_when_the_track_leaves_the_high_priority_area`](../../crates/skein-autonomy/tests/custody.rs#L322).
 This was added during execution (the plan let the second custodian follow the vehicle until the
-track dropped). It saves about 25–30 bytes per drone-second, about 6 %, because the drone that held
-slot 1 stops reporting the track; it leaves identity changes, swaps and custody within noise
+track dropped). Over seeds 1–10 it saves 29.5 of 493.8 bytes per drone-second (5.9 %), because the
+drone that held slot 1 stops reporting the track; it leaves identity changes, swaps and custody within noise
 ([attribution record](../releases/m1b-attribution.md)).
 
 **Claims follow renames.** Tracks change identity (§6). The custodian's own slot follows its track
@@ -399,7 +412,8 @@ rule).
 
 **The threshold.** The M1 threshold is set from the first recorded baseline: the mean over seeds
 1–20 (`skein check-custody`) minus two standard errors, rounded down. The owner set 0.80 from the
-plan's baseline (mean 0.8275, giving 0.8085). The shipped code's baseline is mean 0.8283, standard
+plan's baseline (the plan's printed values: mean 0.8275, threshold 0.8085). The shipped code's
+baseline is mean 0.8283, standard
 deviation 0.0401, range 0.7737–0.9188, and mean minus two standard errors 0.8104, which the same
 formula rounds down to 0.81. The gate keeps the owner's 0.80, which the data supports; raising it to
 0.81 is an open owner decision.
@@ -505,7 +519,7 @@ compared over at least 20 paired seeds.
 | Tall ridge (350 m), seeds 1–100 | 97 successes; 3 failures, all missed (0 infeasible, 140 missed ticks) |
 | Crossing, 10 seeds | custody 0.9820; 339 swaps, all with another vehicle within 100 m; 155 custody transfers (294 without hysteresis) |
 | Engine tick, WASM | 0.9273 ms in Node, 1.4181 ms in headed Chromium (budget 3 ms) |
-| Snapshot, end of Valley Watch | 1,111,624 bytes, 888,350 of them coverage grids |
+| Snapshot, end of Valley Watch | 1,111,624 bytes; the 50 coverage grids' cells take 530,450–1,060,900 of them (1–2-byte varints) |
 | Seek ahead of simulated time | 1,378.0 ms per 1,000 ticks (budget 500 ms per seek: missed) |
 
 ---
@@ -518,9 +532,9 @@ compared over at least 20 paired seeds.
 | Search is staleness, not probability | a lost vehicle is searched for like any stale cell | road-aware probability map | spec §6.10 trigger |
 | The forecast takes the straightest branch | vehicles choose routes the forecast cannot know | multi-hypothesis forecast | when handoffs at junctions fail |
 | One slot per drone (bundle length 1) | a drone cannot cover two vehicles driving together | longer bundles (full CBBA) | if M5 shows the need |
-| The Ridge Handoff metric rests on 49 handoffs | 51 of 100 seeds had one custodian throughout | a world that forces a relay | M5 |
+| The Ridge Handoff metric rests on 49 seeds with more than one custodian in the window | 51 of 100 seeds had one custodian throughout | a world that forces a relay | M5 |
 | A lone custodian sinks out of view flying to a lower point at a tall ridge | 350 m: 97 of 100; all 3 losses missed, none infeasible; the plan's two height fixes raised Valley Watch identity changes (prototype: 135.8 and 135.0 against 123.2 over seeds 1–10) | transit-aware positioning: score a point by what the drone sees on the way there | M1c or M5 |
-| Snapshots are 1,111,624 bytes, and seeking ahead is slow | coverage grids 888,350 bytes; 1,378.0 ms per 1,000 ticks | thin snapshots, delta-encode coverage, look-ahead simulation | M1c |
+| Snapshots are 1,111,624 bytes, and seeking ahead is slow | coverage grids 530,450–1,060,900 bytes (bound from the encoding); 1,378.0 ms per 1,000 ticks (M1a: 607.7 ms on Valley Watch (M0); Valley Watch (M1)'s tick is 2.2× (M0)'s in Node WASM) | thin snapshots, delta-encode coverage, look-ahead simulation | M1c |
 | The channel is ideal | leases and semilattices are untested under loss; three latent claim-gossip items (release note) | partitions, loss and relays | M2 |
 | One platform type | — | per-class planners and flight models | M4 |
 | Overconfident while maneuvering | straight-road maneuvering NEES 8.740 | IMM | spec §6.10 trigger |
@@ -561,19 +575,25 @@ track (3, 0)".
 <details><summary><b>4. How do fifty drones agree on who holds a slot without a coordinator?</b></summary>
 
 Each drone keeps the latest claim from every drone and applies one deterministic rule: highest
-unexpired bid wins, ties to the lower id. The claim table merges last-writer-wins per holder, which is
-again a semilattice, so two drones that have heard the same claims derive the same winners.
+unexpired bid wins, ties to the lower id. The claim table keeps each holder's newest claim. While
+all copies of a claim are identical that is again a semilattice, so two drones that have heard the
+same claims derive the same winners. (A copy re-gossiped after a local rename can differ; on M1b's
+channel the original always arrives first, but under M2's delays arrival order would decide: §4.)
 Disagreement only lasts while gossip is in flight, and the property test checks that all drones end
 up agreeing.
 </details>
 
 <details><summary><b>5. Why does the auction stop? Prove it terminates on static bids.</b></summary>
 
-A drone takes a held slot only with a bid above the holder's by 10 %, so every change of hands raises
-that slot's winning bid by at least that factor. Bids lie in [0.01, 1], so each slot changes hands at
-most ⌊ln 100 / ln 1.1⌋ = 48 times, and there are finitely many slots. The property test checks a much
-tighter bound, `drones × slots + 2` rounds; 5,000 random cases settled in 2.16 rounds on average and 5
-at worst. With moving bids there is no such proof; hysteresis and leases keep it stable in practice.
+A drone takes a held slot only with a bid above the holder's by 10 %, and a holder lets go only when
+outbid, so each slot's winning bid rises strictly at every change of hands. Each drone has one fixed
+bid per slot, so no bid wins the same slot twice: each slot changes hands fewer times than there are
+drones, and there are finitely many slots. The argument needs no bound on the bids themselves, which
+matters: shipped bids reach 2.1 in a priority-2 area and have no positive floor. (In the property
+test, whose bids lie in [0.01, 1], the margin alone also caps it at ⌊ln 100 / ln 1.1⌋ = 48 changes
+per slot.) The property test checks settling within `drones × slots + 2` rounds; 5,000 random cases
+settled in 2.16 rounds on average and 5 at worst. With moving bids there is no such proof; hysteresis
+and leases keep it stable in practice.
 </details>
 
 <details><summary><b>6. Two drones claim the same free slot in the same round. What happens?</b></summary>
@@ -753,8 +773,8 @@ Third: the forecast's single guess at junctions.
 Its slot count drops from two to one. The drone holding (or handing over) slot 1 notices at its next
 allocation round, releases the slot and goes back to search with `SlotRetired` in its record; slot 0's
 custodian is unaffected, so no make-before-break is needed. Without it, the second custodian followed
-the vehicle and kept reporting until the track dropped. Measured over seeds 1–10, retiring saves about
-6 % of bytes per drone-second and changes nothing else beyond noise. Boundary flicker was checked
+the vehicle and kept reporting until the track dropped. Measured over seeds 1–10, retiring saves 29.5
+of 493.8 bytes per drone-second (5.9 %) and changes nothing else beyond noise. Boundary flicker was checked
 too: 2 of 51 retirements re-opened within 10 s, so a grace period buys nothing.
 </details>
 
@@ -774,8 +794,9 @@ By measuring, over paired seeds. Disabling all three execution-time changes repr
 prototype exactly (seed 1: 0.8725, 111 identity changes, 90 swaps), so any difference is theirs.
 Over seeds 1–20 the shipped code and the plan differ by +0.9 ± 4.1 identity changes, −1.1 ± 3.6 swaps
 and +0.0009 ± 0.0014 custody: noise. Seed 1 alone swings from 111 to 177 identity changes across
-trivial variants. The one real effect is the slot release's saving of about 6 % of bytes per
-drone-second. The lesson: never compare identity metrics between code versions on one seed.
+trivial variants. The one real effect is on message load: over seeds 1–20 the shipped code sends 24.2
+fewer bytes per drone-second than the plan's 486.0 (about 5 %), which the variants trace to the slot
+release. The lesson: never compare identity metrics between code versions on one seed.
 </details>
 
 ---
@@ -823,12 +844,34 @@ custodian was when line of sight broke.
 
 ```bash
 sed 's/"hysteresis": 0.1,/"hysteresis": 0.0,/' scenarios/crossing.json > scenarios/crossing-no-hysteresis.json
-for s in 1 2 3 4 5 6 7 8 9 10; do ./target/release/skein run --scenario scenarios/crossing-no-hysteresis.json --seed $s | grep custody_transfers; done
+mkdir -p target/try
+for name in crossing crossing-no-hysteresis; do
+  for s in 1 2 3 4 5 6 7 8 9 10; do
+    ./target/release/skein run --scenario scenarios/$name.json --seed $s --out target/try/$name-$s.json > /dev/null
+  done
+done
 rm scenarios/crossing-no-hysteresis.json
+python - <<'EOF'
+import json
+for name in ['crossing', 'crossing-no-hysteresis']:
+    runs = [json.load(open(f'target/try/{name}-{s}.json', encoding='utf-8')) for s in range(1, 11)]
+    e = [r['evaluation'] for r in runs]
+    print(name, 'transfers', [r['metrics']['custody_transfers'] for r in runs],
+          'custody', sum(x['custody_fraction'] for x in e) / 10,
+          'identity changes', sum(x['id_changes'] for x in e), 'swaps', sum(x['swaps'] for x in e))
+EOF
 ```
 
-Custody transfers over seeds 1–10 rise from 155 to 294 (seed 1: 14 to 17), and every seed rises:
-slots change hands for bids that are barely better. Mean custody falls from 0.9820 to 0.9723.
+It prints:
+
+```text
+crossing transfers [14, 17, 10, 12, 20, 11, 13, 17, 23, 18] custody 0.9820958333333334 identity changes 390 swaps 339
+crossing-no-hysteresis transfers [17, 34, 35, 35, 27, 29, 27, 24, 36, 30] custody 0.9723666666666666 identity changes 349 swaps 305
+```
+
+Custody transfers over seeds 1–10 rise from 155 to 294, and every seed rises: slots change hands for
+bids that are barely better. Mean custody falls from 0.9820 to 0.9723, while identity changes and
+swaps do not rise.
 
 ---
 
