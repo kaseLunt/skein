@@ -1,7 +1,8 @@
 //! Crossing vehicles: global nearest neighbour can swap identities where tracks meet (spec §6.10
 //! names JPDA or multiple-hypothesis tracking as the upgrade). These tests count swaps and print
 //! them for the release note (`cargo test -p skein-autonomy --test crossing -- --nocapture`);
-//! they gate only on the tracker keeping one track per vehicle.
+//! they gate only on the tracker keeping one confirmed track per vehicle while the vehicles are
+//! more than 100 m apart (ticks 100 and 300).
 
 mod common;
 
@@ -25,8 +26,18 @@ fn nearest(tracks: &[Track], p: Vec2) -> Option<TrackId> {
         .map(|(id, _)| id)
 }
 
+/// Confirmed tracks within 30 m of `p`.
+fn confirmed_near(tracks: &[Track], p: Vec2) -> usize {
+    tracks
+        .iter()
+        .filter(|t| t.is_confirmed() && (t.est.pos() - p).norm() < 30.0)
+        .count()
+}
+
 /// Two vehicles pass the drone's position at the same moment (tick 150). Returns how many of
 /// the two vehicles are held by a different track identity after the crossing than before.
+/// At ticks 100 and 300, when the vehicles are more than 100 m apart in both tests, the drone
+/// must hold exactly two confirmed tracks, one within 30 m of each vehicle.
 fn swaps(seed: u64, a: fn(f64) -> Vec2, b: fn(f64) -> Vec2) -> usize {
     let w = world();
     let mut p = Perception::new(Role::Drone);
@@ -53,6 +64,19 @@ fn swaps(seed: u64, a: fn(f64) -> Vec2, b: fn(f64) -> Vec2) -> usize {
         }
         sort_detections(&mut dets);
         p.step_drone(&drone_view(&w, k, 1, CENTER, &[], &dets));
+        if k == 100 || k == 300 {
+            assert!((a(t) - b(t)).norm() > 100.0);
+            let confirmed = p.tracks().iter().filter(|t| t.is_confirmed()).count();
+            let near = [
+                confirmed_near(p.tracks(), a(t)),
+                confirmed_near(p.tracks(), b(t)),
+            ];
+            assert_eq!(
+                (near, confirmed),
+                ([1, 1], 2),
+                "seed {seed}, tick {k}: one confirmed track per vehicle"
+            );
+        }
         if k == 100 {
             before = [nearest(p.tracks(), a(t)), nearest(p.tracks(), b(t))];
         }
