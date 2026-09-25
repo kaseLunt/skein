@@ -440,7 +440,8 @@ impl Sim {
     }
 }
 
-const SNAPSHOT_FORMAT: u32 = 1;
+/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state).
+const SNAPSHOT_FORMAT: u32 = 2;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
