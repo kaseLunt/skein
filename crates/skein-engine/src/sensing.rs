@@ -6,7 +6,7 @@ use skein_model::geom::{Vec2, Vec3};
 use skein_model::msg::NodeId;
 use skein_model::params::SensorParams;
 use skein_model::rng::{self, Stream};
-use skein_model::sensor::{Detection, observable, sort_detections};
+use skein_model::sensor::{Detection, TARGET_HEIGHT_M, observable, sort_detections};
 use skein_model::terrain::Terrain;
 
 /// What the sensors look at this tick.
@@ -23,6 +23,25 @@ pub struct SensingInput<'a> {
 /// vehicles are added.
 pub fn pair_key(drone: NodeId, vehicle: u32) -> u64 {
     (u64::from(drone) << 32) | u64::from(vehicle)
+}
+
+/// The covariance a detection reports, computed the way the drone itself could compute it: from
+/// its own sensor position and the measured detection point, with public params and public
+/// terrain. This must NOT use the true range — the true range is truth the drone does not have
+/// (spec §4.2, principle 3), and reporting `sigma(true range)²` would let autonomy invert the
+/// reported covariance to recover the true range, a truth oracle across the information boundary
+/// (Codex cross-model review, spec §11). When M4 adds navigation drift, `sensor_pos` here must
+/// become the drone's navigation estimate of its own position, not its true position.
+fn reported_covariance(
+    p: &SensorParams,
+    terrain: &Terrain,
+    sensor_pos: Vec3,
+    measured: Vec2,
+) -> [[f64; 2]; 2] {
+    let measured_point = measured.with_up(terrain.height_at(measured) + TARGET_HEIGHT_M);
+    let r_meas = (sensor_pos - measured_point).norm();
+    let sigma_rep = p.sigma(r_meas);
+    [[sigma_rep * sigma_rep, 0.0], [0.0, sigma_rep * sigma_rep]]
 }
 
 /// Fill `out[i]` with the detections of the `i`-th sensor and set `detected[v]` when any sensor
@@ -54,10 +73,11 @@ pub fn sense(
                         draw(Stream::SensorNoise, i + 1),
                     )
             };
+            let measured = ground + Vec2::new(noise(0), noise(2));
             list.push(Detection {
                 tick: input.tick,
-                pos: ground + Vec2::new(noise(0), noise(2)),
-                cov: [[sigma * sigma, 0.0], [0.0, sigma * sigma]],
+                pos: measured,
+                cov: reported_covariance(p, input.terrain, pos, measured),
             });
             detected[v] = true;
         }
@@ -99,7 +119,15 @@ mod tests {
                 let e = d.pos.e - 1500.0;
                 sum += e;
                 sum_sq += e * e;
-                assert_eq!(d.cov, [[64.0, 0.0], [0.0, 64.0]]);
+                // The reported covariance comes from the measured geometry, not the true 500 m
+                // range: recompute it independently from the detection's own reported position.
+                let measured_point = d.pos.with_up(terrain.height_at(d.pos) + TARGET_HEIGHT_M);
+                let r_meas = (sensor - measured_point).norm();
+                let sigma_rep = params.sigma(r_meas);
+                assert_eq!(
+                    d.cov,
+                    [[sigma_rep * sigma_rep, 0.0], [0.0, sigma_rep * sigma_rep]]
+                );
             }
         }
         let rate = f64::from(hits) / n as f64;
@@ -109,6 +137,51 @@ mod tests {
         assert!(
             mean.abs() < 0.2 && (sd - 8.0).abs() < 0.25,
             "mean {mean}, sd {sd}"
+        );
+    }
+
+    #[test]
+    fn reported_covariance_matches_a_public_recomputation_and_differs_from_true_range_sigma() {
+        let terrain = flat();
+        let params = SensorParams::default();
+        // Straight down, 500 m slant range to the target point 2 m above the ground.
+        let sensor = Vec3::new(1500.0, 1500.0, 602.0);
+        let vehicle = [Vec2::new(1500.0, 1500.0)];
+        let true_range = 500.0;
+        let true_sigma = params.sigma(true_range);
+        let true_cov = [
+            [true_sigma * true_sigma, 0.0],
+            [0.0, true_sigma * true_sigma],
+        ];
+        let mut out = vec![Vec::new()];
+        let mut detected = vec![false];
+        let mut found_a_moved_case = false;
+        for tick in 0..200 {
+            let input = SensingInput {
+                seed: 3,
+                tick,
+                params: &params,
+                terrain: &terrain,
+                vehicles: &vehicle,
+            };
+            sense(&input, [(1, sensor)].into_iter(), &mut out, &mut detected);
+            let Some(d) = out[0].first() else { continue };
+            // Recompute the reported covariance the way autonomy could: from the sensor's own
+            // position, the detection's reported position, public params and public terrain —
+            // never from the true range.
+            let measured_point = d.pos.with_up(terrain.height_at(d.pos) + TARGET_HEIGHT_M);
+            let r_meas = (sensor - measured_point).norm();
+            let sigma_rep = params.sigma(r_meas);
+            let expected = [[sigma_rep * sigma_rep, 0.0], [0.0, sigma_rep * sigma_rep]];
+            assert_eq!(d.cov, expected, "tick {tick}");
+            if (r_meas - true_range).abs() > 1e-6 {
+                found_a_moved_case = true;
+                assert_ne!(d.cov, true_cov, "tick {tick}");
+            }
+        }
+        assert!(
+            found_a_moved_case,
+            "no tick's noise moved the measured point off the true range"
         );
     }
 
