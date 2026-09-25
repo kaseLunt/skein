@@ -28,6 +28,11 @@ Table values are truncated to four decimal places for readability; source figure
 
 Valley Watch's custody fraction is M1's first recorded baseline (spec §13).
 
+Custody follows spec §6.8 literally: a track holds a vehicle when the vehicle's true position is inside
+the track's own 3σ gate, and that gate grows with the track's covariance, so an old track with a wide
+covariance can "hold" a vehicle hundreds of metres away (`crates/skein-engine/src/evaluator.rs`). Whether
+to cap track age for custody is an owner / M1b decision to make before the M1 custody threshold is fixed.
+
 ## Estimator consistency
 - Filter alone, truth from its own model (`the_filter_is_consistent_when_the_truth_follows_its_model`):
   NEES and NIS inside their two-sided 95 % bounds.
@@ -41,6 +46,10 @@ Valley Watch's custody fraction is M1's first recorded baseline (spec §13).
   for maneuvers covers accelerations a steady vehicle does not make; above 4 while maneuvering: the IMM
   upgrade case (spec §6.10). Spec §13's exit criterion is gated on the upper bound only (no overconfidence);
   the lower-bound reading above is reported for context, not gated.
+- The evaluator samples NEES (here and in the table above) only while the vehicle is held, that is with its
+  true position inside the 3σ gate of its associated operator track. That truncates the overconfident tail,
+  so reported NEES is conditioned on custody and biased low; the truncated share is bounded by
+  1 − custody fraction (`crates/skein-engine/src/evaluator.rs`).
 
 ## Crossing vehicles (`cargo test -p skein-autonomy --test crossing -- --nocapture`)
 ```
@@ -89,23 +98,51 @@ backward and does not delete the tick-4,400–10,900 snapshots already taken, so
 | 500 | 11508.203800000001 µs | skein bench --ticks 500 --drones 500 |
 
 ## Honest limits
-- Every drone that sees a vehicle reports it (no custody until M1b), so fusion dominates the tick.
+- Every drone that sees a vehicle reports it (no custody until M1b).
+- Report fusion matches a report to a local track by identity first, without a distance gate, which
+  departs from spec §6.3 ("associated to local tracks by gated Mahalanobis distance"). One identity can
+  name different vehicles at different nodes, and a final-review probe (not committed) found cases where
+  identity-first fusion blends the estimates of different vehicles this way. Resolving cross-node identity
+  collisions, and whether to gate identity matches, is an M1b design item.
 - Identity swaps concentrate where vehicles drive within 100 m of one another (Valley Watch: 134 of 138
   swaps); M0 vehicles have no following model and can overlap on shared roads. JPDA or
   multiple-hypothesis tracking is the upgrade (spec §6.10).
 - An instant reversal at a dead end occasionally breaks a track; the old track keeps its velocity and
   fades out over 30 s beside the new one.
-- Vehicles driving side by side 12 m or less apart were merged into one track, and at 16 m or more they
-  were tracked separately, in a reviewer probe during the Task 7 review (σ = 5 m detections, same
-  velocity) — not a committed test; it is a resolution limit of this sensor noise and merge gate (the
-  JPDA/MHT upgrade case, spec §6.10).
+- A vehicle that first appears within about 16 m of a vehicle a drone already tracks (at σ = 5 m
+  detections) is absorbed into that track and never gets its own: a track born from one detection takes
+  the detection's position covariance (25 m² here) and an unknown velocity, which puts it inside the
+  full-state merge gate of the established track the tick it is born. Tracks that already exist stay
+  separate at that spacing. Measured with noiseless detections (declared σ = 5 m), vehicle A tracked alone
+  for 5 s, then vehicle B appearing beside it at the same velocity
+  (`crates/skein-autonomy/tests/tracking.rs::a_vehicle_first_seen_close_beside_a_tracked_one_is_absorbed_into_its_track`,
+  `cargo test -p skein-autonomy --test tracking -- --nocapture`):
+  ```
+  vehicle B first seen 8 m beside tracked vehicle A: 1 track(s) at the end
+  vehicle B first seen 12 m beside tracked vehicle A: 1 track(s) at the end
+  vehicle B first seen 16 m beside tracked vehicle A: 1 track(s) at the end
+  vehicle B first seen 17 m beside tracked vehicle A: 2 track(s) at the end
+  vehicle B first seen 20 m beside tracked vehicle A: 2 track(s) at the end
+  vehicle B first seen 20 m beside A, then held 12 m beside it: 2 track(s) at the end
+  ```
+  JPDA or multiple-hypothesis tracking is the upgrade (spec §6.10).
 - Valley Watch vehicle 7 is never detected (custody 0, no first detection —
   `docs/metrics/valley-watch-m0.json`).
-- Seeking ahead of simulated time costs about 608 ms per 1,000 re-simulated ticks (mean over the three
-  ahead-of-simulated-time seeks above: 6,417.599999964237 ms over 10,560 ticks) and misses the 500 ms
+- Seeking ahead of simulated time costs 607.7 ms per 1,000 re-simulated ticks (6,417.599999964237 ms over
+  10,560 ticks, the three ahead-of-simulated-time seeks above; 607.727… truncated) and misses the 500 ms
   budget. Proposed fix (M1c): a background look-ahead simulation in the worker that fills snapshots ahead
   of playback.
 
 ## Rough edges
 - A tight ellipse (2σ ≈ 10 m) is smaller than a pixel at the default camera distance; the fixed-size
   centre marker keeps each track visible until M1c's screen-space symbols.
+
+## Carried forward
+- M1b: cross-node identity collisions and whether identity matches are gated; the custody definition,
+  including a track-age cap, before the custody threshold is fixed; fusion cost scales with reporters ×
+  receivers (custody should reduce it).
+- M2: preserve the original `sent_tick` through relays or add a state tick to `TrackReport`, then
+  de-duplicate to the freshest copy; drop reports whose source is the receiving node; bump
+  `SNAPSHOT_FORMAT` whenever `SimState` changes.
+- M1c: the frame stride check verifies stride but not field order; tracks beyond 256 are not drawn while
+  the HUD counts them; parameter sanity ranges so absurd values fail with the field name.
