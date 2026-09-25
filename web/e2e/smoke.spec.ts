@@ -2,9 +2,19 @@ import { type BrowserContext, expect, test } from '@playwright/test';
 
 type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: number } };
 
+interface TestDroneInfo {
+  record: { activity: string; slot: unknown; alternatives: unknown[]; claims: unknown[]; reason: unknown };
+}
+
 interface TestStore {
   getState(): {
-    curr: { tick: number; drones: Float32Array; vehicles: Float32Array; tracks: Float32Array } | null;
+    curr: {
+      tick: number;
+      drones: Float32Array;
+      vehicles: Float32Array;
+      tracks: Float32Array;
+      links: Float32Array;
+    } | null;
     session: {
       durationTicks: number;
       drones: number;
@@ -12,7 +22,11 @@ interface TestStore {
       scenario: { name: string };
       frameStrides: Record<string, number>;
     } | null;
-    transport: { send(input: PatrolInput): void; query(kind: 'digest', id: number): Promise<string> } | null;
+    transport: {
+      send(input: PatrolInput): void;
+      query(kind: 'digest', id: number): Promise<string>;
+      query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
+    } | null;
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -103,6 +117,32 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   expect(seen.floats % 11).toBe(0);
   expect(seen.strides).toEqual({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 });
   await expect(page.getByTestId('tracks')).not.toHaveText('0 tracks');
+  expect(errors).toEqual([]);
+});
+
+test('Valley Watch draws custody links and explains a custodian', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  // A headless run (skein run, seed 1) has its first custodian within the first two seconds.
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0, undefined, {
+    timeout: 30_000,
+  });
+  const result = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    const links = Array.from(s.curr!.links);
+    // LINK_STRIDE (4): drone, origin, seq, kind.
+    const info = await s.transport!.query('drone', links[0]);
+    return { floats: links.length, info };
+  });
+  expect(result.floats % 4).toBe(0);
+  expect(['Custody', 'Handover']).toContain(result.info!.record.activity);
+  expect(result.info!.record.slot).not.toBeNull();
+  expect(result.info!.record.alternatives.length).toBeGreaterThan(0);
+  expect(result.info!.record.alternatives.length).toBeLessThanOrEqual(3);
   expect(errors).toEqual([]);
 });
 

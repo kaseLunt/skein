@@ -4,6 +4,7 @@ import type { SessionInfo } from '../transport/types';
 import { tileCenter } from './coords';
 import { Drones } from './Drones';
 import { GroundStation } from './GroundStation';
+import { Links } from './Links';
 import { Roads } from './Roads';
 import { Terrain } from './Terrain';
 import { Tracks } from './Tracks';
@@ -26,6 +27,7 @@ export function Scene({ session }: { session: SessionInfo }) {
       <GroundStation session={session} />
       <Vehicles session={session} />
       <Tracks />
+      <Links session={session} />
       <Drones session={session} />
       <OrbitControls target={center} maxPolarAngle={Math.PI * 0.48} makeDefault />
     </Canvas>
