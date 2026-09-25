@@ -4,6 +4,7 @@
 //! decision uses arrives through a `LocalView` or a `StationView`.
 
 pub mod patrol;
+pub mod search;
 pub mod station;
 pub mod track;
 

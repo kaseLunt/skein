@@ -1,0 +1,135 @@
+//! Search (spec §6.4). Each drone keeps a coverage grid of the last tick every cell was observed,
+//! by itself or by a teammate whose gossip it received. Merging takes the maximum, so it is
+//! idempotent and order-independent. A searching drone flies to the cell with the best
+//! `staleness × area priority ÷ travel cost`, penalized near teammates' announced search goals.
+//! Staleness saturates, `s / (s + staleness_half_s)`, so a search score lies on the same 0–1
+//! scale as a custody bid and the decision record can rank them together.
+
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec2;
+use skein_model::mission::CellGrid;
+use skein_model::sensor::observable;
+use skein_model::view::{Alternative, LocalView};
+
+/// The last tick each grid cell was observed; 0 means never (tick 0 is never simulated).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Coverage {
+    seen: Vec<u32>,
+}
+
+fn tick32(tick: u64) -> u32 {
+    u32::try_from(tick).unwrap_or(u32::MAX)
+}
+
+impl Coverage {
+    pub fn new(grid: &CellGrid) -> Self {
+        Self {
+            seen: vec![0; grid.len()],
+        }
+    }
+
+    /// The tick `cell` was last observed, 0 if never.
+    pub fn seen(&self, cell: u32) -> u64 {
+        self.seen.get(cell as usize).map_or(0, |&t| u64::from(t))
+    }
+
+    /// Merge a teammate's gossip: the cells it observed at `tick`.
+    pub fn merge(&mut self, tick: u64, cells: &[u32]) {
+        let t = tick32(tick);
+        for &c in cells {
+            if let Some(s) = self.seen.get_mut(c as usize)
+                && *s < t
+            {
+                *s = t;
+            }
+        }
+    }
+
+    /// This drone's own coverage update: test one interleaved subset of the footprint cells
+    /// (`update` picks which) for observability from the drone's position, mark those observed
+    /// now and write them into `out` for gossip.
+    pub fn observe(&mut self, view: &LocalView<'_>, update: u64, out: &mut Vec<u32>) {
+        let grid = &view.mission.grid;
+        let p = view.search;
+        let here = view.nav.pos;
+        let stride = u64::from(p.footprint_stride);
+        let mut near = Vec::new();
+        grid.cells_within(here.horiz(), p.footprint_m, &mut near);
+        out.clear();
+        let t = tick32(view.tick);
+        for cell in near {
+            let (c, r) = (cell % grid.cols, cell / grid.cols);
+            if !(u64::from(c) + u64::from(r) + update).is_multiple_of(stride) {
+                continue;
+            }
+            let center = grid.center(cell);
+            if observable(view.sensor, view.map.terrain, here, center).is_some() {
+                self.seen[cell as usize] = t;
+                out.push(cell);
+            }
+        }
+    }
+}
+
+/// Up to three best search cells from `here` at `tick`, best first, as decision-record
+/// alternatives. `teammates` are teammates' announced search goals. The current `goal`, if
+/// any, is also scored and returned separately so the caller can compare against it.
+pub fn best_cells(
+    view: &LocalView<'_>,
+    coverage: &Coverage,
+    teammates: &[Vec2],
+    goal: Option<u32>,
+) -> (Vec<Alternative>, Option<Alternative>) {
+    let grid = &view.mission.grid;
+    let p = view.search;
+    let here = view.nav.pos.horiz();
+    let mut near = vec![false; grid.len()];
+    let mut cells = Vec::new();
+    for &t in teammates {
+        grid.cells_within(t, p.teammate_radius_m, &mut cells);
+        for &c in &cells {
+            near[c as usize] = true;
+        }
+    }
+    let mut best: Vec<Alternative> = Vec::with_capacity(4);
+    let mut current = None;
+    for sc in &view.mission.search_cells {
+        let seen = coverage.seen(sc.cell);
+        // A cell nobody has observed is as stale as a cell can be.
+        let staleness_s = (seen > 0).then(|| view.tick.saturating_sub(seen) as f64 * view.dt);
+        let travel_cost = 1.0 + (grid.center(sc.cell) - here).norm() / p.travel_scale_m;
+        let penalty = if near[sc.cell as usize] {
+            p.teammate_factor
+        } else {
+            1.0
+        };
+        let urgency = staleness_s.map_or(1.0, |s| s / (s + p.staleness_half_s));
+        let score = urgency * sc.priority / travel_cost * penalty;
+        let alt = Alternative::Search {
+            cell: sc.cell,
+            priority: sc.priority,
+            staleness_s,
+            travel_cost,
+            penalty,
+            score,
+        };
+        if Some(sc.cell) == goal {
+            current = Some(alt);
+        }
+        // Keep the three best; ties keep the earlier (lower) cell.
+        let at = best.partition_point(|b| b.score() >= score);
+        if at < 3 {
+            best.insert(at, alt);
+            best.truncate(3);
+        }
+    }
+    (best, current)
+}
+
+/// The cell index of a search alternative.
+pub fn cell_of(alt: &Alternative) -> Option<u32> {
+    match alt {
+        Alternative::Search { cell, .. } => Some(*cell),
+        Alternative::Hold { .. } => None,
+    }
+}
