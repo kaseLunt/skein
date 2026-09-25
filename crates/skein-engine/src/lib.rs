@@ -3,6 +3,7 @@
 pub mod channel;
 pub mod evaluator;
 pub mod frame;
+pub mod handoff;
 pub mod kinematics;
 pub mod scenario;
 pub mod sensing;

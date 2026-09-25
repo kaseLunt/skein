@@ -1,0 +1,13 @@
+{
+  "format": "skein-terrain-v1",
+  "name": "ridge-handoff",
+  "cols": 201,
+  "rows": 101,
+  "cell_m": 20.0,
+  "height_scale_m": 0.1,
+  "height_offset_m": 500.0,
+  "heights": "height.u16",
+  "provenance": {
+    "generator": "skein_engine::testworld"
+  }
+}

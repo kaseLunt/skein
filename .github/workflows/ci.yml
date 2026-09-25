@@ -36,6 +36,8 @@ jobs:
         run: bash tools/parity/parity.sh
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
+      - name: Ridge Handoff, 100 seeds (spec §13)
+        run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
 
   web:
     runs-on: ubuntu-latest

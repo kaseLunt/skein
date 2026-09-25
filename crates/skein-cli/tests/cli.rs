@@ -1,7 +1,10 @@
 use skein_cli::{
-    bench_los, digest_stream, load_bundle, read_inputs, run, test_worlds, write_test_world,
+    bench_los, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run, test_worlds,
+    write_test_world,
 };
-use skein_engine::testworld::{crossing_bundle, straight_road_bundle, test_ridges_bundle};
+use skein_engine::testworld::{
+    crossing_bundle, ridge_handoff_bundle, straight_road_bundle, test_ridges_bundle,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -47,6 +50,10 @@ fn loads_the_committed_scenarios_like_the_generator() {
     assert_eq!(
         load_bundle(&scenarios.join("crossing.json")).unwrap(),
         crossing_bundle()
+    );
+    assert_eq!(
+        load_bundle(&scenarios.join("ridge-handoff.json")).unwrap(),
+        ridge_handoff_bundle()
     );
 }
 
@@ -148,11 +155,39 @@ fn writes_the_test_world_files() {
     let tmp = std::env::temp_dir().join("skein-cli-world");
     let _ = std::fs::remove_dir_all(&tmp);
     let written = write_test_world(&tmp).unwrap();
-    assert_eq!(written.len(), 12);
-    for name in ["test-ridges", "straight-road", "crossing"] {
+    assert_eq!(written.len(), 16);
+    for name in ["test-ridges", "straight-road", "ridge-handoff", "crossing"] {
         assert!(
             load_bundle(&tmp.join(format!("{name}.json"))).is_ok(),
             "{name}"
         );
     }
+}
+
+#[test]
+fn the_ridge_handoff_check_reports_every_seed() {
+    let s = handoff(&Arc::new(ridge_handoff_bundle()), 1, 4);
+    assert_eq!(
+        (s.seeds, s.crossings, s.successes, s.no_crossing),
+        (4, 4, 4, 0)
+    );
+    assert_eq!(s.success_fraction, 1.0);
+    assert!(s.failures.is_empty());
+}
+
+#[test]
+fn the_tall_ridge_diagnostic_classifies_every_lost_tick() {
+    assert_eq!(ridge_world(150.0).unwrap(), ridge_handoff_bundle());
+    assert!(ridge_world(0.0).is_err() && ridge_world(f64::NAN).is_err());
+    // Seeds 5 and 6 on a 350 m ridge include a crossing in which the vehicle is lost.
+    let s = handoff(&Arc::new(ridge_world(350.0).unwrap()), 5, 2);
+    assert_eq!((s.seeds, s.crossings), (2, 2));
+    assert!(s.successes < s.crossings, "{s:?}");
+    assert_eq!(
+        s.failed_infeasible + s.failed_missed,
+        s.crossings - s.successes
+    );
+    let lost: u64 = s.failures.iter().map(|c| c.lost_ticks()).sum();
+    assert!(lost > 0);
+    assert_eq!(s.infeasible_ticks + s.missed_ticks, lost);
 }

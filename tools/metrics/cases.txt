@@ -2,4 +2,5 @@
 test-ridges scenarios/test-ridges.json 1
 straight-road scenarios/straight-road.json 1
 valley-watch-m0 scenarios/valley-watch-m0.json 1
+ridge-handoff scenarios/ridge-handoff.json 1
 crossing scenarios/crossing.json 1

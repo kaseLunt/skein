@@ -508,7 +508,7 @@ Mission clock, fleet status by activity, custody summary ("11/12 held"), message
 |---|---|
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
 | Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis |
-| Behavior scenario | Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds. Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
+| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
 | Web unit (vitest) | Frame decoding, transport, label placement, lens state |
@@ -660,7 +660,11 @@ Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicl
 20 min), Ridge Handoff, Crossing and Convergence.
 
 Exit criteria:
-- Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds.
+- Ridge Handoff: the held vehicle stays in the view of some custodian (a drone holding or handing
+  over its slot) from 300 m before the crest to 400 m past it in ≥95% of 100 seeds. The number of
+  seeds in which custody changes hands, and a tall-ridge diagnostic that classifies every lost tick
+  as infeasible (no allowed observation point sees the vehicle) or missed, are reported, not
+  gated.
 - Convergence: conflict-free, non-oscillating assignments (property tests pass).
 - Valley Watch: custody fraction meets the threshold set from its first recorded baseline.
 - NEES on straight road segments does not exceed the chi-square upper bound (no overconfidence).

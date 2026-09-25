@@ -6,12 +6,15 @@
 //! - `straight-road`: a flat 4 × 1 km strip with one straight 3.6 km road along its middle, one
 //!   vehicle and three drones patrolling the strip: the setting for the NEES consistency check
 //!   (spec §13) and fusion behaviour tests. The vehicle turns back at each dead end.
+//! - `ridge-handoff`: a 4 × 2 km tile split by a ridge 150 m high that one road crosses, one
+//!   vehicle and five custody drones: custody must stay in sight across the ridge (spec §8.1).
 //! - `crossing`: a flat 3 km square with two roads crossing at its center, four vehicles and six
 //!   custody drones: identity swaps where vehicles meet (spec §8.1).
 
 use crate::scenario::{FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec};
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
+use skein_model::mission::MissionArea;
 use skein_model::msg::PatrolArea;
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::roads::{RoadClass, RoadGraph};
@@ -198,6 +201,132 @@ pub fn straight_road_files() -> TestWorldFiles {
 
 pub fn straight_road_bundle() -> ScenarioBundle {
     bundle(&straight_road_files())
+}
+
+pub const RIDGE_HANDOFF_NAME: &str = "ridge-handoff";
+const RIDGE_COLS: u32 = 201;
+const RIDGE_ROWS: u32 = 101;
+const RIDGE_CELL: f64 = 20.0;
+const RIDGE_FLOOR_M: f64 = 500.0;
+/// East coordinate of the ridge's crest line, m.
+pub const RIDGE_CREST_E: f64 = 2000.0;
+/// Height of the committed world's ridge above the valley floor, m.
+pub const RIDGE_HEIGHT_M: f64 = 150.0;
+const RIDGE_HALF_WIDTH_M: f64 = 900.0;
+/// North coordinate of the road that crosses the ridge, m.
+pub const RIDGE_ROAD_N: f64 = 1000.0;
+
+/// A north–south ridge rising `ridge_m` above a flat floor, 1.8 km wide at its foot.
+fn ridge_height(e: f64, ridge_m: f64) -> f64 {
+    let x = (e - RIDGE_CREST_E) / RIDGE_HALF_WIDTH_M;
+    if x.abs() >= 1.0 {
+        RIDGE_FLOOR_M
+    } else {
+        RIDGE_FLOOR_M + ridge_m * (0.5 + 0.5 * libm::cos(core::f64::consts::PI * x))
+    }
+}
+
+fn square(name: &str, e0: f64, e1: f64, n0: f64, n1: f64) -> MissionArea {
+    MissionArea {
+        name: name.to_owned(),
+        priority: 1.0,
+        polygon: vec![
+            Vec2::new(e0, n0),
+            Vec2::new(e1, n0),
+            Vec2::new(e1, n1),
+            Vec2::new(e0, n1),
+        ],
+    }
+}
+
+/// `ridge-handoff` (spec §8.1): a 4 × 2 km tile split by a ridge 150 m high. One road runs west to
+/// east over the crest; the vehicle starts on its western half. Five drones launch on the crest
+/// and search both valleys. A custodian in one valley loses sight of the vehicle soon after it
+/// passes the crest, unless it climbs over with it; either the custodian follows or a drone beyond
+/// the ridge takes over, and the vehicle must stay in sight throughout.
+pub fn ridge_handoff_files() -> TestWorldFiles {
+    ridge_handoff_files_with(RIDGE_HEIGHT_M)
+}
+
+/// The Ridge Handoff world with a ridge `ridge_m` high. Only the committed 150 m world is a gate;
+/// taller ridges are the diagnostic of `skein handoff --ridge-height`.
+pub fn ridge_handoff_files_with(ridge_m: f64) -> TestWorldFiles {
+    let header = TerrainHeader {
+        format: TERRAIN_FORMAT.to_owned(),
+        name: RIDGE_HANDOFF_NAME.to_owned(),
+        cols: RIDGE_COLS,
+        rows: RIDGE_ROWS,
+        cell_m: RIDGE_CELL,
+        height_scale_m: SCALE,
+        height_offset_m: RIDGE_FLOOR_M,
+        heights: "height.u16".to_owned(),
+        provenance: Some(serde_json::json!({ "generator": "skein_engine::testworld" })),
+    };
+    let mut heights_m = Vec::with_capacity((RIDGE_COLS * RIDGE_ROWS) as usize);
+    for _ in 0..RIDGE_ROWS {
+        for c in 0..RIDGE_COLS {
+            heights_m.push(ridge_height(f64::from(c) * RIDGE_CELL, ridge_m));
+        }
+    }
+    let (west, crest, east) = (
+        Vec2::new(300.0, RIDGE_ROAD_N),
+        Vec2::new(RIDGE_CREST_E, RIDGE_ROAD_N),
+        Vec2::new(3700.0, RIDGE_ROAD_N),
+    );
+    let roads = RoadGraph::from_parts(
+        vec![west, crest, east],
+        vec![
+            (0, 1, RoadClass::Secondary, line(west, crest)),
+            (1, 2, RoadClass::Secondary, line(crest, east)),
+        ],
+    )
+    .expect("the ridge road is valid");
+    let launch = Vec2::new(RIDGE_CREST_E, RIDGE_ROAD_N);
+    let scenario = Scenario {
+        format: SCENARIO_FORMAT.to_owned(),
+        name: "Ridge Handoff".to_owned(),
+        terrain: "tiles/ridge-handoff/tile.json".to_owned(),
+        roads: "tiles/ridge-handoff/roads.json".to_owned(),
+        duration_s: 400.0,
+        ground_station: Vec2::new(RIDGE_CREST_E, 1900.0),
+        fleet: FleetSpec {
+            count: 5,
+            launch_center: launch,
+            launch_radius: 300.0,
+            policy: Policy::Custody,
+        },
+        vehicles: VehicleSpec {
+            count: 1,
+            start_edges: vec![0],
+        },
+        patrol: PatrolArea {
+            center: launch,
+            radius: 1000.0,
+        },
+        areas: vec![
+            square("West valley", 0.0, RIDGE_CREST_E, 0.0, 2000.0),
+            square("East valley", RIDGE_CREST_E, 4000.0, 0.0, 2000.0),
+        ],
+        drone: DroneParams::default(),
+        sensor: SensorParams::default(),
+        tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
+    };
+    TestWorldFiles {
+        scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
+        terrain_header_json: serde_json::to_string_pretty(&header).expect("header serializes"),
+        heights: encode_heights(&heights_m, RIDGE_FLOOR_M, SCALE),
+        roads_json: roads.to_json(),
+    }
+}
+
+pub fn ridge_handoff_bundle() -> ScenarioBundle {
+    bundle(&ridge_handoff_files())
+}
+
+pub fn ridge_handoff_bundle_with(ridge_m: f64) -> ScenarioBundle {
+    bundle(&ridge_handoff_files_with(ridge_m))
 }
 
 pub const CROSSING_NAME: &str = "crossing";
