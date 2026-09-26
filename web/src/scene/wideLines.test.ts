@@ -48,6 +48,30 @@ describe('wideLines', () => {
     expect(w.geometry.instanceCount).toBe(2);
   });
 
+  test('uploading a count sends only those segments, as one update range reused every frame', () => {
+    const w = wideLines(4, { ...style, color: MASK_INK, vertexColors: true });
+    const colors = (w.geometry.getAttribute('instanceColorStart') as InterleavedBufferAttribute).data;
+    const [positionVersion, colorVersion] = [instances(w).version, colors.version];
+    uploadWideLines(w, 2);
+    expect(instances(w).updateRanges).toEqual([{ start: 0, count: 12 }]);
+    expect(colors.updateRanges).toEqual([{ start: 0, count: 12 }]);
+    expect([instances(w).version, colors.version]).toEqual([positionVersion + 1, colorVersion + 1]);
+    // Another upload before the render replaces the range, with the same object (the frame loop
+    // allocates nothing), and the count is capped at the capacity.
+    const range = instances(w).updateRanges[0];
+    uploadWideLines(w, 9);
+    expect(instances(w).updateRanges).toEqual([{ start: 0, count: 24 }]);
+    expect(instances(w).updateRanges[0]).toBe(range);
+    // Nothing to draw, nothing to send: a zero-length range would make WebGL2 send the whole array.
+    uploadWideLines(w, 0);
+    expect(instances(w).version).toBe(positionVersion + 2);
+    // Without a count, the whole buffer.
+    uploadWideLines(w);
+    expect(instances(w).updateRanges).toEqual([]);
+    expect(colors.updateRanges).toEqual([]);
+    expect(instances(w).version).toBe(positionVersion + 3);
+  });
+
   test('a vertex-coloured layer keeps its colours in place and uploads them with its positions', () => {
     const w = wideLines(2, { ...style, color: MASK_INK, vertexColors: true });
     const colors = (w.geometry.getAttribute('instanceColorStart') as InterleavedBufferAttribute).data;

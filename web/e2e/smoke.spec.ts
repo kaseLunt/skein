@@ -257,6 +257,9 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
     { id: selection!.id!, x: target!.x, y: target!.y },
   );
   expect(picked).toBeLessThanOrEqual(14);
+  // A press on the stage chrome is not a click on the map: the selection stays.
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(selection);
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
 
@@ -282,13 +285,25 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
   await page.mouse.click(stage.x + empty!.x, stage.y + empty!.y);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
 
-  // A drag that starts on a drone pans the map and selects nothing. The map pans with the pointer,
-  // so the drone is still under it at the release: a drag taken for a click would select it.
+  // A drag that starts on a drone and comes back to where it started pans the map there and back
+  // and selects nothing, though it ends where it began. The map pans with the pointer, so the drone
+  // is under it again at the release: a drag taken for a click would select it.
   await page.mouse.move(stage.x + target!.x, stage.y + target!.y);
   await page.mouse.down();
   await page.mouse.move(stage.x + target!.x + 40, stage.y + target!.y + 30, { steps: 5 });
+  await page.mouse.move(stage.x + target!.x, stage.y + target!.y, { steps: 5 });
   await page.mouse.up();
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await page.waitForTimeout(100);
+  const back = await page.evaluate(
+    ({ id, x, y }) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
+      return Infinity;
+    },
+    { id: target!.id, x: target!.x, y: target!.y },
+  );
+  expect(back).toBeLessThanOrEqual(14);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

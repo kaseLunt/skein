@@ -52,9 +52,9 @@ export function Links() {
       c.trackCount,
       LIFT_M,
     );
-    // The links move every frame, so their positions are uploaded every frame.
-    uploadWideLines(scratch.custody);
-    uploadWideLines(scratch.handover);
+    // The links move every frame, so the segments drawn are uploaded every frame.
+    uploadWideLines(scratch.custody, n.custody);
+    uploadWideLines(scratch.handover, n.handover);
     const { width, height } = state.size;
     showWideLines(scratch.custody, n.custody, width, height);
     showWideLines(scratch.handover, n.handover, width, height);

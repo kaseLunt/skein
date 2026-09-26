@@ -1,9 +1,11 @@
-/** Kinds of drawn symbol that can be picked and labelled. */
+import { MAX_DRONES, MAX_TRACKS } from './frameCache';
+
+/** Kinds of drawn symbol that are labelled; drones and tracks can also be picked. */
 export const MARK = { drone: 1, track: 2, station: 3, ghost: 4 } as const;
 export type MarkKind = (typeof MARK)[keyof typeof MARK];
 
-/** Most symbols tracked on screen per frame. */
-export const MAX_MARKS = 1024;
+/** Most symbols tracked on screen per frame: the ground station, every track and every drone. */
+export const MAX_MARKS = 1 + MAX_TRACKS + MAX_DRONES;
 
 /**
  * Where each symbol landed on screen this frame, in CSS pixels from the stage's top-left, for
@@ -24,14 +26,15 @@ export const marks = {
 export type Marks = typeof marks;
 
 /**
- * The mark nearest to (x, y) within `radius` px, among visible drones, tracks and the ground
- * station, or −1. Ties keep the later mark, the one drawn on top.
+ * The mark nearest to (x, y) within `radius` px among the visible drones and tracks, the symbols
+ * that can be selected, or −1. The ground station and truth ghosts are never picked, so they
+ * cannot take a click meant for a drone beside them. Ties keep the later mark, the one drawn on top.
  */
 export function pick(m: Marks, x: number, y: number, radius: number): number {
   let best = -1;
   let bestD = radius * radius;
   for (let i = 0; i < m.count; i++) {
-    if (!m.visible[i] || m.kind[i] === MARK.ghost) continue;
+    if (!m.visible[i] || (m.kind[i] !== MARK.drone && m.kind[i] !== MARK.track)) continue;
     const dx = m.x[i] - x;
     const dy = m.y[i] - y;
     const d = dx * dx + dy * dy;

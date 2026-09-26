@@ -120,9 +120,9 @@ export function Tracks() {
       f.setMatrixAt(i, obj.matrix);
       f.setColorAt(i, color);
     }
-    // The tracks move every frame, so both layers are uploaded every frame.
-    uploadWideLines(res.outline);
-    uploadWideLines(res.leader);
+    // The tracks move every frame, so the segments drawn are uploaded every frame.
+    uploadWideLines(res.outline, s);
+    uploadWideLines(res.leader, c.trackCount);
     const { width, height } = state.size;
     showWideLines(res.outline, s, width, height);
     showWideLines(res.leader, c.trackCount, width, height);

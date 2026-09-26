@@ -34,4 +34,14 @@ describe('pick', () => {
     expect(pick(m, 50, 50, 5)).toBe(-1);
     expect(pick(m, 60, 60, 5)).toBe(3);
   });
+
+  test('never picks the ground station, which cannot be selected, so it cannot hide a drone beside it', () => {
+    const m = scene([
+      [MARK.drone, 110, 100],
+      [MARK.station, 100, 100],
+    ]);
+    // The station is nearer, but the drone within the radius wins.
+    expect(pick(m, 101, 100, 14)).toBe(0);
+    expect(pick(m, 90, 100, 14)).toBe(-1);
+  });
 });

@@ -28,7 +28,10 @@ export function newFrameCache() {
     /** Rendered frames since the start: a layer can tell whether it already saw this one. */
     version: 0,
     tick: 0,
-    /** The drones' own state (activity codes), in id order. */
+    /**
+     * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
+     * every lens takes the symbol state from here (plan departure 5).
+     */
     drones: new Float32Array(MAX_DRONES * DRONE_STRIDE),
     droneCount: 0,
     /** The ground station's picture of its fleet: where the operator sees each drone, ascending by id. */

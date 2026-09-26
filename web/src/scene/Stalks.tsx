@@ -34,7 +34,7 @@ export function Stalks() {
       p[s + 4] = c.fleet[o + FLEET.u];
       p[s + 5] = -n;
     }
-    uploadWideLines(lines);
+    uploadWideLines(lines, c.fleetCount);
     showWideLines(lines, c.fleetCount, state.size.width, state.size.height);
   });
 

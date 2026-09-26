@@ -1,33 +1,37 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { useStore } from '../state/store';
+import { type Selection, useStore } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
-import { type FrameCache, MAX_TRACKS, findFleet, frameCache } from './frameCache';
+import { type FrameCache, MAX_DRONES, MAX_TRACKS, findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
-import { MARK, MAX_MARKS, marks } from './marks';
+import { MARK, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
-import { SYMBOLS, cellOf, droneCell, droneState, trackCell } from './symbolGeometry';
+import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, droneState, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 
 /** Symbols draw after every line layer, over everything. */
 export const SYMBOL_RENDER_ORDER = 20;
-/** Most symbol instances drawn per frame. */
-const CAPACITY = MAX_MARKS;
-/** A drone's foot is drawn only when its stalk is at least this long on screen, px. */
-const FOOT_MIN_STALK_PX = 12;
+/**
+ * Most symbol instances in a frame, the worst case of `writeSymbols`: the ground station, a foot
+ * and a frame for every drone, every track, and the selected symbol drawn again with its ring.
+ */
+export const SYMBOL_CAPACITY = 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2;
 /** The foot marks the ground under a drone, quieter than the drone itself. */
 const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
 const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection') };
 
-/** The atlas cell for drone `id`'s activity in the display frame (drones are listed in id order from 1). */
+/**
+ * The atlas cell for drone `id`'s activity in the display frame (drones are listed in id order
+ * from 1). The state is drone state, not station knowledge (plan departure 5).
+ */
 function droneCellOf(c: FrameCache, id: number): number {
   const d = id - 1;
   return droneCell(droneState(d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0));
@@ -39,19 +43,106 @@ function trackCellAt(c: FrameCache, i: number, held: boolean): number {
   return trackCell(held, c.tracks[o + TRACK.age] > FRESH_S, c.tracks[o + TRACK.high] === 1);
 }
 
+/** `writeSymbols`' working buffers and colours, allocated once. */
+export function newSymbolScratch() {
+  return {
+    /** Per track of the display frame: 1 when a custody link reaches it. */
+    held: new Uint8Array(MAX_TRACKS),
+    friendly: new THREE.Color(COLORS.friendly),
+    selection: new THREE.Color(COLORS.selection),
+    trackColor: new THREE.Color(),
+  };
+}
+
+export type SymbolScratch = ReturnType<typeof newSymbolScratch>;
+
+/** A point in three.js coordinates. */
+export interface Anchor {
+  x: number;
+  y: number;
+  z: number;
+}
+
 /**
- * Every symbol in one draw call (spec §7.2, §9 rule 2): the ground station, each drone's foot on
- * the ground, the operator picture's tracks, the fleet as the ground station sees it and the
- * selection ring, in that order, so later ones draw on top. Each is a constant-size screen-space
- * sprite with a dark halo. Where each lands on screen is published in `marks` for picking and
- * labels. Reads the display frame (`frameCache`) and projects through the camera the rig draws
- * with (`view.camera`).
+ * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
+ * order (later ones on top): the ground station at `station`, each drone's foot, the operator
+ * picture's tracks, the fleet as the ground station sees it, then the selected symbol again with
+ * its ring. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
+ */
+export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, selection: Selection | null): void {
+  w.put(station.x, station.y, station.z, CELL.station, s.friendly, 1, MARK.station);
+
+  // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
+  // the foot clear of the drone's frame.
+  for (let i = 0; i < c.fleetCount; i++) {
+    const o = i * FLEET_STRIDE;
+    const e = c.fleet[o + FLEET.e];
+    const n = c.fleet[o + FLEET.n];
+    const ground = c.fleetGround[i];
+    if (w.screenDistance(e, c.fleet[o + FLEET.u], -n, e, ground, -n) >= FOOT_MIN_STALK_PX) {
+      w.put(e, ground, -n, CELL.foot, s.friendly, FOOT_ALPHA, 0);
+    }
+  }
+
+  // Tracks: held when a custody link reaches them (spec §7.2).
+  s.held.fill(0, 0, c.trackCount);
+  for (let i = 0; i + LINK_STRIDE <= c.links.length; i += LINK_STRIDE) {
+    const t = findTrack(c.tracks, c.trackCount, c.links[i + LINK.origin], c.links[i + LINK.seq]);
+    if (t >= 0) s.held[t] = 1;
+  }
+  for (let i = 0; i < c.trackCount; i++) {
+    const o = i * TRACK_STRIDE;
+    trackColorInto(s.trackColor, c.tracks[o + TRACK.age]);
+    const e = c.tracks[o + TRACK.e];
+    const n = c.tracks[o + TRACK.n];
+    const u = c.tracks[o + TRACK.u] + LIFT_M;
+    w.put(e, u, -n, trackCellAt(c, i, s.held[i] === 1), s.trackColor, 1, MARK.track, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]);
+  }
+
+  // The fleet where the ground station sees it; each symbol's state is the drone's own activity,
+  // drone state rather than station knowledge (plan departure 5).
+  for (let i = 0; i < c.fleetCount; i++) {
+    const o = i * FLEET_STRIDE;
+    const id = c.fleet[o + FLEET.id];
+    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], droneCellOf(c, id), s.friendly, 1, MARK.drone, id);
+  }
+
+  // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
+  if (selection?.kind === 'drone') {
+    const f = findFleet(c.fleet, c.fleetCount, selection.id);
+    if (f >= 0) {
+      const o = f * FLEET_STRIDE;
+      const e = c.fleet[o + FLEET.e];
+      const n = c.fleet[o + FLEET.n];
+      const u = c.fleet[o + FLEET.u];
+      w.put(e, u, -n, droneCellOf(c, selection.id), s.friendly, 1, 0);
+      w.put(e, u, -n, CELL.selection, s.selection, 1, 0);
+    }
+  } else if (selection?.kind === 'track') {
+    const t = findTrack(c.tracks, c.trackCount, selection.origin, selection.seq);
+    if (t >= 0) {
+      const o = t * TRACK_STRIDE;
+      const e = c.tracks[o + TRACK.e];
+      const n = c.tracks[o + TRACK.n];
+      const u = c.tracks[o + TRACK.u] + LIFT_M;
+      trackColorInto(s.trackColor, c.tracks[o + TRACK.age]);
+      w.put(e, u, -n, trackCellAt(c, t, s.held[t] === 1), s.trackColor, 1, 0);
+      w.put(e, u, -n, CELL.selection, s.selection, 1, 0);
+    }
+  }
+}
+
+/**
+ * Every symbol in one draw call (spec §7.2, §9 rule 2), each a constant-size screen-space sprite
+ * with a dark halo, written by `writeSymbols`. Where each lands on screen is published in `marks`
+ * for picking and labels. Reads the display frame (`frameCache`) and projects through the camera
+ * the rig draws with (`view.camera`).
  */
 export function Symbols({ session }: { session: SessionInfo }) {
   const res = useMemo(() => {
     const atlas = buildSymbolAtlas();
     const material = spriteMaterial(atlas, Math.ceil(SYMBOLS.length / ATLAS_COLS));
-    const writer = new SymbolWriter(CAPACITY, marks);
+    const writer = new SymbolWriter(SYMBOL_CAPACITY, marks);
     const quad = new THREE.PlaneGeometry(1, 1);
     const geometry = new THREE.InstancedBufferGeometry();
     geometry.setIndex(quad.getIndex());
@@ -65,17 +156,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.frustumCulled = false;
     mesh.renderOrder = SYMBOL_RENDER_ORDER;
-    return {
-      atlas,
-      material,
-      geometry,
-      mesh,
-      writer,
-      held: new Uint8Array(MAX_TRACKS),
-      friendly: new THREE.Color(COLORS.friendly),
-      selection: new THREE.Color(COLORS.selection),
-      trackColor: new THREE.Color(),
-    };
+    return { atlas, material, geometry, mesh, writer, scratch: newSymbolScratch() };
   }, []);
   useEffect(
     () => () => {
@@ -86,7 +167,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     },
     [res],
   );
-  const station = useMemo(() => {
+  const station = useMemo((): Anchor => {
     const { e, n } = session.scenario.ground_station;
     const { header, heights } = session.terrain;
     return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n };
@@ -100,72 +181,10 @@ export function Symbols({ session }: { session: SessionInfo }) {
       res.geometry.instanceCount = 0;
       return;
     }
-    const c = frameCache;
-    const w = res.writer;
     const { width, height } = state.size;
-    const { selection } = useStore.getState();
-    w.begin(camera, width, height);
-    w.put(station.x, station.y, station.z, CELL.station, res.friendly, 1, MARK.station);
-
-    // A foot marks the ground under a drone only where its stalk shows: looking straight down, the
-    // foot would sit inside the drone's frame and read as the idle marker.
-    for (let i = 0; i < c.fleetCount; i++) {
-      const o = i * FLEET_STRIDE;
-      const e = c.fleet[o + FLEET.e];
-      const n = c.fleet[o + FLEET.n];
-      const ground = c.fleetGround[i];
-      if (w.screenDistance(e, c.fleet[o + FLEET.u], -n, e, ground, -n) >= FOOT_MIN_STALK_PX) {
-        w.put(e, ground, -n, CELL.foot, res.friendly, FOOT_ALPHA, 0);
-      }
-    }
-
-    // Tracks: held when a custody link reaches them (spec §7.2).
-    res.held.fill(0, 0, c.trackCount);
-    for (let i = 0; i + LINK_STRIDE <= c.links.length; i += LINK_STRIDE) {
-      const t = findTrack(c.tracks, c.trackCount, c.links[i + LINK.origin], c.links[i + LINK.seq]);
-      if (t >= 0) res.held[t] = 1;
-    }
-    for (let i = 0; i < c.trackCount; i++) {
-      const o = i * TRACK_STRIDE;
-      trackColorInto(res.trackColor, c.tracks[o + TRACK.age]);
-      const e = c.tracks[o + TRACK.e];
-      const n = c.tracks[o + TRACK.n];
-      const u = c.tracks[o + TRACK.u] + LIFT_M;
-      w.put(e, u, -n, trackCellAt(c, i, res.held[i] === 1), res.trackColor, 1, MARK.track, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]);
-    }
-
-    // The fleet where the ground station sees it; the state from each drone's activity.
-    for (let i = 0; i < c.fleetCount; i++) {
-      const o = i * FLEET_STRIDE;
-      const id = c.fleet[o + FLEET.id];
-      w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], droneCellOf(c, id), res.friendly, 1, MARK.drone, id);
-    }
-
-    // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
-    if (selection?.kind === 'drone') {
-      const f = findFleet(c.fleet, c.fleetCount, selection.id);
-      if (f >= 0) {
-        const o = f * FLEET_STRIDE;
-        const e = c.fleet[o + FLEET.e];
-        const n = c.fleet[o + FLEET.n];
-        const u = c.fleet[o + FLEET.u];
-        w.put(e, u, -n, droneCellOf(c, selection.id), res.friendly, 1, 0);
-        w.put(e, u, -n, CELL.selection, res.selection, 1, 0);
-      }
-    } else if (selection?.kind === 'track') {
-      const t = findTrack(c.tracks, c.trackCount, selection.origin, selection.seq);
-      if (t >= 0) {
-        const o = t * TRACK_STRIDE;
-        const e = c.tracks[o + TRACK.e];
-        const n = c.tracks[o + TRACK.n];
-        const u = c.tracks[o + TRACK.u] + LIFT_M;
-        trackColorInto(res.trackColor, c.tracks[o + TRACK.age]);
-        w.put(e, u, -n, trackCellAt(c, t, res.held[t] === 1), res.trackColor, 1, 0);
-        w.put(e, u, -n, CELL.selection, res.selection, 1, 0);
-      }
-    }
-
-    res.geometry.instanceCount = w.finish();
+    res.writer.begin(camera, width, height);
+    writeSymbols(res.writer, frameCache, res.scratch, station, useStore.getState().selection);
+    res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });
 

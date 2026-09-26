@@ -17,6 +17,24 @@ export const HALO_PX = LINE_PX.symbolHalo;
 
 const C = BOX_PX / 2;
 
+/** The friendly air frame's half width and half height, CSS px: an 18 × 14 frame about the anchor. */
+const ARCH_HALF_W = 9;
+const ARCH_HALF_H = 7;
+/** The radius of the dot that marks the ground under a drone, CSS px. */
+const FOOT_RADIUS_PX = 2;
+/** How far a symbol's halo reaches past the centre line of its stroke, CSS px. */
+const HALO_REACH_PX = STROKE_PX / 2 + HALO_PX;
+/** Clear ground between a drone's frame and its foot, halo to halo, CSS px. */
+const FOOT_GAP_PX = 5;
+/**
+ * A drone's foot is drawn only where its stalk is at least this long on screen, px: the drone
+ * frame's halo reaches `ARCH_HALF_H + HALO_REACH_PX` below the anchor, the foot's halo
+ * `FOOT_RADIUS_PX + HALO_REACH_PX` around the foot, and `FOOT_GAP_PX` of ground lies between.
+ * Shorter, the foot would touch the frame, or sit inside it looking straight down and read as the
+ * idle marker.
+ */
+export const FOOT_MIN_STALK_PX = ARCH_HALF_H + HALO_REACH_PX + FOOT_GAP_PX + FOOT_RADIUS_PX + HALO_REACH_PX;
+
 export type Point = [number, number];
 
 /** One outline to stroke (optionally filled or dashed). */
@@ -50,7 +68,7 @@ function arch(): Point[] {
   const pts: Point[] = [];
   for (let k = 0; k <= 24; k++) {
     const t = (Math.PI * k) / 24;
-    pts.push([C + 9 * Math.cos(t), C + 7 - 14 * Math.sin(t)]);
+    pts.push([C + ARCH_HALF_W * Math.cos(t), C + ARCH_HALF_H - 2 * ARCH_HALF_H * Math.sin(t)]);
   }
   return pts;
 }
@@ -171,7 +189,7 @@ export const SYMBOLS: SymbolSpec[] = [
   },
   // The ring's halo outlines it without hiding the selected symbol inside.
   { name: 'selection', shapes: [shape(circle(13))], attention: [], halo: true, backed: false },
-  { name: 'foot', shapes: [shape(circle(2, 12), { fill: 1 })], attention: [], halo: true, backed: true },
+  { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true },
 ];
 
 const INDEX = new Map(SYMBOLS.map((s, i) => [s.name, i]));

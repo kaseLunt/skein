@@ -1,4 +1,4 @@
-import type { InterleavedBufferAttribute } from 'three';
+import type { InterleavedBuffer, InterleavedBufferAttribute } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -18,6 +18,13 @@ export interface WideLines {
   positions: Float32Array;
   colors: Float32Array | null;
   capacity: number;
+  /** The update range `uploadWideLines` gives each buffer, one object each, reused every upload. */
+  ranges: { positions: UpdateRange; colors: UpdateRange };
+}
+
+interface UpdateRange {
+  start: number;
+  count: number;
 }
 
 export interface WideLineStyle {
@@ -59,7 +66,7 @@ export function wideLines(capacity: number, style: WideLineStyle): WideLines {
   line.frustumCulled = false;
   line.renderOrder = style.renderOrder;
   geometry.instanceCount = 0;
-  return { line, geometry, material, positions, colors, capacity };
+  return { line, geometry, material, positions, colors, capacity, ranges: { positions: { start: 0, count: 0 }, colors: { start: 0, count: 0 } } };
 }
 
 /** Lines that never change: `segments` (six floats each) copied in and uploaded once. */
@@ -71,10 +78,29 @@ export function staticWideLines(segments: Float32Array, style: WideLineStyle): W
   return w;
 }
 
-/** Send `positions` (and `colors`) to the GPU at the next render. Call it after rewriting them, and only then. */
-export function uploadWideLines(w: WideLines): void {
-  (w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data.needsUpdate = true;
-  if (w.colors) (w.geometry.getAttribute('instanceColorStart') as InterleavedBufferAttribute).data.needsUpdate = true;
+/**
+ * Send `positions` (and `colors`) to the GPU at the next render: the first `count` segments, or
+ * all of them without a count. Call it after rewriting them, and only then. A dynamic layer passes
+ * the segments it wrote, so the upload follows what is drawn rather than the capacity; with none,
+ * nothing is sent (a zero-length range would make WebGL2 send the whole array).
+ */
+export function uploadWideLines(w: WideLines, count?: number): void {
+  const floats = count === undefined ? -1 : Math.max(0, Math.min(count, w.capacity)) * 6;
+  if (floats === 0) return;
+  send((w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data, w.ranges.positions, floats);
+  if (w.colors) send((w.geometry.getAttribute('instanceColorStart') as InterleavedBufferAttribute).data, w.ranges.colors, floats);
+}
+
+/** Flag `data` for upload: its first `floats` values through `range`, or all of it when `floats` is negative. */
+function send(data: InterleavedBuffer, range: UpdateRange, floats: number): void {
+  data.clearUpdateRanges();
+  if (floats > 0) {
+    range.count = floats;
+    // The same range object every time: `addUpdateRange` would allocate one per call. The
+    // renderer uploads the ranges listed here and clears the list.
+    data.updateRanges.push(range);
+  }
+  data.needsUpdate = true;
 }
 
 /** Draw the first `count` segments on a canvas `width × height` px. Every frame; uploads nothing. */
