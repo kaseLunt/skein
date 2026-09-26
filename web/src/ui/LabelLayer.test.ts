@@ -10,7 +10,6 @@ import {
   newLabelState,
   placeLabels,
   pooled,
-  refreshTexts,
   writeLabels,
 } from './LabelLayer';
 import { MAX_LABELS } from './labelSolver';
@@ -111,19 +110,8 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 searching']]);
   });
 
-  test('a seek within 500 ms of the last refresh waits for the tick; one after it shows the new figures', () => {
-    const st = newLabelState(measure);
-    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
-    const seven = scene([...six, drone(7, 110, 130, ACTIVITY.search)]);
-    frame(st, scene(six), 'mid', 0);
-    refreshTexts(st, 499);
-    frame(st, seven, 'mid', 499);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['6 searching']);
-    refreshTexts(st, 500);
-    frame(st, seven, 'mid', 500);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
-  });
-
+  // A seek frame gets no refresh of its own: the regular tick is the only one, so a dragged timeline
+  // changes the figures at most twice a second, and a seek's new figures show at the next tick.
   test('while the timeline is dragged, no two refreshes are closer than 500 ms, and figures change only on one', () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
@@ -135,7 +123,6 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     // A seek on every input event, 30 ms apart, for three seconds; each lands a frame.
     for (let k = 0, t = 0; t <= 3000; k++, t += 30) {
       const before = st.refreshedAt;
-      refreshTexts(st, t);
       frame(st, scenes[k % 2], 'mid', t);
       if (st.refreshedAt !== before) refreshes.push(t);
       const text = labelsOf(st, 'badge')[0].text.line1;

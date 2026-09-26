@@ -9,7 +9,6 @@ import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks'
 import { trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { type Selection, useStore } from '../state/store';
-import type { Frame } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
@@ -35,12 +34,6 @@ const PAD_Y = 1;
 const MAX_BUCKET_SIDE = 64;
 /** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
 const MAX_CHROME = 16;
-/**
- * A seek refreshes the texts at once only if the last refresh is at least this old, ms: the text
- * tick, so figures change at most twice a second in every case (spec §9 rule 7), however fast the
- * timeline is dragged (a seek on every input event). A seek that comes sooner waits for the tick.
- */
-const SEEK_REFRESH_MS = TEXT_REFRESH_MS;
 /** Text widths kept before the cache starts afresh. */
 const MAX_WIDTHS = 4096;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -327,16 +320,6 @@ export function collectLabels(
   }
 }
 
-/**
- * After a seek at `now`, recompute every text on the next frame if the last refresh is at least
- * `SEEK_REFRESH_MS` old; otherwise the next tick shows the jump, at most one tick after the last
- * refresh. Either way no two refreshes come closer than the tick, so a dragged timeline cannot
- * make the figures change faster than twice a second.
- */
-export function refreshTexts(st: LabelState, now: number): void {
-  if (now - st.refreshedAt >= SEEK_REFRESH_MS) st.refreshedAt = -Infinity;
-}
-
 /** Add the mission areas' labels, each at its area's centre as `camera` sees it now. */
 export function addAreaLabels(st: LabelState, camera: THREE.Camera, width: number, height: number): void {
   for (let k = 0; k < st.areas.length; k++) {
@@ -602,17 +585,14 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     const st = newLabelState(measure, areas);
     const stage = host.parentElement;
     let chromeAt = -Infinity;
-    let seen: Frame | null = null;
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
       const camera = view.camera;
-      const { curr, selection } = useStore.getState();
-      if (curr !== seen) {
-        seen = curr;
-        // A start or seek frame (no ticks stepped) jumps: its figures show at once.
-        if (curr && curr.stats.ticksStepped === 0) refreshTexts(st, now);
-      }
+      // A start or seek frame gets no refresh of its own: its figures show at the next 500 ms text
+      // tick, like any change, so however fast the timeline is dragged they change at most twice
+      // a second (spec §9 rule 7).
+      const { selection } = useStore.getState();
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage.
         st.b.count = 0;
