@@ -36,11 +36,11 @@ const MAX_BUCKET_SIDE = 64;
 /** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
 const MAX_CHROME = 16;
 /**
- * A seek refreshes the texts at once only if the last refresh is at least this old, ms: dragging
- * the timeline seeks on every input event, and figures then change at most four times a second,
- * the next tick catching up with a seek that came sooner.
+ * A seek refreshes the texts at once only if the last refresh is at least this old, ms: the text
+ * tick, so figures change at most twice a second in every case (spec §9 rule 7), however fast the
+ * timeline is dragged (a seek on every input event). A seek that comes sooner waits for the tick.
  */
-const SEEK_REFRESH_MS = 250;
+const SEEK_REFRESH_MS = TEXT_REFRESH_MS;
 /** Text widths kept before the cache starts afresh. */
 const MAX_WIDTHS = 4096;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -328,10 +328,10 @@ export function collectLabels(
 }
 
 /**
- * After a seek at `now`, recompute every text on the next frame, whatever the tick: the figures
- * jump, and the operator asked for that jump, so the labels show it at once rather than up to a
- * tick late. Within `SEEK_REFRESH_MS` of the last refresh it waits for the tick instead, so a
- * dragged timeline cannot make the figures change at the seek rate.
+ * After a seek at `now`, recompute every text on the next frame if the last refresh is at least
+ * `SEEK_REFRESH_MS` old; otherwise the next tick shows the jump, at most one tick after the last
+ * refresh. Either way no two refreshes come closer than the tick, so a dragged timeline cannot
+ * make the figures change faster than twice a second.
  */
 export function refreshTexts(st: LabelState, now: number): void {
   if (now - st.refreshedAt >= SEEK_REFRESH_MS) st.refreshedAt = -Infinity;
@@ -559,7 +559,7 @@ export function LabelDriver() {
  * tracks that need the operator keep a label; at the middle tier drones not holding custody are
  * badged; near, every drone is labelled with its altitude, as the selected drone is at every tier.
  * Positions are written straight to the DOM, and only what changed; figures change at most twice a
- * second as the simulation runs, and at most four times while the timeline is dragged. Widths are
+ * second, whether the simulation runs or the timeline is dragged. Widths are
  * measured once per text, in the labels' own type.
  */
 export function LabelLayer({ session }: { session: SessionInfo }) {

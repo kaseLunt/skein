@@ -111,30 +111,42 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 searching']]);
   });
 
-  test('after a seek show the new figures at once: the next frame recomputes every text', () => {
-    const st = newLabelState(measure);
-    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
-    frame(st, scene(six), 'mid', 0);
-    refreshTexts(st, 300);
-    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY.search)]), 'mid', 300);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
-  });
-
-  test('while the timeline is dragged, seeks refresh at most every 250 ms and the tick catches up', () => {
+  test('a seek within 500 ms of the last refresh waits for the tick; one after it shows the new figures', () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
     const seven = scene([...six, drone(7, 110, 130, ACTIVITY.search)]);
     frame(st, scene(six), 'mid', 0);
-    // A seek 100 ms after the last refresh: the figures hold.
-    refreshTexts(st, 100);
-    frame(st, seven, 'mid', 100);
+    refreshTexts(st, 499);
+    frame(st, seven, 'mid', 499);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['6 searching']);
-    // Seek after seek within 250 ms of the refresh: still held, until the 500 ms tick.
-    refreshTexts(st, 240);
-    frame(st, seven, 'mid', 240);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['6 searching']);
+    refreshTexts(st, 500);
     frame(st, seven, 'mid', 500);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
+  });
+
+  test('while the timeline is dragged, no two refreshes are closer than 500 ms, and figures change only on one', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    // Each seek lands on a scene whose badge count differs from the last one's.
+    const scenes = [scene(six), scene([...six, drone(7, 110, 130, ACTIVITY.search)])];
+    const refreshes: number[] = [];
+    const changes: number[] = [];
+    let shown = '';
+    // A seek on every input event, 30 ms apart, for three seconds; each lands a frame.
+    for (let k = 0, t = 0; t <= 3000; k++, t += 30) {
+      const before = st.refreshedAt;
+      refreshTexts(st, t);
+      frame(st, scenes[k % 2], 'mid', t);
+      if (st.refreshedAt !== before) refreshes.push(t);
+      const text = labelsOf(st, 'badge')[0].text.line1;
+      if (text !== shown) {
+        changes.push(t);
+        shown = text;
+      }
+    }
+    expect(refreshes.length).toBeGreaterThanOrEqual(6);
+    for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(500);
+    for (const t of changes) expect(refreshes).toContain(t);
   });
 
   test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {
