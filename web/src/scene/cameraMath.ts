@@ -20,6 +20,16 @@ export const TILT_3D = Math.PI / 2 - (35 * Math.PI) / 180;
 export const TOP_DOWN = 1e-4;
 /** The orthographic camera stands this far from its target, m: far above any terrain. */
 export const MAP_HEIGHT_M = 30_000;
+/**
+ * A switch between the modes starts (map → 3D) and ends (3D → map) with the perspective camera
+ * this far from the focus, m, its field of view narrowed to the map's scale there: a telephoto so
+ * nearly orthographic that 300 m of relief shifts by 0.3 %, so the map's picture carries over.
+ * Between that and the 3D view the field of view widens as the camera closes in, the scale at
+ * the focus held (a dolly zoom).
+ */
+export const SWITCH_DISTANCE_M = 100_000;
+/** The perspective camera's near plane in 3D, m. */
+export const PERSP_NEAR_M = 10;
 
 /** Where the camera orbits and from where it looks: spherical about `target` in three.js axes. */
 export interface Pose {
@@ -35,6 +45,13 @@ export interface Pose {
   azimuth: number;
 }
 
+/** The terrain under the cameras: its height at (e, n), m, and the lowest and highest it reaches. */
+export interface Ground {
+  height(e: number, n: number): number;
+  min: number;
+  max: number;
+}
+
 /** The orthographic zoom (px per m) that fits a `tileM` square into the stage with a margin. */
 export function fitZoom(tileM: number, widthPx: number, heightPx: number, marginPx = MAP_MARGIN_PX): number {
   return Math.max(1e-6, Math.min(widthPx - 2 * marginPx, heightPx - 2 * marginPx) / tileM);
@@ -48,6 +65,11 @@ export function distanceForMpp(mpp: number, heightPx: number, fovDeg = FOV_DEG):
 /** Metres per pixel at the target for a perspective camera `distance` away. */
 export function mppAtDistance(distance: number, heightPx: number, fovDeg = FOV_DEG): number {
   return (2 * distance * Math.tan((fovDeg * Math.PI) / 360)) / heightPx;
+}
+
+/** The vertical field of view, degrees, at which a camera `distance` from the focus shows it at `mpp`. */
+export function fovForMpp(mpp: number, heightPx: number, distance: number): number {
+  return (360 / Math.PI) * Math.atan((mpp * heightPx) / (2 * distance));
 }
 
 /** A pose to write into. */
@@ -114,7 +136,7 @@ export function scaleBar(mpp: number): { meters: number; px: number } {
 export function stageCameras(): { ortho: THREE.OrthographicCamera; persp: THREE.PerspectiveCamera } {
   return {
     ortho: new THREE.OrthographicCamera(-1, 1, 1, -1, 100, 2 * MAP_HEIGHT_M),
-    persp: new THREE.PerspectiveCamera(FOV_DEG, 1, 10, 200_000),
+    persp: new THREE.PerspectiveCamera(FOV_DEG, 1, PERSP_NEAR_M, 200_000),
   };
 }
 
@@ -129,6 +151,24 @@ export function frameStage(ortho: THREE.OrthographicCamera, persp: THREE.Perspec
   ortho.bottom = -height / 2;
   ortho.updateProjectionMatrix();
   persp.aspect = width / Math.max(1, height);
+  persp.updateProjectionMatrix();
+}
+
+/**
+ * Narrow or widen `persp`'s field of view so the ground at the focus, `distance` away, shows at
+ * `mpp` metres per pixel: every frame of a switch. The near plane follows the distance, so the
+ * depth buffer keeps its precision 100 km out.
+ */
+export function matchScale(persp: THREE.PerspectiveCamera, mpp: number, heightPx: number, distance: number): void {
+  persp.fov = fovForMpp(mpp, heightPx, distance);
+  persp.near = Math.max(PERSP_NEAR_M, distance / 100);
+  persp.updateProjectionMatrix();
+}
+
+/** Back to 3D's own lens: the 45° field of view and the near plane the orbit works with. */
+export function standardLens(persp: THREE.PerspectiveCamera): void {
+  persp.fov = FOV_DEG;
+  persp.near = PERSP_NEAR_M;
   persp.updateProjectionMatrix();
 }
 
@@ -156,4 +196,76 @@ export function placeMap(ortho: THREE.OrthographicCamera, pose: Pose, mpp: numbe
   ortho.updateProjectionMatrix();
   copyPoseInto(high, pose).distance = MAP_HEIGHT_M;
   placeCamera(ortho, high);
+}
+
+/** The search for the ground along a view ray samples at most this far apart across the ground, m. */
+const GROUND_STEP_M = 5;
+/** A target this close to the ground's height is on it, m. */
+const ON_GROUND_M = 0.01;
+const eye: [number, number, number] = [0, 0, 0];
+
+/**
+ * Slide `pose`'s target along its view ray, from the camera through the target, to where the ray
+ * first meets `ground`, with the camera kept where it stands, so the picture does not move. Writes
+ * the new target and distance into `pose` and returns how far the target moved, m (positive away
+ * from the camera). Leaves `pose` as it is and returns 0 when the target is already on the ground
+ * (even where the camera cannot see it, so a round trip between the modes comes back to the same
+ * focus), when the camera is below the ground, or when the ray never meets it.
+ *
+ * The pans of both controls hold the focus at a fixed level; the terrain under it is often
+ * hundreds of metres above or below (review I2). Scale matching at the focus only means something
+ * on the ground.
+ */
+export function slideToGround(pose: Pose, ground: Ground): number {
+  if (Math.abs(pose.target[1] - ground.height(pose.target[0], -pose.target[2])) <= ON_GROUND_M) return 0;
+  positionInto(eye, pose);
+  const sin = Math.sin(pose.polar);
+  const cos = Math.cos(pose.polar);
+  if (cos <= 1e-9) return 0;
+  // The unit direction from the camera through the target, and the ray's height above the ground.
+  const dx = -sin * Math.sin(pose.azimuth);
+  const dy = -cos;
+  const dz = -sin * Math.cos(pose.azimuth);
+  const above = (t: number) => eye[1] + dy * t - ground.height(eye[0] + dx * t, -(eye[2] + dz * t));
+  // Between these distances the ray passes from the ground's highest level to its lowest.
+  const t0 = Math.max(0, (eye[1] - ground.max) / cos);
+  const t1 = Math.max(t0, (eye[1] - ground.min) / cos);
+  if (above(t0) < 0) return 0;
+  let a = t0;
+  let b = t0;
+  if (above(t0) > 0) {
+    const steps = Math.min(100_000, Math.max(1, Math.ceil(((t1 - t0) * sin) / GROUND_STEP_M)));
+    let i = 1;
+    for (; i <= steps; i++) {
+      b = t0 + ((t1 - t0) * i) / steps;
+      if (above(b) <= 0) break;
+      a = b;
+    }
+    if (i > steps) return 0;
+    // `a` is above the ground and `b` on or below it: halve the gap to a tenth of a millimetre.
+    for (let k = 0; k < 64 && b - a > 1e-4; k++) {
+      const m = (a + b) / 2;
+      if (above(m) > 0) a = m;
+      else b = m;
+    }
+  }
+  const moved = b - pose.distance;
+  pose.target[0] = eye[0] + dx * b;
+  pose.target[1] = eye[1] + dy * b;
+  pose.target[2] = eye[2] + dz * b;
+  pose.distance = b;
+  return moved;
+}
+
+/**
+ * The perspective pose that takes over from the map standing at `map` (its target, tilt and
+ * heading, with the camera above all the ground), into `out`: the focus slid along the map's view
+ * ray onto the ground, which leaves the map's picture as it is, `SWITCH_DISTANCE_M` away. With
+ * `matchScale` at the map's metres per pixel it draws the map's picture.
+ */
+export function perspFromMap(out: Pose, map: Pose, ground: Ground): Pose {
+  copyPoseInto(out, map);
+  slideToGround(out, ground);
+  out.distance = SWITCH_DISTANCE_M;
+  return out;
 }

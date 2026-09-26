@@ -3,6 +3,9 @@ import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { useStore } from '../state/store';
 
+/** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
+const NORTH_RADIUS_PX = 6;
+
 function formatMeters(m: number): string {
   return m >= 1000 ? `${m / 1000} km` : `${m} m`;
 }
@@ -16,7 +19,7 @@ function formatMeters(m: number): string {
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
-  const needle = useRef<HTMLDivElement>(null);
+  const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
 
@@ -27,9 +30,11 @@ export function StageChrome() {
       frame = requestAnimationFrame(tick);
       // Nothing to show until the camera rig has framed the stage.
       if (!view.camera) return;
-      if (view.azimuth !== shown.azimuth && needle.current) {
-        // North stands `azimuth` clockwise from the stage's up.
-        needle.current.style.transform = `rotate(${view.azimuth}rad)`;
+      if (view.azimuth !== shown.azimuth && north.current) {
+        // North stands `azimuth` clockwise from the stage's up; the letter moves there, unturned.
+        const x = NORTH_RADIUS_PX * Math.sin(view.azimuth);
+        const y = -NORTH_RADIUS_PX * Math.cos(view.azimuth);
+        north.current.style.transform = `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
         shown.azimuth = view.azimuth;
       }
       if ((view.mpp !== shown.mpp || view.mode !== shown.mode) && bar.current && barLabel.current) {
@@ -48,7 +53,7 @@ export function StageChrome() {
   return (
     <>
       <div className="compass" role="img" aria-label="North">
-        <div ref={needle} className="needle">
+        <div ref={north} className="north">
           N
         </div>
       </div>

@@ -1,21 +1,30 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import {
+  type Ground,
+  MAP_HEIGHT_M,
   type Pose,
+  SWITCH_DISTANCE_M,
+  TILT_3D,
   TOP_DOWN,
   distanceForMpp,
   easeInOutCubic,
   easeOutQuart,
   fitZoom,
+  fovForMpp,
   frameStage,
   lerpPoseInto,
+  matchScale,
   mppAtDistance,
   newPose,
+  perspFromMap,
   placeCamera,
   placeMap,
   positionInto,
   scaleBar,
+  slideToGround,
   stageCameras,
+  standardLens,
 } from './cameraMath';
 
 /** Where `p` (three.js coordinates) lands through `camera` on a `width × height` stage, CSS px from its top left. */
@@ -28,6 +37,25 @@ function pixel(camera: THREE.Camera, p: THREE.Vector3, width: number, height: nu
 function around(target: Pose['target'], offsets: [number, number][]): THREE.Vector3[] {
   return offsets.map(([e, n]) => new THREE.Vector3(target[0] + e, target[1], target[2] - n));
 }
+
+/** Level ground at `u` metres. */
+const flat = (u: number): Ground => ({ height: () => u, min: u, max: u });
+
+/**
+ * Valley of Fire's shape where it matters (review I2): the tile centre's level, 673 m, where
+ * MapControls' pan keeps the focus, and a plateau 277 m higher, flat within 300 m of
+ * (e 6000, n 4000), its sides falling at 45° to the level by 577 m.
+ */
+const LEVEL = 673;
+const TOP = LEVEL + 277;
+const hills: Ground = {
+  height: (e, n) => {
+    const r = Math.hypot(e - 6000, n - 4000);
+    return r <= 300 ? TOP : Math.max(LEVEL, TOP - (r - 300));
+  },
+  min: LEVEL,
+  max: TOP,
+};
 
 describe('the tactical map', () => {
   test('frames the whole tile with a 24 px margin', () => {
@@ -78,17 +106,136 @@ describe('the tactical map', () => {
         expect(Math.abs(oy - py), `y of ${p.toArray()}`).toBeLessThan(0.5);
       }
     };
-    // Map → 3D: the perspective camera starts at the distance that keeps the map's 13 m per px.
+    // Map → 3D: the first perspective frame, far out with the field of view narrowed to 13 m per px.
     placeMap(ortho, pose, 13);
-    placeCamera(persp, { ...pose, distance: distanceForMpp(13, height) });
+    const start = perspFromMap(newPose(), { ...pose, distance: MAP_HEIGHT_M }, flat(pose.target[1]));
+    matchScale(persp, 13, height, start.distance);
+    placeCamera(persp, start);
     agree();
-    // 3D → map: back straight down at 9 km, the map takes the scale the perspective camera shows.
-    placeCamera(persp, { ...pose, distance: 9000 });
-    placeMap(ortho, pose, mppAtDistance(9000, height));
+    // 3D → map: from an orbit 9 km out the return ends straight down and far out, holding the scale
+    // at the focus, and the map takes that scale.
+    const mpp = mppAtDistance(9000, height);
+    matchScale(persp, mpp, height, SWITCH_DISTANCE_M);
+    placeCamera(persp, { ...pose, distance: SWITCH_DISTANCE_M });
+    placeMap(ortho, pose, mpp);
     agree();
+    // The arrival and the orbit use the 45° lens at the distance that keeps the scale.
+    expect(fovForMpp(13, height, distanceForMpp(13, height))).toBeCloseTo(45, 9);
     // The farthest point stands over 150 px from the target on the stage, as the comment above needs.
     const [a, b] = [pixel(ortho, ground[0], width, height), pixel(ortho, ground[4], width, height)];
     expect(Math.hypot(a[0] - b[0], a[1] - b[1])).toBeGreaterThan(150);
+  });
+
+  test('takes over from the map on the ground at the focus, so the cut holds over high ground', () => {
+    // Zoomed in to 1 m per px over the plateau, with the map's focus left at the centre's level.
+    const [width, height] = [1280, 800];
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, width, height);
+    const map: Pose = { target: [6000, LEVEL, -4000], distance: MAP_HEIGHT_M, polar: TOP_DOWN, azimuth: 0.4 };
+    placeMap(ortho, map, 1);
+    const start = perspFromMap(newPose(), map, hills);
+    matchScale(persp, 1, height, start.distance);
+    placeCamera(persp, start);
+    // Points on the plateau near the focus land on the same pixels on the map and on the first
+    // perspective frame. Scaled for the centre's level instead, they would sit 1.4 times as far out.
+    const plateau = around([6000, TOP, -4000], [
+      [0, 0],
+      [150, 0],
+      [0, -120],
+      [-200, 180],
+    ]);
+    for (const p of plateau) {
+      const [ox, oy] = pixel(ortho, p, width, height);
+      const [px, py] = pixel(persp, p, width, height);
+      expect(Math.abs(ox - px), `x of ${p.toArray()}`).toBeLessThan(0.5);
+      expect(Math.abs(oy - py), `y of ${p.toArray()}`).toBeLessThan(0.5);
+    }
+    // The relief carries over too: valley floor 277 m below the focus and 600 m from it lands
+    // within 2 px of where the map drew it (a camera 966 m away would draw it 134 px nearer the centre).
+    const valley = new THREE.Vector3(6000 + 600, LEVEL, -4000);
+    expect(hills.height(6600, 4000)).toBe(LEVEL);
+    const [vx, vy] = pixel(ortho, valley, width, height);
+    const [wx, wy] = pixel(persp, valley, width, height);
+    expect(Math.hypot(vx - wx, vy - wy), 'the valley point moved, px').toBeLessThan(2);
+    // At the closest zoom the 3D arrival stands well above the plateau, not in it.
+    const close = perspFromMap(newPose(), map, hills);
+    close.polar = TILT_3D;
+    close.distance = distanceForMpp(0.5, height);
+    standardLens(persp);
+    placeCamera(persp, close);
+    const under = hills.height(persp.position.x, -persp.position.z);
+    expect(persp.position.y, 'the camera above the ground under it').toBeGreaterThan(under + 100);
+    expect(persp.position.y, 'the camera above the ground at the focus').toBeGreaterThan(TOP + 100);
+  });
+
+  test('on a tilted map, slides the focus along the view ray onto the ground, so the picture holds', () => {
+    const [width, height] = [1280, 800];
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, width, height);
+    const map: Pose = { target: [6000, LEVEL, -4000], distance: MAP_HEIGHT_M, polar: 0.4, azimuth: 0.4 };
+    placeMap(ortho, map, 1);
+    const start = perspFromMap(newPose(), map, hills);
+    matchScale(persp, 1, height, start.distance);
+    placeCamera(persp, start);
+    const [e, u, n] = [start.target[0], start.target[1], -start.target[2]];
+    expect(u, 'the focus on the ground').toBeCloseTo(hills.height(e, n), 2);
+    // Still under the stage's centre on the map: it slid along the map camera's axis.
+    const focus = new THREE.Vector3(...start.target);
+    const [fx, fy] = pixel(ortho, focus, width, height);
+    expect(Math.abs(fx - width / 2)).toBeLessThan(0.5);
+    expect(Math.abs(fy - height / 2)).toBeLessThan(0.5);
+    // And the scale matches there: a ground point 150 m to the side of the focus, at its depth,
+    // lands 150 px out on both.
+    const right = new THREE.Vector3(Math.cos(map.azimuth), 0, -Math.sin(map.azimuth));
+    const side = focus.clone().addScaledVector(right, 150);
+    const [ox, oy] = pixel(ortho, side, width, height);
+    const [px, py] = pixel(persp, side, width, height);
+    expect(ox - width / 2).toBeCloseTo(150, 3);
+    expect(Math.abs(ox - px)).toBeLessThan(0.5);
+    expect(Math.abs(oy - py)).toBeLessThan(0.5);
+  });
+
+  test('re-pivots a perspective view onto the ground without moving the picture', () => {
+    const [width, height] = [1280, 800];
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, width, height);
+    // A 3D view whose focus floats 600 m above the plateau, as a pan at a fixed level can leave it.
+    const pose: Pose = { target: [6000, LEVEL + 600, -4000], distance: 2000, polar: TILT_3D, azimuth: 1.0 };
+    const before = positionInto([0, 0, 0], pose);
+    placeCamera(persp, pose);
+    const points = around([6000, TOP, -4000], [
+      [0, 0],
+      [400, -300],
+      [-500, 200],
+    ]);
+    const seen = points.map((p) => pixel(persp, p, width, height));
+    const slid = slideToGround(pose, hills);
+    expect(slid, 'slid away from the camera, down to the plateau').toBeGreaterThan(0);
+    const [e, u, n] = [pose.target[0], pose.target[1], -pose.target[2]];
+    expect(u).toBeCloseTo(hills.height(e, n), 2);
+    const after = positionInto([0, 0, 0], pose);
+    for (let i = 0; i < 3; i++) expect(after[i]).toBeCloseTo(before[i], 6);
+    placeCamera(persp, pose);
+    points.forEach((p, i) => {
+      const [x, y] = pixel(persp, p, width, height);
+      expect(x).toBeCloseTo(seen[i][0], 4);
+      expect(y).toBeCloseTo(seen[i][1], 4);
+    });
+  });
+
+  test('leaves a focus already on the ground, even behind a ridge, so a round trip comes back to it', () => {
+    // A 300 m wall between n 3900 and 4000 m; the focus just behind it, seen from the south at 35°.
+    const ridge: Ground = { height: (_e, n) => (n > 3900 && n < 4000 ? 900 : 600), min: 600, max: 900 };
+    const pose: Pose = { target: [6000, 600, -4100], distance: 1000, polar: TILT_3D, azimuth: 0 };
+    expect(slideToGround(pose, ridge)).toBe(0);
+    expect(pose.target).toEqual([6000, 600, -4100]);
+    expect(pose.distance).toBe(1000);
+    // Lifted off the ground, the same focus slides to the wall's face, the first ground on the ray.
+    pose.target[1] = 700;
+    expect(slideToGround(pose, ridge)).toBeLessThan(0);
+    expect(-pose.target[2]).toBeCloseTo(3900, 2);
+    expect(pose.target[1]).toBeGreaterThan(600);
+    expect(pose.target[1]).toBeLessThan(900);
   });
 
   test('looks north from straight above', () => {
