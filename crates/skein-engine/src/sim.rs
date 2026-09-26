@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
-use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
+use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, TrackId};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
@@ -114,10 +114,36 @@ pub struct Event {
     pub kind: EventKind,
 }
 
+/// What the timeline shows (spec §7.5). Events are derived for display from each tick's changes;
+/// nothing in the simulation reads them, and they are not part of the state or its digest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum EventKind {
     OperatorInput(OperatorInput),
-    ClearanceGuard { drone: NodeId },
+    ClearanceGuard {
+        drone: NodeId,
+    },
+    /// A track appeared in the operator picture: a vehicle detected and reported.
+    TrackConfirmed {
+        track: TrackId,
+    },
+    /// The operator picture dropped a track after `tracking.station_drop_s` without a
+    /// measurement.
+    TrackDropped {
+        track: TrackId,
+    },
+    /// An operator-picture track took another identity (a merge, or a lower reported identity).
+    TrackRenamed {
+        old: TrackId,
+        new: TrackId,
+    },
+    /// `drone` won custody of a slot (spec §6.5), displacing `from` (a handoff) or nobody.
+    /// `track` is the operator track its own track links to (as custody links do), or its own
+    /// identity when none matches.
+    Custody {
+        drone: NodeId,
+        track: TrackId,
+        from: Option<NodeId>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -162,6 +188,8 @@ pub struct Sim {
     detected: Vec<bool>,
     vehicle_ground: Vec<Vec2>,
     vehicle_truth: Vec<VehicleTruth>,
+    /// The operator picture's identities before this tick's station step.
+    picture_before: Vec<TrackId>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -230,6 +258,7 @@ impl Sim {
             detected: vec![false; vehicle_count],
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
+            picture_before: Vec::new(),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -447,6 +476,9 @@ impl Sim {
             tracking,
         };
         self.station_intents.outbox.clear();
+        self.picture_before.clear();
+        self.picture_before
+            .extend(st.station.picture().iter().map(|t| t.id));
         st.station.decide(&station_view, &mut self.station_intents);
         for o in self.station_intents.outbox.drain(..) {
             let msg = Message {
@@ -485,6 +517,53 @@ impl Sim {
             inbox.clear();
         }
         st.tick = t;
+        self.display_events(t);
+    }
+
+    /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
+    /// the station step and the drones' custody wins. Presentation only, like frames.
+    fn display_events(&mut self, t: u64) {
+        let picture = self.state.station.picture();
+        let renames = self.state.station.picture_renames();
+        let mut out = Vec::new();
+        let mut push = |kind| out.push(Event { tick: t, kind });
+        for &(old, new) in renames {
+            push(EventKind::TrackRenamed { old, new });
+        }
+        let has = |id: &TrackId| picture.binary_search_by(|t| t.id.cmp(id)).is_ok();
+        for id in &self.picture_before {
+            if !has(id) && !renames.iter().any(|(old, _)| old == id) {
+                push(EventKind::TrackDropped { track: *id });
+            }
+        }
+        for tr in picture {
+            let was = self.picture_before.binary_search(&tr.id).is_ok();
+            if !was && !renames.iter().any(|(_, new)| *new == tr.id) {
+                push(EventKind::TrackConfirmed { track: tr.id });
+            }
+        }
+        for d in &self.state.drones {
+            if d.record.last_change_tick != t {
+                continue;
+            }
+            let (slot, from) = match d.record.reason {
+                Reason::Won { slot, from } => (slot, from),
+                Reason::LeaseExpired { slot } => (slot, None),
+                _ => continue,
+            };
+            let track = d
+                .brain
+                .perception()
+                .track(slot.track)
+                .and_then(|own| self.operator_track_for(own.id, own.est.pos()))
+                .unwrap_or(slot.track);
+            push(EventKind::Custody {
+                drone: d.id,
+                track,
+                from,
+            });
+        }
+        self.events.extend(out);
     }
 }
 
@@ -597,7 +676,7 @@ mod tests {
     use super::*;
     use crate::testworld::test_ridges_bundle;
     use skein_model::geom::Vec2;
-    use skein_model::msg::{PatrolArea, TrackId};
+    use skein_model::msg::{PatrolArea, SlotId};
     use skein_model::view::Reason;
 
     fn sim(seed: u64) -> Sim {
@@ -1034,6 +1113,145 @@ mod tests {
             plain.step();
         }
         assert_ne!(digests(&mut plain, 600), rest_a);
+    }
+
+    /// Custody handoff is make-before-break (spec §6.6): the outgoing holder keeps reporting the
+    /// slot until its successor reports it too, at most `custody.handover_timeout_s` (30 s, 300
+    /// ticks by default) after it notices the loss, which itself takes up to one
+    /// `custody.round_period_s` (1 s, 10 ticks) plus one tick of message delay to arrive. This is
+    /// comfortably beyond the worst case.
+    const HANDOVER_RELEASE_TICKS: u64 = 330;
+
+    /// Runs `ticks` ticks, checks every display event against the state it describes, and returns
+    /// how many of each kind occurred (confirmed, dropped, renamed, custody) and the handoffs. A
+    /// handoff is checked against the drones' own custody slots, not only against the
+    /// `Reason::Won` field the event and the metrics both read: the named previous holder must
+    /// have held that exact slot the tick before, and must let go of it within
+    /// `HANDOVER_RELEASE_TICKS`.
+    fn tally_events(s: &mut Sim, ticks: u64) -> ([usize; 4], usize) {
+        let mut previous: Vec<TrackId> = Vec::new();
+        let mut kinds = [0usize; 4];
+        let mut handoffs = 0;
+        let mut slots: Vec<Option<SlotId>> = s
+            .drones()
+            .iter()
+            .map(|d| d.brain.custody().and_then(CustodyBrain::slot))
+            .collect();
+        // (deadline tick, drone index, slot it must have released by then).
+        let mut releases: Vec<(u64, usize, SlotId)> = Vec::new();
+        for _ in 0..ticks {
+            s.step();
+            let now: Vec<TrackId> = s.operator_picture().iter().map(|t| t.id).collect();
+            let after: Vec<Option<SlotId>> = s
+                .drones()
+                .iter()
+                .map(|d| d.brain.custody().and_then(CustodyBrain::slot))
+                .collect();
+            releases.retain(|&(deadline, idx, slot)| {
+                if s.tick() < deadline {
+                    return true;
+                }
+                assert_ne!(
+                    after[idx],
+                    Some(slot),
+                    "drone {} still holds {slot:?} {HANDOVER_RELEASE_TICKS} ticks after its \
+                     handoff",
+                    idx + 1
+                );
+                false
+            });
+            for e in s.drain_events() {
+                assert_eq!(e.tick, s.tick());
+                match e.kind {
+                    EventKind::TrackConfirmed { track } => {
+                        assert!(now.contains(&track) && !previous.contains(&track));
+                        kinds[0] += 1;
+                    }
+                    EventKind::TrackDropped { track } => {
+                        assert!(previous.contains(&track) && !now.contains(&track));
+                        kinds[1] += 1;
+                    }
+                    EventKind::TrackRenamed { old, new } => {
+                        assert!(previous.contains(&old) && now.contains(&new));
+                        kinds[2] += 1;
+                    }
+                    EventKind::Custody { drone, from, .. } => {
+                        let d = s.drone(drone).unwrap();
+                        let slot = d.brain.custody().unwrap().slot();
+                        assert!(slot.is_some());
+                        assert_eq!(d.record.last_change_tick, s.tick());
+                        assert_eq!(after[(drone - 1) as usize], slot);
+                        if let Some(from) = from {
+                            assert_eq!(
+                                slots[(from - 1) as usize],
+                                slot,
+                                "drone {from} did not hold {slot:?} the tick before {}",
+                                s.tick()
+                            );
+                            releases.push((
+                                s.tick() + HANDOVER_RELEASE_TICKS,
+                                (from - 1) as usize,
+                                slot.unwrap(),
+                            ));
+                            handoffs += 1;
+                        }
+                        kinds[3] += 1;
+                    }
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            previous = now;
+            slots = after;
+        }
+        (kinds, handoffs)
+    }
+
+    #[test]
+    fn display_events_follow_the_operator_picture_and_custody() {
+        // Patrol drones find, lose and re-find vehicles: tracks confirm, merge and drop.
+        let (kinds, _) = tally_events(&mut sim(1), 3000);
+        assert!(kinds[..3].iter().all(|&k| k > 0), "{kinds:?}");
+        // Custody drones win slots and hand them over (Crossing, seed 1). Every handoff tallied
+        // above was independently checked against the drones' own custody slots, not only against
+        // the `Reason::Won` field the metrics also read.
+        let mut s = custody_sim(1);
+        let (kinds, handoffs) = tally_events(&mut s, 3000);
+        assert!(kinds[3] > 0 && handoffs > 0, "{kinds:?}");
+        // A handoff on the timeline is a custody transfer in the metrics.
+        assert_eq!(handoffs as u64, s.metrics().custody_transfers);
+    }
+
+    #[test]
+    fn a_lone_custodian_never_hands_off() {
+        // Crossing with every drone but one removed: nobody exists to hand a slot to or from, so
+        // the log must never report one, however many slots the lone drone wins.
+        let mut bundle = crate::testworld::crossing_bundle();
+        bundle.scenario.fleet.count = 1;
+        let mut s = Sim::new(Arc::new(bundle), 1);
+        let (kinds, handoffs) = tally_events(&mut s, 3000);
+        assert!(kinds[3] > 0, "the lone drone never won a slot: {kinds:?}");
+        assert_eq!(handoffs, 0);
+    }
+
+    #[test]
+    fn display_events_regenerate_identically_after_a_restore() {
+        let mut a = sim(1);
+        for _ in 0..600 {
+            a.step();
+        }
+        a.drain_events();
+        let snap = a.snapshot();
+        let mut b = sim(1);
+        b.load_snapshot(&snap).unwrap();
+        let (mut ea, mut eb) = (Vec::new(), Vec::new());
+        for _ in 0..2400 {
+            a.step();
+            b.step();
+            ea.extend(a.drain_events());
+            eb.extend(b.drain_events());
+        }
+        assert!(ea.len() >= 3, "{} events", ea.len());
+        assert_eq!(ea, eb);
     }
 
     #[test]

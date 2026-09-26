@@ -91,7 +91,11 @@ impl Sim {
     /// one with the custodian's identity wins, else the lower identity. Identities can collide
     /// across nodes (one identity naming different vehicles at different nodes), so position is
     /// the reliable key and identity only breaks ties. Presentation only.
-    fn operator_track_for(&self, own: TrackId, pos: skein_model::geom::Vec2) -> Option<TrackId> {
+    pub(crate) fn operator_track_for(
+        &self,
+        own: TrackId,
+        pos: skein_model::geom::Vec2,
+    ) -> Option<TrackId> {
         self.operator_picture()
             .iter()
             .map(|t| (t.id, (t.est.pos() - pos).norm()))
