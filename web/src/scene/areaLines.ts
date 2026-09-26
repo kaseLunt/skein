@@ -3,15 +3,20 @@ import type { Vec2 } from '../transport/types';
 /**
  * A closed polygon as line segments draped on the terrain, in three.js coordinates
  * (x = e, y = u, z = −n): each edge is split into equal pieces at most `stepM` long so the line
- * follows the ground, each point lifted `liftM` above `height(e, n)`. Every vertex is a piece
- * endpoint, and each piece starts where the last one ended. Returns six floats per segment.
+ * follows the ground, each point lifted `liftM` above `height(e, n)`. `stepM = Infinity` keeps
+ * every edge whole. Every vertex is a piece endpoint, each piece starts where the last one ended,
+ * and a repeated vertex adds no zero-length piece. Returns six floats per segment.
  */
 export function drapedLoop(polygon: Vec2[], stepM: number, liftM: number, height: (e: number, n: number) => number): Float32Array {
+  // Zero or a negative step would never finish an edge; NaN would silently drop every edge.
+  if (!(stepM > 0)) throw new Error(`drapedLoop: stepM must be a positive length or Infinity, got ${stepM}`);
   const out: number[] = [];
   for (let i = 0; i < polygon.length; i++) {
     const a = polygon[i];
     const b = polygon[(i + 1) % polygon.length];
-    const pieces = Math.max(1, Math.ceil(Math.hypot(b.e - a.e, b.n - a.n) / stepM));
+    const length = Math.hypot(b.e - a.e, b.n - a.n);
+    if (length === 0) continue;
+    const pieces = Math.max(1, Math.ceil(length / stepM));
     let e0 = a.e;
     let n0 = a.n;
     let u0 = height(e0, n0) + liftM;

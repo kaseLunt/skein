@@ -44,11 +44,12 @@ export const CONTOUR_ALPHA = 0.22;
 export const HALO_ALPHA = 0.85;
 
 /**
- * `name` at opacity `alpha` over `ground`, as one opaque `#rrggbb` colour. A line joined from
- * short pieces is drawn opaque in this colour rather than translucent: LineMaterial's round caps
- * overlap at every joint, and a translucent line would blend there twice and bead.
+ * `name` at opacity `alpha` over `ground`, as one opaque `#rrggbb` colour (mixed in sRGB, as the
+ * canvas blends). A line joined from short pieces is drawn at full opacity in this colour rather
+ * than translucent: LineMaterial's round caps overlap at every joint, and a translucent line would
+ * blend there twice and bead.
  */
-export function premixed(name: ColorName, alpha: number, ground: ColorName = 'terrainBase'): string {
+export function premixed(name: ColorName, alpha: number, ground: ColorName): string {
   return toHex(over(parseHex(COLORS[name]), alpha, parseHex(COLORS[ground])));
 }
 

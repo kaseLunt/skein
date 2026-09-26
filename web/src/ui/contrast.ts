@@ -1,4 +1,8 @@
-/** WCAG 2.x colour contrast, for the readability checks (spec §9 rule 7). */
+/**
+ * Colour arithmetic on `#rrggbb` tokens: parsing, compositing, and WCAG 2.x relative luminance
+ * and contrast (spec §9 rule 7). `readability.test.ts` computes every contrast check with it, and
+ * `scene/palette.ts` imports it at runtime to premix line colours, so it ships in the app.
+ */
 
 export interface Rgb {
   r: number;

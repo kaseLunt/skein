@@ -20,7 +20,7 @@ export interface WideLines {
 export interface WideLineStyle {
   color: string;
   widthPx: number;
-  /** Below 1 the line blends; at 1 it is drawn opaque, so overlapping segment caps cannot bead. */
+  /** Below 1 the line blends; at 1 it replaces what is under it, so overlapping segment caps cannot bead. */
   opacity: number;
   renderOrder: number;
   /** Hidden behind terrain when true (roads, areas); drawn over everything when false. */
@@ -34,7 +34,9 @@ export function wideLines(capacity: number, style: WideLineStyle): WideLines {
   const material = new LineMaterial({
     color: style.color,
     linewidth: style.widthPx,
-    transparent: style.opacity < 1,
+    // Every line layer draws in the transparent pass, even at opacity 1, so renderOrder alone
+    // orders them: an opaque material would draw before every transparent one.
+    transparent: true,
     opacity: style.opacity,
     depthTest: style.depthTest,
     depthWrite: false,

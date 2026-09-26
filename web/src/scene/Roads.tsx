@@ -4,10 +4,13 @@ import type { SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { COLORS } from './palette';
-import { disposeWideLines, showWideLines, staticWideLines } from './wideLines';
+import { type WideLineStyle, disposeWideLines, showWideLines, staticWideLines } from './wideLines';
 
 /** Roads float this far above the terrain under them, m, clear of the coarser rendered mesh. */
 const LIFT_M = 8;
+
+/** Structure: 1.5 px grey at 70 %, depth-tested, drawn first of the line layers. */
+export const ROAD_STYLE: WideLineStyle = { color: COLORS.road, widthPx: LINE_PX.road, opacity: 0.7, renderOrder: 2, depthTest: true };
 
 /** The road graph's polylines as line segments in three.js coordinates, lifted `LIFT_M` above the terrain. */
 function roadSegments(session: SessionInfo): Float32Array {
@@ -29,10 +32,7 @@ function roadSegments(session: SessionInfo): Float32Array {
 
 /** The public road graph: structure, 1.5 px grey, below every symbol. Built and uploaded once. */
 export function Roads({ session }: { session: SessionInfo }) {
-  const lines = useMemo(
-    () => staticWideLines(roadSegments(session), { color: COLORS.road, widthPx: LINE_PX.road, opacity: 0.7, renderOrder: 2, depthTest: true }),
-    [session],
-  );
+  const lines = useMemo(() => staticWideLines(roadSegments(session), ROAD_STYLE), [session]);
   useEffect(() => () => disposeWideLines(lines), [lines]);
   useFrame((state) => showWideLines(lines, lines.capacity, state.size.width, state.size.height));
   return <primitive object={lines.line} />;

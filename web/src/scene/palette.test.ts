@@ -27,13 +27,13 @@ describe('staleness ramp', () => {
 });
 
 describe('premixed', () => {
-  test('is a token at an opacity over the dark terrain, as one opaque colour', () => {
-    expect(premixed('intent', 1)).toBe(COLORS.intent);
-    expect(premixed('intent', 0)).toBe(COLORS.terrainBase);
+  test('is a token at an opacity over a ground token, as one opaque colour', () => {
+    expect(premixed('intent', 1, 'terrainLit')).toBe(COLORS.intent);
+    expect(premixed('intent', 0, 'terrainLit')).toBe(COLORS.terrainLit);
     expect(premixed('road', 0, 'background')).toBe(COLORS.background);
-    for (const alpha of [0.35, 0.55]) {
-      const got = parseHex(premixed('intent', alpha));
-      const want = over(parseHex(COLORS.intent), alpha, parseHex(COLORS.terrainBase));
+    for (const alpha of [0.35, 0.65, 0.85]) {
+      const got = parseHex(premixed('intent', alpha, 'terrainLit'));
+      const want = over(parseHex(COLORS.intent), alpha, parseHex(COLORS.terrainLit));
       // Rounded to the nearest 8-bit channel.
       for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(got[k] - want[k])).toBeLessThanOrEqual(0.5 / 255);
     }

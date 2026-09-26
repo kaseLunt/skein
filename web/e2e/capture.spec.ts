@@ -1,5 +1,7 @@
 import { type Page, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -8,7 +10,8 @@ import { mkdirSync } from 'node:fs';
  * every run. Valley Watch, seed 1, paused on a fixed tick.
  */
 
-const OUT = 'captures/m1c';
+/** web/captures/m1c/, resolved from this file so captures land there whatever the working directory. */
+const OUT = fileURLToPath(new URL('../captures/m1c/', import.meta.url));
 
 interface CaptureStore {
   getState(): {
@@ -37,5 +40,5 @@ test('@capture the operator view', async ({ page }) => {
   test.setTimeout(180_000);
   mkdirSync(OUT, { recursive: true });
   await openAt(page, 3100);
-  await page.screenshot({ path: `${OUT}/valley-watch-3100.png` });
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100.png') });
 });

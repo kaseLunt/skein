@@ -7,10 +7,16 @@ import { LINE_PX } from './lineWidths';
 import { type LinkCounts, linkSegmentsInto } from './linkSegments';
 import { COLORS } from './palette';
 import { LIFT_M, MAX_TRACKS } from './Tracks';
-import { disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
+import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Most links drawn per kind: one per drone. */
 export const MAX_LINKS = 128;
+
+/** Custody links in the friendly colour over every map layer; a handing-over custodian's is dimmer. */
+export const LINK_STYLES: { custody: WideLineStyle; handover: WideLineStyle } = {
+  custody: { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false },
+  handover: { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.4, renderOrder: 9, depthTest: false },
+};
 
 /**
  * Custody links (spec §7.2): a line from each custodian drone to the operator track it holds.
@@ -20,20 +26,8 @@ export const MAX_LINKS = 128;
 export function Links({ session }: { session: SessionInfo }) {
   const scratch = useMemo(
     () => ({
-      custody: wideLines(MAX_LINKS, {
-        color: COLORS.friendly,
-        widthPx: LINE_PX.link,
-        opacity: 0.85,
-        renderOrder: 9,
-        depthTest: false,
-      }),
-      handover: wideLines(MAX_LINKS, {
-        color: COLORS.friendly,
-        widthPx: LINE_PX.link,
-        opacity: 0.4,
-        renderOrder: 9,
-        depthTest: false,
-      }),
+      custody: wideLines(MAX_LINKS, LINK_STYLES.custody),
+      handover: wideLines(MAX_LINKS, LINK_STYLES.handover),
       drones: new Float32Array(session.drones * DRONE_STRIDE),
       tracks: new Float32Array(MAX_TRACKS * TRACK_STRIDE),
       counts: { custody: 0, handover: 0 } as LinkCounts,

@@ -65,6 +65,31 @@ describe('drapedLoop', () => {
     for (let o = 0; o < segs.length; o += 3) expect(segs[o + 1]).toBeCloseTo(ground(segs[o], -segs[o + 2]) + 8, 3);
   });
 
+  test('repeated vertices add no zero-length piece', () => {
+    const square = [
+      { e: 0, n: 0 },
+      { e: 0, n: 0 },
+      { e: 60, n: 0 },
+      { e: 60, n: 60 },
+      { e: 60, n: 60 },
+      { e: 0, n: 60 },
+      { e: 0, n: 0 },
+    ];
+    const list = pieces(drapedLoop(square, 25, 0, () => 0));
+    // Four 60 m sides in three pieces each; the three repeated vertices add nothing.
+    expect(list).toHaveLength(4 * 3);
+    for (const [a, b] of list) expect(Math.hypot(b[0] - a[0], b[2] - a[2])).toBeGreaterThan(0);
+  });
+
+  test('refuses a step that is not a positive length', () => {
+    const tri = [
+      { e: 0, n: 0 },
+      { e: 10, n: 0 },
+      { e: 0, n: 10 },
+    ];
+    for (const step of [0, -5, NaN, -Infinity]) expect(() => drapedLoop(tri, step, 0, () => 0), String(step)).toThrow(/stepM/);
+  });
+
   test('an infinite step keeps each edge whole', () => {
     const segs = drapedLoop(
       [
@@ -85,14 +110,15 @@ describe('areaStyle', () => {
     const one = areaStyle(1);
     const two = areaStyle(2);
     expect(two.widthPx).toBeGreaterThan(one.widthPx);
-    const base = parseHex(COLORS.terrainBase);
-    expect(contrast(parseHex(two.color), base)).toBeGreaterThan(contrast(parseHex(one.color), base));
-    // Both lie on the line from the terrain to the intent colour: the same hue at two strengths.
+    const ground = parseHex(COLORS.terrainLit);
+    expect(contrast(parseHex(two.color), ground)).toBeGreaterThan(contrast(parseHex(one.color), ground));
+    // Both lie on the line from the lit terrain to the intent colour: the same hue at two strengths.
     const intent = parseHex(COLORS.intent);
     for (const style of [one, two]) {
       const c = parseHex(style.color);
-      const t = (c.b - base.b) / (intent.b - base.b);
-      for (const k of ['r', 'g'] as const) expect(c[k]).toBeCloseTo(base[k] + (intent[k] - base[k]) * t, 2);
+      const t = (c.b - ground.b) / (intent.b - ground.b);
+      expect(t).toBeGreaterThan(0.5);
+      for (const k of ['r', 'g'] as const) expect(c[k]).toBeCloseTo(ground[k] + (intent[k] - ground[k]) * t, 2);
     }
   });
 });
