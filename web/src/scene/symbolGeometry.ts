@@ -1,0 +1,210 @@
+import { LINE_PX } from './lineWidths';
+
+/**
+ * The operator view's symbols (spec §7.2, §9 rule 2), hand-built after MIL-STD-2525 frame logic:
+ * affiliation by frame shape (friendly air, unknown ground, friendly installation), state by
+ * fill and modifiers. Each symbol is drawn in a `BOX_PX` square of CSS pixels, centred, as plain
+ * shapes this module describes and `symbolAtlas.ts` rasterizes; `symbolGeometry.test.ts` checks
+ * their size and stroke width without a browser.
+ */
+
+/** Every symbol cell is this many CSS pixels square; the sprite shader draws it at this size. */
+export const BOX_PX = 40;
+/** Frame strokes, CSS px. */
+export const STROKE_PX = LINE_PX.symbolStroke;
+/** The dark halo around every frame, beyond the stroke, CSS px. */
+export const HALO_PX = LINE_PX.symbolHalo;
+
+const C = BOX_PX / 2;
+
+export type Point = [number, number];
+
+/** One outline to stroke (optionally filled or dashed). */
+export interface Shape {
+  points: Point[];
+  closed: boolean;
+  /** Fill opacity inside the outline, 0 for none. */
+  fill: number;
+  dashed: boolean;
+  width: number;
+}
+
+export interface SymbolSpec {
+  name: string;
+  /** The frame and its modifiers, in the tint colour. */
+  shapes: Shape[];
+  /** The attention mark (an unheld track's triangle), in the attention colour. */
+  attention: Shape[];
+  /** Whether the symbol carries a halo (the truth ghost does not: it is the poorer layer). */
+  halo: boolean;
+  /** Whether the halo also fills the frame's inside, a dark backing over any terrain. */
+  backed: boolean;
+}
+
+function shape(points: Point[], opts: Partial<Omit<Shape, 'points'>> = {}): Shape {
+  return { points, closed: true, fill: 0, dashed: false, width: STROKE_PX, ...opts };
+}
+
+/** Friendly air: a half-ellipse on a flat base, 18 × 14 px. */
+function arch(): Point[] {
+  const pts: Point[] = [];
+  for (let k = 0; k <= 24; k++) {
+    const t = (Math.PI * k) / 24;
+    pts.push([C + 9 * Math.cos(t), C + 7 - 14 * Math.sin(t)]);
+  }
+  return pts;
+}
+
+/** Unknown ground: a quatrefoil, the outline of four lobes, `2 × (offset + radius)` px across. */
+function quatrefoil(grow = 0): Point[] {
+  const offset = 3.6;
+  const radius = 4.4 + grow;
+  const pts: Point[] = [];
+  for (let k = 0; k < 96; k++) {
+    const a = (2 * Math.PI * k) / 96;
+    const dx = Math.cos(a);
+    const dy = Math.sin(a);
+    // The farthest point along this ray on any lobe's circle.
+    let r = 0;
+    for (const [cx, cy] of [
+      [offset, 0],
+      [-offset, 0],
+      [0, offset],
+      [0, -offset],
+    ]) {
+      const b = dx * cx + dy * cy;
+      const disc = b * b - (cx * cx + cy * cy - radius * radius);
+      if (disc >= 0) r = Math.max(r, b + Math.sqrt(disc));
+    }
+    pts.push([C + r * dx, C + r * dy]);
+  }
+  return pts;
+}
+
+function circle(r: number, n = 48): Point[] {
+  return Array.from({ length: n }, (_, k): Point => {
+    const a = (2 * Math.PI * k) / n;
+    return [C + r * Math.cos(a), C + r * Math.sin(a)];
+  });
+}
+
+function rect(x0: number, y0: number, x1: number, y1: number): Point[] {
+  return [
+    [x0, y0],
+    [x1, y0],
+    [x1, y1],
+    [x0, y1],
+  ];
+}
+
+/** The unheld track's attention mark: a 6 px triangle about 3 px above the frame. */
+const TRIANGLE: Point[] = [
+  [C, 3],
+  [C + 3, 8.2],
+  [C - 3, 8.2],
+];
+
+/** Drone states (spec §7.4 activity): the frame's fill and stroke carry them. */
+export type DroneState = 'search' | 'custody' | 'handover' | 'idle';
+
+/**
+ * The symbol state for a drone's activity code (0 idle, 1 patrol, 2 search, 3 custody,
+ * 4 handover). A patrolling drone works its area holding nothing, so it is hollow like a
+ * searcher; the idle marker is for a drone that has not started.
+ */
+export function droneState(activity: number): DroneState {
+  if (activity === 1 || activity === 2) return 'search';
+  if (activity === 3) return 'custody';
+  if (activity === 4) return 'handover';
+  return 'idle';
+}
+
+function drone(state: DroneState): SymbolSpec {
+  const frame = arch();
+  const shapes = [
+    shape(frame, {
+      fill: state === 'custody' || state === 'handover' ? 0.35 : 0,
+      dashed: state === 'handover',
+    }),
+  ];
+  if (state === 'idle') shapes.push(shape(circle(1.5, 12), { fill: 1 }));
+  return { name: `drone-${state}`, shapes, attention: [], halo: true, backed: true };
+}
+
+/** A track's state: held (a custody link reaches it), stale (older than `FRESH_S`), high priority. */
+function track(held: boolean, stale: boolean, high: boolean): SymbolSpec {
+  const shapes = [shape(quatrefoil(), { fill: held ? 0.2 : 0, dashed: stale })];
+  if (high) shapes.push(shape(quatrefoil(3), { width: LINE_PX.symbolHighFrame }));
+  return {
+    name: `track-${held ? 'held' : 'unheld'}${stale ? '-stale' : ''}${high ? '-high' : ''}`,
+    shapes,
+    attention: held ? [] : [shape(TRIANGLE, { fill: 1 })],
+    halo: true,
+    backed: true,
+  };
+}
+
+/** Every atlas cell, in cell order: `cellOf` indexes into it. */
+export const SYMBOLS: SymbolSpec[] = [
+  drone('search'),
+  drone('custody'),
+  drone('handover'),
+  drone('idle'),
+  ...[false, true].flatMap((held) =>
+    [false, true].flatMap((stale) => [false, true].map((high) => track(held, stale, high))),
+  ),
+  {
+    // Friendly installation: a rectangle with a filled bar on top, 16 × 14 px.
+    name: 'ground-station',
+    shapes: [shape(rect(C - 8, C - 3, C + 8, C + 7)), shape(rect(C - 8, C - 7, C + 8, C - 3), { fill: 1 })],
+    attention: [],
+    halo: true,
+    backed: true,
+  },
+  {
+    // Truth: a hollow, dashed, haloless unknown-ground frame.
+    name: 'ghost',
+    shapes: [shape(quatrefoil(), { dashed: true, width: LINE_PX.symbolGhost })],
+    attention: [],
+    halo: false,
+    backed: false,
+  },
+  // The ring's halo outlines it without hiding the selected symbol inside.
+  { name: 'selection', shapes: [shape(circle(13))], attention: [], halo: true, backed: false },
+  { name: 'foot', shapes: [shape(circle(2, 12), { fill: 1 })], attention: [], halo: true, backed: true },
+];
+
+const INDEX = new Map(SYMBOLS.map((s, i) => [s.name, i]));
+
+/** The atlas cell of the symbol named `name`. */
+export function cellOf(name: string): number {
+  const i = INDEX.get(name);
+  if (i === undefined) throw new Error(`no symbol ${name}`);
+  return i;
+}
+
+/** Each drone state's cell, looked up once: the frame loop indexes it without building a name. */
+const DRONE_CELLS: Record<DroneState, number> = {
+  search: cellOf('drone-search'),
+  custody: cellOf('drone-custody'),
+  handover: cellOf('drone-handover'),
+  idle: cellOf('drone-idle'),
+};
+
+/** The atlas cell of a drone in state `state`. */
+export function droneCell(state: DroneState): number {
+  return DRONE_CELLS[state];
+}
+
+/** The atlas cell of a track. */
+export function trackCell(held: boolean, stale: boolean, high: boolean): number {
+  return 4 + (held ? 4 : 0) + (stale ? 2 : 0) + (high ? 1 : 0);
+}
+
+/** The bounding box of a symbol's frame (stroke centre lines), CSS px: width and height. */
+export function frameSize(spec: SymbolSpec): { width: number; height: number } {
+  const pts = spec.shapes.flatMap((s) => s.points);
+  const xs = pts.map((p) => p[0]);
+  const ys = pts.map((p) => p[1]);
+  return { width: Math.max(...xs) - Math.min(...xs), height: Math.max(...ys) - Math.min(...ys) };
+}

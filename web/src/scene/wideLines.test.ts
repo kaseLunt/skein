@@ -3,8 +3,11 @@ import { describe, expect, test } from 'vitest';
 import { areaStyle } from './Areas';
 import { LINK_STYLES } from './Links';
 import { ROAD_STYLE } from './Roads';
+import { STALK_STYLE } from './Stalks';
+import { SYMBOL_RENDER_ORDER } from './Symbols';
+import { TRACK_STYLES } from './Tracks';
 import { LINE_PX } from './lineWidths';
-import { COLORS } from './palette';
+import { COLORS, MASK_INK } from './palette';
 import { type WideLines, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
 
 const style = { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false };
@@ -45,18 +48,45 @@ describe('wideLines', () => {
     expect(w.geometry.instanceCount).toBe(2);
   });
 
-  test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < link', () => {
+  test('a vertex-coloured layer keeps its colours in place and uploads them with its positions', () => {
+    const w = wideLines(2, { ...style, color: MASK_INK, vertexColors: true });
+    const colors = (w.geometry.getAttribute('instanceColorStart') as InterleavedBufferAttribute).data;
+    expect(colors.array).toBe(w.colors);
+    expect(w.material.vertexColors).toBe(true);
+    // The mask ink multiplies the per-vertex colours by one: they draw as written.
+    expect(w.material.color.toArray()).toEqual([1, 1, 1]);
+    const positionVersion = instances(w).version;
+    const colorVersion = colors.version;
+    showWideLines(w, 2, 800, 600);
+    expect(colors.version).toBe(colorVersion);
+    w.colors![0] = 0.5;
+    uploadWideLines(w);
+    expect([instances(w).version, colors.version]).toEqual([positionVersion + 1, colorVersion + 1]);
+    // A single-colour layer has no colour buffer.
+    expect(wideLines(1, style).colors).toBeNull();
+  });
+
+  test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < stalk < link < ellipse < leader < symbol', () => {
     // An opaque material would draw in three's opaque pass, before every transparent object
     // whatever its renderOrder: the 0.7 roads would then blend over the area outlines.
-    const [road, p1, p2, custody, handover] = [ROAD_STYLE, areaStyle(1), areaStyle(2), LINK_STYLES.custody, LINK_STYLES.handover].map(
-      (s) => wideLines(1, s),
-    );
-    for (const w of [road, p1, p2, custody, handover]) expect(w.material.transparent).toBe(true);
-    // At opacity 1 the line replaces what is under it, so overlapping caps still cannot bead.
-    expect([p1.material.opacity, p2.material.opacity]).toEqual([1, 1]);
-    expect(road.line.renderOrder).toBeLessThan(p1.line.renderOrder);
+    const [road, p1, p2, stalk, custody, handover, outline, leader] = [
+      ROAD_STYLE,
+      areaStyle(1),
+      areaStyle(2),
+      STALK_STYLE,
+      LINK_STYLES.custody,
+      LINK_STYLES.handover,
+      TRACK_STYLES.outline,
+      TRACK_STYLES.leader,
+    ].map((s) => wideLines(1, s));
+    for (const w of [road, p1, p2, stalk, custody, handover, outline, leader]) expect(w.material.transparent).toBe(true);
+    // Outlines joined from short pieces draw at opacity 1: the line replaces what is under it, so
+    // overlapping caps still cannot bead.
+    expect([p1.material.opacity, p2.material.opacity, outline.material.opacity]).toEqual([1, 1, 1]);
     expect(p1.line.renderOrder).toBe(p2.line.renderOrder);
-    expect(p2.line.renderOrder).toBeLessThan(custody.line.renderOrder);
     expect(custody.line.renderOrder).toBe(handover.line.renderOrder);
+    const order = [road, p1, stalk, custody, outline, leader].map((w) => w.line.renderOrder);
+    order.push(SYMBOL_RENDER_ORDER);
+    for (let i = 1; i < order.length; i++) expect(order[i], `layer ${i}`).toBeGreaterThan(order[i - 1]);
   });
 });

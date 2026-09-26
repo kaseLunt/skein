@@ -34,6 +34,7 @@ interface TestStore {
       ): Promise<{ view: { id: number; tracks: { id: unknown }[] }; coverage: Uint16Array } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
+    selection: { kind: string; id?: number } | null;
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -42,9 +43,19 @@ interface TestStore {
   };
 }
 
+interface TestMarks {
+  count: number;
+  kind: Uint8Array;
+  a: Float64Array;
+  x: Float32Array;
+  y: Float32Array;
+  visible: Uint8Array;
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
+    __skeinMarks: TestMarks;
   }
 }
 
@@ -204,6 +215,80 @@ test('the event log, the drone view and operator inputs work through the worker'
     result.tick,
   );
   expect(errors).toEqual([]);
+});
+
+test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // Every drone has sent a heartbeat by 3 s, so all 50 are drawn where the ground station sees them.
+  await page.waitForFunction(() => {
+    const m = window.__skeinMarks;
+    return Array.from(m.kind.subarray(0, m.count)).filter((k) => k === 1).length === 50;
+  });
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const target = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      // MARK.drone is 1; take the first drone at least 120 px inside every edge of the stage, clear
+      // of the stage chrome (the Map · 3D switch stands in the top-right corner).
+      const margin = 120;
+      for (let i = 0; i < m.count; i++) {
+        const inside = m.x[i] >= margin && m.x[i] <= width - margin && m.y[i] >= margin && m.y[i] <= height - margin;
+        if (m.kind[i] === 1 && m.visible[i] && inside) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+      }
+      return null;
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(target).not.toBeNull();
+  await page.mouse.click(stage.x + target!.x, stage.y + target!.y);
+  const selection = await page.evaluate(() => window.__skeinStore.getState().selection);
+  expect(selection?.kind).toBe('drone');
+  // A symbol overlapping the target may win the pick, but it is a drone within 14 px.
+  const picked = await page.evaluate(
+    ({ id, x, y }) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
+      }
+      return Infinity;
+    },
+    { id: selection!.id!, x: target!.x, y: target!.y },
+  );
+  expect(picked).toBeLessThanOrEqual(14);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+
+  // A click on empty ground clears the selection: select again, then click where no symbol is
+  // within 40 px (still clear of the stage chrome).
+  await page.mouse.click(stage.x + target!.x, stage.y + target!.y);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('drone');
+  const empty = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      for (let y = 120; y <= height - 120; y += 20) {
+        for (let x = 120; x <= width - 120; x += 20) {
+          let clear = true;
+          for (let i = 0; i < m.count && clear; i++) clear = Math.hypot(m.x[i] - x, m.y[i] - y) > 40;
+          if (clear) return { x, y };
+        }
+      }
+      return null;
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(empty).not.toBeNull();
+  await page.mouse.click(stage.x + empty!.x, stage.y + empty!.y);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+
+  // A drag that starts on a drone pans the map and selects nothing. The map pans with the pointer,
+  // so the drone is still under it at the release: a drag taken for a click would select it.
+  await page.mouse.move(stage.x + target!.x, stage.y + target!.y);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + target!.x + 40, stage.y + target!.y + 30, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

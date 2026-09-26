@@ -44,6 +44,13 @@ export const DIM = 0.4;
 export const CONTOUR_ALPHA = 0.22;
 /** Symbol halos are the background at this opacity. */
 export const HALO_ALPHA = 0.85;
+/**
+ * Not a colour anything is drawn in: full-strength ink for masks and multipliers, never displayed.
+ * The symbol atlas paints each channel's coverage in it (the sprite shader reads only the coverage
+ * and draws the symbol in its tint, the halo and the attention colours), and a vertex-coloured
+ * line layer's material carries it, so its per-vertex colours are multiplied by one and draw as written.
+ */
+export const MASK_INK = '#ffffff';
 
 /**
  * `name` at opacity `alpha` over `ground`, as one opaque `#rrggbb` colour (mixed in sRGB, as the

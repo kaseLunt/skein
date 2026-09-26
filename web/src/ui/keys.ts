@@ -14,6 +14,7 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
+    { key: 'escape', label: 'Clear the selection', run: () => s.select(null) },
   ];
 }
 

@@ -30,6 +30,9 @@ export const VEHICLE = { e: 0, n: 1, u: 2, heading: 3, holderOrigin: 4, holderSe
 /** Field offsets within one fleet-picture entry. */
 export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 
+/** Field offsets within one drone; `activity` is 0 idle, 1 patrol, 2 search, 3 custody, 4 handover. */
+export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
+
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
@@ -81,7 +84,11 @@ export function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
-/** Write the interpolation a→b into `out`. When entity counts differ, copy `b`. */
+/**
+ * Write the interpolation a→b into `out`. The field at `angleOffset` interpolates along the
+ * shorter arc; fields from `copyFrom` on (codes and identities) are copied from `b`. When entity
+ * counts differ, copy `b`. Allocates nothing: the display frame calls it every rendered frame.
+ */
 export function interpolateInto(
   out: Float32Array,
   a: Float32Array,
@@ -89,21 +96,25 @@ export function interpolateInto(
   stride: number,
   angleOffset: number,
   t: number,
+  copyFrom = stride,
 ): void {
+  const n = Math.min(out.length, b.length);
   if (a.length !== b.length) {
-    out.set(b.subarray(0, out.length));
+    for (let i = 0; i < n; i++) out[i] = b[i];
     return;
   }
-  const n = Math.min(out.length, b.length);
   for (let i = 0; i < n; i++) {
-    out[i] = i % stride === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
+    const k = i % stride;
+    if (k >= copyFrom) out[i] = b[i];
+    else out[i] = k === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
   }
 }
 
 /**
  * Interpolate the operator picture a→b into `out`, matching tracks by identity: both frames list
- * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied.
- * Returns the number of tracks written (those of `b`, up to the capacity of `out`).
+ * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied,
+ * and so is the high-priority flag. Returns the number of tracks written (those of `b`, up to the
+ * capacity of `out`).
  */
 export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Float32Array, t: number): number {
   const s = TRACK_STRIDE;
@@ -119,7 +130,9 @@ export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Flo
     const match = j < na && a[oa] === origin && a[oa + 1] === seq;
     out[ob] = origin;
     out[ob + 1] = seq;
-    for (let k = 2; k < s; k++) out[ob + k] = match ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+    for (let k = 2; k < s; k++) {
+      out[ob + k] = match && k < TRACK.high ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+    }
   }
   return n;
 }

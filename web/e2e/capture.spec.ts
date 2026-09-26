@@ -1,5 +1,5 @@
 import { type Page, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -16,10 +16,21 @@ const OUT = fileURLToPath(new URL('../captures/m1c/', import.meta.url));
 interface CaptureStore {
   getState(): {
     session: object | null;
-    curr: { tick: number } | null;
+    curr: { tick: number; links: Float32Array; tracks: Float32Array } | null;
     pause(): void;
     seek(tick: number): Promise<void>;
+    select(selection: { kind: 'drone'; id: number } | null): void;
   };
+}
+
+/** Where each symbol is drawn (`scene/marks.ts`); kind 2 is a track, identified by (a, b) = (origin, seq). */
+interface CaptureMarks {
+  count: number;
+  kind: Uint8Array;
+  a: Float64Array;
+  b: Float64Array;
+  x: Float32Array;
+  y: Float32Array;
 }
 
 /** Open Valley Watch (seed 1) at `width × height`, paused on `tick`, with the scene rendered. */
@@ -41,6 +52,15 @@ test('@capture the operator view', async ({ page }) => {
   mkdirSync(OUT, { recursive: true });
   await openAt(page, 3100);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100.png') });
+  // Select the first custodian: its ring is drawn around its symbol.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    const drone = s.curr?.links[0];
+    if (drone !== undefined) s.select({ kind: 'drone', id: drone });
+  });
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-selected.png') });
+  await page.evaluate(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select(null));
   // 3D perspective, one keypress away (spec §9 rule 3).
   await page.keyboard.press('p');
   await page.waitForTimeout(1000);
@@ -60,6 +80,58 @@ test('@capture the operator view', async ({ page }) => {
   await page.keyboard.press('m');
   await page.waitForTimeout(1000);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-high-ground-map-again.png') });
+});
+
+test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {
+  test.setTimeout(120_000);
+  mkdirSync(OUT, { recursive: true });
+  await openAt(page, 3100);
+  // The track with the widest 2σ ellipse, and where its symbol is drawn.
+  const track = () =>
+    page.evaluate(() => {
+      const { tracks } = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().curr!;
+      let best = 0;
+      for (let o = 0; o < tracks.length; o += 12) if (tracks[o + 7] + tracks[o + 9] > tracks[best + 7] + tracks[best + 9]) best = o;
+      const [cee, cen, cnn] = [tracks[best + 7], tracks[best + 8], tracks[best + 9]];
+      const major = 2 * Math.sqrt((cee + cnn) / 2 + Math.hypot((cee - cnn) / 2, cen));
+      const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] === 2 && m.a[i] === tracks[best] && m.b[i] === tracks[best + 1]) return { x: m.x[i], y: m.y[i], major };
+      }
+      return null;
+    });
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const start = (await track())!;
+  // Wheel in about the track until its ellipse is about 120 px across (the map stops at 0.5 m per px).
+  const bar = page.getByTestId('scale-bar');
+  const mpp = async () => Number(await bar.getAttribute('data-mpp'));
+  const goal = Math.max(0.5, (2 * start.major) / 120);
+  await page.mouse.move(stage.x + start.x, stage.y + start.y);
+  for (let i = 0; i < 60 && (await mpp()) > goal * 1.05; i++) {
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(500);
+  const at = (await track())!;
+  const half = 80;
+  const clip = { x: stage.x + at.x - half, y: stage.y + at.y - half, width: 2 * half, height: 2 * half };
+  const crop = await page.screenshot({ clip });
+  writeFileSync(join(OUT, 'valley-watch-3100-ellipse.png'), crop);
+  // Each pixel drawn as a 4 × 4 block, no smoothing, so a bead at a segment joint would show.
+  const big = await page.evaluate(async (png) => {
+    const img = new Image();
+    img.src = `data:image/png;base64,${png}`;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = img.width * 4;
+    canvas.height = img.height * 4;
+    const ctx = canvas.getContext('2d')!;
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/png').split(',')[1];
+  }, crop.toString('base64'));
+  writeFileSync(join(OUT, 'valley-watch-3100-ellipse-4x.png'), Buffer.from(big, 'base64'));
+  console.log(`ellipse: 2σ major ${start.major.toFixed(1)} m, shown at ${await mpp()} m per px`);
 });
 
 interface TerrainStore {

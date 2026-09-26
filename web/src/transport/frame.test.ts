@@ -27,6 +27,15 @@ describe('interpolateInto', () => {
     expect(Math.abs(out[3])).toBeCloseTo(Math.PI, 2);
   });
 
+  test('copies codes and identities from the newer frame instead of blending them', () => {
+    const a = new Float32Array([0, 0, 100, 0, 10, 2]);
+    const b = new Float32Array([10, 20, 120, 0, 10, 3]);
+    const out = new Float32Array(DRONE_STRIDE);
+    interpolateInto(out, a, b, DRONE_STRIDE, HEADING_OFFSET, 0.5, 5);
+    // Position halfway; the activity code (search → custody) is the newer frame's, never 2.5.
+    expect(Array.from(out)).toEqual([5, 10, 110, 0, 10, 3]);
+  });
+
   test('falls back to the newer frame when entity counts differ', () => {
     const out = new Float32Array(DRONE_STRIDE);
     const b = new Float32Array([1, 2, 3, 4, 5, 6]);

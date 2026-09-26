@@ -1,0 +1,97 @@
+import * as THREE from 'three';
+import type { MarkKind, Marks } from './marks';
+import { BOX_PX } from './symbolGeometry';
+
+/**
+ * Writes one frame of symbol instances and records where each pickable one lands on screen.
+ * Created once with its buffers; each frame `begin`, then `put` every symbol in draw order (later
+ * draws on top), then `finish`. Allocates nothing per frame.
+ */
+export class SymbolWriter {
+  /** World anchor (three.js coordinates). */
+  readonly anchor: THREE.InstancedBufferAttribute;
+  /** Atlas cell. */
+  readonly cell: THREE.InstancedBufferAttribute;
+  /** Frame colour, linear RGB. */
+  readonly tint: THREE.InstancedBufferAttribute;
+  /** Quad size, CSS px. */
+  readonly size: THREE.InstancedBufferAttribute;
+  /** Opacity multiplier. */
+  readonly alpha: THREE.InstancedBufferAttribute;
+  /** Every attribute, for the sprite geometry and the upload flags. */
+  readonly attributes: readonly THREE.InstancedBufferAttribute[];
+  /** Most instances per frame. */
+  readonly capacity: number;
+  /** Instances written this frame. */
+  count = 0;
+  private readonly marks: Marks;
+  private camera: THREE.Camera | null = null;
+  private width = 1;
+  private height = 1;
+  private readonly v = new THREE.Vector3();
+  private readonly w = new THREE.Vector3();
+
+  constructor(capacity: number, marks: Marks) {
+    this.capacity = capacity;
+    this.marks = marks;
+    const attr = (size: number) => {
+      const a = new THREE.InstancedBufferAttribute(new Float32Array(Math.max(1, capacity) * size), size);
+      a.setUsage(THREE.DynamicDrawUsage);
+      return a;
+    };
+    this.anchor = attr(3);
+    this.cell = attr(1);
+    this.tint = attr(3);
+    this.size = attr(1);
+    this.alpha = attr(1);
+    this.attributes = [this.anchor, this.cell, this.tint, this.size, this.alpha];
+  }
+
+  /** Start a frame seen through `camera` (matrices current) on a `width × height` CSS px stage. */
+  begin(camera: THREE.Camera, width: number, height: number): void {
+    this.camera = camera;
+    this.width = width;
+    this.height = height;
+    this.count = 0;
+    this.marks.count = 0;
+  }
+
+  /**
+   * Draw atlas cell `cell` at world (x, y, z) in `color` at opacity `alpha`. A symbol of `kind`
+   * (not 0) is also recorded in the marks, identified by (a, b). Beyond the capacity, nothing.
+   */
+  put(x: number, y: number, z: number, cell: number, color: THREE.Color, alpha: number, kind: MarkKind | 0, a = 0, b = 0): void {
+    const k = this.count;
+    if (k >= this.capacity) return;
+    this.anchor.setXYZ(k, x, y, z);
+    this.cell.setX(k, cell);
+    this.tint.setXYZ(k, color.r, color.g, color.b);
+    this.size.setX(k, BOX_PX);
+    this.alpha.setX(k, alpha);
+    this.count = k + 1;
+    const m = this.marks;
+    if (kind === 0 || !this.camera || m.count >= m.kind.length) return;
+    const i = m.count++;
+    const v = this.v.set(x, y, z).project(this.camera);
+    m.kind[i] = kind;
+    m.a[i] = a;
+    m.b[i] = b;
+    m.x[i] = ((v.x + 1) / 2) * this.width;
+    m.y[i] = ((1 - v.y) / 2) * this.height;
+    m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;
+  }
+
+  /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */
+  screenDistance(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number {
+    if (!this.camera) return 0;
+    const p = this.v.set(x1, y1, z1).project(this.camera);
+    const q = this.w.set(x2, y2, z2).project(this.camera);
+    return Math.hypot(((p.x - q.x) / 2) * this.width, ((p.y - q.y) / 2) * this.height);
+  }
+
+  /** End the frame: flag every attribute for upload and return the instance count. */
+  finish(): number {
+    for (let i = 0; i < this.attributes.length; i++) this.attributes[i].needsUpdate = true;
+    return this.count;
+  }
+}

@@ -8,6 +8,9 @@ export const RATES = [10, 40, 160] as const;
 /** The tactical map (default) or 3D perspective (spec §7.2). */
 export type ViewMode = 'map' | '3d';
 
+/** What the operator selected: a drone by id, or an operator track by identity. */
+export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
 export interface SkeinState {
   transport: SimTransport | null;
   session: SessionInfo | null;
@@ -18,7 +21,7 @@ export interface SkeinState {
   currAt: number;
   rate: number;
   playing: boolean;
-  selectedDrone: number | null;
+  selection: Selection | null;
   /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
   events: SimEvent[];
   viewMode: ViewMode;
@@ -31,7 +34,7 @@ export interface SkeinState {
   pause(): void;
   setRate(rate: number): void;
   seek(tick: number): Promise<void>;
-  select(id: number | null): void;
+  select(selection: Selection | null): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -44,7 +47,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   currAt: 0,
   rate: RATES[1],
   playing: false,
-  selectedDrone: null,
+  selection: null,
   events: [],
   viewMode: 'map',
   setViewMode: (viewMode) => set({ viewMode }),
@@ -80,5 +83,5 @@ export const useStore = create<SkeinState>()((set, get) => ({
   seek: async (tick) => {
     await get().transport?.seek(tick);
   },
-  select: (id) => set({ selectedDrone: id }),
+  select: (selection) => set({ selection }),
 }));

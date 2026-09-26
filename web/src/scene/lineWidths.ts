@@ -17,4 +17,10 @@ export const LINE_PX = {
   footprint: 1.5,
   errorLine: 1.5,
   labelLeader: 1.5,
+  /** Symbol frames (`symbolGeometry.ts`): the frame's stroke, and the dark halo beyond it on each side. */
+  symbolStroke: 2,
+  symbolHalo: 2,
+  /** A high-priority track's outer frame and the truth ghost's dashed frame: lighter than a frame's stroke. */
+  symbolHighFrame: 1.5,
+  symbolGhost: 1.5,
 } as const;
