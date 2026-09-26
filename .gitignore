@@ -5,6 +5,7 @@
 /web/src/wasm/pkg/
 /crates/skein-wasm/pkg-node/
 /web/test-results/
+/web/captures/
 /web/playwright-report/
 __pycache__/
 *.pyc

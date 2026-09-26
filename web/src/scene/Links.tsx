@@ -1,51 +1,16 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
 import { useStore } from '../state/store';
 import { DRONE_STRIDE, HEADING_OFFSET, TRACK_STRIDE, alphaAt, interpolateInto, interpolateTracksInto } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
+import { LINE_PX } from './lineWidths';
 import { type LinkCounts, linkSegmentsInto } from './linkSegments';
 import { COLORS } from './palette';
 import { LIFT_M, MAX_TRACKS } from './Tracks';
+import { disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Most links drawn per kind: one per drone. */
 export const MAX_LINKS = 128;
-/** Screen-space width, px: at least 1.5 px so links survive video (spec §9 rule 9). */
-const LINK_WIDTH_PX = 2;
-
-interface Segments {
-  line: LineSegments2;
-  positions: Float32Array;
-  geometry: LineSegmentsGeometry;
-  material: LineMaterial;
-}
-
-function segments(opacity: number): Segments {
-  const positions = new Float32Array(MAX_LINKS * 6);
-  const geometry = new LineSegmentsGeometry();
-  geometry.setPositions(positions);
-  const material = new LineMaterial({
-    color: COLORS.friendly,
-    linewidth: LINK_WIDTH_PX,
-    transparent: true,
-    opacity,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const line = new LineSegments2(geometry, material);
-  line.frustumCulled = false;
-  line.renderOrder = 9;
-  return { line, positions, geometry, material };
-}
-
-function show(s: Segments, count: number, width: number, height: number): void {
-  s.geometry.instanceCount = count;
-  const start = s.geometry.getAttribute('instanceStart') as unknown as { data: { needsUpdate: boolean } };
-  start.data.needsUpdate = true;
-  s.material.resolution.set(width, height);
-}
 
 /**
  * Custody links (spec §7.2): a line from each custodian drone to the operator track it holds.
@@ -55,8 +20,20 @@ function show(s: Segments, count: number, width: number, height: number): void {
 export function Links({ session }: { session: SessionInfo }) {
   const scratch = useMemo(
     () => ({
-      custody: segments(0.85),
-      handover: segments(0.4),
+      custody: wideLines(MAX_LINKS, {
+        color: COLORS.friendly,
+        widthPx: LINE_PX.link,
+        opacity: 0.85,
+        renderOrder: 9,
+        depthTest: false,
+      }),
+      handover: wideLines(MAX_LINKS, {
+        color: COLORS.friendly,
+        widthPx: LINE_PX.link,
+        opacity: 0.4,
+        renderOrder: 9,
+        depthTest: false,
+      }),
       drones: new Float32Array(session.drones * DRONE_STRIDE),
       tracks: new Float32Array(MAX_TRACKS * TRACK_STRIDE),
       counts: { custody: 0, handover: 0 } as LinkCounts,
@@ -65,10 +42,8 @@ export function Links({ session }: { session: SessionInfo }) {
   );
   useEffect(
     () => () => {
-      for (const s of [scratch.custody, scratch.handover]) {
-        s.geometry.dispose();
-        s.material.dispose();
-      }
+      disposeWideLines(scratch.custody);
+      disposeWideLines(scratch.handover);
     },
     [scratch],
   );
@@ -91,9 +66,12 @@ export function Links({ session }: { session: SessionInfo }) {
       trackCount,
       LIFT_M,
     );
+    // The links move every frame, so their positions are uploaded every frame.
+    uploadWideLines(scratch.custody);
+    uploadWideLines(scratch.handover);
     const { width, height } = state.size;
-    show(scratch.custody, c.custody, width, height);
-    show(scratch.handover, c.handover, width, height);
+    showWideLines(scratch.custody, c.custody, width, height);
+    showWideLines(scratch.handover, c.handover, width, height);
   });
 
   return (

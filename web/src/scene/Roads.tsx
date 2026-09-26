@@ -1,29 +1,39 @@
-import { useMemo } from 'react';
-import * as THREE from 'three';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
 import type { SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
+import { LINE_PX } from './lineWidths';
+import { COLORS } from './palette';
+import { disposeWideLines, showWideLines, staticWideLines } from './wideLines';
 
-const LIFT_M = 3;
+/** Roads float this far above the terrain under them, m, clear of the coarser rendered mesh. */
+const LIFT_M = 8;
 
-export function Roads({ session }: { session: SessionInfo }) {
-  const geometry = useMemo(() => {
-    const { header, heights } = session.terrain;
-    const pts: number[] = [];
-    for (const edge of session.roads.edges) {
-      for (let i = 0; i + 1 < edge.points.length; i++) {
-        const [e0, n0] = edge.points[i];
-        const [e1, n1] = edge.points[i + 1];
-        pts.push(e0, heightAt(header, heights, e0, n0) + LIFT_M, -n0);
-        pts.push(e1, heightAt(header, heights, e1, n1) + LIFT_M, -n1);
+/** The road graph's polylines as line segments in three.js coordinates, lifted `LIFT_M` above the terrain. */
+function roadSegments(session: SessionInfo): Float32Array {
+  const { header, heights } = session.terrain;
+  const count = session.roads.edges.reduce((k, edge) => k + Math.max(0, edge.points.length - 1), 0);
+  const segs = new Float32Array(count * 6);
+  let o = 0;
+  for (const edge of session.roads.edges) {
+    for (let i = 0; i + 1 < edge.points.length; i++) {
+      for (const [e, n] of [edge.points[i], edge.points[i + 1]]) {
+        segs[o++] = e;
+        segs[o++] = heightAt(header, heights, e, n) + LIFT_M;
+        segs[o++] = -n;
       }
     }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
-    return g;
-  }, [session]);
-  return (
-    <lineSegments geometry={geometry}>
-      <lineBasicMaterial color="#b9a878" transparent opacity={0.55} />
-    </lineSegments>
+  }
+  return segs;
+}
+
+/** The public road graph: structure, 1.5 px grey, below every symbol. Built and uploaded once. */
+export function Roads({ session }: { session: SessionInfo }) {
+  const lines = useMemo(
+    () => staticWideLines(roadSegments(session), { color: COLORS.road, widthPx: LINE_PX.road, opacity: 0.7, renderOrder: 2, depthTest: true }),
+    [session],
   );
+  useEffect(() => () => disposeWideLines(lines), [lines]);
+  useFrame((state) => showWideLines(lines, lines.capacity, state.size.width, state.size.height));
+  return <primitive object={lines.line} />;
 }

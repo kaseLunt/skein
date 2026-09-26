@@ -1,0 +1,20 @@
+/**
+ * Every screen-space line width in the scene and the label layer, px. Spec §9 rule 9: lines must
+ * survive video, so none is under 1.5 px; `readability.test.ts` checks every value and that no
+ * line width is written anywhere else. CSS borders take theirs from the `--line-*` tokens in
+ * `ui/app.css`'s `:root`, whole pixels of at least 2 px, since browsers snap border widths down
+ * to whole device pixels.
+ */
+export const LINE_PX = {
+  road: 1.5,
+  link: 2,
+  areaOutline: 1.5,
+  areaHighOutline: 2,
+  tileEdge: 1.5,
+  ellipse: 1.5,
+  velocity: 1.5,
+  stalk: 1.5,
+  footprint: 1.5,
+  errorLine: 1.5,
+  labelLeader: 1.5,
+} as const;

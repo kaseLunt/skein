@@ -1,0 +1,110 @@
+import { describe, expect, test } from 'vitest';
+import { contrast, parseHex } from '../ui/contrast';
+import { areaStyle } from './Areas';
+import { centroid, drapedLoop } from './areaLines';
+import { COLORS } from './palette';
+
+/** The pieces of a draped loop as [start, end] points in three.js coordinates. */
+function pieces(segs: Float32Array): [number[], number[]][] {
+  const out: [number[], number[]][] = [];
+  for (let o = 0; o < segs.length; o += 6) out.push([Array.from(segs.slice(o, o + 3)), Array.from(segs.slice(o + 3, o + 6))]);
+  return out;
+}
+
+describe('drapedLoop', () => {
+  test('closes the polygon and splits long edges so the line follows the ground', () => {
+    const square = [
+      { e: 0, n: 0 },
+      { e: 100, n: 0 },
+      { e: 100, n: 100 },
+      { e: 0, n: 100 },
+    ];
+    // Ground rising 1 m per metre east.
+    const segs = drapedLoop(square, 50, 4, (e) => e);
+    // Four 100 m edges in 50 m pieces: eight segments of six floats.
+    expect(segs.length).toBe(8 * 6);
+    // The first segment runs east from (0, 0) to (50, 0), lifted 4 m, in three.js coordinates.
+    expect(Array.from(segs.slice(0, 6))).toEqual([0, 4, -0, 50, 54, -0]);
+    // The last one closes the loop back at the first vertex.
+    expect(Array.from(segs.slice(-3))).toEqual([0, 4, -0]);
+  });
+
+  test('no piece is longer than the step, the pieces join end to end, and every vertex is an endpoint', () => {
+    // Edges of 60, 80 and 100 m, none a whole number of 25 m steps.
+    const triangle = [
+      { e: 0.1, n: 0.7 },
+      { e: 60.1, n: 0.7 },
+      { e: 60.1, n: 80.7 },
+    ];
+    const list = pieces(drapedLoop(triangle, 25, 0, () => 0));
+    // ⌈60/25⌉ + ⌈80/25⌉ + ⌈100/25⌉ pieces.
+    expect(list).toHaveLength(3 + 4 + 4);
+    for (const [a, b] of list) expect(Math.hypot(b[0] - a[0], b[2] - a[2])).toBeLessThanOrEqual(25 + 1e-4);
+    for (let i = 0; i < list.length; i++) expect(list[(i + 1) % list.length][0]).toEqual(list[i][1]);
+    const at = (p: { e: number; n: number }) => [Math.fround(p.e), 0, Math.fround(-p.n)];
+    expect(list[0][0]).toEqual(at(triangle[0]));
+    expect(list[2][1]).toEqual(at(triangle[1]));
+    expect(list[3][0]).toEqual(at(triangle[1]));
+    expect(list[6][1]).toEqual(at(triangle[2]));
+    expect(list[7][0]).toEqual(at(triangle[2]));
+    expect(list[10][1]).toEqual(at(triangle[0]));
+  });
+
+  test('every point sits the lift above the ground under it', () => {
+    const ground = (e: number, n: number) => 300 + 0.25 * e - 0.5 * n;
+    const segs = drapedLoop(
+      [
+        { e: 0, n: 0 },
+        { e: 200, n: 40 },
+        { e: 90, n: 170 },
+      ],
+      25,
+      8,
+      ground,
+    );
+    for (let o = 0; o < segs.length; o += 3) expect(segs[o + 1]).toBeCloseTo(ground(segs[o], -segs[o + 2]) + 8, 3);
+  });
+
+  test('an infinite step keeps each edge whole', () => {
+    const segs = drapedLoop(
+      [
+        { e: 0, n: 0 },
+        { e: 5000, n: 0 },
+        { e: 0, n: 5000 },
+      ],
+      Infinity,
+      0,
+      () => 0,
+    );
+    expect(segs.length).toBe(3 * 6);
+  });
+});
+
+describe('areaStyle', () => {
+  test('a priority-2 area is thicker and a stronger mix of the intent colour, not another hue', () => {
+    const one = areaStyle(1);
+    const two = areaStyle(2);
+    expect(two.widthPx).toBeGreaterThan(one.widthPx);
+    const base = parseHex(COLORS.terrainBase);
+    expect(contrast(parseHex(two.color), base)).toBeGreaterThan(contrast(parseHex(one.color), base));
+    // Both lie on the line from the terrain to the intent colour: the same hue at two strengths.
+    const intent = parseHex(COLORS.intent);
+    for (const style of [one, two]) {
+      const c = parseHex(style.color);
+      const t = (c.b - base.b) / (intent.b - base.b);
+      for (const k of ['r', 'g'] as const) expect(c[k]).toBeCloseTo(base[k] + (intent[k] - base[k]) * t, 2);
+    }
+  });
+});
+
+describe('centroid', () => {
+  test('is the vertex mean', () => {
+    expect(
+      centroid([
+        { e: 0, n: 0 },
+        { e: 300, n: 0 },
+        { e: 0, n: 600 },
+      ]),
+    ).toEqual({ e: 100, n: 200 });
+  });
+});
