@@ -22,9 +22,8 @@ pub const TRACK_STRIDE: usize = 11;
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
 pub const LINK_STRIDE: usize = 4;
-/// A custodian's own track matches the operator track with its identity when that track lies
-/// within this distance of the custodian's estimate, or failing that the operator track nearest
-/// its estimate within this distance, m.
+/// A custodian's own track links to the operator track nearest the custodian's estimate within
+/// this distance, m; identity breaks only exact ties, since identities can collide across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
 
 fn activity_code(a: Activity) -> f32 {
@@ -87,23 +86,21 @@ impl Sim {
         }
     }
 
-    /// The operator track a custodian holds: the one with the same identity if it lies within
-    /// `LINK_MATCH_M` of the custodian's own estimate, else the nearest to that estimate within
-    /// `LINK_MATCH_M` (ties to the lower identity), else none. An identity can name different
-    /// vehicles at different nodes, so the identity alone does not decide. Presentation only.
+    /// The operator track a custodian's held track (`own`, estimated at `pos`) links to: the one
+    /// nearest `pos` within `LINK_MATCH_M`, else none. Among tracks at exactly equal distance, the
+    /// one with the custodian's identity wins, else the lower identity. Identities can collide
+    /// across nodes (one identity naming different vehicles at different nodes), so position is
+    /// the reliable key and identity only breaks ties. Presentation only.
     fn operator_track_for(&self, own: TrackId, pos: skein_model::geom::Vec2) -> Option<TrackId> {
-        let picture = self.operator_picture();
-        let gap = |t: &skein_autonomy::Track| (t.est.pos() - pos).norm();
-        if let Ok(i) = picture.binary_search_by(|t| t.id.cmp(&own))
-            && gap(&picture[i]) <= LINK_MATCH_M
-        {
-            return Some(own);
-        }
-        picture
+        self.operator_picture()
             .iter()
-            .map(|t| (t.id, gap(t)))
+            .map(|t| (t.id, (t.est.pos() - pos).norm()))
             .filter(|(_, d)| *d <= LINK_MATCH_M)
-            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
+            .min_by(|a, b| {
+                a.1.total_cmp(&b.1)
+                    .then((a.0 != own).cmp(&(b.0 != own)))
+                    .then(a.0.cmp(&b.0))
+            })
             .map(|(id, _)| id)
     }
 
@@ -224,8 +221,9 @@ mod tests {
                     .iter()
                     .find(|t| t.id == id)
                     .unwrap_or_else(|| panic!("{id:?} is an operator track"));
-                // The link points at the vehicle the custodian holds: the operator track lies
-                // near the custodian's own estimate, whatever identity each node gives it.
+                // The link's operator track lies within `LINK_MATCH_M` of the custodian's own
+                // estimate, whatever identity each node gives it. Nearness is not truth: a
+                // neighbouring vehicle's track can still be the nearest (`custody_quality`).
                 let gap = (op.est.pos() - own.est.pos()).norm();
                 assert!(
                     gap <= LINK_MATCH_M,
