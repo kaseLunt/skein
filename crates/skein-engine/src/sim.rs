@@ -122,7 +122,12 @@ pub enum EventKind {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SimError {
-    InputInPast { tick: u64, current: u64 },
+    InputInPast {
+        tick: u64,
+        current: u64,
+    },
+    /// An operator input the engine cannot apply, with the reason (`OperatorInput::validate`).
+    InvalidInput(String),
     Snapshot(String),
 }
 
@@ -135,6 +140,7 @@ impl std::fmt::Display for SimError {
                     "input scheduled for tick {tick}, but the simulation is already at tick {current}"
                 )
             }
+            Self::InvalidInput(m) => write!(f, "invalid operator input: {m}"),
             Self::Snapshot(m) => write!(f, "snapshot: {m}"),
         }
     }
@@ -280,16 +286,18 @@ impl Sim {
     }
 
     /// Queue an operator input for the next tick and return its scheduled form for the session log.
-    pub fn apply(&mut self, input: OperatorInput) -> ScheduledInput {
+    /// An input the engine cannot apply is refused with the reason.
+    pub fn apply(&mut self, input: OperatorInput) -> Result<ScheduledInput, SimError> {
         let s = ScheduledInput {
             tick: self.state.tick + 1,
             input,
         };
-        self.insert_pending(s.clone());
-        s
+        self.insert_pending(s.clone())?;
+        Ok(s)
     }
 
     /// Queue an input for a future tick (replay). Inputs for the same tick keep insertion order.
+    /// An input the engine cannot apply is refused with the reason.
     pub fn schedule(&mut self, s: ScheduledInput) -> Result<(), SimError> {
         if s.tick <= self.state.tick {
             return Err(SimError::InputInPast {
@@ -297,17 +305,21 @@ impl Sim {
                 current: self.state.tick,
             });
         }
-        self.insert_pending(s);
-        Ok(())
+        self.insert_pending(s)
     }
 
     pub fn clear_pending_inputs(&mut self) {
         self.state.pending.clear();
     }
 
-    fn insert_pending(&mut self, s: ScheduledInput) {
+    /// The one way into the pending queue: refuses an input `OperatorInput::validate` rejects (a
+    /// non-finite watch area would otherwise differ from itself and make the station rebroadcast
+    /// its intent every step), else queues it after the inputs already due at its tick.
+    fn insert_pending(&mut self, s: ScheduledInput) -> Result<(), SimError> {
+        s.input.validate().map_err(SimError::InvalidInput)?;
         let at = self.state.pending.partition_point(|p| p.tick <= s.tick);
         self.state.pending.insert(at, s);
+        Ok(())
     }
 
     /// Advance one tick in the fixed order of spec §5.1.
@@ -623,7 +635,7 @@ mod tests {
     #[test]
     fn operator_input_reaches_drones_through_the_ground_station() {
         let mut s = sim(1);
-        let scheduled = s.apply(area(600.0, 600.0));
+        let scheduled = s.apply(area(600.0, 600.0)).unwrap();
         assert_eq!(scheduled.tick, 1);
         s.step(); // tick 1: the station relays
         assert_ne!(patrol_area(&s, 1).center, Vec2::new(600.0, 600.0));
@@ -642,8 +654,8 @@ mod tests {
     #[test]
     fn inputs_in_the_same_tick_apply_in_order_and_the_last_one_wins() {
         let mut s = sim(1);
-        s.apply(area(600.0, 600.0));
-        s.apply(area(1800.0, 1800.0));
+        s.apply(area(600.0, 600.0)).unwrap();
+        s.apply(area(1800.0, 1800.0)).unwrap();
         s.step();
         s.step();
         assert_eq!(patrol_area(&s, 3).center, Vec2::new(1800.0, 1800.0));
@@ -694,8 +706,8 @@ mod tests {
         let mut forward = Sim::new(bundle.clone(), 3);
         let mut reversed = Sim::new(bundle, 3);
         reversed.decide_reversed = true;
-        forward.apply(area(800.0, 1600.0));
-        reversed.apply(area(800.0, 1600.0));
+        forward.apply(area(800.0, 1600.0)).unwrap();
+        reversed.apply(area(800.0, 1600.0)).unwrap();
         for _ in 0..600 {
             forward.step();
             reversed.step();
@@ -879,7 +891,7 @@ mod tests {
             direct.schedule(s.clone()).unwrap();
         }
         let mut early = sim(2);
-        early.apply(area(10.0, 10.0)); // an input the log does not contain
+        early.apply(area(10.0, 10.0)).unwrap(); // an input the log does not contain
         let mut seeking = sim(2);
         seeking.load_snapshot(&early.snapshot()).unwrap();
         seeking.clear_pending_inputs();
@@ -946,7 +958,7 @@ mod tests {
     #[test]
     fn operator_intent_reaches_every_drone_through_the_ground_station() {
         let mut s = custody_sim(1);
-        assert_eq!(s.apply(watch_area()).tick, 1);
+        assert_eq!(s.apply(watch_area()).unwrap().tick, 1);
         s.step(); // tick 1: the station applies the input and broadcasts its intent
         assert_eq!(s.state.station.intent().version, 1);
         assert!(s.drones().iter().all(|d| intent_version(&s, d.id) == 0));
@@ -975,7 +987,8 @@ mod tests {
             })
         };
         assert!(!second(&s));
-        s.apply(OperatorInput::SetTrackPriority { track, high: true });
+        s.apply(OperatorInput::SetTrackPriority { track, high: true })
+            .unwrap();
         let mut drawn = None;
         for _ in 0..300 {
             s.step();
@@ -1021,6 +1034,185 @@ mod tests {
             plain.step();
         }
         assert_ne!(digests(&mut plain, 600), rest_a);
+    }
+
+    #[test]
+    fn the_engine_refuses_an_input_it_cannot_apply() {
+        // JSON cannot carry NaN, but a Rust caller can: such an area never equals itself, so the
+        // station would find its intent changed and rebroadcast it every step.
+        let nan = OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "North arm".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(f64::NAN, 2000.0),
+                Vec2::new(1700.0, 2000.0),
+                Vec2::new(1700.0, 2700.0),
+            ],
+        });
+        let mut s = custody_sim(1);
+        let err = s.apply(nan.clone()).unwrap_err();
+        assert_eq!(
+            err,
+            SimError::InvalidInput("AddWatchArea.polygon has a non-finite vertex".into())
+        );
+        assert_eq!(
+            err.to_string(),
+            "invalid operator input: AddWatchArea.polygon has a non-finite vertex"
+        );
+        let err = s
+            .schedule(ScheduledInput {
+                tick: 5,
+                input: nan,
+            })
+            .unwrap_err();
+        assert!(matches!(err, SimError::InvalidInput(_)), "{err}");
+        assert!(s.pending_inputs().is_empty());
+        for _ in 0..10 {
+            s.step();
+        }
+        assert_eq!(s.metrics().inputs_applied, 0);
+        assert_eq!(s.metrics().sent_by_node[0], 0);
+        assert_eq!(
+            s.state.station.intent(),
+            &skein_model::mission::MissionIntent::default()
+        );
+    }
+
+    /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
+    /// load it.
+    fn committed(name: &str) -> Arc<ScenarioBundle> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        let read = |p: &std::path::Path| {
+            std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        };
+        let scenario_json = read(&dir.join(format!("{name}.json")));
+        let scenario = crate::scenario::Scenario::from_json(&scenario_json).unwrap();
+        let header_path = dir.join(&scenario.terrain);
+        let header_json = read(&header_path);
+        let header: skein_model::terrain::TerrainHeader =
+            serde_json::from_str(&header_json).unwrap();
+        let heights = std::fs::read(header_path.parent().unwrap().join(&header.heights)).unwrap();
+        let roads_json = read(&dir.join(&scenario.roads));
+        Arc::new(
+            ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json)
+                .unwrap(),
+        )
+    }
+
+    /// A scenario's committed parity input log (`scenarios/inputs/NAME-parity.json`).
+    fn parity_inputs(name: &str) -> Vec<ScheduledInput> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../scenarios/inputs/{name}-parity.json"));
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn scheduled(bundle: &Arc<ScenarioBundle>, seed: u64, inputs: &[ScheduledInput]) -> Sim {
+        let mut s = Sim::new(Arc::clone(bundle), seed);
+        for i in inputs {
+            s.schedule(i.clone()).unwrap();
+        }
+        s
+    }
+
+    /// A run of `bundle` over its full duration with `inputs`, as the parity check runs it.
+    fn full_run(bundle: &Arc<ScenarioBundle>, seed: u64, inputs: &[ScheduledInput]) -> Sim {
+        let mut s = scheduled(bundle, seed, inputs);
+        for _ in 0..s.duration_ticks() {
+            s.step();
+        }
+        s
+    }
+
+    fn is_watch_area(i: &OperatorInput) -> bool {
+        matches!(i, OperatorInput::AddWatchArea(_))
+    }
+
+    fn is_track_priority(i: &OperatorInput) -> bool {
+        matches!(i, OperatorInput::SetTrackPriority { .. })
+    }
+
+    fn without(log: &[ScheduledInput], kind: fn(&OperatorInput) -> bool) -> Vec<ScheduledInput> {
+        log.iter().filter(|s| !kind(&s.input)).cloned().collect()
+    }
+
+    /// Whether the drones behaved differently in two runs: the evaluation of the operator picture
+    /// against truth, or the drones' own messages, bytes and custody transfers. The station's
+    /// messages, their deliveries and `inputs_applied` are left out: any input changes those.
+    fn drones_behaved_differently(a: &Sim, b: &Sim) -> bool {
+        let (ma, mb) = (a.metrics(), b.metrics());
+        a.evaluation() != b.evaluation()
+            || ma.sent_by_node[1..] != mb.sent_by_node[1..]
+            || ma.bytes_by_node[1..] != mb.bytes_by_node[1..]
+            || ma.custody_transfers != mb.custody_transfers
+    }
+
+    /// Each operator input the Crossing parity case (seed 3, full length) replays does what the
+    /// case relies on it for. Without it the final digest differs, but the digest also hashes the
+    /// pending inputs and `inputs_applied`, so that would hold for an input that did nothing; each
+    /// input is also checked for its effect. The watch area changes how the drones behave. High
+    /// priority on (2, 5) changes the station's intent and its broadcasts only (see below).
+    #[test]
+    fn crossing_parity_inputs_change_the_digest_and_do_what_they_are_for() {
+        let bundle = committed("crossing");
+        let log = parity_inputs("crossing");
+        let track = TrackId { origin: 2, seq: 5 };
+        let mut all = scheduled(&bundle, 3, &log);
+        let mut no_high = scheduled(&bundle, 3, &without(&log, is_track_priority));
+        let mut high_ticks = 0;
+        for _ in 0..all.duration_ticks() {
+            all.step();
+            no_high.step();
+            high_ticks += u64::from(all.state.station.intent().is_high(track));
+            assert!(no_high.state.station.intent().high.is_empty());
+        }
+
+        // The watch area changes how the drones behave.
+        let no_area = full_run(&bundle, 3, &without(&log, is_watch_area));
+        assert_ne!(all.digest(), no_area.digest());
+        assert!(drones_behaved_differently(&all, &no_area));
+
+        // High priority on (2, 5). The track is in the operator picture from tick 789 to tick
+        // 5299 and drone 2 holds its slot 0, but no other drone knows the vehicle under the
+        // identity (2, 5), so none bids for the second slot (high priority is matched by
+        // identity) and the drones behave as without the input. It exercises the station's
+        // intent state and broadcasts only.
+        assert_ne!(all.digest(), no_high.digest());
+        // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
+        assert_eq!(high_ticks, 2500);
+        // One more intent broadcast for setting it, one for clearing it.
+        assert_eq!(
+            all.metrics().sent_by_node[0],
+            no_high.metrics().sent_by_node[0] + 2
+        );
+        assert_eq!(
+            (
+                all.state.station.intent().version,
+                no_high.state.station.intent().version
+            ),
+            (3, 1)
+        );
+    }
+
+    /// Each operator input the Valley Watch parity case (seed 1, full length) replays changes how
+    /// the drones behave, not only the final digest (which also hashes the pending inputs and
+    /// `inputs_applied`). Three full Valley Watch runs take about 45 s in release and far longer in
+    /// the default debug build, so it is ignored by default. Run it with:
+    ///
+    /// ```text
+    /// cargo test --release -p skein-engine --lib valley_watch_parity_inputs -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "three full Valley Watch runs; run with --release -- --ignored"]
+    fn valley_watch_parity_inputs_change_the_digest_and_how_the_drones_behave() {
+        let bundle = committed("valley-watch");
+        let log = parity_inputs("valley-watch");
+        let all = full_run(&bundle, 1, &log);
+        let kinds: [fn(&OperatorInput) -> bool; 2] = [is_track_priority, is_watch_area];
+        for kind in kinds {
+            let other = full_run(&bundle, 1, &without(&log, kind));
+            assert_ne!(all.digest(), other.digest());
+            assert!(drones_behaved_differently(&all, &other));
+        }
     }
 
     #[test]

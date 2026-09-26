@@ -140,14 +140,23 @@ fn high_priority_follows_a_renamed_track_and_ends_when_the_picture_drops_it() {
     );
     assert_eq!(station.picture()[0].id, id(3, 4));
     assert_eq!(sent.last().map(|i| i.high.clone()), Some(vec![id(3, 4)]));
-    // Without a measurement for 30 s the picture drops the track, and its high priority ends.
+    // Without a measurement for 30 s the picture drops the track, and its high priority ends in
+    // that same step.
     let mut last = Vec::new();
+    let mut dropped = None;
     for tick in 3..=310 {
-        last.extend(station_step(&w, &mut station, tick, &[], &[]));
+        let sent = station_step(&w, &mut station, tick, &[], &[]);
+        last.extend(sent.into_iter().map(|i| (tick, i)));
+        if dropped.is_none() && station.picture().is_empty() {
+            dropped = Some(tick);
+        }
     }
+    let dropped = dropped.expect("the picture drops the track within 31 s");
     assert!(station.picture().is_empty());
     assert_eq!(last.len(), 1);
-    assert_eq!((last[0].version, last[0].high.len()), (2, 0));
+    let (sent_tick, intent) = &last[0];
+    assert_eq!(*sent_tick, dropped);
+    assert_eq!((intent.version, intent.high.len()), (2, 0));
 }
 
 #[test]

@@ -90,7 +90,7 @@ impl WasmSim {
     pub fn apply_input(&mut self, input_json: &str) -> Result<u64, JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
         input.validate().map_err(js_err)?;
-        Ok(self.sim.apply(input).tick)
+        Ok(self.sim.apply(input).map_err(js_err)?.tick)
     }
 
     #[wasm_bindgen(js_name = scheduleInput)]
