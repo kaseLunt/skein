@@ -127,9 +127,9 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
 
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
   if (selection?.kind === 'drone') {
-    const f = findFleet(c.fleet, c.fleetCount, selection.id);
-    if (f >= 0) {
-      const o = f * FLEET_STRIDE;
+    const at = findFleet(c.fleet, c.fleetCount, selection.id);
+    if (at >= 0) {
+      const o = at * FLEET_STRIDE;
       const e = c.fleet[o + FLEET.e];
       const n = c.fleet[o + FLEET.n];
       const u = c.fleet[o + FLEET.u];

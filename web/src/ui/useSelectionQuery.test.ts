@@ -37,7 +37,7 @@ describe('QueryPoller', () => {
     const transport = fakeTransport();
     const got: unknown[] = [];
     let subject: number | null = 5;
-    const poller = new QueryPoller('drone', () => subject, () => transport, (r) => got.push(r));
+    const poller = new QueryPoller('drone', { subject: () => subject, deliver: (r) => got.push(r) }, () => transport);
     poller.poll();
     poller.poll();
     expect(transport.asked.map((a) => [a.kind, a.id])).toEqual([['drone', 5]]);
@@ -58,7 +58,7 @@ describe('QueryPoller', () => {
     const transport = fakeTransport();
     const got: unknown[] = [];
     let subject: number | null = 5;
-    const poller = new QueryPoller('view', () => subject, () => transport, (r) => got.push(r));
+    const poller = new QueryPoller('view', { subject: () => subject, deliver: (r) => got.push(r) }, () => transport);
     poller.poll();
     transport.asked[0].resolve({ view: 5 });
     await settle();
@@ -72,7 +72,7 @@ describe('QueryPoller', () => {
   test('once stopped, delivers nothing, not even an answer on its way', async () => {
     const transport = fakeTransport();
     const got: unknown[] = [];
-    const poller = new QueryPoller('drone', () => 5, () => transport, (r) => got.push(r));
+    const poller = new QueryPoller('drone', { subject: () => 5, deliver: (r) => got.push(r) }, () => transport);
     poller.poll();
     poller.stop();
     transport.asked[0].resolve({ id: 5 });
@@ -80,6 +80,47 @@ describe('QueryPoller', () => {
     poller.poll();
     expect(got).toEqual([]);
     expect(transport.asked).toHaveLength(1);
+  });
+
+  test('reads its subject and deliver afresh on every poll: a caller can hand it new ones (M6)', async () => {
+    const transport = fakeTransport();
+    const first: unknown[] = [];
+    const second: unknown[] = [];
+    const sources = { subject: (): number | null => 5, deliver: (r: unknown) => void first.push(r) };
+    const poller = new QueryPoller('drone', sources, () => transport);
+    poller.poll();
+    transport.asked[0].resolve({ id: 5 });
+    await settle();
+    // A re-render hands over new closures (as an inline one from a component would be).
+    sources.subject = () => 7;
+    sources.deliver = (r) => void second.push(r);
+    poller.poll();
+    transport.asked[1].resolve({ id: 7 });
+    await settle();
+    expect(transport.asked.map((a) => a.id)).toEqual([5, 7]);
+    expect([first, second]).toEqual([[{ id: 5 }], [{ id: 7 }]]);
+  });
+
+  test('asks again at once when the drone named or the watched value changes, not otherwise (M7)', async () => {
+    const transport = fakeTransport();
+    let subject = 5;
+    let selection: object = { kind: 'track' };
+    const poller = new QueryPoller('drone', { subject: () => subject, deliver: () => {}, watch: () => selection }, () => transport);
+    poller.onChange();
+    transport.asked[0].resolve({ id: 5 });
+    await settle();
+    // Nothing changed: no query.
+    poller.onChange();
+    expect(transport.asked).toHaveLength(1);
+    // The track's custodian, now selected itself: the same drone, but a new selection asks at once.
+    selection = { kind: 'drone' };
+    poller.onChange();
+    expect(transport.asked).toHaveLength(2);
+    transport.asked[1].resolve({ id: 5 });
+    await settle();
+    subject = 6;
+    poller.onChange();
+    expect(transport.asked.map((a) => a.id)).toEqual([5, 5, 6]);
   });
 
   test('a failed query is dropped and the next poll asks again', async () => {
@@ -92,7 +133,7 @@ describe('QueryPoller', () => {
       },
     };
     const got: unknown[] = [];
-    const poller = new QueryPoller('drone', () => 5, () => transport as never, (r) => got.push(r));
+    const poller = new QueryPoller('drone', { subject: () => 5, deliver: (r) => got.push(r) }, () => transport as never);
     poller.poll();
     await settle();
     fail = false;

@@ -1,4 +1,4 @@
-import type { Alternative, DecisionRecord, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
+import type { Activity, Alternative, DecisionRecord, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
 
 /*
  * The words of the "Why?" panel (spec §6.7, §7.4): each decision-record reason as a sentence, each
@@ -18,8 +18,12 @@ export function slotName(slot: SlotId): string {
 
 const sameSlot = (a: SlotId, b: SlotId) => a.index === b.index && a.track.origin === b.track.origin && a.track.seq === b.track.seq;
 
-/** The last reason for change as the panel says it. */
-export function reasonText(r: Reason): string {
+/**
+ * The last reason for change as the panel says it, for a drone doing `activity` now. The engine
+ * records the same `Outbid` whether the drone hands its slot over or lets it go straight away, and
+ * keeps it as the reason while it searches, so only a drone handing over is said to be watching.
+ */
+export function reasonText(r: Reason, activity: Activity): string {
   if (typeof r === 'string') {
     switch (r) {
       case 'None':
@@ -40,13 +44,13 @@ export function reasonText(r: Reason): string {
   }
   if ('Won' in r) {
     const { slot, from } = r.Won;
-    return from === null ? `Took custody of ${slotName(slot)}, which nobody held` : `Took custody of ${slotName(slot)} from D${from}`;
+    // No one else: a drone handing a slot over can take it back (make-before-break).
+    return from === null ? `Took custody of ${slotName(slot)}, which nobody else held` : `Took custody of ${slotName(slot)} from D${from}`;
   }
   if ('Outbid' in r) {
     const { by, los_loss_s } = r.Outbid;
-    return los_loss_s === null
-      ? `Outbid by D${by} on score; watching until D${by} reports`
-      : `Outbid by D${by}: line of sight predicted lost in ${Math.floor(los_loss_s)} s; watching until D${by} reports`;
+    const why = los_loss_s === null ? `Outbid by D${by} on score` : `Outbid by D${by}: line of sight predicted lost in ${Math.floor(los_loss_s)} s`;
+    return activity === 'Handover' ? `${why}; watching until D${by} reports` : `${why}; let it go, back to search`;
   }
   if ('HandedOver' in r) return `Handed over to D${r.HandedOver.to}; back to search`;
   if ('HandoverTimedOut' in r) {
@@ -86,10 +90,24 @@ export function scoreOf(alt: Alternative): number {
   return 'Hold' in alt ? alt.Hold.score : alt.Search.score;
 }
 
+type SearchOption = Extract<Alternative, { Search: unknown }>['Search'];
+
 /**
- * One option as a row: what it is, and its factors (D12: every row, not only the chosen one). A
- * slot's four factors multiply to its score; a search cell names the mission area it lies in
- * (`where`) and shows its priority, staleness, travel cost and teammate factor.
+ * A search option's urgency, derived from the record so no engine parameter is restated: the
+ * engine scores a cell `urgency × priority ÷ travel_cost × penalty`, with urgency 1 for a cell
+ * never observed and rising with its staleness otherwise. Null when priority or penalty is 0 and
+ * the score says nothing of it.
+ */
+export function searchUrgency(s: SearchOption): number | null {
+  const d = s.priority * s.penalty;
+  return d > 0 ? (s.score * s.travel_cost) / d : null;
+}
+
+/**
+ * One option as a row: what it is, and its factors (D12: every row, not only the chosen one),
+ * which multiply to its score. A slot shows `priority × visibility × travel × (1 + continuity)`; a
+ * search cell names the mission area it lies in (`where`) and shows its priority, urgency (with the
+ * staleness it comes from), travel cost and teammate factor.
  */
 export function alternativeText(alt: Alternative, where: (cell: number) => string): { what: string; factors: string } {
   if ('Hold' in alt) {
@@ -101,9 +119,10 @@ export function alternativeText(alt: Alternative, where: (cell: number) => strin
   }
   const s = alt.Search;
   const stale = s.staleness_s === null ? 'never seen' : `${Math.floor(s.staleness_s)} s stale`;
+  const urgency = searchUrgency(s);
   return {
     what: `search · ${where(s.cell)}`,
-    factors: `priority ${s.priority.toFixed(1)} · ${stale} · travel ÷${s.travel_cost.toFixed(2)} · teammate ×${s.penalty.toFixed(2)}`,
+    factors: `priority ${s.priority.toFixed(1)} × urgency ${urgency === null ? '—' : urgency.toFixed(2)} (${stale}) ÷ travel ${s.travel_cost.toFixed(2)} × teammate ${s.penalty.toFixed(2)}`,
   };
 }
 

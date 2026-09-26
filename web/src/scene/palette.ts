@@ -62,16 +62,18 @@ export function premixed(name: ColorName, alpha: number, ground: ColorName): str
   return toHex(over(parseHex(COLORS[name]), alpha, parseHex(COLORS[ground])));
 }
 
-const background = new THREE.Color(COLORS.background).convertLinearToSRGB();
+/** The map's ground tone in sRGB: what a dimmed line fades into. */
+const ground = new THREE.Color(COLORS.terrainLit).convertLinearToSRGB();
 
 /**
- * `out` (linear, as three.js holds colours) at opacity `alpha` over the background, as one opaque
+ * `out` (linear, as three.js holds colours) at opacity `alpha` over the lit terrain, as one opaque
  * colour mixed in sRGB like `premixed`: how a line layer drawn opaque, or a vertex-coloured one,
- * dims what the selection does not relate to (spec §9 rule 6). Allocates nothing.
+ * dims what the selection does not relate to (spec §9 rule 6). Toward the ground rather than the
+ * near-black background, so over the map a dimmed line reads fainter, not darker. Allocates nothing.
  */
 export function dimInto(out: THREE.Color, alpha: number): THREE.Color {
   if (alpha >= 1) return out;
-  return out.convertLinearToSRGB().lerp(background, 1 - alpha).convertSRGBToLinear();
+  return out.convertLinearToSRGB().lerp(ground, 1 - alpha).convertSRGBToLinear();
 }
 
 /** The one staleness ramp (spec §7.2): fresh under 5 s, fully amber at 30 s, when the ground station drops the track. */

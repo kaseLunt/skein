@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
 import type { Alternative, DecisionRecord, MissionArea, SlotId } from '../transport/types';
-import { agoText, alternativeText, areaAt, choiceOf, reasonText, slotName } from './reasonText';
+import { agoText, alternativeText, areaAt, choiceOf, reasonText, searchUrgency, slotName } from './reasonText';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
 
@@ -12,7 +12,8 @@ describe('reasonText', () => {
     const all = (JSON.parse(readFileSync(new URL('../transport/fixtures/reasons.json', import.meta.url), 'utf8')) as unknown[]).map(
       (r) => decodeReason(r),
     );
-    expect(all.map(reasonText)).toEqual([
+    // Worded for a drone still handing over; the Outbid sentences depend on the activity (below).
+    expect(all.map((r) => reasonText(r, 'Handover'))).toEqual([
       'No decision yet',
       'Started the mission',
       'Reached its waypoint',
@@ -20,7 +21,7 @@ describe('reasonText', () => {
       'Its search cell was observed; chose the next',
       'Another cell outscored its goal by the switching margin; re-routed',
       'Took custody of T12.3 from D7',
-      'Took custody of T12.3, which nobody held',
+      'Took custody of T12.3, which nobody else held',
       'Outbid by D7: line of sight predicted lost in 14 s; watching until D7 reports',
       'Outbid by D7 on score; watching until D7 reports',
       'Handed over to D7; back to search',
@@ -33,7 +34,18 @@ describe('reasonText', () => {
 
   test('names a second slot', () => {
     expect(slotName({ ...slot, index: 1 })).toBe('T12.3 slot 1');
-    expect(reasonText({ Won: { slot: { ...slot, index: 1 }, from: null } })).toBe('Took custody of T12.3 slot 1, which nobody held');
+    expect(reasonText({ Won: { slot: { ...slot, index: 1 }, from: null } }, 'Custody')).toBe('Took custody of T12.3 slot 1, which nobody else held');
+  });
+
+  test('says an outbid drone is watching only while it hands over; one that let go is back to search (I2)', () => {
+    // The engine records the same Outbid whether the drone hands over or goes straight to search,
+    // and keeps it as the reason while it searches.
+    const los = { Outbid: { by: 7, los_loss_s: 14.6 } } as const;
+    const score = { Outbid: { by: 7, los_loss_s: null } } as const;
+    expect(reasonText(los, 'Handover')).toBe('Outbid by D7: line of sight predicted lost in 14 s; watching until D7 reports');
+    expect(reasonText(los, 'Search')).toBe('Outbid by D7: line of sight predicted lost in 14 s; let it go, back to search');
+    expect(reasonText(score, 'Handover')).toBe('Outbid by D7 on score; watching until D7 reports');
+    expect(reasonText(score, 'Search')).toBe('Outbid by D7 on score; let it go, back to search');
   });
 
   test('says how long ago, in whole seconds, then minutes', () => {
@@ -65,15 +77,28 @@ describe('alternatives: every row shows its factors (D12)', () => {
     expect(areaAt(areas, { e: 450, n: 350 })).toBe('Wide');
     expect(areaAt(areas, { e: 5000, n: 5000 })).toBeNull();
     const where = (cell: number) => (cell === 33 ? 'Junction watch' : `cell ${cell}`);
-    expect(alternativeText({ Search: { cell: 33, priority: 2, staleness_s: null, travel_cost: 1.5, penalty: 0.25, score: 0.33 } }, where)).toEqual({
+    // A cell nobody has observed is as urgent as a cell can be: urgency 1.
+    expect(alternativeText({ Search: { cell: 33, priority: 2, staleness_s: null, travel_cost: 1.5, penalty: 0.25, score: 1 / 3 } }, where)).toEqual({
       what: 'search · Junction watch',
-      factors: 'priority 2.0 · never seen · travel ÷1.50 · teammate ×0.25',
+      factors: 'priority 2.0 × urgency 1.00 (never seen) ÷ travel 1.50 × teammate 0.25',
     });
     // No teammate near: the factor still shows, at 1.
     expect(alternativeText({ Search: { cell: 7, priority: 1, staleness_s: 120.5, travel_cost: 2.5, penalty: 1, score: 0.1 } }, where)).toEqual({
       what: 'search · cell 7',
-      factors: 'priority 1.0 · 120 s stale · travel ÷2.50 · teammate ×1.00',
+      factors: 'priority 1.0 × urgency 0.25 (120 s stale) ÷ travel 2.50 × teammate 1.00',
     });
+  });
+
+  test('a search row multiplies to its score: the urgency is derived from the record, restating no engine parameter (M3)', () => {
+    // As the engine scores it: urgency s / (s + 300) at 138 s stale, over a travel cost of 1.65.
+    const urgency = 138 / (138 + 300);
+    const s = { cell: 1, priority: 2, staleness_s: 138, travel_cost: 1.65, penalty: 0.25, score: (urgency * 2) / 1.65 * 0.25 };
+    expect(searchUrgency(s)).toBeCloseTo(urgency, 12);
+    expect((s.priority * searchUrgency(s)!) / s.travel_cost * s.penalty).toBeCloseTo(s.score, 12);
+    expect(alternativeText({ Search: s }, () => 'x').factors).toBe('priority 2.0 × urgency 0.32 (138 s stale) ÷ travel 1.65 × teammate 0.25');
+    // A zero teammate factor leaves nothing to derive the urgency from.
+    expect(searchUrgency({ ...s, penalty: 0, score: 0 })).toBeNull();
+    expect(alternativeText({ Search: { ...s, penalty: 0, score: 0 } }, () => 'x').factors).toBe('priority 2.0 × urgency — (138 s stale) ÷ travel 1.65 × teammate 0.00');
   });
 });
 

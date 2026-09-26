@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { cellCenter } from '../scene/searchGrid';
 import { useStore } from '../state/store';
 import type { Activity, Alternative, Claim, MissionArea, SessionInfo, SimEvent } from '../transport/types';
@@ -48,11 +49,13 @@ function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
 export function DronePanel({ id }: { id: number }) {
   const info = useStore((s) => (s.droneInfo?.id === id ? s.droneInfo : null));
   const nis = useStore((s) => s.nisSamples);
-  const events = useStore((s) => s.events);
   const session = useStore((s) => s.session)!;
   const showFootprint = useStore((s) => s.showFootprint);
   const toggleFootprint = useStore((s) => s.toggleFootprint);
+  // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
+  const events = useSampled(() => useStore.getState().events, 2);
+  const areas = useMemo(() => areasAt(session, events, tick), [session, events, tick]);
   if (!info) {
     return (
       <header className="panel-head">
@@ -63,7 +66,6 @@ export function DronePanel({ id }: { id: number }) {
   }
   const r = info.record;
   const choice = choiceOf(r);
-  const areas = areasAt(session, events, tick);
   const where = (cell: number) => areaAt(areas, cellCenter(cell, session.search)) ?? `cell ${cell}`;
   const best = Math.max(1e-9, ...r.alternatives.map(scoreOf));
   return (
@@ -82,7 +84,7 @@ export function DronePanel({ id }: { id: number }) {
       <section>
         <h3>Why?</h3>
         <p data-testid="reason">
-          {reasonText(r.reason)}{' '}
+          {reasonText(r.reason, r.activity)}{' '}
           <span className="muted">
             · {agoText((tick - r.last_change_tick) / session.tickHz)} ({formatClock(r.last_change_tick, session.tickHz)})
           </span>

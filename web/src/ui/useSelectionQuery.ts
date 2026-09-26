@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { type Selection, useStore } from '../state/store';
 import { LINK, LINK_STRIDE } from '../transport/frame';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
@@ -25,21 +25,35 @@ export function queriedDrone(selection: Selection | null, links: Float32Array | 
 }
 
 /**
+ * What a `QueryPoller` asks about and where the answers go, read afresh on every poll: a hook
+ * replaces these after each render, so a caller's inline closures never go stale.
+ */
+export interface QuerySources<K extends QueryKind> {
+  /** The drone to ask about, or null for none. */
+  subject(): number | null;
+  deliver(result: QueryResults[K] | null): void;
+  /** A value whose change asks again at once, even about the same drone (a new selection). */
+  watch?(): unknown;
+}
+
+/**
  * One drone query kept current (spec §4.3: the selected drone is "fetched on demand through
- * query"): each `poll` asks `transport` for query `kind` about the drone `subject` names, one query
- * at a time, and hands each answer to `deliver` if `subject` still names that drone. With none
- * it delivers `null` once. The panel runs one for its drone record; the "View as" lens can run another.
+ * query"): each `poll` asks `transport` for query `kind` about the drone `sources.subject` names,
+ * one query at a time, and hands each answer to `sources.deliver` if that drone is still the one
+ * named. With none it delivers `null` once. `onChange` asks at once when the drone named or the
+ * watched value changed. The panel runs one for its drone record; the "View as" lens can run another.
  */
 export class QueryPoller<K extends QueryKind> {
   private busy = false;
   private holding = false;
   private stopped = false;
+  private named: number | null | undefined = undefined;
+  private watched: unknown = undefined;
 
   constructor(
     private readonly kind: K,
-    private readonly subject: () => number | null,
+    private readonly sources: QuerySources<K>,
     private readonly transport: () => Pick<SimTransport, 'query'> | null,
-    private readonly deliver: (result: QueryResults[K] | null) => void,
   ) {}
 
   /** Deliver nothing more, not even an answer already on its way. */
@@ -47,13 +61,23 @@ export class QueryPoller<K extends QueryKind> {
     this.stopped = true;
   }
 
+  /** Poll at once if the drone named or the watched value changed since the last look. */
+  onChange(): void {
+    const id = this.sources.subject();
+    const watched = this.sources.watch?.();
+    if (id === this.named && Object.is(watched, this.watched)) return;
+    this.named = id;
+    this.watched = watched;
+    this.poll();
+  }
+
   poll(): void {
     if (this.stopped) return;
-    const id = this.subject();
+    const id = this.sources.subject();
     if (id === null) {
       if (this.holding) {
         this.holding = false;
-        this.deliver(null);
+        this.sources.deliver(null);
       }
       return;
     }
@@ -65,12 +89,12 @@ export class QueryPoller<K extends QueryKind> {
         this.busy = false;
         if (this.stopped) return;
         // The answer is for a drone no longer asked about: ask about the one named now.
-        if (this.subject() !== id) {
+        if (this.sources.subject() !== id) {
           this.poll();
           return;
         }
         this.holding = true;
-        this.deliver(result);
+        this.sources.deliver(result);
       },
       // A refused query (a session restarting) is dropped: the next poll asks again.
       () => {
@@ -82,31 +106,33 @@ export class QueryPoller<K extends QueryKind> {
 
 /**
  * Run a `QueryPoller` while the component is mounted: at `hz`, and at once whenever the store
- * changes what `subject` names (a new selection answers without waiting for the next poll).
+ * changes what `subject` names or what `watch` returns. `subject`, `deliver` and `watch` are held
+ * in a ref refreshed after every render, so the latest ones are used even if a caller passes
+ * inline closures.
  */
 export function usePolledQuery<K extends QueryKind>(
   kind: K,
   subject: () => number | null,
   deliver: (result: QueryResults[K] | null) => void,
+  watch?: () => unknown,
   hz = QUERY_HZ,
 ): void {
+  const sources = useRef<QuerySources<K>>({ subject, deliver, watch });
   useEffect(() => {
-    const poller = new QueryPoller(kind, subject, () => useStore.getState().transport, deliver);
-    let named = subject();
-    poller.poll();
+    sources.current.subject = subject;
+    sources.current.deliver = deliver;
+    sources.current.watch = watch;
+  });
+  useEffect(() => {
+    const poller = new QueryPoller(kind, sources.current, () => useStore.getState().transport);
+    poller.onChange();
     const timer = setInterval(() => poller.poll(), 1000 / hz);
-    const unsubscribe = useStore.subscribe(() => {
-      const now = subject();
-      if (now === named) return;
-      named = now;
-      poller.poll();
-    });
+    const unsubscribe = useStore.subscribe(() => poller.onChange());
     return () => {
       clearInterval(timer);
       unsubscribe();
       poller.stop();
     };
-    // `subject` and `deliver` read and write the store; callers pass module-level functions.
   }, [kind, hz]);
 }
 
@@ -117,7 +143,13 @@ const selectedDrone = () => {
 
 const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => useStore.getState().setDroneInfo(info);
 
-/** Keep the store's `droneInfo` current for the selection: the selected drone, or the selected track's custodian. */
+const currentSelection = () => useStore.getState().selection;
+
+/**
+ * Keep the store's `droneInfo` current for the selection: the selected drone, or the selected
+ * track's custodian. A new selection asks at once, even about the same drone (a track's custodian
+ * selected right after the track), since selecting clears `droneInfo`.
+ */
 export function useSelectionQuery(): void {
-  usePolledQuery('drone', selectedDrone, setDroneInfo);
+  usePolledQuery('drone', selectedDrone, setDroneInfo, currentSelection);
 }

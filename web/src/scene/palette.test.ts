@@ -41,9 +41,9 @@ describe('premixed', () => {
 });
 
 describe('dimInto', () => {
-  test('mixes a linear colour toward the background as `premixed` does: a line drawn opaque at 40 %', () => {
+  test('mixes a linear colour toward the lit terrain as `premixed` does: fainter over the map, not darker (M10)', () => {
     const c = dimInto(new THREE.Color(COLORS.friendly), DIM);
-    expect(c.getHexString()).toBe(premixed('friendly', DIM, 'background').slice(1));
+    expect(c.getHexString()).toBe(premixed('friendly', DIM, 'terrainLit').slice(1));
     // At full strength it is the colour itself.
     expect(dimInto(new THREE.Color(COLORS.trackFresh), 1).getHexString()).toBe(COLORS.trackFresh.slice(1));
   });

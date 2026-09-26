@@ -1,3 +1,4 @@
+import { useMemo } from 'react';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { FRESH_S, STALE_S, staleness } from '../scene/palette';
@@ -43,12 +44,13 @@ function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const t = useSampled(() => trackSnapshot(useStore.getState().curr, origin, seq), 2, shallowEqual);
+  // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
-  const events = useStore((s) => s.events);
+  const events = useSampled(() => useStore.getState().events, 2);
   const info = useStore((s) => s.droneInfo);
   const session = useStore((s) => s.session)!;
   const name = `T${origin}.${seq}`;
-  const history = trackHistory(events, { origin, seq }, 6, tick);
+  const history = useMemo(() => trackHistory(events, { origin, seq }, 6, tick), [events, origin, seq, tick]);
   if (!t.found) {
     return (
       <>
@@ -114,6 +116,8 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
       </section>
       <section>
         <h3>Custody history</h3>
+        {/* The log records custody wins and handoffs, not releases: a drone listed may have let go since. */}
+        <p className="muted small">Custody wins, newest first (releases are not logged)</p>
         <ul className="history" data-testid="history">
           {history.map((h, i) => (
             <li key={i}>
