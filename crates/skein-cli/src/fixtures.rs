@@ -138,15 +138,59 @@ fn reasons() -> Vec<Reason> {
     all
 }
 
-fn drone_info() -> DroneInfo {
-    let hold = |slot, score| Alternative::Hold {
+fn activities() -> Vec<Activity> {
+    let all = vec![
+        Activity::Idle,
+        Activity::Patrol,
+        Activity::Search,
+        Activity::Custody,
+        Activity::Handover,
+    ];
+    for a in &all {
+        match a {
+            Activity::Idle
+            | Activity::Patrol
+            | Activity::Search
+            | Activity::Custody
+            | Activity::Handover => {}
+        }
+    }
+    all
+}
+
+fn hold(slot: SlotId, score: f64) -> Alternative {
+    Alternative::Hold {
         slot,
         priority: 1.0,
         visibility: 0.8,
         travel: 0.9,
         continuity: 0.05,
         score,
-    };
+    }
+}
+
+fn search(staleness_s: Option<f64>) -> Alternative {
+    Alternative::Search {
+        cell: 4711,
+        priority: 2.0,
+        staleness_s,
+        travel_cost: 2.5,
+        penalty: 1.0,
+        score: 0.4,
+    }
+}
+
+fn alternatives() -> Vec<Alternative> {
+    let all = vec![hold(SLOT, 0.756), search(Some(120.5)), search(None)];
+    for a in &all {
+        match a {
+            Alternative::Hold { .. } | Alternative::Search { .. } => {}
+        }
+    }
+    all
+}
+
+fn drone_info() -> DroneInfo {
     DroneInfo {
         id: 12,
         pos: Vec3::new(3200.0, 4600.0, 900.0),
@@ -163,14 +207,7 @@ fn drone_info() -> DroneInfo {
             last_change_tick: 2980,
             alternatives: vec![
                 hold(SLOT, 0.756),
-                Alternative::Search {
-                    cell: 4711,
-                    priority: 2.0,
-                    staleness_s: None,
-                    travel_cost: 2.5,
-                    penalty: 1.0,
-                    score: 0.4,
-                },
+                search(None),
                 hold(SlotId { track: U, index: 1 }, 0.3),
             ],
             chosen: Some(0),
@@ -237,6 +274,8 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("inputs.json", pretty(&inputs())),
         ("events.json", pretty(&events())),
         ("reasons.json", pretty(&reasons())),
+        ("activities.json", pretty(&activities())),
+        ("alternatives.json", pretty(&alternatives())),
         ("drone-info.json", pretty(&drone_info())),
         ("drone-view.json", pretty(&drone_view())),
     ]

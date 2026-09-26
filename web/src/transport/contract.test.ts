@@ -1,9 +1,13 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import {
+  ACTIVITIES,
+  ALTERNATIVES,
   EVENT_KINDS,
   INPUTS,
   REASONS,
+  decodeActivity,
+  decodeAlternative,
   decodeDroneInfo,
   decodeDroneView,
   decodeEvents,
@@ -20,7 +24,35 @@ function fixture(name: string): unknown {
 
 const variantOf = (v: unknown) => (typeof v === 'string' ? v : Object.keys(v as object)[0]);
 
+const each =
+  <T>(decode: (v: unknown) => T) =>
+  (raw: unknown): T[] =>
+    (raw as unknown[]).map((v) => decode(v));
+
+/** Every fixture file and the decoder the app runs over it. */
+const DECODERS: Record<string, (raw: unknown) => unknown> = {
+  'activities.json': each(decodeActivity),
+  'alternatives.json': each(decodeAlternative),
+  'drone-info.json': decodeDroneInfo,
+  'drone-view.json': decodeDroneView,
+  'events.json': decodeEvents,
+  'inputs.json': each(decodeInput),
+  'reasons.json': each(decodeReason),
+};
+
 describe('the engine contract', () => {
+  test('every fixture the generator writes has a decoder', () => {
+    const files = readdirSync(new URL('./fixtures/', import.meta.url)).filter((f) => f.endsWith('.json'));
+    expect(files.sort()).toEqual(Object.keys(DECODERS).sort());
+  });
+
+  // A decoder builds a fresh object from the fields it knows, so a field the engine adds would be
+  // dropped without a word. Decoding each fixture back to exactly its JSON fails on any such key.
+  test.each(Object.keys(DECODERS))('%s decodes to exactly its JSON: the mirror carries every key', (name) => {
+    const raw = fixture(name);
+    expect(DECODERS[name](raw)).toStrictEqual(raw);
+  });
+
   test('every event kind decodes, and both sides list the same kinds', () => {
     const events = decodeEvents(fixture('events.json'));
     expect(new Set(events.map((e) => variantOf(e.kind)))).toEqual(new Set(EVENT_KINDS));
@@ -29,6 +61,17 @@ describe('the engine contract', () => {
   test('every reason decodes, and both sides list the same reasons', () => {
     const reasons = (fixture('reasons.json') as unknown[]).map((r) => decodeReason(r));
     expect(new Set(reasons.map(variantOf))).toEqual(new Set(REASONS));
+  });
+
+  test('every activity and alternative decodes, and both sides list the same ones', () => {
+    const activities = (fixture('activities.json') as unknown[]).map((a) => decodeActivity(a));
+    expect(new Set(activities)).toEqual(new Set(ACTIVITIES));
+    const alternatives = (fixture('alternatives.json') as unknown[]).map((a) => decodeAlternative(a));
+    expect(new Set(alternatives.map(variantOf))).toEqual(new Set(ALTERNATIVES));
+    // A search cell's staleness is sampled both ways, so a change to the type inside the option fails.
+    const staleness = alternatives.flatMap((a) => ('Search' in a ? [a.Search.staleness_s] : []));
+    expect(staleness.some((s) => s === null)).toBe(true);
+    expect(staleness.some((s) => typeof s === 'number')).toBe(true);
   });
 
   test('a drone query and a drone view decode', () => {
@@ -45,7 +88,8 @@ describe('the engine contract', () => {
   });
 
   test('the inputs the web app builds are the ones the engine reads', () => {
-    const engine = (fixture('inputs.json') as unknown[]).map((i) => decodeInput(i));
+    const raw = fixture('inputs.json') as unknown[];
+    const engine = raw.map((i) => decodeInput(i));
     expect(new Set(engine.map(variantOf))).toEqual(new Set(INPUTS));
     const web: OperatorInput[] = [
       { SetPatrolArea: { center: { e: 5115, n: 5115 }, radius: 4500 } },
@@ -60,7 +104,10 @@ describe('the engine contract', () => {
       ),
       trackPriorityInput({ origin: 12, seq: 3 }, true),
     ];
-    expect(JSON.parse(JSON.stringify(web))).toEqual(engine);
+    // Against the engine's own JSON, not the decoded fixture: a field the engine requires and the
+    // decoder does not know would be dropped on both sides of a decoded comparison.
+    expect(web.map(variantOf)).toEqual(raw.map(variantOf));
+    web.forEach((input, i) => expect(JSON.parse(JSON.stringify(input))).toStrictEqual(raw[i]));
   });
 
   test('a drifted shape fails with the path of the field', () => {
@@ -68,5 +115,7 @@ describe('the engine contract', () => {
     delete info.record.chosen;
     expect(() => decodeDroneInfo(info)).toThrow('drone.record.chosen should be a finite number, found undefined');
     expect(() => decodeReason({ Promoted: { to: 3 } })).toThrow('reason should be one of None, Started');
+    expect(() => decodeActivity('Loiter')).toThrow('activity should be one of Idle, Patrol');
+    expect(() => decodeAlternative({ Relay: {} })).toThrow('alternative should be one of Hold, Search');
   });
 });

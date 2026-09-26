@@ -165,8 +165,12 @@ export function decodeReason(v: unknown, p = 'reason'): Reason {
   }
 }
 
-function alternative(v: unknown, p: string): Alternative {
+/** Every `Alternative` variant, in the Rust declaration order. */
+export const ALTERNATIVES = ['Hold', 'Search'] as const;
+
+export function decodeAlternative(v: unknown, p = 'alternative'): Alternative {
   const [name, body] = variant(v, p);
+  if (name !== 'Hold' && name !== 'Search') return fail(p, `one of ${ALTERNATIVES.join(', ')}`, v);
   const o = obj(body, `${p}.${name}`);
   const f = (k: string) => num(o[k], `${p}.${name}.${k}`);
   if (name === 'Hold') {
@@ -181,28 +185,31 @@ function alternative(v: unknown, p: string): Alternative {
       },
     };
   }
-  if (name === 'Search') {
-    return {
-      Search: {
-        cell: f('cell'),
-        priority: f('priority'),
-        staleness_s: opt(o.staleness_s, `${p}.Search.staleness_s`, num),
-        travel_cost: f('travel_cost'),
-        penalty: f('penalty'),
-        score: f('score'),
-      },
-    };
-  }
-  return fail(p, 'Hold or Search', v);
+  return {
+    Search: {
+      cell: f('cell'),
+      priority: f('priority'),
+      staleness_s: opt(o.staleness_s, `${p}.Search.staleness_s`, num),
+      travel_cost: f('travel_cost'),
+      penalty: f('penalty'),
+      score: f('score'),
+    },
+  };
 }
 
-const ACTIVITIES: readonly Activity[] = ['Idle', 'Patrol', 'Search', 'Custody', 'Handover'];
+/** Every `Activity` variant, in the Rust declaration order. */
+export const ACTIVITIES = ['Idle', 'Patrol', 'Search', 'Custody', 'Handover'] as const;
+
+export function decodeActivity(v: unknown, p = 'activity'): Activity {
+  const name = str(v, p);
+  if (!(ACTIVITIES as readonly string[]).includes(name)) fail(p, `one of ${ACTIVITIES.join(', ')}`, v);
+  return name as Activity;
+}
 
 function record(v: unknown, p: string): DecisionRecord {
   const o = obj(v, p);
-  const activity = str(o.activity, `${p}.activity`) as Activity;
-  if (!ACTIVITIES.includes(activity)) fail(`${p}.activity`, ACTIVITIES.join(' | '), o.activity);
-  const alternatives = arr(o.alternatives, `${p}.alternatives`, alternative);
+  const activity = decodeActivity(o.activity, `${p}.activity`);
+  const alternatives = arr(o.alternatives, `${p}.alternatives`, decodeAlternative);
   const chosen = opt(o.chosen, `${p}.chosen`, num);
   if (chosen !== null && chosen >= alternatives.length) fail(`${p}.chosen`, 'an index into alternatives', chosen);
   return {

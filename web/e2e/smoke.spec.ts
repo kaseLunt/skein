@@ -237,41 +237,89 @@ test('rapid seeks settle on the last target', async ({ page }) => {
 
 type Step = { seek: number } | { input: PatrolInput };
 
-/** Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest. */
-async function digestAfter(context: BrowserContext, steps: Step[]): Promise<string> {
+interface Run {
+  digest: string;
+  events: { tick: number; kind: Record<string, unknown> }[];
+  /** The tick each input was scheduled for, in order. */
+  scheduled: number[];
+}
+
+/**
+ * Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest,
+ * the store's event log and the ticks the inputs were scheduled for.
+ */
+async function runSteps(context: BrowserContext, steps: Step[]): Promise<Run> {
   const page = await context.newPage();
   await page.goto('/?scenario=/test-ridges.json&seed=1');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  const digest = await page.evaluate(async (list) => {
+  const run = await page.evaluate(async (list) => {
     const s = window.__skeinStore.getState();
     s.pause();
     const transport = s.transport!;
+    const scheduled: number[] = [];
     for (const step of list) {
-      // Worker messages are ordered, so an input sent here is applied before the next seek runs.
+      // An input the engine refuses rejects here and fails the test.
       if ('seek' in step) await s.seek(step.seek);
-      else transport.send(step.input);
+      else scheduled.push(await transport.send(step.input));
     }
-    return transport.query('digest', 0);
+    const digest = await transport.query('digest', 0);
+    return { digest, events: window.__skeinStore.getState().events, scheduled };
   }, steps);
   await page.close();
-  return digest;
+  return run;
 }
 
 test('seek and branch equal direct simulation', async ({ context }) => {
   // A restores from a snapshot a later seek created; B runs straight from the start.
-  const restored = await digestAfter(context, [{ seek: 3000 }, { seek: 1234 }]);
-  const direct = await digestAfter(context, [{ seek: 1234 }]);
+  const restored = (await runSteps(context, [{ seek: 3000 }, { seek: 1234 }])).digest;
+  const direct = (await runSteps(context, [{ seek: 1234 }])).digest;
   expect(restored).toMatch(/^[0-9a-f]{64}$/);
   expect(restored).toBe(direct);
 
   // An input after seeking back branches the timeline: the old future and its snapshots are gone.
   const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
-  const branched = await digestAfter(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
-  const straight = await digestAfter(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
-  expect(branched).toMatch(/^[0-9a-f]{64}$/);
-  expect(branched).toBe(straight);
+  const branched = await runSteps(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
+  const straight = await runSteps(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
+  expect(branched.digest).toMatch(/^[0-9a-f]{64}$/);
+  expect(branched.digest).toBe(straight.digest);
   // The input changed the outcome, so equality above is not vacuous.
-  expect(branched).not.toBe(await digestAfter(context, [{ seek: 2000 }]));
+  expect(branched.digest).not.toBe((await runSteps(context, [{ seek: 2000 }])).digest);
+
+  // The event log went with the old future: it reaches no further than the new timeline, the new
+  // future's events are logged, the input included (a log that kept the old future past the branch
+  // would drop them as already seen), and it is the log of a session that never saw the old future.
+  expect(Math.max(...branched.events.map((e) => e.tick))).toBeLessThanOrEqual(2000);
+  expect(branched.events.some((e) => e.tick === branched.scheduled[0] && 'OperatorInput' in e.kind)).toBe(true);
+  expect(branched.events).toEqual(straight.events);
+});
+
+test('an input the engine refuses after a seek back keeps the logged future', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const result = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3000);
+    await s.seek(1000);
+    const before = window.__skeinStore.getState().events;
+    // The worker posts a branch's eventsReset before it answers the input, so any reset has
+    // reached the store by the time the refusal does.
+    const refused = await s
+      .transport!.send({ AddWatchArea: { name: 'line', priority: 2, polygon: [] } })
+      .then(() => 'applied', (e: Error) => e.message);
+    const after = window.__skeinStore.getState().events;
+    return {
+      refused,
+      unchanged: after === before,
+      latestBefore: Math.max(...before.map((e) => e.tick)),
+      latestAfter: Math.max(...after.map((e) => e.tick)),
+    };
+  });
+  expect(result.refused).toContain('AddWatchArea.polygon');
+  // The old future was logged past the seek target, and the refusal left the log as it was.
+  expect(result.latestBefore).toBeGreaterThan(1000);
+  expect(result.latestAfter).toBe(result.latestBefore);
+  expect(result.unchanged).toBe(true);
 });
 
 test('playback continues after reaching the end and seeking back', async ({ page }) => {

@@ -1,6 +1,7 @@
 import { expect, test } from 'vitest';
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
+import type { SimEvent } from './types';
 import { WorkerTransport, type WorkerLike } from './workerTransport';
 
 class FakeWorker implements WorkerLike {
@@ -78,6 +79,18 @@ test('an input resolves to its scheduled tick, or rejects when the engine refuse
   w.emit({ type: 'error', requestId: second.requestId, message: 'AddWatchArea.polygon needs at least 3 vertices' });
   await expect(ok).resolves.toBe(42);
   await expect(bad).rejects.toThrow('AddWatchArea.polygon');
+});
+
+test('delivers the event log a branch leaves to reset listeners until unsubscribed', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const resets: SimEvent[][] = [];
+  const off = t.onEventsReset((events) => resets.push(events));
+  const kept: SimEvent[] = [{ tick: 5, kind: { TrackConfirmed: { track: { origin: 1, seq: 0 } } } }];
+  w.emit({ type: 'eventsReset', events: kept });
+  off();
+  w.emit({ type: 'eventsReset', events: [] });
+  expect(resets).toEqual([kept]);
 });
 
 test('forwards the worker error event to error listeners', () => {
