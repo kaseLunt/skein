@@ -146,16 +146,27 @@ test('Valley Watch draws custody links and explains a custodian', async ({ page 
   });
   await page.goto('/');
   // A headless run (skein run, seed 1) has its first custodian within the first two seconds.
-  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0, undefined, {
-    timeout: 30_000,
-  });
-  const result = await page.evaluate(async () => {
+  const linked = await page.waitForFunction(
+    () => {
+      const curr = window.__skeinStore.getState().curr;
+      return curr !== null && curr.links.length > 0 ? curr.tick : 0;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  const tick = (await linked.jsonValue()) as number;
+  const result = await page.evaluate(async (t) => {
     const s = window.__skeinStore.getState();
-    const links = Array.from(s.curr!.links);
+    // The worker answers a query at its own tick. Playing on, that is later than the frame the
+    // link came from, and a short first custody may have ended by then: land back on that tick,
+    // replayed exactly, so the query explains the frame that drew the link.
+    s.pause();
+    await s.seek(t);
+    const links = Array.from(window.__skeinStore.getState().curr!.links);
     // LINK_STRIDE (4): drone, origin, seq, kind.
     const info = await s.transport!.query('drone', links[0]);
     return { floats: links.length, info };
-  });
+  }, tick);
   expect(result.floats % 4).toBe(0);
   expect(['Custody', 'Handover']).toContain(result.info!.record.activity);
   expect(result.info!.record.slot).not.toBeNull();
