@@ -46,7 +46,8 @@ pub struct Crossing {
     /// Ticks in the window on which no custodian observed the vehicle although some allowed
     /// observation point could have.
     pub missed_ticks: u64,
-    /// Drones that held the vehicle during the window, in the order they first held it.
+    /// Drones that held the vehicle during the window: those holding it when the window opened,
+    /// in id order, then each later one in the order it first held it.
     pub custodians: Vec<NodeId>,
 }
 

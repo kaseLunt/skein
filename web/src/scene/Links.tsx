@@ -8,13 +8,12 @@ import { DRONE_STRIDE, HEADING_OFFSET, TRACK_STRIDE, alphaAt, interpolateInto, i
 import type { SessionInfo } from '../transport/types';
 import { type LinkCounts, linkSegmentsInto } from './linkSegments';
 import { COLORS } from './palette';
+import { LIFT_M, MAX_TRACKS } from './Tracks';
 
 /** Most links drawn per kind: one per drone. */
 export const MAX_LINKS = 128;
 /** Screen-space width, px: at least 1.5 px so links survive video (spec §9 rule 9). */
 const LINK_WIDTH_PX = 2;
-/** Links end this far above the terrain under the track, like the track overlays, m. */
-const LIFT_M = 6;
 
 interface Segments {
   line: LineSegments2;
@@ -59,7 +58,7 @@ export function Links({ session }: { session: SessionInfo }) {
       custody: segments(0.85),
       handover: segments(0.4),
       drones: new Float32Array(session.drones * DRONE_STRIDE),
-      tracks: new Float32Array(256 * TRACK_STRIDE),
+      tracks: new Float32Array(MAX_TRACKS * TRACK_STRIDE),
       counts: { custody: 0, handover: 0 } as LinkCounts,
     }),
     [session.drones],

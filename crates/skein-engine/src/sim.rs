@@ -971,9 +971,13 @@ mod tests {
         let mut lone = crate::testworld::crossing_bundle();
         lone.scenario.fleet.count = 1;
         let mut solo = Sim::new(Arc::new(lone), 1);
+        let mut held = 0;
         for _ in 0..3000 {
             solo.step();
+            held += usize::from(solo.drones()[0].record.slot.is_some());
         }
+        // The lone drone does hold a slot, so the zero below is not vacuous.
+        assert!(held > 0, "the lone drone never held a slot");
         assert_eq!(solo.metrics().custody_transfers, 0);
 
         // In the crossing world's full fleet, custody does change hands over the same run.

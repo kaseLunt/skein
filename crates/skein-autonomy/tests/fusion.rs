@@ -46,8 +46,9 @@ fn a_reporter_is_followed_by_identity_through_a_turn() {
     let w = world();
     let mut s = Perception::default();
     s.step_station(&station_view(&w, 11, &[report(4, 10, id(4, 0), P, EAST)]));
-    // Half a second later (a custodian's report period) the vehicle has turned north: 5 m from
-    // where constant velocity puts it, inside the identity gate, so the same identity fuses.
+    // Half a second later (a custodian's report period) the vehicle has turned north: about 7.07 m
+    // from where constant velocity puts it (P + (0, 5) against P + (5, 0)), inside the identity
+    // gate, so the same identity fuses.
     let turned = [report(
         4,
         15,

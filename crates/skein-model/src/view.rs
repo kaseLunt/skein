@@ -116,7 +116,7 @@ pub enum Reason {
     Started,
     ReachedWaypoint,
     NewPatrolArea,
-    /// Search: arrived at the goal cell.
+    /// Search: the goal cell was observed, by this drone or a teammate, after it was chosen.
     ReachedCell,
     /// Search: another cell scored `reselect_ratio` times higher than the goal.
     BetterCell,

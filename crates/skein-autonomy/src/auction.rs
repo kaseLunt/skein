@@ -2,11 +2,14 @@
 //!
 //! Every drone keeps the latest claim it has heard from each drone, its own included. A claim
 //! names one slot (or none) and a bid, stamped with the tick it was made; a holder's newer claim
-//! replaces its older one, so merging is idempotent, commutative and associative, and every drone
-//! that has heard the same claims derives the same winners: for each slot the highest unexpired
-//! bid, ties to the lower drone id. Drones gossip their own claim and the winning claims they
-//! know. A drone without a slot claims the slot where its bid is best among those it can win:
-//! unclaimed slots, and slots whose winning bid its own exceeds by the hysteresis margin.
+//! replaces its older one. While every copy of a holder's claim at a given tick is identical,
+//! merging is idempotent, commutative and associative, and every drone that has heard the same
+//! claims derives the same winners: for each slot the highest unexpired bid, ties to the lower
+//! drone id. After a local rename (`ClaimTable::rename`) a re-gossiped copy of an equal-tick claim
+//! can differ, and the first copy to arrive stays; that is an M2 item. Drones gossip their own
+//! claim and the winning claims they know. A drone without a slot claims the slot where its bid
+//! is best among those it can win: unclaimed slots, and slots whose winning bid its own exceeds
+//! by the hysteresis margin.
 
 use serde::{Deserialize, Serialize};
 use skein_model::msg::{Claim, NodeId, SlotId, TrackId};
@@ -347,8 +350,10 @@ mod tests {
             let mut tables = vec![ClaimTable::default(); drones];
             let mut held = vec![None; drones];
             let mut inbox = Vec::new();
-            // Every change raises some slot's winning bid by at least the margin, and bids are
-            // at most 1 and at least 0.01, so each slot changes hands a bounded number of times.
+            // Bids are static, so a holder loses a slot only when outbid: each slot's winning bid
+            // strictly rises among the drones' finitely many fixed bids, so no drone wins the same
+            // slot twice and the slot changes hands at most once per drone. That bounds the
+            // rounds by drones × slots, plus the release rounds.
             let bound = drones * slots + 2;
             let mut settled_at = None;
             let mut last = held.clone();
