@@ -22,8 +22,9 @@ pub const TRACK_STRIDE: usize = 11;
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
 pub const LINK_STRIDE: usize = 4;
-/// A custodian's own track matches the operator track with its identity, or failing that the
-/// operator track nearest its estimate within this distance, m.
+/// A custodian's own track matches the operator track with its identity when that track lies
+/// within this distance of the custodian's estimate, or failing that the operator track nearest
+/// its estimate within this distance, m.
 pub const LINK_MATCH_M: f64 = 100.0;
 
 fn activity_code(a: Activity) -> f32 {
@@ -86,18 +87,23 @@ impl Sim {
         }
     }
 
-    /// The operator track a custodian holds: the one with the same identity, or the nearest to the
-    /// custodian's own estimate within `LINK_MATCH_M`. Presentation only.
+    /// The operator track a custodian holds: the one with the same identity if it lies within
+    /// `LINK_MATCH_M` of the custodian's own estimate, else the nearest to that estimate within
+    /// `LINK_MATCH_M` (ties to the lower identity), else none. An identity can name different
+    /// vehicles at different nodes, so the identity alone does not decide. Presentation only.
     fn operator_track_for(&self, own: TrackId, pos: skein_model::geom::Vec2) -> Option<TrackId> {
         let picture = self.operator_picture();
-        if picture.binary_search_by(|t| t.id.cmp(&own)).is_ok() {
+        let gap = |t: &skein_autonomy::Track| (t.est.pos() - pos).norm();
+        if let Ok(i) = picture.binary_search_by(|t| t.id.cmp(&own))
+            && gap(&picture[i]) <= LINK_MATCH_M
+        {
             return Some(own);
         }
         picture
             .iter()
-            .map(|t| (t.id, (t.est.pos() - pos).norm()))
+            .map(|t| (t.id, gap(t)))
             .filter(|(_, d)| *d <= LINK_MATCH_M)
-            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .min_by(|a, b| a.1.total_cmp(&b.1).then(a.0.cmp(&b.0)))
             .map(|(id, _)| id)
     }
 
@@ -192,7 +198,9 @@ mod tests {
     #[test]
     fn custody_links_join_custodians_to_operator_tracks() {
         use crate::testworld::crossing_bundle;
-        let mut s = Sim::new(Arc::new(crossing_bundle()), 1);
+        // Seed 3: from tick 815 a custodian's track identity names a different vehicle in the
+        // operator picture, so an identity-only match would draw the link to the wrong vehicle.
+        let mut s = Sim::new(Arc::new(crossing_bundle()), 3);
         let mut seen_links = 0;
         let mut handovers = 0;
         let mut links = Vec::new();
@@ -203,14 +211,28 @@ mod tests {
             let picture = s.operator_picture();
             for l in links.chunks(LINK_STRIDE) {
                 let drone = s.drone(l[0] as u32).expect("links name drones");
-                assert!(drone.brain.custody().unwrap().slot().is_some());
+                let brain = drone.brain.custody().unwrap();
+                let own = brain
+                    .perception()
+                    .track(brain.slot().expect("a link names a custodian").track)
+                    .expect("a custodian has its slot's track");
                 let id = TrackId {
                     origin: l[1] as u32,
                     seq: l[2] as u32,
                 };
+                let op = picture
+                    .iter()
+                    .find(|t| t.id == id)
+                    .unwrap_or_else(|| panic!("{id:?} is an operator track"));
+                // The link points at the vehicle the custodian holds: the operator track lies
+                // near the custodian's own estimate, whatever identity each node gives it.
+                let gap = (op.est.pos() - own.est.pos()).norm();
                 assert!(
-                    picture.iter().any(|t| t.id == id),
-                    "{id:?} is an operator track"
+                    gap <= LINK_MATCH_M,
+                    "tick {}: drone {} links to {id:?}, {gap:.0} m from its own estimate of {:?}",
+                    s.tick(),
+                    drone.id,
+                    own.id
                 );
                 handovers += usize::from(l[3] == 1.0);
                 seen_links += 1;
