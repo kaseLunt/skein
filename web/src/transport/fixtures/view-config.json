@@ -1,0 +1,12 @@
+{
+  "search": {
+    "cell_m": 100.0,
+    "cols": 103,
+    "rows": 103
+  },
+  "sensor": {
+    "max_range_m": 1500.0,
+    "min_depression_deg": 10.0,
+    "vehicle_height_m": 2.0
+  }
+}

@@ -73,6 +73,13 @@ impl WasmSim {
         self.sim.bundle().scenario.name.clone()
     }
 
+    /// The resolved search grid and sensor limits the operator view draws with (JSON;
+    /// `skein_engine::query::ViewConfig`), so the web app restates no engine default.
+    #[wasm_bindgen(js_name = viewConfigJson)]
+    pub fn view_config_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.sim.view_config()).map_err(js_err)
+    }
+
     pub fn step(&mut self) {
         self.sim.step();
     }

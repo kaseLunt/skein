@@ -9,7 +9,7 @@ use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
 use skein_model::msg::{Claim, NodeId, TrackId};
 use skein_model::params::SensorParams;
-use skein_model::sensor::observable;
+use skein_model::sensor::{TARGET_HEIGHT_M, observable};
 use skein_model::terrain::Terrain;
 
 /// The coverage age of a cell never observed.
@@ -61,7 +61,40 @@ pub fn footprint(sensor: &SensorParams, terrain: &Terrain, grid: &CellGrid, pos:
     cells
 }
 
+/// The sensor limits the footprint is cut by (`skein_model::sensor::observable`): the operator
+/// view draws the field of regard where they meet flat ground.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct SensorLimits {
+    /// Maximum slant range, m.
+    pub max_range_m: f64,
+    /// The line of sight points at least this far below horizontal, degrees.
+    pub min_depression_deg: f64,
+    /// The line of sight ends this high above the ground: a vehicle's top, m.
+    pub vehicle_height_m: f64,
+}
+
+/// The resolved configuration the operator view draws with: the search grid the drones' cells
+/// index and the sensor limits, after the scenario's overrides, so the web app restates no engine
+/// default. Presentation only, read once when a session starts.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct ViewConfig {
+    pub search: CellGrid,
+    pub sensor: SensorLimits,
+}
+
 impl Sim {
+    pub fn view_config(&self) -> ViewConfig {
+        let sensor = &self.bundle().scenario.sensor;
+        ViewConfig {
+            search: self.mission().grid,
+            sensor: SensorLimits {
+                max_range_m: sensor.max_range_m,
+                min_depression_deg: sensor.min_depression_deg,
+                vehicle_height_m: TARGET_HEIGHT_M,
+            },
+        }
+    }
+
     pub fn drone_view(&self, id: NodeId) -> Option<DroneView> {
         let d = self.drone(id)?;
         let now = self.tick();
@@ -129,7 +162,6 @@ mod tests {
     use skein_model::geom::Vec2;
     use skein_model::mission::MissionArea;
     use skein_model::msg::OperatorInput;
-    use skein_model::sensor::TARGET_HEIGHT_M;
     use std::sync::Arc;
 
     #[test]
@@ -245,5 +277,34 @@ mod tests {
         let info = s.drone_info(d.id).unwrap();
         assert_eq!(info.footprint, cells);
         assert!((info.agl - 250.0).abs() < 1e-9, "{}", info.agl);
+    }
+
+    #[test]
+    fn the_view_config_is_the_resolved_grid_and_sensor_the_engine_runs() {
+        // Scenario overrides, not the defaults: the view must draw with what the engine resolved.
+        let mut bundle = crossing_bundle();
+        bundle.scenario.search.cell_m = 200.0;
+        bundle.scenario.sensor.max_range_m = 1200.0;
+        bundle.scenario.sensor.min_depression_deg = 12.5;
+        let s = Sim::new(Arc::new(bundle), 1);
+        let c = s.view_config();
+        assert_eq!(c.search, s.mission().grid);
+        assert_eq!(c.search.cell_m, 200.0);
+        assert_eq!(
+            c.sensor,
+            SensorLimits {
+                max_range_m: 1200.0,
+                min_depression_deg: 12.5,
+                vehicle_height_m: TARGET_HEIGHT_M,
+            }
+        );
+        let json = serde_json::to_value(c).unwrap();
+        assert_eq!(
+            json,
+            serde_json::json!({
+                "search": { "cell_m": 200.0, "cols": c.search.cols, "rows": c.search.rows },
+                "sensor": { "max_range_m": 1200.0, "min_depression_deg": 12.5, "vehicle_height_m": 2.0 },
+            })
+        );
     }
 }

@@ -13,6 +13,7 @@ import {
   decodeEvents,
   decodeInput,
   decodeReason,
+  decodeViewConfig,
 } from './decode';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
@@ -38,6 +39,7 @@ const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'events.json': decodeEvents,
   'inputs.json': each(decodeInput),
   'reasons.json': each(decodeReason),
+  'view-config.json': decodeViewConfig,
 };
 
 describe('the engine contract', () => {
@@ -85,6 +87,14 @@ describe('the engine contract', () => {
     expect(view.intent.version).toBe(view.intent_version);
     expect(view.intent.areas.length).toBeGreaterThan(0);
     expect(view.intent.high.length).toBeGreaterThan(0);
+  });
+
+  test('the view config carries the resolved search grid and sensor limits', () => {
+    const c = decodeViewConfig(fixture('view-config.json'));
+    // 100 m cells over a 10,230 m tile, and the sensor's range, depression and vehicle height.
+    expect(c.search).toEqual({ cell_m: 100, cols: 103, rows: 103 });
+    expect(c.sensor).toEqual({ max_range_m: 1500, min_depression_deg: 10, vehicle_height_m: 2 });
+    expect(() => decodeViewConfig({ ...c, search: { cell_m: 100, cols: 103 } })).toThrow('config.search.rows should be a finite number');
   });
 
   test('the inputs the web app builds are the ones the engine reads', () => {

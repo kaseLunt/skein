@@ -54,7 +54,31 @@ export interface ScenarioFile {
   areas?: MissionArea[];
 }
 
-export interface SessionInfo {
+/** Mirrors `skein_model::mission::CellGrid`: the search grid, row by row from the tile's south-west corner. */
+export interface SearchGrid {
+  cell_m: number;
+  cols: number;
+  rows: number;
+}
+
+/** Mirrors `skein_engine::query::SensorLimits`: what cuts a drone's footprint. */
+export interface SensorLimits {
+  max_range_m: number;
+  min_depression_deg: number;
+  /** The line of sight ends this high above the ground: a vehicle's top, m. */
+  vehicle_height_m: number;
+}
+
+/**
+ * Mirrors `skein_engine::query::ViewConfig`: the search grid and sensor limits the engine resolved
+ * from the scenario and its defaults, so the view restates no engine default.
+ */
+export interface ViewConfig {
+  search: SearchGrid;
+  sensor: SensorLimits;
+}
+
+export interface SessionInfo extends ViewConfig {
   scenario: ScenarioFile;
   engineVersion: string;
   tickHz: number;

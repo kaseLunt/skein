@@ -15,6 +15,7 @@ import type {
   TrackId,
   Vec2,
   Vec3,
+  ViewConfig,
   ViewTrack,
 } from './types';
 
@@ -337,4 +338,23 @@ export function decodeEvents(v: unknown, p = 'events'): SimEvent[] {
     const o = obj(x, q);
     return { tick: num(o.tick, `${q}.tick`), kind: eventKind(o.kind, `${q}.kind`) };
   });
+}
+
+/** The session's resolved search grid and sensor limits (`WasmSim.viewConfigJson`). */
+export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
+  const o = obj(v, p);
+  const search = obj(o.search, `${p}.search`);
+  const sensor = obj(o.sensor, `${p}.sensor`);
+  return {
+    search: {
+      cell_m: num(search.cell_m, `${p}.search.cell_m`),
+      cols: num(search.cols, `${p}.search.cols`),
+      rows: num(search.rows, `${p}.search.rows`),
+    },
+    sensor: {
+      max_range_m: num(sensor.max_range_m, `${p}.sensor.max_range_m`),
+      min_depression_deg: num(sensor.min_depression_deg, `${p}.sensor.min_depression_deg`),
+      vehicle_height_m: num(sensor.vehicle_height_m, `${p}.sensor.vehicle_height_m`),
+    },
+  };
 }

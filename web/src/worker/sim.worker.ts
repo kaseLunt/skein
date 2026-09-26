@@ -1,5 +1,5 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
-import { decodeDroneInfo, decodeDroneView, decodeEvents } from '../transport/decode';
+import { decodeDroneInfo, decodeDroneView, decodeEvents, decodeViewConfig } from '../transport/decode';
 import { type Frame, strideMismatches } from '../transport/frame';
 import type { DroneViewResult, SessionInfo } from '../transport/types';
 import { loadScenario, withFileUrl } from './load';
@@ -107,6 +107,8 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     snapshots.set(0, s.snapshot());
     const heights = new Uint16Array(loaded.heights.slice().buffer);
     const session: SessionInfo = {
+      // The search grid and sensor limits as the engine resolved them.
+      ...decodeViewConfig(JSON.parse(s.viewConfigJson())),
       scenario: loaded.scenario,
       engineVersion: WasmSim.engineVersion(),
       tickHz: TICK_HZ,

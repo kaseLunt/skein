@@ -4,11 +4,13 @@
 //! changes without its mirror fails a test on one side or the other. Regenerate with
 //! `cargo run -p skein-cli -- web-fixtures --out web/src/transport/fixtures`.
 
-use skein_engine::query::{DroneView, ViewTrack};
+use skein_engine::query::{DroneView, SensorLimits, ViewConfig, ViewTrack};
 use skein_engine::sim::{DroneInfo, Event, EventKind};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::mission::{MissionArea, MissionIntent};
+use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, OperatorInput, PatrolArea, SlotId, TrackId};
+use skein_model::params::{SearchParams, SensorParams};
+use skein_model::sensor::TARGET_HEIGHT_M;
 use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
 
 const T: TrackId = TrackId { origin: 12, seq: 3 };
@@ -261,6 +263,19 @@ fn drone_view() -> DroneView {
     }
 }
 
+/// The engine defaults over a 10,230 m tile: the Valley Watch grid.
+fn view_config() -> ViewConfig {
+    let sensor = SensorParams::default();
+    ViewConfig {
+        search: CellGrid::covering(10_230.0, 10_230.0, SearchParams::default().cell_m),
+        sensor: SensorLimits {
+            max_range_m: sensor.max_range_m,
+            min_depression_deg: sensor.min_depression_deg,
+            vehicle_height_m: TARGET_HEIGHT_M,
+        },
+    }
+}
+
 fn pretty<T: serde::Serialize>(value: &T) -> String {
     format!(
         "{}\n",
@@ -278,5 +293,6 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("alternatives.json", pretty(&alternatives())),
         ("drone-info.json", pretty(&drone_info())),
         ("drone-view.json", pretty(&drone_view())),
+        ("view-config.json", pretty(&view_config())),
     ]
 }
