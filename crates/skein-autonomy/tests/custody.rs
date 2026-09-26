@@ -130,23 +130,104 @@ fn the_decision_record_explains_a_custodian() {
             .windows(2)
             .all(|w| w[0].score() >= w[1].score())
     );
+    // The option carried out is the slot won this round, wherever its score ranks.
+    let chosen = rec.alternatives[usize::from(rec.chosen.expect("a chosen option"))];
     let Alternative::Hold {
+        slot: held,
         priority,
         visibility,
         travel,
         continuity,
         score,
-        ..
-    } = rec.alternatives[0]
+    } = chosen
     else {
-        panic!("{:?}", rec.alternatives[0]);
+        panic!("{chosen:?}");
     };
+    assert_eq!(held, slot(id(1, 0)));
     assert!((score - priority * visibility * travel * (1.0 + continuity)).abs() < 1e-12);
     assert!(visibility > 0.0 && travel > 0.0);
+    // Beside it, the best search cell it passed over.
+    assert!(
+        rec.alternatives
+            .iter()
+            .any(|a| matches!(a, Alternative::Search { .. }))
+    );
     assert!(
         rec.claims
             .iter()
             .any(|c| c.holder == 1 && c.slot == Some(slot(id(1, 0))))
+    );
+}
+
+#[test]
+fn a_custodians_record_shows_the_slot_and_the_cell_it_passed_over() {
+    let mut r = Run::new();
+    // A second vehicle 400 m north, known from drone 3's reports and held by drone 2 at a bid
+    // drone 1 cannot beat.
+    let other = Vec2::new(1500.0, 1900.0);
+    let theirs = slot(id(3, 0));
+    for k in 1..=29 {
+        let mut inbox = vec![report(3, k - 1, id(3, 0), other, Vec2::ZERO)];
+        if k % 10 == 1 {
+            inbox.push(claim_msg(2, k - 1, theirs, 10.0));
+        }
+        r.tick(k, &inbox, &[det(k, vehicle(k))]);
+    }
+    // Tick 29 is drone 1's first round as custodian of its own vehicle.
+    let rec = &r.out.record;
+    assert_eq!(rec.slot, Some(slot(id(1, 0))));
+    assert_eq!(rec.alternatives.len(), 3);
+    let chosen = rec.alternatives[usize::from(rec.chosen.expect("a chosen option"))];
+    assert!(
+        matches!(chosen, Alternative::Hold { slot: s, continuity, .. } if s == slot(id(1, 0)) && continuity > 0.0),
+        "{chosen:?}"
+    );
+    // The auction never scores a slot it cannot win; the record does.
+    assert!(
+        rec.alternatives.iter().any(
+            |a| matches!(a, Alternative::Hold { slot: s, score, .. } if *s == theirs && *score > 0.0)
+        ),
+        "{:?}",
+        rec.alternatives
+    );
+    assert!(
+        rec.alternatives
+            .iter()
+            .any(|a| matches!(a, Alternative::Search { .. }))
+    );
+    assert!(
+        rec.alternatives
+            .windows(2)
+            .all(|w| w[0].score() >= w[1].score())
+    );
+}
+
+#[test]
+fn a_searchers_record_scores_a_slot_it_cannot_win() {
+    let mut r = Run::new();
+    let other = Vec2::new(1500.0, 1900.0);
+    let theirs = slot(id(3, 0));
+    for k in 1..=9 {
+        let mut inbox = vec![report(3, k - 1, id(3, 0), other, Vec2::ZERO)];
+        if k == 1 {
+            inbox.push(claim_msg(2, 0, theirs, 10.0));
+        }
+        r.tick(k, &inbox, &[]);
+    }
+    assert!(matches!(r.brain.duty(), Duty::Search { cell: Some(_), .. }));
+    let rec = &r.out.record;
+    let chosen = rec.alternatives[usize::from(rec.chosen.expect("a chosen option"))];
+    // The chosen option is the search goal, the cell the drone flies to.
+    let Alternative::Search { cell, .. } = chosen else {
+        panic!("{chosen:?}");
+    };
+    assert_eq!(Some(r.w.mission.grid.center(cell)), rec.target);
+    assert!(
+        rec.alternatives.iter().any(
+            |a| matches!(a, Alternative::Hold { slot: s, score, .. } if *s == theirs && *score > 0.0)
+        ),
+        "{:?}",
+        rec.alternatives
     );
 }
 

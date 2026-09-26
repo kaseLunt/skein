@@ -477,8 +477,9 @@ impl Sim {
 }
 
 /// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state; 3: M1b's
-/// custody brain, track identity state and decision records).
-const SNAPSHOT_FORMAT: u32 = 3;
+/// custody brain, track identity state and decision records; 4: M1c's decision-record choice and
+/// operator intent).
+const SNAPSHOT_FORMAT: u32 = 4;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
@@ -953,7 +954,12 @@ mod tests {
         assert!(record["slot"]["track"]["origin"].is_u64());
         let alternatives = record["alternatives"].as_array().unwrap();
         assert!((1..=3).contains(&alternatives.len()));
-        let hold = &alternatives[0]["Hold"];
+        // The chosen option is the held slot.
+        let chosen = record["chosen"]
+            .as_u64()
+            .expect("a custodian has a chosen option");
+        let hold = &alternatives[chosen as usize]["Hold"];
+        assert_eq!(hold["slot"], record["slot"]);
         for key in ["priority", "visibility", "travel", "continuity", "score"] {
             assert!(hold[key].is_f64(), "{key} in {hold}");
         }
