@@ -219,6 +219,39 @@ fn a_slot_whose_lease_expired_is_free_to_claim() {
 }
 
 #[test]
+fn outbidding_a_live_holder_is_a_win_from_it_even_after_an_earlier_lease_expired() {
+    let mut r = Run::new();
+    let far = Vec2::new(1900.0, 1500.0);
+    let s = slot(id(3, 0));
+    // Drone 2 (A) claimed the slot at tick 5 and then fell silent.
+    let first = [
+        report(3, 4, id(3, 0), far, Vec2::ZERO),
+        claim_msg(2, 5, s, 10.0),
+    ];
+    r.tick(6, &first, &[]);
+    for k in (9..=49).step_by(10) {
+        r.tick(k, &[report(3, k - 1, id(3, 0), far, Vec2::ZERO)], &[]);
+        assert!(matches!(r.brain.duty(), Duty::Search { .. }), "tick {k}");
+    }
+    // A's lease lapsed (tick 58 is more than 50 ticks after its claim), and drone 4 (B) took the
+    // slot with a low bid. Drone 1 (C) outbids B at its round: the slot changes hands from B,
+    // however long ago A's claim expired.
+    let inbox = [
+        report(3, 58, id(3, 0), far, Vec2::ZERO),
+        claim_msg(4, 58, s, 0.001),
+    ];
+    r.tick(59, &inbox, &[]);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == s));
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: s,
+            from: Some(4)
+        }
+    );
+}
+
+#[test]
 fn only_the_custodian_reports_a_held_track() {
     let mut r = Run::new();
     // Drone 2 holds the vehicle as (2, 0) and reports it; drone 1 sees it too.

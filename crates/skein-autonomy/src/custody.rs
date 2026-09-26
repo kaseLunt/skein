@@ -458,14 +458,18 @@ impl CustodyBrain {
             .find(|(s, _)| *s == slot)
             .map(|(_, p)| *p)
             .expect("every bid has a point");
+        // A live winner comes first: outbidding it is a transfer from it, whatever older claim
+        // on the slot has expired. Only a slot with no live winner can have been freed by a lease.
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
-        let reason = if self.claims.expired_slots(view.tick, lease).contains(&slot) {
-            Reason::LeaseExpired { slot }
-        } else {
-            Reason::Won {
+        let reason = match winners.get(&slot) {
+            Some(w) => Reason::Won {
                 slot,
-                from: winners.get(&slot).map(|w| w.holder),
+                from: Some(w.holder),
+            },
+            None if self.claims.expired_slots(view.tick, lease).contains(&slot) => {
+                Reason::LeaseExpired { slot }
             }
+            None => Reason::Won { slot, from: None },
         };
         self.duty = Duty::Custody { slot, point };
         self.change(view.tick, reason);
