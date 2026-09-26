@@ -1,0 +1,249 @@
+//! Queries the operator view makes on demand (spec §4.3: the selected drone is "fetched on demand
+//! through query"): what one drone knows, for the "View as" lens (§7.3), and the ground its sensor
+//! could observe now. Presentation only: nothing here feeds back into the state.
+
+use crate::DT;
+use crate::sim::Sim;
+use serde::Serialize;
+use skein_model::geom::Vec3;
+use skein_model::mission::{CellGrid, MissionIntent};
+use skein_model::msg::{Claim, NodeId, TrackId};
+use skein_model::params::SensorParams;
+use skein_model::sensor::observable;
+use skein_model::terrain::Terrain;
+
+/// The coverage age of a cell never observed.
+pub const NEVER_OBSERVED: u16 = u16::MAX;
+
+/// One track as a drone knows it, in the operator-track layout.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ViewTrack {
+    pub id: TrackId,
+    pub e: f64,
+    pub n: f64,
+    pub ve: f64,
+    pub vn: f64,
+    /// Position covariance, m².
+    pub cee: f64,
+    pub cen: f64,
+    pub cnn: f64,
+    /// Seconds since the latest contributing measurement.
+    pub age_s: f64,
+    pub confirmed: bool,
+}
+
+/// What one drone knows (spec §7.3, "View as Dnn"): its navigation solution, its tracks, the
+/// claims it knows and the operator intent it holds. Its coverage grid comes separately
+/// (`Sim::write_coverage_ages`).
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DroneView {
+    pub id: NodeId,
+    pub tick: u64,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub tracks: Vec<ViewTrack>,
+    /// The winning claims it knows, in slot order; none for a drone without custody.
+    pub claims: Vec<Claim>,
+    /// The version of the operator's intent it last received.
+    pub intent_version: u32,
+    /// The drone's own copy of the operator's intent (watch areas and high-priority tracks): the
+    /// newest version it received from the ground station, never the station's. Empty for a drone
+    /// whose policy keeps none.
+    pub intent: MissionIntent,
+}
+
+/// The grid cells a sensor at `pos` could observe a vehicle at now, in cell order: range,
+/// depression angle and terrain line of sight (`skein_model::sensor::observable`).
+pub fn footprint(sensor: &SensorParams, terrain: &Terrain, grid: &CellGrid, pos: Vec3) -> Vec<u32> {
+    let mut cells = Vec::new();
+    grid.cells_within(pos.horiz(), sensor.max_range_m, &mut cells);
+    cells.retain(|&c| observable(sensor, terrain, pos, grid.center(c)).is_some());
+    cells
+}
+
+impl Sim {
+    pub fn drone_view(&self, id: NodeId) -> Option<DroneView> {
+        let d = self.drone(id)?;
+        let now = self.tick();
+        let tracks = d
+            .brain
+            .perception()
+            .tracks()
+            .iter()
+            .map(|t| {
+                let [[cee, cen], [_, cnn]] = t.est.pos_cov();
+                ViewTrack {
+                    id: t.id,
+                    e: t.est.x[0],
+                    n: t.est.x[1],
+                    ve: t.est.x[2],
+                    vn: t.est.x[3],
+                    cee,
+                    cen,
+                    cnn,
+                    age_s: now.saturating_sub(t.meas_tick) as f64 * DT,
+                    confirmed: t.is_confirmed(),
+                }
+            })
+            .collect();
+        let intent = d
+            .brain
+            .custody()
+            .map(|b| b.intent().clone())
+            .unwrap_or_default();
+        Some(DroneView {
+            id,
+            tick: now,
+            pos: d.kin.pos,
+            vel: d.kin.vel,
+            tracks,
+            claims: d.record.claims.clone(),
+            intent_version: intent.version,
+            intent,
+        })
+    }
+
+    /// Seconds since each grid cell was last observed, as drone `id` knows it: `NEVER_OBSERVED`
+    /// for never, and at most one less otherwise. `false` when the drone keeps no coverage grid.
+    pub fn write_coverage_ages(&self, id: NodeId, out: &mut Vec<u16>) -> bool {
+        out.clear();
+        let Some(b) = self.drone(id).and_then(|d| d.brain.custody()) else {
+            return false;
+        };
+        let now = self.tick();
+        let cap = f64::from(NEVER_OBSERVED - 1);
+        out.extend((0..self.mission().grid.len() as u32).map(
+            |cell| match b.coverage().seen(cell) {
+                0 => NEVER_OBSERVED,
+                seen => (now.saturating_sub(seen) as f64 * DT).min(cap) as u16,
+            },
+        ));
+        true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testworld::crossing_bundle;
+    use skein_model::geom::Vec2;
+    use skein_model::mission::MissionArea;
+    use skein_model::msg::OperatorInput;
+    use skein_model::sensor::TARGET_HEIGHT_M;
+    use std::sync::Arc;
+
+    #[test]
+    fn a_drones_view_is_its_own_knowledge() {
+        let mut s = Sim::new(Arc::new(crossing_bundle()), 1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let custodian = s
+            .drones()
+            .iter()
+            .find(|d| d.record.slot.is_some())
+            .unwrap()
+            .id;
+        let v = s.drone_view(custodian).unwrap();
+        let brain = s.drone(custodian).unwrap().brain.custody().unwrap();
+        let own: Vec<TrackId> = brain.perception().tracks().iter().map(|t| t.id).collect();
+        assert_eq!(v.tracks.iter().map(|t| t.id).collect::<Vec<_>>(), own);
+        assert!(v.tracks.iter().all(|t| t.cee > 0.0 && t.age_s >= 0.0));
+        assert_eq!(v.claims, s.drone(custodian).unwrap().record.claims);
+        assert!(!v.claims.is_empty());
+        let mut ages = Vec::new();
+        assert!(s.write_coverage_ages(custodian, &mut ages));
+        assert_eq!(ages.len(), s.mission().grid.len());
+        // It has observed the ground under it within the last few seconds, but not everything.
+        let under = s.mission().grid.cell_at(v.pos.horiz()).unwrap() as usize;
+        assert!(ages[under] <= 5, "{}", ages[under]);
+        assert!(ages.contains(&NEVER_OBSERVED));
+    }
+
+    #[test]
+    fn a_drones_view_holds_its_own_copy_of_the_operator_intent() {
+        let mut s = Sim::new(Arc::new(crossing_bundle()), 1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let track = s.operator_picture()[0].id;
+        s.apply(OperatorInput::AddWatchArea(MissionArea {
+            name: "North arm".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(1300.0, 2000.0),
+                Vec2::new(1700.0, 2000.0),
+                Vec2::new(1700.0, 2700.0),
+                Vec2::new(1300.0, 2700.0),
+            ],
+        }))
+        .unwrap();
+        s.step(); // the station applies the area and broadcasts its intent
+        s.step(); // every drone receives it
+        s.apply(OperatorInput::SetTrackPriority { track, high: true })
+            .unwrap();
+        s.step(); // the station applies the priority; no drone has received it yet
+        let station = s.state.station.intent().clone();
+        assert!(station.is_high(track));
+        for d in s.drones() {
+            let own = d.brain.custody().unwrap().intent();
+            let v = s.drone_view(d.id).unwrap();
+            // The drone's copy, one version behind the station's: the area, but not the priority.
+            assert_eq!(&v.intent, own, "drone {}", d.id);
+            assert_eq!(v.intent_version, own.version);
+            assert!(own.version < station.version);
+            assert_eq!(v.intent.areas.len(), 1);
+            assert!(!v.intent.is_high(track));
+            assert_ne!(v.intent, station);
+        }
+        let json = serde_json::to_value(s.drone_view(1).unwrap()).unwrap();
+        assert_eq!(
+            json["intent"]["version"],
+            s.drone_view(1).unwrap().intent.version
+        );
+        assert_eq!(json["intent"]["areas"][0]["name"], "North arm");
+        assert_eq!(json["intent"]["high"], serde_json::json!([]));
+        s.step(); // every drone receives the priority
+        for d in s.drones() {
+            let v = s.drone_view(d.id).unwrap();
+            assert_eq!(&v.intent, d.brain.custody().unwrap().intent());
+            assert!(v.intent.is_high(track));
+        }
+    }
+
+    #[test]
+    fn the_footprint_is_the_ground_the_sensor_could_observe() {
+        let s = Sim::new(Arc::new(crossing_bundle()), 1);
+        let d = &s.drones()[0];
+        let b = s.bundle();
+        let (sensor, grid) = (&b.scenario.sensor, &s.mission().grid);
+        let cells = footprint(sensor, &b.terrain, grid, d.kin.pos);
+        assert!(cells.windows(2).all(|w| w[0] < w[1]));
+        // Flat ground, 250 m up: the line of sight to a vehicle's top (2 m up) dips at least the
+        // minimum depression out to about 1,406 m, inside the 1,500 m maximum range, and terrain
+        // hides nothing. So the footprint is every cell within that limit and none beyond it.
+        let drop = 250.0 - TARGET_HEIGHT_M;
+        let sin = sensor.min_depression_sin();
+        let limit = drop * (1.0 - sin * sin).sqrt() / sin;
+        assert!((limit - 1406.5).abs() < 0.1, "{limit}");
+        let mut inside = 0;
+        for c in 0..grid.len() as u32 {
+            let center = grid.center(c);
+            let dist = (center - d.kin.pos.horiz()).norm();
+            let shown = cells.binary_search(&c).is_ok();
+            // Exactly the cells the real sensor model could observe from here.
+            let seen = observable(sensor, &b.terrain, d.kin.pos, center).is_some();
+            assert_eq!(shown, seen, "cell {c} at {dist:.1} m");
+            if dist < limit - 1.0 {
+                assert!(shown, "cell {c} at {dist:.1} m is within the limit");
+                inside += 1;
+            } else if dist > limit + 1.0 {
+                assert!(!shown, "cell {c} at {dist:.1} m is beyond the limit");
+            }
+        }
+        assert!(inside > 0);
+        let info = s.drone_info(d.id).unwrap();
+        assert_eq!(info.footprint, cells);
+        assert!((info.agl - 250.0).abs() < 1e-9, "{}", info.agl);
+    }
+}

@@ -160,6 +160,29 @@ impl WasmSim {
             .drone_info(id)
             .and_then(|info| serde_json::to_string(&info).ok())
     }
+
+    /// What drone `id` knows, for the "View as" lens (JSON; `skein_engine::query::DroneView`).
+    #[wasm_bindgen(js_name = droneViewJson)]
+    pub fn drone_view_json(&self, id: u32) -> Option<String> {
+        self.sim
+            .drone_view(id)
+            .and_then(|view| serde_json::to_string(&view).ok())
+    }
+
+    /// Seconds since drone `id` last knew each grid cell observed (65535: never); empty for a
+    /// drone without a coverage grid.
+    #[wasm_bindgen(js_name = droneCoverage)]
+    pub fn drone_coverage(&self, id: u32) -> js_sys::Uint16Array {
+        let mut ages = Vec::new();
+        self.sim.write_coverage_ages(id, &mut ages);
+        js_sys::Uint16Array::from(ages.as_slice())
+    }
+
+    /// Messages sent by drones since the start, for the HUD's message rate.
+    #[wasm_bindgen(js_name = droneMessagesSent)]
+    pub fn drone_messages_sent(&self) -> f64 {
+        self.sim.drone_messages_sent() as f64
+    }
 }
 
 #[cfg(test)]
@@ -171,7 +194,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 4, "fleet": 5, "track": 11, "link": 4 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 12, "link": 4 })
         );
     }
 }

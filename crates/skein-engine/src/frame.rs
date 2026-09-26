@@ -10,14 +10,18 @@ use skein_model::view::Activity;
 
 /// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
 pub const DRONE_STRIDE: usize = 6;
-/// `e, n, u, heading`
-pub const VEHICLE_STRIDE: usize = 4;
-/// `id, e, n, u, age_s` — the ground station's last heartbeat from each drone.
+/// `e, n, u, heading, holder_origin, holder_seq` — true vehicle poses, and the operator track the
+/// evaluator counts as holding each one under `CUSTODY_RULE` (−1, −1 when none). Truth: the
+/// Truth lens only.
+pub const VEHICLE_STRIDE: usize = 6;
+/// `id, e, n, u, age_s` — the ground station's picture of its fleet: each drone's last heartbeat,
+/// dead-reckoned to the current tick with the heartbeat's velocity, and the heartbeat's age.
 pub const FLEET_STRIDE: usize = 5;
-/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s` — the operator picture: the ground
-/// station's tracks in identity order, with the position covariance (m²) and the age since the
-/// last contributing measurement (s). `u` is the terrain height under the track.
-pub const TRACK_STRIDE: usize = 11;
+/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high` — the operator picture: the ground
+/// station's tracks in identity order, with the position covariance (m²), the age since the last
+/// contributing measurement (s), and 1 when the operator set the track to high priority. `u` is
+/// the terrain height under the track.
+pub const TRACK_STRIDE: usize = 12;
 /// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
@@ -57,9 +61,20 @@ impl Sim {
     pub fn write_vehicles(&self, out: &mut Vec<f32>) {
         out.clear();
         let b = self.bundle();
-        for v in self.vehicles() {
+        let records = self.state.evaluator.vehicles();
+        for (v, rec) in self.vehicles().iter().zip(records) {
             let (p, heading) = vehicles::pose(v, &b.roads, &b.terrain);
-            out.extend_from_slice(&[p.e as f32, p.n as f32, p.u as f32, heading as f32]);
+            let (origin, seq) = rec
+                .holder()
+                .map_or((-1.0, -1.0), |id| (id.origin as f32, id.seq as f32));
+            out.extend_from_slice(&[
+                p.e as f32,
+                p.n as f32,
+                p.u as f32,
+                heading as f32,
+                origin,
+                seq,
+            ]);
         }
     }
 
@@ -67,6 +82,7 @@ impl Sim {
         out.clear();
         let now = self.tick();
         let terrain = &self.bundle().terrain;
+        let intent = self.state.station.intent();
         for t in self.operator_picture() {
             let p = t.est.pos();
             let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
@@ -82,6 +98,7 @@ impl Sim {
                 t.est.p[0][1] as f32,
                 t.est.p[1][1] as f32,
                 age_s as f32,
+                f32::from(u8::from(intent.is_high(t.id))),
             ]);
         }
     }
@@ -131,11 +148,12 @@ impl Sim {
         let now = self.tick();
         for (id, entry) in self.station_fleet() {
             let age_s = now.saturating_sub(entry.reported_tick) as f64 * DT;
+            let (p, v) = (entry.pos, entry.vel);
             out.extend_from_slice(&[
                 *id as f32,
-                entry.pos.e as f32,
-                entry.pos.n as f32,
-                entry.pos.u as f32,
+                (p.e + v.e * age_s) as f32,
+                (p.n + v.n * age_s) as f32,
+                (p.u + v.u * age_s) as f32,
                 age_s as f32,
             ]);
         }
@@ -191,9 +209,58 @@ mod tests {
         assert_eq!(t[8], first.est.p[0][1] as f32);
         assert!(t[7] > 0.0 && t[9] > 0.0);
         assert_eq!(t[10], ((s.tick() - first.meas_tick) as f64 * DT) as f32);
+        assert_eq!(t[11], 0.0); // nobody set it to high priority
         // Identities ascend, so the web app can match tracks between frames in one pass.
         let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
         assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn the_fleet_picture_dead_reckons_each_drones_last_heartbeat() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        for _ in 0..35 {
+            s.step();
+        }
+        let mut f = Vec::new();
+        s.write_fleet_picture(&mut f);
+        for (row, (id, entry)) in f.chunks(FLEET_STRIDE).zip(s.station_fleet()) {
+            let age = row[4] as f64;
+            assert_eq!(row[0], *id as f32);
+            assert!(
+                (0.0..=1.1).contains(&age),
+                "heartbeats are at most a second old"
+            );
+            let at = entry.pos.e + entry.vel.e * age;
+            assert!((row[1] as f64 - at).abs() < 0.01);
+            // Within a few metres of where the drone really is.
+            let truth = s.drone(*id).unwrap().kin.pos.horiz();
+            let gap = (skein_model::geom::Vec2::new(row[1] as f64, row[2] as f64) - truth).norm();
+            assert!(gap < 5.0, "drone {id} dead-reckoned {gap:.1} m off");
+        }
+    }
+
+    #[test]
+    fn vehicles_carry_the_evaluators_custody_holder() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        let mut v = Vec::new();
+        let mut held = 0;
+        for _ in 0..600 {
+            s.step();
+            s.write_vehicles(&mut v);
+            for row in v.chunks(VEHICLE_STRIDE) {
+                if row[4] >= 0.0 {
+                    let id = TrackId {
+                        origin: row[4] as u32,
+                        seq: row[5] as u32,
+                    };
+                    assert!(s.operator_picture().iter().any(|t| t.id == id));
+                    held += 1;
+                } else {
+                    assert_eq!(row[5], -1.0);
+                }
+            }
+        }
+        assert!(held > 0);
     }
 
     #[test]

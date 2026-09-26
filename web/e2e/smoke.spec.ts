@@ -82,17 +82,17 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
   const first = await sample();
   expect(first.name).toContain('Valley Watch');
   expect({ drones: first.drones, vehicles: first.vehicles }).toEqual({ drones: 50, vehicles: 12 });
-  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (4) floats per frame.
+  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (6) floats per frame.
   expect({ droneFloats: first.droneFloats, vehicleFloats: first.vehicleFloats }).toEqual({
     droneFloats: 300,
-    vehicleFloats: 48,
+    vehicleFloats: 72,
   });
   expect(first.playing).toBe(true);
   await page.waitForTimeout(1_200);
   const later = await sample();
   expect(later.tick).toBeGreaterThan(first.tick);
   expect(later.droneFloats).toBe(300);
-  expect(later.vehicleFloats).toBe(48);
+  expect(later.vehicleFloats).toBe(72);
   expect(later.positions).not.toEqual(first.positions);
   expect(errors).toEqual([]);
 });
@@ -112,10 +112,10 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
     const s = window.__skeinStore.getState();
     return { floats: s.curr!.tracks.length, strides: s.session!.frameStrides };
   });
-  // TRACK_STRIDE (11): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s.
+  // TRACK_STRIDE (12): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high.
   expect(seen.floats).toBeGreaterThan(0);
-  expect(seen.floats % 11).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 });
+  expect(seen.floats % 12).toBe(0);
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 12, link: 4 });
   await expect(page.getByTestId('tracks')).not.toHaveText('0 tracks');
   expect(errors).toEqual([]);
 });

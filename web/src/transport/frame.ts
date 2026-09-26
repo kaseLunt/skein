@@ -1,13 +1,32 @@
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
-export const VEHICLE_STRIDE = 4; // e, n, u, heading
-export const FLEET_STRIDE = 5; // id, e, n, u, age_s
-export const TRACK_STRIDE = 11; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s
+export const VEHICLE_STRIDE = 6; // e, n, u, heading, holder_origin, holder_seq (truth)
+export const FLEET_STRIDE = 5; // id, e, n, u, age_s (dead-reckoned heartbeat)
+export const TRACK_STRIDE = 12; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high
 export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
 
 /** Field offsets within one operator track. */
-export const TRACK = { origin: 0, seq: 1, e: 2, n: 3, u: 4, ve: 5, vn: 6, cee: 7, cen: 8, cnn: 9, age: 10 } as const;
+export const TRACK = {
+  origin: 0,
+  seq: 1,
+  e: 2,
+  n: 3,
+  u: 4,
+  ve: 5,
+  vn: 6,
+  cee: 7,
+  cen: 8,
+  cnn: 9,
+  age: 10,
+  high: 11,
+} as const;
+
+/** Field offsets within one true vehicle; `holderOrigin` is −1 when no track holds it. */
+export const VEHICLE = { e: 0, n: 1, u: 2, heading: 3, holderOrigin: 4, holderSeq: 5 } as const;
+
+/** Field offsets within one fleet-picture entry. */
+export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;

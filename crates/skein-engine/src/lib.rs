@@ -5,6 +5,7 @@ pub mod evaluator;
 pub mod frame;
 pub mod handoff;
 pub mod kinematics;
+pub mod query;
 pub mod scenario;
 pub mod sensing;
 pub mod sim;

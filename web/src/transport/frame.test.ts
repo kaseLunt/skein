@@ -37,7 +37,7 @@ describe('interpolateInto', () => {
 
 /** One operator track: identity (origin, seq), east position and age; other fields fixed. */
 function track(origin: number, seq: number, e: number, age: number): number[] {
-  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age];
+  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age, 0];
 }
 
 describe('interpolateTracksInto', () => {
@@ -62,11 +62,11 @@ describe('interpolateTracksInto', () => {
 
 describe('strideMismatches', () => {
   test('is empty when the engine agrees and names each disagreement', () => {
-    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 })).toEqual([]);
-    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 12, extra: 2 })).toEqual([
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 12, link: 4 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 11, extra: 2 })).toEqual([
       'extra: engine 2, web none',
       'link: engine none, web 4',
-      'track: engine 12, web 11',
+      'track: engine 11, web 12',
     ]);
   });
 });

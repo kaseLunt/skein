@@ -596,8 +596,12 @@ pub struct DroneInfo {
     pub id: NodeId,
     pub pos: Vec3,
     pub vel: Vec3,
+    /// Height above the terrain under the drone, m.
+    pub agl: f64,
     pub record: DecisionRecord,
     pub command: Option<MotionCommand>,
+    /// The grid cells its sensor could observe a vehicle at now (`query::footprint`).
+    pub footprint: Vec<u32>,
 }
 
 impl Sim {
@@ -661,13 +665,31 @@ impl Sim {
     }
 
     pub fn drone_info(&self, id: NodeId) -> Option<DroneInfo> {
+        let b = &self.bundle;
         self.drone(id).map(|d| DroneInfo {
             id: d.id,
             pos: d.kin.pos,
             vel: d.kin.vel,
+            agl: d.kin.pos.u - b.terrain.height_at(d.kin.pos.horiz()),
             record: d.record.clone(),
             command: d.command,
+            footprint: crate::query::footprint(
+                &b.scenario.sensor,
+                &b.terrain,
+                &self.mission.grid,
+                d.kin.pos,
+            ),
         })
+    }
+
+    /// The scenario's public mission data: ground station, mission areas and search grid.
+    pub fn mission(&self) -> &MissionPublic {
+        &self.mission
+    }
+
+    /// Messages sent by drones since the start (the ground station's are left out).
+    pub fn drone_messages_sent(&self) -> u64 {
+        self.state.metrics.sent_by_node.iter().skip(1).sum()
     }
 }
 
