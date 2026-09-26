@@ -7,23 +7,38 @@ export type MarkKind = (typeof MARK)[keyof typeof MARK];
 /** Most symbols tracked on screen per frame: the ground station, every track and every drone. */
 export const MAX_MARKS = 1 + MAX_TRACKS + MAX_DRONES;
 
+/** Track flags in `marks.state`. */
+export const TRACK_HELD = 1;
+export const TRACK_HIGH = 2;
+
+/** Buffers for `MAX_MARKS` marks, allocated once. */
+export function newMarks() {
+  return {
+    count: 0,
+    kind: new Uint8Array(MAX_MARKS),
+    a: new Float64Array(MAX_MARKS),
+    b: new Float64Array(MAX_MARKS),
+    x: new Float32Array(MAX_MARKS),
+    y: new Float32Array(MAX_MARKS),
+    /** Inside the view and in front of the camera. */
+    visible: new Uint8Array(MAX_MARKS),
+    /** The atlas cell drawn (`symbolGeometry`): how far the symbol's ink reaches. */
+    cell: new Uint8Array(MAX_MARKS),
+    /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`). */
+    state: new Uint8Array(MAX_MARKS),
+    /** A drone's height above ground, m; a track's age, s. */
+    value: new Float32Array(MAX_MARKS),
+  };
+}
+
+export type Marks = ReturnType<typeof newMarks>;
+
 /**
  * Where each symbol landed on screen this frame, in CSS pixels from the stage's top-left, for
  * picking and labels. `a` and `b` identify it: a drone's id; a track's (origin, seq); a ghost's
  * vehicle index. Written by the symbol layer every frame; never React state.
  */
-export const marks = {
-  count: 0,
-  kind: new Uint8Array(MAX_MARKS),
-  a: new Float64Array(MAX_MARKS),
-  b: new Float64Array(MAX_MARKS),
-  x: new Float32Array(MAX_MARKS),
-  y: new Float32Array(MAX_MARKS),
-  /** Inside the view and in front of the camera. */
-  visible: new Uint8Array(MAX_MARKS),
-};
-
-export type Marks = typeof marks;
+export const marks: Marks = newMarks();
 
 /**
  * The mark nearest to (x, y) within `radius` px among the visible drones and tracks, the symbols

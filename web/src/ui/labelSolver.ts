@@ -1,0 +1,299 @@
+/**
+ * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
+ * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
+ * first of nine candidate places that stays on screen and clears every placed label and every
+ * symbol but its own; a label that finds none hides, and a label placed out in a far slot gets a
+ * leader line. No two placed labels overlap, and no placed label overlaps a symbol other than its
+ * own, however crowded the screen: every box is indexed wherever it lies. Nine places are not every
+ * place, so a label can hide while room remains elsewhere; the layer reports hidden alerts.
+ *
+ * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
+ */
+
+/** Most labels and obstacles placed per frame. */
+export const MAX_LABELS = 320;
+export const MAX_OBSTACLES = 1024;
+/** Gap between the box a label keeps clear of and the label, px: near slots, and far slots that take a leader. */
+export const NEAR_GAP_PX = 6;
+export const FAR_GAP_PX = 24;
+/** Slots, in the order tried: right, left, above, below, then the same four farther out. */
+export const SLOTS = 8;
+/** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
+const BUCKET_PX = 64;
+const MAX_SIDE = 64;
+/**
+ * Bucket list entries: every stored box is listed in each bucket it touches, however many share a
+ * bucket. This is room for every box to touch eight buckets (a label up to 128 × 64 px touches at
+ * most 3 × 2); past it the overlap test reads every box, so nothing goes unchecked.
+ */
+const MAX_ENTRIES = (MAX_LABELS + MAX_OBSTACLES) * 8;
+
+export interface LabelBuffers {
+  /** Labels. */
+  count: number;
+  /** Anchor, px: the label centres on it beside its box, and its leader points to it. */
+  ax: Float32Array;
+  ay: Float32Array;
+  /**
+   * The box each label keeps clear of, around its anchor (x0, y0, x1, y1): its symbol as drawn,
+   * halo included; a badge's cluster; or the anchor itself. Slots stand off its edges.
+   */
+  ref: Float32Array;
+  w: Float32Array;
+  h: Float32Array;
+  priority: Float32Array;
+  /** The obstacle that is each label's own symbol, which it may touch (−1 for none). */
+  own: Int16Array;
+  /** The slot each label held last frame (−1 for none): tried first, so labels do not flip. */
+  prev: Int8Array;
+  /** Obstacles: symbols' boxes (x0, y0, x1, y1), which labels avoid. */
+  obstacles: number;
+  ob: Float32Array;
+  /** Results: each label's top-left corner, on whole pixels, and slot (−1 when hidden). */
+  x: Float32Array;
+  y: Float32Array;
+  slot: Int8Array;
+  /** Scratch: the placing order, the stored boxes (obstacles first, then placed labels) and their buckets. */
+  order: Uint16Array;
+  boxes: Float32Array;
+  boxCount: number;
+  cols: number;
+  rows: number;
+  /** Each bucket's first list entry (−1 for none), each entry's next (−1 ends a list) and box. */
+  head: Int32Array;
+  next: Int32Array;
+  item: Uint16Array;
+  entries: number;
+  /** The list entries ran out this frame: overlap tests read every stored box. */
+  overflow: boolean;
+}
+
+export function labelBuffers(): LabelBuffers {
+  return {
+    count: 0,
+    ax: new Float32Array(MAX_LABELS),
+    ay: new Float32Array(MAX_LABELS),
+    ref: new Float32Array(MAX_LABELS * 4),
+    w: new Float32Array(MAX_LABELS),
+    h: new Float32Array(MAX_LABELS),
+    priority: new Float32Array(MAX_LABELS),
+    own: new Int16Array(MAX_LABELS).fill(-1),
+    prev: new Int8Array(MAX_LABELS).fill(-1),
+    obstacles: 0,
+    ob: new Float32Array(MAX_OBSTACLES * 4),
+    x: new Float32Array(MAX_LABELS),
+    y: new Float32Array(MAX_LABELS),
+    slot: new Int8Array(MAX_LABELS).fill(-1),
+    order: new Uint16Array(MAX_LABELS),
+    boxes: new Float32Array((MAX_LABELS + MAX_OBSTACLES) * 4),
+    boxCount: 0,
+    cols: 0,
+    rows: 0,
+    head: new Int32Array(MAX_SIDE * MAX_SIDE),
+    next: new Int32Array(MAX_ENTRIES),
+    item: new Uint16Array(MAX_ENTRIES),
+    entries: 0,
+    overflow: false,
+  };
+}
+
+/** The bucket index of screen coordinate `v` along a side of `n` buckets, clamped onto the grid. */
+function bucket(v: number, n: number): number {
+  return Math.min(n - 1, Math.max(0, Math.floor(v / BUCKET_PX)));
+}
+
+/** The top-left corner of label `i` in slot `s`, on whole pixels, into `out[0..1]`. */
+function corner(b: LabelBuffers, i: number, s: number, out: Float64Array): void {
+  const gap = s < 4 ? NEAR_GAP_PX : FAR_GAP_PX;
+  const o = i * 4;
+  const w = b.w[i];
+  const h = b.h[i];
+  const side = s & 3;
+  const x = side === 0 ? b.ref[o + 2] + gap : side === 1 ? b.ref[o] - gap - w : b.ax[i] - w / 2;
+  const y = side === 2 ? b.ref[o + 1] - gap - h : side === 3 ? b.ref[o + 3] + gap : b.ay[i] - h / 2;
+  out[0] = Math.round(x);
+  out[1] = Math.round(y);
+}
+
+/**
+ * Store a box and list it in every bucket it touches. Clamping onto the grid keeps the bucket
+ * ranges of two overlapping boxes overlapping, so a box beyond the grid's edge is still found.
+ */
+function addBox(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number): void {
+  const k = b.boxCount++;
+  b.boxes[k * 4] = x0;
+  b.boxes[k * 4 + 1] = y0;
+  b.boxes[k * 4 + 2] = x1;
+  b.boxes[k * 4 + 3] = y1;
+  if (b.overflow) return;
+  const c0 = bucket(x0, b.cols);
+  const c1 = bucket(x1, b.cols);
+  const r1 = bucket(y1, b.rows);
+  for (let r = bucket(y0, b.rows); r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (b.entries >= MAX_ENTRIES) {
+        b.overflow = true;
+        return;
+      }
+      const e = b.entries++;
+      const cell = r * b.cols + c;
+      b.item[e] = k;
+      b.next[e] = b.head[cell];
+      b.head[cell] = e;
+    }
+  }
+}
+
+/** Whether stored box `k` and the box (x0, y0)–(x1, y1) overlap; touching edges do not. */
+function hits(b: LabelBuffers, k: number, x0: number, y0: number, x1: number, y1: number): boolean {
+  const o = k * 4;
+  return x0 < b.boxes[o + 2] && x1 > b.boxes[o] && y0 < b.boxes[o + 3] && y1 > b.boxes[o + 1];
+}
+
+/** Whether the box lies inside the viewport and clears every stored box except `own`. */
+function isFree(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, width: number, height: number, own: number): boolean {
+  // Written so that a NaN coordinate fails too.
+  if (!(x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height)) return false;
+  if (b.overflow) {
+    for (let k = 0; k < b.boxCount; k++) if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
+    return true;
+  }
+  const c0 = bucket(x0, b.cols);
+  const c1 = bucket(x1, b.cols);
+  const r1 = bucket(y1, b.rows);
+  for (let r = bucket(y0, b.rows); r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      for (let e = b.head[r * b.cols + c]; e >= 0; e = b.next[e]) {
+        const k = b.item[e];
+        if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
+      }
+    }
+  }
+  return true;
+}
+
+const at = new Float64Array(2);
+
+/** Try label `i`'s previous slot, then every slot in order; take the first free one. */
+function place(b: LabelBuffers, i: number, width: number, height: number): boolean {
+  const first = b.prev[i];
+  for (let t = first >= 0 ? -1 : 0; t < SLOTS; t++) {
+    const s = t < 0 ? first : t;
+    if (t >= 0 && s === first) continue;
+    corner(b, i, s, at);
+    const x1 = at[0] + b.w[i];
+    const y1 = at[1] + b.h[i];
+    if (isFree(b, at[0], at[1], x1, y1, width, height, b.own[i])) {
+      b.x[i] = at[0];
+      b.y[i] = at[1];
+      b.slot[i] = s;
+      addBox(b, at[0], at[1], x1, y1);
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Place `b.count` labels inside a `width × height` viewport. Labels go by falling priority (ties
+ * by index); each tries its previous slot, then every slot in order, and takes the first that
+ * stays on screen and clears every placed label and every obstacle except its own symbol, or hides.
+ */
+export function solveLabels(b: LabelBuffers, width: number, height: number): void {
+  b.cols = Math.max(1, Math.min(MAX_SIDE, Math.ceil(width / BUCKET_PX)));
+  b.rows = Math.max(1, Math.min(MAX_SIDE, Math.ceil(height / BUCKET_PX)));
+  b.head.fill(-1, 0, b.cols * b.rows);
+  b.entries = 0;
+  b.overflow = false;
+  b.boxCount = 0;
+  const obstacles = Math.min(b.obstacles, MAX_OBSTACLES);
+  for (let k = 0; k < obstacles; k++) addBox(b, b.ob[k * 4], b.ob[k * 4 + 1], b.ob[k * 4 + 2], b.ob[k * 4 + 3]);
+
+  // Insertion sort by falling priority, stable: a few hundred labels at most.
+  const count = Math.min(b.count, MAX_LABELS);
+  for (let i = 0; i < count; i++) {
+    let j = i;
+    while (j > 0 && b.priority[b.order[j - 1]] < b.priority[i]) {
+      b.order[j] = b.order[j - 1];
+      j--;
+    }
+    b.order[j] = i;
+  }
+
+  for (let n = 0; n < count; n++) {
+    const i = b.order[n];
+    b.slot[i] = -1;
+    place(b, i, width, height);
+    b.prev[i] = b.slot[i];
+  }
+}
+
+/**
+ * The leader line of placed label `i`, into `out` (x1, y1, x2, y2): from the point of the label
+ * nearest its anchor to the nearest point of the box it keeps clear of. For a far slot that is a
+ * straight line across the gap, level with the anchor or centred on it.
+ */
+export function leaderInto(b: LabelBuffers, i: number, out: Float64Array): void {
+  const x0 = b.x[i];
+  const y0 = b.y[i];
+  const px = Math.min(Math.max(b.ax[i], x0), x0 + b.w[i]);
+  const py = Math.min(Math.max(b.ay[i], y0), y0 + b.h[i]);
+  const o = i * 4;
+  out[0] = px;
+  out[1] = py;
+  out[2] = Math.min(Math.max(px, b.ref[o]), b.ref[o + 2]);
+  out[3] = Math.min(Math.max(py, b.ref[o + 1]), b.ref[o + 3]);
+}
+
+/**
+ * Each label's slot last frame, by key, so a label keeps its place while others come and go and
+ * the labels' order in the buffers shifts. Two key-sorted arrays, swapped each frame; allocates
+ * nothing after construction.
+ */
+export class SlotMemory {
+  private keys = new Float64Array(MAX_LABELS);
+  private slots = new Int8Array(MAX_LABELS);
+  private count = 0;
+  private nextKeys = new Float64Array(MAX_LABELS);
+  private nextSlots = new Int8Array(MAX_LABELS);
+  private nextCount = 0;
+
+  /** The slot `key` held last frame, or −1. */
+  recall(key: number): number {
+    let lo = 0;
+    let hi = this.count - 1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const k = this.keys[mid];
+      if (k === key) return this.slots[mid];
+      if (k < key) lo = mid + 1;
+      else hi = mid - 1;
+    }
+    return -1;
+  }
+
+  /** Record the slot `key` holds this frame (keys arrive nearly sorted, so insertion is cheap). */
+  remember(key: number, slot: number): void {
+    if (this.nextCount >= MAX_LABELS) return;
+    let j = this.nextCount++;
+    while (j > 0 && this.nextKeys[j - 1] > key) {
+      this.nextKeys[j] = this.nextKeys[j - 1];
+      this.nextSlots[j] = this.nextSlots[j - 1];
+      j--;
+    }
+    this.nextKeys[j] = key;
+    this.nextSlots[j] = slot;
+  }
+
+  /** This frame's slots become last frame's. */
+  commit(): void {
+    const keys = this.keys;
+    const slots = this.slots;
+    this.keys = this.nextKeys;
+    this.slots = this.nextSlots;
+    this.count = this.nextCount;
+    this.nextKeys = keys;
+    this.nextSlots = slots;
+    this.nextCount = 0;
+  }
+}

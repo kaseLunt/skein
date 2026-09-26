@@ -38,6 +38,15 @@ button, input, select { font: inherit; color: inherit; }
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; }
+.labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--muted); }
+.label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
+.label { position: absolute; left: 0; top: 0; padding: 1px 4px; border-radius: 2px; background: var(--pill); overflow: hidden; will-change: transform; }
+.label .l1, .label .l2 { display: block; }
+.label .l2[hidden] { display: none; }
+.label .l2.attention { color: var(--attention); }
+.label.selected { color: var(--selection); }
+.label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
 .timeline input[type='range'] { flex: 1; }
 .timeline button, .timeline select { background: var(--bg); border: none; border-radius: 4px; padding: 4px 8px; }

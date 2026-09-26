@@ -2,9 +2,9 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, newFrameCache } from './frameCache';
-import { MARK, MAX_MARKS, marks } from './marks';
+import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
-import { cellOf } from './symbolGeometry';
+import { cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 
 /** A display frame at its maxima: every drone 500 m above the ground, every track, custody on each. */
@@ -57,6 +57,48 @@ describe('writeSymbols', () => {
     expect([count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([1, MAX_TRACKS, MAX_DRONES]);
     expect(marks.count).toBeLessThanOrEqual(MAX_MARKS);
     expect(w.cell.getX(SYMBOL_CAPACITY - 1)).toBe(cellOf('selection'));
+  });
+
+  test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {
+    const c = newFrameCache();
+    c.droneCount = 2;
+    c.fleetCount = 2;
+    for (let i = 0; i < 2; i++) {
+      const o = i * FLEET_STRIDE;
+      c.fleet[o + FLEET.id] = i + 1;
+      c.fleet[o + FLEET.u] = 400;
+      c.fleetGround[i] = 90 + i;
+      c.fleetAgl[i] = 310 - i;
+    }
+    c.drones[DRONE.activity] = 3;
+    c.drones[DRONE_STRIDE + DRONE.activity] = 2;
+    c.trackCount = 2;
+    for (let i = 0; i < 2; i++) {
+      const o = i * TRACK_STRIDE;
+      c.tracks[o + TRACK.origin] = 1;
+      c.tracks[o + TRACK.seq] = i + 1;
+      c.tracks[o + TRACK.age] = 3 + 10 * i;
+      c.tracks[o + TRACK.high] = i;
+    }
+    // Drone 1 holds track 1.1.
+    c.links = new Float32Array([1, 1, 1, 0]);
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, null);
+    w.finish();
+    const at = (kind: number, a: number, b = 0) => {
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === kind && marks.a[i] === a && marks.b[i] === b) return i;
+      return -1;
+    };
+    const t1 = at(MARK.track, 1, 1);
+    const t2 = at(MARK.track, 1, 2);
+    expect([marks.state[t1], marks.value[t1], marks.cell[t1]]).toEqual([TRACK_HELD, 3, trackCell(true, false, false)]);
+    expect([marks.state[t2], marks.value[t2], marks.cell[t2]]).toEqual([TRACK_HIGH, 13, trackCell(false, true, true)]);
+    const d1 = at(MARK.drone, 1);
+    const d2 = at(MARK.drone, 2);
+    expect([marks.state[d1], marks.value[d1], marks.cell[d1]]).toEqual([3, 310, droneCell('custody')]);
+    expect([marks.state[d2], marks.value[d2], marks.cell[d2]]).toEqual([2, 309, droneCell('search')]);
+    expect(marks.cell[at(MARK.station, 0)]).toBe(cellOf('ground-station'));
   });
 
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {

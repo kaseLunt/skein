@@ -118,20 +118,123 @@ test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {
   const crop = await page.screenshot({ clip });
   writeFileSync(join(OUT, 'valley-watch-3100-ellipse.png'), crop);
   // Each pixel drawn as a 4 × 4 block, no smoothing, so a bead at a segment joint would show.
-  const big = await page.evaluate(async (png) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${png}`;
-    await img.decode();
-    const canvas = document.createElement('canvas');
-    canvas.width = img.width * 4;
-    canvas.height = img.height * 4;
-    const ctx = canvas.getContext('2d')!;
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-    return canvas.toDataURL('image/png').split(',')[1];
-  }, crop.toString('base64'));
-  writeFileSync(join(OUT, 'valley-watch-3100-ellipse-4x.png'), Buffer.from(big, 'base64'));
+  writeFileSync(join(OUT, 'valley-watch-3100-ellipse-4x.png'), await magnify(page, crop, 4));
   console.log(`ellipse: 2σ major ${start.major.toFixed(1)} m, shown at ${await mpp()} m per px`);
+});
+
+/** What the label layer shows now: its tier, its labels and the leader lines drawn. */
+async function labelStats(page: Page) {
+  return page.evaluate(() => {
+    const layer = document.querySelector<HTMLElement>('[data-testid="labels"]')!;
+    const shown = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
+    const leaders = Array.from(document.querySelectorAll<SVGLineElement>('.leaders line')).filter((l) => l.style.display !== 'none');
+    return {
+      tier: layer.dataset.tier,
+      hiddenHigh: layer.dataset.hiddenHigh,
+      shown: shown.length,
+      leaders: leaders.length,
+      texts: shown.map((el) => Array.from(el.children, (c) => c.textContent).filter(Boolean).join(' / ')),
+    };
+  });
+}
+
+/** A PNG `scale` times the size, each pixel a block, no smoothing. */
+async function magnify(page: Page, png: Buffer, scale: number): Promise<Buffer> {
+  const big = await page.evaluate(
+    async ({ data, k }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width * k;
+      canvas.height = img.height * k;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1];
+    },
+    { data: png.toString('base64'), k: scale },
+  );
+  return Buffer.from(big, 'base64');
+}
+
+/** Crop around the first shown leader line and its label, at 1× and magnified 4×; false when none shows. */
+async function captureLeader(page: Page, name: string): Promise<boolean> {
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const at = await page.evaluate(() => {
+    const line = Array.from(document.querySelectorAll<SVGLineElement>('.leaders line')).find((l) => l.style.display !== 'none');
+    if (!line) return null;
+    const n = (k: string) => Number(line.getAttribute(k));
+    return { x: (n('x1') + n('x2')) / 2, y: (n('y1') + n('y2')) / 2 };
+  });
+  if (!at) return false;
+  const half = { w: 60, h: 40 };
+  const x = Math.max(stage.x, Math.min(stage.x + stage.width - 2 * half.w, stage.x + at.x - half.w));
+  const y = Math.max(stage.y, Math.min(stage.y + stage.height - 2 * half.h, stage.y + at.y - half.h));
+  const crop = await page.screenshot({ clip: { x, y, width: 2 * half.w, height: 2 * half.h } });
+  writeFileSync(join(OUT, `${name}.png`), crop);
+  writeFileSync(join(OUT, `${name}-4x.png`), await magnify(page, crop, 4));
+  return true;
+}
+
+test('@capture the labels: badges at the middle tier, the selected altitude, near-tier altitudes, a leader line', async ({ page }) => {
+  test.setTimeout(180_000);
+  mkdirSync(OUT, { recursive: true });
+  // Tick 4,200 has an unheld track: its label's alert line, magnified 2×.
+  await openAt(page, 4200);
+  await page.screenshot({ path: join(OUT, 'valley-watch-4200.png') });
+  const unheld = await page.locator('.label:not([hidden])', { hasText: 'unheld' }).first().boundingBox();
+  if (unheld) {
+    const clip = { x: unheld.x - 60, y: unheld.y - 40, width: unheld.width + 120, height: unheld.height + 80 };
+    writeFileSync(join(OUT, 'valley-watch-4200-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
+  }
+  await page.evaluate(async () => {
+    await (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().seek(3100);
+  });
+  await page.waitForTimeout(800);
+  const mid = await labelStats(page);
+  console.log(`labels at tick 3100, ${mid.tier} tier: ${mid.shown} shown, ${mid.leaders} leaders, ${mid.hiddenHigh} alerts hidden`);
+  console.log(`  ${mid.texts.join(' | ')}`);
+  let leader = await captureLeader(page, 'valley-watch-3100-leader');
+
+  // The first custodian selected: its label, with the altitude, magnified 2×.
+  const id = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    const drone = s.curr!.links[0];
+    s.select({ kind: 'drone', id: drone });
+    return drone;
+  });
+  await page.waitForTimeout(300);
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const box = await page.locator('.label.selected').boundingBox();
+  if (box) {
+    const clip = { x: box.x - 60, y: box.y - 40, width: box.width + 120, height: box.height + 80 };
+    writeFileSync(join(OUT, 'valley-watch-3100-selected-label-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
+  }
+  console.log(`selected D${id}: ${(await labelStats(page)).texts.filter((t) => t.startsWith(`D${id} `)).join('')}`);
+
+  // Wheel in about the selected drone to the near tier: every drone label carries its altitude.
+  const drone = () =>
+    page.evaluate((a) => {
+      const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+      return null;
+    }, id);
+  const start = (await drone())!;
+  await page.mouse.move(stage.x + start.x, stage.y + start.y);
+  const layer = page.getByTestId('labels');
+  for (let i = 0; i < 60 && (await layer.getAttribute('data-tier')) !== 'near'; i++) {
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(50);
+  }
+  await page.mouse.wheel(0, -200);
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-near.png') });
+  const near = await labelStats(page);
+  console.log(`near tier at ${await page.getByTestId('scale-bar').getAttribute('data-mpp')} m per px: ${near.shown} shown, ${near.leaders} leaders`);
+  console.log(`  ${near.texts.join(' | ')}`);
+  if (!leader) leader = await captureLeader(page, 'valley-watch-3100-leader');
+  console.log(leader ? 'leader crop written' : 'no leader line shown in either view');
 });
 
 interface TerrainStore {

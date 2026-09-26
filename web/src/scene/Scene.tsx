@@ -2,6 +2,7 @@ import { Canvas } from '@react-three/fiber';
 import { type PointerEvent, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { LabelDriver, LabelLayer } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
 import { CameraRig } from './CameraRig';
@@ -75,7 +76,9 @@ export function Scene({ session }: { session: SessionInfo }) {
         <Links />
         <Stalks />
         <Symbols session={session} />
+        <LabelDriver />
       </Canvas>
+      <LabelLayer session={session} />
       <StageChrome />
     </div>
   );

@@ -8,7 +8,7 @@ import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
-import { MARK, marks } from './marks';
+import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
@@ -29,12 +29,17 @@ const FOOT_ALPHA = 0.8;
 const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection') };
 
 /**
- * The atlas cell for drone `id`'s activity in the display frame (drones are listed in id order
- * from 1). The state is drone state, not station knowledge (plan departure 5).
+ * Drone `id`'s activity code in the display frame (drones are listed in id order from 1). It is
+ * drone state, not station knowledge (plan departure 5).
  */
-function droneCellOf(c: FrameCache, id: number): number {
+function activityOf(c: FrameCache, id: number): number {
   const d = id - 1;
-  return droneCell(droneState(d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0));
+  return d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0;
+}
+
+/** The atlas cell for drone `id`'s activity in the display frame (plan departure 5). */
+function droneCellOf(c: FrameCache, id: number): number {
+  return droneCell(droneState(activityOf(c, id)));
 }
 
 /** The atlas cell for track `i` of the display frame, `held` when a custody link reaches it. */
@@ -92,19 +97,27 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
   }
   for (let i = 0; i < c.trackCount; i++) {
     const o = i * TRACK_STRIDE;
-    trackColorInto(s.trackColor, c.tracks[o + TRACK.age]);
+    const age = c.tracks[o + TRACK.age];
+    trackColorInto(s.trackColor, age);
     const e = c.tracks[o + TRACK.e];
     const n = c.tracks[o + TRACK.n];
     const u = c.tracks[o + TRACK.u] + LIFT_M;
-    w.put(e, u, -n, trackCellAt(c, i, s.held[i] === 1), s.trackColor, 1, MARK.track, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]);
+    const held = s.held[i] === 1;
+    // The label layer reads the flags and the age from the mark.
+    const flags = (held ? TRACK_HELD : 0) | (c.tracks[o + TRACK.high] === 1 ? TRACK_HIGH : 0);
+    const cell = trackCellAt(c, i, held);
+    w.put(e, u, -n, cell, s.trackColor, 1, MARK.track, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq], flags, age);
   }
 
   // The fleet where the ground station sees it; each symbol's state is the drone's own activity,
-  // drone state rather than station knowledge (plan departure 5).
+  // drone state rather than station knowledge (plan departure 5). The mark carries that activity
+  // and the height above ground, the label's altitude figure.
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
-    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], droneCellOf(c, id), s.friendly, 1, MARK.drone, id);
+    const activity = activityOf(c, id);
+    const cell = droneCell(droneState(activity));
+    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, 1, MARK.drone, id, 0, activity, c.fleetAgl[i]);
   }
 
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.

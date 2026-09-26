@@ -1,0 +1,637 @@
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useRef } from 'react';
+import * as THREE from 'three';
+import { centroid } from '../scene/areaLines';
+import { view } from '../scene/CameraRig';
+import { heightAt } from '../scene/coords';
+import { LINE_PX } from '../scene/lineWidths';
+import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks';
+import { trackColorInto } from '../scene/palette';
+import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import { type Selection, useStore } from '../state/store';
+import type { Frame } from '../transport/frame';
+import type { SessionInfo } from '../transport/types';
+import { type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
+import {
+  ACTIVITY,
+  BADGE_BUCKET_PX,
+  BADGE_MIN,
+  type LabelText,
+  PRIORITY,
+  TEXT_REFRESH_MS,
+  type Tier,
+  type Tone,
+  badgeText,
+  droneLabel,
+  tierOf,
+  trackLabel,
+} from './labels';
+
+/** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
+const LINE_H = 16;
+const PAD_X = 4;
+const PAD_Y = 1;
+/** Most badge buckets along each side of the stage. */
+const MAX_BUCKET_SIDE = 64;
+/** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
+const MAX_CHROME = 16;
+/** Slots from this one on stand out beyond near neighbours: their labels take a leader line. */
+const FAR_SLOT = 4;
+/** Text widths kept before the cache starts afresh. */
+const MAX_WIDTHS = 4096;
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * Numeric label keys: the kind in the high digits, the identity below (a track is
+ * origin × 1e6 + seq, a badge its screen bucket, an area its index). A key names one label from
+ * frame to frame, for its remembered slot.
+ */
+export const KEY = { track: 1e10, drone: 2e10, station: 3e10, badge: 4e10, area: 5e10 } as const;
+/**
+ * Text cache keys add what else a text depends on, so a new tier or a selection shows at once while
+ * figures keep to their tick: the tier a text was made for, and whether the drone is selected.
+ */
+const TEXT_TIER: Record<Tier, number> = { far: 1e8, mid: 2e8, near: 3e8 };
+const TEXT_SELECTED = 5e8;
+/** Line 2's class for each tone. */
+const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp' };
+
+/** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
+const RING = cellOf('selection') * 4;
+
+/** A mission area's label: its text and where it stands (ENU m), on the ground at the polygon's vertex mean. */
+export interface AreaAnchor {
+  text: string;
+  e: number;
+  n: number;
+  u: number;
+}
+
+/** The label layer's state, allocated once per session. */
+export interface LabelState {
+  b: LabelBuffers;
+  /** Each label's key and text this frame, indexed like the solver's labels. */
+  keys: Float64Array;
+  texts: (LabelText | null)[];
+  /** Texts by text key, recomputed at most every `TEXT_REFRESH_MS` (null: a drone left to a badge). */
+  cache: Map<number, LabelText | null>;
+  refreshedAt: number;
+  /** A text's width in label type, whole px. */
+  measure: (text: string) => number;
+  memory: SlotMemory;
+  /** Labels of alert priority or more the buffers had no room for this frame. */
+  dropped: number;
+  /** Per badge bucket: the drones it stands for, by activity, and the box around them. */
+  custody: Uint16Array;
+  search: Uint16Array;
+  idle: Uint16Array;
+  bx0: Float32Array;
+  by0: Float32Array;
+  bx1: Float32Array;
+  by1: Float32Array;
+  station: LabelText;
+  areas: { label: LabelText; x: number; y: number; z: number }[];
+  /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
+  chrome: Float32Array;
+  chromeCount: number;
+  /** What the host's data attributes say now, so they are written only on change. */
+  shownTier: string;
+  shownHiddenHigh: number;
+  color: THREE.Color;
+  v: THREE.Vector3;
+  leader: Float64Array;
+}
+
+export function newLabelState(measure: (text: string) => number, areas: AreaAnchor[] = []): LabelState {
+  const cells = MAX_BUCKET_SIDE * MAX_BUCKET_SIDE;
+  return {
+    b: labelBuffers(),
+    keys: new Float64Array(MAX_LABELS).fill(-1),
+    texts: new Array<LabelText | null>(MAX_LABELS).fill(null),
+    cache: new Map(),
+    refreshedAt: -Infinity,
+    measure,
+    memory: new SlotMemory(),
+    dropped: 0,
+    custody: new Uint16Array(cells),
+    search: new Uint16Array(cells),
+    idle: new Uint16Array(cells),
+    bx0: new Float32Array(cells),
+    by0: new Float32Array(cells),
+    bx1: new Float32Array(cells),
+    by1: new Float32Array(cells),
+    station: { line1: 'GS', line2: '', tone: 'plain', priority: PRIORITY.station },
+    areas: areas.map((a) => ({ label: { line1: a.text, line2: '', tone: 'plain', priority: PRIORITY.area }, x: a.e, y: a.u, z: -a.n })),
+    chrome: new Float32Array(MAX_CHROME * 4),
+    chromeCount: 0,
+    shownTier: '',
+    shownHiddenHigh: -1,
+    color: new THREE.Color(),
+    v: new THREE.Vector3(),
+    leader: new Float64Array(4),
+  };
+}
+
+/**
+ * Record the symbol drawn in atlas `cell` at (x, y) as an obstacle: the box its ink covers, halo
+ * included, grown to the selection ring's when it is selected. Returns its index, −1 when full.
+ */
+function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, selected: boolean): number {
+  if (b.obstacles >= MAX_OBSTACLES) return -1;
+  const k = b.obstacles++;
+  const e = cell * 4;
+  const o = k * 4;
+  b.ob[o] = x + (selected ? Math.min(EXTENTS[e], EXTENTS[RING]) : EXTENTS[e]);
+  b.ob[o + 1] = y + (selected ? Math.min(EXTENTS[e + 1], EXTENTS[RING + 1]) : EXTENTS[e + 1]);
+  b.ob[o + 2] = x + (selected ? Math.max(EXTENTS[e + 2], EXTENTS[RING + 2]) : EXTENTS[e + 2]);
+  b.ob[o + 3] = y + (selected ? Math.max(EXTENTS[e + 3], EXTENTS[RING + 3]) : EXTENTS[e + 3]);
+  return k;
+}
+
+/**
+ * Add one label to the solver's input: anchored at (ax, ay), clear of the box (x0, y0)–(x1, y1),
+ * its own symbol obstacle `own`. With the buffers full it takes the place of the lowest-priority
+ * label if it outranks it; a label of alert priority or more left out is counted in `dropped`.
+ */
+function add(
+  st: LabelState,
+  key: number,
+  text: LabelText,
+  priority: number,
+  ax: number,
+  ay: number,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  own: number,
+): void {
+  const b = st.b;
+  let i = b.count;
+  if (i >= MAX_LABELS) {
+    let low = 0;
+    for (let j = 1; j < MAX_LABELS; j++) if (b.priority[j] <= b.priority[low]) low = j;
+    if (Math.min(b.priority[low], priority) >= PRIORITY.alert) st.dropped++;
+    if (b.priority[low] >= priority) return;
+    i = low;
+  } else {
+    b.count = i + 1;
+  }
+  st.keys[i] = key;
+  st.texts[i] = text;
+  b.ax[i] = ax;
+  b.ay[i] = ay;
+  b.ref[i * 4] = x0;
+  b.ref[i * 4 + 1] = y0;
+  b.ref[i * 4 + 2] = x1;
+  b.ref[i * 4 + 3] = y1;
+  b.w[i] = Math.max(st.measure(text.line1), text.line2 ? st.measure(text.line2) : 0) + 2 * PAD_X;
+  b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
+  b.priority[i] = priority;
+  b.own[i] = own;
+  b.prev[i] = st.memory.recall(key);
+}
+
+/** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
+function addFor(st: LabelState, key: number, text: LabelText, priority: number, x: number, y: number, own: number): void {
+  const ob = st.b.ob;
+  const o = own * 4;
+  if (own >= 0) add(st, key, text, priority, x, y, ob[o], ob[o + 1], ob[o + 2], ob[o + 3], own);
+  else add(st, key, text, priority, x, y, x, y, x, y, -1);
+}
+
+function bucketOf(v: number, n: number): number {
+  return Math.min(n - 1, Math.max(0, Math.floor(v / BADGE_BUCKET_PX)));
+}
+
+/**
+ * This frame's obstacles and labels from the symbols on screen (`m`), before the solver places
+ * them. Every visible symbol is an obstacle the size it is drawn. Tracks, drones and the ground
+ * station are labelled as the tier allows; drones the tier leaves unlabelled count toward a badge
+ * in their screen bucket (spec §9 rule 5). Texts come from a cache refreshed every
+ * `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts) change at most twice a second
+ * (spec §9 rule 7). Allocates nothing but the texts it makes on a tick or for a new label.
+ */
+export function collectLabels(
+  st: LabelState,
+  m: Marks,
+  tier: Tier,
+  selection: Selection | null,
+  now: number,
+  width: number,
+  height: number,
+): void {
+  const b = st.b;
+  if (now - st.refreshedAt >= TEXT_REFRESH_MS) {
+    st.refreshedAt = now;
+    st.cache.clear();
+  }
+  b.count = 0;
+  b.obstacles = 0;
+  st.dropped = 0;
+  const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
+  const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
+  const cells = cols * rows;
+  st.custody.fill(0, 0, cells);
+  st.search.fill(0, 0, cells);
+  st.idle.fill(0, 0, cells);
+  st.bx0.fill(Infinity, 0, cells);
+  st.by0.fill(Infinity, 0, cells);
+  st.bx1.fill(-Infinity, 0, cells);
+  st.by1.fill(-Infinity, 0, cells);
+
+  for (let k = 0; k < m.count; k++) {
+    if (!m.visible[k]) continue;
+    const kind = m.kind[k];
+    const a = m.a[k];
+    const x = m.x[k];
+    const y = m.y[k];
+    const selected =
+      selection !== null &&
+      ((kind === MARK.drone && selection.kind === 'drone' && selection.id === a) ||
+        (kind === MARK.track && selection.kind === 'track' && selection.origin === a && selection.seq === m.b[k]));
+    const own = addObstacle(b, x, y, m.cell[k], selected);
+    if (kind === MARK.track) {
+      const seq = m.b[k];
+      const key = KEY.track + a * 1e6 + seq;
+      let text = st.cache.get(key);
+      if (!text) {
+        const flags = m.state[k];
+        text = trackLabel(a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
+        st.cache.set(key, text);
+      }
+      // At the far tier only the tracks that need the operator keep a label.
+      if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
+      addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own);
+    } else if (kind === MARK.drone) {
+      // The activity is the drone's own, not station knowledge (plan departure 5).
+      const activity = m.state[k];
+      const key = KEY.drone + a;
+      // The selected drone is labelled as at the near tier, so its altitude shows at every tier.
+      const textTier = selected ? 'near' : tier;
+      const textKey = key + TEXT_TIER[textTier] + (selected ? TEXT_SELECTED : 0);
+      let text = st.cache.get(textKey);
+      if (text === undefined) {
+        text = droneLabel(a, activity, m.value[k], textTier);
+        st.cache.set(textKey, text);
+      }
+      if (text) {
+        addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own);
+        continue;
+      }
+      // Left to a badge: counted in its screen bucket, whose box grows around it.
+      const cell = bucketOf(y, rows) * cols + bucketOf(x, cols);
+      if (activity === ACTIVITY.custody || activity === ACTIVITY.handover) st.custody[cell]++;
+      else if (activity === ACTIVITY.idle) st.idle[cell]++;
+      else st.search[cell]++;
+      const o = own * 4;
+      st.bx0[cell] = Math.min(st.bx0[cell], own >= 0 ? b.ob[o] : x);
+      st.by0[cell] = Math.min(st.by0[cell], own >= 0 ? b.ob[o + 1] : y);
+      st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
+      st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
+    } else if (kind === MARK.station) {
+      addFor(st, KEY.station, st.station, st.station.priority, x, y, own);
+    }
+  }
+
+  // The stage chrome sits over the labels: keep them out from under it.
+  for (let c = 0; c < st.chromeCount && b.obstacles < MAX_OBSTACLES; c++) {
+    const o = b.obstacles++ * 4;
+    for (let j = 0; j < 4; j++) b.ob[o + j] = st.chrome[c * 4 + j];
+  }
+
+  // One badge per bucket of enough drones, beside the box around them. Its key is the bucket, not
+  // the counts, so a count that changes between ticks waits for the next one like any figure.
+  for (let cell = 0; cell < cells; cell++) {
+    const custody = st.custody[cell];
+    const search = st.search[cell];
+    const idle = st.idle[cell];
+    if (custody + search + idle < BADGE_MIN) continue;
+    const key = KEY.badge + cell;
+    const textKey = key + TEXT_TIER[tier];
+    let text = st.cache.get(textKey);
+    if (!text) {
+      text = { line1: badgeText(custody, search, idle), line2: '', tone: 'plain', priority: PRIORITY.search };
+      st.cache.set(textKey, text);
+    }
+    const x0 = st.bx0[cell];
+    const y0 = st.by0[cell];
+    const x1 = st.bx1[cell];
+    const y1 = st.by1[cell];
+    add(st, key, text, text.priority, (x0 + x1) / 2, (y0 + y1) / 2, x0, y0, x1, y1, -1);
+  }
+}
+
+/**
+ * Recompute every text on the next frame, whatever the tick: after a seek the figures jump, and
+ * the operator asked for that jump, so the labels show it at once rather than up to a tick late.
+ */
+export function refreshTexts(st: LabelState): void {
+  st.refreshedAt = -Infinity;
+}
+
+/** Add the mission areas' labels, each at its area's centre as `camera` sees it now. */
+export function addAreaLabels(st: LabelState, camera: THREE.Camera, width: number, height: number): void {
+  for (let k = 0; k < st.areas.length; k++) {
+    const area = st.areas[k];
+    const v = st.v.set(area.x, area.y, area.z).project(camera);
+    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) continue;
+    const x = ((v.x + 1) / 2) * width;
+    const y = ((1 - v.y) / 2) * height;
+    add(st, KEY.area + k, area.label, area.label.priority, x, y, x, y, x, y, -1);
+  }
+}
+
+/** Place this frame's labels, and remember each placed label's slot by key for the next frame. */
+export function placeLabels(st: LabelState, width: number, height: number): void {
+  const b = st.b;
+  solveLabels(b, width, height);
+  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
+  st.memory.commit();
+}
+
+/** A pooled DOM label and its leader line, with what they show now: the DOM is written only on change. */
+export interface Pooled {
+  el: HTMLDivElement;
+  l1: HTMLSpanElement;
+  l2: HTMLSpanElement;
+  line: SVGLineElement;
+  shown: boolean;
+  line1: string;
+  line2: string;
+  tone: Tone;
+  /** The ramp colour's age, s (NaN for none). */
+  ramp: number;
+  priority: number;
+  selected: boolean;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  leader: boolean;
+  lx1: number;
+  ly1: number;
+  lx2: number;
+  ly2: number;
+}
+
+/** Wrap a label's elements for the pool, hidden until placed. */
+export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElement, line: SVGLineElement): Pooled {
+  el.className = 'label';
+  el.hidden = true;
+  l1.className = 'l1';
+  l2.className = TONE_CLASS.plain;
+  l2.hidden = true;
+  line.setAttribute('stroke-width', String(LINE_PX.labelLeader));
+  line.style.display = 'none';
+  return {
+    el,
+    l1,
+    l2,
+    line,
+    shown: false,
+    line1: '',
+    line2: '',
+    tone: 'plain',
+    ramp: NaN,
+    priority: NaN,
+    selected: false,
+    x: NaN,
+    y: NaN,
+    w: NaN,
+    h: NaN,
+    leader: false,
+    lx1: NaN,
+    ly1: NaN,
+    lx2: NaN,
+    ly2: NaN,
+  };
+}
+
+function hide(p: Pooled): void {
+  if (p.shown) {
+    p.shown = false;
+    p.el.hidden = true;
+  }
+  if (p.leader) {
+    p.leader = false;
+    p.line.style.display = 'none';
+  }
+}
+
+/** Show placed label `i` in `p`, writing only what changed since the last frame. */
+function show(st: LabelState, p: Pooled, i: number): void {
+  const b = st.b;
+  const text = st.texts[i]!;
+  if (!p.shown) {
+    p.shown = true;
+    p.el.hidden = false;
+  }
+  if (p.line1 !== text.line1) {
+    p.line1 = text.line1;
+    p.l1.textContent = text.line1;
+  }
+  if (p.line2 !== text.line2) {
+    if ((p.line2 === '') !== (text.line2 === '')) p.l2.hidden = text.line2 === '';
+    p.line2 = text.line2;
+    p.l2.textContent = text.line2;
+  }
+  if (p.tone !== text.tone) {
+    p.tone = text.tone;
+    p.l2.className = TONE_CLASS[text.tone];
+  }
+  // A stale track's line 2 takes the staleness ramp's colour at its age, as its symbol does.
+  const ramp = text.tone === 'ramp' ? (text.rampS ?? 0) : NaN;
+  if (!Object.is(p.ramp, ramp)) {
+    p.ramp = ramp;
+    p.l2.style.color = Number.isNaN(ramp) ? '' : trackColorInto(st.color, ramp).getStyle();
+  }
+  const priority = b.priority[i];
+  if (p.priority !== priority) {
+    p.priority = priority;
+    p.el.dataset.priority = String(priority);
+  }
+  const selected = priority === PRIORITY.selected;
+  if (p.selected !== selected) {
+    p.selected = selected;
+    p.el.classList.toggle('selected', selected);
+  }
+  if (p.w !== b.w[i]) {
+    p.w = b.w[i];
+    p.el.style.width = `${p.w}px`;
+  }
+  if (p.h !== b.h[i]) {
+    p.h = b.h[i];
+    p.el.style.height = `${p.h}px`;
+  }
+  if (p.x !== b.x[i] || p.y !== b.y[i]) {
+    p.x = b.x[i];
+    p.y = b.y[i];
+    p.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
+  }
+  // A label out in a far slot points back at what it names.
+  if (b.slot[i] >= FAR_SLOT) {
+    const l = st.leader;
+    leaderInto(b, i, l);
+    const x1 = Math.round(l[0]);
+    const y1 = Math.round(l[1]);
+    const x2 = Math.round(l[2]);
+    const y2 = Math.round(l[3]);
+    if (p.lx1 !== x1) p.line.setAttribute('x1', String((p.lx1 = x1)));
+    if (p.ly1 !== y1) p.line.setAttribute('y1', String((p.ly1 = y1)));
+    if (p.lx2 !== x2) p.line.setAttribute('x2', String((p.lx2 = x2)));
+    if (p.ly2 !== y2) p.line.setAttribute('y2', String((p.ly2 = y2)));
+    if (!p.leader) {
+      p.leader = true;
+      p.line.style.display = '';
+    }
+  } else if (p.leader) {
+    p.leader = false;
+    p.line.style.display = 'none';
+  }
+}
+
+/**
+ * Show each placed label in its pooled element and hide the rest, writing only what changed. The
+ * host publishes the tier (`data-tier`) and how many labels of alert priority or more found no
+ * place this frame (`data-hidden-high`), for the tests.
+ */
+export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, tier: Tier): void {
+  const b = st.b;
+  let hiddenHigh = st.dropped;
+  for (let i = 0; i < pool.length; i++) {
+    const p = pool[i];
+    if (i < b.count && b.slot[i] >= 0) {
+      show(st, p, i);
+      continue;
+    }
+    if (i < b.count && b.priority[i] >= PRIORITY.alert) hiddenHigh++;
+    hide(p);
+  }
+  if (st.shownTier !== tier) {
+    st.shownTier = tier;
+    host.dataset.tier = tier;
+  }
+  if (st.shownHiddenHigh !== hiddenHigh) {
+    st.shownHiddenHigh = hiddenHigh;
+    host.dataset.hiddenHigh = String(hiddenHigh);
+  }
+}
+
+/** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
+function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void {
+  const origin = host.getBoundingClientRect();
+  st.chromeCount = 0;
+  for (const el of stage.querySelectorAll<HTMLElement>('[data-chrome]')) {
+    if (st.chromeCount >= MAX_CHROME) break;
+    const r = el.getBoundingClientRect();
+    if (r.width === 0 || r.height === 0) continue;
+    const o = st.chromeCount++ * 4;
+    st.chrome[o] = r.left - origin.left;
+    st.chrome[o + 1] = r.top - origin.top;
+    st.chrome[o + 2] = r.right - origin.left;
+    st.chrome[o + 3] = r.bottom - origin.top;
+  }
+}
+
+/** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
+const driver: { update: ((width: number, height: number) => void) | null } = { update: null };
+
+/** Inside the canvas, mounted after the symbols: place the labels once the symbols are placed this frame. */
+export function LabelDriver() {
+  useFrame((state) => driver.update?.(state.size.width, state.size.height));
+  return null;
+}
+
+/**
+ * The label layer (spec §9 rules 4, 5 and 7): a fixed pool of DOM labels over the stage, placed
+ * every frame by `solveLabels` clear of one another, of every other symbol and of the stage chrome,
+ * the most important first. Detail follows zoom: at the far tier every drone is badged and only the
+ * tracks that need the operator keep a label; at the middle tier drones not holding custody are
+ * badged; near, every drone is labelled with its altitude, as the selected drone is at every tier.
+ * Positions are written straight to the DOM, and only what changed; figures change at most twice a
+ * second. Widths are measured once per text, in the labels' own type.
+ */
+export function LabelLayer({ session }: { session: SessionInfo }) {
+  const root = useRef<HTMLDivElement>(null);
+  const leaders = useRef<SVGSVGElement>(null);
+  const probe = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    const host = root.current;
+    const svg = leaders.current;
+    const ruler = probe.current;
+    if (!host || !svg || !ruler) return;
+    const pool: Pooled[] = [];
+    for (let i = 0; i < MAX_LABELS; i++) {
+      const el = document.createElement('div');
+      const l1 = document.createElement('span');
+      const l2 = document.createElement('span');
+      el.append(l1, l2);
+      host.append(el);
+      const line = document.createElementNS(SVG_NS, 'line');
+      svg.append(line);
+      pool.push(pooled(el, l1, l2, line));
+    }
+    const widths = new Map<string, number>();
+    const measure = (text: string): number => {
+      let w = widths.get(text);
+      if (w === undefined) {
+        if (widths.size >= MAX_WIDTHS) widths.clear();
+        ruler.textContent = text;
+        w = Math.ceil(ruler.getBoundingClientRect().width);
+        widths.set(text, w);
+      }
+      return w;
+    };
+    const { header, heights } = session.terrain;
+    const areas = (session.scenario.areas ?? []).map((a): AreaAnchor => {
+      const c = centroid(a.polygon);
+      return { text: `${a.name} · P${a.priority}`, e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n) };
+    });
+    const st = newLabelState(measure, areas);
+    const stage = host.parentElement;
+    let chromeAt = -Infinity;
+    let seen: Frame | null = null;
+    driver.update = (width, height) => {
+      const now = performance.now();
+      const tier = tierOf(view.mpp);
+      const camera = view.camera;
+      const { curr, selection } = useStore.getState();
+      if (curr !== seen) {
+        seen = curr;
+        // A start or seek frame (no ticks stepped) jumps: its figures show at once.
+        if (curr && curr.stats.ticksStepped === 0) refreshTexts(st);
+      }
+      if (!camera) {
+        // Nothing is placed until the camera rig has framed the stage.
+        st.b.count = 0;
+        st.dropped = 0;
+        writeLabels(st, pool, host, tier);
+        return;
+      }
+      if (stage && now - chromeAt >= TEXT_REFRESH_MS) {
+        chromeAt = now;
+        readChrome(st, stage, host);
+      }
+      collectLabels(st, marks, tier, selection, now, width, height);
+      addAreaLabels(st, camera, width, height);
+      placeLabels(st, width, height);
+      writeLabels(st, pool, host, tier);
+    };
+    return () => {
+      driver.update = null;
+      for (const p of pool) {
+        p.el.remove();
+        p.line.remove();
+      }
+    };
+  }, [session]);
+
+  return (
+    <div ref={root} className="labels" data-testid="labels">
+      <svg ref={leaders} className="leaders" aria-hidden="true" />
+      <span ref={probe} className="label-probe" aria-hidden="true" />
+    </div>
+  );
+}

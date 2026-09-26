@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { LINE_PX } from './lineWidths';
 import {
   BOX_PX,
+  EXTENTS,
   FOOT_MIN_STALK_PX,
   HALO_PX,
   SYMBOLS,
@@ -110,5 +111,38 @@ describe('symbols (spec §9 rule 2)', () => {
   test("a drone's activity code names its state; a patrolling drone works its area, hollow like a searcher", () => {
     // Activity codes (skein_engine::frame): 0 idle, 1 patrol, 2 search, 3 custody, 4 handover.
     expect([0, 1, 2, 3, 4, 7].map(droneState)).toEqual(['idle', 'search', 'search', 'custody', 'handover', 'idle']);
+  });
+
+  test("each cell's extent is the box its ink covers about the anchor, stroke and halo included", () => {
+    const extent = (name: string) => Array.from(EXTENTS.subarray(cellOf(name) * 4, cellOf(name) * 4 + 4));
+    // The friendly air frame reaches 9 × 7 px from its anchor; a 1 px half-stroke and a 2 px halo add 3.
+    expect(extent('drone-custody')).toEqual([-12, -10, 12, 10]);
+    const held = extent('track-held');
+    [-11, -11, 11, 11].forEach((v, k) => expect(held[k]).toBeCloseTo(v, 5));
+    // A high-priority track's outer frame: 11 px out, a 0.75 px half-stroke and the halo.
+    extent('track-held-high').forEach((v, k) => expect(v).toBeCloseTo([-13.75, -13.75, 13.75, 13.75][k], 5));
+    // An unheld track's attention mark stands above the frame, its halo reaching 20 px up.
+    expect(extent('track-unheld')[1]).toBeCloseTo(-20, 5);
+    expect(extent('ground-station')).toEqual([-11, -10, 11, 10]);
+    extent('selection').forEach((v, k) => expect(v).toBeCloseTo([-16, -16, 16, 16][k], 5));
+    // No halo on the ghost: the stroke alone.
+    extent('ghost').forEach((v, k) => expect(v).toBeCloseTo([-8.75, -8.75, 8.75, 8.75][k], 5));
+    // Every cell's ink lies inside its extent, and the extent touches it on every side.
+    SYMBOLS.forEach((spec, cell) => {
+      const [x0, y0, x1, y1] = EXTENTS.subarray(cell * 4, cell * 4 + 4);
+      const reach = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+      for (const s of [...spec.shapes, ...spec.attention]) {
+        const pad = s.width / 2 + (spec.halo ? HALO_PX : 0);
+        for (const [x, y] of s.points) {
+          reach.x0 = Math.min(reach.x0, x - BOX_PX / 2 - pad);
+          reach.y0 = Math.min(reach.y0, y - BOX_PX / 2 - pad);
+          reach.x1 = Math.max(reach.x1, x - BOX_PX / 2 + pad);
+          reach.y1 = Math.max(reach.y1, y - BOX_PX / 2 + pad);
+        }
+      }
+      expect([x0, y0, x1, y1].map((v) => Math.round(v * 1000)), spec.name).toEqual(
+        [reach.x0, reach.y0, reach.x1, reach.y1].map((v) => Math.round(v * 1000)),
+      );
+    });
   });
 });

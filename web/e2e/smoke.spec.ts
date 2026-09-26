@@ -35,6 +35,7 @@ interface TestStore {
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
     selection: { kind: string; id?: number } | null;
+    select(selection: { kind: 'drone'; id: number } | null): void;
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -315,6 +316,82 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
     { id: target!.id, x: target!.x, y: target!.y },
   );
   expect(back).toBeLessThanOrEqual(14);
+});
+
+test('in the reference scenes no two labels overlap, every alert keeps its label, and the selected drone shows its altitude', async ({
+  page,
+}) => {
+  // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const at = async (tick: number) => {
+    await page.evaluate(async (t) => {
+      const s = window.__skeinStore.getState();
+      s.pause();
+      await s.seek(t);
+    }, tick);
+    await page.waitForTimeout(1000);
+  };
+  const labels = () =>
+    page.evaluate(() => {
+      const shown = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
+      const boxes = shown.map((el) => el.getBoundingClientRect());
+      let overlaps = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = [boxes[i], boxes[j]];
+          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+        }
+      }
+      const layer = document.querySelector<HTMLElement>('[data-testid="labels"]')!;
+      const texts = shown.map((el) => el.textContent ?? '');
+      const selected = document.querySelector<HTMLElement>('.label.selected:not([hidden])');
+      return {
+        shown: boxes.length,
+        overlaps,
+        hiddenHigh: layer.dataset.hiddenHigh,
+        tier: layer.dataset.tier,
+        tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
+        badges: texts.filter((t) => /searching|custody/.test(t)).length,
+        // Labels of alert priority (6) or more on screen.
+        alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
+        selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
+      };
+    });
+
+  // Tick 3,100, the capture scene; 4,200, with an unheld track; 7,200, with two drones handing over
+  // (Valley Watch, seed 1).
+  const alerts: string[] = [];
+  for (const tick of [3100, 4200, 7200]) {
+    await at(tick);
+    const scene = await labels();
+    expect(scene.tier, `tick ${tick}`).toBe('mid');
+    expect(scene.shown, `tick ${tick}`).toBeGreaterThan(10);
+    expect(scene.overlaps, `tick ${tick}`).toBe(0);
+    expect(scene.hiddenHigh, `tick ${tick}`).toBe('0');
+    expect(scene.tracks, `tick ${tick}`).toBeGreaterThan(0);
+    expect(scene.badges, `tick ${tick}`).toBeGreaterThan(0);
+    alerts.push(...scene.alerts);
+  }
+  // The alert check is not vacuous: these scenes put alerts on screen, each with its label.
+  expect(alerts.some((t) => t.includes('unheld'))).toBe(true);
+  expect(alerts.some((t) => t.includes('handover'))).toBe(true);
+
+  // Select the first custodian at tick 3,100: at the middle tier its label carries the altitude figure.
+  await at(3100);
+  const id = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const drone = s.curr!.links[0];
+    s.select({ kind: 'drone', id: drone });
+    return drone;
+  });
+  await page.waitForTimeout(300);
+  const selected = await labels();
+  expect(selected.tier).toBe('mid');
+  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
+  expect(selected.overlaps).toBe(0);
+  expect(selected.hiddenHigh).toBe('0');
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

@@ -192,6 +192,33 @@ export const SYMBOLS: SymbolSpec[] = [
   { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true },
 ];
 
+/**
+ * The box a symbol's ink covers about its anchor, CSS px, y down: every shape and attention mark,
+ * widened by half its stroke and, where the symbol has one, the halo (the atlas strokes the halo
+ * with round joins, so it reaches no further). Four floats per atlas cell, in cell order
+ * (x0, y0, x1, y1): what the label layer keeps its labels clear of. Built once.
+ */
+export const EXTENTS: Float32Array = (() => {
+  const out = new Float32Array(SYMBOLS.length * 4);
+  SYMBOLS.forEach((spec, cell) => {
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (const s of [...spec.shapes, ...spec.attention]) {
+      const pad = s.width / 2 + (spec.halo ? HALO_PX : 0);
+      for (const [x, y] of s.points) {
+        x0 = Math.min(x0, x - C - pad);
+        y0 = Math.min(y0, y - C - pad);
+        x1 = Math.max(x1, x - C + pad);
+        y1 = Math.max(y1, y - C + pad);
+      }
+    }
+    out.set([x0, y0, x1, y1], cell * 4);
+  });
+  return out;
+})();
+
 const INDEX = new Map(SYMBOLS.map((s, i) => [s.name, i]));
 
 /** The atlas cell of the symbol named `name`. */

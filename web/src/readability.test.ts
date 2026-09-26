@@ -376,6 +376,13 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
+  test('label leader lines, in the muted ink, reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
+    const leaders = cssTokens().rest.match(/\.leaders\s*{[^}]*stroke:\s*var\(--([\w-]+)\)/);
+    expect(leaders?.[1]).toBe('muted');
+    expect(contrast(parseHex(tokens.muted), lit)).toBeGreaterThanOrEqual(3);
+    expect(contrast(parseHex(tokens.muted), floor)).toBeGreaterThanOrEqual(3);
+  });
+
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
     const ramp = [0, 10, 20, STALE_S].map((age) => {

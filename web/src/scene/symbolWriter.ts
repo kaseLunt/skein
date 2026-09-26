@@ -58,9 +58,22 @@ export class SymbolWriter {
 
   /**
    * Draw atlas cell `cell` at world (x, y, z) in `color` at opacity `alpha`. A symbol of `kind`
-   * (not 0) is also recorded in the marks, identified by (a, b). Beyond the capacity, nothing.
+   * (not 0) is also recorded in the marks, identified by (a, b), with its cell and its label data
+   * (`state`, `value`: see `marks`). Beyond the capacity, nothing.
    */
-  put(x: number, y: number, z: number, cell: number, color: THREE.Color, alpha: number, kind: MarkKind | 0, a = 0, b = 0): void {
+  put(
+    x: number,
+    y: number,
+    z: number,
+    cell: number,
+    color: THREE.Color,
+    alpha: number,
+    kind: MarkKind | 0,
+    a = 0,
+    b = 0,
+    state = 0,
+    value = 0,
+  ): void {
     const k = this.count;
     if (k >= this.capacity) return;
     this.anchor.setXYZ(k, x, y, z);
@@ -76,6 +89,9 @@ export class SymbolWriter {
     m.kind[i] = kind;
     m.a[i] = a;
     m.b[i] = b;
+    m.cell[i] = cell;
+    m.state[i] = state;
+    m.value[i] = value;
     m.x[i] = ((v.x + 1) / 2) * this.width;
     m.y[i] = ((1 - v.y) / 2) * this.height;
     m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;

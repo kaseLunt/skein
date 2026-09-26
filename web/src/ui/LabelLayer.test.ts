@@ -1,0 +1,279 @@
+import { describe, expect, test } from 'vitest';
+import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
+import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import type { Selection } from '../state/store';
+import {
+  KEY,
+  type LabelState,
+  type Pooled,
+  collectLabels,
+  newLabelState,
+  placeLabels,
+  pooled,
+  refreshTexts,
+  writeLabels,
+} from './LabelLayer';
+import { MAX_LABELS } from './labelSolver';
+import { ACTIVITY, type LabelText, PRIORITY, type Tier } from './labels';
+
+/** 7 px per character: label widths without a browser. */
+const measure = (text: string) => 7 * text.length;
+
+interface Mark {
+  kind: number;
+  a: number;
+  b?: number;
+  x: number;
+  y: number;
+  cell: number;
+  state?: number;
+  value?: number;
+}
+
+function drone(id: number, x: number, y: number, activity: number, agl = 184): Mark {
+  const state = activity === ACTIVITY.custody ? 'custody' : activity === ACTIVITY.handover ? 'handover' : 'search';
+  return { kind: MARK.drone, a: id, x, y, cell: droneCell(state), state: activity, value: agl };
+}
+
+function track(origin: number, seq: number, x: number, y: number, held: boolean, high = false, age = 1): Mark {
+  const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0);
+  return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell(held, age > 5, high), state: flags, value: age };
+}
+
+function scene(list: Mark[]): Marks {
+  const m = newMarks();
+  m.count = list.length;
+  list.forEach((k, i) => {
+    m.kind[i] = k.kind;
+    m.a[i] = k.a;
+    m.b[i] = k.b ?? 0;
+    m.x[i] = k.x;
+    m.y[i] = k.y;
+    m.visible[i] = 1;
+    m.cell[i] = k.cell;
+    m.state[i] = k.state ?? 0;
+    m.value[i] = k.value ?? 0;
+  });
+  return m;
+}
+
+/** The labels of one kind this frame: key and text. */
+function labelsOf(st: LabelState, kind: keyof typeof KEY): { key: number; text: LabelText }[] {
+  const out: { key: number; text: LabelText }[] = [];
+  for (let i = 0; i < st.b.count; i++) {
+    if (st.keys[i] >= KEY[kind] && st.keys[i] < KEY[kind] + 1e10) out.push({ key: st.keys[i], text: st.texts[i]! });
+  }
+  return out;
+}
+
+function frame(st: LabelState, m: Marks, tier: Tier, now: number, selection: Selection | null = null, w = 800, h = 600): void {
+  collectLabels(st, m, tier, selection, now, w, h);
+  placeLabels(st, w, h);
+}
+
+describe('what the label layer keeps clear (D17)', () => {
+  test("each symbol's obstacle is its drawn extent, halo included, and the selected one's reaches its ring", () => {
+    const st = newLabelState(measure);
+    const m = scene([drone(5, 200, 200, ACTIVITY.custody), track(2, 1, 400, 300, true, true), track(2, 2, 600, 300, false)]);
+    frame(st, m, 'mid', 0);
+    const box = (k: number) => Array.from(st.b.ob.subarray(k * 4, k * 4 + 4));
+    // The friendly air frame 18 × 14 with a 1 px half-stroke and a 2 px halo; a high-priority
+    // track's outer frame; an unheld track's attention mark, 20 px above the anchor.
+    expect(box(0)).toEqual([188, 190, 212, 210]);
+    expect(box(1)).toEqual([400 - 13.75, 300 - 13.75, 400 + 13.75, 300 + 13.75]);
+    expect(box(2)).toEqual([600 - 11, 300 - 20, 600 + 11, 300 + 11]);
+    // Each label keeps clear of its own symbol's box.
+    const d = labelsOf(st, 'drone');
+    expect(d).toHaveLength(1);
+    expect(st.b.own[0]).toBe(0);
+    expect(Array.from(st.b.ref.subarray(0, 4))).toEqual(box(0));
+    expect(st.b.x[0]).toBe(212 + 6);
+
+    frame(st, m, 'mid', 1, { kind: 'drone', id: 5 });
+    expect(box(0)).toEqual([184, 184, 216, 216]);
+  });
+});
+
+describe('badge figures (D5, spec §9 rule 7)', () => {
+  test('change only on the 500 ms tick: a count that changes between ticks shows at the next', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    frame(st, scene(six), 'mid', 0);
+    const first = labelsOf(st, 'badge');
+    expect(first.map((l) => l.text.line1)).toEqual(['6 searching']);
+    // A seventh drone joins the cluster before the next tick: the figure holds, the badge is the same.
+    const seven = [...six, drone(7, 110, 130, ACTIVITY.search)];
+    frame(st, scene(seven), 'mid', 200);
+    expect(labelsOf(st, 'badge')).toEqual(first);
+    frame(st, scene(seven), 'mid', 499);
+    expect(labelsOf(st, 'badge')).toEqual(first);
+    frame(st, scene(seven), 'mid', 500);
+    expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 searching']]);
+  });
+
+  test('after a seek show the new figures at once: the next frame recomputes every text', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    frame(st, scene(six), 'mid', 0);
+    refreshTexts(st);
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY.search)]), 'mid', 100);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
+  });
+
+  test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {
+    const st = newLabelState(measure);
+    const m = scene([
+      drone(1, 110, 110, ACTIVITY.search),
+      drone(2, 130, 110, ACTIVITY.search),
+      drone(3, 150, 110, ACTIVITY.custody),
+      drone(4, 170, 110, ACTIVITY.search),
+    ]);
+    frame(st, m, 'mid', 0);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D3']);
+    frame(st, m, 'far', 1);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 custody · 3 searching']);
+    expect(labelsOf(st, 'drone')).toEqual([]);
+  });
+
+  test('sit beside their cluster, clear of every drone in it', () => {
+    const st = newLabelState(measure);
+    const m = scene([0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120 + 6 * k, ACTIVITY.search)));
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
+    // The badge's reference box is the cluster's: the union of its drones' boxes.
+    expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([98, 110, 164, 148]);
+    expect(st.b.slot[i]).toBe(0);
+    expect(st.b.x[i]).toBe(164 + 6);
+  });
+});
+
+describe('the altitude figure (D20, spec §7.2)', () => {
+  test('every drone label shows it at the near tier, and the selected drone at every tier', () => {
+    const st = newLabelState(measure);
+    const m = scene([drone(12, 300, 300, ACTIVITY.custody, 184), drone(13, 500, 300, ACTIVITY.search, 247)]);
+    const text = (id: number) => labelsOf(st, 'drone').find((l) => l.key === KEY.drone + id)?.text;
+    frame(st, m, 'near', 0);
+    expect([text(12)?.line2, text(13)?.line2]).toEqual(['180 m', '250 m']);
+    frame(st, m, 'mid', 1);
+    expect(text(12)?.line2).toBe('');
+    expect(text(13)).toBeUndefined();
+    // Selecting shows the figure at once, not at the next tick: a selection is not a figure.
+    const selected: Selection = { kind: 'drone', id: 12 };
+    frame(st, m, 'mid', 2, selected);
+    expect(text(12)).toMatchObject({ line1: 'D12', line2: '180 m' });
+    expect(st.b.priority[st.keys.indexOf(KEY.drone + 12)]).toBe(PRIORITY.selected);
+    frame(st, m, 'far', 3, { kind: 'drone', id: 13 });
+    expect(text(13)).toMatchObject({ line1: 'D13', line2: '250 m' });
+    expect(text(12)).toBeUndefined();
+  });
+});
+
+describe('tiers', () => {
+  test('at the far tier only the tracks that need the operator, and the selection, keep a label', () => {
+    const st = newLabelState(measure);
+    const m = scene([track(1, 1, 200, 200, true), track(1, 2, 300, 200, false), track(1, 3, 400, 200, true, false, 12), track(1, 4, 500, 200, true)]);
+    frame(st, m, 'far', 0, { kind: 'track', origin: 1, seq: 4 });
+    expect(labelsOf(st, 'track').map((l) => l.text.line1)).toEqual(['T1.2', 'T1.3', 'T1.4']);
+    frame(st, m, 'mid', 1);
+    expect(labelsOf(st, 'track')).toHaveLength(4);
+  });
+
+  test('the ground station is labelled; full buffers keep the labels that matter most', () => {
+    const st = newLabelState(measure);
+    const list: Mark[] = [{ kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') }];
+    for (let k = 0; k < MAX_LABELS + 20; k++) list.push(drone(k + 1, 40 + (k % 30) * 20, 40 + Math.floor(k / 30) * 20, ACTIVITY.search));
+    frame(st, scene(list), 'near', 0, { kind: 'drone', id: MAX_LABELS + 20 });
+    expect(st.b.count).toBe(MAX_LABELS);
+    expect(labelsOf(st, 'station').map((l) => l.text.line1)).toEqual(['GS']);
+    expect(st.keys.subarray(0, st.b.count)).toContain(KEY.drone + MAX_LABELS + 20);
+  });
+});
+
+/** A stand-in DOM node that counts every property it is given and every method called on it. */
+function node(writes: { n: number }): Record<string, unknown> {
+  const counted = (fields: Record<string, unknown>) =>
+    new Proxy(fields, {
+      set(t, k, v) {
+        writes.n++;
+        t[k as string] = v;
+        return true;
+      },
+    });
+  return counted({
+    style: counted({}),
+    dataset: counted({}),
+    classList: {
+      toggle: () => {
+        writes.n++;
+      },
+    },
+    setAttribute: () => {
+      writes.n++;
+    },
+  });
+}
+
+function fakePool(writes: { n: number }): Pooled[] {
+  return Array.from({ length: MAX_LABELS }, () =>
+    pooled(
+      node(writes) as unknown as HTMLDivElement,
+      node(writes) as unknown as HTMLSpanElement,
+      node(writes) as unknown as HTMLSpanElement,
+      node(writes) as unknown as SVGLineElement,
+    ),
+  );
+}
+
+describe('writing the labels (D8)', () => {
+  /** A custodian with a neighbour on each near slot: its label goes out to a far slot, with a leader. */
+  const crowd = (dx: number) =>
+    scene([
+      drone(1, 400 + dx, 300, ACTIVITY.custody),
+      drone(2, 424 + dx, 300, ACTIVITY.search),
+      drone(3, 376 + dx, 300, ACTIVITY.search),
+      drone(4, 400 + dx, 278, ACTIVITY.search),
+      drone(5, 400 + dx, 322, ACTIVITY.search),
+    ]);
+
+  test('touches the DOM only where something changed', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    frame(st, crowd(0), 'mid', 0);
+    expect(st.b.count).toBe(1);
+    expect(st.b.slot[0]).toBe(4);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBeGreaterThan(0);
+    expect(pool[0].el.style.transform).toBe('translate(436px, 291px)');
+    expect([pool[0].leader, pool[0].lx1, pool[0].ly1, pool[0].lx2, pool[0].ly2]).toEqual([true, 436, 300, 412, 300]);
+    expect(host.dataset.hiddenHigh).toBe('0');
+    expect(host.dataset.tier).toBe('mid');
+
+    // The same frame again: nothing is written.
+    writes.n = 0;
+    frame(st, crowd(0), 'mid', 10);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(0);
+
+    // One pixel east: the label's transform and the leader's two x ends, nothing else.
+    frame(st, crowd(1), 'mid', 20);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(3);
+    expect(pool[0].el.style.transform).toBe('translate(437px, 291px)');
+  });
+
+  test('counts in data-hidden-high every label of alert priority or more that found no place', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    // An unheld track in a stage too small for its two-line label.
+    frame(st, scene([track(3, 9, 15, 15, false)]), 'mid', 0, null, 30, 30);
+    writeLabels(st, pool, host, 'mid');
+    expect(st.b.slot[0]).toBe(-1);
+    expect(host.dataset.hiddenHigh).toBe('1');
+    expect(pool[0].el.hidden).toBe(true);
+  });
+});

@@ -14,7 +14,7 @@ function formatMeters(m: number): string {
  * The stage's instruments (spec §7.2, §9 rule 3): a compass that turns with the view, a scale bar
  * (exact on the map, at the focus in perspective) and the Map · 3D switch. The compass and the
  * scale bar follow the camera by writing to the DOM directly, only when a value changed, never
- * through React.
+ * through React. Each piece is marked `data-chrome`: the label layer keeps its labels out from under it.
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -52,16 +52,16 @@ export function StageChrome() {
 
   return (
     <>
-      <div className="compass" role="img" aria-label="North">
+      <div className="compass" role="img" aria-label="North" data-chrome>
         <div ref={north} className="north">
           N
         </div>
       </div>
-      <div className="scalebar">
+      <div className="scalebar" data-chrome>
         <div ref={bar} className="bar" data-testid="scale-bar" />
         <span ref={barLabel} data-testid="scale-label" />
       </div>
-      <div className="segmented mode-switch" role="group" aria-label="View">
+      <div className="segmented mode-switch" role="group" aria-label="View" data-chrome>
         <button type="button" aria-pressed={mode === 'map'} onClick={() => setViewMode('map')} title="Tactical map (M)">
           Map
         </button>
