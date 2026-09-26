@@ -674,9 +674,11 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
     use skein_model::geom::Vec2;
     use skein_model::msg::{PatrolArea, SlotId};
+    use skein_model::params::TrackingParams;
     use skein_model::view::Reason;
 
     fn sim(seed: u64) -> Sim {
@@ -1115,20 +1117,35 @@ mod tests {
         assert_ne!(digests(&mut plain, 600), rest_a);
     }
 
-    /// Custody handoff is make-before-break (spec §6.6): the outgoing holder keeps reporting the
-    /// slot until its successor reports it too, at most `custody.handover_timeout_s` (30 s, 300
-    /// ticks by default) after it notices the loss, which itself takes up to one
-    /// `custody.round_period_s` (1 s, 10 ticks) plus one tick of message delay to arrive. This is
-    /// comfortably beyond the worst case.
-    const HANDOVER_RELEASE_TICKS: u64 = 330;
+    /// By when a named handoff's previous holder must have released the slot, derived from the
+    /// scenario's own `CustodyParams` (spec §6.6), not restated: one tick for the challenger's
+    /// claim to be delivered, up to one round period for the outgoing holder's own round to
+    /// notice it, up to the handover timeout for the handover to complete or be forced, and a
+    /// small margin for slack.
+    fn handover_release_ticks(s: &Sim) -> u64 {
+        const MARGIN_TICKS: u64 = 20;
+        let c = &s.bundle().scenario.custody;
+        1 + TrackingParams::ticks(c.round_period_s, DT)
+            + TrackingParams::ticks(c.handover_timeout_s, DT)
+            + MARGIN_TICKS
+    }
 
     /// Runs `ticks` ticks, checks every display event against the state it describes, and returns
-    /// how many of each kind occurred (confirmed, dropped, renamed, custody) and the handoffs. A
-    /// handoff is checked against the drones' own custody slots, not only against the
-    /// `Reason::Won` field the event and the metrics both read: the named previous holder must
-    /// have held that exact slot the tick before, and must let go of it within
-    /// `HANDOVER_RELEASE_TICKS`.
+    /// how many of each kind occurred (confirmed, dropped, renamed, custody) and the handoffs.
+    /// Every check reads state the event was not built from:
+    /// - a handoff's named previous holder must have held that exact slot (via its own
+    ///   `CustodyBrain::slot()`) the tick before, and must let go of it within
+    ///   `handover_release_ticks`;
+    /// - a custody event's `track` must be an operator-picture track within `LINK_MATCH_M` of the
+    ///   winning drone's own held track, or, when none is that close, the held slot's own track
+    ///   (the same rule `operator_track_for` follows, checked here only by distance, not its
+    ///   tie-break).
+    ///
+    /// A rename is checked against the picture too, tolerant of a same-tick chain (A renamed to
+    /// B, then B to C): an identity that is some other rename's `new` (or `old`) this tick need
+    /// not itself be in the picture before (or after).
     fn tally_events(s: &mut Sim, ticks: u64) -> ([usize; 4], usize) {
+        let release_ticks = handover_release_ticks(s);
         let mut previous: Vec<TrackId> = Vec::new();
         let mut kinds = [0usize; 4];
         let mut handoffs = 0;
@@ -1154,13 +1171,27 @@ mod tests {
                 assert_ne!(
                     after[idx],
                     Some(slot),
-                    "drone {} still holds {slot:?} {HANDOVER_RELEASE_TICKS} ticks after its \
-                     handoff",
+                    "drone {} still holds {slot:?} {release_ticks} ticks after its handoff",
                     idx + 1
                 );
                 false
             });
-            for e in s.drain_events() {
+            let events = s.drain_events();
+            let renamed_olds: Vec<TrackId> = events
+                .iter()
+                .filter_map(|e| match e.kind {
+                    EventKind::TrackRenamed { old, .. } => Some(old),
+                    _ => None,
+                })
+                .collect();
+            let renamed_news: Vec<TrackId> = events
+                .iter()
+                .filter_map(|e| match e.kind {
+                    EventKind::TrackRenamed { new, .. } => Some(new),
+                    _ => None,
+                })
+                .collect();
+            for e in events {
                 assert_eq!(e.tick, s.tick());
                 match e.kind {
                     EventKind::TrackConfirmed { track } => {
@@ -1172,27 +1203,64 @@ mod tests {
                         kinds[1] += 1;
                     }
                     EventKind::TrackRenamed { old, new } => {
-                        assert!(previous.contains(&old) && now.contains(&new));
+                        // A chain (A->B, then B->C) makes the intermediate B neither an identity
+                        // the previous picture held nor one the new picture shows.
+                        assert!(
+                            previous.contains(&old) || renamed_news.contains(&old),
+                            "renamed-from {old:?} was in neither the previous picture nor an \
+                             earlier rename's new identity this tick"
+                        );
+                        assert!(
+                            now.contains(&new) || renamed_olds.contains(&new),
+                            "renamed-to {new:?} is in neither the picture nor renamed again \
+                             this tick"
+                        );
                         kinds[2] += 1;
                     }
-                    EventKind::Custody { drone, from, .. } => {
+                    EventKind::Custody { drone, track, from } => {
                         let d = s.drone(drone).unwrap();
                         let slot = d.brain.custody().unwrap().slot();
                         assert!(slot.is_some());
+                        let slot = slot.unwrap();
                         assert_eq!(d.record.last_change_tick, s.tick());
-                        assert_eq!(after[(drone - 1) as usize], slot);
+                        assert_eq!(after[(drone - 1) as usize], Some(slot));
+                        // The event's `track`, checked independently of `operator_track_for`'s
+                        // own tie-break: a picture track within `LINK_MATCH_M` of the drone's own
+                        // held track, or, when none is that close, the held slot's own track.
+                        let own_pos = d
+                            .brain
+                            .perception()
+                            .track(slot.track)
+                            .expect("the held track exists")
+                            .est
+                            .pos();
+                        let picture = s.operator_picture();
+                        if picture
+                            .iter()
+                            .any(|t| (t.est.pos() - own_pos).norm() <= LINK_MATCH_M)
+                        {
+                            assert!(
+                                picture.iter().any(|t| t.id == track
+                                    && (t.est.pos() - own_pos).norm() <= LINK_MATCH_M),
+                                "custody event's track {track:?} is not a picture track within \
+                                 {LINK_MATCH_M} m of drone {drone}'s own held track"
+                            );
+                        } else {
+                            assert_eq!(
+                                track, slot.track,
+                                "custody event's track should fall back to the held slot's own \
+                                 track {:?} when nothing is within {LINK_MATCH_M} m",
+                                slot.track
+                            );
+                        }
                         if let Some(from) = from {
                             assert_eq!(
                                 slots[(from - 1) as usize],
-                                slot,
+                                Some(slot),
                                 "drone {from} did not hold {slot:?} the tick before {}",
                                 s.tick()
                             );
-                            releases.push((
-                                s.tick() + HANDOVER_RELEASE_TICKS,
-                                (from - 1) as usize,
-                                slot.unwrap(),
-                            ));
+                            releases.push((s.tick() + release_ticks, (from - 1) as usize, slot));
                             handoffs += 1;
                         }
                         kinds[3] += 1;
