@@ -208,7 +208,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 12, "link": 4 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 13, "link": 4 })
         );
     }
 }

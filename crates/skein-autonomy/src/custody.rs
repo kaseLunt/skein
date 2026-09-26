@@ -15,13 +15,37 @@ use crate::search::{Coverage, best_cells, cell_of};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
-use skein_model::mission::{CellGrid, MissionIntent};
+use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, Dest, GROUND_STATION, NodeId, Payload, SlotId, TrackId};
-use skein_model::params::TrackingParams;
+use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
 };
 use std::collections::BTreeMap;
+
+/// The priority of the track `id` at `pos` and how many custody slots it has (spec §6.5, §7.5):
+/// the highest mission area containing it, the scenario's `areas` or the operator's in `intent`
+/// (`custody.outside_priority` outside them all), and at least `custody.high_priority` when the
+/// operator set it to high priority; two slots from `custody.high_priority` up, else one. The one
+/// slot rule: drones bid for and retire slots by it with their own intent and track estimate, and
+/// the operator view counts a track's custodians against it with the ground station's.
+pub fn track_priority(
+    intent: &MissionIntent,
+    areas: &[MissionArea],
+    custody: &CustodyParams,
+    id: TrackId,
+    pos: Vec2,
+) -> (f64, u8) {
+    let area = intent
+        .priority(areas, pos)
+        .unwrap_or(custody.outside_priority);
+    let p = if intent.is_high(id) {
+        area.max(custody.high_priority)
+    } else {
+        area
+    };
+    (p, if p >= custody.high_priority { 2 } else { 1 })
+}
 
 /// What the drone is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -191,21 +215,16 @@ impl CustodyBrain {
         }
     }
 
-    /// The priority of track `t` and how many slots it has: the highest mission area containing
-    /// it, the scenario's or the operator's, and at least `custody.high_priority` when the
-    /// operator set it to high priority (spec §6.5, §7.5).
+    /// The priority of track `t` and how many slots it has, by this drone's own copy of the
+    /// operator's intent and its own estimate of the track (`track_priority`).
     fn priority(&self, view: &LocalView<'_>, t: &Track) -> (f64, u8) {
-        let c = view.custody;
-        let area = self
-            .intent
-            .priority(&view.mission.areas, t.est.pos())
-            .unwrap_or(c.outside_priority);
-        let p = if self.intent.is_high(t.id) {
-            area.max(c.high_priority)
-        } else {
-            area
-        };
-        (p, if p >= c.high_priority { 2 } else { 1 })
+        track_priority(
+            &self.intent,
+            &view.mission.areas,
+            view.custody,
+            t.id,
+            t.est.pos(),
+        )
     }
 
     /// Whether `slot`'s index no longer fits the track's current slot count (spec §6.5): a track

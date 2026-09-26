@@ -2,8 +2,11 @@ import { describe, expect, test } from 'vitest';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import { custodyText, trackSnapshot } from './trackSnapshot';
 
-/** One operator track (origin, seq) moving at (ve, vn) m/s, `high` when it has two slots. */
-function track(origin: number, seq: number, ve: number, vn: number, high: boolean, age = 1.25): number[] {
+/**
+ * One operator track (origin, seq) moving at (ve, vn) m/s: `high` when the operator set it to high
+ * priority, with the slots the engine gives it (two when high, or inside a priority-2 area).
+ */
+function track(origin: number, seq: number, ve: number, vn: number, high: boolean, age = 1.25, slots = high ? 2 : 1): number[] {
   const t = new Array<number>(TRACK_STRIDE).fill(0);
   t[TRACK.origin] = origin;
   t[TRACK.seq] = seq;
@@ -13,6 +16,7 @@ function track(origin: number, seq: number, ve: number, vn: number, high: boolea
   t[TRACK.cnn] = 9;
   t[TRACK.age] = age;
   t[TRACK.high] = high ? 1 : 0;
+  t[TRACK.slots] = slots;
   return t;
 }
 
@@ -54,5 +58,15 @@ describe('the track panel reads the latest frame', () => {
     expect([one.custodians, custodyText(one)]).toEqual(['D9', 'custodians 1 of 1']);
     const unheld = trackSnapshot(f, 2, 3);
     expect([unheld.custodians, custodyText(unheld)]).toEqual(['', 'custodians 0 of 1']);
+  });
+
+  test('a track two slots from its area (Junction watch, priority 2) counts against two, though nobody set it HIGH', () => {
+    // The engine's slots column, not the operator's flag: one custodian in a priority-2 area is short.
+    const junction = frame([track(4, 2, 0, 5, false, 0.5, 2)], [11, 4, 2, 0]);
+    const t = trackSnapshot(junction, 4, 2);
+    expect([t.high, t.holding, t.slots]).toEqual([false, 1, 2]);
+    expect(custodyText(t)).toBe('custodians 1 of 2');
+    const both = trackSnapshot(frame([track(4, 2, 0, 5, false, 0.5, 2)], [11, 4, 2, 0, 12, 4, 2, 0]), 4, 2);
+    expect(custodyText(both)).toBe('custodians 2 of 2');
   });
 });

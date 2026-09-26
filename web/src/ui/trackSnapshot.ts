@@ -15,7 +15,7 @@ export interface TrackSnapshot {
   high: boolean;
   /** Who holds it: custodians, then drones handing over (`D7, D4 handing over`); empty for nobody. */
   custodians: string;
-  /** Drones holding it in custody (handovers left out), and the slots it has: two when high priority. */
+  /** Drones holding it in custody (handovers left out), and the slots the engine says it has (1 or 2). */
   holding: number;
   slots: number;
 }
@@ -25,9 +25,11 @@ const NONE: TrackSnapshot = { found: false, speed: 0, heading: 0, age: 0, cee: 0
 /**
  * Track (origin, seq) in `frame`, with its custodians from the custody links. The links come from
  * drone state in every lens (plan departure 5): drones that name one vehicle differently can leave a
- * high-priority track with one custodian, so the panel counts them against the slots (T4-HP) and the
- * shortfall shows. A drone handing over still watches (make-before-break) but no longer counts.
- * Called at 2 Hz by the panel, never per frame.
+ * track of two slots with one custodian, so the panel counts them against its slots (T4-HP) and the
+ * shortfall shows. The slots are the frame's (`TRACK.slots`): the drones' own rule on the ground
+ * station's intent and estimate, so a track in a priority-2 area has two whether or not the operator
+ * set it HIGH. A drone handing over still watches (make-before-break) but no longer counts. Called
+ * at 2 Hz by the panel, never per frame.
  */
 export function trackSnapshot(frame: Frame | null, origin: number, seq: number): TrackSnapshot {
   if (!frame) return NONE;
@@ -44,7 +46,6 @@ export function trackSnapshot(frame: Frame | null, origin: number, seq: number):
     }
     const ve = t[o + TRACK.ve];
     const vn = t[o + TRACK.vn];
-    const high = t[o + TRACK.high] === 1;
     return {
       found: true,
       speed: Math.hypot(ve, vn),
@@ -53,10 +54,10 @@ export function trackSnapshot(frame: Frame | null, origin: number, seq: number):
       cee: t[o + TRACK.cee],
       cen: t[o + TRACK.cen],
       cnn: t[o + TRACK.cnn],
-      high,
+      high: t[o + TRACK.high] === 1,
       custodians: [...holders, ...handing].join(', '),
       holding: holders.length,
-      slots: high ? 2 : 1,
+      slots: t[o + TRACK.slots],
     };
   }
   return NONE;

@@ -91,30 +91,43 @@ test('@capture the operator view', async ({ page }) => {
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-high-ground-map-again.png') });
 });
 
-test('@capture the selection panel: a high-priority track counted against two slots, the footprint up close and in 3D', async ({ page }) => {
-  test.setTimeout(180_000);
+test('@capture the selection panel: a track of two slots counted against them, the footprint up close and in 3D', async ({ page }) => {
+  test.setTimeout(300_000);
   mkdirSync(OUT, { recursive: true });
   await openAt(page, 3100);
-  // The first high-priority track (Junction watch is a priority 2 area) the picture has from tick
-  // 3,100 on, every 100 ticks; if none within a minute, the first held track set high by the operator.
+  // A track the engine gives two slots (Junction watch is a priority 2 area), every 100 ticks over
+  // the run: the first with one custodian short ("1 of 2"), else the first with two slots; if none,
+  // the first held track at 3,100 set high by the operator. TRACK_STRIDE 13: slots at 12.
   const found = await page.evaluate(async () => {
     const s = () => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
-    for (let tick = 3100; tick <= 3700; tick += 100) {
+    let two: { tick: number; origin: number; seq: number; holding: number } | null = null;
+    for (let tick = 1000; tick <= 12000; tick += 100) {
       await s().seek(tick);
-      const t = s().curr!.tracks;
-      for (let o = 0; o < t.length; o += 12) if (t[o + 11] === 1) return { tick, origin: t[o], seq: t[o + 1], scripted: false };
+      const { tracks: t, links: l } = s().curr!;
+      for (let o = 0; o < t.length; o += 13) {
+        if (t[o + 12] !== 2) continue;
+        let holding = 0;
+        for (let i = 0; i < l.length; i += 4) if (l[i + 1] === t[o] && l[i + 2] === t[o + 1] && l[i + 3] === 0) holding++;
+        const hit = { tick, origin: t[o], seq: t[o + 1], holding };
+        if (holding === 1) return { ...hit, scripted: false };
+        two ??= hit;
+      }
+    }
+    if (two) {
+      await s().seek(two.tick);
+      return { ...two, scripted: false };
     }
     await s().seek(3100);
     const l = s().curr!.links;
     await s().transport!.send({ SetTrackPriority: { track: { origin: l[1], seq: l[2] }, high: true } });
     await s().seek(3120);
-    return { tick: 3120, origin: l[1], seq: l[2], scripted: true };
+    return { tick: 3120, origin: l[1], seq: l[2], holding: -1, scripted: true };
   });
   await page.evaluate((t) => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select({ kind: 'track', origin: t.origin, seq: t.seq }), found);
   await page.waitForTimeout(1200);
   const count = await page.getByTestId('custody-count').textContent();
-  console.log(`high-priority track T${found.origin}.${found.seq} at tick ${found.tick}${found.scripted ? ' (set high by SetTrackPriority)' : ''}: ${count}`);
-  await page.screenshot({ path: join(OUT, 'valley-watch-high-track.png') });
+  console.log(`two-slot track T${found.origin}.${found.seq} at tick ${found.tick}${found.scripted ? ' (set high by SetTrackPriority)' : ''}: ${count}`);
+  await page.screenshot({ path: join(OUT, 'valley-watch-two-slot-track.png') });
 
   // The custodian of the first link at 3,100, selected, zoomed in about it: its footprint cells and ring.
   await page.evaluate(async () => {
@@ -168,7 +181,7 @@ test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {
     page.evaluate(() => {
       const { tracks } = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().curr!;
       let best = 0;
-      for (let o = 0; o < tracks.length; o += 12) if (tracks[o + 7] + tracks[o + 9] > tracks[best + 7] + tracks[best + 9]) best = o;
+      for (let o = 0; o < tracks.length; o += 13) if (tracks[o + 7] + tracks[o + 9] > tracks[best + 7] + tracks[best + 9]) best = o;
       const [cee, cen, cnn] = [tracks[best + 7], tracks[best + 8], tracks[best + 9]];
       const major = 2 * Math.sqrt((cee + cnn) / 2 + Math.hypot((cee - cnn) / 2, cen));
       const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;

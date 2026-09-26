@@ -8,7 +8,7 @@ function beat(id: number, e: number, n: number, u: number): number[] {
 
 /** An operator track with identity (origin, seq) at (e, n) on ground height u. */
 function track(origin: number, seq: number, e: number, n: number, u: number): number[] {
-  return [origin, seq, e, n, u, 0, 0, 25, 0, 25, 0, 0];
+  return [origin, seq, e, n, u, 0, 0, 25, 0, 25, 0, 0, 1];
 }
 
 describe('findTrack', () => {

@@ -4,11 +4,16 @@ import type { SimEvent } from './types';
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
 export const VEHICLE_STRIDE = 6; // e, n, u, heading, holder_origin, holder_seq (truth)
 export const FLEET_STRIDE = 5; // id, e, n, u, age_s (dead-reckoned heartbeat)
-export const TRACK_STRIDE = 12; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high
+export const TRACK_STRIDE = 13; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots
 export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
 
-/** Field offsets within one operator track. */
+/**
+ * Field offsets within one operator track. `high` is 1 when the operator set the track to high
+ * priority (the HIGH label); `slots` is how many custody slots it has (1 or 2), by the drones' own
+ * rule applied to the ground station's intent and estimate: two when high, or inside an area of
+ * the high-priority threshold.
+ */
 export const TRACK = {
   origin: 0,
   seq: 1,
@@ -22,6 +27,7 @@ export const TRACK = {
   cnn: 9,
   age: 10,
   high: 11,
+  slots: 12,
 } as const;
 
 /** Field offsets within one true vehicle; `holderOrigin` is −1 when no track holds it. */
@@ -113,7 +119,7 @@ export function interpolateInto(
 /**
  * Interpolate the operator picture a→b into `out`, matching tracks by identity: both frames list
  * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied,
- * and so is the high-priority flag. Returns the number of tracks written (those of `b`, up to the
+ * and so are the high-priority flag and the slot count. Returns the number of tracks written (those of `b`, up to the
  * capacity of `out`).
  */
 export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Float32Array, t: number): number {

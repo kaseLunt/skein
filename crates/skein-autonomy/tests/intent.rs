@@ -5,12 +5,14 @@
 mod common;
 
 use common::{DT, World, drone_view, id, report, world};
+use skein_autonomy::custody::track_priority;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, StationBrain};
 use skein_model::geom::Vec2;
 use skein_model::mission::{MissionArea, MissionIntent};
 use skein_model::msg::{
     Claim, Dest, GROUND_STATION, Message, OperatorInput, Payload, SlotId, TrackId,
 };
+use skein_model::params::CustodyParams;
 use skein_model::view::{Alternative, Intents, PublicMap, Reason, StationIntents, StationView};
 
 const HERE: Vec2 = Vec2::new(1500.0, 1500.0);
@@ -309,4 +311,42 @@ fn a_drone_raises_a_high_priority_track_that_carries_the_stations_identity() {
         priority_given(&w, id(3, 0), id(5, 0)),
         w.custody.outside_priority
     );
+}
+
+#[test]
+fn a_tracks_slots_come_from_its_area_or_the_operators_high_priority() {
+    // One rule for the drones' bids and slot retirement and for the operator view's slot count.
+    let c = CustodyParams::default();
+    let scenario = [
+        square("Wide", 1.0, HERE, 1000.0),
+        square("Junction", 2.0, HERE + Vec2::new(500.0, 0.0), 100.0),
+    ];
+    let t = TrackId { origin: 3, seq: 1 };
+    let mut intent = MissionIntent::default();
+    let junction = HERE + Vec2::new(500.0, 0.0);
+    // Inside a priority-2 area: two slots; inside only priority 1: one; outside every area: one.
+    assert_eq!(
+        track_priority(&intent, &scenario, &c, t, junction),
+        (2.0, 2)
+    );
+    assert_eq!(track_priority(&intent, &scenario, &c, t, HERE), (1.0, 1));
+    let far = HERE + Vec2::new(5000.0, 0.0);
+    assert_eq!(
+        track_priority(&intent, &scenario, &c, t, far),
+        (c.outside_priority, 1)
+    );
+    // The operator's high priority gives two anywhere, and at least `high_priority`.
+    intent.set_high(t, true);
+    assert_eq!(
+        track_priority(&intent, &scenario, &c, t, far),
+        (c.high_priority, 2)
+    );
+    assert_eq!(
+        track_priority(&intent, &scenario, &c, t, HERE),
+        (c.high_priority, 2)
+    );
+    // An operator watch area counts like a scenario area.
+    let mut drawn = MissionIntent::default();
+    drawn.areas.push(square("Drawn", 2.0, far, 100.0));
+    assert_eq!(track_priority(&drawn, &scenario, &c, t, far), (2.0, 2));
 }

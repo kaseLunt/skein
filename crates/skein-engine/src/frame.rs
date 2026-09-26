@@ -5,6 +5,7 @@ use crate::DT;
 use crate::sim::Sim;
 use crate::vehicles;
 use skein_autonomy::Duty;
+use skein_autonomy::custody::track_priority;
 use skein_model::msg::TrackId;
 use skein_model::view::Activity;
 
@@ -17,11 +18,12 @@ pub const VEHICLE_STRIDE: usize = 6;
 /// `id, e, n, u, age_s` — the ground station's picture of its fleet: each drone's last heartbeat,
 /// dead-reckoned to the current tick with the heartbeat's velocity, and the heartbeat's age.
 pub const FLEET_STRIDE: usize = 5;
-/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high` — the operator picture: the ground
-/// station's tracks in identity order, with the position covariance (m²), the age since the last
-/// contributing measurement (s), and 1 when the operator set the track to high priority. `u` is
-/// the terrain height under the track.
-pub const TRACK_STRIDE: usize = 12;
+/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots` — the operator picture: the
+/// ground station's tracks in identity order, with the position covariance (m²), the age since
+/// the last contributing measurement (s), 1 when the operator set the track to high priority, and
+/// the custody slots it has (1 or 2) by the drones' own rule (`track_priority`) applied to the
+/// station's intent and estimate. `u` is the terrain height under the track.
+pub const TRACK_STRIDE: usize = 13;
 /// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
@@ -82,10 +84,15 @@ impl Sim {
         out.clear();
         let now = self.tick();
         let terrain = &self.bundle().terrain;
+        let custody = &self.bundle().scenario.custody;
         let intent = self.state.station.intent();
         for t in self.operator_picture() {
             let p = t.est.pos();
             let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
+            // Station knowledge: the intent it broadcasts and its own estimate, through the drones'
+            // own slot rule. A drone whose estimate or intent version differs from the station's
+            // can count differently (plan departure 5; identities converge in M2).
+            let (_, slots) = track_priority(intent, &self.mission().areas, custody, t.id, p);
             out.extend_from_slice(&[
                 t.id.origin as f32,
                 t.id.seq as f32,
@@ -99,6 +106,7 @@ impl Sim {
                 t.est.p[1][1] as f32,
                 age_s as f32,
                 f32::from(u8::from(intent.is_high(t.id))),
+                f32::from(slots),
             ]);
         }
     }
@@ -165,6 +173,9 @@ mod tests {
     use super::*;
     use crate::sim::Sim;
     use crate::testworld::test_ridges_bundle;
+    use skein_model::geom::Vec2;
+    use skein_model::mission::MissionArea;
+    use skein_model::msg::OperatorInput;
     use std::sync::Arc;
 
     #[test]
@@ -210,9 +221,53 @@ mod tests {
         assert!(t[7] > 0.0 && t[9] > 0.0);
         assert_eq!(t[10], ((s.tick() - first.meas_tick) as f64 * DT) as f32);
         assert_eq!(t[11], 0.0); // nobody set it to high priority
+        assert_eq!(t[12], 1.0); // the test world has no area of priority 2: one slot
         // Identities ascend, so the web app can match tracks between frames in one pass.
         let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
         assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn each_operator_track_carries_the_slots_the_drones_give_it() {
+        // Valley-like: a priority-2 watch area drawn around the first track gives it two slots, as
+        // the drones' own rule does; every other track keeps the count the same rule gives it.
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let p = s.operator_picture()[0].est.pos();
+        let d = Vec2::new(150.0, 150.0);
+        s.apply(OperatorInput::AddWatchArea(MissionArea {
+            name: "Junction".into(),
+            priority: 2.0,
+            polygon: vec![
+                p - d,
+                p + Vec2::new(d.e, -d.n),
+                p + d,
+                p + Vec2::new(-d.e, d.n),
+            ],
+        }))
+        .unwrap();
+        s.step();
+        let mut t = Vec::new();
+        s.write_operator_tracks(&mut t);
+        let custody = &s.bundle().scenario.custody;
+        let intent = s.state.station.intent();
+        let mut two = 0;
+        for (row, track) in t.chunks(TRACK_STRIDE).zip(s.operator_picture()) {
+            let (_, slots) = track_priority(
+                intent,
+                &s.mission().areas,
+                custody,
+                track.id,
+                track.est.pos(),
+            );
+            assert_eq!(row[12], f32::from(slots), "track {:?}", track.id);
+            // The high flag stays the operator's alone: the area gives slots, not HIGH.
+            assert_eq!(row[11], 0.0);
+            two += usize::from(slots == 2);
+        }
+        assert!(two >= 1, "the watch area gives a track two slots");
     }
 
     #[test]
