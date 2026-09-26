@@ -5,6 +5,9 @@ import type { SessionInfo, SimEvent, SimTransport } from '../transport/types';
 /** Ticks per second for 1×, 4× and 16× playback. */
 export const RATES = [10, 40, 160] as const;
 
+/** The tactical map (default) or 3D perspective (spec §7.2). */
+export type ViewMode = 'map' | '3d';
+
 export interface SkeinState {
   transport: SimTransport | null;
   session: SessionInfo | null;
@@ -18,6 +21,8 @@ export interface SkeinState {
   selectedDrone: number | null;
   /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
   events: SimEvent[];
+  viewMode: ViewMode;
+  setViewMode(mode: ViewMode): void;
   receiveFrame(frame: Frame, now: number): void;
   resetEvents(events: SimEvent[]): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
@@ -41,6 +46,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
   playing: false,
   selectedDrone: null,
   events: [],
+  viewMode: 'map',
+  setViewMode: (viewMode) => set({ viewMode }),
   receiveFrame: (frame, now) => {
     const { curr, currAt, events } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.

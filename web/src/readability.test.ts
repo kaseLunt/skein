@@ -310,6 +310,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
     const { tokens } = cssTokens();
     const pairs: [string, keyof typeof COLORS][] = [
       ['bg', 'background'],
+      ['line', 'edge'],
       ['friendly', 'friendly'],
       ['attention', 'attention'],
       ['alert', 'alert'],

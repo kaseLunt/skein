@@ -1,0 +1,43 @@
+import { useEffect } from 'react';
+import { useStore } from '../state/store';
+
+/** One keyboard shortcut: the key (`KeyboardEvent.key`, lower case), what it does, and the action. */
+export interface Shortcut {
+  key: string;
+  label: string;
+  run(): void;
+}
+
+/** The operator view's keys; later features add theirs here, and the `?` overlay lists them all. */
+export function shortcuts(): Shortcut[] {
+  const s = useStore.getState();
+  return [
+    { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
+    { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
+  ];
+}
+
+/** Inputs that take no letters: with one focused (the timeline slider after a drag), the shortcuts still work. */
+const NO_TEXT = /^(range|checkbox|radio|button|submit|reset|color|file|image)$/;
+
+/** Whether the keystroke belongs to a field that takes letters (text, or a select's type-ahead) rather than the operator view. */
+function typing(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  return target instanceof HTMLInputElement && !NO_TEXT.test(target.type);
+}
+
+/** Route key presses on the page to the operator view's shortcuts. */
+export function useShortcuts(): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      const hit = shortcuts().find((k) => k.key === e.key.toLowerCase());
+      if (!hit) return;
+      e.preventDefault();
+      hit.run();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+}

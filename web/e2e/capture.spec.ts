@@ -41,4 +41,12 @@ test('@capture the operator view', async ({ page }) => {
   mkdirSync(OUT, { recursive: true });
   await openAt(page, 3100);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100.png') });
+  // 3D perspective, one keypress away (spec §9 rule 3).
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-3d.png') });
+  // And back: the return lands on the map at the scale it left.
+  await page.keyboard.press('m');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-map-again.png') });
 });

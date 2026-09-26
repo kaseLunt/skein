@@ -1,0 +1,69 @@
+import { useEffect, useRef } from 'react';
+import { view } from '../scene/CameraRig';
+import { scaleBar } from '../scene/cameraMath';
+import { useStore } from '../state/store';
+
+function formatMeters(m: number): string {
+  return m >= 1000 ? `${m / 1000} km` : `${m} m`;
+}
+
+/**
+ * The stage's instruments (spec §7.2, §9 rule 3): a compass that turns with the view, a scale bar
+ * (exact on the map, at the focus in perspective) and the Map · 3D switch. The compass and the
+ * scale bar follow the camera by writing to the DOM directly, only when a value changed, never
+ * through React.
+ */
+export function StageChrome() {
+  const mode = useStore((s) => s.viewMode);
+  const setViewMode = useStore((s) => s.setViewMode);
+  const needle = useRef<HTMLDivElement>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const barLabel = useRef<HTMLSpanElement>(null);
+
+  useEffect(() => {
+    let frame = 0;
+    const shown = { azimuth: NaN, mpp: NaN, mode: '' };
+    const tick = () => {
+      frame = requestAnimationFrame(tick);
+      // Nothing to show until the camera rig has framed the stage.
+      if (!view.camera) return;
+      if (view.azimuth !== shown.azimuth && needle.current) {
+        // North stands `azimuth` clockwise from the stage's up.
+        needle.current.style.transform = `rotate(${view.azimuth}rad)`;
+        shown.azimuth = view.azimuth;
+      }
+      if ((view.mpp !== shown.mpp || view.mode !== shown.mode) && bar.current && barLabel.current) {
+        const { meters, px } = scaleBar(view.mpp);
+        bar.current.style.width = `${px}px`;
+        bar.current.dataset.mpp = view.mpp.toFixed(3);
+        barLabel.current.textContent = view.mode === 'map' ? formatMeters(meters) : `${formatMeters(meters)} at focus`;
+        shown.mpp = view.mpp;
+        shown.mode = view.mode;
+      }
+    };
+    tick();
+    return () => cancelAnimationFrame(frame);
+  }, []);
+
+  return (
+    <>
+      <div className="compass" role="img" aria-label="North">
+        <div ref={needle} className="needle">
+          N
+        </div>
+      </div>
+      <div className="scalebar">
+        <div ref={bar} className="bar" data-testid="scale-bar" />
+        <span ref={barLabel} data-testid="scale-label" />
+      </div>
+      <div className="segmented mode-switch" role="group" aria-label="View">
+        <button type="button" aria-pressed={mode === 'map'} onClick={() => setViewMode('map')} title="Tactical map (M)">
+          Map
+        </button>
+        <button type="button" aria-pressed={mode === '3d'} onClick={() => setViewMode('3d')} title="3D perspective (P)">
+          3D
+        </button>
+      </div>
+    </>
+  );
+}

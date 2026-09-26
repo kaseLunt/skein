@@ -4,6 +4,7 @@ import { useStore } from './state/store';
 import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
 import { Timeline } from './ui/Timeline';
+import { useShortcuts } from './ui/keys';
 
 export const DEFAULT_SCENARIO = '/valley-watch.json';
 
@@ -15,6 +16,7 @@ function startParams(): { scenario: string; seed: bigint } {
 export function App() {
   const session = useStore((s) => s.session);
   const error = useStore((s) => s.error);
+  useShortcuts();
 
   useEffect(() => {
     // React StrictMode mounts effects twice in development; results from a disposed transport

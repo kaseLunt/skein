@@ -341,6 +341,36 @@ test('playback continues after reaching the end and seeking back', async ({ page
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
 });
 
+test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/?seed=1');
+  const bar = page.getByTestId('scale-bar');
+  const label = page.getByTestId('scale-label');
+  const mpp = async () => Number(await bar.getAttribute('data-mpp'));
+  await expect(label).toHaveText(/^\d+ k?m$/);
+  await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // The 10,230 m tile fits the stage with a 24 px margin: metres per pixel = 10,230 / (short side − 48).
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const fit = 10230 / (Math.min(stage.width, stage.height) - 48);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+
+  await page.keyboard.press('p');
+  await expect(page.getByRole('button', { name: '3D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(label).toHaveText(/^\d+ k?m at focus$/);
+  // Tilting keeps the distance, so the scale at the focus holds.
+  await page.waitForTimeout(700);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+
+  await page.keyboard.press('m');
+  await expect(label).toHaveText(/^\d+ k?m$/);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+  expect(errors).toEqual([]);
+});
+
 test('shows a readable error for a missing scenario', async ({ page }) => {
   await page.goto('/?scenario=/does-not-exist.json');
   const alert = page.getByRole('alert');

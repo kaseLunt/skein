@@ -27,6 +27,8 @@ export const COLORS = {
   truth: '#8a939e',
   /** The stage background, and the halo every symbol carries. */
   background: '#0b0f14',
+  /** Quiet structure: the tile's edge, where the simulated world ends, and the stage chrome's rules. */
+  edge: '#243140',
   /** Terrain in shadow and in full light: the map sits below every symbol in luminance. */
   terrainBase: '#161d25',
   terrainLit: '#38424d',
