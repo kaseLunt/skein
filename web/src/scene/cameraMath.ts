@@ -112,6 +112,20 @@ export function lerpPoseInto(out: Pose, a: Pose, b: Pose, t: number): Pose {
   return out;
 }
 
+/**
+ * The share of a whole switch's time that a move from `from` to `to` takes: the larger of the tilt
+ * and the distance still to cover, each against a whole switch, which tilts from straight down to
+ * `TILT_3D` and moves between `SWITCH_DISTANCE_M` and `nearM`, 3D's distance for the move's scale.
+ * The distance counts on a log scale, as it moves. A reversal with the tilt nearly done but the
+ * distance not so takes the time the distance needs, rather than snapping it in a frame (review N1).
+ */
+export function moveShare(from: Pose, to: Pose, nearM: number): number {
+  const tilt = Math.abs(to.polar - from.polar) / (TILT_3D - TOP_DOWN);
+  const span = Math.log(SWITCH_DISTANCE_M / nearM);
+  const reach = span > 0 ? Math.abs(Math.log(to.distance / from.distance)) / span : 0;
+  return Math.min(1, Math.max(tilt, reach));
+}
+
 /** A confident arrival: fast, then settling. */
 export function easeOutQuart(t: number): number {
   return 1 - (1 - t) ** 4;
@@ -202,6 +216,8 @@ export function placeMap(ortho: THREE.OrthographicCamera, pose: Pose, mpp: numbe
 const GROUND_STEP_M = 5;
 /** A target this close to the ground's height is on it, m. */
 const ON_GROUND_M = 0.01;
+/** Floating-point rounding in a ray's height 100 km out stays far inside this, m. */
+const ROUNDING_M = 1e-6;
 const eye: [number, number, number] = [0, 0, 0];
 
 /**
@@ -227,21 +243,27 @@ export function slideToGround(pose: Pose, ground: Ground): number {
   const dy = -cos;
   const dz = -sin * Math.cos(pose.azimuth);
   const above = (t: number) => eye[1] + dy * t - ground.height(eye[0] + dx * t, -(eye[2] + dz * t));
-  // Between these distances the ray passes from the ground's highest level to its lowest.
+  // Between these distances the ray passes from the ground's highest level to its lowest, so by
+  // `t1` it is on or under the ground, whatever rounding says about its last hair (review N2).
   const t0 = Math.max(0, (eye[1] - ground.max) / cos);
   const t1 = Math.max(t0, (eye[1] - ground.min) / cos);
-  if (above(t0) < 0) return 0;
+  const start = above(t0);
+  // Under the ground at `t0` by more than rounding: the camera is underground. Within rounding,
+  // over ground flat at its highest level, `t0` is the hit.
+  if (start < -ROUNDING_M) return 0;
   let a = t0;
   let b = t0;
-  if (above(t0) > 0) {
+  if (start > 0) {
+    b = t1;
     const steps = Math.min(100_000, Math.max(1, Math.ceil(((t1 - t0) * sin) / GROUND_STEP_M)));
-    let i = 1;
-    for (; i <= steps; i++) {
-      b = t0 + ((t1 - t0) * i) / steps;
-      if (above(b) <= 0) break;
-      a = b;
+    for (let i = 1; i < steps; i++) {
+      const t = t0 + ((t1 - t0) * i) / steps;
+      if (above(t) <= 0) {
+        b = t;
+        break;
+      }
+      a = t;
     }
-    if (i > steps) return 0;
     // `a` is above the ground and `b` on or below it: halve the gap to a tenth of a millimetre.
     for (let k = 0; k < 64 && b - a > 1e-4; k++) {
       const m = (a + b) / 2;

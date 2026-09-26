@@ -15,6 +15,7 @@ import {
   frameStage,
   lerpPoseInto,
   matchScale,
+  moveShare,
   mppAtDistance,
   newPose,
   perspFromMap,
@@ -272,6 +273,20 @@ describe('the transition', () => {
     expect(Math.abs(mid.azimuth)).toBeGreaterThan(3.1);
   });
 
+  test('turns back in the time left in every dimension, so a reversal never snaps (review N1)', () => {
+    // Orbiting below 35° of elevation, M, then P as the return tilts back through 35°: almost no
+    // tilt is left, but the distance is still 4.2 km from 3D's 1 km.
+    const near = 1000;
+    const now: Pose = { target: [0, 0, 0], distance: 4200, polar: TILT_3D + 0.002, azimuth: 0 };
+    const back: Pose = { target: [0, 0, 0], distance: near, polar: TILT_3D, azimuth: 0 };
+    expect(moveShare(now, back, near)).toBeGreaterThanOrEqual(Math.log(4.2) / Math.log(SWITCH_DISTANCE_M / near));
+    // A whole switch takes the whole time; halfway along it, half.
+    const map: Pose = { target: [0, 0, 0], distance: SWITCH_DISTANCE_M, polar: TOP_DOWN, azimuth: 0 };
+    const arrived: Pose = { target: [0, 0, 0], distance: near, polar: TILT_3D, azimuth: 0 };
+    expect(moveShare(map, arrived, near)).toBeCloseTo(1, 12);
+    expect(moveShare(lerpPoseInto(newPose(), map, arrived, 0.5), arrived, near)).toBeCloseTo(0.5, 12);
+  });
+
   test('eases from rest to rest', () => {
     for (const ease of [easeOutQuart, easeInOutCubic]) {
       expect(ease(0)).toBe(0);
@@ -280,6 +295,57 @@ describe('the transition', () => {
     }
     // An arrival covers most of the way early.
     expect(easeOutQuart(0.25)).toBeGreaterThan(0.6);
+  });
+});
+
+/** A deterministic stream of numbers in [0, 1), for sweeps of poses. */
+function stream(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+    return s / 2 ** 32;
+  };
+}
+
+/** `count` poses whose focus floats up to 800 m above `level`, from anywhere at any tilt, after `first`. */
+function floating(level: number, count: number, first: Pose[]): Pose[] {
+  const next = stream(7);
+  const poses = [...first];
+  for (let i = 0; i < count; i++) {
+    poses.push({
+      target: [next() * 10_000, level + 1 + next() * 800, -next() * 10_000],
+      distance: 200 + next() * 30_000,
+      polar: 0.02 + next() * 1.3,
+      azimuth: next() * 2 * Math.PI,
+    });
+  }
+  return poses;
+}
+
+describe('finding the ground along a view ray (review N2)', () => {
+  // The one block at the other level lies far beyond any ray here: it only sets `min` or `max`.
+  const far = (e: number) => e > 500_000;
+
+  test('lands a floating focus on a flat floor at the ground’s lowest level, from any pose', () => {
+    // As 55 % of Ridge Handoff's cells are; the reviewer's missed pose comes first.
+    const FLOOR = 480;
+    const floor: Ground = { height: (e) => (far(e) ? 880 : FLOOR), min: FLOOR, max: 880 };
+    const seed: Pose = { target: [1712.78, 586.24, -391.7], distance: 16_786, polar: 0.9599, azimuth: 4.98 };
+    const misses = floating(FLOOR, 4000, [seed]).filter((pose) => {
+      slideToGround(pose, floor);
+      return Math.abs(pose.target[1] - FLOOR) > 1e-3;
+    });
+    expect(misses.length, 'poses left floating').toBe(0);
+  });
+
+  test('lands a floating focus on a flat top at the ground’s highest level, from any pose', () => {
+    const TOP_LEVEL = 880;
+    const top: Ground = { height: (e) => (far(e) ? 480 : TOP_LEVEL), min: 480, max: TOP_LEVEL };
+    const misses = floating(TOP_LEVEL, 4000, []).filter((pose) => {
+      slideToGround(pose, top);
+      return Math.abs(pose.target[1] - TOP_LEVEL) > 1e-3;
+    });
+    expect(misses.length, 'poses left floating').toBe(0);
   });
 });
 

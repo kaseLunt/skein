@@ -58,6 +58,16 @@ export function mapControls(ortho: THREE.OrthographicCamera, dom: HTMLElement | 
   return map;
 }
 
+/**
+ * CameraRig's frame step for the active controls, whenever no switch runs: re-apply their limits
+ * after whatever event last moved the camera, before the frame draws. Zooming about the cursor
+ * moves the camera after the controls clamped it, which leaves the map camera off its fixed
+ * distance and the focus past its reach (reviews I1, M2) until this runs.
+ */
+export function settleControls(controls: OrbitControls): void {
+  controls.update();
+}
+
 /** 3D perspective's controls: the map's hands, orbiting the focus and panning over the ground. */
 export function orbitControls(persp: THREE.PerspectiveCamera, dom: HTMLElement | undefined, tile: Tile): OrbitControls {
   const orbit = new OrbitControls(persp, dom);

@@ -19,6 +19,7 @@ import {
   frameStage,
   lerpPoseInto,
   matchScale,
+  moveShare,
   mppAtDistance,
   newPose,
   perspFromMap,
@@ -28,7 +29,7 @@ import {
   stageCameras,
   standardLens,
 } from './cameraMath';
-import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls } from './controls';
+import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls } from './controls';
 import { heightAt, tileCenter } from './coords';
 
 /** Map → 3D is an arrival; 3D → map a soft return (design direction §8). */
@@ -67,9 +68,6 @@ interface Move {
   from: Pose;
   to: Pose;
 }
-
-/** The tilt a whole switch covers: a reversal part-way takes the matching share of the time. */
-const FULL_TILT = TILT_3D - TOP_DOWN;
 
 /** Start `move` (its `from` and `to` written) toward `end`, taking `share` of that switch's time. */
 function begin(move: Move, end: ViewMode, share: number): void {
@@ -227,7 +225,7 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       copyPoseInto(tr.to, pose);
       tr.to.polar = mode === '3d' ? TILT_3D : TOP_DOWN;
       tr.to.distance = mode === '3d' ? distanceForMpp(tr.mpp, height) : SWITCH_DISTANCE_M;
-      begin(tr, mode, Math.min(1, Math.abs(tr.to.polar - tr.from.polar) / FULL_TILT));
+      begin(tr, mode, moveShare(tr.from, tr.to, distanceForMpp(tr.mpp, height)));
     } else if (!tr.running && mode !== rig.shown) {
       if (mode === '3d') {
         // The perspective camera takes over the map's picture: its focus slid along the map's view
@@ -278,13 +276,7 @@ export function CameraRig({ session }: { session: SessionInfo }) {
         }
       }
     }
-    if (!tr.running) {
-      // Re-apply the controls' limits after whatever event last moved the camera, before this
-      // frame draws: the map's fixed distance and the focus's reach, which zooming about the cursor
-      // can overshoot (reviews I1, M2).
-      if (rig.shown === 'map') map.update();
-      else orbit.update();
-    }
+    if (!tr.running) settleControls(rig.shown === 'map' ? map : orbit);
     const onMap = rig.shown === 'map' && !tr.running;
     const camera = onMap ? ortho : persp;
     // Current this frame, for anything that projects through `view.camera` before the render.
