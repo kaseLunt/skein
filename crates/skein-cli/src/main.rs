@@ -1,6 +1,6 @@
 use skein_cli::{
     CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
-    read_inputs, ridge_world, run, write_test_world,
+    read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::handoff::not_a_ridge_world;
 use std::collections::BTreeMap;
@@ -18,6 +18,7 @@ commands:
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F
   gen-test-tile --out DIR
+  web-fixtures  --out DIR
   help";
 
 struct Flags(BTreeMap<String, String>);
@@ -191,6 +192,13 @@ fn cli(args: &[String]) -> Result<(), CliError> {
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
             for path in write_test_world(Path::new(flags.required("out")?))? {
+                println!("wrote {}", path.display());
+            }
+            Ok(())
+        }
+        "web-fixtures" => {
+            flags.accept(command, &["out"])?;
+            for path in write_web_fixtures(Path::new(flags.required("out")?))? {
                 println!("wrote {}", path.display());
             }
             Ok(())

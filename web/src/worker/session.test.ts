@@ -1,8 +1,35 @@
 import { describe, expect, test } from 'vitest';
-import type { OperatorInput } from '../transport/types';
-import { InputLog, clampTick, planSeek } from './session';
+import type { OperatorInput, SimEvent } from '../transport/types';
+import { EventLog, InputLog, clampTick, planSeek } from './session';
 
 const input = (e: number): OperatorInput => ({ SetPatrolArea: { center: { e, n: 0 }, radius: 10 } });
+
+const confirmed = (tick: number, seq: number): SimEvent => ({
+  tick,
+  kind: { TrackConfirmed: { track: { origin: 1, seq } } },
+});
+
+describe('EventLog', () => {
+  test('keeps each tick once when a seek re-simulates it', () => {
+    const log = new EventLog();
+    log.add([confirmed(5, 0), confirmed(40, 1)], 50);
+    expect(log.takeUnsent().map((e) => e.tick)).toEqual([5, 40]);
+    // Seek back to 10 and play on to 60: ticks 1–50 come again; only 51–60 are new.
+    log.add([confirmed(5, 0)], 10);
+    log.add([confirmed(40, 1), confirmed(55, 2)], 60);
+    expect(log.takeUnsent().map((e) => e.tick)).toEqual([55]);
+    expect(log.takeUnsent()).toEqual([]);
+  });
+
+  test('a branch discards the events after it, and the new future is logged', () => {
+    const log = new EventLog();
+    log.add([confirmed(5, 0), confirmed(40, 1), confirmed(80, 2)], 100);
+    log.takeUnsent();
+    expect(log.branch(30).map((e) => e.tick)).toEqual([5]);
+    log.add([confirmed(41, 3)], 60);
+    expect(log.takeUnsent().map((e) => e.tick)).toEqual([41]);
+  });
+});
 
 describe('InputLog', () => {
   test('keeps live inputs, including two in the same tick', () => {

@@ -37,6 +37,16 @@ fn committed_test_worlds_match_the_generator() {
 }
 
 #[test]
+fn committed_web_fixtures_match_the_generator() {
+    let dir = repo().join("web/src/transport/fixtures");
+    for (name, text) in skein_cli::fixtures::web_fixtures() {
+        let committed = std::fs::read_to_string(dir.join(name))
+            .unwrap_or_else(|e| panic!("{name}: {e}; run skein web-fixtures"));
+        assert_eq!(committed, text, "{name} is stale: run skein web-fixtures");
+    }
+}
+
+#[test]
 fn loads_the_committed_scenarios_like_the_generator() {
     let scenarios = repo().join("scenarios");
     assert_eq!(

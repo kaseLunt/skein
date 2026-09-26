@@ -22,6 +22,7 @@ export function App() {
     let active = true;
     const transport = WorkerTransport.create();
     const offFrame = transport.onFrame((f) => useStore.getState().receiveFrame(f, performance.now()));
+    const offReset = transport.onEventsReset((events) => useStore.getState().resetEvents(events));
     const offError = transport.onError((m) => useStore.getState().setError(m));
     try {
       const { scenario, seed } = startParams();
@@ -41,6 +42,7 @@ export function App() {
     return () => {
       active = false;
       offFrame();
+      offReset();
       offError();
       transport.dispose();
     };

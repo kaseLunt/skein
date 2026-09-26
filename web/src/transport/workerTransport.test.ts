@@ -68,6 +68,18 @@ test('delivers frames and unsolicited errors to listeners until unsubscribed', (
   expect(errors).toEqual(['boom']);
 });
 
+test('an input resolves to its scheduled tick, or rejects when the engine refuses it', async () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const ok = t.send({ SetTrackPriority: { track: { origin: 3, seq: 1 }, high: true } });
+  const bad = t.send({ AddWatchArea: { name: 'x', priority: 2, polygon: [] } });
+  const [first, second] = w.sent as Extract<ToWorker, { type: 'input' }>[];
+  w.emit({ type: 'inputScheduled', requestId: first.requestId, tick: 42 });
+  w.emit({ type: 'error', requestId: second.requestId, message: 'AddWatchArea.polygon needs at least 3 vertices' });
+  await expect(ok).resolves.toBe(42);
+  await expect(bad).rejects.toThrow('AddWatchArea.polygon');
+});
+
 test('forwards the worker error event to error listeners', () => {
   const w = new FakeWorker();
   const t = new WorkerTransport(w);

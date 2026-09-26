@@ -1,0 +1,114 @@
+{
+  "id": 12,
+  "pos": {
+    "e": 3200.0,
+    "n": 4600.0,
+    "u": 900.0
+  },
+  "vel": {
+    "e": 4.0,
+    "n": -3.0,
+    "u": 0.0
+  },
+  "agl": 180.0,
+  "record": {
+    "activity": "Custody",
+    "target": {
+      "e": 3300.0,
+      "n": 4700.0
+    },
+    "slot": {
+      "track": {
+        "origin": 12,
+        "seq": 3
+      },
+      "index": 0
+    },
+    "reason": {
+      "Won": {
+        "slot": {
+          "track": {
+            "origin": 12,
+            "seq": 3
+          },
+          "index": 0
+        },
+        "from": 7
+      }
+    },
+    "last_change_tick": 2980,
+    "alternatives": [
+      {
+        "Hold": {
+          "slot": {
+            "track": {
+              "origin": 12,
+              "seq": 3
+            },
+            "index": 0
+          },
+          "priority": 1.0,
+          "visibility": 0.8,
+          "travel": 0.9,
+          "continuity": 0.05,
+          "score": 0.756
+        }
+      },
+      {
+        "Search": {
+          "cell": 4711,
+          "priority": 2.0,
+          "staleness_s": null,
+          "travel_cost": 2.5,
+          "penalty": 1.0,
+          "score": 0.4
+        }
+      },
+      {
+        "Hold": {
+          "slot": {
+            "track": {
+              "origin": 7,
+              "seq": 1
+            },
+            "index": 1
+          },
+          "priority": 1.0,
+          "visibility": 0.8,
+          "travel": 0.9,
+          "continuity": 0.05,
+          "score": 0.3
+        }
+      }
+    ],
+    "chosen": 0,
+    "claims": [
+      {
+        "holder": 12,
+        "slot": {
+          "track": {
+            "origin": 12,
+            "seq": 3
+          },
+          "index": 0
+        },
+        "bid": 0.756,
+        "tick": 2980
+      }
+    ],
+    "nis": 1.9
+  },
+  "command": {
+    "goal": {
+      "e": 3300.0,
+      "n": 4700.0
+    },
+    "agl": 150.0,
+    "speed": 20.0
+  },
+  "footprint": [
+    4509,
+    4510,
+    4611
+  ]
+}

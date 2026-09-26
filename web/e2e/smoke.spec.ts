@@ -1,6 +1,8 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
 
-type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: number } };
+type Vec2 = { e: number; n: number };
+type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
+type WatchInput = { AddWatchArea: { name: string; priority: number; polygon: Vec2[] } };
 
 interface TestDroneInfo {
   record: { activity: string; slot: unknown; alternatives: unknown[]; claims: unknown[]; reason: unknown };
@@ -23,10 +25,15 @@ interface TestStore {
       frameStrides: Record<string, number>;
     } | null;
     transport: {
-      send(input: PatrolInput): void;
+      send(input: PatrolInput | WatchInput): Promise<number>;
       query(kind: 'digest', id: number): Promise<string>;
       query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
+      query(
+        kind: 'view',
+        id: number,
+      ): Promise<{ view: { id: number; tracks: { id: unknown }[] }; coverage: Uint16Array } | null>;
     } | null;
+    events: { tick: number; kind: Record<string, unknown> }[];
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -143,6 +150,59 @@ test('Valley Watch draws custody links and explains a custodian', async ({ page 
   expect(result.info!.record.slot).not.toBeNull();
   expect(result.info!.record.alternatives.length).toBeGreaterThan(0);
   expect(result.info!.record.alternatives.length).toBeLessThanOrEqual(3);
+  expect(errors).toEqual([]);
+});
+
+test('the event log, the drone view and operator inputs work through the worker', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  // A headless run (skein run, seed 1) puts its first track in the operator picture at 0.3 s.
+  await page.waitForFunction(() => window.__skeinStore.getState().events.some((e) => 'TrackConfirmed' in e.kind));
+  const result = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const t = s.transport!;
+    const v = await t.query('view', 1);
+    const refused = await t
+      .send({ AddWatchArea: { name: 'line', priority: 2, polygon: [] } })
+      .then(() => 'applied', (e: Error) => e.message);
+    const tick = await t.send({
+      AddWatchArea: {
+        name: 'Smoke area',
+        priority: 2,
+        polygon: [
+          { e: 5000, n: 5000 },
+          { e: 5400, n: 5000 },
+          { e: 5400, n: 5400 },
+        ],
+      },
+    });
+    return {
+      viewId: v?.view.id,
+      coverage: v?.coverage.length,
+      refused,
+      tick,
+      current: window.__skeinStore.getState().curr!.tick,
+    };
+  });
+  expect(result.viewId).toBe(1);
+  // The coverage grid of the 10,230 m tile: 103 × 103 cells of 100 m.
+  expect(result.coverage).toBe(103 * 103);
+  expect(result.refused).toContain('AddWatchArea.polygon');
+  expect(result.tick).toBe(result.current + 1);
+  // Playing on, the input comes back in the event log at its tick.
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await page.waitForFunction(
+    (tick) =>
+      window.__skeinStore
+        .getState()
+        .events.some((e) => e.tick === tick && 'OperatorInput' in e.kind),
+    result.tick,
+  );
   expect(errors).toEqual([]);
 });
 

@@ -1,0 +1,69 @@
+{
+  "id": 12,
+  "tick": 3000,
+  "pos": {
+    "e": 3200.0,
+    "n": 4600.0,
+    "u": 900.0
+  },
+  "vel": {
+    "e": 4.0,
+    "n": -3.0,
+    "u": 0.0
+  },
+  "tracks": [
+    {
+      "id": {
+        "origin": 12,
+        "seq": 3
+      },
+      "e": 3250.0,
+      "n": 4680.0,
+      "ve": 8.0,
+      "vn": 1.5,
+      "cee": 16.0,
+      "cen": 2.0,
+      "cnn": 12.0,
+      "age_s": 0.4,
+      "confirmed": true
+    }
+  ],
+  "claims": [
+    {
+      "holder": 7,
+      "slot": null,
+      "bid": 0.0,
+      "tick": 2990
+    }
+  ],
+  "intent_version": 2,
+  "intent": {
+    "version": 2,
+    "areas": [
+      {
+        "name": "Junction west",
+        "priority": 2.0,
+        "polygon": [
+          {
+            "e": 2400.0,
+            "n": 4400.0
+          },
+          {
+            "e": 2700.0,
+            "n": 4400.0
+          },
+          {
+            "e": 2700.0,
+            "n": 4800.0
+          }
+        ]
+      }
+    ],
+    "high": [
+      {
+        "origin": 12,
+        "seq": 3
+      }
+    ]
+  }
+}

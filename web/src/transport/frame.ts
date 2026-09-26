@@ -1,3 +1,5 @@
+import type { SimEvent } from './types';
+
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
 export const VEHICLE_STRIDE = 6; // e, n, u, heading, holder_origin, holder_seq (truth)
@@ -53,6 +55,8 @@ export interface FrameStats {
   stepMs: number;
   /** Ticks stepped since the previous frame; 0 marks a discontinuity (start or seek). */
   ticksStepped: number;
+  /** Messages the drones have sent since the start, for the message rate. */
+  droneMessages: number;
 }
 
 export interface Frame {
@@ -64,6 +68,8 @@ export interface Frame {
   tracks: Float32Array;
   /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
   links: Float32Array;
+  /** Timeline events logged since the previous frame (spec §7.5). */
+  events: SimEvent[];
   stats: FrameStats;
 }
 

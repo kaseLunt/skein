@@ -1,0 +1,77 @@
+[
+  "None",
+  "Started",
+  "ReachedWaypoint",
+  "NewPatrolArea",
+  "ReachedCell",
+  "BetterCell",
+  {
+    "Won": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      },
+      "from": 7
+    }
+  },
+  {
+    "Won": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      },
+      "from": null
+    }
+  },
+  {
+    "Outbid": {
+      "by": 7,
+      "los_loss_s": 14.0
+    }
+  },
+  {
+    "Outbid": {
+      "by": 7,
+      "los_loss_s": null
+    }
+  },
+  {
+    "HandedOver": {
+      "to": 7
+    }
+  },
+  {
+    "HandoverTimedOut": {
+      "to": 7
+    }
+  },
+  {
+    "LeaseExpired": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      }
+    }
+  },
+  "TrackLost",
+  {
+    "SlotRetired": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      }
+    }
+  }
+]

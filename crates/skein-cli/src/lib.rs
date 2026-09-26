@@ -1,4 +1,7 @@
-//! Native tools: headless runs, digest streams, benchmarks and test-world files.
+//! Native tools: headless runs, digest streams, benchmarks, test-world files and the web
+//! contract's fixtures.
+
+pub mod fixtures;
 
 use serde::Serialize;
 use skein_engine::DT;
@@ -423,6 +426,17 @@ pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> 
     let mut written = Vec::new();
     for (name, files) in test_worlds() {
         written.extend(write_world(scenarios_dir, name, &files)?);
+    }
+    Ok(written)
+}
+
+/// Write the web contract's fixtures into `dir` (normally `web/src/transport/fixtures`).
+pub fn write_web_fixtures(dir: &Path) -> Result<Vec<PathBuf>, CliError> {
+    let mut written = Vec::new();
+    for (name, text) in fixtures::web_fixtures() {
+        let path = dir.join(name);
+        write_text(&path, &text)?;
+        written.push(path);
     }
     Ok(written)
 }

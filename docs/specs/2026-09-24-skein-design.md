@@ -174,7 +174,7 @@ UI thread (60 fps)                      Web Worker
 ```ts
 interface SimTransport {
   start(scenarioId: string, seed: bigint): Promise<SessionInfo>;
-  send(input: OperatorInput): void;          // queued for the next tick; recorded
+  send(input: OperatorInput): Promise<number>; // queued for the next tick and recorded; resolves to that tick, rejects if the engine refuses it
   onFrame(cb: (frame: Frame) => void): Unsubscribe;
   query<K extends QueryKind>(kind: K, id: EntityId): Promise<QueryResult<K>>;
   seek(tick: number): Promise<void>;

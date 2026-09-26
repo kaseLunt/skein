@@ -1,4 +1,4 @@
-import type { OperatorInput } from '../transport/types';
+import type { OperatorInput, SimEvent } from '../transport/types';
 
 export interface ScheduledInput {
   tick: number;
@@ -37,6 +37,43 @@ export class InputLog {
 
   after(tick: number): ScheduledInput[] {
     return this.items.filter((s) => s.tick > tick);
+  }
+}
+
+/**
+ * The session's timeline events (spec §7.5), kept from tick 0 up to the simulated horizon. A
+ * seek re-simulates ticks already logged and the engine emits their events again; those are
+ * dropped, since the engine is deterministic. A branch discards the events after it.
+ */
+export class EventLog {
+  private items: SimEvent[] = [];
+  private unsent: SimEvent[] = [];
+  private horizon = 0;
+
+  /** Log `drained`, the engine's events for ticks up to `tick`, keeping those past the horizon. */
+  add(drained: SimEvent[], tick: number): void {
+    for (const e of drained) {
+      if (e.tick > this.horizon) {
+        this.items.push(e);
+        this.unsent.push(e);
+      }
+    }
+    this.horizon = Math.max(this.horizon, tick);
+  }
+
+  /** A branch at `tick`: discard every later event. Returns the log that remains. */
+  branch(tick: number): SimEvent[] {
+    this.items = this.items.filter((e) => e.tick <= tick);
+    this.unsent = this.unsent.filter((e) => e.tick <= tick);
+    this.horizon = tick;
+    return [...this.items];
+  }
+
+  /** Events logged since the previous call. */
+  takeUnsent(): SimEvent[] {
+    const out = this.unsent;
+    this.unsent = [];
+    return out;
   }
 }
 

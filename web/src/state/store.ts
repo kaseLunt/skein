@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
-import type { SessionInfo, SimTransport } from '../transport/types';
+import type { SessionInfo, SimEvent, SimTransport } from '../transport/types';
 
 /** Ticks per second for 1×, 4× and 16× playback. */
 export const RATES = [10, 40, 160] as const;
@@ -16,7 +16,10 @@ export interface SkeinState {
   rate: number;
   playing: boolean;
   selectedDrone: number | null;
+  /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
+  events: SimEvent[];
   receiveFrame(frame: Frame, now: number): void;
+  resetEvents(events: SimEvent[]): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
   setError(message: string): void;
   play(): void;
@@ -37,13 +40,21 @@ export const useStore = create<SkeinState>()((set, get) => ({
   rate: RATES[1],
   playing: false,
   selectedDrone: null,
+  events: [],
   receiveFrame: (frame, now) => {
-    const { curr, currAt } = get();
+    const { curr, currAt, events } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
-    set({ prev: snap ? frame : curr, prevAt: snap ? now : currAt, curr: frame, currAt: now });
+    set({
+      prev: snap ? frame : curr,
+      prevAt: snap ? now : currAt,
+      curr: frame,
+      currAt: now,
+      events: frame.events.length > 0 ? [...events, ...frame.events] : events,
+    });
   },
-  setSession: (transport, session) => set({ transport, session, error: null }),
+  resetEvents: (events) => set({ events }),
+  setSession: (transport, session) => set({ transport, session, error: null, events: [] }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

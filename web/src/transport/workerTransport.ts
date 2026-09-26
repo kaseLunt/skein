@@ -1,6 +1,6 @@
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
-import type { OperatorInput, QueryKind, QueryResults, SessionInfo, SimTransport } from './types';
+import type { OperatorInput, QueryKind, QueryResults, SessionInfo, SimEvent, SimTransport } from './types';
 
 export interface WorkerLike {
   postMessage(msg: ToWorker): void;
@@ -19,6 +19,7 @@ export class WorkerTransport implements SimTransport {
   private nextId = 1;
   private pending = new Map<number, Pending>();
   private frameListeners = new Set<(frame: Frame) => void>();
+  private resetListeners = new Set<(events: SimEvent[]) => void>();
   private errorListeners = new Set<(message: string) => void>();
   private seekInFlight: Promise<void> | null = null;
   private queuedSeek: { tick: number; waiters: Array<() => void> } | null = null;
@@ -65,6 +66,12 @@ export class WorkerTransport implements SimTransport {
       case 'seeked':
         this.settle(msg.requestId, undefined);
         break;
+      case 'inputScheduled':
+        this.settle(msg.requestId, msg.tick);
+        break;
+      case 'eventsReset':
+        for (const cb of this.resetListeners) cb(msg.events);
+        break;
       case 'queryResult':
         this.settle(msg.requestId, msg.result);
         break;
@@ -85,14 +92,21 @@ export class WorkerTransport implements SimTransport {
     return this.request((requestId) => ({ type: 'start', scenarioUrl, seed, requestId }));
   }
 
-  send(input: OperatorInput): void {
-    this.worker.postMessage({ type: 'input', input });
+  send(input: OperatorInput): Promise<number> {
+    return this.request((requestId) => ({ type: 'input', input, requestId }));
   }
 
   onFrame(cb: (frame: Frame) => void): () => void {
     this.frameListeners.add(cb);
     return () => {
       this.frameListeners.delete(cb);
+    };
+  }
+
+  onEventsReset(cb: (events: SimEvent[]) => void): () => void {
+    this.resetListeners.add(cb);
+    return () => {
+      this.resetListeners.delete(cb);
     };
   }
 

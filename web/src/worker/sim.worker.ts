@@ -1,10 +1,11 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
+import { decodeDroneInfo, decodeDroneView, decodeEvents } from '../transport/decode';
 import { type Frame, strideMismatches } from '../transport/frame';
-import type { SessionInfo } from '../transport/types';
+import type { DroneViewResult, SessionInfo } from '../transport/types';
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
-import { InputLog, SNAPSHOT_INTERVAL, clampTick, planSeek } from './session';
+import { EventLog, InputLog, SNAPSHOT_INTERVAL, clampTick, planSeek } from './session';
 
 interface WorkerScope {
   postMessage(msg: FromWorker, transfer?: Transferable[]): void;
@@ -23,6 +24,7 @@ let sim: WasmSim | null = null;
 let duration = 0;
 const snapshots = new Map<number, Uint8Array>();
 const log = new InputLog();
+let events = new EventLog();
 const pacer = new Pacer(performance.now());
 let looping = false;
 
@@ -30,14 +32,17 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
 
 function postFrame(s: WasmSim, stepMs: number, ticksStepped: number): void {
+  const tick = Number(s.tick());
+  events.add(decodeEvents(JSON.parse(s.drainEventsJson())), tick);
   const frame: Frame = {
-    tick: Number(s.tick()),
+    tick,
     drones: s.drones(),
     vehicles: s.vehicles(),
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
-    stats: { stepMs, ticksStepped },
+    events: events.takeUnsent(),
+    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent() },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
   const buffers = [
@@ -97,6 +102,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     }
     sim = s;
     duration = Number(s.durationTicks());
+    events = new EventLog();
     snapshots.clear();
     snapshots.set(0, s.snapshot());
     const heights = new Uint16Array(loaded.heights.slice().buffer);
@@ -147,28 +153,52 @@ function seek(msg: Extract<ToWorker, { type: 'seek' }>): void {
 
 function input(msg: Extract<ToWorker, { type: 'input' }>): void {
   const s = sim;
-  if (!s) return;
+  if (!s) {
+    post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
+    return;
+  }
   try {
+    const json = JSON.stringify(msg.input);
     const current = Number(s.tick());
+    // An input the engine refuses must not branch the timeline.
+    s.checkInput(json);
     if (log.beginLiveInput(current)) {
       s.clearPendingInputs();
       for (const t of [...snapshots.keys()]) if (t > current) snapshots.delete(t);
+      post({ type: 'eventsReset', events: events.branch(current) });
     }
-    const tick = Number(s.applyInput(JSON.stringify(msg.input)));
+    const tick = Number(s.applyInput(json));
     log.push({ tick, input: msg.input });
+    post({ type: 'inputScheduled', requestId: msg.requestId, tick });
   } catch (e) {
-    post({ type: 'error', message: message(e) });
+    post({ type: 'error', requestId: msg.requestId, message: message(e) });
   }
 }
 
 function query(msg: Extract<ToWorker, { type: 'query' }>): void {
-  if (msg.kind === 'digest') {
-    if (sim) post({ type: 'queryResult', requestId: msg.requestId, result: sim.digestHex() });
-    else post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
+  const s = sim;
+  if (!s) {
+    post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
     return;
   }
-  const json = sim?.droneInfoJson(msg.id);
-  post({ type: 'queryResult', requestId: msg.requestId, result: json ? JSON.parse(json) : null });
+  try {
+    let result: unknown;
+    if (msg.kind === 'digest') {
+      result = s.digestHex();
+    } else if (msg.kind === 'drone') {
+      const json = s.droneInfoJson(msg.id);
+      result = json ? decodeDroneInfo(JSON.parse(json)) : null;
+    } else {
+      const json = s.droneViewJson(msg.id);
+      const view: DroneViewResult | null = json
+        ? { view: decodeDroneView(JSON.parse(json)), coverage: s.droneCoverage(msg.id) }
+        : null;
+      result = view;
+    }
+    post({ type: 'queryResult', requestId: msg.requestId, result });
+  } catch (e) {
+    post({ type: 'error', requestId: msg.requestId, message: message(e) });
+  }
 }
 
 scope.addEventListener('message', (e) => {
