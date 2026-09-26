@@ -2,8 +2,11 @@
 
 Internal increment of M1 Custody. Engine source: `d88b9cf`. Measured on Intel(R) Core(TM) Ultra 7 265KF
 (20 cores), NVIDIA GeForce RTX 5070, 68,414,750,720 bytes RAM (~63.7 GiB) on 2026-09-25. The final
-review's fixes after it (`c33dae0` to `87dc1df`) change no simulation state: the per-tick digests of
-all six parity cases and the committed metrics are unchanged.
+review's fixes after it (`c33dae0` to `87dc1df`) and the link-matching follow-up (`36840c7`) change
+no parity digest or committed metric: the per-tick digests of all six parity cases and the committed
+metrics are unchanged. They do change code: `7e8cb4a` changed decision-record labelling logic (a win
+from a live holder is `Won`, not `LeaseExpired`) that no M1b run exercises, and the custody-link
+matching feeds only the web app's frames, which are not digested.
 
 ## What works
 - Drones fly like small ISR multirotors: 15 m/s cruise, 20 m/s maximum, 5 m/s² in any direction, no
@@ -39,20 +42,26 @@ all six parity cases and the committed metrics are unchanged.
   `query('drone', id)`. The custody reasons are `Won`, `Outbid` (with the predicted time to
   line-of-sight loss), `HandedOver`, `HandoverTimedOut`, `LeaseExpired`, `TrackLost` and
   `SlotRetired`; the search reasons are `ReachedCell` and `BetterCell` (`Started` barely fires; see
-  Carried forward). The alternatives are not the drone's top three options. A custodian's record
-  holds its own rebid only: one entry in 45,588 of 45,603 custody rounds over Valley Watch (M1),
-  seeds 1–3, two in the other 15. A searcher's holds three search cells; a slot option (`Hold`)
-  appears in 213 of 133,282 search rounds, because bidding prunes slot options that cannot win
+  Carried forward). The alternatives are not the drone's top three options. A custody round's
+  record holds the custodian's rebid of its own slot or, in the round a searcher wins a slot, the
+  slot bids it scored: over Valley Watch (M1), seeds 1–3, one entry in 45,588 of 45,603 custody
+  rounds and two in the other 15, which can only be winning rounds. A search round's record holds
+  three entries, usually three search cells; a slot option (`Hold`) is one of the three in 213 of
+  133,282 search rounds, because bidding prunes slot options that cannot win
   (`cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture`,
   reported, not gated). M1c records the unpruned alternatives (Carried forward).
 - The web app opens Valley Watch (M1) and draws custody links from custodians to the operator tracks
-  they hold; both links show during a handoff. A link goes to the operator track with the custodian's
-  identity only when it lies within 100 m of the custodian's own estimate, else to the nearest one
-  within 100 m, else nowhere. An identity can name different vehicles at different nodes, so the
-  earlier identity-only match could draw a link to another vehicle; the final review fixed it. Over
-  Valley Watch (M1), seeds 1–3, 0 of 462,857 link-ticks lie beyond 100 m
-  (`custody_links_join_custodians_to_operator_tracks`, which fails on the identity-only match;
-  `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture`).
+  matched to the tracks they hold; both links show during a handoff. Links are matched by position:
+  a link goes to the operator track nearest the custodian's own estimate within 100 m, else nowhere,
+  and identity breaks only exact ties, because an identity can name different vehicles at different
+  nodes. Over Valley Watch (M1), seeds 1–3, 0 of 462,857 link-ticks lie beyond 100 m
+  (`custody_links_join_custodians_to_operator_tracks`, which fails on an identity-only match), but
+  1,247 (0.26 %) still join a neighbouring vehicle: the operator track's nearest true vehicle is not
+  the custodian's own track's. 1,232 of them fall while the two vehicles are within 50 m of each
+  other. The identity-first match that preceded this rule on the branch gave 4,161 (0.89 %). The
+  residual is carried to M1c or M2 with the identity-collision design (Carried forward)
+  (`cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture`; only
+  the 100 m figure is gated).
 - Native and WASM runs produce identical per-tick digests for all six scenarios at full length
   (`bash tools/parity/parity.sh`: test-ridges, straight-road and crossing 6,000 ticks, ridge-handoff
   4,000, valley-watch-m0 and valley-watch 12,000).
@@ -60,7 +69,7 @@ all six parity cases and the committed metrics are unchanged.
 ## What changed since M1a (carried-forward items)
 | Item | Resolution | Evidence |
 |---|---|---|
-| Identity collisions; ungated identity-first fusion | Partly. Gated identity matches (18.4207), public/private identities and custodian reporting stop fusion from blending two vehicles under one identity. Cross-node identity collisions still happen and do not heal, and they cause long-lived duplicate custody: two drones hold slot 0 of two identities on one vehicle. Valley Watch (M1), seeds 1–3: 24 duplicate-custody episodes over 30 s (5, 9 and 10), covering 32,344 vehicle-ticks (7,281, 10,353 and 14,710), the longest 326.2 s, 187.0 s and 552.0 s; in 31,921 of those vehicle-ticks (98.6 %) another custodian's track under the first custodian's identity lay more than 50 m from the vehicle. The design is carried to M1c or M2 (Carried forward) | `one_identity_naming_two_vehicles_never_blends_them`; `a_report_born_track_under_a_fresh_identity_is_private_and_still_yields`; `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture` (reported, not gated); the M1b plan's recorded prototype measurement over 10 Valley Watch seeds (`docs/plans/2026-09-24-m1b-search-and-custody.md`, carried item 1), which no command in this release reproduces |
+| Identity collisions; ungated identity-first fusion | Partly. Gated identity matches (18.4207), public/private identities and custodian reporting stop fusion from blending two vehicles under one identity. Cross-node identity collisions still happen, nothing in M1b repairs them, and they cause long-lived duplicate custody: two drones hold slot 0 of two identities on one vehicle. Valley Watch (M1), seeds 1–3: 24 of 655 duplicate-custody episodes last over 30 s (5, 9 and 10), covering 32,344 vehicle-ticks (7,281, 10,353 and 14,710), the longest 326.2 s, 187.0 s and 552.0 s; in 31,921 of those vehicle-ticks (98.6 %) another custodian's track under the first custodian's identity lay more than 50 m from the vehicle. The measurement times duplicate-custody episodes (631 of the 655 end within 30 s), not how long a collided identity persists. The design is carried to M1c or M2 (Carried forward) | `one_identity_naming_two_vehicles_never_blends_them`; `a_report_born_track_under_a_fresh_identity_is_private_and_still_yields`; `cargo test --release -p skein-engine --test custody_quality -- --ignored --nocapture` (reported, not gated); the M1b plan's recorded prototype measurement over 10 Valley Watch seeds (`docs/plans/2026-09-24-m1b-search-and-custody.md`, carried item 1), which no command in this release reproduces |
 | Custody definition | `CUSTODY_RULE` = a contributing measurement at most 5 s old, decided at the plan review (2026-09-25); every candidate rule reported | `custody_by_rule` in `docs/metrics/`; the largest held-track error fell from 418.6 m to 41.1 m (test ridges) and from 563.0 m to 75.1 m (Valley Watch (M0)) between the committed summaries at `316b174` and `0c9b790` |
 | `merge_into` refreshed tracks when fusion failed | Fails closed | `a_failed_merge_leaves_the_survivor_untouched` |
 | Operating floor not enforced | `min_operating_agl` 120 m on every command and observation point | `commanded_heights_below_the_operating_floor_are_raised_to_it`; `observation_altitudes_respect_the_operating_floor` |
@@ -237,10 +246,14 @@ scenarios/valley-watch-m0.json --ticks 12000`).
   give the same identity figures over 20 seeds (about 128 identity changes and 102 swaps per Valley
   Watch run, [`m1b-attribution.md`](m1b-attribution.md)), so the weakness is the design's global
   nearest neighbour association. JPDA or multiple-hypothesis tracking is the upgrade (spec §6.10).
-- Cross-node identity collisions still happen and do not heal, and they cause long-lived duplicate
-  custody: on Valley Watch (M1), seeds 1–3, 24 episodes over 30 s in which two drones held slot 0 of
-  two identities on one vehicle, the longest 552.0 s, each wasting a custodian (the identity row of
-  What changed since M1a). The gate stops blending, not collisions.
+- Cross-node identity collisions still happen, nothing in M1b repairs them, and they cause long-lived
+  duplicate custody: on Valley Watch (M1), seeds 1–3, 24 of 655 episodes in which two drones held
+  slot 0 of two identities on one vehicle lasted over 30 s, the longest 552.0 s, each wasting a
+  custodian (the identity row of What changed since M1a). That measurement times duplicate custody,
+  not how long a collided identity persists. The gate stops blending, not collisions.
+- Custody links are matched by position, so some join a neighbouring vehicle: 1,247 of 462,857
+  link-ticks on Valley Watch (M1), seeds 1–3, 1,232 of them with the two vehicles within 50 m of each
+  other (What works).
 - Decision records hold pruned alternatives (What works), not what a drone passed over; the "Why?"
   panel needs the latter.
 - Ridge Handoff: on the 150 m ridge, more than one drone held custody inside the window in 49 of 100
@@ -296,9 +309,13 @@ scenarios/valley-watch-m0.json --ticks 12000`).
   49 in a 50-drone fleet). `reselect` records it only while the activity is `Idle`
   (`crates/skein-autonomy/src/custody.rs:522`), and `motion()` sets the activity every tick
   (`custody.rs:552`, `:561`), so a drone that returns to search never records it.
+- M1c, CLI only: `skein handoff --scenario` accepts any bundle but assumes the ridge world, and
+  panics on a bundle with no vehicles (`ridge_crossing` reads vehicle 0,
+  `crates/skein-engine/src/handoff.rs:113`). It should refuse bundles that are not the ridge world.
 - M1c or M2: identity collisions. A track whose identity match is gated out goes private and yields,
-  or claims carry a position so duplicate custody is detectable. Judged by duplicate custody
-  (`custody_quality`) and Valley Watch identity changes over at least 20 paired seeds.
+  or claims carry a position so duplicate custody is detectable. Judged by duplicate custody and
+  neighbouring-vehicle custody links (`custody_quality`) and Valley Watch identity changes over at
+  least 20 paired seeds.
 - M2: coverage and claim gossip under loss and partitions (leases retire silent holders); preserve
   `sent_tick` through relays. Two latent items the reviews found, unreachable on M1b's ideal
   channel:
