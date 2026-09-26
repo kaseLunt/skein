@@ -1,0 +1,303 @@
+//! Operator intent (spec §7.5): priority watch areas and high-priority tracks pass through the
+//! ground station, which keeps one `MissionIntent` and broadcasts it whole whenever it changes.
+//! Drones act on the newest version they received from the station.
+
+mod common;
+
+use common::{DT, World, drone_view, id, report, world};
+use skein_autonomy::{CustodyBrain, DroneAutonomy, Duty, StationBrain};
+use skein_model::geom::Vec2;
+use skein_model::mission::{MissionArea, MissionIntent};
+use skein_model::msg::{
+    Claim, Dest, GROUND_STATION, Message, OperatorInput, Payload, SlotId, TrackId,
+};
+use skein_model::view::{Alternative, Intents, PublicMap, Reason, StationIntents, StationView};
+
+const HERE: Vec2 = Vec2::new(1500.0, 1500.0);
+
+fn square(name: &str, priority: f64, center: Vec2, half: f64) -> MissionArea {
+    MissionArea {
+        name: name.into(),
+        priority,
+        polygon: vec![
+            center + Vec2::new(-half, -half),
+            center + Vec2::new(half, -half),
+            center + Vec2::new(half, half),
+            center + Vec2::new(-half, half),
+        ],
+    }
+}
+
+/// One station step; returns the intents it broadcast.
+fn station_step(
+    w: &World,
+    station: &mut StationBrain,
+    tick: u64,
+    inbox: &[Message],
+    inputs: &[OperatorInput],
+) -> Vec<MissionIntent> {
+    let mut out = StationIntents::default();
+    let view = StationView {
+        tick,
+        dt: DT,
+        inbox,
+        operator_inputs: inputs,
+        map: PublicMap {
+            terrain: &w.terrain,
+            roads: &w.roads,
+        },
+        mission: &w.mission,
+        tracking: &w.tracking,
+    };
+    station.decide(&view, &mut out);
+    out.outbox
+        .into_iter()
+        .filter_map(|o| match o.payload {
+            Payload::Intent(i) => {
+                assert_eq!(o.to, Dest::Broadcast);
+                Some(i)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn intent_from(from: u32, sent_tick: u64, intent: MissionIntent) -> Message {
+    Message {
+        from,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Intent(intent),
+    }
+}
+
+fn claim_msg(from: u32, sent_tick: u64, slot: SlotId, bid: f64) -> Message {
+    Message {
+        from,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::Allocation {
+            claims: vec![Claim {
+                holder: from,
+                slot: Some(slot),
+                bid,
+                tick: sent_tick,
+            }],
+            search: None,
+        },
+    }
+}
+
+fn high(track: TrackId, on: bool) -> OperatorInput {
+    OperatorInput::SetTrackPriority { track, high: on }
+}
+
+#[test]
+fn the_station_broadcasts_its_intent_whole_whenever_it_changes() {
+    let w = world();
+    let mut station = StationBrain::default();
+    let area = square("Junction west", 2.0, Vec2::new(800.0, 800.0), 200.0);
+    let sent = station_step(
+        &w,
+        &mut station,
+        1,
+        &[],
+        &[OperatorInput::AddWatchArea(area.clone())],
+    );
+    assert_eq!(sent.len(), 1);
+    assert_eq!((sent[0].version, sent[0].areas.len()), (1, 1));
+    // Nothing changes, nothing is sent.
+    let seen = [report(3, 1, id(3, 0), HERE, Vec2::ZERO)];
+    assert!(station_step(&w, &mut station, 2, &seen, &[]).is_empty());
+    // A track in the picture set to high priority: the whole intent goes out again.
+    let sent = station_step(&w, &mut station, 3, &[], &[high(id(3, 0), true)]);
+    assert_eq!(sent.len(), 1);
+    assert_eq!(
+        sent[0],
+        MissionIntent {
+            version: 2,
+            areas: vec![area],
+            high: vec![id(3, 0)],
+        }
+    );
+    assert_eq!(station.intent(), &sent[0]);
+}
+
+#[test]
+fn high_priority_follows_a_renamed_track_and_ends_when_the_picture_drops_it() {
+    let w = world();
+    let mut station = StationBrain::default();
+    let seen =
+        |tick: u64, source: u32, track: TrackId| [report(source, tick, track, HERE, Vec2::ZERO)];
+    station_step(&w, &mut station, 1, &seen(0, 5, id(5, 0)), &[]);
+    // The input names (5, 0); the same step's report renames it to the lower (3, 4).
+    let sent = station_step(
+        &w,
+        &mut station,
+        2,
+        &seen(1, 3, id(3, 4)),
+        &[high(id(5, 0), true)],
+    );
+    assert_eq!(station.picture()[0].id, id(3, 4));
+    assert_eq!(sent.last().map(|i| i.high.clone()), Some(vec![id(3, 4)]));
+    // Without a measurement for 30 s the picture drops the track, and its high priority ends.
+    let mut last = Vec::new();
+    for tick in 3..=310 {
+        last.extend(station_step(&w, &mut station, tick, &[], &[]));
+    }
+    assert!(station.picture().is_empty());
+    assert_eq!(last.len(), 1);
+    assert_eq!((last[0].version, last[0].high.len()), (2, 0));
+}
+
+#[test]
+fn a_drone_keeps_the_newest_intent_from_the_ground_station_only() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    let v = |version| MissionIntent {
+        version,
+        areas: Vec::new(),
+        high: vec![id(9, version)],
+    };
+    let mut step = |brain: &mut CustodyBrain, tick: u64, inbox: &[Message]| {
+        out.clear();
+        brain.decide(&drone_view(&w, tick, 1, HERE, inbox, &[]), &mut out);
+    };
+    step(&mut brain, 1, &[intent_from(GROUND_STATION, 0, v(2))]);
+    assert_eq!(brain.intent().version, 2);
+    // An older version arriving late, and an intent from a drone, change nothing.
+    step(&mut brain, 2, &[intent_from(GROUND_STATION, 1, v(1))]);
+    step(&mut brain, 3, &[intent_from(4, 2, v(7))]);
+    assert_eq!(brain.intent(), &v(2));
+}
+
+#[test]
+fn an_operator_watch_area_draws_a_searcher() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    // No scenario areas: every cell is searchable at priority 1. The operator's area, 1 km east,
+    // has priority 5.
+    let area = square("East watch", 5.0, Vec2::new(2500.0, 1500.0), 200.0);
+    let intent = MissionIntent {
+        version: 1,
+        areas: vec![area.clone()],
+        high: Vec::new(),
+    };
+    for tick in 1..=9 {
+        let inbox = if tick == 5 {
+            vec![intent_from(GROUND_STATION, 4, intent.clone())]
+        } else {
+            Vec::new()
+        };
+        out.clear();
+        brain.decide(&drone_view(&w, tick, 1, HERE, &inbox, &[]), &mut out);
+    }
+    // Tick 9 is drone 1's round: its goal lies in the operator's area.
+    let Duty::Search {
+        cell: Some(cell), ..
+    } = brain.duty()
+    else {
+        panic!("a search goal expected, found {:?}", brain.duty());
+    };
+    assert!(area.contains(w.mission.grid.center(cell)));
+    let chosen = out.record.alternatives[usize::from(out.record.chosen.unwrap())];
+    assert!(matches!(chosen, Alternative::Search { priority, .. } if priority == 5.0));
+}
+
+#[test]
+fn a_high_priority_track_has_two_slots_until_the_operator_clears_it() {
+    let w = world();
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    let far = Vec2::new(1900.0, 1500.0);
+    let first = SlotId {
+        track: id(3, 0),
+        index: 0,
+    };
+    let second = SlotId {
+        track: id(3, 0),
+        index: 1,
+    };
+    let set = |version, on: bool| MissionIntent {
+        version,
+        areas: Vec::new(),
+        high: if on { vec![id(3, 0)] } else { Vec::new() },
+    };
+    // Drone 1 knows the vehicle only from drone 3's reports; drone 2 holds its first slot.
+    for tick in 1..=19 {
+        let mut inbox = vec![report(3, tick - 1, id(3, 0), far, Vec2::ZERO)];
+        match tick {
+            1 => {
+                inbox.push(claim_msg(2, 0, first, 10.0));
+                inbox.push(intent_from(GROUND_STATION, 0, set(1, true)));
+            }
+            11 => inbox.push(claim_msg(2, 10, first, 10.0)),
+            // The operator clears high priority before drone 1's round on tick 19.
+            15 => inbox.push(intent_from(GROUND_STATION, 14, set(2, false))),
+            _ => {}
+        }
+        out.clear();
+        brain.decide(&drone_view(&w, tick, 1, HERE, &inbox, &[]), &mut out);
+        if tick == 9 {
+            // Its first round: the second slot, at high priority.
+            assert!(matches!(brain.duty(), Duty::Custody { slot, .. } if slot == second));
+            let held = out.record.alternatives[usize::from(out.record.chosen.unwrap())];
+            let Alternative::Hold { priority, .. } = held else {
+                panic!("{held:?}");
+            };
+            assert_eq!(priority, w.custody.high_priority);
+        }
+    }
+    assert!(matches!(brain.duty(), Duty::Search { .. }));
+    assert_eq!(out.record.reason, Reason::SlotRetired { slot: second });
+}
+
+/// The station and drone 1 each learn one vehicle from reports: the station under `station_id`,
+/// drone 1 under `drone_id`. The operator sets the station's track to high priority and drone 1
+/// receives the broadcast. Returns the priority drone 1 gives its bid on its track in its first
+/// round (tick 9).
+fn priority_given(w: &World, station_id: TrackId, drone_id: TrackId) -> f64 {
+    let far = Vec2::new(1900.0, 1500.0);
+    let mut station = StationBrain::default();
+    let seen = [report(station_id.origin, 0, station_id, far, Vec2::ZERO)];
+    station_step(w, &mut station, 1, &seen, &[]);
+    let named = station.picture()[0].id;
+    let sent = station_step(w, &mut station, 2, &[], &[high(named, true)]);
+    assert_eq!(sent[0].high, vec![station_id]);
+    let mut brain = CustodyBrain::new(&w.mission.grid);
+    let mut out = Intents::default();
+    for tick in 1..=9 {
+        let mut inbox = vec![report(drone_id.origin, tick - 1, drone_id, far, Vec2::ZERO)];
+        if tick == 3 {
+            inbox.push(intent_from(GROUND_STATION, 2, sent[0].clone()));
+        }
+        out.clear();
+        brain.decide(&drone_view(w, tick, 1, HERE, &inbox, &[]), &mut out);
+    }
+    assert_eq!(brain.intent(), &sent[0]);
+    let chosen = out.record.alternatives[usize::from(out.record.chosen.unwrap())];
+    let Alternative::Hold { slot, priority, .. } = chosen else {
+        panic!("{chosen:?}");
+    };
+    assert_eq!(slot.track, drone_id);
+    priority
+}
+
+#[test]
+fn a_drone_raises_a_high_priority_track_that_carries_the_stations_identity() {
+    let w = world();
+    // Drone 1 and the station both know the vehicle as (3, 0), from drone 3's reports.
+    assert_eq!(
+        priority_given(&w, id(3, 0), id(3, 0)),
+        w.custody.high_priority
+    );
+    // High priority is matched by identity: a drone that knows the vehicle under an identity other
+    // than the station's keeps the vehicle's area priority (a named limit; M2 resolves identity
+    // collisions across nodes).
+    assert_eq!(
+        priority_given(&w, id(3, 0), id(5, 0)),
+        w.custody.outside_priority
+    );
+}

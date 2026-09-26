@@ -585,7 +585,7 @@ mod tests {
     use super::*;
     use crate::testworld::test_ridges_bundle;
     use skein_model::geom::Vec2;
-    use skein_model::msg::PatrolArea;
+    use skein_model::msg::{PatrolArea, TrackId};
     use skein_model::view::Reason;
 
     fn sim(seed: u64) -> Sim {
@@ -918,6 +918,109 @@ mod tests {
                 d.id
             );
         }
+    }
+
+    fn watch_area() -> OperatorInput {
+        OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "North arm".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(1300.0, 2000.0),
+                Vec2::new(1700.0, 2000.0),
+                Vec2::new(1700.0, 2700.0),
+                Vec2::new(1300.0, 2700.0),
+            ],
+        })
+    }
+
+    fn intent_version(s: &Sim, id: NodeId) -> u32 {
+        s.drone(id)
+            .unwrap()
+            .brain
+            .custody()
+            .unwrap()
+            .intent()
+            .version
+    }
+
+    #[test]
+    fn operator_intent_reaches_every_drone_through_the_ground_station() {
+        let mut s = custody_sim(1);
+        assert_eq!(s.apply(watch_area()).tick, 1);
+        s.step(); // tick 1: the station applies the input and broadcasts its intent
+        assert_eq!(s.state.station.intent().version, 1);
+        assert!(s.drones().iter().all(|d| intent_version(&s, d.id) == 0));
+        s.step(); // tick 2: every drone receives it
+        assert!(s.drones().iter().all(|d| intent_version(&s, d.id) == 1));
+        let events = s.drain_events();
+        assert!(matches!(
+            &events[0].kind,
+            EventKind::OperatorInput(OperatorInput::AddWatchArea(a)) if a.name == "North arm"
+        ));
+    }
+
+    #[test]
+    fn a_high_priority_track_draws_a_second_custodian() {
+        let mut s = custody_sim(1);
+        for _ in 0..600 {
+            s.step();
+        }
+        // Drone 2 holds the operator track (4, 0) at tick 600 (seed 1).
+        let track = TrackId { origin: 4, seq: 0 };
+        assert!(s.operator_picture().iter().any(|t| t.id == track));
+        let second = |s: &Sim| {
+            s.drones().iter().any(|d| {
+                d.brain.custody().unwrap().slot()
+                    == Some(skein_model::msg::SlotId { track, index: 1 })
+            })
+        };
+        assert!(!second(&s));
+        s.apply(OperatorInput::SetTrackPriority { track, high: true });
+        let mut drawn = None;
+        for _ in 0..300 {
+            s.step();
+            if second(&s) {
+                drawn = Some(s.tick());
+                break;
+            }
+        }
+        assert!(drawn.is_some(), "no drone took the second slot within 30 s");
+    }
+
+    #[test]
+    fn operator_inputs_resume_identically_from_a_snapshot() {
+        let log = [
+            ScheduledInput {
+                tick: 300,
+                input: watch_area(),
+            },
+            ScheduledInput {
+                tick: 601,
+                input: OperatorInput::SetTrackPriority {
+                    track: TrackId { origin: 4, seq: 0 },
+                    high: true,
+                },
+            },
+        ];
+        let mut a = custody_sim(1);
+        for input in &log {
+            a.schedule(input.clone()).unwrap();
+        }
+        for _ in 0..700 {
+            a.step();
+        }
+        assert_eq!(a.state.station.intent().version, 2);
+        let snap = a.snapshot();
+        let rest_a = digests(&mut a, 600);
+        let mut b = custody_sim(1);
+        b.load_snapshot(&snap).unwrap();
+        assert_eq!(digests(&mut b, 600), rest_a);
+        // The inputs changed the run, so the equality above is not vacuous.
+        let mut plain = custody_sim(1);
+        for _ in 0..700 {
+            plain.step();
+        }
+        assert_ne!(digests(&mut plain, 600), rest_a);
     }
 
     #[test]

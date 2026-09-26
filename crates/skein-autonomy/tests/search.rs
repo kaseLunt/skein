@@ -102,7 +102,7 @@ fn unseen_cells_come_first_then_stale_ones_then_near_ones() {
     c.merge(2900, &rest);
     c.merge(2000, &[near]);
     let v = drone_view(&w, 3000, 1, HERE, &[], &[]);
-    let (best, _) = best_cells(&v, &c, &[], None);
+    let (best, _) = best_cells(&v, &v.mission.search_cells, &c, &[], None);
     assert_eq!(search_cell(&best[0]), far, "never observed: urgency 1");
     assert_eq!(search_cell(&best[1]), near, "then the stalest");
     match best[0] {
@@ -116,7 +116,7 @@ fn unseen_cells_come_first_then_stale_ones_then_near_ones() {
     // With equal staleness everywhere, the nearest cell wins.
     let mut fresh = Coverage::new(&grid);
     fresh.merge(2900, &(0..grid.len() as u32).collect::<Vec<_>>());
-    let (best, _) = best_cells(&v, &fresh, &[], None);
+    let (best, _) = best_cells(&v, &v.mission.search_cells, &fresh, &[], None);
     assert_eq!(search_cell(&best[0]), cell(&w, HERE));
 }
 
@@ -126,10 +126,16 @@ fn teammates_goals_and_area_priorities_steer_the_choice() {
     let grid = w.mission.grid;
     let c = Coverage::new(&grid);
     let v = drone_view(&w, 100, 1, HERE, &[], &[]);
-    let (alone, _) = best_cells(&v, &c, &[], None);
+    let (alone, _) = best_cells(&v, &v.mission.search_cells, &c, &[], None);
     let first = search_cell(&alone[0]);
     // A teammate announces that cell: the choice moves out of its penalty radius.
-    let (shared, current) = best_cells(&v, &c, &[grid.center(first)], Some(first));
+    let (shared, current) = best_cells(
+        &v,
+        &v.mission.search_cells,
+        &c,
+        &[grid.center(first)],
+        Some(first),
+    );
     let second = search_cell(&shared[0]);
     assert!((grid.center(second) - grid.center(first)).norm() > w.search.teammate_radius_m);
     match current.unwrap() {
@@ -164,7 +170,7 @@ fn teammates_goals_and_area_priorities_steer_the_choice() {
         grid,
     );
     let v = drone_view(&w, 100, 1, HERE, &[], &[]);
-    let (best, _) = best_cells(&v, &c, &[], None);
+    let (best, _) = best_cells(&v, &v.mission.search_cells, &c, &[], None);
     let chosen = grid.center(search_cell(&best[0]));
     assert!(chosen.e > 2500.0 && chosen.n > 2500.0, "{chosen:?}");
 }

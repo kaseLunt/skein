@@ -84,16 +84,19 @@ impl WasmSim {
         }
     }
 
-    /// Queue an operator input (serde JSON) for the next tick; returns that tick.
+    /// Queue an operator input (serde JSON) for the next tick; returns that tick. An input the
+    /// engine cannot apply is refused with a message naming the field.
     #[wasm_bindgen(js_name = applyInput)]
     pub fn apply_input(&mut self, input_json: &str) -> Result<u64, JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        input.validate().map_err(js_err)?;
         Ok(self.sim.apply(input).tick)
     }
 
     #[wasm_bindgen(js_name = scheduleInput)]
     pub fn schedule_input(&mut self, tick: u64, input_json: &str) -> Result<(), JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        input.validate().map_err(js_err)?;
         self.sim
             .schedule(ScheduledInput { tick, input })
             .map_err(js_err)

@@ -1,6 +1,7 @@
 //! Messages between participants and operator inputs. All information moves as messages.
 
 use crate::geom::{Vec2, Vec3};
+use crate::mission::{MissionArea, MissionIntent};
 use serde::{Deserialize, Serialize};
 
 pub type NodeId = u32;
@@ -78,6 +79,8 @@ pub enum Payload {
         claims: Vec<Claim>,
         search: Option<Vec2>,
     },
+    /// The operator's intent, broadcast by the ground station whenever it changes (spec §7.5).
+    Intent(MissionIntent),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -93,6 +96,36 @@ pub struct Message {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum OperatorInput {
     SetPatrolArea(PatrolArea),
+    /// Draw a priority watch area (spec §7.5): it joins the scenario's mission areas.
+    AddWatchArea(MissionArea),
+    /// Set or clear high priority for an operator track (spec §7.5): a high-priority track has two
+    /// custody slots.
+    SetTrackPriority {
+        track: TrackId,
+        high: bool,
+    },
+}
+
+impl OperatorInput {
+    /// Rejects an input the engine cannot apply, naming the field.
+    pub fn validate(&self) -> Result<(), String> {
+        match self {
+            Self::SetPatrolArea(a) => {
+                if a.center.e.is_finite() && a.center.n.is_finite() && a.radius > 0.0 {
+                    Ok(())
+                } else {
+                    Err("SetPatrolArea needs a finite center and a positive radius".into())
+                }
+            }
+            Self::AddWatchArea(area) => {
+                if area.name.trim().is_empty() {
+                    return Err("AddWatchArea.name must not be empty".into());
+                }
+                area.validate("AddWatchArea")
+            }
+            Self::SetTrackPriority { .. } => Ok(()),
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -119,6 +152,54 @@ mod tests {
             serde_json::from_str(r#"{"SetPatrolArea":{"center":{"e":1,"n":2},"radius":3}}"#)
                 .unwrap();
         assert_eq!(parsed, input);
+    }
+
+    #[test]
+    fn the_new_operator_inputs_are_the_web_contract_and_validate() {
+        let area = OperatorInput::AddWatchArea(MissionArea {
+            name: "Junction west".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(0.0, 0.0),
+                Vec2::new(10.0, 0.0),
+                Vec2::new(10.0, 10.0),
+            ],
+        });
+        assert_eq!(
+            serde_json::to_string(&area).unwrap(),
+            r#"{"AddWatchArea":{"name":"Junction west","priority":2.0,"polygon":[{"e":0.0,"n":0.0},{"e":10.0,"n":0.0},{"e":10.0,"n":10.0}]}}"#
+        );
+        let high = OperatorInput::SetTrackPriority {
+            track: TrackId { origin: 3, seq: 1 },
+            high: true,
+        };
+        assert_eq!(
+            serde_json::to_string(&high).unwrap(),
+            r#"{"SetTrackPriority":{"track":{"origin":3,"seq":1},"high":true}}"#
+        );
+        assert!(area.validate().is_ok() && high.validate().is_ok());
+        let two = OperatorInput::AddWatchArea(MissionArea {
+            name: "line".into(),
+            priority: 1.0,
+            polygon: vec![Vec2::new(0.0, 0.0), Vec2::new(1.0, 0.0)],
+        });
+        assert!(two.validate().unwrap_err().contains("AddWatchArea.polygon"));
+        let unnamed = OperatorInput::AddWatchArea(MissionArea {
+            name: " ".into(),
+            priority: 1.0,
+            polygon: vec![Vec2::ZERO, Vec2::new(1.0, 0.0), Vec2::new(0.0, 1.0)],
+        });
+        assert!(
+            unnamed
+                .validate()
+                .unwrap_err()
+                .contains("AddWatchArea.name")
+        );
+        let patrol = OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::ZERO,
+            radius: 0.0,
+        });
+        assert!(patrol.validate().is_err());
     }
 
     #[test]

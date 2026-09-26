@@ -2,6 +2,7 @@
 //! and the ground station hold the same copy from the start.
 
 use crate::geom::Vec2;
+use crate::msg::TrackId;
 use serde::{Deserialize, Serialize};
 
 /// A polygonal area the operator wants watched, with its priority (spec §5.5).
@@ -33,6 +34,17 @@ impl MissionArea {
             j = i;
         }
         inside
+    }
+
+    /// The south-west and north-east corners of the polygon's bounding box.
+    pub fn bounds(&self) -> (Vec2, Vec2) {
+        let mut lo = Vec2::new(f64::INFINITY, f64::INFINITY);
+        let mut hi = Vec2::new(f64::NEG_INFINITY, f64::NEG_INFINITY);
+        for p in &self.polygon {
+            lo = Vec2::new(lo.e.min(p.e), lo.n.min(p.n));
+            hi = Vec2::new(hi.e.max(p.e), hi.n.max(p.n));
+        }
+        (lo, hi)
     }
 
     pub fn validate(&self, label: &str) -> Result<(), String> {
@@ -113,22 +125,32 @@ impl CellGrid {
         )
     }
 
+    /// Every cell whose center lies inside the box from `lo` to `hi` (corners included), in cell
+    /// order.
+    pub fn cells_in_box(&self, lo: Vec2, hi: Vec2, out: &mut Vec<u32>) {
+        out.clear();
+        let (Some((c0, c1)), Some((r0, r1))) = (
+            self.axis_range(lo.e, hi.e, self.cols),
+            self.axis_range(lo.n, hi.n, self.rows),
+        ) else {
+            return;
+        };
+        for r in r0..=r1 {
+            for c in c0..=c1 {
+                out.push(r * self.cols + c);
+            }
+        }
+    }
+
     /// Every cell whose center lies within `radius` of `p`, in cell order.
     pub fn cells_within(&self, p: Vec2, radius: f64, out: &mut Vec<u32>) {
         out.clear();
-        let lo = |x: f64| (((x - radius) / self.cell_m - 0.5).ceil().max(0.0)) as u32;
-        let hi = |x: f64, n: u32| {
-            let v = ((x + radius) / self.cell_m - 0.5).floor();
-            if v < 0.0 {
-                None
-            } else {
-                Some((v as u32).min(n - 1))
-            }
-        };
-        let (Some(c1), Some(r1)) = (hi(p.e, self.cols), hi(p.n, self.rows)) else {
+        let (Some((c0, c1)), Some((r0, r1))) = (
+            self.axis_range(p.e - radius, p.e + radius, self.cols),
+            self.axis_range(p.n - radius, p.n + radius, self.rows),
+        ) else {
             return;
         };
-        let (c0, r0) = (lo(p.e), lo(p.n));
         for r in r0..=r1 {
             for c in c0..=c1 {
                 let cell = r * self.cols + c;
@@ -137,6 +159,17 @@ impl CellGrid {
                 }
             }
         }
+    }
+
+    /// The first and last index, along an axis of `n` cells, of the cells whose centers lie from
+    /// `lo` to `hi` (the range is empty when `lo` lies past the last center), or `None` when `hi`
+    /// lies before the first center.
+    fn axis_range(&self, lo: f64, hi: f64, n: u32) -> Option<(u32, u32)> {
+        let last = (hi / self.cell_m - 0.5).floor();
+        (last >= 0.0).then(|| {
+            let first = ((lo / self.cell_m - 0.5).ceil().max(0.0)) as u32;
+            (first, (last as u32).min(n - 1))
+        })
     }
 }
 
@@ -160,6 +193,78 @@ pub fn search_cells(grid: &CellGrid, areas: &[MissionArea]) -> Vec<SearchCell> {
             priority.map(|priority| SearchCell { cell, priority })
         })
         .collect()
+}
+
+/// The operator's intent as the ground station relays it (spec §7.5): watch areas added on top of
+/// the scenario's mission areas, and tracks set to high priority. Every change raises `version`,
+/// and a node keeps the highest version it has received.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct MissionIntent {
+    pub version: u32,
+    /// Priority watch areas the operator drew, in the order drawn.
+    pub areas: Vec<MissionArea>,
+    /// Tracks the operator set to high priority, in identity order.
+    pub high: Vec<TrackId>,
+}
+
+impl MissionIntent {
+    /// The highest priority at `p` among the scenario's `areas` and the operator's, or `None`
+    /// outside all of them.
+    pub fn priority(&self, areas: &[MissionArea], p: Vec2) -> Option<f64> {
+        [area_priority(areas, p), area_priority(&self.areas, p)]
+            .into_iter()
+            .flatten()
+            .reduce(f64::max)
+    }
+
+    pub fn is_high(&self, id: TrackId) -> bool {
+        self.high.binary_search(&id).is_ok()
+    }
+
+    /// Set or clear high priority for `id`, keeping `high` in identity order.
+    pub fn set_high(&mut self, id: TrackId, high: bool) {
+        match (self.high.binary_search(&id), high) {
+            (Err(at), true) => self.high.insert(at, id),
+            (Ok(at), false) => {
+                self.high.remove(at);
+            }
+            _ => {}
+        }
+    }
+
+    /// The search cells with the operator's areas added to `base`, the scenario's search cells
+    /// over `grid`: a cell's priority is the highest of its scenario priority and those of the
+    /// operator areas containing its center. With scenario areas this equals `search_cells` over
+    /// both sets of areas; without them the whole grid stays searchable.
+    pub fn search_cells(&self, grid: &CellGrid, base: &[SearchCell]) -> Vec<SearchCell> {
+        if self.areas.is_empty() {
+            return base.to_vec();
+        }
+        let mut priority = vec![0.0f64; grid.len()];
+        for c in base {
+            priority[c.cell as usize] = c.priority;
+        }
+        let mut cells = Vec::new();
+        for a in &self.areas {
+            let (lo, hi) = a.bounds();
+            grid.cells_in_box(lo, hi, &mut cells);
+            for &cell in &cells {
+                if a.contains(grid.center(cell)) {
+                    let p = &mut priority[cell as usize];
+                    *p = p.max(a.priority);
+                }
+            }
+        }
+        priority
+            .iter()
+            .enumerate()
+            .filter(|(_, p)| **p > 0.0)
+            .map(|(cell, &priority)| SearchCell {
+                cell: cell as u32,
+                priority,
+            })
+            .collect()
+    }
 }
 
 #[cfg(test)]
@@ -265,6 +370,76 @@ mod tests {
         assert_eq!(out, brute);
         g.cells_within(Vec2::new(-900.0, 500.0), 100.0, &mut out);
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn cells_in_a_box_are_those_whose_centers_are_inside() {
+        let g = CellGrid::covering(1000.0, 1000.0, 100.0);
+        let mut out = Vec::new();
+        g.cells_in_box(Vec2::new(120.0, 250.0), Vec2::new(350.0, 350.0), &mut out);
+        // Centers at e = 150, 250, 350 and n = 250, 350.
+        assert_eq!(out, vec![21, 22, 23, 31, 32, 33]);
+        let brute: Vec<u32> = (0..100)
+            .filter(|&c| {
+                let p = g.center(c);
+                (-40.0..=610.0).contains(&p.e) && (480.0..=2000.0).contains(&p.n)
+            })
+            .collect();
+        g.cells_in_box(Vec2::new(-40.0, 480.0), Vec2::new(610.0, 2000.0), &mut out);
+        assert_eq!(out, brute);
+        g.cells_in_box(Vec2::new(-500.0, 0.0), Vec2::new(-10.0, 900.0), &mut out);
+        assert!(out.is_empty());
+    }
+
+    #[test]
+    fn operator_areas_add_to_the_scenarios_search_cells() {
+        let g = CellGrid::covering(1000.0, 1000.0, 100.0);
+        let scenario = [square("a", 1.0, 0.0, 300.0), square("b", 2.0, 600.0, 900.0)];
+        let intent = MissionIntent {
+            version: 1,
+            areas: vec![
+                square("overlaps a", 3.0, 200.0, 500.0),
+                square("inside b", 1.5, 650.0, 750.0),
+            ],
+            high: Vec::new(),
+        };
+        // Adding the operator's areas equals rebuilding the cells from both sets.
+        let both: Vec<MissionArea> = scenario.iter().chain(&intent.areas).cloned().collect();
+        let base = search_cells(&g, &scenario);
+        assert_eq!(intent.search_cells(&g, &base), search_cells(&g, &both));
+        // A lower-priority operator area never lowers a scenario cell.
+        let inside_b = g.cell_at(Vec2::new(700.0, 700.0)).unwrap();
+        let cells = intent.search_cells(&g, &base);
+        let at = |cell| cells.iter().find(|c| c.cell == cell).map(|c| c.priority);
+        assert_eq!(at(inside_b), Some(2.0));
+        assert_eq!(
+            intent.priority(&scenario, Vec2::new(250.0, 250.0)),
+            Some(3.0)
+        );
+        assert_eq!(intent.priority(&scenario, Vec2::new(950.0, 50.0)), None);
+        // Without scenario areas the whole grid stays searchable at priority 1.
+        let open = intent.search_cells(&g, &search_cells(&g, &[]));
+        assert_eq!(open.len(), 100);
+        assert_eq!(at_cell(&open, 44), 3.0);
+        assert_eq!(at_cell(&open, 0), 1.0);
+    }
+
+    fn at_cell(cells: &[SearchCell], cell: u32) -> f64 {
+        cells.iter().find(|c| c.cell == cell).unwrap().priority
+    }
+
+    #[test]
+    fn high_priority_tracks_stay_in_identity_order() {
+        let id = |origin, seq| TrackId { origin, seq };
+        let mut intent = MissionIntent::default();
+        intent.set_high(id(4, 1), true);
+        intent.set_high(id(2, 9), true);
+        intent.set_high(id(2, 9), true);
+        assert_eq!(intent.high, vec![id(2, 9), id(4, 1)]);
+        assert!(intent.is_high(id(4, 1)) && !intent.is_high(id(4, 2)));
+        intent.set_high(id(2, 9), false);
+        intent.set_high(id(7, 0), false);
+        assert_eq!(intent.high, vec![id(4, 1)]);
     }
 
     #[test]

@@ -129,6 +129,24 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
 }
 
 #[test]
+fn an_input_log_with_an_invalid_watch_area_is_refused() {
+    let dir = std::env::temp_dir().join("skein-cli-bad-input");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inputs.json");
+    std::fs::write(
+        &path,
+        r#"[{ "tick": 5, "input": { "AddWatchArea": { "name": "line", "priority": 2.0,
+            "polygon": [{ "e": 0.0, "n": 0.0 }, { "e": 10.0, "n": 0.0 }] } } }]"#,
+    )
+    .unwrap();
+    let err = read_inputs(Some(&path)).unwrap_err().to_string();
+    assert!(
+        err.contains("inputs.json: input 0: AddWatchArea.polygon"),
+        "{err}"
+    );
+}
+
+#[test]
 fn run_summary_reports_tracking_quality_and_message_load() {
     let summary = run(Arc::new(test_ridges_bundle()), 1, 600, &[]).unwrap();
     let e = &summary.evaluation;

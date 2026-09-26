@@ -73,12 +73,19 @@ pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
     })
 }
 
+/// Read a recorded operator input log, refusing any input the engine cannot apply.
 pub fn read_inputs(path: Option<&Path>) -> Result<Vec<ScheduledInput>, CliError> {
-    match path {
-        None => Ok(Vec::new()),
-        Some(p) => serde_json::from_str(&read_text(p)?)
-            .map_err(|e| CliError(format!("{}: {e}", p.display()))),
+    let Some(p) = path else {
+        return Ok(Vec::new());
+    };
+    let inputs: Vec<ScheduledInput> = serde_json::from_str(&read_text(p)?)
+        .map_err(|e| CliError(format!("{}: {e}", p.display())))?;
+    for (i, s) in inputs.iter().enumerate() {
+        s.input
+            .validate()
+            .map_err(|e| CliError(format!("{}: input {i}: {e}", p.display())))?;
     }
+    Ok(inputs)
 }
 
 fn scheduled_sim(
