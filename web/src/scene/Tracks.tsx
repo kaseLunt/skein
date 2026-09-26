@@ -9,8 +9,8 @@ import { trackColorInto } from './palette';
 
 /** Most operator tracks drawn: one per vehicle plus short-lived duplicates. */
 export const MAX_TRACKS = 256;
-/** Track overlays float this far above the terrain under the track, m. */
-const LIFT_M = 6;
+/** Track overlays, and the custody links that end on them, float this far above the terrain under the track, m. */
+export const LIFT_M = 6;
 /** The velocity leader reaches where the track will be this many seconds ahead. */
 const LEADER_S = 10;
 const LEADER_WIDTH_M = 6;

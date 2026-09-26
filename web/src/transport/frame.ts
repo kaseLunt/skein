@@ -3,16 +3,21 @@ export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
 export const VEHICLE_STRIDE = 4; // e, n, u, heading
 export const FLEET_STRIDE = 5; // id, e, n, u, age_s
 export const TRACK_STRIDE = 11; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s
+export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
 
 /** Field offsets within one operator track. */
 export const TRACK = { origin: 0, seq: 1, e: 2, n: 3, u: 4, ve: 5, vn: 6, cee: 7, cen: 8, cnn: 9, age: 10 } as const;
+
+/** Field offsets within one custody link. */
+export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
 export const STRIDES: Readonly<Record<string, number>> = {
   drone: DRONE_STRIDE,
   vehicle: VEHICLE_STRIDE,
   fleet: FLEET_STRIDE,
   track: TRACK_STRIDE,
+  link: LINK_STRIDE,
 };
 
 /** Layers whose stride differs between the engine (`WasmSim.frameStrides()`) and this file. */
@@ -38,6 +43,8 @@ export interface Frame {
   fleet: Float32Array;
   /** The operator picture, in track-identity order. */
   tracks: Float32Array;
+  /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
+  links: Float32Array;
   stats: FrameStats;
 }
 

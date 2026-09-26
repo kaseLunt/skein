@@ -71,18 +71,21 @@ are limited to sensing, movement, relay, priorities and permissions.
 
 ## 3. Milestones
 
-Each milestone ships to the same URL with a one-page release note.
+Each milestone ships to the same URL with a one-page release note, plus a study note in
+`docs/study/` that explains its mechanisms for the author's interview preparation. The
+application-ready release, the one put in front of hiring managers, is the finished roadmap
+(M7); earlier releases are working checkpoints.
 
 | # | Milestone | Headline visible result |
 |---|---|---|
 | M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
 | M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
-| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form; tracks age; operator commands pend. First application-ready release plus 45 s video |
+| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend |
 | M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
-| M4 | Attrition | Drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
-| M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, replay verification, tamper demonstration |
+| M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
+| M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, models, effects, trailer |
+| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, 45 s trailer. Application-ready release |
 | M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
 
 M0 and M1 are specified below. The rest are intent; each gets its own spec.
@@ -103,7 +106,7 @@ skein/
 │  └─ src/ transport/ worker/ scene/ cop/ ui/ state/
 ├─ scenarios/           scenario files and preprocessed terrain/road tiles
 ├─ tools/terrain/       elevation and road preprocessing (Python; not shipped)
-└─ docs/                specs/, plans/, roadmap.md, release notes
+└─ docs/                specs/, plans/, roadmap.md, release notes, study notes
 ```
 
 ### 4.2 Crate boundary as an information boundary
@@ -224,16 +227,51 @@ Drones: 3D point mass with semi-implicit Euler integration. M1 has one drone typ
 
 | Parameter | Default |
 |---|---|
-| Cruise / max speed | 18 / 25 m/s |
-| Max acceleration | 4 m/s² |
-| Max turn rate | 60 °/s |
-| Max climb / descent | 5 / 5 m/s |
+| Cruise / max speed | 15 / 20 m/s |
+| Max horizontal acceleration | 5 m/s², a conservative figure for the class (about 27° of tilt) |
+| Turning | No separate turn-rate limit: a multirotor accelerates in any direction, so a turn at speed is bounded by the acceleration (radius v²/a, 45 m at cruise) and reversing is a straight deceleration |
+| Max climb / descent | 6 / 4 m/s |
 | Operating altitude | 120–400 m above ground level (AGL) |
 | Search altitude | 250 m AGL |
 | Observation-point altitudes | 150, 250 or 350 m AGL (chosen by scoring, §6.5) |
 | Minimum clearance | 60 m AGL (terrain-following guard) |
 
-M1 drones have unlimited endurance; energy and return arrive in M4.
+These are representative public figures for the multirotor class below, set at the owner's
+direction in M1b from two Blue UAS-cleared aircraft: Skydio X10D (20 m/s maximum, 6 m/s climb,
+4 m/s descent) and Parrot ANAFI USA (14.7 m/s maximum). M1 drones have unlimited endurance; energy
+and return arrive in M4.
+
+**Planned fleet: unarmed platform classes.** Real units field a mix of unarmed reconnaissance
+and relay aircraft across DoD UAS Groups 1–3, and Skein's fleet grows into that mix: many cheap
+Group 1 aircraft for close work, a few Group 1–2 fixed-wing and VTOL aircraft for search, and one
+or two Group 2–3 aircraft for overwatch and relay, the scarcest tier because it needs launch and
+recovery infrastructure. M1's single type is the multirotor row below. Figures are approximate
+public figures; the M4 spec sets per-class defaults and fleet compositions per scenario
+(scenario-overridable) and cites sources. Armed variants of these airframes are out of scope
+(content boundary, §2).
+
+| Class | DoD group | Public examples | What sets it apart in the model | Role in Skein | Arrives |
+|---|---|---|---|---|---|
+| Multirotor quadcopter | 1 | Skydio X10D class | Hovers and turns in place; under 1 h endurance; short radio range | Close custody and re-acquisition | M1 (endurance from M4) |
+| Nano multirotor | 1 | Black Hornet class | Very small sensor and radio range; well under 1 h; low altitude | Short look close to the ground station or into terrain folds | M4 |
+| Hand-launched fixed-wing | 1 | RQ-20 Puma, RQ-11 Raven class | Cannot hover: minimum airspeed and bank-limited turn radius, so it orbits instead of holding a point; hours of endurance | Wide-area search; standoff custody by orbiting | M4 |
+| VTOL fixed-wing hybrid | 1–3 | Quantum-Systems Vector class (Group 1–2) up to V-BAT (Group 3) | Hovers or cruises fast, with a transition cost; hours (small) to over half a day (large) of endurance; launches and recovers anywhere | Search and custody at range; GPS-denied operation | M4 |
+| Small unmanned helicopter | 2 | Ghost class | Hovers; heavier sensor with longer range; about an hour or more | Overwatch custody from farther away | M4 |
+| Catapult-launched long-endurance fixed-wing | 2–3 | ScanEagle (Group 2); RQ-21 Blackjack, Aerosonde class (Group 3) | Half a day or more aloft; higher altitude; larger sensor and radio range; needs launch and recovery sites; few per team | High overwatch and communications relay | M4 |
+| Tethered multirotor mast | 1–2 | Tethered-UAS class | Fixed above the ground station at about 100 m; unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
+
+Modeling consequences, specified in M4: kinematic families (hovering point mass as today;
+fixed-wing with minimum speed and turn radius, where custody positioning becomes orbit selection;
+VTOL with both modes), energy and return per class, sensor field of regard and range per class,
+radio range and relay capability per class (M2 link budget), launch and recovery constraints, and
+platform-aware allocation (hover for close custody, endurance for search, altitude for relay).
+
+Realism over the M1 envelope (owner decision): per-class operating altitudes replace M1's single
+120–400 m AGL band where a class realistically flies higher (Group 2–3 overwatch aircraft at around
+1–3 km), and the scenario area may grow beyond the ≈10 × 10 km tile (a larger tile, a coarser tile,
+or several tiles) so that long-endurance aircraft do not see the whole area from one orbit. The M4
+spec chooses the altitudes and area, and revisits the §8.2 terrain-tile and tick budgets that
+depend on them.
 
 Vehicles: follow the road graph at 5–20 m/s with per-segment speed variation, dwell stops and
 hidden route choices at junctions drawn from counter-based randomness. Vehicle altitude is the
@@ -373,7 +411,7 @@ Computed from truth and ground-station state; unreachable from `skein-autonomy`.
 
 | Metric | Definition |
 |---|---|
-| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate and is associated with that vehicle |
+| Custody fraction | Per vehicle, fraction of time some operator-picture track has the vehicle's true position inside its 3σ gate, has a contributing measurement at most 5 s old, and is associated with that vehicle (owner decision at the M1b plan review, 2026-09-25; the other candidate rules are reported beside it) |
 | Time to first detection | Per vehicle, from scenario start or first entry into a mission area |
 | Track breaks / ID swaps | Count of custody losses and identity changes per vehicle |
 | NEES | Per track, against truth; reported against chi-square bounds |
@@ -470,7 +508,7 @@ Mission clock, fleet status by activity, custody summary ("11/12 held"), message
 |---|---|
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
 | Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis |
-| Behavior scenario | Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds. Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
+| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
 | Web unit (vitest) | Frame decoding, transport, label placement, lens state |
@@ -482,11 +520,31 @@ behavior.
 
 ### 8.2 Performance budgets
 
+Lattice publishes no interface performance budgets. Its public claims are sub-second latency from
+sensor data to command and control, operator views on desktops and mobile phones, and edge
+hardware at the tactical edge. Skein's budgets follow those claims and the standard web
+responsiveness thresholds (RAIL: respond within 100 ms, 16.7 ms frames; Core Web Vitals "good":
+interaction to next paint ≤ 200 ms, largest contentful paint ≤ 2.5 s, layout shift ≤ 0.1).
+Sources: [Anduril C2](https://www.anduril.com/command-and-control/),
+[Lattice SDK](https://www.anduril.com/lattice/lattice-sdk),
+[Lattice for public safety](https://www.anduril.com/news/anduril-s-lattice-a-trusted-dual-use-commercial-and-military-platform-for-public-safety-security),
+[Voyager Gateway 1](https://www.anduril.com/news/anduril-introduces-voyager-gateway-1-rugged-edge-compute-for-the-dismounted-operator),
+[Menace edge software](https://defensescoop.com/2025/05/07/anduril-palantir-partnership-menace-edge-software/),
+[RAIL](https://web.dev/articles/rail), [Core Web Vitals](https://web.dev/articles/vitals).
+
+Reference hardware: the owner's desktop; a mid-range laptop with integrated graphics (the machine a
+hiring manager is likely to use); a current mid-range phone. Laptop and phone rows are measured from
+M1c on.
+
 | Budget | Target |
 |---|---|
 | Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core) |
-| Render frame time, p95, owner's machine | ≤ 16.7 ms |
-| Time to interactive | ≤ 3 s |
+| Render frame time, p95, desktop and laptop | ≤ 16.7 ms |
+| Interaction response (select, lens switch, scrub, command), desktop and laptop | Visible response ≤ 100 ms; interaction to next paint ≤ 200 ms |
+| Engine state to screen, 1× playback | ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network) |
+| Time to interactive, desktop and laptop | ≤ 3 s |
+| Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
+| Phone | The picture renders and the guided opening plays; full operator interaction targets desktop and laptop |
 | WASM size, gzipped | ≤ 1.5 MB |
 | Terrain tile | ≤ 5 MB |
 | Seek to any tick | ≤ 500 ms |
@@ -547,7 +605,8 @@ beyond this list requires owner approval.
 ## 11. Development workflow
 
 - **Loop.** Per milestone: short spec → implementation plan → small pull requests to `main`,
-  each passing CI and each changing something testable → hosted preview → release note.
+  each passing CI and each changing something testable → hosted preview → release note and
+  study note.
 - **Status.** `docs/roadmap.md`, one screen: milestone table and current focus.
 - **Project instructions.** A lean `CLAUDE.md` (under 60 lines) carrying the content boundary,
   determinism rules, crate boundary, readability rules and evidence policy.
@@ -601,7 +660,11 @@ Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicl
 20 min), Ridge Handoff, Crossing and Convergence.
 
 Exit criteria:
-- Ridge Handoff: new custodian in position before line of sight is lost in ≥95% of 100 seeds.
+- Ridge Handoff: the held vehicle stays in the view of some custodian (a drone holding or handing
+  over its slot) from 300 m before the crest to 400 m past it in ≥95% of 100 seeds. The number of
+  seeds in which custody changes hands, and a tall-ridge diagnostic that classifies every lost tick
+  as infeasible (no allowed observation point sees the vehicle) or missed, are reported, not
+  gated.
 - Convergence: conflict-free, non-oscillating assignments (property tests pass).
 - Valley Watch: custody fraction meets the threshold set from its first recorded baseline.
 - NEES on straight road segments does not exceed the chi-square upper bound (no overconfidence).

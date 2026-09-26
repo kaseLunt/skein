@@ -12,9 +12,9 @@ interface PerfStore {
   };
 }
 
-test('@perf M1a on Valley Watch', async ({ page }) => {
+test('@perf M1b on Valley Watch', async ({ page }) => {
   const t0 = Date.now();
-  await page.goto('/?scenario=/valley-watch-m0.json&seed=1');
+  await page.goto('/?scenario=/valley-watch.json&seed=1');
   await page.waitForFunction(() => (window as unknown as { __skeinStore: PerfStore }).__skeinStore.getState().curr !== null);
   const timeToFirstFrameMs = Date.now() - t0;
 
@@ -62,7 +62,7 @@ test('@perf M1a on Valley Watch', async ({ page }) => {
 
   const out = { timeToFirstFrameMs, ...result, measuredAt: new Date().toISOString() };
   mkdirSync('test-results', { recursive: true });
-  writeFileSync('test-results/perf-m1a.json', JSON.stringify(out, null, 2));
+  writeFileSync('test-results/perf-m1b.json', JSON.stringify(out, null, 2));
   console.log(JSON.stringify(out));
   expect(result.frames).toBeGreaterThan(0);
 });

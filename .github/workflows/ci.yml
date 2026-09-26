@@ -36,6 +36,11 @@ jobs:
         run: bash tools/parity/parity.sh
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
+      - name: Ridge Handoff, 100 seeds (spec §13)
+        run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
+      # Owner decision (M1b plan review, 2026-09-25): the threshold, set from the first baseline.
+      - name: Valley Watch custody over 20 seeds (spec §13)
+        run: ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80
 
   web:
     runs-on: ubuntu-latest

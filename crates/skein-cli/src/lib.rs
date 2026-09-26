@@ -2,10 +2,14 @@
 
 use serde::Serialize;
 use skein_engine::DT;
-use skein_engine::evaluator::Evaluation;
+use skein_engine::evaluator::{CUSTODY_RULE, CustodyRule, Evaluation};
+use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
-use skein_engine::testworld::{TestWorldFiles, straight_road_files, test_ridges_files};
+use skein_engine::testworld::{
+    TestWorldFiles, crossing_files, ridge_handoff_bundle_with, ridge_handoff_files,
+    straight_road_files, test_ridges_files,
+};
 use skein_model::geom::Vec2;
 use skein_model::msg::ScheduledInput;
 use skein_model::rng::{Stream, draw, unit};
@@ -206,6 +210,85 @@ pub fn run(
     })
 }
 
+/// Run `f` for each seed on every core, returning the results in seed order. Each run is an
+/// independent deterministic simulation, so the result does not depend on the thread count.
+fn per_seed<T: Send>(seeds: &[u64], f: impl Fn(u64) -> T + Sync) -> Vec<T> {
+    let workers = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .clamp(1, seeds.len().max(1));
+    let chunk = seeds.len().div_ceil(workers).max(1);
+    let f = &f;
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = seeds
+            .chunks(chunk)
+            .map(|part| scope.spawn(move || part.iter().map(|&s| f(s)).collect::<Vec<T>>()))
+            .collect();
+        handles
+            .into_iter()
+            .flat_map(|h| h.join().expect("a seed run panicked"))
+            .collect()
+    })
+}
+
+/// The Ridge Handoff check (spec §8.1, §13) over seeds `first .. first + seeds`.
+pub fn handoff(bundle: &Arc<ScenarioBundle>, first: u64, seeds: u64) -> HandoffSummary {
+    let list: Vec<u64> = (first..first + seeds).collect();
+    HandoffSummary::of(per_seed(&list, |seed| ridge_crossing(bundle, seed)))
+}
+
+/// The Ridge Handoff world generated with a ridge `height_m` high, for the tall-ridge diagnostic
+/// (`skein handoff --ridge-height`). The committed world is 150 m.
+pub fn ridge_world(height_m: f64) -> Result<ScenarioBundle, CliError> {
+    if !(height_m.is_finite() && height_m > 0.0 && height_m <= 1000.0) {
+        return Err(CliError(format!(
+            "--ridge-height must be in (0, 1000] m, found {height_m}"
+        )));
+    }
+    Ok(ridge_handoff_bundle_with(height_m))
+}
+
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SeedCustody {
+    pub seed: u64,
+    pub custody_fraction: f64,
+}
+
+/// The mean custody fraction over seeds `1..=seeds`, run to each scenario's full duration, under
+/// the evaluator's custody rule (spec §13: the Valley Watch threshold).
+#[derive(Debug, PartialEq, Serialize)]
+pub struct CustodyCheck {
+    pub scenario: String,
+    pub rule: CustodyRule,
+    pub seeds: Vec<SeedCustody>,
+    pub mean: f64,
+    pub threshold: f64,
+    pub passed: bool,
+}
+
+pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -> CustodyCheck {
+    let list: Vec<u64> = (1..=seeds).collect();
+    let ticks = bundle.duration_ticks();
+    let seeds: Vec<SeedCustody> = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        for _ in 0..ticks {
+            sim.step();
+        }
+        SeedCustody {
+            seed,
+            custody_fraction: sim.evaluation().custody_fraction,
+        }
+    });
+    let mean = seeds.iter().map(|s| s.custody_fraction).sum::<f64>() / seeds.len().max(1) as f64;
+    CustodyCheck {
+        scenario: bundle.scenario.name.clone(),
+        rule: CUSTODY_RULE,
+        seeds,
+        mean,
+        threshold,
+        passed: mean >= threshold,
+    }
+}
+
 #[allow(
     clippy::disallowed_methods,
     reason = "benchmark timing is measurement, not simulation"
@@ -318,14 +401,22 @@ pub fn bench_los(
     }
 }
 
+/// Every generated world: its name and files.
+pub fn test_worlds() -> [(&'static str, TestWorldFiles); 4] {
+    [
+        ("test-ridges", test_ridges_files()),
+        ("straight-road", straight_road_files()),
+        ("ridge-handoff", ridge_handoff_files()),
+        ("crossing", crossing_files()),
+    ]
+}
+
 /// Write the synthetic test worlds into `scenarios_dir` (normally the repository's `scenarios/`).
 pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> {
-    let mut written = write_world(scenarios_dir, "test-ridges", &test_ridges_files())?;
-    written.extend(write_world(
-        scenarios_dir,
-        "straight-road",
-        &straight_road_files(),
-    )?);
+    let mut written = Vec::new();
+    for (name, files) in test_worlds() {
+        written.extend(write_world(scenarios_dir, name, &files)?);
+    }
     Ok(written)
 }
 

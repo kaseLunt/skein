@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import { DRONE_STRIDE, HEADING_OFFSET, alphaAt, interpolateInto } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { headingToYaw } from './coords';
+import { COLORS } from './palette';
 
 export function Drones({ session }: { session: SessionInfo }) {
   const mesh = useRef<THREE.InstancedMesh>(null);
@@ -36,7 +37,7 @@ export function Drones({ session }: { session: SessionInfo }) {
 
   return (
     <instancedMesh ref={mesh} args={[geometry, undefined, count]} frustumCulled={false}>
-      <meshBasicMaterial color="#4da3ff" />
+      <meshBasicMaterial color={COLORS.friendly} />
     </instancedMesh>
   );
 }

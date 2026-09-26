@@ -14,7 +14,8 @@
       "e": 2000.0,
       "n": 500.0
     },
-    "launch_radius": 100.0
+    "launch_radius": 100.0,
+    "policy": "patrol"
   },
   "vehicles": {
     "count": 1
@@ -26,16 +27,22 @@
     },
     "radius": 1800.0
   },
+  "areas": [],
   "drone": {
-    "cruise_speed": 18.0,
-    "max_speed": 25.0,
-    "max_accel": 4.0,
-    "max_turn_rate": 1.0471975511965979,
-    "max_climb": 5.0,
-    "max_descent": 5.0,
+    "cruise_speed": 15.0,
+    "max_speed": 20.0,
+    "max_accel": 5.0,
+    "max_climb": 6.0,
+    "max_descent": 4.0,
     "min_agl": 60.0,
+    "min_operating_agl": 120.0,
     "search_agl": 250.0,
-    "max_agl": 400.0
+    "max_agl": 400.0,
+    "observation_agl": [
+      150.0,
+      250.0,
+      350.0
+    ]
   },
   "sensor": {
     "max_range_m": 1500.0,
@@ -53,6 +60,37 @@
     "confirm_window": 3,
     "drone_drop_s": 15.0,
     "station_drop_s": 30.0,
-    "report_period_s": 0.5
+    "report_period_s": 0.5,
+    "identity_gate": 18.4207
+  },
+  "search": {
+    "cell_m": 100.0,
+    "gossip_period_s": 1.0,
+    "footprint_m": 600.0,
+    "footprint_stride": 2,
+    "travel_scale_m": 1000.0,
+    "teammate_radius_m": 600.0,
+    "teammate_factor": 0.25,
+    "reselect_ratio": 1.5,
+    "staleness_half_s": 300.0
+  },
+  "custody": {
+    "round_period_s": 1.0,
+    "lease_s": 5.0,
+    "hysteresis": 0.1,
+    "continuity": 0.05,
+    "outside_priority": 0.5,
+    "high_priority": 2.0,
+    "horizon_s": 20.0,
+    "sample_s": 2.0,
+    "ring_radii_m": [
+      350.0,
+      700.0
+    ],
+    "ring_bearings": 8,
+    "travel_scale_m": 500.0,
+    "bid_radius_m": 3000.0,
+    "handover_timeout_s": 30.0,
+    "planning_margin_deg": 3.0
   }
 }

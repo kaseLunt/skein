@@ -43,14 +43,41 @@ pub struct TrackReport {
     pub source: NodeId,
 }
 
+/// One custody slot (spec §6.5): slot `index` of track `track`. Every confirmed track has slot 0;
+/// a high-priority track also has slot 1.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct SlotId {
+    pub track: TrackId,
+    pub index: u8,
+}
+
+/// A drone's latest claim in the custody auction: the slot it bids for or holds and its bid,
+/// stamped with the tick it made the claim. `slot: None` withdraws every earlier claim.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Claim {
+    pub holder: NodeId,
+    pub slot: Option<SlotId>,
+    pub bid: f64,
+    pub tick: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Payload {
     /// A drone's own-state report at 1 Hz. The operator's picture of its fleet comes only from these.
     Heartbeat { pos: Vec3, vel: Vec3 },
     /// Operator intent relayed by the ground station. Higher `seq` supersedes lower.
     PatrolArea { area: PatrolArea, seq: u64 },
-    /// A confirmed track, broadcast at 2 Hz by drones that are observing it.
+    /// A confirmed track, broadcast at 2 Hz by its custodians and by drones observing a track
+    /// nobody has claimed.
     TrackReport(TrackReport),
+    /// Coverage gossip at 1 Hz (spec §6.4): the grid cells the sender observed at `tick`.
+    Coverage { tick: u64, cells: Vec<u32> },
+    /// Allocation gossip at 1 Hz (spec §6.5): the sender's own claim and the winning claims it
+    /// knows, and the search goal it is flying to, if any.
+    Allocation {
+        claims: Vec<Claim>,
+        search: Option<Vec2>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -124,5 +151,48 @@ mod tests {
         };
         let json = serde_json::to_string(&msg).unwrap();
         assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), msg);
+    }
+
+    #[test]
+    fn slots_order_by_track_then_index() {
+        let slot = |origin, seq, index| SlotId {
+            track: TrackId { origin, seq },
+            index,
+        };
+        assert!(slot(1, 0, 1) < slot(1, 1, 0));
+        assert!(slot(1, 1, 0) < slot(1, 1, 1));
+        assert!(slot(1, 9, 1) < slot(2, 0, 0));
+    }
+
+    #[test]
+    fn gossip_messages_survive_a_round_trip() {
+        let claim = Claim {
+            holder: 4,
+            slot: Some(SlotId {
+                track: TrackId { origin: 2, seq: 7 },
+                index: 0,
+            }),
+            bid: 0.625,
+            tick: 90,
+        };
+        for payload in [
+            Payload::Coverage {
+                tick: 90,
+                cells: vec![3, 4, 5, 107],
+            },
+            Payload::Allocation {
+                claims: vec![claim],
+                search: Some(Vec2::new(150.0, 250.0)),
+            },
+        ] {
+            let msg = Message {
+                from: 4,
+                to: Dest::Broadcast,
+                sent_tick: 90,
+                payload,
+            };
+            let json = serde_json::to_string(&msg).unwrap();
+            assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), msg);
+        }
     }
 }

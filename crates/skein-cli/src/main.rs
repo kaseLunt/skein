@@ -1,6 +1,6 @@
 use skein_cli::{
-    CliError, bench_los, bench_steps, digest_stream, load_bundle, read_inputs, run,
-    write_test_world,
+    CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
+    read_inputs, ridge_world, run, write_test_world,
 };
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -14,6 +14,8 @@ commands:
   digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
   bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
+  handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
+  check-custody --scenario FILE --seeds N --min F
   gen-test-tile --out DIR
   help";
 
@@ -127,6 +129,57 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 flags.number("seed", 1u64)?,
             );
             emit(to_json(&result), None)
+        }
+        "handoff" => {
+            flags.accept(
+                command,
+                &["scenario", "ridge-height", "seeds", "first", "min"],
+            )?;
+            // The committed scenario is the gate; a generated taller ridge is the diagnostic.
+            let bundle = Arc::new(match (flags.get("scenario"), flags.get("ridge-height")) {
+                (Some(path), None) => load_bundle(Path::new(path))?,
+                (None, Some(_)) => ridge_world(flags.number("ridge-height", 0.0f64)?)?,
+                _ => {
+                    return Err(CliError(format!(
+                        "handoff needs exactly one of --scenario and --ridge-height\n\n{USAGE}"
+                    )));
+                }
+            });
+            let min = flags.number("min", 0.95f64)?;
+            let s = handoff(
+                &bundle,
+                flags.number("first", 1u64)?,
+                flags.number("seeds", 100u64)?,
+            );
+            emit(to_json(&s), None)?;
+            if s.success_fraction < min {
+                return Err(CliError(format!(
+                    "ridge handoff succeeded in {} of {} seeds ({}), below {min}",
+                    s.successes, s.seeds, s.success_fraction
+                )));
+            }
+            Ok(())
+        }
+        "check-custody" => {
+            flags.accept(command, &["scenario", "seeds", "min"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let min: f64 = flags
+                .required("min")?
+                .parse()
+                .map_err(|_| CliError("--min: not a number".into()))?;
+            let seeds: u64 = flags
+                .required("seeds")?
+                .parse()
+                .map_err(|_| CliError("--seeds: not a number".into()))?;
+            let c = check_custody(&bundle, seeds, min);
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "mean custody fraction {} over {seeds} seeds is below the threshold {min}",
+                    c.mean
+                )));
+            }
+            Ok(())
         }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;

@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 /** Colours carry meaning and are defined once (spec §9 rule 1). */
 export const COLORS = {
+  /** Own drones and their custody links: friendly. */
+  friendly: '#4da3ff',
   /** A fresh operator track: a ground vehicle of unknown affiliation. */
   trackFresh: '#e8c547',
   /** The same track at the end of the staleness ramp: needs attention. */

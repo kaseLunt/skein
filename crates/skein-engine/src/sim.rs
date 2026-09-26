@@ -3,34 +3,52 @@
 use crate::channel::{ChannelModel, IdealChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
-use crate::scenario::ScenarioBundle;
+use crate::scenario::{Policy, ScenarioBundle};
 use crate::sensing::{self, SensingInput};
 use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
-use skein_autonomy::{DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
+use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::{CellGrid, area_priority};
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
-    DecisionRecord, Intents, LocalView, MissionPublic, MotionCommand, NavState, PublicMap,
+    DecisionRecord, Intents, LocalView, MissionPublic, MotionCommand, NavState, PublicMap, Reason,
     StationIntents, StationView,
 };
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// The decision policy running on a drone. New policies (M1 custody, M5 baselines) are new variants.
+/// The decision policy running on a drone. New policies (M5 baselines) are new variants.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum DroneBrain {
     Patrol(PatrolBrain),
+    Custody(CustodyBrain),
 }
 
 impl DroneBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
         match self {
             Self::Patrol(b) => b.decide(view, out),
+            Self::Custody(b) => b.decide(view, out),
+        }
+    }
+
+    /// The drone's tracks and fusion state.
+    pub fn perception(&self) -> &skein_autonomy::Perception {
+        match self {
+            Self::Patrol(b) => b.perception(),
+            Self::Custody(b) => b.perception(),
+        }
+    }
+
+    pub fn custody(&self) -> Option<&CustodyBrain> {
+        match self {
+            Self::Patrol(_) => None,
+            Self::Custody(b) => Some(b),
         }
     }
 }
@@ -57,6 +75,8 @@ pub struct Metrics {
     /// Messages and bytes sent by each node; index = node id (0 is the ground station).
     pub sent_by_node: Vec<u64>,
     pub bytes_by_node: Vec<u64>,
+    /// Custody slots that changed hands: a drone won a slot another drone held (spec §6.6).
+    pub custody_transfers: u64,
 }
 
 impl Metrics {
@@ -144,6 +164,11 @@ pub struct Sim {
 impl Sim {
     pub fn new(bundle: Arc<ScenarioBundle>, seed: u64) -> Self {
         let sc = &bundle.scenario;
+        let grid = CellGrid::covering(
+            bundle.terrain.width_m(),
+            bundle.terrain.depth_m(),
+            sc.search.cell_m,
+        );
         let drones: Vec<DroneSlot> = (1..=sc.fleet.count)
             .map(|id| {
                 let key = u64::from(id);
@@ -158,7 +183,10 @@ impl Sim {
                         pos,
                         vel: Vec3::ZERO,
                     },
-                    brain: DroneBrain::Patrol(PatrolBrain::new(sc.patrol)),
+                    brain: match sc.fleet.policy {
+                        Policy::Patrol => DroneBrain::Patrol(PatrolBrain::new(sc.patrol)),
+                        Policy::Custody => DroneBrain::Custody(CustodyBrain::new(&grid)),
+                    },
                     command: None,
                     record: DecisionRecord::default(),
                     rng_key: AgentKey::derive(seed, id),
@@ -166,12 +194,9 @@ impl Sim {
             })
             .collect();
         let vehicles = (0..sc.vehicles.count)
-            .map(|i| vehicles::spawn(&bundle.roads, seed, i))
+            .map(|i| vehicles::spawn(&bundle.roads, &sc.vehicles.start_edges, seed, i))
             .collect();
-        let mission = MissionPublic {
-            ground_station: sc.ground_station,
-            initial_patrol: sc.patrol,
-        };
+        let mission = MissionPublic::new(sc.ground_station, sc.patrol, sc.areas.clone(), grid);
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
         Self {
@@ -294,6 +319,8 @@ impl Sim {
         let params = &bundle.scenario.drone;
         let sensor = &bundle.scenario.sensor;
         let tracking = &bundle.scenario.tracking;
+        let search = &bundle.scenario.search;
+        let custody = &bundle.scenario.custody;
         let seed = self.state.seed;
         let st = &mut self.state;
 
@@ -367,6 +394,8 @@ impl Sim {
                 params,
                 sensor,
                 tracking,
+                search,
+                custody,
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];
@@ -377,6 +406,11 @@ impl Sim {
         // 6. Apply every drone's intents together.
         for (d, out) in st.drones.iter_mut().zip(self.intents.iter_mut()) {
             d.command = out.motion;
+            if out.record.last_change_tick == t
+                && matches!(out.record.reason, Reason::Won { from: Some(_), .. })
+            {
+                st.metrics.custody_transfers += 1;
+            }
             d.record = out.record.clone();
             for o in out.outbox.drain(..) {
                 let msg = Message {
@@ -422,6 +456,8 @@ impl Sim {
                 .map(|(v, &pos)| VehicleTruth {
                     pos,
                     vel: vehicles::velocity(v, roads),
+                    in_area: self.mission.areas.is_empty()
+                        || area_priority(&self.mission.areas, pos).is_some(),
                 }),
         );
         st.evaluator.update(
@@ -440,8 +476,9 @@ impl Sim {
     }
 }
 
-/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state).
-const SNAPSHOT_FORMAT: u32 = 2;
+/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state; 3: M1b's
+/// custody brain, track identity state and decision records).
+const SNAPSHOT_FORMAT: u32 = 3;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
@@ -564,6 +601,7 @@ mod tests {
     fn patrol_area(s: &Sim, id: NodeId) -> PatrolArea {
         match &s.drone(id).unwrap().brain {
             DroneBrain::Patrol(b) => b.area(),
+            DroneBrain::Custody(_) => panic!("test-ridges patrols"),
         }
     }
 
@@ -703,9 +741,7 @@ mod tests {
             let mut pictures: Vec<&[Track]> = s
                 .drones()
                 .iter()
-                .map(|d| match &d.brain {
-                    DroneBrain::Patrol(b) => b.perception().tracks(),
-                })
+                .map(|d| d.brain.perception().tracks())
                 .collect();
             pictures.push(s.operator_picture());
             for tracks in pictures {
@@ -850,6 +886,109 @@ mod tests {
             seeking.schedule(s.clone()).unwrap();
         }
         assert_eq!(digests(&mut seeking, 1000), digests(&mut direct, 1000));
+    }
+
+    fn custody_sim(seed: u64) -> Sim {
+        Sim::new(Arc::new(crate::testworld::crossing_bundle()), seed)
+    }
+
+    #[test]
+    fn custody_decisions_do_not_depend_on_iteration_order() {
+        let mut forward = custody_sim(3);
+        let mut reversed = custody_sim(3);
+        reversed.decide_reversed = true;
+        for _ in 0..1200 {
+            forward.step();
+            reversed.step();
+        }
+        assert!(forward.drones().iter().any(|d| d.record.slot.is_some()));
+        assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn a_custody_world_resumes_identically_from_a_snapshot() {
+        let mut a = custody_sim(6);
+        for _ in 0..900 {
+            a.step();
+        }
+        let snap = a.snapshot();
+        let rest_a = digests(&mut a, 600);
+        let mut b = custody_sim(6);
+        b.load_snapshot(&snap).unwrap();
+        assert_eq!(digests(&mut b, 600), rest_a);
+    }
+
+    #[test]
+    fn the_drone_query_carries_the_decision_record() {
+        let mut s = custody_sim(1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let custodian = s
+            .drones()
+            .iter()
+            .find(|d| d.record.slot.is_some())
+            .expect("someone holds a slot after a minute")
+            .id;
+        let json = serde_json::to_value(s.drone_info(custodian).unwrap()).unwrap();
+        let record = &json["record"];
+        assert!(matches!(
+            record["activity"].as_str(),
+            Some("Custody" | "Handover")
+        ));
+        assert!(record["slot"]["track"]["origin"].is_u64());
+        let alternatives = record["alternatives"].as_array().unwrap();
+        assert!((1..=3).contains(&alternatives.len()));
+        let hold = &alternatives[0]["Hold"];
+        for key in ["priority", "visibility", "travel", "continuity", "score"] {
+            assert!(hold[key].is_f64(), "{key} in {hold}");
+        }
+        assert!(!record["claims"].as_array().unwrap().is_empty());
+        assert!(record["nis"].is_f64());
+        assert!(record["last_change_tick"].as_u64().unwrap() > 0);
+        // A searcher explains its cell choice with the search breakdown.
+        let searcher = s
+            .drones()
+            .iter()
+            .find(|d| d.record.activity == skein_model::view::Activity::Search)
+            .expect("someone searches")
+            .id;
+        let json = serde_json::to_value(s.drone_info(searcher).unwrap()).unwrap();
+        let alternatives = json["record"]["alternatives"].as_array().unwrap();
+        let search = alternatives
+            .iter()
+            .find_map(|a| a.get("Search"))
+            .expect("a searcher's alternatives include a Search entry");
+        for key in ["priority", "travel_cost", "penalty", "score"] {
+            assert!(search[key].is_f64(), "{key} in {search}");
+        }
+    }
+
+    #[test]
+    fn custody_transfers_are_counted_when_a_slot_changes_hands() {
+        // With one drone, no slot ever changes hands: nothing else can bid for the slots this
+        // drone holds, so `custody_transfers` stays 0 over a run of a few thousand ticks.
+        let mut lone = crate::testworld::crossing_bundle();
+        lone.scenario.fleet.count = 1;
+        let mut solo = Sim::new(Arc::new(lone), 1);
+        let mut held = 0;
+        for _ in 0..3000 {
+            solo.step();
+            held += usize::from(solo.drones()[0].record.slot.is_some());
+        }
+        // The lone drone does hold a slot, so the zero below is not vacuous.
+        assert!(held > 0, "the lone drone never held a slot");
+        assert_eq!(solo.metrics().custody_transfers, 0);
+
+        // In the crossing world's full fleet, custody does change hands over the same run.
+        let mut s = custody_sim(1);
+        for _ in 0..3000 {
+            s.step();
+        }
+        assert!(
+            s.metrics().custody_transfers > 0,
+            "custody changes hands in the crossing world"
+        );
     }
 
     #[test]

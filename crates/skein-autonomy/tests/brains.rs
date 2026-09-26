@@ -1,7 +1,8 @@
 use skein_autonomy::{DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::CellGrid;
 use skein_model::msg::{Dest, GROUND_STATION, Message, OperatorInput, PatrolArea, Payload};
-use skein_model::params::{DroneParams, SensorParams, TrackingParams};
+use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::terrain::Terrain;
@@ -16,6 +17,8 @@ struct World {
     params: DroneParams,
     sensor: SensorParams,
     tracking: TrackingParams,
+    search: SearchParams,
+    custody: CustodyParams,
 }
 
 fn world() -> World {
@@ -27,13 +30,17 @@ fn world() -> World {
     World {
         terrain: Terrain::from_heights("flat", 101, 101, 10.0, vec![500.0; 101 * 101]).unwrap(),
         roads: RoadGraph::empty(),
-        mission: MissionPublic {
-            ground_station: Vec2::new(500.0, 500.0),
-            initial_patrol: area,
-        },
+        mission: MissionPublic::new(
+            Vec2::new(500.0, 500.0),
+            area,
+            Vec::new(),
+            CellGrid::covering(1000.0, 1000.0, 100.0),
+        ),
         params: DroneParams::default(),
         sensor: SensorParams::default(),
         tracking: TrackingParams::default(),
+        search: SearchParams::default(),
+        custody: CustodyParams::default(),
     }
 }
 
@@ -56,6 +63,8 @@ fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -
         params: &w.params,
         sensor: &w.sensor,
         tracking: &w.tracking,
+        search: &w.search,
+        custody: &w.custody,
         rng_key: AgentKey::derive(9, id),
     }
 }
@@ -205,10 +214,9 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
     let seqs: Vec<u64> = out
         .outbox
         .iter()
-        .map(|o| match o.payload {
-            Payload::PatrolArea { seq, .. } => seq,
-            Payload::Heartbeat { .. } => panic!("station sends no heartbeats"),
-            Payload::TrackReport(_) => panic!("station sends no track reports"),
+        .map(|o| match &o.payload {
+            Payload::PatrolArea { seq, .. } => *seq,
+            other => panic!("the station sends only patrol areas, found {other:?}"),
         })
         .collect();
     assert_eq!(seqs, vec![1, 2]);

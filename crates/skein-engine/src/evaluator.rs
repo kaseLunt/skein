@@ -1,10 +1,9 @@
 //! The evaluator (spec §6.8): measures the operator picture against truth after every tick. It
 //! lives in the engine, which alone sees truth, and nothing in the simulation reads it back.
 //!
-//! Custody follows spec §6.8 literally: a track holds a vehicle when the vehicle's true position
-//! is inside the track's own 3σ gate. The gate grows with the track's covariance, so an old track
-//! with a wide covariance can hold a vehicle hundreds of metres away. Whether to cap track age
-//! for custody is an owner / M1b decision to make before the M1 custody threshold is fixed.
+//! Custody: a track holds a vehicle when the vehicle's true position is inside the track's own 3σ
+//! gate (spec §6.8) and the track passes `CUSTODY_RULE` (an owner decision, see its comment). The
+//! other candidate rules' custody fractions are reported beside the selected one.
 //!
 //! NEES is sampled only while the vehicle is held, that is with its true position inside the 3σ
 //! gate of its associated operator track. That truncates the overconfident tail, so the reported
@@ -21,9 +20,51 @@ use skein_model::stats::mean_bounds_95;
 use std::collections::BTreeMap;
 
 /// A vehicle is held when a track contains its true position within Mahalanobis distance 3
-/// ("inside its 3σ gate") and the vehicle–track assignment pairs them. The distance is scaled by
-/// the track's own covariance, with no cap on track age (see the module comment).
+/// ("inside its 3σ gate"), the track passes the custody rule, and the vehicle–track assignment
+/// pairs them.
 pub const CUSTODY_GATE: f64 = 9.0;
+
+/// Which operator tracks can hold a vehicle, beyond the 3σ gate.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum CustodyRule {
+    /// Spec §6.8 literally: the 3σ gate alone. An old track's gate grows with its covariance, so
+    /// it can hold a vehicle hundreds of metres away.
+    ThreeSigma,
+    /// The 3σ gate, and a contributing measurement at most `max_age_s` old.
+    MaxAge { max_age_s: f64 },
+    /// The 3σ gate, and a position standard deviation (largest axis) of at most `max_sigma_m`.
+    MaxSigma { max_sigma_m: f64 },
+}
+
+impl CustodyRule {
+    /// Whether `t` may hold a vehicle at `now` under this rule (the 3σ gate is tested separately).
+    pub fn admits(&self, t: &Track, now: u64, dt: f64) -> bool {
+        match *self {
+            Self::ThreeSigma => true,
+            Self::MaxAge { max_age_s } => now.saturating_sub(t.meas_tick) as f64 * dt <= max_age_s,
+            Self::MaxSigma { max_sigma_m } => {
+                let [[a, b], [_, c]] = t.est.pos_cov();
+                let half = 0.5 * (a - c);
+                let largest = 0.5 * (a + c) + (half * half + b * b).sqrt();
+                largest <= max_sigma_m * max_sigma_m
+            }
+        }
+    }
+}
+
+/// Owner decision (M1b plan review, 2026-09-25): the custody rule behind every custody figure,
+/// breaks, identity changes, NEES sampling and position error. The M1 Valley Watch threshold is
+/// set from the baseline measured under this rule.
+pub const CUSTODY_RULE: CustodyRule = CustodyRule::MaxAge { max_age_s: 5.0 };
+
+/// Every candidate rule; `Evaluation::custody_by_rule` reports each one's custody fraction.
+pub const CUSTODY_RULES: [CustodyRule; 5] = [
+    CustodyRule::ThreeSigma,
+    CustodyRule::MaxAge { max_age_s: 5.0 },
+    CustodyRule::MaxAge { max_age_s: 10.0 },
+    CustodyRule::MaxSigma { max_sigma_m: 25.0 },
+    CustodyRule::MaxSigma { max_sigma_m: 50.0 },
+];
 /// NEES is sampled this far apart (5 s), long enough for the samples to be treated as
 /// independent when the chi-square bounds are computed, and only while the vehicle is held (see
 /// the module comment).
@@ -39,15 +80,18 @@ pub const CROWDED_M: f64 = 100.0;
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
 
-/// One vehicle's true ground position and velocity.
+/// One vehicle's true ground position and velocity, and whether it is inside a mission area.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct VehicleTruth {
     pub pos: Vec2,
     pub vel: Vec2,
+    pub in_area: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct VehicleRecord {
+    /// First tick inside a mission area (spec §6.8: time to first detection counts from it).
+    pub first_in_area_tick: Option<u64>,
     pub first_detection_tick: Option<u64>,
     pub first_held_tick: Option<u64>,
     pub held_ticks: u64,
@@ -98,7 +142,10 @@ impl Histogram {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Evaluator {
     ticks: u64,
+    rule: CustodyRule,
     vehicles: Vec<VehicleRecord>,
+    /// Held ticks per vehicle under each of `CUSTODY_RULES`.
+    held_by_rule: Vec<Vec<u64>>,
     /// The vehicle each identity in the operator picture last held.
     last_vehicle: BTreeMap<TrackId, u32>,
     nees_steady: NeesAccumulator,
@@ -107,12 +154,45 @@ pub struct Evaluator {
     age: Histogram,
 }
 
+impl Default for CustodyRule {
+    fn default() -> Self {
+        CUSTODY_RULE
+    }
+}
+
 impl Evaluator {
     pub fn new(vehicles: usize) -> Self {
+        Self::with_rule(vehicles, CUSTODY_RULE)
+    }
+
+    pub fn with_rule(vehicles: usize, rule: CustodyRule) -> Self {
         Self {
+            rule,
             vehicles: vec![VehicleRecord::default(); vehicles],
+            held_by_rule: vec![vec![0; vehicles]; CUSTODY_RULES.len()],
             ..Self::default()
         }
+    }
+
+    /// The vehicle–track pairs under `rule`: for each vehicle, the index of its holding track.
+    fn pairs(
+        rule: CustodyRule,
+        tick: u64,
+        dt: f64,
+        truth: &[VehicleTruth],
+        picture: &[Track],
+    ) -> Vec<Option<usize>> {
+        assign(truth.len(), picture.len(), |v, t| {
+            let track = &picture[t];
+            if !rule.admits(track, tick, dt) {
+                return None;
+            }
+            let d = [
+                truth[v].pos.e - track.est.x[0],
+                truth[v].pos.n - track.est.x[1],
+            ];
+            linalg::mahalanobis2(&d, &track.est.pos_cov()).filter(|&d2| d2 <= CUSTODY_GATE)
+        })
     }
 
     pub fn vehicles(&self) -> &[VehicleRecord] {
@@ -130,15 +210,22 @@ impl Evaluator {
         detected: &[bool],
     ) {
         self.ticks += 1;
-        let pairs = assign(truth.len(), picture.len(), |v, t| {
-            let d = [
-                truth[v].pos.e - picture[t].est.x[0],
-                truth[v].pos.n - picture[t].est.x[1],
-            ];
-            linalg::mahalanobis2(&d, &picture[t].est.pos_cov()).filter(|&d2| d2 <= CUSTODY_GATE)
-        });
+        for (k, rule) in CUSTODY_RULES.iter().enumerate() {
+            for (v, pick) in Self::pairs(*rule, tick, dt, truth, picture)
+                .iter()
+                .enumerate()
+            {
+                if pick.is_some() {
+                    self.held_by_rule[k][v] += 1;
+                }
+            }
+        }
+        let pairs = Self::pairs(self.rule, tick, dt, truth, picture);
         for (v, rec) in self.vehicles.iter_mut().enumerate() {
             let now = truth[v];
+            if now.in_area && rec.first_in_area_tick.is_none() {
+                rec.first_in_area_tick = Some(tick);
+            }
             let crowded = truth
                 .iter()
                 .enumerate()
@@ -218,6 +305,11 @@ impl Evaluator {
             .map(|(v, r)| VehicleSummary {
                 vehicle: v as u32,
                 custody_fraction: r.held_ticks as f64 / ticks,
+                first_in_area_s: r.first_in_area_tick.map(|k| k as f64 * dt),
+                time_to_first_detection_s: r
+                    .first_in_area_tick
+                    .zip(r.first_detection_tick)
+                    .map(|(entry, seen)| seen.saturating_sub(entry) as f64 * dt),
                 first_detection_s: r.first_detection_tick.map(|k| k as f64 * dt),
                 first_held_s: r.first_held_tick.map(|k| k as f64 * dt),
                 breaks: r.breaks,
@@ -228,9 +320,32 @@ impl Evaluator {
             })
             .collect();
         let n = vehicles.len().max(1) as f64;
+        let entered: Vec<&VehicleSummary> = vehicles
+            .iter()
+            .filter(|v| v.first_in_area_s.is_some())
+            .collect();
+        let found: Vec<f64> = entered
+            .iter()
+            .filter_map(|v| v.time_to_first_detection_s)
+            .collect();
         Evaluation {
             ticks: self.ticks,
+            custody_rule: self.rule,
             custody_fraction: vehicles.iter().map(|v| v.custody_fraction).sum::<f64>() / n,
+            custody_by_rule: CUSTODY_RULES
+                .iter()
+                .zip(&self.held_by_rule)
+                .map(|(rule, held)| RuleCustody {
+                    rule: *rule,
+                    custody_fraction: held.iter().map(|&h| h as f64 / ticks).sum::<f64>() / n,
+                })
+                .collect(),
+            time_to_first_detection: DetectionSummary {
+                entered: entered.len() as u64,
+                detected: found.len() as u64,
+                mean_s: (!found.is_empty()).then(|| found.iter().sum::<f64>() / found.len() as f64),
+                max_s: found.iter().copied().reduce(f64::max),
+            },
             breaks: vehicles.iter().map(|v| v.breaks).sum(),
             id_changes: vehicles.iter().map(|v| v.id_changes).sum(),
             swaps: vehicles.iter().map(|v| v.swaps).sum(),
@@ -248,6 +363,9 @@ impl Evaluator {
 pub struct VehicleSummary {
     pub vehicle: u32,
     pub custody_fraction: f64,
+    /// When the vehicle first entered a mission area, and how long it then took to detect it.
+    pub first_in_area_s: Option<f64>,
+    pub time_to_first_detection_s: Option<f64>,
     pub first_detection_s: Option<f64>,
     pub first_held_s: Option<f64>,
     pub breaks: u64,
@@ -307,12 +425,34 @@ impl HistogramSummary {
     }
 }
 
+/// One custody rule's custody fraction.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct RuleCustody {
+    pub rule: CustodyRule,
+    pub custody_fraction: f64,
+}
+
+/// Time to first detection from first entry into a mission area (spec §6.8), over the vehicles
+/// that entered one.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct DetectionSummary {
+    pub entered: u64,
+    pub detected: u64,
+    pub mean_s: Option<f64>,
+    pub max_s: Option<f64>,
+}
+
 /// What `skein run` reports about tracking quality.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct Evaluation {
     pub ticks: u64,
+    /// The custody rule behind `custody_fraction` and every per-vehicle figure.
+    pub custody_rule: CustodyRule,
     /// Mean over vehicles of the fraction of ticks each vehicle was held.
     pub custody_fraction: f64,
+    /// The custody fraction under every candidate rule.
+    pub custody_by_rule: Vec<RuleCustody>,
+    pub time_to_first_detection: DetectionSummary,
     pub breaks: u64,
     pub id_changes: u64,
     pub swaps: u64,
@@ -355,6 +495,7 @@ mod tests {
         VehicleTruth {
             pos: Vec2::new(e, 0.0),
             vel: Vec2::new(ve, 0.0),
+            in_area: true,
         }
     }
 
@@ -387,6 +528,59 @@ mod tests {
         let s = ev.summary(DT);
         assert_eq!(s.custody_fraction, 0.5);
         assert_eq!(s.vehicles[0].first_held_s, Some(0.1));
+    }
+
+    #[test]
+    fn custody_rules_differ_only_in_which_tracks_may_hold() {
+        // One vehicle; a track 10 m off with σ = 5 m, last measured 8 s ago.
+        let v = [truth(100.0, 0.0)];
+        let old = [track(id(1, 0), Vec2::new(110.0, 0.0), Vec2::ZERO, 20)];
+        let held = |rule| {
+            let mut ev = Evaluator::with_rule(1, rule);
+            ev.update(100, DT, &v, &old, &[false]);
+            ev.summary(DT).custody_fraction
+        };
+        assert_eq!(held(CustodyRule::ThreeSigma), 1.0);
+        assert_eq!(held(CustodyRule::MaxAge { max_age_s: 10.0 }), 1.0);
+        assert_eq!(held(CustodyRule::MaxAge { max_age_s: 5.0 }), 0.0);
+        assert_eq!(held(CustodyRule::MaxSigma { max_sigma_m: 5.0 }), 1.0);
+        assert_eq!(held(CustodyRule::MaxSigma { max_sigma_m: 4.9 }), 0.0);
+        // Every candidate rule is reported beside the selected one.
+        let mut ev = Evaluator::with_rule(1, CustodyRule::ThreeSigma);
+        ev.update(100, DT, &v, &old, &[false]);
+        let s = ev.summary(DT);
+        assert_eq!(s.custody_rule, CustodyRule::ThreeSigma);
+        let by: Vec<(CustodyRule, f64)> = s
+            .custody_by_rule
+            .iter()
+            .map(|r| (r.rule, r.custody_fraction))
+            .collect();
+        assert_eq!(by.len(), CUSTODY_RULES.len());
+        assert!(by.contains(&(CustodyRule::MaxAge { max_age_s: 5.0 }, 0.0)));
+        assert!(by.contains(&(CustodyRule::ThreeSigma, 1.0)));
+    }
+
+    #[test]
+    fn time_to_first_detection_counts_from_first_entry_into_a_mission_area() {
+        let mut ev = Evaluator::new(3);
+        let at = |in_area| VehicleTruth {
+            in_area,
+            ..truth(0.0, 0.0)
+        };
+        // Vehicle 0 enters an area at tick 10 and is detected at 25; vehicle 1 is detected at 5,
+        // before it enters at 30 (time 0); vehicle 2 never enters and is never detected.
+        for tick in 1..=40u64 {
+            let v = [at(tick >= 10), at(tick >= 30), at(false)];
+            ev.update(tick, DT, &v, &[], &[tick == 25, tick == 5, false]);
+        }
+        let s = ev.summary(DT);
+        assert_eq!(s.vehicles[0].first_in_area_s, Some(1.0));
+        assert_eq!(s.vehicles[0].time_to_first_detection_s, Some(1.5));
+        assert_eq!(s.vehicles[1].time_to_first_detection_s, Some(0.0));
+        assert_eq!(s.vehicles[2].first_in_area_s, None);
+        let d = &s.time_to_first_detection;
+        assert_eq!((d.entered, d.detected), (2, 2));
+        assert_eq!((d.mean_s, d.max_s), (Some(0.75), Some(1.5)));
     }
 
     #[test]

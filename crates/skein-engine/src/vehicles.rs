@@ -37,15 +37,21 @@ fn speed_for(class: RoadClass, bits: u64) -> f64 {
         .clamp(MIN_SPEED, MAX_SPEED)
 }
 
-/// Place vehicle `id` on the road graph. Scenario validation guarantees a non-empty graph.
-pub fn spawn(roads: &RoadGraph, seed: u64, id: u32) -> VehicleState {
-    let all: Vec<u32> = (0..roads.edges().len() as u32).collect();
-    let long: Vec<u32> = all
-        .iter()
-        .copied()
-        .filter(|&e| roads.edge(e).length() >= MIN_SPAWN_EDGE_M)
-        .collect();
-    let pool = if long.is_empty() { all } else { long };
+/// Place vehicle `id` on the road graph: on one of `start_edges`, or on any edge at least
+/// `MIN_SPAWN_EDGE_M` long when that list is empty. Scenario validation guarantees a non-empty
+/// graph and valid start edges.
+pub fn spawn(roads: &RoadGraph, start_edges: &[u32], seed: u64, id: u32) -> VehicleState {
+    let pool: Vec<u32> = if start_edges.is_empty() {
+        let all: Vec<u32> = (0..roads.edges().len() as u32).collect();
+        let long: Vec<u32> = all
+            .iter()
+            .copied()
+            .filter(|&e| roads.edge(e).length() >= MIN_SPAWN_EDGE_M)
+            .collect();
+        if long.is_empty() { all } else { long }
+    } else {
+        start_edges.to_vec()
+    };
     let key = u64::from(id);
     let pick = |i: u64| draw(seed, Stream::VehicleSpawn, key, 0, i);
     let edge = pool[(pick(0) % pool.len() as u64) as usize];
@@ -146,19 +152,19 @@ mod tests {
     fn spawn_is_deterministic_and_on_the_graph() {
         let b = test_ridges_bundle();
         for id in 0..20 {
-            let v = spawn(&b.roads, 7, id);
-            assert_eq!(v, spawn(&b.roads, 7, id));
+            let v = spawn(&b.roads, &[], 7, id);
+            assert_eq!(v, spawn(&b.roads, &[], 7, id));
             assert!((v.edge as usize) < b.roads.edges().len());
             assert!((0.0..=b.roads.edge(v.edge).length()).contains(&v.s));
         }
-        assert_ne!(spawn(&b.roads, 7, 0), spawn(&b.roads, 8, 0));
+        assert_ne!(spawn(&b.roads, &[], 7, 0), spawn(&b.roads, &[], 8, 0));
     }
 
     #[test]
     fn long_runs_stay_on_the_graph_with_bounded_speed() {
         let b = test_ridges_bundle();
         for id in 0..4 {
-            let mut v = spawn(&b.roads, 3, id);
+            let mut v = spawn(&b.roads, &[], 3, id);
             for _ in 0..20_000 {
                 let before = v.speed;
                 step(&mut v, &b.roads, 3, id, DT);
@@ -177,7 +183,7 @@ mod tests {
     #[test]
     fn velocity_has_the_speed_and_heading_of_the_pose() {
         let b = test_ridges_bundle();
-        let mut v = spawn(&b.roads, 3, 1);
+        let mut v = spawn(&b.roads, &[], 3, 1);
         for _ in 0..3000 {
             step(&mut v, &b.roads, 3, 1, DT);
             let vel = velocity(&v, &b.roads);
@@ -194,7 +200,7 @@ mod tests {
         let b = test_ridges_bundle();
         let mut dwell_ticks = 0;
         for id in 0..8 {
-            let mut v = spawn(&b.roads, 11, id);
+            let mut v = spawn(&b.roads, &[], 11, id);
             for _ in 0..20_000 {
                 step(&mut v, &b.roads, 11, id, DT);
                 if v.dwell_s > 0.0 {
@@ -217,7 +223,7 @@ mod tests {
             )],
         )
         .unwrap();
-        let mut v = spawn(&roads, 1, 0);
+        let mut v = spawn(&roads, &[], 1, 0);
         let mut saw_forward = false;
         let mut saw_backward = false;
         for _ in 0..5_000 {
@@ -235,7 +241,7 @@ mod tests {
         // The same vehicle, once held for 5 s at the start, takes the same route choices: route
         // randomness is keyed to legs, so a delay shifts timing but not the path.
         let b = test_ridges_bundle();
-        let mut a = spawn(&b.roads, 5, 2);
+        let mut a = spawn(&b.roads, &[], 5, 2);
         let mut c = a;
         c.dwell_s = 5.0;
         let mut edges_a = vec![a.edge];

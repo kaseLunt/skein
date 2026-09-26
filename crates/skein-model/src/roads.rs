@@ -87,6 +87,30 @@ impl RoadEdge {
         let d = p1 - p0;
         (p0 + d * ((s - self.cum[i - 1]) / seg), d * (1.0 / seg))
     }
+
+    /// The point of the polyline nearest `p`: its distance from end `a` and its distance from `p`.
+    pub fn nearest(&self, p: Vec2) -> (f64, f64) {
+        let mut best = (0.0, f64::INFINITY);
+        for (i, w) in self.points.windows(2).enumerate() {
+            let d = w[1] - w[0];
+            let len2 = d.dot(d);
+            let t = ((p - w[0]).dot(d) / len2).clamp(0.0, 1.0);
+            let dist = (w[0] + d * t - p).norm();
+            if dist < best.1 {
+                best = (self.cum[i] + t * (self.cum[i + 1] - self.cum[i]), dist);
+            }
+        }
+        best
+    }
+}
+
+/// A point on the road network: an edge and a distance from its `a` end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoadPoint {
+    pub edge: u32,
+    pub s: f64,
+    /// Distance from the query point, m.
+    pub dist: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -240,6 +264,32 @@ impl RoadGraph {
     pub fn total_length(&self) -> f64 {
         self.edges.iter().map(RoadEdge::length).sum()
     }
+
+    /// The road point nearest `p`, ties to the lower edge; `None` for an empty graph.
+    pub fn nearest(&self, p: Vec2) -> Option<RoadPoint> {
+        let mut best: Option<RoadPoint> = None;
+        for (i, e) in self.edges.iter().enumerate() {
+            let (s, dist) = e.nearest(p);
+            if best.is_none_or(|b| dist < b.dist) {
+                best = Some(RoadPoint {
+                    edge: i as u32,
+                    s,
+                    dist,
+                });
+            }
+        }
+        best
+    }
+
+    /// The unit direction in which edge `edge` leaves `node`, one of its ends.
+    pub fn leaving(&self, edge: u32, node: u32) -> Vec2 {
+        let e = self.edge(edge);
+        if e.a == node {
+            e.point_at(0.0).1
+        } else {
+            -e.point_at(e.length()).1
+        }
+    }
 }
 
 #[cfg(test)]
@@ -302,6 +352,31 @@ mod tests {
         assert_eq!(g.total_length(), 150.0);
         assert!(!g.is_empty());
         assert!(RoadGraph::empty().is_empty());
+    }
+
+    #[test]
+    fn nearest_projects_onto_the_closest_edge() {
+        let g = l_shape();
+        let p = g.nearest(Vec2::new(60.0, 7.0)).unwrap();
+        assert_eq!(p.edge, 0);
+        assert!((p.s - 60.0).abs() < 1e-9 && (p.dist - 7.0).abs() < 1e-9);
+        let q = g.nearest(Vec2::new(130.0, 40.0)).unwrap();
+        assert_eq!(q.edge, 1);
+        assert!((q.s - 40.0).abs() < 1e-9 && (q.dist - 30.0).abs() < 1e-9);
+        // Beyond the end of an edge the end point is nearest.
+        let r = g.nearest(Vec2::new(-30.0, -40.0)).unwrap();
+        assert_eq!((r.edge, r.s), (0, 0.0));
+        assert!((r.dist - 50.0).abs() < 1e-9);
+        assert!(RoadGraph::empty().nearest(Vec2::ZERO).is_none());
+    }
+
+    #[test]
+    fn leaving_points_away_from_the_node() {
+        let g = l_shape();
+        assert!(close(g.leaving(0, 0), Vec2::new(1.0, 0.0)));
+        assert!(close(g.leaving(0, 1), Vec2::new(-1.0, 0.0)));
+        assert!(close(g.leaving(1, 1), Vec2::new(0.0, 1.0)));
+        assert!(close(g.leaving(1, 2), Vec2::new(0.0, -1.0)));
     }
 
     #[test]

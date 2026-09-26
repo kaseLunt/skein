@@ -24,12 +24,18 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
   comparisons only for parity and replay.
 - Conventional commits, staged by file name. No Co-Authored-By trailers.
 - README and release-note claims cite a test or a measurement in the repository.
+- Each milestone adds a study note in `docs/study/` modeled on `m1a-sense-and-track.md`: the idea,
+  key equations, tuning, measured results, limits, and interview questions with answers.
 
 ## Commands
 - `cargo test --workspace` · `cargo clippy --workspace --all-targets -- -D warnings` · `cargo fmt --all`
 - `python tools/check_boundary.py` — information boundary between crates
 - `bash tools/parity/parity.sh` — native vs WASM digest parity
 - `bash tools/metrics/summaries.sh` — regenerate the committed per-scenario metrics (CI runs `--check`)
+- `./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` — Ridge Handoff
+- `./target/release/skein handoff --ridge-height 350 --seeds 100 --min 0` — tall-ridge diagnostic (not gated)
+- `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80`
+- `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick and snapshot size (after parity)
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm test && npm run build && npm run smoke`
 - `python tools/terrain/build_tile.py --help` — terrain tiles

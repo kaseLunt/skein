@@ -55,11 +55,74 @@ export interface SessionInfo {
   frameStrides: Record<string, number>;
 }
 
+export interface TrackId {
+  origin: number;
+  seq: number;
+}
+
+/** Mirrors `skein_model::msg::SlotId`. */
+export interface SlotId {
+  track: TrackId;
+  index: number;
+}
+
+/** Mirrors `skein_model::msg::Claim`. */
+export interface Claim {
+  holder: number;
+  slot: SlotId | null;
+  bid: number;
+  tick: number;
+}
+
+export type Activity = 'Idle' | 'Patrol' | 'Search' | 'Custody' | 'Handover';
+
+/** Mirrors `skein_model::view::Reason` (serde externally tagged JSON). */
+export type Reason =
+  | 'None'
+  | 'Started'
+  | 'ReachedWaypoint'
+  | 'NewPatrolArea'
+  | 'ReachedCell'
+  | 'BetterCell'
+  | 'TrackLost'
+  | { Won: { slot: SlotId; from: number | null } }
+  | { Outbid: { by: number; los_loss_s: number | null } }
+  | { HandedOver: { to: number } }
+  | { HandoverTimedOut: { to: number } }
+  | { LeaseExpired: { slot: SlotId } }
+  | { SlotRetired: { slot: SlotId } };
+
+/** Mirrors `skein_model::view::Alternative`. */
+export type Alternative =
+  | { Hold: { slot: SlotId; priority: number; visibility: number; travel: number; continuity: number; score: number } }
+  | {
+      Search: {
+        cell: number;
+        priority: number;
+        staleness_s: number | null;
+        travel_cost: number;
+        penalty: number;
+        score: number;
+      };
+    };
+
+/** Mirrors `skein_model::view::DecisionRecord` (spec §6.7). */
+export interface DecisionRecord {
+  activity: Activity;
+  target: Vec2 | null;
+  slot: SlotId | null;
+  reason: Reason;
+  last_change_tick: number;
+  alternatives: Alternative[];
+  claims: Claim[];
+  nis: number | null;
+}
+
 export interface DroneInfo {
   id: number;
   pos: { e: number; n: number; u: number };
   vel: { e: number; n: number; u: number };
-  record: { activity: 'Idle' | 'Patrol'; target: Vec2 | null; reason: string; last_change_tick: number };
+  record: DecisionRecord;
   command: { goal: Vec2; agl: number; speed: number } | null;
 }
 

@@ -1,0 +1,230 @@
+{
+  "scenario": "Crossing",
+  "seed": 1,
+  "ticks": 6000,
+  "final_digest": "268e6458235221b3a2df00834876554787db1b8527ea9303c09bbd289ef9a345",
+  "drones": 6,
+  "vehicles": 4,
+  "metrics": {
+    "clearance_interventions": 0,
+    "messages_sent": 15589,
+    "messages_delivered": 93528,
+    "inputs_applied": 0,
+    "bytes_sent": 1696036,
+    "sent_by_node": [
+      0,
+      2147,
+      2645,
+      2752,
+      2059,
+      2985,
+      3001
+    ],
+    "bytes_by_node": [
+      0,
+      205435,
+      289350,
+      309507,
+      195955,
+      346646,
+      349143
+    ],
+    "custody_transfers": 14
+  },
+  "load": {
+    "station": {
+      "messages_per_s": 0.0,
+      "bytes_per_s": 0.0
+    },
+    "drone_mean": {
+      "messages_per_s": 4.330277777777778,
+      "bytes_per_s": 471.12111111111113
+    },
+    "drone_max": {
+      "messages_per_s": 5.001666666666667,
+      "bytes_per_s": 581.905
+    },
+    "busiest_drone": 6
+  },
+  "evaluation": {
+    "ticks": 6000,
+    "custody_rule": {
+      "MaxAge": {
+        "max_age_s": 5.0
+      }
+    },
+    "custody_fraction": 0.976,
+    "custody_by_rule": [
+      {
+        "rule": "ThreeSigma",
+        "custody_fraction": 0.9792083333333333
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 5.0
+          }
+        },
+        "custody_fraction": 0.976
+      },
+      {
+        "rule": {
+          "MaxAge": {
+            "max_age_s": 10.0
+          }
+        },
+        "custody_fraction": 0.9792083333333333
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 25.0
+          }
+        },
+        "custody_fraction": 0.9732083333333333
+      },
+      {
+        "rule": {
+          "MaxSigma": {
+            "max_sigma_m": 50.0
+          }
+        },
+        "custody_fraction": 0.9777916666666666
+      }
+    ],
+    "time_to_first_detection": {
+      "entered": 4,
+      "detected": 4,
+      "mean_s": 0.0,
+      "max_s": 0.0
+    },
+    "breaks": 53,
+    "id_changes": 41,
+    "swaps": 31,
+    "crowded_swaps": 31,
+    "nees_steady": {
+      "samples": 414,
+      "mean": 2.0201575477260807,
+      "bounds": [
+        3.7321474775304937,
+        4.277002530563502
+      ],
+      "mean_position": 1.4518732769740879,
+      "bounds_position": [
+        1.8119576295532265,
+        2.1971911504586017
+      ]
+    },
+    "nees_maneuvering": {
+      "samples": 56,
+      "mean": 3.2056132088906915,
+      "bounds": [
+        3.2935246279432553,
+        4.774062028844142
+      ],
+      "mean_position": 2.076256119219608,
+      "bounds_position": [
+        1.5106830998067675,
+        2.556836416700862
+      ]
+    },
+    "position_error_m": {
+      "samples": 23424,
+      "mean": 5.099650008832636,
+      "max": 64.74828297541207,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        13804,
+        7819,
+        1660,
+        129,
+        12,
+        0,
+        0
+      ]
+    },
+    "track_age_s": {
+      "samples": 23602,
+      "mean": 0.3743030251673607,
+      "max": 8.9,
+      "edges": [
+        1.0,
+        2.0,
+        5.0,
+        10.0,
+        20.0,
+        30.0
+      ],
+      "counts": [
+        23303,
+        102,
+        117,
+        80,
+        0,
+        0,
+        0
+      ]
+    },
+    "vehicles": [
+      {
+        "vehicle": 0,
+        "custody_fraction": 0.9821666666666666,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.8,
+        "breaks": 12,
+        "id_changes": 10,
+        "swaps": 7,
+        "crowded_fraction": 0.13866666666666666,
+        "crowded_swaps": 7
+      },
+      {
+        "vehicle": 1,
+        "custody_fraction": 0.9931666666666666,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.5,
+        "breaks": 7,
+        "id_changes": 13,
+        "swaps": 10,
+        "crowded_fraction": 0.07183333333333333,
+        "crowded_swaps": 10
+      },
+      {
+        "vehicle": 2,
+        "custody_fraction": 0.9686666666666667,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.6000000000000001,
+        "breaks": 21,
+        "id_changes": 10,
+        "swaps": 8,
+        "crowded_fraction": 0.23516666666666666,
+        "crowded_swaps": 8
+      },
+      {
+        "vehicle": 3,
+        "custody_fraction": 0.96,
+        "first_in_area_s": 0.1,
+        "time_to_first_detection_s": 0.0,
+        "first_detection_s": 0.1,
+        "first_held_s": 0.7000000000000001,
+        "breaks": 13,
+        "id_changes": 8,
+        "swaps": 6,
+        "crowded_fraction": 0.12566666666666668,
+        "crowded_swaps": 6
+      }
+    ]
+  }
+}

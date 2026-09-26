@@ -1,0 +1,631 @@
+//! The custody brain (spec §6.4–6.7): search the mission areas, bid for custody slots, hold a
+//! slot from the best observation point, hand it over make-before-break, and explain every choice
+//! in a decision record. It owns the same `Perception` as every other node.
+//!
+//! Reporting authority: a drone reports the track it holds or is handing over, and a confirmed
+//! track nobody holds once the track is a report period old (so a custodian's report can reach it
+//! first and give it the custodian's identity). Everyone else stays quiet.
+
+use crate::DroneAutonomy;
+use crate::auction::{ClaimTable, choose, to_beat};
+use crate::forecast::forecast;
+use crate::observe::{ObsPoint, Planner, los_loss_s};
+use crate::patrol::HEARTBEAT_PERIOD_TICKS;
+use crate::search::{Coverage, best_cells, cell_of};
+use crate::track::{Perception, Role, Track};
+use serde::{Deserialize, Serialize};
+use skein_model::geom::Vec2;
+use skein_model::mission::{CellGrid, area_priority};
+use skein_model::msg::{Claim, Dest, NodeId, Payload, SlotId, TrackId};
+use skein_model::params::TrackingParams;
+use skein_model::view::{
+    Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
+};
+use std::collections::BTreeMap;
+
+/// What the drone is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Duty {
+    /// Flying to a stale cell chosen at tick `since`, or hovering when there is none.
+    Search { cell: Option<u32>, since: u64 },
+    /// Holding `slot`, watching from `point`.
+    Custody { slot: SlotId, point: ObsPoint },
+    /// Outbid by `to`: still watching `slot` until `to` reports it, at most until tick `until`.
+    Handover {
+        slot: SlotId,
+        point: ObsPoint,
+        to: NodeId,
+        until: u64,
+    },
+}
+
+const SEARCHING: Duty = Duty::Search {
+    cell: None,
+    since: 0,
+};
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CustodyBrain {
+    perception: Perception,
+    coverage: Coverage,
+    claims: ClaimTable,
+    /// Teammates' announced search goals.
+    teammates: BTreeMap<NodeId, Vec2>,
+    duty: Duty,
+    record: DecisionRecord,
+    /// Coverage updates made so far: selects which footprint subset the next one tests.
+    updates: u64,
+}
+
+impl CustodyBrain {
+    pub fn new(grid: &CellGrid) -> Self {
+        Self {
+            perception: Perception::new(Role::Drone),
+            coverage: Coverage::new(grid),
+            claims: ClaimTable::default(),
+            teammates: BTreeMap::new(),
+            duty: SEARCHING,
+            record: DecisionRecord::default(),
+            updates: 0,
+        }
+    }
+
+    pub fn perception(&self) -> &Perception {
+        &self.perception
+    }
+
+    pub fn coverage(&self) -> &Coverage {
+        &self.coverage
+    }
+
+    pub fn claims(&self) -> &ClaimTable {
+        &self.claims
+    }
+
+    pub fn duty(&self) -> Duty {
+        self.duty
+    }
+
+    /// The slot this drone holds or is handing over.
+    pub fn slot(&self) -> Option<SlotId> {
+        match self.duty {
+            Duty::Search { .. } => None,
+            Duty::Custody { slot, .. } | Duty::Handover { slot, .. } => Some(slot),
+        }
+    }
+
+    fn change(&mut self, tick: u64, reason: Reason) {
+        self.record.reason = reason;
+        self.record.last_change_tick = tick;
+    }
+
+    /// Follow this step's identity changes for the held slot: a report fusion can rename a
+    /// track at any node.
+    fn follow_renames(&mut self) {
+        let renames = self.perception.renames();
+        if let Duty::Custody { slot, .. } | Duty::Handover { slot, .. } = &mut self.duty {
+            for &(old, new) in renames {
+                if slot.track == old {
+                    slot.track = new;
+                }
+            }
+        }
+    }
+
+    /// Follow this step's identity changes for every stored claim (Review Focus 1), once this
+    /// step's inbox is merged: a claim naming the old identity can arrive in the very inbox
+    /// whose report causes the rename, so renaming claims before `ingest` would let `merge`
+    /// (which keeps a claim only when it is strictly newer) store the old identity again, and a
+    /// teammate that renamed the same track would then see the new identity's slot as unclaimed,
+    /// free for it to win before the holder's next round.
+    fn rename_claims(&mut self) {
+        for &(old, new) in self.perception.renames() {
+            self.claims.rename(old, new);
+        }
+    }
+
+    /// Merge teammates' coverage and allocation gossip.
+    fn ingest(&mut self, view: &LocalView<'_>) {
+        for msg in view.inbox {
+            match &msg.payload {
+                Payload::Coverage { tick, cells } => self.coverage.merge(*tick, cells),
+                Payload::Allocation { claims, search } => {
+                    for c in claims {
+                        self.claims.merge(*c);
+                    }
+                    match search {
+                        Some(p) => {
+                            self.teammates.insert(msg.from, *p);
+                        }
+                        None => {
+                            self.teammates.remove(&msg.from);
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Per tick: the held track may have been dropped, and a handover may have completed or
+    /// timed out.
+    fn check_duty(&mut self, view: &LocalView<'_>) {
+        match self.duty {
+            Duty::Search { .. } => {}
+            Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
+                if self.perception.track(slot.track).is_none() =>
+            {
+                self.duty = SEARCHING;
+                self.change(view.tick, Reason::TrackLost);
+            }
+            Duty::Custody { .. } => {}
+            Duty::Handover {
+                slot, to, until, ..
+            } => {
+                if self
+                    .perception
+                    .fused()
+                    .iter()
+                    .any(|&(source, id)| source == to && id == slot.track)
+                {
+                    self.duty = SEARCHING;
+                    self.change(view.tick, Reason::HandedOver { to });
+                } else if view.tick >= until {
+                    self.duty = SEARCHING;
+                    self.change(view.tick, Reason::HandoverTimedOut { to });
+                }
+            }
+        }
+    }
+
+    /// The priority of a track at `pos`, and how many slots it has.
+    fn priority(view: &LocalView<'_>, pos: Vec2) -> (f64, u8) {
+        let p = area_priority(&view.mission.areas, pos).unwrap_or(view.custody.outside_priority);
+        (
+            p,
+            if p >= view.custody.high_priority {
+                2
+            } else {
+                1
+            },
+        )
+    }
+
+    /// Whether `slot`'s index no longer fits the track's current slot count (spec §6.5): a track
+    /// keeps its second slot only while it stays high priority, so its holder releases the slot
+    /// once the track leaves the area that gave it one. Uses the same slot-count computation
+    /// `bid_for_slot` uses, so the two cannot disagree; slot 0 never retires, so no
+    /// make-before-break is needed.
+    fn slot_retired(&self, view: &LocalView<'_>, slot: SlotId) -> bool {
+        let t = self
+            .perception
+            .track(slot.track)
+            .expect("check_duty keeps the held or handed-over track");
+        let (_, slots) = Self::priority(view, t.est.pos());
+        slot.index >= slots
+    }
+
+    /// The forecast path of track `t` (spec §6.6).
+    fn path(view: &LocalView<'_>, t: &Track) -> Vec<Vec2> {
+        let mut path = Vec::new();
+        forecast(
+            view.map.roads,
+            t.est.pos(),
+            t.est.vel(),
+            view.custody.sample_times(),
+            &mut path,
+        );
+        path
+    }
+
+    /// This drone's bid for watching track `t` in `slot`, when it exceeds `floor`: the best
+    /// observation point and the score breakdown (spec §6.5).
+    fn bid(
+        view: &LocalView<'_>,
+        t: &Track,
+        slot: SlotId,
+        floor: f64,
+        holder: bool,
+    ) -> Option<(ObsPoint, Alternative)> {
+        let (priority, _) = Self::priority(view, t.est.pos());
+        let continuity = if holder { view.custody.continuity } else { 0.0 };
+        let scale = priority * (1.0 + continuity);
+        let path = Self::path(view, t);
+        let (point, visibility, travel) =
+            Planner::of(view).best_point(view.nav.pos, &path, floor / scale)?;
+        Some((
+            point,
+            Alternative::Hold {
+                slot,
+                priority,
+                visibility,
+                travel,
+                continuity,
+                score: scale * visibility * travel,
+            },
+        ))
+    }
+
+    /// Whether this drone's own sensor updated `t` within the last second: only then does
+    /// handing its slot over keep anything worth keeping (make-before-break).
+    fn watching(view: &LocalView<'_>, t: &Track) -> bool {
+        t.own_tick
+            .is_some_and(|k| view.tick.saturating_sub(k) <= TrackingParams::ticks(1.0, view.dt))
+    }
+
+    /// Re-fetch the track held in `slot` and bid on it again this round: the custodian's
+    /// continuity-bonus bid when `holder` is `true`, the challenger's bid made while handing
+    /// over when `false`. Pushes the bid's `Alternative` onto `alternatives` (when the planner
+    /// found a point) and returns the track, the point to watch from (the previous `point` when
+    /// it didn't) and the bid's score (0 when it didn't).
+    fn rebid(
+        &self,
+        view: &LocalView<'_>,
+        slot: SlotId,
+        point: ObsPoint,
+        holder: bool,
+        alternatives: &mut Vec<Alternative>,
+    ) -> (Track, ObsPoint, f64) {
+        let t = self
+            .perception
+            .track(slot.track)
+            .expect("check_duty keeps the held or handed-over track")
+            .clone();
+        let (point, bid) = match Self::bid(view, &t, slot, 0.0, holder) {
+            Some((p, alt)) => {
+                alternatives.push(alt);
+                (p, alt.score())
+            }
+            None => (point, 0.0),
+        };
+        (t, point, bid)
+    }
+
+    /// One allocation round (spec §6.5): settle the held slot, then bid for one or search.
+    fn round(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        let c = view.custody;
+        let lease = TrackingParams::ticks(c.lease_s, view.dt);
+        let winners = self.claims.winners(view.tick, lease);
+        let me = view.id;
+        let mut alternatives: Vec<Alternative> = Vec::new();
+        let mut my_claim = Claim {
+            holder: me,
+            slot: None,
+            bid: 0.0,
+            tick: view.tick,
+        };
+        match self.duty {
+            Duty::Search { .. } => {}
+            Duty::Custody { slot, .. } | Duty::Handover { slot, .. }
+                if self.slot_retired(view, slot) =>
+            {
+                self.duty = SEARCHING;
+                self.change(view.tick, Reason::SlotRetired { slot });
+            }
+            Duty::Custody { slot, point } => {
+                let (t, point, bid) = self.rebid(view, slot, point, true, &mut alternatives);
+                match winners.get(&slot) {
+                    // Another drone's claim won the slot. This drone is now the challenger: it
+                    // keeps the slot only with a bid beyond the hysteresis margin. Otherwise, if
+                    // it is watching the vehicle, it keeps watching until the new custodian
+                    // reports (make-before-break); if not, it lets go at once.
+                    Some(w) if w.holder != me && bid <= w.bid * (1.0 + c.hysteresis) => {
+                        let path = Self::path(view, &t);
+                        let los = los_loss_s(
+                            view.sensor,
+                            view.map.terrain,
+                            view.nav.pos,
+                            &path,
+                            c.sample_s,
+                        );
+                        self.duty = if Self::watching(view, &t) {
+                            Duty::Handover {
+                                slot,
+                                point,
+                                to: w.holder,
+                                until: view.tick
+                                    + TrackingParams::ticks(c.handover_timeout_s, view.dt),
+                            }
+                        } else {
+                            SEARCHING
+                        };
+                        self.change(
+                            view.tick,
+                            Reason::Outbid {
+                                by: w.holder,
+                                los_loss_s: los,
+                            },
+                        );
+                    }
+                    _ => {
+                        self.duty = Duty::Custody { slot, point };
+                        my_claim.slot = Some(slot);
+                        my_claim.bid = bid;
+                    }
+                }
+            }
+            Duty::Handover {
+                slot,
+                point,
+                to,
+                until,
+            } => {
+                let (_, point, bid) = self.rebid(view, slot, point, false, &mut alternatives);
+                match winners.get(&slot) {
+                    // The new custodian withdrew before reporting: take the slot back.
+                    None => {
+                        self.duty = Duty::Custody { slot, point };
+                        self.change(view.tick, Reason::Won { slot, from: None });
+                        my_claim.slot = Some(slot);
+                        my_claim.bid = bid;
+                    }
+                    Some(w) => {
+                        self.duty = Duty::Handover {
+                            slot,
+                            point,
+                            to: w.holder,
+                            until,
+                        };
+                        if w.holder != to {
+                            self.change(
+                                view.tick,
+                                Reason::Outbid {
+                                    by: w.holder,
+                                    los_loss_s: None,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        if matches!(self.duty, Duty::Search { .. })
+            && let Some((slot, bid)) = self.bid_for_slot(view, &winners, &mut alternatives)
+        {
+            my_claim.slot = Some(slot);
+            my_claim.bid = bid;
+        }
+        if let Duty::Search { cell, since } = self.duty {
+            let (cells, current) = self.best_search(view, cell);
+            alternatives.extend(cells.iter().copied());
+            self.reselect(view, &cells, cell.zip(current), since);
+        }
+        self.claims.merge(my_claim);
+        alternatives.sort_by(|a, b| b.score().total_cmp(&a.score()));
+        alternatives.truncate(3);
+        self.record.alternatives = alternatives;
+        let winners = self.claims.winners(view.tick, lease);
+        self.record.claims = winners.values().copied().collect();
+        let mut claims = self.record.claims.clone();
+        if !claims.iter().any(|w| w.holder == me) {
+            claims.push(my_claim);
+        }
+        let search = match self.duty {
+            Duty::Search {
+                cell: Some(cell), ..
+            } => Some(view.mission.grid.center(cell)),
+            _ => None,
+        };
+        out.outbox.push(Outgoing {
+            to: Dest::Broadcast,
+            payload: Payload::Allocation { claims, search },
+        });
+    }
+
+    /// Without a slot: bid on the slots of confirmed tracks within reach, nearest first, and claim
+    /// the best one this drone can win (spec §6.5). Returns the claim made, if any.
+    fn bid_for_slot(
+        &mut self,
+        view: &LocalView<'_>,
+        winners: &BTreeMap<SlotId, Claim>,
+        alternatives: &mut Vec<Alternative>,
+    ) -> Option<(SlotId, f64)> {
+        let c = view.custody;
+        let me = view.id;
+        let here = view.nav.pos.horiz();
+        let mut tracks: Vec<(f64, &Track)> = self
+            .perception
+            .tracks()
+            .iter()
+            .filter(|t| t.is_confirmed())
+            .map(|t| ((t.est.pos() - here).norm(), t))
+            .filter(|(d, _)| *d <= c.bid_radius_m)
+            .collect();
+        tracks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        let mut bids = Vec::new();
+        let mut points: Vec<(SlotId, ObsPoint)> = Vec::new();
+        let mut best = 0.0f64;
+        for (_, t) in tracks {
+            let (_, slots) = Self::priority(view, t.est.pos());
+            // The slot of this track that is cheapest to win.
+            let Some((slot, threshold)) = (0..slots)
+                .map(|index| SlotId { track: t.id, index })
+                .filter_map(|s| to_beat(winners, s, me, c.hysteresis).map(|b| (s, b)))
+                .min_by(|a, b| a.1.total_cmp(&b.1))
+            else {
+                continue;
+            };
+            if let Some((point, alt)) = Self::bid(view, t, slot, threshold.max(best), false) {
+                best = best.max(alt.score());
+                bids.push((slot, alt.score()));
+                points.push((slot, point));
+                alternatives.push(alt);
+            }
+        }
+        let (slot, bid) = choose(&bids, winners, me, c.hysteresis)?;
+        let point = points
+            .iter()
+            .find(|(s, _)| *s == slot)
+            .map(|(_, p)| *p)
+            .expect("every bid has a point");
+        // A live winner comes first: outbidding it is a transfer from it, whatever older claim
+        // on the slot has expired. Only a slot with no live winner can have been freed by a lease.
+        let lease = TrackingParams::ticks(c.lease_s, view.dt);
+        let reason = match winners.get(&slot) {
+            Some(w) => Reason::Won {
+                slot,
+                from: Some(w.holder),
+            },
+            None if self.claims.expired_slots(view.tick, lease).contains(&slot) => {
+                Reason::LeaseExpired { slot }
+            }
+            None => Reason::Won { slot, from: None },
+        };
+        self.duty = Duty::Custody { slot, point };
+        self.change(view.tick, reason);
+        Some((slot, bid))
+    }
+
+    fn best_search(
+        &self,
+        view: &LocalView<'_>,
+        goal: Option<u32>,
+    ) -> (Vec<Alternative>, Option<Alternative>) {
+        let mates: Vec<Vec2> = self
+            .teammates
+            .iter()
+            .filter(|(id, _)| **id != view.id)
+            .map(|(_, p)| *p)
+            .collect();
+        best_cells(view, &self.coverage, &mates, goal)
+    }
+
+    /// Keep the search goal until someone has observed it since it was chosen, or a cell scores
+    /// `reselect_ratio` times higher; choose one when there is none.
+    fn reselect(
+        &mut self,
+        view: &LocalView<'_>,
+        cells: &[Alternative],
+        current: Option<(u32, Alternative)>,
+        since: u64,
+    ) {
+        let Some(best) = cells.first() else {
+            self.duty = SEARCHING;
+            return;
+        };
+        let next = Duty::Search {
+            cell: cell_of(best),
+            since: view.tick,
+        };
+        match current {
+            Some((cell, _)) if self.coverage.seen(cell) > since => {
+                self.duty = next;
+                self.change(view.tick, Reason::ReachedCell);
+            }
+            Some((_, cur)) if best.score() > cur.score() * view.search.reselect_ratio => {
+                self.duty = next;
+                self.change(view.tick, Reason::BetterCell);
+            }
+            Some(_) => {}
+            None => {
+                self.duty = next;
+                if self.record.activity == Activity::Idle {
+                    self.change(view.tick, Reason::Started);
+                }
+            }
+        }
+    }
+
+    /// Whether this drone should report `t`: it holds or is handing over its slot, or nobody
+    /// holds any of its slots and the track is at least one report period old.
+    fn wants_report(
+        &self,
+        view: &LocalView<'_>,
+        t: &Track,
+        winners: &BTreeMap<SlotId, Claim>,
+    ) -> bool {
+        if self.slot().is_some_and(|s| s.track == t.id) {
+            return true;
+        }
+        let claimed = winners.keys().any(|s| s.track == t.id);
+        let settled =
+            view.tick.saturating_sub(t.born) >= view.tracking.report_period_ticks(view.dt);
+        !claimed && settled
+    }
+
+    fn motion(&mut self, view: &LocalView<'_>) -> MotionCommand {
+        let here = view.nav.pos.horiz();
+        let p = view.params;
+        match self.duty {
+            Duty::Search { cell, .. } => {
+                let grid = &view.mission.grid;
+                self.record.activity = Activity::Search;
+                self.record.target = cell.map(|c| grid.center(c));
+                MotionCommand {
+                    goal: cell.map_or(here, |c| grid.center(c)),
+                    agl: p.search_agl,
+                    speed: p.cruise_speed,
+                }
+            }
+            Duty::Custody { point, .. } | Duty::Handover { point, .. } => {
+                self.record.activity = if matches!(self.duty, Duty::Custody { .. }) {
+                    Activity::Custody
+                } else {
+                    Activity::Handover
+                };
+                self.record.target = Some(point.at);
+                MotionCommand {
+                    goal: point.at,
+                    agl: point.agl,
+                    speed: p.max_speed,
+                }
+            }
+        }
+    }
+}
+
+impl DroneAutonomy for CustodyBrain {
+    fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        self.perception.step_drone(view);
+        self.follow_renames();
+        self.ingest(view);
+        self.rename_claims();
+        self.check_duty(view);
+
+        if view.on_phase(TrackingParams::ticks(view.search.gossip_period_s, view.dt)) {
+            let mut cells = Vec::new();
+            self.coverage.observe(view, self.updates, &mut cells);
+            self.updates += 1;
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Coverage {
+                    tick: view.tick,
+                    cells,
+                },
+            });
+        }
+        if view.on_phase(TrackingParams::ticks(view.custody.round_period_s, view.dt)) {
+            self.round(view, out);
+        }
+        out.motion = Some(self.motion(view));
+
+        if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Heartbeat {
+                    pos: view.nav.pos,
+                    vel: view.nav.vel,
+                },
+            });
+        }
+        let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
+        let winners = self.claims.winners(view.tick, lease);
+        let wanted: Vec<TrackId> = self
+            .perception
+            .tracks()
+            .iter()
+            .filter(|t| self.wants_report(view, t, &winners))
+            .map(|t| t.id)
+            .collect();
+        self.perception
+            .reports(view, |t| wanted.contains(&t.id), &mut out.outbox);
+
+        self.record.slot = self.slot();
+        self.record.nis = self
+            .slot()
+            .and_then(|s| self.perception.track(s.track))
+            .filter(|t| t.own_tick.is_some())
+            .map(|t| t.nis);
+        out.record = self.record.clone();
+    }
+}
