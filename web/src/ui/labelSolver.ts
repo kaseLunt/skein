@@ -1,11 +1,15 @@
+import { LINE_PX } from '../scene/lineWidths';
+
 /**
  * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
  * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
  * first of nine candidate places that stays on screen and clears every placed label and every
- * symbol but its own; a label that finds none hides, and a label placed out in a far slot gets a
- * leader line. No two placed labels overlap, and no placed label overlaps a symbol other than its
- * own, however crowded the screen: every box is indexed wherever it lies. Nine places are not every
- * place, so a label can hide while room remains elsewhere; the layer reports hidden alerts.
+ * obstacle (the marks the layer passes in) but its own; a label that finds none hides. A label
+ * placed out in a far slot gets a leader line, and takes that slot only if the leader's way is
+ * clear too. No two placed labels overlap, and no placed label or leader overlaps an obstacle
+ * other than its own, however crowded the screen: every box is indexed wherever it lies. Nine
+ * places are not every place, so a label can hide while room remains elsewhere; the layer reports
+ * hidden alerts.
  *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
@@ -18,6 +22,10 @@ export const NEAR_GAP_PX = 6;
 export const FAR_GAP_PX = 24;
 /** Slots, in the order tried: right, left, above, below, then the same four farther out. */
 export const SLOTS = 8;
+/** The first far slot: from here on a label takes a leader line back to what it names. */
+export const FAR_SLOT = 4;
+/** The leader's stroke, px: a whole number, so aligned (`alignStroke`) it covers whole pixels. */
+const LEADER_PX = LINE_PX.labelLeader;
 /** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
 const BUCKET_PX = 64;
 const MAX_SIDE = 64;
@@ -102,9 +110,19 @@ function bucket(v: number, n: number): number {
   return Math.min(n - 1, Math.max(0, Math.floor(v / BUCKET_PX)));
 }
 
+/**
+ * Where to centre a line `widthPx` wide (a whole number) across its length so that it covers whole
+ * pixels: on a pixel edge for an even width, on a pixel centre for an odd one. A line centred
+ * anywhere else spreads over one more row of pixels, none of them at full ink.
+ */
+export function alignStroke(v: number, widthPx: number): number {
+  const offset = (widthPx / 2) % 1;
+  return Math.round(v - offset) + offset;
+}
+
 /** The top-left corner of label `i` in slot `s`, on whole pixels, into `out[0..1]`. */
 function corner(b: LabelBuffers, i: number, s: number, out: Float64Array): void {
-  const gap = s < 4 ? NEAR_GAP_PX : FAR_GAP_PX;
+  const gap = s < FAR_SLOT ? NEAR_GAP_PX : FAR_GAP_PX;
   const o = i * 4;
   const w = b.w[i];
   const h = b.h[i];
@@ -153,7 +171,11 @@ function hits(b: LabelBuffers, k: number, x0: number, y0: number, x1: number, y1
 /** Whether the box lies inside the viewport and clears every stored box except `own`. */
 function isFree(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, width: number, height: number, own: number): boolean {
   // Written so that a NaN coordinate fails too.
-  if (!(x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height)) return false;
+  return x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height && clears(b, x0, y0, x1, y1, own);
+}
+
+/** Whether the box clears every stored box except `own`. */
+function clears(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, own: number): boolean {
   if (b.overflow) {
     for (let k = 0; k < b.boxCount; k++) if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
     return true;
@@ -173,8 +195,49 @@ function isFree(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number,
 }
 
 const at = new Float64Array(2);
+const seg = new Float64Array(4);
 
-/** Try label `i`'s previous slot, then every slot in order; take the first free one. */
+/**
+ * The leader of label `i` with its top-left corner at (x0, y0), into `out` (x1, y1, x2, y2): from
+ * the point of the label nearest its anchor to the nearest point of the box it keeps clear of,
+ * aligned so its stroke covers whole pixels. For a far slot that is a straight line across the
+ * gap, level with the anchor or centred on it.
+ */
+function leaderFrom(b: LabelBuffers, i: number, x0: number, y0: number, out: Float64Array): void {
+  const px = Math.min(Math.max(b.ax[i], x0), x0 + b.w[i]);
+  const py = Math.min(Math.max(b.ay[i], y0), y0 + b.h[i]);
+  const o = i * 4;
+  out[0] = alignStroke(px, LEADER_PX);
+  out[1] = alignStroke(py, LEADER_PX);
+  out[2] = alignStroke(Math.min(Math.max(px, b.ref[o]), b.ref[o + 2]), LEADER_PX);
+  out[3] = alignStroke(Math.min(Math.max(py, b.ref[o + 1]), b.ref[o + 3]), LEADER_PX);
+}
+
+/**
+ * Whether the leader of label `i` placed at (x0, y0) runs clear of every stored box but its own
+ * symbol, taken as the box its stroke covers: half the width to each side, butt ends along it. A
+ * leader over the neighbour that pushed its label out would make the label read as that
+ * neighbour's.
+ */
+function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number): boolean {
+  leaderFrom(b, i, x0, y0, seg);
+  const across = LEADER_PX / 2;
+  const level = seg[1] === seg[3];
+  const upright = seg[0] === seg[2];
+  // A slanting line (the far slots draw none) is taken as its whole bounding box, widened both ways.
+  const padX = upright || !level ? across : 0;
+  const padY = level || !upright ? across : 0;
+  const lx0 = Math.min(seg[0], seg[2]) - padX;
+  const ly0 = Math.min(seg[1], seg[3]) - padY;
+  const lx1 = Math.max(seg[0], seg[2]) + padX;
+  const ly1 = Math.max(seg[1], seg[3]) + padY;
+  return clears(b, lx0, ly0, lx1, ly1, b.own[i]);
+}
+
+/**
+ * Try label `i`'s previous slot, then every slot in order; take the first that is free and, for a
+ * far slot, whose leader's way is clear.
+ */
 function place(b: LabelBuffers, i: number, width: number, height: number): boolean {
   const first = b.prev[i];
   for (let t = first >= 0 ? -1 : 0; t < SLOTS; t++) {
@@ -183,7 +246,8 @@ function place(b: LabelBuffers, i: number, width: number, height: number): boole
     corner(b, i, s, at);
     const x1 = at[0] + b.w[i];
     const y1 = at[1] + b.h[i];
-    if (isFree(b, at[0], at[1], x1, y1, width, height, b.own[i])) {
+    const free = isFree(b, at[0], at[1], x1, y1, width, height, b.own[i]);
+    if (free && (s < FAR_SLOT || leaderClear(b, i, at[0], at[1]))) {
       b.x[i] = at[0];
       b.y[i] = at[1];
       b.slot[i] = s;
@@ -228,21 +292,9 @@ export function solveLabels(b: LabelBuffers, width: number, height: number): voi
   }
 }
 
-/**
- * The leader line of placed label `i`, into `out` (x1, y1, x2, y2): from the point of the label
- * nearest its anchor to the nearest point of the box it keeps clear of. For a far slot that is a
- * straight line across the gap, level with the anchor or centred on it.
- */
+/** The leader line of placed label `i`, into `out` (x1, y1, x2, y2), exactly as the solver checked it (`leaderFrom`). */
 export function leaderInto(b: LabelBuffers, i: number, out: Float64Array): void {
-  const x0 = b.x[i];
-  const y0 = b.y[i];
-  const px = Math.min(Math.max(b.ax[i], x0), x0 + b.w[i]);
-  const py = Math.min(Math.max(b.ay[i], y0), y0 + b.h[i]);
-  const o = i * 4;
-  out[0] = px;
-  out[1] = py;
-  out[2] = Math.min(Math.max(px, b.ref[o]), b.ref[o + 2]);
-  out[3] = Math.min(Math.max(py, b.ref[o + 1]), b.ref[o + 3]);
+  leaderFrom(b, i, b.x[i], b.y[i], out);
 }
 
 /**

@@ -39,7 +39,7 @@ button, input, select { font: inherit; color: inherit; }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; }
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
-.labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--muted); }
+.labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
 .label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
 .label { position: absolute; left: 0; top: 0; padding: 1px 4px; border-radius: 2px; background: var(--pill); overflow: hidden; will-change: transform; }
 .label .l1, .label .l2 { display: block; }

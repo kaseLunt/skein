@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
+import { LINE_PX } from '../scene/lineWidths';
 import {
   FAR_GAP_PX,
+  FAR_SLOT,
   type LabelBuffers,
   MAX_LABELS,
   MAX_OBSTACLES,
   NEAR_GAP_PX,
   SlotMemory,
+  alignStroke,
   labelBuffers,
   leaderInto,
   solveLabels,
@@ -60,6 +63,33 @@ function overSymbols(b: LabelBuffers): number {
 
 const shown = (b: LabelBuffers) => Array.from(b.slot.subarray(0, b.count)).filter((s) => s >= 0).length;
 
+/**
+ * Leader lines drawn over a symbol other than their label's own, or under another placed label:
+ * each leader taken as the box its stroke covers.
+ */
+function leadersOver(b: LabelBuffers): number {
+  const seg = new Float64Array(4);
+  const hw = LINE_PX.labelLeader / 2;
+  let n = 0;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < FAR_SLOT) continue;
+    leaderInto(b, i, seg);
+    const x0 = Math.min(seg[0], seg[2]) - (seg[0] === seg[2] ? hw : 0);
+    const x1 = Math.max(seg[0], seg[2]) + (seg[0] === seg[2] ? hw : 0);
+    const y0 = Math.min(seg[1], seg[3]) - (seg[1] === seg[3] ? hw : 0);
+    const y1 = Math.max(seg[1], seg[3]) + (seg[1] === seg[3] ? hw : 0);
+    for (let k = 0; k < b.obstacles; k++) {
+      const o = k * 4;
+      if (k !== b.own[i] && x0 < b.ob[o + 2] && x1 > b.ob[o] && y0 < b.ob[o + 3] && y1 > b.ob[o + 1]) n++;
+    }
+    for (let j = 0; j < b.count; j++) {
+      if (j === i || b.slot[j] < 0) continue;
+      if (x0 < b.x[j] + b.w[j] && x1 > b.x[j] && y0 < b.y[j] + b.h[j] && y1 > b.y[j]) n++;
+    }
+  }
+  return n;
+}
+
 describe('solveLabels', () => {
   test('puts a lone label to the right of its symbol', () => {
     const b = labelBuffers();
@@ -81,6 +111,7 @@ describe('solveLabels', () => {
     solveLabels(b, 800, 600);
     expect(overlaps(b)).toBe(0);
     expect(overSymbols(b)).toBe(0);
+    expect(leadersOver(b)).toBe(0);
     expect(shown(b)).toBeGreaterThan(0);
     expect(shown(b)).toBeLessThan(20);
     // The selected label (priority 10) goes first, so it finds a place here.
@@ -143,6 +174,7 @@ describe('solveLabels', () => {
     expect(shown(b)).toBeGreaterThan(0);
     expect(overlaps(b)).toBe(0);
     expect(overSymbols(b)).toBe(0);
+    expect(leadersOver(b)).toBe(0);
   });
 
   test('beyond 64 buckets across (a stage wider than 4,096 px) boxes are still found', () => {
@@ -157,14 +189,14 @@ describe('solveLabels', () => {
 
   test('when the bucket lists run out, the overlap test reads every box', () => {
     const b = labelBuffers();
-    // Every obstacle a 700 × 1 px strip from x 0: each is listed in 11 buckets or more, more than
-    // the lists hold for this many boxes. Labels anchored inside the strips find every near slot
-    // covered, and go out to the far right one, past x 700.
-    for (let k = 0; k < MAX_OBSTACLES; k++) b.ob.set([0, k, 700, k + 1], k * 4);
+    // Every obstacle a 1,100 × 1 px strip from x 0: each is listed in 18 buckets or more, so the
+    // lists run out about halfway down. Labels just right of the strips last sat on their left,
+    // where the strips now reach: each must find its old slot covered and move right.
+    for (let k = 0; k < MAX_OBSTACLES; k++) b.ob.set([0, k, 1100, k + 1], k * 4);
     b.obstacles = MAX_OBSTACLES;
-    for (let k = 0; k < 40; k++) label(b, 670, 20 + 24 * k, 4);
+    for (let k = 0; k < 40; k++) b.prev[label(b, 1130, 20 + 24 * k, 4)] = 1;
     solveLabels(b, 1200, MAX_OBSTACLES);
-    expect(Array.from(b.slot.subarray(0, 40))).toEqual(new Array(40).fill(4));
+    expect(Array.from(b.slot.subarray(0, 40))).toEqual(new Array(40).fill(0));
     expect(overlaps(b)).toBe(0);
     expect(overSymbols(b)).toBe(0);
   });
@@ -189,13 +221,14 @@ describe('solveLabels', () => {
 });
 
 describe('leader lines', () => {
-  test('run from the displaced label to the edge of what it names', () => {
+  test('run from the displaced label to the edge of what it names, on whole pixels of stroke', () => {
     const b = labelBuffers();
-    // A symbol with neighbours on every near slot: its label goes out to the far right slot.
+    // A symbol with neighbours on every near slot, the right one standing high enough to leave
+    // the far right slot and the way to it clear: the label goes out there.
     const i = label(b, 400, 300, 4);
     b.own[i] = obstacle(b, 400, 300);
     for (const [dx, dy] of [
-      [24, 0],
+      [24, -10],
       [-24, 0],
       [0, -18],
       [0, 18],
@@ -203,11 +236,45 @@ describe('leader lines', () => {
       obstacle(b, 400 + dx, 300 + dy, 8);
     }
     solveLabels(b, 800, 600);
-    expect(b.slot[i]).toBe(4);
+    expect(b.slot[i]).toBe(FAR_SLOT);
     const out = new Float64Array(4);
     leaderInto(b, i, out);
     // From the label's left edge, level with the anchor, to the symbol's right edge.
     expect(Array.from(out)).toEqual([400 + 9 + FAR_GAP_PX, 300, 400 + 9, 300]);
+    expect(leadersOver(b)).toBe(0);
+  });
+
+  test('a far slot whose leader would cross a neighbour is not taken', () => {
+    const b = labelBuffers();
+    // Neighbours hard against every side: each far slot is clear, but its leader would run over
+    // the neighbour that pushed the label out, and the label would sit against that neighbour as
+    // if it were its label. It hides instead.
+    const i = label(b, 400, 300, 4);
+    b.own[i] = obstacle(b, 400, 300);
+    for (const [dx, dy] of [
+      [24, 0],
+      [-24, 0],
+      [0, -20],
+      [0, 20],
+    ]) {
+      obstacle(b, 400 + dx, 300 + dy);
+    }
+    solveLabels(b, 800, 600);
+    expect(b.slot[i]).toBe(-1);
+  });
+
+  test('are aligned so a stroke of whole pixels covers whole pixels', () => {
+    // An even width centres on a pixel edge, an odd one on a pixel centre.
+    expect([alignStroke(411.6, 2), alignStroke(411.4, 2)]).toEqual([412, 411]);
+    expect([alignStroke(411.6, 1), alignStroke(411.2, 1)]).toEqual([411.5, 411.5]);
+    expect(alignStroke(411.9, 3)).toBe(411.5);
+    // The leaders' own width, from LINE_PX: both edges of the stroke fall on pixel edges.
+    const w = LINE_PX.labelLeader;
+    for (const v of [0.2, 17.5, 300.49, 1023.8]) {
+      const c = alignStroke(v, w);
+      expect(Number.isInteger(c - w / 2) && Number.isInteger(c + w / 2)).toBe(true);
+      expect(Math.abs(c - v)).toBeLessThanOrEqual(0.5);
+    }
   });
 });
 

@@ -115,8 +115,25 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
     frame(st, scene(six), 'mid', 0);
-    refreshTexts(st);
-    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY.search)]), 'mid', 100);
+    refreshTexts(st, 300);
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY.search)]), 'mid', 300);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
+  });
+
+  test('while the timeline is dragged, seeks refresh at most every 250 ms and the tick catches up', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    const seven = scene([...six, drone(7, 110, 130, ACTIVITY.search)]);
+    frame(st, scene(six), 'mid', 0);
+    // A seek 100 ms after the last refresh: the figures hold.
+    refreshTexts(st, 100);
+    frame(st, seven, 'mid', 100);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['6 searching']);
+    // Seek after seek within 250 ms of the refresh: still held, until the 500 ms tick.
+    refreshTexts(st, 240);
+    frame(st, seven, 'mid', 240);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['6 searching']);
+    frame(st, seven, 'mid', 500);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['7 searching']);
   });
 
@@ -226,11 +243,14 @@ function fakePool(writes: { n: number }): Pooled[] {
 }
 
 describe('writing the labels (D8)', () => {
-  /** A custodian with a neighbour on each near slot: its label goes out to a far slot, with a leader. */
+  /**
+   * A custodian with a neighbour on each near slot, the right one standing high enough to leave the
+   * way to the far right slot clear: its label goes out there, with a leader.
+   */
   const crowd = (dx: number) =>
     scene([
       drone(1, 400 + dx, 300, ACTIVITY.custody),
-      drone(2, 424 + dx, 300, ACTIVITY.search),
+      drone(2, 424 + dx, 289, ACTIVITY.search),
       drone(3, 376 + dx, 300, ACTIVITY.search),
       drone(4, 400 + dx, 278, ACTIVITY.search),
       drone(5, 400 + dx, 322, ACTIVITY.search),

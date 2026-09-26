@@ -9,6 +9,7 @@ import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTOUR_ALPHA, HALO_ALPHA, STALE_S, trackColorInto } from './scene/palette';
 import { terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
+import { alignStroke } from './ui/labelSolver';
 
 /*
  * The automated readability checks of spec §9 that need no browser: colour discipline, contrast
@@ -376,11 +377,17 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
-  test('label leader lines, in the muted ink, reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
+  test('label leader lines draw whole pixels of the label ink, at least 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
+    // A whole-pixel width drawn where `alignStroke` puts it covers whole pixels, so every pixel of
+    // the stroke is the full ink: the contrast drawn is the nominal contrast.
+    const w = LINE_PX.labelLeader;
+    expect(Number.isInteger(w)).toBe(true);
+    const c = alignStroke(300.3, w);
+    expect([c - w / 2, c + w / 2].every(Number.isInteger)).toBe(true);
     const leaders = cssTokens().rest.match(/\.leaders\s*{[^}]*stroke:\s*var\(--([\w-]+)\)/);
-    expect(leaders?.[1]).toBe('muted');
-    expect(contrast(parseHex(tokens.muted), lit)).toBeGreaterThanOrEqual(3);
-    expect(contrast(parseHex(tokens.muted), floor)).toBeGreaterThanOrEqual(3);
+    expect(leaders?.[1]).toBe('text');
+    expect(contrast(parseHex(tokens.text), lit)).toBeGreaterThanOrEqual(3);
+    expect(contrast(parseHex(tokens.text), floor)).toBeGreaterThanOrEqual(3);
   });
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {

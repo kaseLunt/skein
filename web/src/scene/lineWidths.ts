@@ -16,7 +16,12 @@ export const LINE_PX = {
   stalk: 1.5,
   footprint: 1.5,
   errorLine: 1.5,
-  labelLeader: 1.5,
+  /**
+   * A displaced label's leader: a whole number of pixels, drawn aligned to them (`alignStroke`), so
+   * every pixel it covers is the full ink; a fractional width would spread over partly covered
+   * rows and draw fainter than its colour.
+   */
+  labelLeader: 2,
   /** Symbol frames (`symbolGeometry.ts`): the frame's stroke, and the dark halo beyond it on each side. */
   symbolStroke: 2,
   symbolHalo: 2,

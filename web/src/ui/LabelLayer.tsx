@@ -11,7 +11,7 @@ import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { type Selection, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
-import { type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
+import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
   ACTIVITY,
   BADGE_BUCKET_PX,
@@ -35,8 +35,12 @@ const PAD_Y = 1;
 const MAX_BUCKET_SIDE = 64;
 /** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
 const MAX_CHROME = 16;
-/** Slots from this one on stand out beyond near neighbours: their labels take a leader line. */
-const FAR_SLOT = 4;
+/**
+ * A seek refreshes the texts at once only if the last refresh is at least this old, ms: dragging
+ * the timeline seeks on every input event, and figures then change at most four times a second,
+ * the next tick catching up with a seek that came sooner.
+ */
+const SEEK_REFRESH_MS = 250;
 /** Text widths kept before the cache starts afresh. */
 const MAX_WIDTHS = 4096;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -205,8 +209,9 @@ function bucketOf(v: number, n: number): number {
 }
 
 /**
- * This frame's obstacles and labels from the symbols on screen (`m`), before the solver places
- * them. Every visible symbol is an obstacle the size it is drawn. Tracks, drones and the ground
+ * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
+ * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
+ * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones and the ground
  * station are labelled as the tier allows; drones the tier leaves unlabelled count toward a badge
  * in their screen bucket (spec §9 rule 5). Texts come from a cache refreshed every
  * `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts) change at most twice a second
@@ -323,11 +328,13 @@ export function collectLabels(
 }
 
 /**
- * Recompute every text on the next frame, whatever the tick: after a seek the figures jump, and
- * the operator asked for that jump, so the labels show it at once rather than up to a tick late.
+ * After a seek at `now`, recompute every text on the next frame, whatever the tick: the figures
+ * jump, and the operator asked for that jump, so the labels show it at once rather than up to a
+ * tick late. Within `SEEK_REFRESH_MS` of the last refresh it waits for the tick instead, so a
+ * dragged timeline cannot make the figures change at the seek rate.
  */
-export function refreshTexts(st: LabelState): void {
-  st.refreshedAt = -Infinity;
+export function refreshTexts(st: LabelState, now: number): void {
+  if (now - st.refreshedAt >= SEEK_REFRESH_MS) st.refreshedAt = -Infinity;
 }
 
 /** Add the mission areas' labels, each at its area's centre as `camera` sees it now. */
@@ -469,14 +476,15 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.y = b.y[i];
     p.el.style.transform = `translate(${p.x}px, ${p.y}px)`;
   }
-  // A label out in a far slot points back at what it names.
+  // A label out in a far slot points back at what it names, along the leader the solver checked,
+  // aligned so its stroke covers whole pixels at full ink.
   if (b.slot[i] >= FAR_SLOT) {
     const l = st.leader;
     leaderInto(b, i, l);
-    const x1 = Math.round(l[0]);
-    const y1 = Math.round(l[1]);
-    const x2 = Math.round(l[2]);
-    const y2 = Math.round(l[3]);
+    const x1 = l[0];
+    const y1 = l[1];
+    const x2 = l[2];
+    const y2 = l[3];
     if (p.lx1 !== x1) p.line.setAttribute('x1', String((p.lx1 = x1)));
     if (p.ly1 !== y1) p.line.setAttribute('y1', String((p.ly1 = y1)));
     if (p.lx2 !== x2) p.line.setAttribute('x2', String((p.lx2 = x2)));
@@ -545,12 +553,14 @@ export function LabelDriver() {
 
 /**
  * The label layer (spec §9 rules 4, 5 and 7): a fixed pool of DOM labels over the stage, placed
- * every frame by `solveLabels` clear of one another, of every other symbol and of the stage chrome,
- * the most important first. Detail follows zoom: at the far tier every drone is badged and only the
+ * every frame by `solveLabels` clear of one another, of every visible mark but their own and of the
+ * stage chrome, the most important first; a displaced label's leader line, in the label's ink,
+ * runs clear of them too. Detail follows zoom: at the far tier every drone is badged and only the
  * tracks that need the operator keep a label; at the middle tier drones not holding custody are
  * badged; near, every drone is labelled with its altitude, as the selected drone is at every tier.
  * Positions are written straight to the DOM, and only what changed; figures change at most twice a
- * second. Widths are measured once per text, in the labels' own type.
+ * second as the simulation runs, and at most four times while the timeline is dragged. Widths are
+ * measured once per text, in the labels' own type.
  */
 export function LabelLayer({ session }: { session: SessionInfo }) {
   const root = useRef<HTMLDivElement>(null);
@@ -601,7 +611,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       if (curr !== seen) {
         seen = curr;
         // A start or seek frame (no ticks stepped) jumps: its figures show at once.
-        if (curr && curr.stats.ticksStepped === 0) refreshTexts(st);
+        if (curr && curr.stats.ticksStepped === 0) refreshTexts(st, now);
       }
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage.
