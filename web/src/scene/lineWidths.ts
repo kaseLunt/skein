@@ -16,6 +16,8 @@ export const LINE_PX = {
   stalk: 1.5,
   footprint: 1.5,
   errorLine: 1.5,
+  /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
+  sparkline: 1.5,
   /**
    * A displaced label's leader: a whole number of pixels, drawn aligned to them (`alignStroke`), so
    * every pixel it covers is the full ink; a fractional width would spread over partly covered

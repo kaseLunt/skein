@@ -16,6 +16,7 @@ import {
 } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
+import { focus, updateFocus } from './focus';
 
 /** Most operator tracks drawn: one per vehicle plus short-lived duplicates. */
 export const MAX_TRACKS = 256;
@@ -104,12 +105,16 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
   c.version++;
 }
 
-/** Fills `frameCache` before any layer draws: it runs first in the frame loop, before the camera rig. */
+/**
+ * Fills `frameCache`, and the selection's `focus` from its links, before any layer draws: it runs
+ * first in the frame loop, before the camera rig.
+ */
 export function FrameDriver({ session }: { session: SessionInfo }) {
   useFrame(() => {
-    const { prev, curr, prevAt, currAt } = useStore.getState();
+    const { prev, curr, prevAt, currAt, selection } = useStore.getState();
     if (!prev || !curr) return;
     updateFrameCache(frameCache, prev, curr, alphaAt(performance.now(), prevAt, currAt), session.terrain);
+    updateFocus(focus, selection, frameCache.links);
   }, -2);
   return null;
 }

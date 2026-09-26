@@ -1,11 +1,11 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { type Selection, useStore } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
+import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
@@ -72,10 +72,12 @@ export interface Anchor {
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): the ground station at `station`, each drone's foot, the operator
  * picture's tracks, the fleet as the ground station sees it, then the selected symbol again with
- * its ring. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
+ * its ring. With a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6),
+ * the ground station among them. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
  */
-export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, selection: Selection | null): void {
-  w.put(station.x, station.y, station.z, CELL.station, s.friendly, 1, MARK.station);
+export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, f: Focus): void {
+  const selection = f.selection;
+  w.put(station.x, station.y, station.z, CELL.station, s.friendly, focusAlpha(f, false), MARK.station);
 
   // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
   // the foot clear of the drone's frame.
@@ -85,7 +87,7 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     const n = c.fleet[o + FLEET.n];
     const ground = c.fleetGround[i];
     if (w.screenDistance(e, c.fleet[o + FLEET.u], -n, e, ground, -n) >= FOOT_MIN_STALK_PX) {
-      w.put(e, ground, -n, CELL.foot, s.friendly, FOOT_ALPHA, 0);
+      w.put(e, ground, -n, CELL.foot, s.friendly, FOOT_ALPHA * focusAlpha(f, droneRelated(f, c.fleet[o + FLEET.id])), 0);
     }
   }
 
@@ -106,7 +108,9 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     // The label layer reads the flags and the age from the mark.
     const flags = (held ? TRACK_HELD : 0) | (c.tracks[o + TRACK.high] === 1 ? TRACK_HIGH : 0);
     const cell = trackCellAt(c, i, held);
-    w.put(e, u, -n, cell, s.trackColor, 1, MARK.track, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq], flags, age);
+    const origin = c.tracks[o + TRACK.origin];
+    const seq = c.tracks[o + TRACK.seq];
+    w.put(e, u, -n, cell, s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age);
   }
 
   // The fleet where the ground station sees it; each symbol's state is the drone's own activity,
@@ -117,7 +121,8 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     const id = c.fleet[o + FLEET.id];
     const activity = activityOf(c, id);
     const cell = droneCell(droneState(activity));
-    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, 1, MARK.drone, id, 0, activity, c.fleetAgl[i]);
+    const alpha = focusAlpha(f, droneRelated(f, id));
+    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
   }
 
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
@@ -196,7 +201,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     }
     const { width, height } = state.size;
     res.writer.begin(camera, width, height);
-    writeSymbols(res.writer, frameCache, res.scratch, station, useStore.getState().selection);
+    writeSymbols(res.writer, frameCache, res.scratch, station, focus);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });

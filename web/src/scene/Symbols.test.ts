@@ -1,8 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import type { Selection } from '../state/store';
+import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
+import { DIM } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
@@ -44,13 +47,21 @@ function camera(sideOn: boolean): THREE.OrthographicCamera {
   return cam;
 }
 
+/** The focus a frame of `c` has with `selection`: what its links relate to it. */
+function focusOn(c: FrameCache, selection: Selection | null) {
+  const f = newFocus();
+  updateFocus(f, selection, c.links);
+  return f;
+}
+
 const count = (kind: number) => Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === kind).length;
 
 describe('writeSymbols', () => {
   test('the buffer holds the worst case: the station, every drone with its foot, every track and a selection', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
-    writeSymbols(w, fullFrame(), newSymbolScratch(), { x: 0, y: 0, z: 0 }, { kind: 'drone', id: MAX_DRONES });
+    const c = fullFrame();
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }));
     expect(SYMBOL_CAPACITY).toBe(1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included.
@@ -84,7 +95,7 @@ describe('writeSymbols', () => {
     c.links = new Float32Array([1, 1, 1, 0]);
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, null);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
     w.finish();
     const at = (kind: number, a: number, b = 0) => {
       for (let i = 0; i < marks.count; i++) if (marks.kind[i] === kind && marks.a[i] === a && marks.b[i] === b) return i;
@@ -104,8 +115,49 @@ describe('writeSymbols', () => {
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
-    writeSymbols(w, fullFrame(), newSymbolScratch(), { x: 0, y: 0, z: 0 }, null);
+    const c = fullFrame();
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
     expect(w.finish()).toBe(1 + MAX_TRACKS + MAX_DRONES);
     for (let i = 0; i < w.count; i++) expect(w.cell.getX(i)).not.toBe(cellOf('foot'));
+  });
+  test('with a selection, what it does not relate to is drawn at 40 % in the same frame; it and its relations at full strength', () => {
+    const c = newFrameCache();
+    c.droneCount = 3;
+    c.fleetCount = 3;
+    for (let i = 0; i < 3; i++) {
+      c.fleet[i * FLEET_STRIDE + FLEET.id] = i + 1;
+      c.fleet[i * FLEET_STRIDE + FLEET.e] = 100 * i;
+      c.fleet[i * FLEET_STRIDE + FLEET.u] = 400;
+      c.fleet[i * FLEET_STRIDE + FLEET.n] = 50;
+      c.drones[i * DRONE_STRIDE + DRONE.activity] = 3;
+    }
+    c.trackCount = 2;
+    for (let i = 0; i < 2; i++) {
+      c.tracks[i * TRACK_STRIDE + TRACK.origin] = 1;
+      c.tracks[i * TRACK_STRIDE + TRACK.seq] = i + 1;
+      c.tracks[i * TRACK_STRIDE + TRACK.e] = 100 * i;
+    }
+    // Drone 1 holds track 1.1, drone 2 hands it over; drone 3 holds track 1.2.
+    c.links = new Float32Array([1, 1, 1, 0, 2, 1, 1, 1, 3, 1, 2, 0]);
+    /** Each marked symbol's opacity. Looking straight down no foot is drawn, so symbol k is mark k. */
+    const alphas = (selection: Selection | null) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      w.finish();
+      const out: Record<string, number> = {};
+      for (let i = 0; i < marks.count; i++) {
+        const kind = marks.kind[i];
+        const name = kind === MARK.station ? 'station' : kind === MARK.drone ? `D${marks.a[i]}` : `T${marks.a[i]}.${marks.b[i]}`;
+        out[name] = w.alpha.getX(i);
+      }
+      return out;
+    };
+    // The alpha attribute holds 32-bit floats.
+    const dim = Math.fround(DIM);
+    expect(alphas(null)).toEqual({ station: 1, 'T1.1': 1, 'T1.2': 1, D1: 1, D2: 1, D3: 1 });
+    expect(alphas({ kind: 'drone', id: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: dim, D3: dim });
+    // A selected track: every drone linked to it, the one handing over included.
+    expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: 1, D3: dim });
   });
 });

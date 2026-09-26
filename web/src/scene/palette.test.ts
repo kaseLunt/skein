@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
 import { over, parseHex } from '../ui/contrast';
-import { COLORS, FRESH_S, STALE_S, premixed, staleness, trackColorInto } from './palette';
+import { COLORS, DIM, FRESH_S, STALE_S, dimInto, premixed, staleness, trackColorInto } from './palette';
 
 describe('staleness ramp', () => {
   test('is flat while fresh, linear to 30 s and then full', () => {
@@ -37,5 +37,14 @@ describe('premixed', () => {
       // Rounded to the nearest 8-bit channel.
       for (const k of ['r', 'g', 'b'] as const) expect(Math.abs(got[k] - want[k])).toBeLessThanOrEqual(0.5 / 255);
     }
+  });
+});
+
+describe('dimInto', () => {
+  test('mixes a linear colour toward the background as `premixed` does: a line drawn opaque at 40 %', () => {
+    const c = dimInto(new THREE.Color(COLORS.friendly), DIM);
+    expect(c.getHexString()).toBe(premixed('friendly', DIM, 'background').slice(1));
+    // At full strength it is the colour itself.
+    expect(dimInto(new THREE.Color(COLORS.trackFresh), 1).getHexString()).toBe(COLORS.trackFresh.slice(1));
   });
 });

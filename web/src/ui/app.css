@@ -27,7 +27,41 @@ button, input, select { font: inherit; color: inherit; }
 .hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); }
 .hud .brand { letter-spacing: 0.18em; font-weight: 600; }
 .hud .clock { font-size: 15px; }
+/* The stage and, beside it, the selection panel (spec §7.1, §7.4); the stage shrinks to make room. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
 .stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
+.panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.panel p { margin: 8px 0; }
+.panel .muted { color: var(--muted); }
+.panel .small { font-size: 12px; }
+.panel .empty { display: grid; place-content: center; height: 100%; text-align: center; color: var(--muted); }
+.panel .empty p { margin: 4px 0; }
+.panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.panel .facts { display: flex; gap: 16px; flex-wrap: wrap; }
+.panel .attention { color: var(--attention); }
+.chip { font-size: 12px; letter-spacing: 0.08em; padding: 0 6px; border-radius: 2px; border: var(--line-rule) solid var(--friendly); color: var(--friendly); }
+.chip.custody { background: var(--friendly); color: var(--bg); }
+.chip.handover { border-style: dashed; }
+.chip.high { border-color: var(--text); color: var(--text); }
+.alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
+.alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
+.alternatives li.chosen { color: var(--text); }
+.alternatives .mark { display: inline-block; width: 16px; }
+.alternatives .score { grid-column: 2; grid-row: 1; }
+.alternatives .bar { grid-column: 1 / span 2; height: 6px; border-radius: 1px; background: var(--muted); }
+.alternatives li.chosen .bar { background: var(--friendly); }
+.alternatives li.chosen.stale .bar { background: var(--muted); }
+.alternatives .factors { grid-column: 1 / span 2; font-size: 12px; color: var(--muted); }
+.panel .note { color: var(--muted); }
+.claims, .history { margin: 8px 0; padding-left: 16px; }
+.sparkline { vertical-align: middle; stroke: var(--text); }
+.covariance { display: flex; gap: 16px; align-items: center; }
+.covariance p { margin: 0; }
+.ellipse-glyph { flex: none; stroke: var(--text); }
+.age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
+.panel-foot { margin-top: 24px; }
 .scene { width: 100%; height: 100%; }
 .compass { position: absolute; right: 16px; bottom: 56px; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
 .compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 1; transform: translate(0, -6px); }

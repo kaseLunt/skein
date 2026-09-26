@@ -7,6 +7,7 @@ import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
+import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { MARK, marks, pick } from './marks';
@@ -72,6 +73,7 @@ export function Scene({ session }: { session: SessionInfo }) {
         <Roads session={session} />
         <Areas session={session} />
         <TileEdge session={session} />
+        <Footprint session={session} />
         <Tracks />
         <Links />
         <Stalks />

@@ -22,12 +22,18 @@ export function findTrack(tracks: Float32Array, count: number, origin: number, s
   return -1;
 }
 
+/** Which links to write: (drone, origin, seq) of each. */
+export type LinkFilter = (drone: number, origin: number, seq: number) => boolean;
+
+const EVERY_LINK: LinkFilter = () => true;
+
 /**
  * Custody links (spec §7.2) as line segments in three.js coordinates, from each custodian drone,
  * where the ground station's fleet picture puts it, to the operator track it holds, lifted `lift`
- * metres at the track end. Links whose drone or track is not in this frame are skipped. Custody
- * links go to `custody`, links of drones handing over (make-before-break) to `handover`; each
- * segment is six floats. Writes into preallocated buffers so the frame loop never allocates.
+ * metres at the track end. Only links `keep` accepts are written (focus and context splits them),
+ * and links whose drone or track is not in this frame are skipped. Custody links go to `custody`,
+ * links of drones handing over (make-before-break) to `handover`; each segment is six floats.
+ * Reads `links` in place and writes into preallocated buffers, so the frame loop never allocates.
  */
 export function linkSegmentsInto(
   custody: Float32Array,
@@ -39,10 +45,12 @@ export function linkSegmentsInto(
   tracks: Float32Array,
   trackCount: number,
   lift: number,
+  keep: LinkFilter = EVERY_LINK,
 ): LinkCounts {
   counts.custody = 0;
   counts.handover = 0;
   for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
+    if (!keep(links[i + LINK.drone], links[i + LINK.origin], links[i + LINK.seq])) continue;
     const d = findFleet(fleet, fleetCount, links[i + LINK.drone]);
     const t = findTrack(tracks, trackCount, links[i + LINK.origin], links[i + LINK.seq]);
     if (d < 0 || t < 0) continue;

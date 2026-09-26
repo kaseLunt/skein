@@ -3,6 +3,7 @@ import { type BrowserContext, expect, test } from '@playwright/test';
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
 type WatchInput = { AddWatchArea: { name: string; priority: number; polygon: Vec2[] } };
+type PriorityInput = { SetTrackPriority: { track: { origin: number; seq: number }; high: boolean } };
 
 interface TestDroneInfo {
   record: { activity: string; slot: unknown; alternatives: unknown[]; claims: unknown[]; reason: unknown };
@@ -25,7 +26,7 @@ interface TestStore {
       frameStrides: Record<string, number>;
     } | null;
     transport: {
-      send(input: PatrolInput | WatchInput): Promise<number>;
+      send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
       query(kind: 'digest', id: number): Promise<string>;
       query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
       query(
@@ -34,8 +35,8 @@ interface TestStore {
       ): Promise<{ view: { id: number; tracks: { id: unknown }[] }; coverage: Uint16Array } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
-    selection: { kind: string; id?: number } | null;
-    select(selection: { kind: 'drone'; id: number } | null): void;
+    selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
+    select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -393,6 +394,55 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
   expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
   expect(selected.overlaps).toBe(0);
   expect(selected.hiddenHigh).toBe('0');
+});
+
+test('the panel explains a selected custodian and inspects the track it holds', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const link = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+    const l = window.__skeinStore.getState().curr!.links;
+    // LINK_STRIDE (4): drone, origin, seq, kind.
+    return { drone: l[0], origin: l[1], seq: l[2] };
+  });
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-selected', 'none');
+  await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), link.drone);
+  await expect(panel).toHaveAttribute('data-selected', `drone:${link.drone}`);
+  // The reason sentence, and the options: at most three, each with its factors, the chosen one marked.
+  await expect(page.getByTestId('reason')).toContainText(/Took custody|Outbid|Handed|lapsed|Started|search|cell/);
+  const rows = page.getByTestId('alternatives').locator('li');
+  await expect(rows.first()).toBeVisible();
+  const n = await rows.count();
+  expect(n).toBeLessThanOrEqual(3);
+  await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
+  await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
+  await expect(page.getByTestId('activity')).toHaveText(/CUSTODY|HANDOVER/);
+
+  await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
+  await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
+  await expect(panel.locator('.held')).toContainText(`held by D${link.drone}`);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
+  await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
+  // The custodian's NIS, asked of the custodian.
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}`);
+
+  // Set the track to high priority (two custody slots): the count is against two.
+  await page.evaluate(async (t) => {
+    const s = window.__skeinStore.getState();
+    await s.transport!.send({ SetTrackPriority: { track: t, high: true } });
+    await s.seek(window.__skeinStore.getState().curr!.tick + 20);
+  }, { origin: link.origin, seq: link.seq });
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  await expect(panel.locator('.chip.high')).toHaveText('HIGH');
+  expect(errors).toEqual([]);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

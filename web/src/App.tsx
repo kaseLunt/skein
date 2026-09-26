@@ -3,6 +3,7 @@ import { Scene } from './scene/Scene';
 import { useStore } from './state/store';
 import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
+import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
 import { useShortcuts } from './ui/keys';
 
@@ -61,7 +62,10 @@ export function App() {
   return (
     <div className="app">
       <Hud />
-      <Scene session={session} />
+      <main className="body">
+        <Scene session={session} />
+        <Panel />
+      </main>
       <Timeline />
     </div>
   );

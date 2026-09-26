@@ -3,9 +3,10 @@ import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import { type Ellipse, ellipseInto } from './ellipse';
+import { focus, focusAlpha, trackRelated } from './focus';
 import { MAX_TRACKS, frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
-import { MASK_INK, trackColorInto } from './palette';
+import { MASK_INK, dimInto, trackColorInto } from './palette';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Track overlays, and the custody links that end on them, float this far above the terrain under the track, m. */
@@ -39,7 +40,9 @@ export const TRACK_STYLES: { outline: WideLineStyle; leader: WideLineStyle } = {
 /**
  * The operator picture's geometry (spec §7.2): each ground-station track's 2σ position ellipse,
  * outlined at 1.5 px over a faint fill, and its 10 s velocity leader, coloured by the staleness
- * ramp. The track's symbol itself is drawn by `Symbols`. Reads the display frame (`frameCache`).
+ * ramp. With a selection, the tracks it does not relate to take their colour at `DIM` over the
+ * background, as their symbols are dimmed (spec §9 rule 6). The track's symbol itself is drawn by
+ * `Symbols`. Reads the display frame (`frameCache`).
  */
 export function Tracks() {
   const fill = useRef<THREE.InstancedMesh>(null);
@@ -81,6 +84,7 @@ export function Tracks() {
       const n = c.tracks[o + TRACK.n];
       const u = c.tracks[o + TRACK.u] + LIFT_M;
       trackColorInto(color, c.tracks[o + TRACK.age]);
+      dimInto(color, focusAlpha(focus, trackRelated(focus, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq])));
       ellipseInto(ellipse, c.tracks[o + TRACK.cee], c.tracks[o + TRACK.cen], c.tracks[o + TRACK.cnn]);
       const ca = Math.cos(ellipse.angle);
       const sa = Math.sin(ellipse.angle);

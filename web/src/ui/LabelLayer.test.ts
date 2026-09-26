@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { newFocus, updateFocus } from '../scene/focus';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
+import { DIM } from '../scene/palette';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import {
@@ -65,8 +67,22 @@ function labelsOf(st: LabelState, kind: keyof typeof KEY): { key: number; text: 
   return out;
 }
 
-function frame(st: LabelState, m: Marks, tier: Tier, now: number, selection: Selection | null = null, w = 800, h = 600): void {
-  collectLabels(st, m, tier, selection, now, w, h);
+const NO_LINKS = new Float32Array(0);
+
+/** One display frame of labels: what the selection relates to comes from `links`, as each frame's focus does. */
+function frame(
+  st: LabelState,
+  m: Marks,
+  tier: Tier,
+  now: number,
+  selection: Selection | null = null,
+  w = 800,
+  h = 600,
+  links: Float32Array = NO_LINKS,
+): void {
+  const f = newFocus();
+  updateFocus(f, selection, links);
+  collectLabels(st, m, tier, f, now, w, h);
   placeLabels(st, w, h);
 }
 
@@ -203,6 +219,88 @@ describe('tiers', () => {
     expect(st.b.count).toBe(MAX_LABELS);
     expect(labelsOf(st, 'station').map((l) => l.text.line1)).toEqual(['GS']);
     expect(st.keys.subarray(0, st.b.count)).toContain(KEY.drone + MAX_LABELS + 20);
+  });
+});
+
+describe('focus and context in the labels (spec §9 rule 6)', () => {
+  // D5 holds T2.1, D6 holds T2.2 (links are drone, origin, seq, kind).
+  const links = new Float32Array([5, 2, 1, 0, 6, 2, 2, 0]);
+  const m = () =>
+    scene([drone(5, 200, 200, ACTIVITY.custody), drone(6, 500, 200, ACTIVITY.custody), track(2, 1, 300, 400, true), track(2, 2, 600, 400, true)]);
+  const shown = (st: LabelState) =>
+    Array.from({ length: st.b.count }, (_, i) => [st.texts[i]!.line1, st.b.priority[i], st.dim[i] === 1]).sort((a, b) =>
+      String(a[0]).localeCompare(String(b[0])),
+    );
+
+  test('labels of what the selection does not relate to lose 2 priority and are dimmed; related ones keep theirs', () => {
+    const st = newLabelState(measure);
+    frame(st, m(), 'mid', 0, null, 800, 600, links);
+    expect(shown(st)).toEqual([
+      ['D5', PRIORITY.held, false],
+      ['D6', PRIORITY.held, false],
+      ['T2.1', PRIORITY.held, false],
+      ['T2.2', PRIORITY.held, false],
+    ]);
+    frame(st, m(), 'mid', 1, { kind: 'drone', id: 5 }, 800, 600, links);
+    expect(shown(st)).toEqual([
+      ['D5', PRIORITY.selected, false],
+      ['D6', PRIORITY.held - 2, true],
+      ['T2.1', PRIORITY.held, false],
+      ['T2.2', PRIORITY.held - 2, true],
+    ]);
+    // A selected track: its custodian stays; the rest dims.
+    frame(st, m(), 'mid', 2, { kind: 'track', origin: 2, seq: 2 }, 800, 600, links);
+    expect(shown(st).map(([name, , dim]) => [name, dim])).toEqual([
+      ['D5', true],
+      ['D6', false],
+      ['T2.1', true],
+      ['T2.2', false],
+    ]);
+  });
+
+  test('a badge dims unless a drone it stands for is related, and the ground station dims with the rest', () => {
+    const st = newLabelState(measure);
+    const list = [0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120, ACTIVITY.search));
+    list.push({ kind: MARK.station, a: 0, x: 600, y: 500, cell: cellOf('ground-station') });
+    const dimOf = (kind: keyof typeof KEY) => st.dim[st.keys.indexOf(labelsOf(st, kind)[0].key)] === 1;
+    frame(st, scene(list), 'far', 0, { kind: 'drone', id: 40 });
+    expect([dimOf('badge'), dimOf('station')]).toEqual([true, true]);
+    // Drone 3 is in the badge, labelled only by it at the far tier: the badge stands for it too.
+    frame(st, scene(list), 'far', 1, { kind: 'track', origin: 1, seq: 1 }, 800, 600, new Float32Array([3, 1, 1, 0]));
+    expect(dimOf('badge')).toBe(false);
+  });
+
+  test('a dimmed alert that finds no place still counts in data-hidden-high', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    frame(st, scene([track(3, 9, 15, 15, false)]), 'mid', 0, { kind: 'drone', id: 99 }, 30, 30);
+    expect(st.b.priority[0]).toBe(PRIORITY.alert - 2);
+    writeLabels(st, pool, host, 'mid');
+    expect(st.b.slot[0]).toBe(-1);
+    expect(host.dataset.hiddenHigh).toBe('1');
+  });
+
+  test('a dimmed label is drawn at 40 %, written only when that changes', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const one = scene([drone(6, 400, 300, ACTIVITY.custody)]);
+    frame(st, one, 'mid', 0);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].el.style.opacity ?? '').toBe('');
+    frame(st, one, 'mid', 1, { kind: 'drone', id: 5 });
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].el.style.opacity).toBe(String(DIM));
+    writes.n = 0;
+    frame(st, one, 'mid', 2, { kind: 'drone', id: 5 });
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(0);
+    frame(st, one, 'mid', 3);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].el.style.opacity).toBe('');
   });
 });
 

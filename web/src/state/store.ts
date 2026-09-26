@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
-import type { SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { followRenames } from './renames';
 
 /** Ticks per second for 1×, 4× and 16× playback. */
 export const RATES = [10, 40, 160] as const;
@@ -10,6 +11,20 @@ export type ViewMode = 'map' | '3d';
 
 /** What the operator selected: a drone by id, or an operator track by identity. */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
+/** The NIS trace keeps this many samples (at most two a second: the panel's query rate). */
+export const MAX_NIS_SAMPLES = 60;
+
+/**
+ * `selection` in the frame at `to`: a selected track follows the operator picture's renames logged
+ * after `from` (the previous frame's tick), so a merge keeps it selected. Only forward: after a
+ * seek back the selection keeps the identity it has.
+ */
+function follow(selection: Selection | null, events: SimEvent[], from: number | undefined, to: number): Selection | null {
+  if (selection?.kind !== 'track' || from === undefined || to <= from) return selection;
+  const id = followRenames(events, selection, from, to);
+  return id === selection ? selection : { kind: 'track', origin: id.origin, seq: id.seq };
+}
 
 export interface SkeinState {
   transport: SimTransport | null;
@@ -26,6 +41,16 @@ export interface SkeinState {
   events: SimEvent[];
   viewMode: ViewMode;
   setViewMode(mode: ViewMode): void;
+  /** The selected drone's query, or a selected track's custodian's (2 Hz, `useSelectionQuery`). */
+  droneInfo: DroneInfo | null;
+  /** The queried drone's NIS since the selection, oldest first: one sample per new tick. */
+  nisSamples: number[];
+  /** The tick of the newest NIS sample (−1 for none). */
+  nisTick: number;
+  /** Whether the selected drone's sensor footprint is drawn (spec §7.2). */
+  showFootprint: boolean;
+  setDroneInfo(info: DroneInfo | null): void;
+  toggleFootprint(): void;
   receiveFrame(frame: Frame, now: number): void;
   resetEvents(events: SimEvent[]): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
@@ -51,16 +76,38 @@ export const useStore = create<SkeinState>()((set, get) => ({
   events: [],
   viewMode: 'map',
   setViewMode: (viewMode) => set({ viewMode }),
+  droneInfo: null,
+  nisSamples: [],
+  nisTick: -1,
+  showFootprint: true,
+  setDroneInfo: (info) => {
+    const { droneInfo, nisSamples, nisTick, curr } = get();
+    const tick = curr?.tick ?? 0;
+    // Another drone, or a seek back: the trace starts afresh, forward in simulated time.
+    const fresh = !info || droneInfo?.id !== info.id || tick < nisTick;
+    let samples = fresh ? [] : nisSamples;
+    let at = fresh ? -1 : nisTick;
+    const nis = info?.record.nis ?? null;
+    // One sample per tick: a paused session's repeated queries add nothing.
+    if (nis !== null && tick !== at) {
+      samples = [...samples, nis].slice(-MAX_NIS_SAMPLES);
+      at = tick;
+    }
+    set({ droneInfo: info, nisSamples: samples, nisTick: at });
+  },
+  toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events } = get();
+    const { curr, currAt, events, selection } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
+    const log = frame.events.length > 0 ? [...events, ...frame.events] : events;
     set({
       prev: snap ? frame : curr,
       prevAt: snap ? now : currAt,
       curr: frame,
       currAt: now,
-      events: frame.events.length > 0 ? [...events, ...frame.events] : events,
+      events: log,
+      selection: follow(selection, log, curr?.tick, frame.tick),
     });
   },
   resetEvents: (events) => set({ events }),
@@ -83,5 +130,5 @@ export const useStore = create<SkeinState>()((set, get) => ({
   seek: async (tick) => {
     await get().transport?.seek(tick);
   },
-  select: (selection) => set({ selection }),
+  select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));

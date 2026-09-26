@@ -17,9 +17,10 @@ interface CaptureStore {
   getState(): {
     session: object | null;
     curr: { tick: number; links: Float32Array; tracks: Float32Array } | null;
+    transport: { send(input: { SetTrackPriority: { track: { origin: number; seq: number }; high: boolean } }): Promise<number> } | null;
     pause(): void;
     seek(tick: number): Promise<void>;
-    select(selection: { kind: 'drone'; id: number } | null): void;
+    select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
   };
 }
 
@@ -52,14 +53,22 @@ test('@capture the operator view', async ({ page }) => {
   mkdirSync(OUT, { recursive: true });
   await openAt(page, 3100);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100.png') });
-  // Select the first custodian: its ring is drawn around its symbol.
+  // Select the first custodian: its ring, its footprint, the panel's "Why?", and the rest dimmed.
   await page.evaluate(() => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
     const drone = s.curr?.links[0];
     if (drone !== undefined) s.select({ kind: 'drone', id: drone });
   });
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(1200);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-selected.png') });
+  // Select the track that custodian holds: the panel turns to the track.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    const l = s.curr?.links;
+    if (l && l.length >= 4) s.select({ kind: 'track', origin: l[1], seq: l[2] });
+  });
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-track.png') });
   await page.evaluate(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select(null));
   // 3D perspective, one keypress away (spec §9 rule 3).
   await page.keyboard.press('p');
@@ -80,6 +89,74 @@ test('@capture the operator view', async ({ page }) => {
   await page.keyboard.press('m');
   await page.waitForTimeout(1000);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-high-ground-map-again.png') });
+});
+
+test('@capture the selection panel: a high-priority track counted against two slots, the footprint up close and in 3D', async ({ page }) => {
+  test.setTimeout(180_000);
+  mkdirSync(OUT, { recursive: true });
+  await openAt(page, 3100);
+  // The first high-priority track (Junction watch is a priority 2 area) the picture has from tick
+  // 3,100 on, every 100 ticks; if none within a minute, the first held track set high by the operator.
+  const found = await page.evaluate(async () => {
+    const s = () => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    for (let tick = 3100; tick <= 3700; tick += 100) {
+      await s().seek(tick);
+      const t = s().curr!.tracks;
+      for (let o = 0; o < t.length; o += 12) if (t[o + 11] === 1) return { tick, origin: t[o], seq: t[o + 1], scripted: false };
+    }
+    await s().seek(3100);
+    const l = s().curr!.links;
+    await s().transport!.send({ SetTrackPriority: { track: { origin: l[1], seq: l[2] }, high: true } });
+    await s().seek(3120);
+    return { tick: 3120, origin: l[1], seq: l[2], scripted: true };
+  });
+  await page.evaluate((t) => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select({ kind: 'track', origin: t.origin, seq: t.seq }), found);
+  await page.waitForTimeout(1200);
+  const count = await page.getByTestId('custody-count').textContent();
+  console.log(`high-priority track T${found.origin}.${found.seq} at tick ${found.tick}${found.scripted ? ' (set high by SetTrackPriority)' : ''}: ${count}`);
+  await page.screenshot({ path: join(OUT, 'valley-watch-high-track.png') });
+
+  // The custodian of the first link at 3,100, selected, zoomed in about it: its footprint cells and ring.
+  await page.evaluate(async () => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    await s.seek(3100);
+  });
+  const id = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    const drone = s.curr!.links[0];
+    s.select({ kind: 'drone', id: drone });
+    return drone;
+  });
+  await page.waitForTimeout(1200);
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const at = await page.evaluate((a) => {
+    const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+    return null;
+  }, id);
+  if (at) {
+    await page.mouse.move(stage.x + at.x, stage.y + at.y);
+    for (let i = 0; i < 4; i++) {
+      await page.mouse.wheel(0, -200);
+      await page.waitForTimeout(80);
+    }
+  }
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-footprint.png') });
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-footprint-3d.png') });
+  const why = await page.getByTestId('alternatives').innerText();
+  console.log(`D${id} options:\n${why}`);
+  // Played on for a few seconds: the NIS trace since the selection fills in, at the query's 2 Hz.
+  await page.keyboard.press('m');
+  await page.evaluate(() => (window as unknown as { __skeinStore: { getState(): { play(): void } } }).__skeinStore.getState().play());
+  await page.waitForTimeout(5000);
+  await page.evaluate(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().pause());
+  await page.waitForTimeout(600);
+  const panel = (await page.getByTestId('panel').boundingBox())!;
+  await page.screenshot({ path: join(OUT, 'valley-watch-panel-played.png'), clip: panel });
+  console.log(`after playing: ${await page.getByTestId('reason').innerText()}`);
 });
 
 test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {

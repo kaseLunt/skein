@@ -4,11 +4,11 @@ import * as THREE from 'three';
 import { centroid } from '../scene/areaLines';
 import { view } from '../scene/CameraRig';
 import { heightAt } from '../scene/coords';
+import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks';
-import { trackColorInto } from '../scene/palette';
+import { DIM, trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
-import { type Selection, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
@@ -34,6 +34,11 @@ const PAD_Y = 1;
 const MAX_BUCKET_SIDE = 64;
 /** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
 const MAX_CHROME = 16;
+/**
+ * Labels of entities the selection does not relate to lose this much priority, so related labels
+ * win space, and are drawn at `DIM` with their symbols (spec §9 rule 6).
+ */
+const DIMMED_PENALTY = 2;
 /** Text widths kept before the cache starts afresh. */
 const MAX_WIDTHS = 4096;
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -70,6 +75,9 @@ export interface LabelState {
   /** Each label's key and text this frame, indexed like the solver's labels. */
   keys: Float64Array;
   texts: (LabelText | null)[];
+  /** Each label's priority before the selection dims it, and 1 where it is dimmed. */
+  base: Float32Array;
+  dim: Uint8Array;
   /** Texts by text key, recomputed at most every `TEXT_REFRESH_MS` (null: a drone left to a badge). */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
@@ -82,6 +90,8 @@ export interface LabelState {
   custody: Uint16Array;
   search: Uint16Array;
   idle: Uint16Array;
+  /** Per badge bucket: how many of its drones the selection relates to. */
+  related: Uint16Array;
   bx0: Float32Array;
   by0: Float32Array;
   bx1: Float32Array;
@@ -105,6 +115,8 @@ export function newLabelState(measure: (text: string) => number, areas: AreaAnch
     b: labelBuffers(),
     keys: new Float64Array(MAX_LABELS).fill(-1),
     texts: new Array<LabelText | null>(MAX_LABELS).fill(null),
+    base: new Float32Array(MAX_LABELS),
+    dim: new Uint8Array(MAX_LABELS),
     cache: new Map(),
     refreshedAt: -Infinity,
     measure,
@@ -113,6 +125,7 @@ export function newLabelState(measure: (text: string) => number, areas: AreaAnch
     custody: new Uint16Array(cells),
     search: new Uint16Array(cells),
     idle: new Uint16Array(cells),
+    related: new Uint16Array(cells),
     bx0: new Float32Array(cells),
     by0: new Float32Array(cells),
     bx1: new Float32Array(cells),
@@ -147,8 +160,9 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
 
 /**
  * Add one label to the solver's input: anchored at (ax, ay), clear of the box (x0, y0)–(x1, y1),
- * its own symbol obstacle `own`. With the buffers full it takes the place of the lowest-priority
- * label if it outranks it; a label of alert priority or more left out is counted in `dropped`.
+ * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
+ * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
+ * outranks it; a label of alert priority or more left out, dimmed or not, is counted in `dropped`.
  */
 function add(
   st: LabelState,
@@ -162,20 +176,27 @@ function add(
   x1: number,
   y1: number,
   own: number,
+  dim = false,
 ): void {
   const b = st.b;
+  const placed = dim ? priority - DIMMED_PENALTY : priority;
   let i = b.count;
   if (i >= MAX_LABELS) {
     let low = 0;
     for (let j = 1; j < MAX_LABELS; j++) if (b.priority[j] <= b.priority[low]) low = j;
-    if (Math.min(b.priority[low], priority) >= PRIORITY.alert) st.dropped++;
-    if (b.priority[low] >= priority) return;
+    if (b.priority[low] >= placed) {
+      if (priority >= PRIORITY.alert) st.dropped++;
+      return;
+    }
+    if (st.base[low] >= PRIORITY.alert) st.dropped++;
     i = low;
   } else {
     b.count = i + 1;
   }
   st.keys[i] = key;
   st.texts[i] = text;
+  st.base[i] = priority;
+  st.dim[i] = dim ? 1 : 0;
   b.ax[i] = ax;
   b.ay[i] = ay;
   b.ref[i * 4] = x0;
@@ -184,17 +205,17 @@ function add(
   b.ref[i * 4 + 3] = y1;
   b.w[i] = Math.max(st.measure(text.line1), text.line2 ? st.measure(text.line2) : 0) + 2 * PAD_X;
   b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
-  b.priority[i] = priority;
+  b.priority[i] = placed;
   b.own[i] = own;
   b.prev[i] = st.memory.recall(key);
 }
 
 /** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
-function addFor(st: LabelState, key: number, text: LabelText, priority: number, x: number, y: number, own: number): void {
+function addFor(st: LabelState, key: number, text: LabelText, priority: number, x: number, y: number, own: number, dim: boolean): void {
   const ob = st.b.ob;
   const o = own * 4;
-  if (own >= 0) add(st, key, text, priority, x, y, ob[o], ob[o + 1], ob[o + 2], ob[o + 3], own);
-  else add(st, key, text, priority, x, y, x, y, x, y, -1);
+  if (own >= 0) add(st, key, text, priority, x, y, ob[o], ob[o + 1], ob[o + 2], ob[o + 3], own, dim);
+  else add(st, key, text, priority, x, y, x, y, x, y, -1, dim);
 }
 
 function bucketOf(v: number, n: number): number {
@@ -206,20 +227,16 @@ function bucketOf(v: number, n: number): number {
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
  * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones and the ground
  * station are labelled as the tier allows; drones the tier leaves unlabelled count toward a badge
- * in their screen bucket (spec §9 rule 5). Texts come from a cache refreshed every
- * `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts) change at most twice a second
- * (spec §9 rule 7). Allocates nothing but the texts it makes on a tick or for a new label.
+ * in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of what it does not
+ * relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6). Texts come
+ * from a cache refreshed every `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts)
+ * change at most twice a second (spec §9 rule 7). Allocates nothing but the texts it makes on a
+ * tick or for a new label.
  */
-export function collectLabels(
-  st: LabelState,
-  m: Marks,
-  tier: Tier,
-  selection: Selection | null,
-  now: number,
-  width: number,
-  height: number,
-): void {
+export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number): void {
   const b = st.b;
+  const selection = f.selection;
+  const focused = selection !== null;
   if (now - st.refreshedAt >= TEXT_REFRESH_MS) {
     st.refreshedAt = now;
     st.cache.clear();
@@ -233,6 +250,7 @@ export function collectLabels(
   st.custody.fill(0, 0, cells);
   st.search.fill(0, 0, cells);
   st.idle.fill(0, 0, cells);
+  st.related.fill(0, 0, cells);
   st.bx0.fill(Infinity, 0, cells);
   st.by0.fill(Infinity, 0, cells);
   st.bx1.fill(-Infinity, 0, cells);
@@ -260,7 +278,8 @@ export function collectLabels(
       }
       // At the far tier only the tracks that need the operator keep a label.
       if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
-      addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own);
+      const dim = focused && !selected && !trackRelated(f, a, seq);
+      addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, dim);
     } else if (kind === MARK.drone) {
       // The activity is the drone's own, not station knowledge (plan departure 5).
       const activity = m.state[k];
@@ -273,8 +292,10 @@ export function collectLabels(
         text = droneLabel(a, activity, m.value[k], textTier);
         st.cache.set(textKey, text);
       }
+      // Related through the custody links, which are drone state in every lens (plan departure 5).
+      const related = droneRelated(f, a);
       if (text) {
-        addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own);
+        addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, focused && !selected && !related);
         continue;
       }
       // Left to a badge: counted in its screen bucket, whose box grows around it.
@@ -282,13 +303,14 @@ export function collectLabels(
       if (activity === ACTIVITY.custody || activity === ACTIVITY.handover) st.custody[cell]++;
       else if (activity === ACTIVITY.idle) st.idle[cell]++;
       else st.search[cell]++;
+      if (related) st.related[cell]++;
       const o = own * 4;
       st.bx0[cell] = Math.min(st.bx0[cell], own >= 0 ? b.ob[o] : x);
       st.by0[cell] = Math.min(st.by0[cell], own >= 0 ? b.ob[o + 1] : y);
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
     } else if (kind === MARK.station) {
-      addFor(st, KEY.station, st.station, st.station.priority, x, y, own);
+      addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
     }
   }
 
@@ -316,7 +338,7 @@ export function collectLabels(
     const y0 = st.by0[cell];
     const x1 = st.bx1[cell];
     const y1 = st.by1[cell];
-    add(st, key, text, text.priority, (x0 + x1) / 2, (y0 + y1) / 2, x0, y0, x1, y1, -1);
+    add(st, key, text, text.priority, (x0 + x1) / 2, (y0 + y1) / 2, x0, y0, x1, y1, -1, focused && st.related[cell] === 0);
   }
 }
 
@@ -354,6 +376,8 @@ export interface Pooled {
   ramp: number;
   priority: number;
   selected: boolean;
+  /** Drawn at `DIM`: the selection does not relate to it. */
+  dim: boolean;
   x: number;
   y: number;
   w: number;
@@ -386,6 +410,7 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     ramp: NaN,
     priority: NaN,
     selected: false,
+    dim: false,
     x: NaN,
     y: NaN,
     w: NaN,
@@ -446,6 +471,12 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.selected = selected;
     p.el.classList.toggle('selected', selected);
   }
+  const dim = st.dim[i] === 1;
+  if (p.dim !== dim) {
+    p.dim = dim;
+    p.el.style.opacity = dim ? String(DIM) : '';
+    p.line.style.opacity = dim ? String(DIM) : '';
+  }
   if (p.w !== b.w[i]) {
     p.w = b.w[i];
     p.el.style.width = `${p.w}px`;
@@ -496,7 +527,8 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
       show(st, p, i);
       continue;
     }
-    if (i < b.count && b.priority[i] >= PRIORITY.alert) hiddenHigh++;
+    // A dimmed alert that found no place is still an alert out of sight.
+    if (i < b.count && st.base[i] >= PRIORITY.alert) hiddenHigh++;
     hide(p);
   }
   if (st.shownTier !== tier) {
@@ -592,7 +624,6 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       // A start or seek frame gets no refresh of its own: its figures show at the next 500 ms text
       // tick, like any change, so however fast the timeline is dragged they change at most twice
       // a second (spec §9 rule 7).
-      const { selection } = useStore.getState();
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage.
         st.b.count = 0;
@@ -604,7 +635,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeAt = now;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, selection, now, width, height);
+      collectLabels(st, marks, tier, focus, now, width, height);
       addAreaLabels(st, camera, width, height);
       placeLabels(st, width, height);
       writeLabels(st, pool, host, tier);

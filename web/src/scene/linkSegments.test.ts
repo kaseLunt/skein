@@ -49,4 +49,17 @@ describe('linkSegmentsInto', () => {
     expect(counts).toEqual({ custody: 1, handover: 0 });
     expect(Array.from(custody)).toEqual([100, 900, -200, 1000, 500, -2000]);
   });
+  test('writes only the links a filter keeps, reading the links in place (focus and context)', () => {
+    const links = new Float32Array([1, 2, 7, 0, 2, 2, 7, 1, 1, 1, 0, 0]);
+    const custody = new Float32Array(4 * 6);
+    const handover = new Float32Array(4 * 6);
+    const counts: LinkCounts = { custody: 0, handover: 0 };
+    const ofDrone2 = (drone: number) => drone === 2;
+    linkSegmentsInto(custody, handover, counts, links, fleet, 2, tracks, 2, 6, ofDrone2);
+    expect(counts).toEqual({ custody: 0, handover: 1 });
+    expect(Array.from(handover.slice(0, 6))).toEqual([300, 950, -400, 1500, 526, -2500]);
+    linkSegmentsInto(custody, handover, counts, links, fleet, 2, tracks, 2, 6, (drone, origin, seq) => !ofDrone2(drone) && origin === 1 && seq === 0);
+    expect(counts).toEqual({ custody: 1, handover: 0 });
+    expect(Array.from(custody.slice(0, 6))).toEqual([100, 900, -200, 1000, 506, -2000]);
+  });
 });
