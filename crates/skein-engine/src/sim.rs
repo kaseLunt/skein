@@ -906,6 +906,20 @@ mod tests {
     }
 
     #[test]
+    fn every_drone_records_that_it_started_on_its_first_tick() {
+        let mut s = custody_sim(1);
+        s.step();
+        for d in s.drones() {
+            assert_eq!(
+                (d.record.reason, d.record.last_change_tick),
+                (Reason::Started, 1),
+                "drone {}",
+                d.id
+            );
+        }
+    }
+
+    #[test]
     fn a_custody_world_resumes_identically_from_a_snapshot() {
         let mut a = custody_sim(6);
         for _ in 0..900 {

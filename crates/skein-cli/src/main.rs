@@ -2,6 +2,7 @@ use skein_cli::{
     CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
     read_inputs, ridge_world, run, write_test_world,
 };
+use skein_engine::handoff::not_a_ridge_world;
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::ExitCode;
@@ -137,7 +138,13 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             )?;
             // The committed scenario is the gate; a generated taller ridge is the diagnostic.
             let bundle = Arc::new(match (flags.get("scenario"), flags.get("ridge-height")) {
-                (Some(path), None) => load_bundle(Path::new(path))?,
+                (Some(path), None) => {
+                    let b = load_bundle(Path::new(path))?;
+                    if let Some(why) = not_a_ridge_world(&b) {
+                        return Err(CliError(format!("{path}: {why}")));
+                    }
+                    b
+                }
                 (None, Some(_)) => ridge_world(flags.number("ridge-height", 0.0f64)?)?,
                 _ => {
                     return Err(CliError(format!(
@@ -214,6 +221,30 @@ mod tests {
 
     fn args(list: &[&str]) -> Vec<String> {
         list.iter().map(|s| (*s).to_owned()).collect()
+    }
+
+    #[test]
+    fn handoff_refuses_a_bundle_that_is_not_the_ridge_world() {
+        let dir = std::env::temp_dir().join("skein-cli-not-ridge");
+        let _ = std::fs::remove_dir_all(&dir);
+        write_test_world(&dir).unwrap();
+        // The ridge world without its vehicle: the check would read vehicle 0.
+        let path = dir.join("ridge-handoff.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["vehicles"]["count"] = 0.into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        let err = cli(&args(&["handoff", "--scenario", path.to_str().unwrap()])).unwrap_err();
+        assert!(err.0.contains("it has 0 vehicles, not 1"), "{err}");
+        // Another world entirely.
+        let crossing = dir.join("crossing.json");
+        let err = cli(&args(&[
+            "handoff",
+            "--scenario",
+            crossing.to_str().unwrap(),
+        ]))
+        .unwrap_err();
+        assert!(err.0.contains("not the Ridge Handoff world"), "{err}");
     }
 
     #[test]

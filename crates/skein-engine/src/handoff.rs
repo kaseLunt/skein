@@ -18,7 +18,7 @@
 
 use crate::scenario::ScenarioBundle;
 use crate::sim::Sim;
-use crate::testworld::RIDGE_CREST_E;
+use crate::testworld::{RIDGE_CREST_E, RIDGE_HANDOFF_NAME};
 use crate::vehicles;
 use serde::Serialize;
 use skein_autonomy::observe::Planner;
@@ -91,6 +91,26 @@ pub fn feasible(
     };
     planner.ring_points(ground).into_iter().any(sees)
         || stays.into_iter().any(|here| sees(planner.stay(here)))
+}
+
+/// Why `bundle` cannot be checked for a ridge crossing, or `None` when it can. The check follows
+/// vehicle 0 across the crest line of the generated Ridge Handoff world
+/// (`testworld::ridge_handoff_files_with`), so it needs that world's terrain and exactly one
+/// vehicle.
+pub fn not_a_ridge_world(bundle: &ScenarioBundle) -> Option<String> {
+    let terrain = bundle.terrain.name();
+    if terrain != RIDGE_HANDOFF_NAME {
+        return Some(format!(
+            "not the Ridge Handoff world: its terrain is \"{terrain}\", not \"{RIDGE_HANDOFF_NAME}\""
+        ));
+    }
+    let vehicles = bundle.scenario.vehicles.count;
+    if vehicles != 1 {
+        return Some(format!(
+            "not the Ridge Handoff world: it has {vehicles} vehicles, not 1"
+        ));
+    }
+    None
 }
 
 /// Run `seed` until the first held crossing of the ridge has finished, or the scenario ends.
@@ -271,6 +291,18 @@ mod tests {
             s.failures.iter().map(|f| f.seed).collect::<Vec<_>>(),
             vec![2, 3, 5]
         );
+    }
+
+    #[test]
+    fn only_the_ridge_world_can_be_checked() {
+        assert_eq!(not_a_ridge_world(&ridge_handoff_bundle()), None);
+        let crossing = crate::testworld::crossing_bundle();
+        let why = not_a_ridge_world(&crossing).unwrap();
+        assert!(why.contains("its terrain is \"crossing\""), "{why}");
+        let mut empty = ridge_handoff_bundle();
+        empty.scenario.vehicles.count = 0;
+        let why = not_a_ridge_world(&empty).unwrap();
+        assert!(why.contains("it has 0 vehicles, not 1"), "{why}");
     }
 
     /// A plateau at 1,100 m with a pit 600 m deep (its floor at 500 m) and about 200 m across at

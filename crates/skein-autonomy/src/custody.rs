@@ -517,12 +517,7 @@ impl CustodyBrain {
                 self.change(view.tick, Reason::BetterCell);
             }
             Some(_) => {}
-            None => {
-                self.duty = next;
-                if self.record.activity == Activity::Idle {
-                    self.change(view.tick, Reason::Started);
-                }
-            }
+            None => self.duty = next,
         }
     }
 
@@ -576,6 +571,10 @@ impl CustodyBrain {
 
 impl DroneAutonomy for CustodyBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        // The first decision starts the record, whatever tick the drone's rounds fall on.
+        if self.record.reason == Reason::None {
+            self.change(view.tick, Reason::Started);
+        }
         self.perception.step_drone(view);
         self.follow_renames();
         self.ingest(view);

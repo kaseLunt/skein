@@ -175,6 +175,79 @@ fn an_outbid_custodian_keeps_watching_until_the_new_one_reports() {
 }
 
 #[test]
+fn an_outbid_custodian_gives_up_when_the_new_one_never_reports() {
+    let mut r = Run::new();
+    r.watch(1, 25);
+    let s = slot(id(1, 0));
+    // Drone 2 outbids drone 1 and keeps its claim alive every round, but never reports the
+    // vehicle: the handover cannot complete.
+    r.tick(26, &[claim_msg(2, 25, s, 10.0)], &[det(26, vehicle(26))]);
+    r.watch(27, 29);
+    let Duty::Handover { until, .. } = r.brain.duty() else {
+        panic!("handover expected, found {:?}", r.brain.duty());
+    };
+    // Drone 1's round is on tick 29; the handover timeout is 30 s.
+    assert_eq!(until, 29 + 300);
+    for k in 30..until {
+        let inbox = if k % 10 == 5 {
+            vec![claim_msg(2, k - 1, s, 10.0)]
+        } else {
+            Vec::new()
+        };
+        r.tick(k, &inbox, &[det(k, vehicle(k))]);
+        assert!(
+            matches!(r.brain.duty(), Duty::Handover { to: 2, .. }),
+            "tick {k}"
+        );
+    }
+    r.tick(until, &[], &[det(until, vehicle(until))]);
+    // The slot is released, not retaken: drone 1 returns to search and claims nothing.
+    assert!(matches!(r.brain.duty(), Duty::Search { .. }));
+    assert_eq!(r.out.record.reason, Reason::HandoverTimedOut { to: 2 });
+    assert_eq!(r.out.record.last_change_tick, until);
+    assert_eq!(r.out.record.slot, None);
+}
+
+#[test]
+fn a_custodian_handing_over_takes_the_slot_back_when_the_new_claim_lapses() {
+    let mut r = Run::new();
+    r.watch(1, 25);
+    let s = slot(id(1, 0));
+    r.tick(26, &[claim_msg(2, 25, s, 10.0)], &[det(26, vehicle(26))]);
+    r.watch(27, 29);
+    assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
+    // Drone 2 falls silent: its claim, made at tick 25, expires once it is more than 50 ticks
+    // (the 5 s lease) old. Drone 1's rounds fall on ticks 39, 49, … 79.
+    r.watch(30, 78);
+    assert!(matches!(r.brain.duty(), Duty::Handover { to: 2, .. }));
+    r.watch(79, 79);
+    assert!(matches!(r.brain.duty(), Duty::Custody { slot, .. } if slot == s));
+    assert_eq!(
+        r.out.record.reason,
+        Reason::Won {
+            slot: s,
+            from: None
+        }
+    );
+    assert_eq!(r.out.record.last_change_tick, 79);
+}
+
+#[test]
+fn a_drones_first_decision_records_that_it_started() {
+    let mut r = Run::new();
+    // Tick 3 is not drone 1's allocation round (ticks 9, 19, …).
+    r.tick(3, &[], &[]);
+    assert_eq!(r.out.record.reason, Reason::Started);
+    assert_eq!(r.out.record.last_change_tick, 3);
+    // Later decisions keep it until something changes.
+    r.tick(9, &[], &[]);
+    assert_eq!(
+        (r.out.record.reason, r.out.record.last_change_tick),
+        (Reason::Started, 3)
+    );
+}
+
+#[test]
 fn an_outbid_drone_that_never_saw_the_vehicle_lets_go_at_once() {
     let mut r = Run::new();
     // Drone 1 knows the vehicle only from drone 3's reports.
