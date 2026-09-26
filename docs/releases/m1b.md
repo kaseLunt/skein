@@ -151,9 +151,20 @@ steady position NEES: 1.466 (95 % bounds 1.884–2.120)
 maneuvering NEES over 73 samples: 8.740
 ```
 The printed values are rounded to three decimals (the custody line is seed 1's 0.9745). Not
-overconfident on steady road; maneuvering NEES above 4 is the IMM upgrade case (spec §6.10). It
-rose from M1a's 6.421 over 68 samples; the flight model and the fusion rules both changed in M1b, and
-the cause was not investigated.
+overconfident on steady road; maneuvering NEES above 4 is the IMM upgrade case (spec §6.10).
+
+Maneuvering NEES printed 8.740 over 73 samples, against M1a's 6.421 over 68. The rise is mostly
+small-sample noise, not a change in the filter
+([`m1b-nees-attribution.md`](m1b-nees-attribution.md)). The printed figure first moved at the
+multirotor flight change (6.421 → 8.817); the fusion commits printed identical lines, and the 5 s
+custody rule gave 8.740. Over seeds 101–500 the flight change shifted the mean by +0.15 (95 % CI
+−0.43 to +0.74), and the 5 s custody rule lowered it by about 1.3 (7.93 → 6.66). The expected value
+at M1b is 6.65 over seeds 1–500 (95 % CI 5.81–7.58), against 7.71 at M1a. The statistic is
+heavy-tailed: samples within 2 s of the vehicle's instantaneous U-turn at a road end average 54.5 to
+79.0 depending on the commit, so a single 10-seed block ranges from 4.56 to 11.41 (10th–90th
+percentile, at M1a's commit). The overconfidence itself is real and unchanged since M1a: it is in
+velocity during those U-turns, which a constant-velocity filter cannot follow, the IMM case (spec
+§6.10).
 
 ## Budgets (spec §8.2)
 | Budget | Target | Measured | Source |
@@ -243,7 +254,8 @@ scenarios/valley-watch-m0.json --ticks 12000`).
   size (1,111,624 against 109,218 bytes). Fix in M1c: look-ahead snapshots, thinned.
 - Several §8.2 budgets have no probe yet: interaction response, engine state to screen, largest
   contentful paint and layout shift, and everything on the laptop and the phone.
-- Still open from M1a: maneuvering NEES (straight road 8.740: the IMM case); a vehicle first seen
+- Still open from M1a: maneuvering NEES (straight road: 8.740 printed over 10 seeds, 6.65 expected
+  over 500, against 4 for a consistent filter: the IMM case); a vehicle first seen
   within about 16 m of a tracked one is absorbed into its track; an instant reversal at a dead end
   occasionally breaks a track.
 

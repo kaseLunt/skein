@@ -4,8 +4,9 @@ A study note explains one milestone's mechanisms well enough to defend them in a
 interview: the idea, the key equations, the tuning, the measured results, and where each piece
 breaks. This one describes the M1b branch at `d88b9cf`; code links point at that commit's line
 numbers. Every number comes from the committed metrics ([`docs/metrics/`](../metrics/)), a test's or
-check's printed output, the [M1b release note](../releases/m1b.md) or its
-[attribution record](../releases/m1b-attribution.md). A few figures come from the M1b plan's recorded
+check's printed output, the [M1b release note](../releases/m1b.md) or its two attribution records
+([identity](../releases/m1b-attribution.md), [maneuvering NEES](../releases/m1b-nees-attribution.md)).
+A few figures come from the M1b plan's recorded
 prototype measurements ([`docs/plans/2026-09-24-m1b-search-and-custody.md`](../plans/2026-09-24-m1b-search-and-custody.md)),
 and each one is marked as such where it appears; no command in this release reproduces them.
 
@@ -537,7 +538,7 @@ compared over at least 20 paired seeds.
 | Snapshots are 1,111,624 bytes, and seeking ahead is slow | coverage grids 530,450–1,060,900 bytes (bound from the encoding); 1,378.0 ms per 1,000 ticks (M1a: 607.7 ms on Valley Watch (M0); Valley Watch (M1)'s tick is 2.2× (M0)'s in Node WASM) | thin snapshots, delta-encode coverage, look-ahead simulation | M1c |
 | The channel is ideal | leases and semilattices are untested under loss; three latent claim-gossip items (release note) | partitions, loss and relays | M2 |
 | One platform type | — | per-class planners and flight models | M4 |
-| Overconfident while maneuvering | straight-road maneuvering NEES 8.740 | IMM | spec §6.10 trigger |
+| Overconfident while maneuvering | straight-road maneuvering NEES 8.740 printed over 10 seeds; 6.65 expected over 500 (95 % CI 5.81–7.58), against 4 for a consistent filter; the excess is velocity error after instantaneous U-turns (Q27) | IMM | spec §6.10 trigger |
 
 ---
 
@@ -797,6 +798,30 @@ and +0.0009 ± 0.0014 custody: noise. Seed 1 alone swings from 111 to 177 identi
 trivial variants. The one real effect is on message load: over seeds 1–20 the shipped code sends 24.2
 fewer bytes per drone-second than the plan's 486.0 (about 5 %), which the variants trace to the slot
 release. The lesson: never compare identity metrics between code versions on one seed.
+</details>
+
+<details><summary><b>27. Your maneuvering NEES went from 6.4 to 8.7 between milestones. Was the filter getting worse?</b></summary>
+
+No. The filter code and its parameters did not change in M1b, and the rise is mostly small-sample
+noise ([NEES attribution record](../releases/m1b-nees-attribution.md)). Four points:
+
+- **Heavy tails.** The test's figure is a mean of 68–76 samples over 10 seeds. Samples within 2 s of
+  the vehicle's instantaneous U-turn at a road end average 54.5 to 79.0 depending on the commit,
+  against 4 for a consistent filter, so a couple of them move the mean. On the test's seeds, two
+  U-turn samples that the new flight paths brought into custody account for 2.126 of the 2.396 rise
+  (8.817 − 6.421), and
+  a single 10-seed block ranges from 4.56 to 11.41 (10th–90th percentile, at M1a's commit).
+- **Sampling conditioned on custody.** NEES is sampled only while the vehicle is held. At a U-turn a
+  fresher track is both more likely to be held and scores the same velocity error much harder,
+  because its velocity covariance is tighter. The 5 s custody rule changed which samples count, not
+  any estimate.
+- **Paired, many-seed comparison.** Vehicle truth is identical across commits for a given seed, so
+  commits can be compared sample for sample. Over seeds 101–500 the flight change moved the mean by
+  +0.15 (95 % CI −0.43 to +0.74, not significant), and the 5 s custody rule lowered it by about 1.3
+  (7.93 → 6.66). The expected value is 6.65 over 500 seeds at M1b, against 7.71 at M1a.
+- **The real problem.** The filter is overconfident while the vehicle maneuvers, at every commit: the
+  excess is velocity error after a U-turn, a jump of twice the vehicle's speed in one tick that a
+  constant-velocity filter cannot follow. That is the IMM case (spec §6.10), unchanged since M1a.
 </details>
 
 ---
