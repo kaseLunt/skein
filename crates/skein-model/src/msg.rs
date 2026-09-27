@@ -154,6 +154,24 @@ mod tests {
         assert_eq!(parsed, input);
     }
 
+    /// The engine reads JSON numbers with serde_json's default parse (no `float_roundtrip`): the
+    /// digits as one integer, then one division by a power of ten. A coordinate of 17 significant
+    /// digits can come back 1 ULP off, so the web app quantises drawn vertices to a centimetre,
+    /// which this parse reads exactly, and matches its pending inputs within a micrometre.
+    #[test]
+    fn the_engine_reads_centimetre_vertices_exactly() {
+        let read = |text: &str| serde_json::from_str::<f64>(text).unwrap();
+        // A vertex as the pointer gives it, written by JavaScript's shortest round-trip form.
+        assert_eq!(read("1008.6588373062195"), 1008.6588373062197);
+        assert_ne!(read("1008.6588373062195"), 1008.6588373062195);
+        // Every seventh centimetre from 1,000 m to 9,000 m, as JavaScript writes
+        // `Math.round(v * 100) / 100` (serde_json writes the same shortest form).
+        for cm in (100_000_u32..=900_000).step_by(7) {
+            let v = f64::from(cm) / 100.0;
+            assert_eq!(read(&serde_json::to_string(&v).unwrap()), v, "{v}");
+        }
+    }
+
     #[test]
     fn the_new_operator_inputs_are_the_web_contract_and_validate() {
         let area = OperatorInput::AddWatchArea(MissionArea {
