@@ -14,6 +14,17 @@ export function cellCenter(cell: number, grid: SearchGrid): Vec2 {
 }
 
 /**
+ * GLSL for the terrain shader: the texture coordinate of the texel holding ground point `ground`
+ * (east, north, m) in a texture laid out one texel per search-grid cell, row by row from the
+ * south-west corner as `CellGrid::cell_at` numbers them (`grid`: columns and rows; `cellM`: the
+ * cell's side, m). Uniform values come from `SessionInfo.search`.
+ */
+export const CELL_UV_GLSL = /* glsl */ `
+      vec2 cellUv(vec2 ground, vec2 grid, float cellM) {
+        return (floor(ground / cellM) + 0.5) / grid;
+      }`;
+
+/**
  * The field of regard's radius on flat ground `aglM` below the sensor, m: out to where the line of
  * sight to a vehicle's top dips less than the minimum depression, or runs past the slant range
  * (`skein_model::sensor::observable` without the terrain). 0 when the sensor sees no ground.

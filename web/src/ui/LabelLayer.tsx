@@ -22,6 +22,7 @@ import {
   type Tone,
   badgeText,
   droneLabel,
+  ghostLabel,
   tierOf,
   trackLabel,
 } from './labels';
@@ -45,18 +46,18 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
 
 /**
  * Numeric label keys: the kind in the high digits, the identity below (a track is
- * origin × 1e6 + seq, a badge its screen bucket, an area its index). A key names one label from
- * frame to frame, for its remembered slot.
+ * origin × 1e6 + seq, a badge its screen bucket, an area its index, a ghost its vehicle's index).
+ * A key names one label from frame to frame, for its remembered slot.
  */
-export const KEY = { track: 1e10, drone: 2e10, station: 3e10, badge: 4e10, area: 5e10 } as const;
+export const KEY = { track: 1e10, drone: 2e10, station: 3e10, badge: 4e10, area: 5e10, ghost: 6e10 } as const;
 /**
  * Text cache keys add what else a text depends on, so a new tier or a selection shows at once while
  * figures keep to their tick: the tier a text was made for, and whether the drone is selected.
  */
 const TEXT_TIER: Record<Tier, number> = { far: 1e8, mid: 2e8, near: 3e8 };
 const TEXT_SELECTED = 5e8;
-/** Line 2's class for each tone. */
-const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp' };
+/** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
+const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp', truth: 'l2' };
 
 /** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
 const RING = cellOf('selection') * 4;
@@ -225,10 +226,11 @@ function bucketOf(v: number, n: number): number {
 /**
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
- * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones and the ground
- * station are labelled as the tier allows; drones the tier leaves unlabelled count toward a badge
- * in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of what it does not
- * relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6). Texts come
+ * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones, the ground
+ * station and truth ghosts are labelled as the tier allows; drones the tier leaves unlabelled count
+ * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
+ * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
+ * the track holding its vehicle is not (spec §9 rule 6). Texts come
  * from a cache refreshed every `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts)
  * change at most twice a second (spec §9 rule 7). Allocates nothing but the texts it makes on a
  * tick or for a new label.
@@ -311,6 +313,17 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
     } else if (kind === MARK.station) {
       addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
+    } else if (kind === MARK.ghost) {
+      // A truth ghost; at the far tier only the operator picture's alerts keep a label.
+      if (tier === 'far') continue;
+      const key = KEY.ghost + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = ghostLabel(a);
+        st.cache.set(key, text);
+      }
+      // Related through the track that holds its vehicle (the mark's state).
+      addFor(st, key, text, text.priority, x, y, own, focused && m.state[k] === 0);
     }
   }
 
@@ -452,6 +465,7 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.l2.textContent = text.line2;
   }
   if (p.tone !== text.tone) {
+    if ((p.tone === 'truth') !== (text.tone === 'truth')) p.el.classList.toggle('truth', text.tone === 'truth');
     p.tone = text.tone;
     p.l2.className = TONE_CLASS[text.tone];
   }

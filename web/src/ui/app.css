@@ -72,6 +72,14 @@ button, input, select { font: inherit; color: inherit; }
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; }
+/* The lenses (spec §7.3): the tag is always on; the two lenses that are not the picture frame the stage in its colour. */
+.lens-switch { position: absolute; left: 16px; bottom: 16px; }
+.lens-switch button:disabled { cursor: default; opacity: 0.6; }
+.lens-tag { position: absolute; top: 16px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); pointer-events: none; }
+.lens-tag.truth { color: var(--truth); }
+.lens-tag.view { color: var(--friendly); }
+.lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }
+.lens-frame.view { border-color: var(--friendly); }
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
 .label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -80,6 +88,7 @@ button, input, select { font: inherit; color: inherit; }
 .label .l2[hidden] { display: none; }
 .label .l2.attention { color: var(--attention); }
 .label.selected { color: var(--selection); }
+.label.truth { color: var(--truth); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
 .timeline input[type='range'] { flex: 1; }

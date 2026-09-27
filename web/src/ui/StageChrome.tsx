@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { useStore } from '../state/store';
+import { LensSwitch, lensTag } from './LensSwitch';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
@@ -11,14 +12,18 @@ function formatMeters(m: number): string {
 }
 
 /**
- * The stage's instruments (spec §7.2, §9 rule 3): a compass that turns with the view, a scale bar
- * (exact on the map, at the focus in perspective) and the Map · 3D switch. The compass and the
- * scale bar follow the camera by writing to the DOM directly, only when a value changed, never
- * through React. Each piece is marked `data-chrome`: the label layer keeps its labels out from under it.
+ * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
+ * frame in its colour for the two lenses that are not the operator picture, and the lens switch; a
+ * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective) and
+ * the Map · 3D switch. The compass and the scale bar follow the camera by writing to the DOM
+ * directly, only when a value changed, never through React. Each piece is marked `data-chrome`: the
+ * label layer keeps its labels out from under it (the frame, round the stage's edge, is not).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
+  const lens = useStore((s) => s.lens);
+  const viewDrone = useStore((s) => s.viewDrone);
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
@@ -52,6 +57,11 @@ export function StageChrome() {
 
   return (
     <>
+      {lens !== 'picture' && <div className={`lens-frame ${lens}`} aria-hidden="true" />}
+      <div className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens} data-chrome>
+        {lensTag(lens, viewDrone)}
+      </div>
+      <LensSwitch />
       <div className="compass" role="img" aria-label="North" data-chrome>
         <div ref={north} className="north">
           N

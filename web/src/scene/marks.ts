@@ -1,11 +1,11 @@
-import { MAX_DRONES, MAX_TRACKS } from './frameCache';
+import { MAX_DRONES, MAX_TRACKS, MAX_VEHICLES } from './frameCache';
 
 /** Kinds of drawn symbol that are labelled; drones and tracks can also be picked. */
 export const MARK = { drone: 1, track: 2, station: 3, ghost: 4 } as const;
 export type MarkKind = (typeof MARK)[keyof typeof MARK];
 
-/** Most symbols tracked on screen per frame: the ground station, every track and every drone. */
-export const MAX_MARKS = 1 + MAX_TRACKS + MAX_DRONES;
+/** Most symbols tracked on screen per frame: every truth ghost, the ground station, every track and every drone. */
+export const MAX_MARKS = MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES;
 
 /** Track flags in `marks.state`. */
 export const TRACK_HELD = 1;
@@ -24,7 +24,7 @@ export function newMarks() {
     visible: new Uint8Array(MAX_MARKS),
     /** The atlas cell drawn (`symbolGeometry`): how far the symbol's ink reaches. */
     cell: new Uint8Array(MAX_MARKS),
-    /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`). */
+    /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`); 1 for a ghost the selection relates to. */
     state: new Uint8Array(MAX_MARKS),
     /** A drone's height above ground, m; a track's age, s. */
     value: new Float32Array(MAX_MARKS),

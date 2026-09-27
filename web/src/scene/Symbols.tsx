@@ -1,12 +1,23 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import {
+  DRONE,
+  DRONE_STRIDE,
+  FLEET,
+  FLEET_STRIDE,
+  LINK,
+  LINK_STRIDE,
+  TRACK,
+  TRACK_STRIDE,
+  VEHICLE,
+  VEHICLE_STRIDE,
+} from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
-import { type FrameCache, MAX_DRONES, MAX_TRACKS, findFleet, frameCache } from './frameCache';
+import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
@@ -19,14 +30,15 @@ import { LIFT_M } from './Tracks';
 /** Symbols draw after every line layer, over everything. */
 export const SYMBOL_RENDER_ORDER = 20;
 /**
- * Most symbol instances in a frame, the worst case of `writeSymbols`: the ground station, a foot
- * and a frame for every drone, every track, and the selected symbol drawn again with its ring.
+ * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true
+ * vehicle, the ground station, a foot and a frame for every drone, every track, and the selected
+ * symbol drawn again with its ring.
  */
-export const SYMBOL_CAPACITY = 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2;
 /** The foot marks the ground under a drone, quieter than the drone itself. */
 const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
-const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection') };
+const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection'), ghost: cellOf('ghost') };
 
 /**
  * Drone `id`'s activity code in the display frame (drones are listed in id order from 1). It is
@@ -55,6 +67,7 @@ export function newSymbolScratch() {
     held: new Uint8Array(MAX_TRACKS),
     friendly: new THREE.Color(COLORS.friendly),
     selection: new THREE.Color(COLORS.selection),
+    truth: new THREE.Color(COLORS.truth),
     trackColor: new THREE.Color(),
   };
 }
@@ -70,13 +83,25 @@ export interface Anchor {
 
 /**
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
- * order (later ones on top): the ground station at `station`, each drone's foot, the operator
- * picture's tracks, the fleet as the ground station sees it, then the selected symbol again with
- * its ring. With a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6),
- * the ground station among them. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
+ * order (later ones on top): a truth ghost at each vehicle `c` holds (only in the Truth lens: see
+ * `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
+ * fleet, then the selected symbol again with its ring. With a selection (`f`), what it does not
+ * relate to is drawn at `DIM` (spec §9 rule 6), the ground station among them; a ghost relates to
+ * it through the track that holds its vehicle. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
  */
 export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, f: Focus): void {
   const selection = f.selection;
+  // Truth ghosts first, beneath everything, grey and haloless: the evaluator's view is the poorer
+  // layer (spec §7.3). The mark carries the vehicle's index and whether the selection relates to it.
+  for (let v = 0; v < c.vehicleCount; v++) {
+    const o = v * VEHICLE_STRIDE;
+    const origin = c.vehicles[o + VEHICLE.holderOrigin];
+    const related = origin >= 0 && trackRelated(f, origin, c.vehicles[o + VEHICLE.holderSeq]);
+    const x = c.vehicles[o + VEHICLE.e];
+    const y = c.vehicles[o + VEHICLE.u] + LIFT_M;
+    const z = -c.vehicles[o + VEHICLE.n];
+    w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v, 0, related ? 1 : 0);
+  }
   w.put(station.x, station.y, station.z, CELL.station, s.friendly, focusAlpha(f, false), MARK.station);
 
   // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
@@ -113,9 +138,10 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     w.put(e, u, -n, cell, s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age);
   }
 
-  // The fleet where the ground station sees it; each symbol's state is the drone's own activity,
-  // drone state rather than station knowledge (plan departure 5). The mark carries that activity
-  // and the height above ground, the label's altitude figure.
+  // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
+  // navigation puts it); each symbol's state is the drone's own activity, drone state rather than
+  // station knowledge (plan departure 5). The mark carries that activity and the height above
+  // ground, the label's altitude figure.
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
@@ -152,9 +178,9 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
 
 /**
  * Every symbol in one draw call (spec §7.2, §9 rule 2), each a constant-size screen-space sprite
- * with a dark halo, written by `writeSymbols`. Where each lands on screen is published in `marks`
- * for picking and labels. Reads the display frame (`frameCache`) and projects through the camera
- * the rig draws with (`view.camera`).
+ * with a dark halo (the truth ghost has none), written by `writeSymbols`. Where each lands on
+ * screen is published in `marks` for picking and labels. Reads the display frame (`frameCache`),
+ * whatever lens filled it, and projects through the camera the rig draws with (`view.camera`).
  */
 export function Symbols({ session }: { session: SessionInfo }) {
   const res = useMemo(() => {

@@ -314,12 +314,15 @@ function node(writes: { n: number }): Record<string, unknown> {
         return true;
       },
     });
+  const classes: Record<string, boolean> = {};
   return counted({
     style: counted({}),
     dataset: counted({}),
+    classes,
     classList: {
-      toggle: () => {
+      toggle: (name: string, on: boolean) => {
         writes.n++;
+        classes[name] = on;
       },
     },
     setAttribute: () => {
@@ -338,6 +341,34 @@ function fakePool(writes: { n: number }): Pooled[] {
     ),
   );
 }
+
+describe('truth ghost labels (spec §7.3)', () => {
+  const ghost = (v: number, x: number, y: number, related = 0): Mark => ({ kind: MARK.ghost, a: v, x, y, cell: cellOf('ghost'), state: related });
+
+  test('name the true vehicle in truth grey at the lowest priority, and leave the far tier to the alerts', () => {
+    const st = newLabelState(measure);
+    frame(st, scene([ghost(2, 400, 300)]), 'mid', 0);
+    expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
+    frame(st, scene([ghost(2, 400, 300)]), 'far', 1000);
+    expect(labelsOf(st, 'ghost')).toEqual([]);
+  });
+
+  test('dim with the selection unless their holder track relates to it, and draw in the truth class', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    frame(st, scene([ghost(0, 200, 300, 1), ghost(1, 600, 300, 0)]), 'mid', 0, { kind: 'track', origin: 1, seq: 1 });
+    expect(Array.from(st.dim.subarray(0, 2))).toEqual([0, 1]);
+    writeLabels(st, pool, host, 'mid');
+    const classes = (p: Pooled) => (p.el as unknown as { classes: Record<string, boolean> }).classes;
+    expect([classes(pool[0]).truth, classes(pool[1]).truth]).toEqual([true, true]);
+    // A drone's label in the same pooled element afterwards is plain ink again.
+    frame(st, scene([drone(6, 200, 300, ACTIVITY.custody)]), 'mid', 1000);
+    writeLabels(st, pool, host, 'mid');
+    expect(classes(pool[0]).truth).toBe(false);
+  });
+});
 
 describe('writing the labels (D8)', () => {
   /**

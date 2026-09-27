@@ -15,6 +15,9 @@ export function shortcuts(): Shortcut[] {
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
     { key: 'escape', label: 'Clear the selection', run: () => s.select(null) },
+    { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
+    { key: '2', label: 'Truth', run: () => s.setLens('truth') },
+    { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
   ];
 }
 

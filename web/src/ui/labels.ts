@@ -29,8 +29,11 @@ export const PRIORITY = {
 /** Figures in labels change at most twice a second (spec §9 rule 7): text is recomputed on this tick. */
 export const TEXT_REFRESH_MS = 500;
 
-/** How line 2 is inked: the attention colour, the staleness ramp, or plain text. */
-export type Tone = 'attention' | 'ramp' | 'plain';
+/**
+ * How a label is inked: line 2 in the attention colour, the staleness ramp or plain text, or the
+ * whole label in truth grey (a truth ghost's: the evaluator's view).
+ */
+export type Tone = 'attention' | 'ramp' | 'plain' | 'truth';
 
 export interface LabelText {
   line1: string;
@@ -57,6 +60,14 @@ export function trackLabel(origin: number, seq: number, ageS: number, held: bool
   }
   if (high) return { line1, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high };
   return { line1, line2: '', tone: 'plain', priority: PRIORITY.held };
+}
+
+/**
+ * A truth ghost's label (spec §7.3): the vehicle's number in the truth layer (its index from 1), in
+ * truth grey at the lowest priority, so it gives way to every label of the operator picture.
+ */
+export function ghostLabel(vehicle: number): LabelText {
+  return { line1: `V${vehicle + 1}`, line2: '', tone: 'truth', priority: PRIORITY.ghost };
 }
 
 /**

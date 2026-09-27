@@ -32,7 +32,10 @@ interface TestStore {
       query(
         kind: 'view',
         id: number,
-      ): Promise<{ view: { id: number; tracks: { id: unknown }[] }; coverage: Uint16Array } | null>;
+      ): Promise<{
+        view: { id: number; tracks: { id: { origin: number; seq: number }; confirmed: boolean }[] };
+        coverage: Uint16Array;
+      } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
@@ -49,6 +52,7 @@ interface TestMarks {
   count: number;
   kind: Uint8Array;
   a: Float64Array;
+  b: Float64Array;
   x: Float32Array;
   y: Float32Array;
   visible: Uint8Array;
@@ -442,6 +446,61 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   }, { origin: link.origin, seq: link.seq });
   await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
   await expect(panel.locator('.chip.high')).toHaveText('HIGH');
+  expect(errors).toEqual([]);
+});
+
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const drone = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+    // LINK_STRIDE (4): the first custodian.
+    return window.__skeinStore.getState().curr!.links[0];
+  });
+  const tag = page.getByTestId('lens-tag');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  const kinds = () =>
+    page.evaluate(() => {
+      const m = window.__skeinMarks;
+      const count = (k: number) => Array.from(m.kind.subarray(0, m.count)).filter((x) => x === k).length;
+      const tracks: string[] = [];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 2) tracks.push(`${m.a[i]}.${m.b[i]}`);
+      // MARK: drone 1, track 2, station 3, ghost 4.
+      return { drones: count(1), tracks: count(2), ghosts: count(4), ids: tracks.sort() };
+    });
+  await expect.poll(async () => (await kinds()).drones).toBe(50);
+  expect((await kinds()).ghosts).toBe(0);
+  await page.keyboard.press('2');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  // One ghost per true vehicle.
+  await expect.poll(async () => (await kinds()).ghosts).toBe(12);
+  // View as needs a selected drone: without one the key does nothing.
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
+  await expect.poll(async () => (await kinds()).drones).toBe(1);
+  await expect.poll(async () => (await kinds()).tracks).toBeGreaterThan(0);
+  const shown = await kinds();
+  expect(shown.ghosts).toBe(0);
+  // The tracks drawn are exactly the drone's own confirmed tracks: not one of the station's.
+  const own = await page.evaluate(async (id) => {
+    const v = await window.__skeinStore.getState().transport!.query('view', id);
+    return v!.view.tracks.filter((t) => t.confirmed).map((t) => `${t.id.origin}.${t.id.seq}`).sort();
+  }, drone);
+  expect(shown.ids).toEqual(own);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  await expect.poll(async () => (await kinds()).drones).toBe(50);
   expect(errors).toEqual([]);
 });
 

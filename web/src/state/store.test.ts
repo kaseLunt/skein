@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test } from 'vitest';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, SimEvent } from '../transport/types';
+import type { DroneInfo, DroneViewResult, SimEvent } from '../transport/types';
 import { followRenames } from './renames';
 import { useStore } from './store';
 
@@ -35,6 +35,40 @@ describe('followRenames', () => {
 describe('the store', () => {
   beforeEach(() => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
+    useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
+  });
+
+  test('the lens (spec §7.3): the operator picture by default; View as takes the selected drone and is refused without one', () => {
+    const s = useStore.getState();
+    const lens = () => {
+      const { lens: l, viewDrone, viewResult } = useStore.getState();
+      return { lens: l, viewDrone, viewResult };
+    };
+    expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
+    s.setLens('view');
+    expect(lens().lens).toBe('picture');
+    s.setLens('truth');
+    s.select({ kind: 'track', origin: 1, seq: 2 });
+    s.setLens('view');
+    expect(lens().lens).toBe('truth');
+
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 7, viewResult: null });
+    const view = { view: { id: 7 } } as DroneViewResult;
+    s.setViewResult(view);
+    // Clearing the selection keeps the drone viewed, and pressing 3 again keeps its knowledge.
+    s.select(null);
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 7, viewResult: view });
+    // Another drone selected: View as turns to it, its knowledge not yet queried.
+    s.select({ kind: 'drone', id: 9 });
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 9, viewResult: null });
+    // Leaving View as lets go of the drone and its knowledge.
+    s.setViewResult({ view: { id: 9 } } as DroneViewResult);
+    s.setLens('picture');
+    expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
   });
 
   test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {

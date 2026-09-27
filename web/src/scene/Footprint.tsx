@@ -25,12 +25,14 @@ const RING_ALPHA = 0.6;
  * ring where the depression and range limits meet flat ground at its height above the ground, and
  * the grid cells its sensor could observe a vehicle in now, with terrain line of sight (`footprint`
  * from the drone query, 2 Hz). Nothing inside the ring is shaded unless it is seen. The grid and
- * the sensor limits are the ones the engine resolved (`session.search`, `session.sensor`).
+ * the sensor limits are the ones the engine resolved (`session.search`, `session.sensor`). Not
+ * under the View-as lens, whose stage draws the `view` query alone: there the drone's coverage wash
+ * shows what it knows was observed.
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
   const info = useStore((s) =>
-    s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? s.droneInfo : null,
+    s.lens !== 'view' && s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? s.droneInfo : null,
   );
   const res = useMemo(
     () => ({

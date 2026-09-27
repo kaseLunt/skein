@@ -7,7 +7,7 @@ import { areaStyle } from './scene/Areas';
 import { ROAD_STYLE } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTOUR_ALPHA, HALO_ALPHA, STALE_S, trackColorInto } from './scene/palette';
-import { terrainMaterial } from './scene/terrainMaterial';
+import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
@@ -377,6 +377,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
+  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
+    const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
+    // Picture, Truth and View as.
+    const inks = [parseHex(tokens.muted), hex('truth'), hex('friendly')];
+    for (const ground of grounds) {
+      const behind = over(pill.c, pill.a, ground);
+      for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test('label leader lines draw whole pixels of the label ink, at least 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
     // A whole-pixel width drawn where `alignStroke` puts it covers whole pixels, so every pixel of
     // the stroke is the full ink: the contrast drawn is the nominal contrast.
@@ -426,6 +436,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   test('the map stays below every symbol in luminance', () => {
     expect(contrast(lit, bg)).toBeLessThan(contrast(hex('road'), bg));
     expect(contrast(hex('road'), bg)).toBeLessThan(contrast(hex('truth'), bg));
+  });
+
+  test('the View-as coverage wash lifts the ground in luminance only: visible, and the freshest cell stays below the roads', () => {
+    const wash = terrainMaterial().uniforms.uWash.value as THREE.Color;
+    const ink = wash.clone().convertLinearToSRGB();
+    // No hue: the staleness ramp stays the one hue ramp (spec §9 rule 1).
+    expect(Number.isNaN(hue({ r: ink.r, g: ink.g, b: ink.b }))).toBe(true);
+    const washed = linearMix(lit, { r: ink.r, g: ink.g, b: ink.b }, COVERAGE_WASH);
+    expect(contrast(washed, lit)).toBeGreaterThan(1.1);
+    expect(contrast(washed, bg)).toBeLessThan(contrast(hex('road'), bg));
   });
 });
 

@@ -70,6 +70,33 @@ test('@capture the operator view', async ({ page }) => {
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-track.png') });
   await page.evaluate(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select(null));
+
+  // The Truth lens: the evaluator's ghosts and error lines under the operator picture.
+  await page.keyboard.press('2');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth.png') });
+  // View as the first custodian, selected (its held tracks at full strength), then with nothing selected.
+  const viewed = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    const drone = s.curr?.links[0];
+    if (drone !== undefined) s.select({ kind: 'drone', id: drone });
+    return drone;
+  });
+  await page.keyboard.press('3');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-view.png') });
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-view-clear.png') });
+  // The lens tag, magnified 2×.
+  const tag = await page.getByTestId('lens-tag').boundingBox();
+  if (tag) {
+    const clip = { x: tag.x - 12, y: tag.y - 12, width: tag.width + 24, height: tag.height + 24 };
+    writeFileSync(join(OUT, 'valley-watch-3100-lens-tag-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
+  }
+  console.log(`View as D${viewed}: tag "${await page.getByTestId('lens-tag').textContent()}"`);
+  await page.keyboard.press('1');
+  await page.waitForTimeout(300);
   // 3D perspective, one keypress away (spec §9 rule 3).
   await page.keyboard.press('p');
   await page.waitForTimeout(1000);
@@ -210,6 +237,51 @@ test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {
   // Each pixel drawn as a 4 × 4 block, no smoothing, so a bead at a segment joint would show.
   writeFileSync(join(OUT, 'valley-watch-3100-ellipse-4x.png'), await magnify(page, crop, 4));
   console.log(`ellipse: 2σ major ${start.major.toFixed(1)} m, shown at ${await mpp()} m per px`);
+});
+
+test('@capture the Truth lens up close: a ghost, its error line and the track the evaluator pairs it with', async ({ page }) => {
+  test.setTimeout(120_000);
+  mkdirSync(OUT, { recursive: true });
+  await openAt(page, 3100);
+  await page.keyboard.press('2');
+  await page.waitForTimeout(600);
+  // The held vehicle whose track stands furthest from it (VEHICLE_STRIDE 6: holder at 4 and 5;
+  // TRACK_STRIDE 13), and where its ghost (mark kind 4, a = vehicle index) is drawn.
+  const ghost = () =>
+    page.evaluate(() => {
+      const { vehicles: v, tracks: t } = (window as unknown as { __skeinStore: { getState(): { curr: { vehicles: Float32Array; tracks: Float32Array } } } }).__skeinStore.getState().curr;
+      let best = -1;
+      let far = -1;
+      for (let i = 0; i * 6 < v.length; i++) {
+        for (let o = 0; o < t.length; o += 13) {
+          if (t[o] !== v[i * 6 + 4] || t[o + 1] !== v[i * 6 + 5]) continue;
+          const d = Math.hypot(t[o + 2] - v[i * 6], t[o + 3] - v[i * 6 + 1]);
+          if (d > far) [best, far] = [i, d];
+        }
+      }
+      const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 4 && m.a[i] === best) return { x: m.x[i], y: m.y[i], vehicle: best, error: far };
+      return null;
+    });
+  const start = await ghost();
+  if (!start) return;
+  const stage = (await page.locator('.stage').boundingBox())!;
+  await page.mouse.move(stage.x + start.x, stage.y + start.y);
+  const bar = page.getByTestId('scale-bar');
+  const mpp = async () => Number(await bar.getAttribute('data-mpp'));
+  // In until the error line is about 60 px long, and no closer than 0.5 m per px.
+  const goal = Math.max(0.5, start.error / 60);
+  for (let i = 0; i < 60 && (await mpp()) > goal * 1.05; i++) {
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(600);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth-near.png') });
+  const at = (await ghost())!;
+  const half = 90;
+  const clip = { x: stage.x + at.x - half, y: stage.y + at.y - half, width: 2 * half, height: 2 * half };
+  writeFileSync(join(OUT, 'valley-watch-3100-truth-ghost-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
+  console.log(`truth: V${start.vehicle + 1}, ${start.error.toFixed(1)} m from its track, shown at ${await mpp()} m per px`);
 });
 
 /** What the label layer shows now: its tier, its labels and the leader lines drawn. */

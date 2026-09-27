@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { followRenames } from './renames';
 
 /** Ticks per second for 1×, 4× and 16× playback. */
@@ -11,6 +11,12 @@ export type ViewMode = 'map' | '3d';
 
 /** What the operator selected: a drone by id, or an operator track by identity. */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
+/**
+ * The lens (spec §7.3), an information boundary: the operator picture (what the ground station
+ * has), truth (the evaluator's view added) or View as Dnn (one drone's own knowledge alone).
+ */
+export type Lens = 'picture' | 'truth' | 'view';
 
 /** The NIS trace keeps this many samples (at most two a second: the panel's query rate). */
 export const MAX_NIS_SAMPLES = 60;
@@ -51,6 +57,13 @@ export interface SkeinState {
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
   toggleFootprint(): void;
+  lens: Lens;
+  /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
+  viewDrone: number | null;
+  viewResult: DroneViewResult | null;
+  /** Switch lens; View as takes the selected drone (or keeps the one it shows) and is refused without one. */
+  setLens(lens: Lens): void;
+  setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
   resetEvents(events: SimEvent[]): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
@@ -96,6 +109,20 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  lens: 'picture',
+  viewDrone: null,
+  viewResult: null,
+  setLens: (lens) => {
+    if (lens !== 'view') {
+      set({ lens, viewDrone: null, viewResult: null });
+      return;
+    }
+    const { selection, viewDrone, viewResult } = get();
+    const id = selection?.kind === 'drone' ? selection.id : viewDrone;
+    if (id === null) return;
+    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
+  },
+  setViewResult: (viewResult) => set({ viewResult }),
   receiveFrame: (frame, now) => {
     const { curr, currAt, events, selection } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
@@ -111,7 +138,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     });
   },
   resetEvents: (events) => set({ events }),
-  setSession: (transport, session) => set({ transport, session, error: null, events: [] }),
+  setSession: (transport, session) => set({ transport, session, error: null, events: [], lens: 'picture', viewDrone: null, viewResult: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

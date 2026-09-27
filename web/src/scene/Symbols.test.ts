@@ -1,16 +1,17 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { Selection } from '../state/store';
 import { newFocus, updateFocus } from './focus';
-import { type FrameCache, MAX_DRONES, MAX_TRACKS, newFrameCache } from './frameCache';
+import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
-import { DIM } from './palette';
+import { COLORS, DIM } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
+import { LIFT_M } from './Tracks';
 
-/** A display frame at its maxima: every drone 500 m above the ground, every track, custody on each. */
+/** A display frame at its maxima: every drone 500 m above the ground, every track, custody on each, every vehicle. */
 function fullFrame(): FrameCache {
   const c = newFrameCache();
   c.droneCount = MAX_DRONES;
@@ -29,6 +30,11 @@ function fullFrame(): FrameCache {
     c.tracks[o + TRACK.origin] = 1;
     c.tracks[o + TRACK.seq] = i;
     c.tracks[o + TRACK.e] = i;
+  }
+  c.vehicleCount = MAX_VEHICLES;
+  for (let v = 0; v < MAX_VEHICLES; v++) {
+    c.vehicles[v * VEHICLE_STRIDE + VEHICLE.e] = v;
+    c.vehicles[v * VEHICLE_STRIDE + VEHICLE.holderOrigin] = -1;
   }
   return c;
 }
@@ -57,17 +63,59 @@ function focusOn(c: FrameCache, selection: Selection | null) {
 const count = (kind: number) => Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === kind).length;
 
 describe('writeSymbols', () => {
-  test('the buffer holds the worst case: the station, every drone with its foot, every track and a selection', () => {
+  test('the buffer holds the worst case: every ghost, the station, every drone with its foot, every track and a selection', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
     const c = fullFrame();
     writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }));
-    expect(SYMBOL_CAPACITY).toBe(1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included.
-    expect([count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([1, MAX_TRACKS, MAX_DRONES]);
-    expect(marks.count).toBeLessThanOrEqual(MAX_MARKS);
+    expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES]);
+    expect(marks.count).toBe(MAX_MARKS);
     expect(w.cell.getX(SYMBOL_CAPACITY - 1)).toBe(cellOf('selection'));
+  });
+
+  test('truth ghosts: hollow, grey and haloless at each true vehicle, drawn first, beneath everything', () => {
+    const c = newFrameCache();
+    c.trackCount = 2;
+    for (let i = 0; i < 2; i++) {
+      c.tracks[i * TRACK_STRIDE + TRACK.origin] = 1;
+      c.tracks[i * TRACK_STRIDE + TRACK.seq] = i + 1;
+    }
+    // Vehicle 0 is held by track 1.1 under the evaluator's rule; vehicle 1 by none.
+    c.vehicleCount = 2;
+    c.vehicles.set([100, 200, 30, 0, 1, 1, 400, 250, 35, 0, -1, -1]);
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    w.finish();
+    const truth = new THREE.Color(COLORS.truth);
+    for (const v of [0, 1]) {
+      expect([marks.kind[v], marks.a[v], w.cell.getX(v), w.alpha.getX(v)]).toEqual([MARK.ghost, v, cellOf('ghost'), 1]);
+      [truth.r, truth.g, truth.b].forEach((ch, k) => expect(w.tint.getComponent(v, k)).toBeCloseTo(ch, 6));
+    }
+    expect([w.anchor.getX(0), w.anchor.getY(0), w.anchor.getZ(0)]).toEqual([100, 30 + LIFT_M, -200]);
+    expect(marks.kind[2]).toBe(MARK.station);
+
+    // With a track selected, the ghost of the vehicle it holds stays at full strength; the other dims.
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'track', origin: 1, seq: 1 }));
+    w.finish();
+    expect([w.alpha.getX(0), w.alpha.getX(1)]).toEqual([1, Math.fround(DIM)]);
+    // The mark carries whether the selection relates to it, for its label.
+    expect([marks.state[0], marks.state[1]]).toEqual([1, 0]);
+  });
+
+  test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {
+    const c = newFrameCache();
+    c.vehicleCount = 0;
+    c.vehicles.set([100, 200, 30, 0, 1, 1]);
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    w.finish();
+    expect(count(MARK.ghost)).toBe(0);
   });
 
   test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {
@@ -117,7 +165,7 @@ describe('writeSymbols', () => {
     w.begin(camera(false), 800, 600);
     const c = fullFrame();
     writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
-    expect(w.finish()).toBe(1 + MAX_TRACKS + MAX_DRONES);
+    expect(w.finish()).toBe(MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES);
     for (let i = 0; i < w.count; i++) expect(w.cell.getX(i)).not.toBe(cellOf('foot'));
   });
   test('with a selection, what it does not relate to is drawn at 40 % in the same frame; it and its relations at full strength', () => {

@@ -17,6 +17,7 @@ import { Symbols } from './Symbols';
 import { Terrain } from './Terrain';
 import { TileEdge } from './TileEdge';
 import { Tracks } from './Tracks';
+import { TruthLens } from './TruthLens';
 
 /** A click selects the symbol within this many px of the pointer. */
 const PICK_PX = 14;
@@ -24,7 +25,10 @@ const PICK_PX = 14;
 /**
  * The stage: the tactical map on real terrain, and its instruments. A click (not a drag) on a
  * drone or track selects it; a click on empty ground clears the selection. Only presses on the
- * map count: a press on the stage chrome (the Map · 3D switch) leaves the selection alone.
+ * map count: a press on the stage chrome (the Map · 3D and lens switches) leaves the selection
+ * alone. The lens (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw;
+ * the truth ghosts, the error lines (`TruthLens`), the terrain's coverage wash and the footprint
+ * (not under View as) are the lens-specific layers.
  */
 export function Scene({ session }: { session: SessionInfo }) {
   const [clicks] = useState(() => new ClickTracker());
@@ -74,6 +78,7 @@ export function Scene({ session }: { session: SessionInfo }) {
         <Areas session={session} />
         <TileEdge session={session} />
         <Footprint session={session} />
+        <TruthLens />
         <Tracks />
         <Links />
         <Stalks />
