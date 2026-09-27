@@ -76,7 +76,7 @@ describe('writeSymbols', () => {
     expect(w.cell.getX(SYMBOL_CAPACITY - 1)).toBe(cellOf('selection'));
   });
 
-  test('truth ghosts: hollow, grey and haloless at each true vehicle, drawn first, beneath everything', () => {
+  test('truth ghosts: hollow and grey at each true vehicle, drawn first, beneath everything', () => {
     const c = newFrameCache();
     c.trackCount = 2;
     for (let i = 0; i < 2; i++) {

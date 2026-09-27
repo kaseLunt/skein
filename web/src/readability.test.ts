@@ -6,7 +6,8 @@ import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
 import { ROAD_STYLE } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTOUR_ALPHA, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
@@ -430,6 +431,23 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test("the truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
+    // Spec §9 rule 2: every symbol carries a dark halo, the ghost too (hollow, so not backed).
+    const ghost = SYMBOLS[cellOf('ghost')];
+    expect([ghost.halo, ghost.backed]).toEqual([true, false]);
+    // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
+    // beneath (the dashed stroke's gaps show it too); the stroke is the truth ink at full strength.
+    // A ghost sits on the terrain, or inside the ellipse of the track that follows its vehicle,
+    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh to stale.
+    const fills = [0, 10, 20, STALE_S].map((age) => {
+      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
+      return over({ r: c.r, g: c.g, b: c.b }, TRACK_FILL_ALPHA, lit);
+    });
+    for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
+      expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground))).toBeGreaterThanOrEqual(3);
     }
   });
 

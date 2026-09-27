@@ -105,7 +105,8 @@ describe('symbols (spec §9 rule 2)', () => {
     // The cell arithmetic names the right symbol.
     expect(s(trackCell(false, true, true)).name).toBe('track-unheld-stale-high');
     expect(s(trackCell(true, false, false)).name).toBe('track-held');
-    expect(s(cellOf('ghost')).halo).toBe(false);
+    // The ghost carries its halo too, but stays hollow.
+    expect([s(cellOf('ghost')).halo, s(cellOf('ghost')).backed]).toEqual([true, false]);
   });
 
   test("a drone's activity code names its state; a patrolling drone works its area, hollow like a searcher", () => {
@@ -125,8 +126,8 @@ describe('symbols (spec §9 rule 2)', () => {
     expect(extent('track-unheld')[1]).toBeCloseTo(-20, 5);
     expect(extent('ground-station')).toEqual([-11, -10, 11, 10]);
     extent('selection').forEach((v, k) => expect(v).toBeCloseTo([-16, -16, 16, 16][k], 5));
-    // No halo on the ghost: the stroke alone.
-    extent('ghost').forEach((v, k) => expect(v).toBeCloseTo([-8.75, -8.75, 8.75, 8.75][k], 5));
+    // The ghost: 8 px out, a 0.75 px half-stroke and the halo.
+    extent('ghost').forEach((v, k) => expect(v).toBeCloseTo([-10.75, -10.75, 10.75, 10.75][k], 5));
     // Every cell's ink lies inside its extent, and the extent touches it on every side.
     SYMBOLS.forEach((spec, cell) => {
       const [x0, y0, x1, y1] = EXTENTS.subarray(cell * 4, cell * 4 + 4);

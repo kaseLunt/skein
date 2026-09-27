@@ -6,7 +6,7 @@ import { type Ellipse, ellipseInto } from './ellipse';
 import { focus, focusAlpha, trackRelated } from './focus';
 import { MAX_TRACKS, frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
-import { MASK_INK, dimInto, trackColorInto } from './palette';
+import { MASK_INK, TRACK_FILL_ALPHA, dimInto, trackColorInto } from './palette';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Track overlays, and the custody links that end on them, float this far above the terrain under the track, m. */
@@ -52,7 +52,7 @@ export function Tracks() {
       outline: wideLines(MAX_TRACKS * ELLIPSE_SEGMENTS, TRACK_STYLES.outline),
       leader: wideLines(MAX_TRACKS, TRACK_STYLES.leader),
       disc: new THREE.CircleGeometry(1, 48).rotateX(-Math.PI / 2),
-      fillMaterial: new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.12, depthTest: false, depthWrite: false }),
+      fillMaterial: new THREE.MeshBasicMaterial({ transparent: true, opacity: TRACK_FILL_ALPHA, depthTest: false, depthWrite: false }),
       obj: new THREE.Object3D(),
       color: new THREE.Color(),
       ellipse: { major: 0, minor: 0, angle: 0 } as Ellipse,

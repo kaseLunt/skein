@@ -92,8 +92,9 @@ export interface Anchor {
  */
 export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, f: Focus): void {
   const selection = f.selection;
-  // Truth ghosts first, beneath everything, grey and haloless: the evaluator's view is the poorer
-  // layer (spec §7.3). The mark carries the vehicle's index and whether the selection relates to it.
+  // Truth ghosts first, beneath everything, hollow, dashed and grey: the evaluator's view is the
+  // poorer layer (spec §7.3), haloed like every symbol (§9 rule 2). The mark carries the
+  // vehicle's index and whether the selection relates to it.
   for (let v = 0; v < c.vehicleCount; v++) {
     const o = v * VEHICLE_STRIDE;
     const origin = c.vehicles[o + VEHICLE.holderOrigin];
@@ -181,7 +182,7 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
 
 /**
  * Every symbol in one draw call (spec §7.2, §9 rule 2), each a constant-size screen-space sprite
- * with a dark halo (the truth ghost has none), written by `writeSymbols`. Where each lands on
+ * with a dark halo, written by `writeSymbols`. Where each lands on
  * screen is published in `marks` for picking and labels. Reads the display frame (`frameCache`),
  * whatever lens filled it, and projects through the camera the rig draws with (`view.camera`).
  */

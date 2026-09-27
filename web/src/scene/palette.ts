@@ -52,6 +52,8 @@ export const DIM = 0.4;
 export const CONTOUR_ALPHA = 0.22;
 /** Symbol halos are the background at this opacity. */
 export const HALO_ALPHA = 0.85;
+/** A track's 2σ ellipse is filled with the track's colour at this opacity (`Tracks`). */
+export const TRACK_FILL_ALPHA = 0.12;
 /**
  * Not a colour anything is drawn in: full-strength ink for masks and multipliers, never displayed.
  * The symbol atlas paints each channel's coverage in it (the sprite shader reads only the coverage

@@ -53,7 +53,7 @@ export interface SymbolSpec {
   shapes: Shape[];
   /** The attention mark (an unheld track's triangle), in the attention colour. */
   attention: Shape[];
-  /** Whether the symbol carries a halo (the truth ghost does not: it is the poorer layer). */
+  /** Whether the symbol carries a halo (every symbol does, spec §9 rule 2). */
   halo: boolean;
   /** Whether the halo also fills the frame's inside, a dark backing over any terrain. */
   backed: boolean;
@@ -180,11 +180,13 @@ export const SYMBOLS: SymbolSpec[] = [
     backed: true,
   },
   {
-    // Truth: a hollow, dashed, haloless unknown-ground frame.
+    // Truth: a hollow, dashed unknown-ground frame in the truth grey, the poorer layer by its ink,
+    // its thinner dashed stroke and its empty inside; its halo, like every symbol's, keeps it
+    // readable over any ground, a track's ellipse included (spec §9 rule 2).
     name: 'ghost',
     shapes: [shape(quatrefoil(), { dashed: true, width: LINE_PX.symbolGhost })],
     attention: [],
-    halo: false,
+    halo: true,
     backed: false,
   },
   // The ring's halo outlines it without hiding the selected symbol inside.
