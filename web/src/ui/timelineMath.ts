@@ -33,6 +33,27 @@ function firstFrom(events: SimEvent[], tick: number, strict: boolean): number {
   return lo;
 }
 
+/** Why there is no next event: the timeline is simulated only to `horizon`, or the run is over. */
+export function noNextEvent(horizon: number, duration: number): string {
+  return horizon >= duration ? 'No later event' : 'No event simulated yet';
+}
+
+/**
+ * The slider thumb's width, px. The timeline styles the thumb at this width, so the event strip can
+ * place each tick where the thumb's centre stands for it.
+ */
+export const THUMB_PX = 16;
+
+/**
+ * Where tick `tick` of `duration` sits along a strip `width` px wide over a slider whose thumb is
+ * `thumb` px wide: the thumb's centre travels from half a thumb to `width` less half a thumb, so the
+ * strip maps ticks through the same range, clamped to it.
+ */
+export function stripX(tick: number, duration: number, width: number, thumb: number): number {
+  const f = Math.min(1, Math.max(0, tick / duration));
+  return thumb / 2 + f * (width - thumb);
+}
+
 /** The first marked event after `tick`, or `null` when none has been simulated yet. */
 export function nextEvent(events: SimEvent[], tick: number): number | null {
   for (let i = firstFrom(events, tick, true); i < events.length; i++) if (markOf(events[i])) return events[i].tick;

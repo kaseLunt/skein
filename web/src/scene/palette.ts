@@ -27,6 +27,8 @@ export const COLORS = {
   truth: '#8a939e',
   /** The stage background, and the halo every symbol carries. */
   background: '#0b0f14',
+  /** The HUD, the selection panel and the timeline: the instruments' ground. */
+  panel: '#121922',
   /** Quiet structure: the tile's edge, where the simulated world ends, and the stage chrome's rules. */
   edge: '#243140',
   /** Terrain in shadow and in full light: the map sits below every symbol in luminance. */
@@ -37,6 +39,12 @@ export const COLORS = {
 } as const;
 
 export type ColorName = keyof typeof COLORS;
+
+/**
+ * The fleet bar's searching drones: friendly at this weight over the panel, lighter than those
+ * holding and still 3:1 against the panel it stands on (WCAG 1.4.11; `readability.test.ts`).
+ */
+export const FLEET_SEARCH_ALPHA = 0.6;
 
 /** Opacity multiplier for entities outside the selection's related set (spec §9 rule 6). */
 export const DIM = 0.4;

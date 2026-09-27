@@ -45,6 +45,7 @@ describe('the custody figure', () => {
     // Under View as the HUD stays the operator's instrument.
     expect(custodyFigure({ ...base, lens: 'view' }).text).toBe('11/12 held');
     const truth = custodyFigure({ ...base, lens: 'truth' });
+    expect(truth.title).not.toContain('click');
     expect(truth).toMatchObject({ text: '10/12 in custody · evaluator', tone: 'truth' });
     // The whole custody rule (spec §6.8, CUSTODY_RULE), not the age alone.
     expect(truth.title).toContain('3σ gate');
@@ -60,7 +61,7 @@ describe('the custody figure', () => {
     expect(fell(at(11), at(10), 12)).toBe(true);
     expect(fell(at(11), at(11), 12)).toBe(false);
     expect(fell(at(11), at(12), 12)).toBe(false);
-    // A duplicate track merged: fewer tracks held, every declared vehicle still covered.
+    // A duplicate track merged: fewer tracks held, the count still at or above the declared vehicles.
     expect(fell(at(13), at(12), 12)).toBe(false);
     expect(fell(at(12), at(10, 'truth'), 12)).toBe(false);
     expect(fell(at(12, 'truth'), at(11, 'truth'), 12)).toBe(true);
@@ -105,10 +106,22 @@ describe('the message rate', () => {
       { tick: 200, messages: 1500 },
       { tick: 250, messages: 2000 },
     ];
-    // From tick 150 on: the window starts at the first sample within 100 ticks of 250, tick 200.
-    // (2,000 − 1,500) messages in 5 s from 50 drones: 2 per drone-second.
+    // The window starts at 150, 100 ticks before 250; its baseline is the latest sample at or before
+    // it, tick 100. (2,000 − 500) messages in 15 s from 50 drones: 2 per drone-second.
     expect(messageRate(history, 50, 10)).toBe(2);
     expect(messageRate(history.slice(0, 1), 50, 10)).toBeNull();
     expect(messageRate([{ tick: 0, messages: 0 }, { tick: 5, messages: 9 }], 50, 10)).toBeNull();
+  });
+
+  test('keeps a baseline when samples are sparse (16×): the latest sample at or before the window start', () => {
+    // 2 Hz samples at 16× land about 80 ticks apart; a late one leaves no other sample within 100
+    // ticks of the newest. The baseline is then the sample before the window: 105 ticks back.
+    const sparse = [
+      { tick: 0, messages: 0 },
+      { tick: 80, messages: 400 },
+      { tick: 185, messages: 925 },
+    ];
+    // (925 − 400) messages in 10.5 s from 50 drones: 1 per drone-second.
+    expect(messageRate(sparse, 50, 10)).toBe(1);
   });
 });

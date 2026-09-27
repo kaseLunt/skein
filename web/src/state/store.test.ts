@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SimEvent } from '../transport/types';
 import { followRenames } from './renames';
-import { RATES, useStore } from './store';
+import { RATES, applyBranch, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -66,6 +66,28 @@ describe('the store', () => {
     s.receiveFrame(frame(13, [renamed(13, [1, 2], [1, 3])]), 300);
     expect(useStore.getState().events).not.toBe(log);
     expect(useStore.getState().events).toHaveLength(2);
+  });
+
+  test('a branch resets the log to it; the notice shows only when simulated ticks past it are discarded', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(3000), 100);
+    // An input at the horizon after a seek: the worker resets the log, but nothing was discarded.
+    applyBranch([], 3000);
+    expect([useStore.getState().toast, useStore.getState().horizon]).toEqual([null, 3000]);
+    // Well before the horizon: 1,000 to 3,000 is gone.
+    const kept = [renamed(900, [1, 1], [1, 2])];
+    applyBranch(kept, 1000);
+    expect(useStore.getState().toast).toBe('Timeline branched at 01:40; the earlier future is discarded');
+    expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
+  });
+
+  test('a notice shown again, the same words, counts as a new one (its timer restarts)', () => {
+    const s = useStore.getState();
+    s.showToast('No event simulated yet');
+    const first = useStore.getState().toastSeq;
+    s.showToast('No event simulated yet');
+    expect(useStore.getState().toastSeq).toBe(first + 1);
   });
 
   test('a notice shows until cleared; the keys list opens and closes', () => {

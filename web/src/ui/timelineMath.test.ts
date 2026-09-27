@@ -1,6 +1,6 @@
 import { describe as group, expect, test } from 'vitest';
 import type { SimEvent } from '../transport/types';
-import { describe, eventsToDraw, markOf, nextEvent, prevEvent } from './timelineMath';
+import { describe, eventsToDraw, markOf, nextEvent, noNextEvent, prevEvent, stripX } from './timelineMath';
 
 const events: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 } } } },
@@ -44,6 +44,21 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
       expect(nextEvent(log, t), `next from ${t}`).toBe(scanNext(t));
       expect(prevEvent(log, t, 10), `previous from ${t}`).toBe(scanPrev(t));
     }
+  });
+
+  test('places a tick where the slider thumb stands for it: inset half a thumb at each end', () => {
+    // A 16 px thumb on an 816 px track: its centre travels from 8 px to 808 px.
+    expect(stripX(0, 12000, 816, 16)).toBe(8);
+    expect(stripX(12000, 12000, 816, 16)).toBe(808);
+    expect(stripX(3000, 12000, 816, 16)).toBe(208);
+    // Past either end, it stays on the track.
+    expect(stripX(-50, 12000, 816, 16)).toBe(8);
+    expect(stripX(20000, 12000, 816, 16)).toBe(808);
+  });
+
+  test('says why there is no next event: none simulated yet, or none left in the run', () => {
+    expect(noNextEvent(3100, 12000)).toBe('No event simulated yet');
+    expect(noNextEvent(12000, 12000)).toBe('No later event');
   });
 
   test('describes an event in a line', () => {

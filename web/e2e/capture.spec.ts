@@ -179,10 +179,20 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     return e ? { tick: e.tick, duration: s.session!.durationTicks } : null;
   });
   if (handoff) {
-    await page.mouse.move(strip.x + (handoff.tick / handoff.duration) * strip.width, strip.y + strip.height / 2);
+    // Where the strip puts the tick: inset half the 16 px thumb at each end, as the thumb travels.
+    const at = strip.x + 8 + (handoff.tick / handoff.duration) * (strip.width - 16);
+    await page.mouse.move(at, strip.y + strip.height / 2);
     await page.waitForTimeout(300);
     await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline-tip.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
+    // A click on the mark seeks to it: the thumb stands under the mark, magnified 3×.
+    await page.mouse.click(at, strip.y + strip.height / 2);
     await page.mouse.move(800, 400);
+    await page.waitForTimeout(700);
+    const scrub = (await page.locator('.scrub').boundingBox())!;
+    const clip = { x: at - 40, y: scrub.y - 4, width: 80, height: scrub.height + 8 };
+    writeFileSync(join(OUT, 'valley-watch-strip-thumb-3x.png'), await magnify(page, await page.screenshot({ clip }), 3));
+    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(3100));
+    await page.waitForTimeout(700);
   }
   // Truth: the evaluator's count.
   await page.keyboard.press('2');
@@ -242,6 +252,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
       const w = window as unknown as Timers;
       const real = w.setTimeout;
       w.__setTimeout = real;
+      // 600 ms: the HUD's PULSE_MS.
       w.setTimeout = ((fn: () => void, ms?: number) => real(fn, ms === 600 ? 60_000 : ms)) as typeof setTimeout;
     });
     await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall);

@@ -1,10 +1,10 @@
-import { type MouseEvent, memo, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, memo, useEffect, useRef, useState } from 'react';
 import { LINE_PX } from '../scene/lineWidths';
 import { COLORS } from '../scene/palette';
 import { useStore } from '../state/store';
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
-import { type Mark, type StripDrawn, describe, eventsToDraw, markOf } from './timelineMath';
+import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX } from './timelineMath';
 import { useSampled } from './useSampled';
 
 /** The strip's height and each mark's, CSS px. */
@@ -26,8 +26,9 @@ const INK: Record<Mark, string> = {
 /**
  * One mark per marked event, on a canvas drawn only when the event list changes: a frame without
  * new events keeps the store's list itself, so this re-renders only when an event arrives, and then
- * draws only the events appended (everything after a resize or a branch). `data-draws` counts the
- * passes, for the smoke test.
+ * draws only the events appended (everything after a resize or a branch). Each tick stands where the
+ * slider's thumb stands for it (`stripX`). `data-renders` counts the renders and `data-draws` the
+ * drawing passes, for the smoke test.
  */
 const Marks = memo(function Marks({ duration }: { duration: number }) {
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -35,6 +36,12 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
   const [width, setWidth] = useState(0);
   const drawn = useRef<StripDrawn | null>(null);
   const draws = useRef(0);
+  const renders = useRef(0);
+
+  // After every render: counted outside the render itself.
+  useEffect(() => {
+    if (canvas.current) canvas.current.dataset.renders = String(++renders.current);
+  });
 
   useEffect(() => {
     const c = canvas.current;
@@ -63,12 +70,12 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
     const w = Math.max(1, Math.round(LINE_PX.eventMark * dpr));
     const h = Math.round(MARK_H_PX * dpr);
     const top = Math.round((height - h) / 2);
+    const thumb = THUMB_PX * dpr;
     for (let i = plan.from; i < events.length; i++) {
       const mark = markOf(events[i]);
       if (!mark) continue;
       ctx.fillStyle = INK[mark];
-      const x = Math.round((events[i].tick / duration) * width - w / 2);
-      ctx.fillRect(Math.min(width - w, Math.max(0, x)), top, w, h);
+      ctx.fillRect(Math.round(stripX(events[i].tick, duration, width, thumb) - w / 2), top, w, h);
     }
     drawn.current = { events, width };
     c.dataset.draws = String(++draws.current);
@@ -77,11 +84,15 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
   return <canvas ref={canvas} data-testid="event-strip" />;
 });
 
-/** The simulated span, from the start to the horizon: beyond it nothing is known yet. Sampled at 2 Hz. */
+/**
+ * The simulated span, from the start to the horizon, mapped as the marks are (from half a thumb in):
+ * beyond it nothing is known yet. Sampled at 2 Hz.
+ */
 function Simulated({ duration }: { duration: number }) {
   const horizon = useSampled(() => useStore.getState().horizon, HORIZON_HZ);
-  const pct = (100 * Math.min(horizon, duration)) / duration;
-  return <div className="simulated" data-testid="simulated" style={{ width: `${pct.toFixed(2)}%` }} />;
+  const f = Math.min(1, horizon / duration);
+  const style = { '--simulated': f.toFixed(4) } as CSSProperties;
+  return <div className="simulated" data-testid="simulated" data-horizon={horizon} style={style} />;
 }
 
 /** The marked event nearest `x` px along a strip `width` px wide, within `HOVER_PX`, and where its mark is. */
@@ -90,13 +101,13 @@ function nearest(x: number, width: number, duration: number): { event: SimEvent;
   let bestD = HOVER_PX;
   for (const e of useStore.getState().events) {
     if (!markOf(e)) continue;
-    const d = Math.abs((e.tick / duration) * width - x);
+    const d = Math.abs(stripX(e.tick, duration, width, THUMB_PX) - x);
     if (d <= bestD) {
       best = e;
       bestD = d;
     }
   }
-  return best ? { event: best, x: (best.tick / duration) * width } : null;
+  return best ? { event: best, x: stripX(best.tick, duration, width, THUMB_PX) } : null;
 }
 
 /**

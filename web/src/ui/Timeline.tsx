@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { RATES, useStore } from '../state/store';
 import { EventStrip } from './EventStrip';
 import { formatClock } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
-import { nextEvent, prevEvent } from './timelineMath';
+import { THUMB_PX, nextEvent, noNextEvent, prevEvent } from './timelineMath';
 import { shallowEqual, useSampled } from './useSampled';
 
 /** The timeline's clock, slider and event buttons follow the displayed tick this often, Hz (the HUD's rate, spec §9 rule 7). */
@@ -20,7 +20,7 @@ export function stepEvent(direction: 1 | -1): void {
   const hz = s.session?.tickHz ?? 10;
   const to = direction > 0 ? nextEvent(s.events, tick) : prevEvent(s.events, tick, hz);
   if (to !== null) void s.seek(to);
-  else s.showToast(direction > 0 ? 'No event simulated yet' : 'No earlier event');
+  else s.showToast(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
 }
 
 /** Change the playback rate one step up or down, between 1× and 16×. */
@@ -32,6 +32,7 @@ export function stepRate(direction: 1 | -1): void {
 
 interface Sampled {
   tick: number;
+  horizon: number;
   hasNext: boolean;
   hasPrev: boolean;
 }
@@ -51,7 +52,7 @@ export function Timeline() {
       const s = useStore.getState();
       const tick = s.curr?.tick ?? 0;
       const hz = s.session?.tickHz ?? 10;
-      return { tick, hasNext: nextEvent(s.events, tick) !== null, hasPrev: prevEvent(s.events, tick, hz) !== null };
+      return { tick, horizon: s.horizon, hasNext: nextEvent(s.events, tick) !== null, hasPrev: prevEvent(s.events, tick, hz) !== null };
     },
     TIMELINE_HZ,
     shallowEqual,
@@ -69,6 +70,10 @@ export function Timeline() {
   const release = () => {
     if (drag !== null) released.current = true;
   };
+  // The thumb's width, and the played part of the track up to the thumb's centre, for the CSS.
+  const f = Math.min(1, shown / session.durationTicks);
+  const scrub = { '--thumb': `${THUMB_PX}px` } as CSSProperties;
+  const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
     <footer className="timeline">
       <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
@@ -77,16 +82,23 @@ export function Timeline() {
       <button type="button" onClick={() => stepEvent(-1)} disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
         <PrevIcon />
       </button>
-      <button type="button" onClick={() => stepEvent(1)} disabled={!t.hasNext} aria-label="Next event" title={t.hasNext ? 'Next event (])' : 'No event simulated yet'}>
+      <button
+        type="button"
+        onClick={() => stepEvent(1)}
+        disabled={!t.hasNext}
+        aria-label="Next event"
+        title={t.hasNext ? 'Next event (])' : noNextEvent(t.horizon, session.durationTicks)}
+      >
         <NextIcon />
       </button>
-      <div className="scrub">
+      <div className="scrub" style={scrub}>
         <EventStrip />
         <input
           type="range"
           min={0}
           max={session.durationTicks}
           value={shown}
+          style={played}
           aria-label="Simulation time"
           onChange={(e) => {
             const to = Number(e.target.value);

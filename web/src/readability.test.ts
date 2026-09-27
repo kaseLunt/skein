@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
 import { ROAD_STYLE } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, HALO_ALPHA, STALE_S, trackColorInto } from './scene/palette';
+import { COLORS, CONTOUR_ALPHA, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, premixed, trackColorInto } from './scene/palette';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
@@ -311,6 +311,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
     const { tokens } = cssTokens();
     const pairs: [string, keyof typeof COLORS][] = [
       ['bg', 'background'],
+      ['panel', 'panel'],
       ['line', 'edge'],
       ['friendly', 'friendly'],
       ['attention', 'attention'],
@@ -367,6 +368,19 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       expect(contrast(parseHex(tokens[name]), panel), name).toBeGreaterThanOrEqual(4.5);
       expect(contrast(parseHex(tokens[name]), bg), name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('the fleet bar: each segment reaches 3:1 against the panel, the only colour it borders (WCAG 1.4.11)', () => {
+    // Holding (friendly; handing over is friendly hatched on the panel), searching and the rest.
+    const search = parseHex(premixed('friendly', FLEET_SEARCH_ALPHA, 'panel'));
+    for (const fill of [hex('friendly'), search, parseHex(tokens.muted)]) expect(contrast(fill, panel)).toBeGreaterThanOrEqual(3);
+    // Searching reads apart from holding, and keeps the friendly hue.
+    expect(contrast(hex('friendly'), search)).toBeGreaterThanOrEqual(1.5);
+    expect(Math.abs(hue(search) - hue(hex('friendly')))).toBeLessThan(5);
+    // The segments stand apart on the panel: a gap between them, and no track colour of the bar's own.
+    const bar = /\.fleet-bar\s*{([^}]*)}/.exec(cssTokens().rest)?.[1] ?? '';
+    expect(bar).toMatch(/(?<![\w-])gap:\s*[1-9]/);
+    expect(bar).not.toMatch(/background/);
   });
 
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {

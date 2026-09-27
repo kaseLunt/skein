@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
+import { watchAreaInput } from '../src/transport/inputs';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -43,6 +44,7 @@ interface TestStore {
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     horizon: number;
+    toast: string | null;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -137,7 +139,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   expect(errors).toEqual([]);
 });
 
-test('the event strip redraws its marks only when the event list changes, not on every frame', async ({ page }) => {
+test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
   await page.goto('/');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -147,31 +149,91 @@ test('the event strip redraws its marks only when the event list changes, not on
   });
   const strip = page.getByTestId('event-strip');
   await expect(strip).toHaveAttribute('data-draws', /^[1-9]\d*$/);
+  await expect(strip).toHaveAttribute('data-renders', /^[1-9]\d*$/);
   await page.waitForTimeout(600);
   const draws = async () => Number(await strip.getAttribute('data-draws'));
-  const before = await draws();
-  const band = () => page.getByTestId('simulated').evaluate((el) => (el as HTMLElement).style.width);
-  const bandBefore = await band();
-  // Paused, the worker posts no frame: feed the store frames of its own, as playback does, first
-  // without events. The horizon moves on (the simulated band follows it) and no mark is redrawn.
-  await page.evaluate(() => {
+  const renders = async () => Number(await strip.getAttribute('data-renders'));
+  const [drawsBefore, rendersBefore] = [await draws(), await renders()];
+  const band = page.getByTestId('simulated');
+  const bandBefore = await band.getAttribute('data-horizon');
+  // Paused, the worker posts no frame: feed the store frames of its own, as playback does, without
+  // events, one per display frame so each has its own chance to render. The horizon moves on (the
+  // simulated band follows it); the marks neither re-render nor redraw.
+  await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     for (let k = 1; k <= 30; k++) {
       s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0 } }, performance.now());
+      await new Promise((resolve) => requestAnimationFrame(resolve));
     }
   });
   await page.waitForTimeout(1200);
-  expect(await draws()).toBe(before);
-  expect(await band()).not.toBe(bandBefore);
-  // A frame with a new event draws once more: that mark.
+  expect(await renders()).toBe(rendersBefore);
+  expect(await draws()).toBe(drawsBefore);
+  expect(await band.getAttribute('data-horizon')).not.toBe(bandBefore);
+  // A frame with a new event renders and draws once more: that mark.
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
     s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } }, performance.now());
   });
-  await expect(strip).toHaveAttribute('data-draws', String(before + 1));
+  await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+});
+
+test('the branch notice shows only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const input = watchAreaInput(
+    'Test box',
+    [
+      { e: 1000, n: 1000 },
+      { e: 1600, n: 1000 },
+      { e: 1600, n: 1600 },
+    ],
+    2,
+  );
+  // A seek to 3,000 simulates up to it: an input there, at the horizon, discards nothing. The worker
+  // posts any reset before it answers the input.
+  await page.evaluate(async (i) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3000);
+    await s.transport!.send(i);
+  }, input);
+  // Read once, not retried: a notice would clear itself after 4 s.
+  expect(await page.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect(await page.getByTestId('toast').count()).toBe(0);
+  // Back to 1,000: an input there discards what was simulated from 1,000 to 3,000.
+  await page.evaluate(async (i) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    await s.transport!.send(i);
+  }, input);
+  await expect(page.getByTestId('toast')).toHaveText('Timeline branched at 01:40; the earlier future is discarded');
+  // The whole run simulated: no later event, rather than none simulated yet.
+  await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
+  await expect(page.getByRole('button', { name: 'Next event' })).toHaveAttribute('title', 'No later event');
+});
+
+test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const map = page.getByRole('button', { name: 'Map', exact: true });
+  await map.focus();
+  await page.keyboard.press('?');
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog).toBeFocused();
+  const close = dialog.getByRole('button', { name: 'Close' });
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(map).toBeFocused();
 });
 
 test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {

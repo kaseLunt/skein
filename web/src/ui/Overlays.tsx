@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
 import { shortcuts } from './keys';
@@ -6,15 +6,19 @@ import { shortcuts } from './keys';
 /** How long a notice stays, ms. */
 const TOAST_MS = 4000;
 
-/** A one-line notice over the stage: the timeline branched, an input was refused, no event to step to. */
+/**
+ * A one-line notice over the stage: the timeline branched, an input was refused, no event to step
+ * to. Each notice shown, the same words again included, stays its full time.
+ */
 export function Toast() {
   const toast = useStore((s) => s.toast);
+  const seq = useStore((s) => s.toastSeq);
   const clear = useStore((s) => s.showToast);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => clear(null), TOAST_MS);
     return () => clearTimeout(id);
-  }, [toast, clear]);
+  }, [toast, seq, clear]);
   return toast ? (
     <div className="toast" role="status" data-testid="toast">
       {toast}
@@ -29,13 +33,43 @@ function keyName(key: string): string {
   return key.toUpperCase();
 }
 
-/** Every keyboard shortcut in `keys.ts`, opened and closed by `?` (Esc closes it too). */
-export function KeysOverlay() {
-  const open = useStore((s) => s.keysOpen);
-  if (!open) return null;
+/**
+ * The keys list as a modal dialog: focus moves into it when it opens, Tab stays inside it, and
+ * focus goes back where it was when it closes (by `?`, Esc or the Close button).
+ */
+function KeysDialog() {
+  const dialog = useRef<HTMLDivElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    dialog.current?.focus();
+    return () => {
+      if (before?.isConnected) before.focus();
+    };
+  }, []);
+  // The Close button is the one control inside: Tab and Shift+Tab land on it.
+  const trapTab = (e: KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== 'Tab') return;
+    e.preventDefault();
+    close.current?.focus();
+  };
   return (
-    <div className="keys-overlay" role="dialog" aria-label="Keyboard shortcuts" data-testid="keys">
-      <h2>Keys</h2>
+    <div
+      ref={dialog}
+      className="keys-overlay"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Keyboard shortcuts"
+      data-testid="keys"
+      tabIndex={-1}
+      onKeyDown={trapTab}
+    >
+      <div className="keys-head">
+        <h2>Keys</h2>
+        <button ref={close} type="button" onClick={() => useStore.getState().setKeysOpen(false)}>
+          Close
+        </button>
+      </div>
       <dl>
         {shortcuts().map((s) => (
           <div key={s.key}>
@@ -47,6 +81,12 @@ export function KeysOverlay() {
       <p className="muted">? or Esc closes this list</p>
     </div>
   );
+}
+
+/** Every keyboard shortcut in `keys.ts`, opened and closed by `?` (Esc closes it too). */
+export function KeysOverlay() {
+  const open = useStore((s) => s.keysOpen);
+  return open ? <KeysDialog /> : null;
 }
 
 /** What the loading screen says at each stage of the start. */

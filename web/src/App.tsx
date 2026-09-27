@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Scene } from './scene/Scene';
-import { useStore } from './state/store';
+import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { WorkerTransport } from './transport/workerTransport';
-import { formatClock } from './ui/format';
 import { Hud } from './ui/Hud';
 import { KeysOverlay, Loading, Toast } from './ui/Overlays';
 import { Panel } from './ui/Panel';
@@ -29,12 +28,7 @@ export function App() {
     let active = true;
     const transport = WorkerTransport.create();
     const offFrame = transport.onFrame((f) => useStore.getState().receiveFrame(f, performance.now()));
-    const offReset = transport.onEventsReset((events, tick) => {
-      const s = useStore.getState();
-      s.resetEvents(events, tick);
-      const at = formatClock(tick, s.session?.tickHz ?? 10);
-      s.showToast(`Timeline branched at ${at}; the earlier future is discarded`);
-    });
+    const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
     try {
       const { scenario, seed } = startParams();

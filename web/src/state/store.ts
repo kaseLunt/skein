@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { formatClock } from '../ui/format';
 import { followRenames } from './renames';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
@@ -50,6 +51,8 @@ export interface SkeinState {
   /** A one-line notice, shown for a few seconds. */
   toast: string | null;
   showToast(message: string | null): void;
+  /** Counts the notices shown, so the same words shown again restart their time. */
+  toastSeq: number;
   /** Whether the keyboard shortcuts are listed (`?`). */
   keysOpen: boolean;
   setKeysOpen(open: boolean): void;
@@ -98,7 +101,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
   events: [],
   horizon: 0,
   toast: null,
-  showToast: (toast) => set({ toast }),
+  showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
+  toastSeq: 0,
   keysOpen: false,
   setKeysOpen: (keysOpen) => set({ keysOpen }),
   viewMode: 'map',
@@ -180,3 +184,17 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
+
+/**
+ * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
+ * log and the horizon go back to `tick`, and a notice says the earlier future is discarded when
+ * ticks past it had been simulated. The worker resets on the first input after any seek, so an
+ * input at the horizon (after a seek to it, or after playing past the old horizon) discards
+ * nothing and shows nothing.
+ */
+export function applyBranch(events: SimEvent[], tick: number): void {
+  const s = useStore.getState();
+  const discarded = tick < s.horizon;
+  s.resetEvents(events, tick);
+  if (discarded) s.showToast(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+}

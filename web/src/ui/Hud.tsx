@@ -1,4 +1,5 @@
-import { type RefObject, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
+import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
 import { formatClock } from './format';
 import {
@@ -27,10 +28,12 @@ const CLOCK_HZ = 4;
  * changes faster (a track handed between drones, a rate to one decimal) cannot be read.
  */
 const FIGURE_HZ = 1000 / TEXT_REFRESH_MS;
-/** The fleet bar's width, px. */
+/** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
-/** The one pulse when the custody figure falls, ms (spec §9 rule 8). */
+/** The one pulse when the custody figure falls, ms (spec §9 rule 8): the CSS animation takes it as `--pulse`. */
 const PULSE_MS = 600;
+/** The fleet bar's searching drones: friendly, lighter, and 3:1 against the panel (`readability.test.ts`). */
+const SEARCH_INK = premixed('friendly', FLEET_SEARCH_ALPHA, 'panel');
 /** Samples kept for the message rate: 200 at 2 Hz is 100 s of wall time, beyond its 10 s window at 1×. */
 const MAX_SAMPLES = 200;
 
@@ -75,11 +78,12 @@ function FleetBar({ counts, total }: { counts: FleetCounts; total: number }) {
   const { text, title } = fleetSummary(counts);
   return (
     <span className="fleet" title={title}>
+      {/* Empty segments are left out, so no two gaps stand together. */}
       <span className="fleet-bar" aria-hidden="true">
-        <span className="custody" style={{ width: w(counts.custody) }} />
-        <span className="handover" style={{ width: w(counts.handover) }} />
-        <span className="search" style={{ width: w(counts.search) }} />
-        <span className="idle" style={{ width: w(counts.idle) }} />
+        {counts.custody > 0 && <span className="custody" style={{ width: w(counts.custody) }} />}
+        {counts.handover > 0 && <span className="handover" style={{ width: w(counts.handover) }} />}
+        {counts.search > 0 && <span className="search" style={{ width: w(counts.search), background: SEARCH_INK }} />}
+        {counts.idle > 0 && <span className="idle" style={{ width: w(counts.idle) }} />}
       </span>
       <span data-testid="fleet">{text}</span>
     </span>
@@ -171,6 +175,7 @@ export function Hud() {
         title={figure.title}
         aria-disabled={inert}
         onClick={selectUnheld}
+        style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
       >
         <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
           <span className="dot">●</span> {figure.text}

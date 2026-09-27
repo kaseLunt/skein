@@ -55,7 +55,7 @@ export function evaluatorHeld(vehicles: Float32Array): number {
 export const CUSTODY_RULE_TEXT =
   "an operator track has the vehicle's true position inside its 3σ gate, a contributing measurement at most 5 s old, and is associated with that vehicle";
 
-/** How the custody figure is inked: plain when every declared vehicle is held, amber when short, grey as the evaluator's. */
+/** How the custody figure is inked: plain at or above the declared vehicles, amber below them, grey as the evaluator's. */
 export type CustodyTone = 'held' | 'short' | 'truth';
 
 export interface CustodyFigure {
@@ -104,8 +104,8 @@ export interface FigureSample {
 /**
  * Whether the figure fell from `prev` to `next` as the timeline played, short of the `declared`
  * vehicles (spec §9 rule 8: one pulse on a state change): the same count (the operator's or the
- * evaluator's), no seek in between. A fall that leaves every declared vehicle counted (a duplicate
- * track merged, 13 to 12) is not a loss and does not pulse.
+ * evaluator's), no seek in between. A fall that leaves the count at or above the declared vehicles
+ * (a duplicate track merged, 13 to 12) does not pulse, though in Picture a duplicate can mask a loss.
  */
 export function fell(prev: FigureSample | null, next: FigureSample, declared: number): boolean {
   if (!prev || prev.jumps !== next.jumps) return false;
@@ -166,17 +166,18 @@ export interface MessageSample {
 
 /**
  * Messages per drone per second (spec §7.6) over the last `RATE_WINDOW_S` of `history` (samples
- * in tick order), or `null` before two samples a second apart exist.
+ * in tick order), or `null` before two samples a second apart exist. The baseline is the latest
+ * sample at or before the window's start (the earliest while the window is not yet full), so the
+ * span covers the window, up to one sample interval more: sparse samples at 16× still leave one.
  */
 export function messageRate(history: MessageSample[], drones: number, tickHz: number): number | null {
   if (history.length < 2 || drones === 0) return null;
   const last = history[history.length - 1];
+  const start = last.tick - RATE_WINDOW_S * tickHz;
   let first = history[0];
   for (const s of history) {
-    if (last.tick - s.tick <= RATE_WINDOW_S * tickHz) {
-      first = s;
-      break;
-    }
+    if (s.tick > start) break;
+    first = s;
   }
   const seconds = (last.tick - first.tick) / tickHz;
   if (seconds < 1) return null;
