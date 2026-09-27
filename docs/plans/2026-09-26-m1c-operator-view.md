@@ -14889,7 +14889,7 @@ git commit -m "feat(web): HUD custody summary, event timeline, keys overlay and 
 - Consumes: Task 4's inputs and their validation; Task 7's `send(input): Promise<number>`, event log and `view` query (`intent_version`); Task 6's `high` column; Task 12's track panel; Task 11's labels; Task 9's `view` camera state and keys; Task 14's toast; Task 8's `drapedLoop`, `centroid` and `wideLines` (now with dashes).
 - Produces:
   - `web/src/ui/intent.ts` (pure):
-    - `Pending { tick, input }` and `stillPending(pending, events)`: an input stops pending once the event log shows an operator input applied at or after its tick;
+    - `Pending { tick, input }` and `stillPending(pending, events)`: an input stops pending once the event log shows that same input applied at or after its scheduled tick;
     - `AreaState`, `ShownArea` and `shownAreas(scenario, events, tick, pending)`: the scenario's areas, the operator's areas applied by `tick` on this timeline, and the pending ones;
     - `placeable(polygon)`: at least three distinct vertices.
   - `web/src/ui/DrawTool.tsx`: `W` (or the stage's `Watch area` button) switches to the map and draws. Each click adds a vertex on the ground under the pointer; Enter, or a click on the first vertex, closes the outline; a popover takes the priority (1 or 2) and a name and places it; Esc cancels.
@@ -16915,7 +16915,7 @@ Valley Watch (M0): … bytes (`tools/perf/wasm-tick.mjs`).
 - **M2:**
   - identity collisions and the custody-link residual;
   - the Picture lens derived from what the station received (activity, claims);
-  - intent and pending inputs under loss and partitions.
+  - intent under loss and partitions, and the drones' receipt of it: "applied at the station, not yet acknowledged by the drones" (their `intent_version`).
 - **M3:** the command layer builds on `OperatorInput::validate`, `checkInput`, the draw tool and the
   timeline's branch rule.
 - **M4:** the drone query's position from the drone's own navigation state; per-class symbols.
