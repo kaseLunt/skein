@@ -130,7 +130,7 @@ The prototype and replay:
 - Numbers come from that prototype on the owner's machine (Intel Core Ultra 7 265KF, 20 cores; NVIDIA GeForce RTX 5070). The engine is deterministic, so following the code exactly reproduces every simulation figure. Timings vary by a few per cent between runs.
 
 Where the plan departs from the design direction, or sharpens it:
-1. **Operator intent travels as a message.** The design direction and the M1c scope ruling say an input "rebuilds `MissionPublic`". `MissionPublic` is the scenario's public data, which every node holds from the start. Operator intent changes during the run, and spec §4.2 moves all information as messages. So the station broadcasts a versioned `MissionIntent` and each drone keeps the newest version from `GROUND_STATION`. On M1c's ideal channel it arrives the next tick; under M2's partitions it will arrive late or not at all. The "pending" grammar of Task 15 is built for that.
+1. **Operator intent travels as a message.** The design direction and the M1c scope ruling say an input "rebuilds `MissionPublic`". `MissionPublic` is the scenario's public data, which every node holds from the start. Operator intent changes during the run, and spec §4.2 moves all information as messages. So the station broadcasts a versioned `MissionIntent` and each drone keeps the newest version from `GROUND_STATION`. On M1c's ideal channel it arrives the next tick; under M2's partitions it will arrive late or not at all. Task 15's "pending" ends when the station applies an input, which no channel delays; the drones' receipt is a later state ("applied at the station, not yet acknowledged by the drones", each drone's `intent_version`), which M2 will show.
 2. **High priority is a floor, not a slot flag.** A high-priority track's priority is at least `custody.high_priority` (2), so it gets two slots through M1b's slot rule, and its holders see the higher priority in their bids. Clearing it lets the second slot retire through M1b's `SlotRetired` path.
 3. **Score breakdowns are shown as factors, not a stacked bar.** A bid is a product (priority × visibility × travel × (1 + continuity)), and so is a search score (priority × urgency ÷ travel cost × teammate penalty). Stacked segments would present the factors as additive shares. The panel prints the factors; a slot's printed factors multiply to its score.
 4. **The lens switch is a cut.** The direction asks for a 200 ms crossfade. Every layer changes source between lenses, so a crossfade would show two contradicting pictures at once. The persistent lens tag and the inset frame carry the change.
@@ -14899,8 +14899,8 @@ git commit -m "feat(web): HUD custody summary, event timeline, keys overlay and 
   - `wideLines` gains the `dashed` style.
 
 Spec §7.5's two inputs, made from the view. Both go through the transport to the worker, which checks them with the engine (Task 7). The engine schedules them for the next tick and the ground station applies them (Task 4). They are **pending** until the event log shows the station applied them:
-- On M1c's ideal channel that is one tick of playback; while paused, an input stays pending.
-- Under M2's partitions it will be longer, and this grammar is already in place for it (Foundations).
+- That is the tick the engine scheduled it for, one tick of playback; while paused, an input stays pending.
+- The channel does not delay it: the station applies inputs directly. What M2's partitions delay is a later state, "applied at the station, not yet acknowledged by the drones" (each drone's `intent_version`), which M2 will show.
 - A refused input shows a toast with the engine's message.
 
 **Watch areas.** A pending area is dashed and labelled `· pending`; an applied one is solid with its priority. After a seek back before it was applied, the area is not drawn, because on that timeline it has not happened yet. The drones re-routing to it is the payoff; nothing else animates.
@@ -17342,9 +17342,12 @@ M2's radio model could never delay or drop. Versioned, whole-state broadcasts ar
 applying the newest version you have seen is idempotent and order-independent, so duplicates and
 reordering are harmless and a stale copy never rolls intent back.
 
-**Pending.** The view shows an input as pending until the event log records the station applying it
-([`stillPending`](../../web/src/ui/intent.ts#L34)), not for a fixed time. On M1c's ideal channel that
-is one tick of playback. Under M2's partitions it will be longer, and the same grammar holds.
+**Pending.** The view shows an input as pending until the event log records the station applying
+that input ([`stillPending`](../../web/src/ui/intent.ts#L63)), not for a fixed time: the event's
+input must equal the one sent, at or after the tick it was scheduled for. That is one tick of
+playback, and the channel does not delay it, since the station applies inputs directly. What M2's
+partitions will delay is a later state, "applied at the station, not yet acknowledged by the
+drones", which each drone's `intent_version` reports.
 
 **Determinism under seek.** The input log plus the seed fully describe a session:
 - **Seek.** The worker restores the latest snapshot (one every 100 ticks) at or before the target
