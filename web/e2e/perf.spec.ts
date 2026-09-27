@@ -10,13 +10,22 @@ import { LINK } from '../src/transport/frame';
  *   PERF=1 npx playwright test --grep @perf --headed
  * Valley Watch, seed 1, at 1600 × 900, with the full operator view: the tactical map with its
  * labels and a custodian selected (panel and footprint). Results go to web/captures/perf/, which
- * git ignores; Playwright clears test-results on every run.
+ * git ignores; Playwright clears test-results on every run. Run headless, the probe skips. A run
+ * whose window was throttled (hidden, or its frames slowed against the page's own at rest) fails
+ * after writing its figures, marked `throttle.throttled`.
  */
 
 /** web/captures/perf/, resolved from this file whatever the working directory. */
 const OUT = fileURLToPath(new URL('../captures/perf/', import.meta.url));
 /** How long an interaction may take to show before the probe gives up on it, ms. */
 const GIVE_UP_MS = 10_000;
+/**
+ * A run is throttled when playback's median frame interval exceeds the page's own at rest by more
+ * than this factor. `document.hasFocus()` cannot tell: Playwright emulates focus on every page.
+ */
+const THROTTLE_RATIO = 1.5;
+/** How long the page's frame interval at rest is measured, ms. */
+const IDLE_MS = 2000;
 
 interface PerfStore {
   getState(): {
@@ -37,22 +46,81 @@ interface Marks {
   y: Float32Array;
   visible: Uint8Array;
 }
-type Win = { __skeinStore: PerfStore; __skeinMarks: Marks };
+interface Visibility {
+  /** `visibilitychange` events since the full view opened, and the state then and at the end. */
+  changes: number;
+  initial: string;
+  final: string;
+}
+type Win = { __skeinStore: PerfStore; __skeinMarks: Marks; __visibility: Omit<Visibility, 'final'> };
 
-/** Open Valley Watch and set up the full view at tick 3000; returns the time to the first frame, ms. */
+/**
+ * Open Valley Watch and set up the full view at tick 3000, paused; returns the time to the first
+ * frame, ms. From then on the page counts its visibility changes: a window hidden, minimised or
+ * occluded while it is measured.
+ */
 async function openFullView(page: Page): Promise<number> {
   await page.setViewportSize({ width: 1600, height: 900 });
   const t0 = Date.now();
   await page.goto('/?scenario=/valley-watch.json&seed=1');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().curr !== null);
   const timeToFirstFrameMs = Date.now() - t0;
+  await page.bringToFront();
   await page.evaluate(async (drone) => {
-    const store = (window as unknown as Win).__skeinStore;
+    const w = window as unknown as Win;
+    w.__visibility = { changes: 0, initial: document.visibilityState };
+    document.addEventListener('visibilitychange', () => w.__visibility.changes++);
+    const store = w.__skeinStore;
     store.getState().pause();
     await store.getState().seek(3000);
     store.getState().select({ kind: 'drone', id: store.getState().curr!.links[drone] });
   }, LINK.drone);
   return timeToFirstFrameMs;
+}
+
+/** The page's visibility changes since the full view opened. */
+async function visibility(page: Page): Promise<Visibility> {
+  return page.evaluate(() => ({ ...(window as unknown as Win).__visibility, final: document.visibilityState }));
+}
+
+/**
+ * The median interval between animation frames over `IDLE_MS` with the simulation paused: the
+ * page's frame rate at rest, ms.
+ */
+async function idleFrameMs(page: Page): Promise<number> {
+  return page.evaluate(async (ms) => {
+    (window as unknown as Win).__skeinStore.getState().pause();
+    const deltas: number[] = [];
+    let last = performance.now();
+    const end = last + ms;
+    await new Promise<void>((resolve) => {
+      const frame = (now: number) => {
+        deltas.push(now - last);
+        last = now;
+        if (now < end) requestAnimationFrame(frame);
+        else resolve();
+      };
+      requestAnimationFrame(frame);
+    });
+    deltas.sort((a, b) => a - b);
+    return deltas[Math.floor(deltas.length * 0.5)];
+  }, IDLE_MS);
+}
+
+/**
+ * Whether the run was throttled, and why: playback's median frame interval (and, when given, the
+ * interval at rest after the interactions) above `THROTTLE_RATIO` times the interval at rest
+ * before playback, or the page's visibility changed while it was measured.
+ */
+function throttling(idleMs: number, playbackP50Ms: number, vis: Visibility, idleAfterMs: number | null) {
+  const reasons: string[] = [];
+  const limit = THROTTLE_RATIO * idleMs;
+  if (playbackP50Ms > limit) reasons.push(`playback p50 ${playbackP50Ms} ms > ${THROTTLE_RATIO} × ${idleMs} ms at rest`);
+  if (idleAfterMs !== null && idleAfterMs > limit) reasons.push(`at rest after the interactions ${idleAfterMs} ms > ${THROTTLE_RATIO} × ${idleMs} ms`);
+  if (vis.changes > 0 || vis.initial !== 'visible' || vis.final !== 'visible') {
+    reasons.push(`visibility ${vis.initial} → ${vis.final}, ${vis.changes} changes`);
+  }
+  return { idleFrameMs: idleMs, idleFrameAfterMs: idleAfterMs, playbackP50FrameMs: playbackP50Ms, ratio: THROTTLE_RATIO, visibility: vis, throttled: reasons.length > 0, reasons };
 }
 
 /** What renders the page: WebGL's renderer string, so a run on the software rasterizer shows. */
@@ -68,16 +136,11 @@ async function renderer(page: Page): Promise<{ renderer: string; devicePixelRati
   });
 }
 
-/**
- * 10 s of 16× playback, the page in front: the intervals between animation frames and the worker's
- * step times, and whether the page kept the focus (a window in the background can be throttled).
- */
+/** 10 s of 16× playback: the intervals between animation frames and the worker's step times. */
 async function playFrames(page: Page) {
-  await page.bringToFront();
   return page.evaluate(async () => {
     const store = (window as unknown as Win).__skeinStore;
     const s = store.getState();
-    const focusedAtStart = document.hasFocus();
     s.setRate(160);
     s.play();
     const deltas: number[] = [];
@@ -111,8 +174,6 @@ async function playFrames(page: Page) {
       p95StepMs: steps[Math.floor(steps.length * 0.95)] ?? null,
       stepSamples: stepMs.length,
       reachedTick: store.getState().curr!.tick,
-      focused: focusedAtStart && document.hasFocus(),
-      visibility: document.visibilityState,
     };
   });
 }
@@ -169,11 +230,14 @@ function write(name: string, out: object): void {
   console.log(JSON.stringify(out));
 }
 
-test('@perf M1c on Valley Watch', async ({ page }) => {
+test('@perf M1c on Valley Watch', async ({ page, headless }) => {
+  test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
   test.setTimeout(300_000);
   const timeToFirstFrameMs = await openFullView(page);
   const browser = await renderer(page);
-  // At the display's refresh: the frame interval is the display's unless a frame misses it.
+  // The page's frame interval at rest, then at the display's refresh during playback: the display's
+  // interval unless a frame misses it, or the window is throttled.
+  const idleMs = await idleFrameMs(page);
   const frames = await playFrames(page);
 
   // Interaction response (spec §8.2: visible within 100 ms, next paint within 200 ms), five each.
@@ -262,12 +326,16 @@ test('@perf M1c on Valley Watch', async ({ page }) => {
     return out;
   });
 
-  const interactionsFocused = await page.evaluate(() => document.hasFocus());
-  write('perf-m1c.json', { timeToFirstFrameMs, ...frames, interaction: { select, lens, scrub, command, focused: interactionsFocused }, seeks, browser });
+  // At rest again: a window throttled during the interactions shows here too.
+  const throttle = throttling(idleMs, frames.p50FrameMs, await visibility(page), await idleFrameMs(page));
+  write('perf-m1c.json', { headless, timeToFirstFrameMs, ...frames, interaction: { select, lens, scrub, command }, seeks, browser, throttle });
   expect(frames.frames).toBeGreaterThan(0);
+  // Written first so a throttled run's figures stay readable; they are not the app's.
+  expect(throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
 });
 
 test('@perf M1c frame cost on Valley Watch', async ({ headless, baseURL }) => {
+  test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
   test.setTimeout(120_000);
   // A browser whose frames are not held to the display's refresh: the interval between animation
   // frames is then the frame's own cost rather than the monitor's refresh interval.
@@ -276,9 +344,12 @@ test('@perf M1c frame cost on Valley Watch', async ({ headless, baseURL }) => {
     const page = await browser.newPage({ baseURL });
     await openFullView(page);
     const info = await renderer(page);
+    const idleMs = await idleFrameMs(page);
     const frames = await playFrames(page);
-    write('perf-m1c-uncapped.json', { ...frames, browser: info });
+    const throttle = throttling(idleMs, frames.p50FrameMs, await visibility(page), null);
+    write('perf-m1c-uncapped.json', { headless, ...frames, browser: info, throttle });
     expect(frames.frames).toBeGreaterThan(0);
+    expect(throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
   } finally {
     await browser.close();
   }

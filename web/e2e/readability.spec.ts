@@ -336,8 +336,11 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
   expect(on.ticks).toBe(Math.floor(on.to / SWEEP_STEP));
   expect(off.ticks).toBe(on.ticks);
   expect(on.overlaps, 'overlapping labels in the sweep').toBe(0);
-  // Measured: with the fallback no alert hides at any tick of the sweep (without it, some do; the
-  // results say where).
+  // The switch works: without the fallback, alerts hide on this seed (10 at 9 ticks when measured).
+  // That is what makes the zero below mean something: the same sweep finds hidden alerts when there
+  // are any to find.
+  expect(off.totalHidden, 'hidden alerts with the fallback switched off').toBeGreaterThan(0);
+  // Measured: with the fallback no alert hides at any tick of the sweep.
   expect(on.hiddenAt).toEqual({});
 });
 

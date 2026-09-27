@@ -39,6 +39,8 @@ export function decodePng(png: Buffer): Rgba {
   const cur = new Uint8Array(stride);
   for (let y = 0; y < height; y++) {
     const filter = raw[y * (stride + 1)];
+    // PNG defines filter types 0 to 4 only; anything else is a corrupt or misread stream.
+    if (filter > 4) throw new Error(`PNG row ${y}: filter type ${filter} not defined`);
     for (let x = 0; x < stride; x++) {
       const v = raw[y * (stride + 1) + 1 + x];
       const a = x >= channels ? cur[x - channels] : 0;
