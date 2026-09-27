@@ -438,14 +438,18 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(hex('road'), bg)).toBeLessThan(contrast(hex('truth'), bg));
   });
 
-  test('the View-as coverage wash lifts the ground in luminance only: visible, and the freshest cell stays below the roads', () => {
+  test('the View-as coverage wash lifts the ground in luminance only: visible, and the roads still read over the freshest cell', () => {
     const wash = terrainMaterial().uniforms.uWash.value as THREE.Color;
     const ink = wash.clone().convertLinearToSRGB();
+    const white = { r: ink.r, g: ink.g, b: ink.b };
     // No hue: the staleness ramp stays the one hue ramp (spec §9 rule 1).
-    expect(Number.isNaN(hue({ r: ink.r, g: ink.g, b: ink.b }))).toBe(true);
-    const washed = linearMix(lit, { r: ink.r, g: ink.g, b: ink.b }, COVERAGE_WASH);
-    expect(contrast(washed, lit)).toBeGreaterThan(1.1);
-    expect(contrast(washed, bg)).toBeLessThan(contrast(hex('road'), bg));
+    expect(Number.isNaN(hue(white))).toBe(true);
+    // The freshest cell over the lit terrain, mixed as the shader mixes.
+    const washed = linearMix(lit, white, COVERAGE_WASH);
+    // Visible: at least 1.15:1 against the unwashed lit ground.
+    expect(contrast(washed, lit)).toBeGreaterThanOrEqual(1.15);
+    // A road drawn at its opacity over the freshest cell keeps at least 1.5:1 against it.
+    expect(contrast(over(hex('road'), ROAD_STYLE.opacity, washed), washed)).toBeGreaterThanOrEqual(1.5);
   });
 });
 

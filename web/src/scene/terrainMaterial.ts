@@ -2,8 +2,12 @@ import * as THREE from 'three';
 import { COLORS, CONTOUR_ALPHA, FRESH_S } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
 
-/** Under the View-as lens, a cell the drone knows was just observed is washed this far toward white. */
-export const COVERAGE_WASH = 0.05;
+/**
+ * Under the View-as lens, a cell the drone knows was just observed is washed this far toward white
+ * (mixed on linear channels): visible against the unwashed ground, with the roads still legible
+ * over it (`readability.test.ts` holds both).
+ */
+export const COVERAGE_WASH = 0.025;
 /** The wash fades out over this age, s: a cell last observed two minutes ago reads as unobserved. */
 export const COVERAGE_FADE_S = 120;
 

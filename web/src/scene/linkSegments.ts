@@ -29,8 +29,9 @@ const EVERY_LINK: LinkFilter = () => true;
 
 /**
  * Custody links (spec §7.2) as line segments in three.js coordinates, from each custodian drone,
- * where the ground station's fleet picture puts it, to the operator track it holds, lifted `lift`
- * metres at the track end. Only links `keep` accepts are written (focus and context splits them),
+ * where `fleet` puts it (the ground station's fleet picture, or under View as the viewed drone's
+ * own navigation), to the track of `tracks` it holds, lifted `lift` metres at the track end. Only
+ * links `keep` accepts are written (focus and context splits them),
  * and links whose drone or track is not in this frame are skipped. Custody links go to `custody`,
  * links of drones handing over (make-before-break) to `handover`; each segment is six floats.
  * Reads `links` in place and writes into preallocated buffers, so the frame loop never allocates.

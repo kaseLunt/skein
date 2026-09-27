@@ -38,8 +38,9 @@ export const TRACK_STYLES: { outline: WideLineStyle; leader: WideLineStyle } = {
 };
 
 /**
- * The operator picture's geometry (spec §7.2): each ground-station track's 2σ position ellipse,
- * outlined at 1.5 px over a faint fill, and its 10 s velocity leader, coloured by the staleness
+ * The display frame's track geometry (spec §7.2): each ground-station track's 2σ position ellipse
+ * (under View as, each of the viewed drone's own tracks'), outlined at 1.5 px over a faint fill,
+ * and its 10 s velocity leader, coloured by the staleness
  * ramp. With a selection, the tracks it does not relate to take their colour at `DIM` over the
  * lit terrain, as their symbols are dimmed (spec §9 rule 6). The track's symbol itself is drawn by
  * `Symbols`. Reads the display frame (`frameCache`).

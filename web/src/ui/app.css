@@ -32,6 +32,8 @@ button, input, select { font: inherit; color: inherit; }
 .stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
 .panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
 .panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel .panel-lens { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel p { margin: 8px 0; }
 .panel .muted { color: var(--muted); }

@@ -71,6 +71,21 @@ describe('the store', () => {
     expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
   });
 
+  test("a seek drops the viewed drone's knowledge: it belongs to the tick before the seek", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100), 0);
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    const view = { view: { id: 7, tick: 3100 } } as DroneViewResult;
+    s.setViewResult(view);
+    // Playing on keeps it until the next query lands.
+    s.receiveFrame(frame(3101), 100);
+    expect(useStore.getState().viewResult).toBe(view);
+    // A seek frame (no ticks stepped) drops it; the lens and the drone stay.
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect([useStore.getState().viewResult, useStore.getState().lens, useStore.getState().viewDrone]).toEqual([null, 'view', 7]);
+  });
+
   test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {
     const s = useStore.getState();
     s.receiveFrame(frame(290), 0);

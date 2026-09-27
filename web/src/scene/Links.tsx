@@ -38,11 +38,13 @@ function linkSet(custody: WideLineStyle, handover: WideLineStyle, keep: LinkFilt
 
 /**
  * Custody links (spec §7.2): a line from each custodian drone, where the ground station's fleet
- * picture puts it (so the link meets the drone's symbol), to the operator track it holds. While a
- * custodian hands its slot over (make-before-break), its link stays, dimmer, beside the new
- * custodian's. With a selection, links it does not relate to are drawn at `DIM` with the rest
- * (spec §9 rule 6). The links are drone state in every lens (plan departure 5). Reads the display
- * frame (`frameCache`) in place: nothing is copied or allocated per frame.
+ * picture puts it (so the link meets the drone's symbol), to the operator track it holds; under View
+ * as, from the viewed drone where its own navigation puts it to its own track, for each claim of
+ * its own it knows. While a custodian hands its slot over (make-before-break), its link stays,
+ * dimmer, beside the new custodian's. With a selection, links it does not relate to are drawn at
+ * `DIM` with the rest (spec §9 rule 6). In the Picture and Truth lenses the links are drone state
+ * (plan departure 5); under View as, the claims the viewed drone knows, from its own query. Reads
+ * the display frame (`frameCache`) in place: nothing is copied or allocated per frame.
  */
 export function Links() {
   const sets = useMemo(

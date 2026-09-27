@@ -22,10 +22,11 @@ export type Focus = ReturnType<typeof newFocus>;
 /**
  * Focus and context (spec §7.4, §9 rule 6): the selection and what is related to it stay at full
  * strength, everything else is drawn at `DIM`. Related to a drone: the tracks its custody links
- * reach; to a track: every drone linked to it, handovers included. Custody links come from drone
- * state in every lens (plan departure 5), so the relations do too. Recomputed from each frame's
- * links before any layer draws (`FrameDriver`); the symbols, links, lines and labels all read it.
- * Never React state.
+ * reach; to a track: every drone linked to it, handovers included. The relations follow the display
+ * frame's links: drone state in the Picture and Truth lenses (plan departure 5), and under View as
+ * the claims the viewed drone knows. Recomputed from those links before any layer draws
+ * (`FrameDriver`, after the lens has filled the frame); the symbols, links, lines and labels all
+ * read it. Never React state.
  */
 export const focus: Focus = newFocus();
 

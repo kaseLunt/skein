@@ -1,5 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import { ACTIVITY } from '../ui/labels';
+import { ACTIVITIES } from './decode';
 import {
+  ACTIVITY_CODE,
   DRONE_STRIDE,
   HEADING_OFFSET,
   TRACK_STRIDE,
@@ -9,6 +12,19 @@ import {
   lerpAngle,
   strideMismatches,
 } from './frame';
+
+describe('activity codes', () => {
+  test('code each activity as the drone layer does: in the engine declaration order, as the labels read them', () => {
+    expect(ACTIVITIES.map((a) => ACTIVITY_CODE[a])).toEqual([0, 1, 2, 3, 4]);
+    expect([ACTIVITY_CODE.Idle, ACTIVITY_CODE.Patrol, ACTIVITY_CODE.Search, ACTIVITY_CODE.Custody, ACTIVITY_CODE.Handover]).toEqual([
+      ACTIVITY.idle,
+      ACTIVITY.patrol,
+      ACTIVITY.search,
+      ACTIVITY.custody,
+      ACTIVITY.handover,
+    ]);
+  });
+});
 
 describe('lerpAngle', () => {
   test('takes the short way across ±π', () => {

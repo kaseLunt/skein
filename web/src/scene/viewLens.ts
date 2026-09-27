@@ -1,4 +1,4 @@
-import { FLEET, FLEET_STRIDE, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, MissionIntent, SessionInfo, TrackId } from '../transport/types';
 import { heightAt } from './coords';
 
@@ -25,11 +25,13 @@ export interface ViewLayers {
   /** The query loaded, or null for none: a new query is loaded once. */
   source: DroneViewResult | null;
   id: number;
-  /** The query's tick: everything is predicted forward (or back) from it. */
+  /** The query's tick: everything is predicted forward from it, never back. */
   tick: number;
   /** The drone's navigation solution and velocity at the query's tick, ENU m and m/s (spec §6.9). */
   pos: Float64Array;
   vel: Float64Array;
+  /** Its own activity at the query's tick, as the drone layer codes it (`ACTIVITY_CODE`). */
+  activity: number;
   /** Its confirmed tracks in identity order, in the operator-track layout. */
   tracks: Float32Array;
   trackCount: number;
@@ -54,6 +56,7 @@ export function viewLayers(): ViewLayers {
     tick: 0,
     pos: new Float64Array(3),
     vel: new Float64Array(3),
+    activity: 0,
     tracks: new Float32Array(MAX_VIEW_TRACKS * TRACK_STRIDE),
     trackCount: 0,
     base: new Float64Array(MAX_VIEW_TRACKS * 3),
@@ -88,6 +91,7 @@ export function loadView(out: ViewLayers, result: DroneViewResult): void {
   out.vel[0] = v.vel.e;
   out.vel[1] = v.vel.n;
   out.vel[2] = v.vel.u;
+  out.activity = ACTIVITY_CODE[v.activity];
   out.trackCount = Math.min(tracks.length, MAX_VIEW_TRACKS);
   for (let i = 0; i < out.trackCount; i++) {
     const t = tracks[i];
@@ -136,12 +140,13 @@ export function clearView(out: ViewLayers): void {
 /**
  * Move the view to display tick `tick` (fractional; `dt` s per tick): each track predicted by its
  * own velocity estimate, on the terrain under it, and aged; the drone itself at its navigation
- * solution advanced by its own velocity. Before the query's tick both are predicted back, so
- * nothing stalls while the display catches up with a query. Allocates nothing.
+ * solution advanced by its own velocity. Never predicted back: before the query's tick (the display
+ * interpolating up to the frame the query was answered at) the view holds as the query left it.
+ * Allocates nothing.
  */
 export function advanceView(out: ViewLayers, tick: number, dt: number, terrain: SessionInfo['terrain']): void {
   const { header, heights } = terrain;
-  const ahead = (tick - out.tick) * dt;
+  const ahead = Math.max(0, (tick - out.tick) * dt);
   for (let i = 0; i < out.trackCount; i++) {
     const o = i * TRACK_STRIDE;
     const e = out.base[i * 3] + out.tracks[o + TRACK.ve] * ahead;
@@ -149,7 +154,7 @@ export function advanceView(out: ViewLayers, tick: number, dt: number, terrain: 
     out.tracks[o + TRACK.e] = e;
     out.tracks[o + TRACK.n] = n;
     out.tracks[o + TRACK.u] = heightAt(header, heights, e, n);
-    out.tracks[o + TRACK.age] = Math.max(0, out.base[i * 3 + 2] + ahead);
+    out.tracks[o + TRACK.age] = out.base[i * 3 + 2] + ahead;
   }
   out.fleetCount = out.source ? 1 : 0;
   out.fleet[FLEET.id] = out.id;

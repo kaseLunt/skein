@@ -35,7 +35,8 @@ export function newFrameCache() {
     /**
      * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
      * the Picture and Truth lenses take the symbol state from here (plan departure 5). Under View
-     * as it holds the viewed drone's row alone: its navigation solution and its own activity.
+     * as it holds the viewed drone's row alone, from its query: its navigation solution and its own
+     * activity.
      */
     drones: new Float32Array(MAX_DRONES * DRONE_STRIDE),
     droneCount: 0,
@@ -70,6 +71,11 @@ export function newFrameCache() {
      * intent is reported to the web app.
      */
     intent: null as MissionIntent | null,
+    /**
+     * The coverage grid the terrain washes (seconds since each search cell was observed): under
+     * View as, the viewed drone's own (`DroneViewResult.coverage`); null otherwise, and no wash.
+     */
+    coverage: null as Uint16Array | null,
   };
 }
 
@@ -123,11 +129,12 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
 
 /**
  * Fill `c` with drone `v`'s own knowledge in place of the operator picture (spec §7.3, "View as
- * Dnn"), at the display time `t` of the way from `prev` to `curr`: its tracks, itself, the claims
- * it knows and its copy of the intent, loading `result` when it is a new query. Nothing of the
- * station's picture or of truth is copied. One value comes from the frame: the viewed drone's
- * activity code, drone state that is its own record (plan departure 5), for its symbol and label.
- * Before a first query nothing is drawn.
+ * Dnn"), at the display time `t` of the way from `prev` to `curr`: its tracks, itself, its
+ * activity, the claims it knows, its copy of the intent and its coverage grid, all from the drone
+ * query (`result`, loaded when it is a new one). Nothing of the frame is copied but its tick: not
+ * the station's picture, not truth, not the drone layer. A query newer than the newest frame is
+ * not drawn (knowledge from another tick, as after a seek back), and neither is anything before a
+ * first query.
  */
 function updateViewFrame(
   c: FrameCache,
@@ -138,8 +145,9 @@ function updateViewFrame(
   t: number,
   session: Pick<SessionInfo, 'terrain' | 'tickHz'>,
 ): void {
-  if (result !== v.source) {
-    if (result) loadView(v, result);
+  const usable = result !== null && result.view.tick <= curr.tick ? result : null;
+  if (usable !== v.source) {
+    if (usable) loadView(v, usable);
     else clearView(v);
   }
   const { header, heights } = session.terrain;
@@ -150,6 +158,7 @@ function updateViewFrame(
   for (let k = 0; k < FLEET_STRIDE; k++) c.fleet[k] = v.fleet[k];
   c.links = v.linkView;
   c.intent = v.intent;
+  c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
   if (v.fleetCount > 0 && v.id >= 1 && v.id <= MAX_DRONES) {
@@ -168,8 +177,7 @@ function updateViewFrame(
     c.drones[d + DRONE.u] = u;
     c.drones[d + DRONE.heading] = speed > 0 ? Math.atan2(v.vel[0], v.vel[1]) : 0;
     c.drones[d + DRONE.speed] = speed;
-    const own = d + DRONE.activity;
-    c.drones[own] = own < curr.drones.length ? curr.drones[own] : 0;
+    c.drones[d + DRONE.activity] = v.activity;
     c.droneCount = v.id;
   }
   c.tick = curr.tick;
@@ -184,12 +192,17 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  * holds. This is where the lenses are kept to their sources:
  * - Picture: the ground station's tracks, fleet picture and custody links; no vehicle.
  * - Truth: the same, and the evaluator's vehicles with their holders.
- * - View as: drone `v`'s own knowledge from its query alone (`updateViewFrame`).
- * The symbols, links, stalks, tracks, labels and picking draw whatever `c` holds unchanged. The
- * lens-specific layers are the ghosts and error lines, which draw the vehicles `c` holds only in
- * Truth; the terrain's coverage wash, which reads the drone query under View as; and the selected
- * drone's footprint, which View as does not draw. The focus is computed after the swap, so under
- * View as it follows the drone's own claims. Allocates nothing.
+ * - View as: drone `v`'s own knowledge from its query alone (`updateViewFrame`), its coverage grid
+ *   for the terrain's wash included.
+ * The symbols, links, stalks, tracks, labels, picking and the wash draw whatever `c` holds
+ * unchanged. The lens-specific layers are the ghosts and error lines, which draw the vehicles `c`
+ * holds only in Truth, and the selected drone's footprint, which View as does not draw. The focus
+ * is computed after the swap, so under View as it follows the drone's own claims.
+ *
+ * Every lens also draws the static public layers from the session, not from `c`: the ground
+ * station, the mission areas, the roads and the terrain with its tile edge. Under View as they are
+ * not a leak: they are the scenario's public mission and map data (`MissionPublic`, `PublicMap`),
+ * which every drone holds in its `LocalView` (spec §4.2). Allocates nothing.
  */
 export function displayFrame(
   c: FrameCache,
@@ -206,6 +219,7 @@ export function displayFrame(
   } else {
     updateFrameCache(c, prev, curr, t, session.terrain);
     c.intent = null;
+    c.coverage = null;
     if (s.lens !== 'truth') c.vehicleCount = 0;
   }
   updateFocus(f, s.selection, c.links);

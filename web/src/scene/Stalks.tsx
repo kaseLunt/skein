@@ -12,7 +12,8 @@ export const STALK_STYLE: WideLineStyle = { color: COLORS.friendly, widthPx: LIN
 
 /**
  * Height stalks (spec §7.2, §9 rule 2): a line from each drone, where the ground station's fleet
- * picture puts it, down to the ground under it, so altitude reads as a stalk and a number, never
+ * picture puts it (under View as, the viewed drone alone, where its own navigation puts it), down
+ * to the ground under it, so altitude reads as a stalk and a number, never
  * as perspective shrinkage. On the top-down map a stalk collapses to its foot, which is correct:
  * there the altitude is the number. With a selection, the stalks of drones it does not relate to
  * are drawn at `DIM` (spec §9 rule 6). Reads the display frame (`frameCache`).

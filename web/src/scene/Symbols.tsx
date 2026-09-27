@@ -41,15 +41,16 @@ const FOOT_ALPHA = 0.8;
 const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection'), ghost: cellOf('ghost') };
 
 /**
- * Drone `id`'s activity code in the display frame (drones are listed in id order from 1). It is
- * drone state, not station knowledge (plan departure 5).
+ * Drone `id`'s activity code in the display frame (drones are listed in id order from 1): drone
+ * state, not station knowledge, in the Picture and Truth lenses (plan departure 5); under View as,
+ * the viewed drone's own activity from its query.
  */
 function activityOf(c: FrameCache, id: number): number {
   const d = id - 1;
   return d >= 0 && d < c.droneCount ? c.drones[d * DRONE_STRIDE + DRONE.activity] : 0;
 }
 
-/** The atlas cell for drone `id`'s activity in the display frame (plan departure 5). */
+/** The atlas cell for drone `id`'s activity in the display frame (see `activityOf`). */
 function droneCellOf(c: FrameCache, id: number): number {
   return droneCell(droneState(activityOf(c, id)));
 }
@@ -102,6 +103,8 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     const z = -c.vehicles[o + VEHICLE.n];
     w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v, 0, related ? 1 : 0);
   }
+  // The ground station, in every lens: its position is public mission data
+  // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak.
   w.put(station.x, station.y, station.z, CELL.station, s.friendly, focusAlpha(f, false), MARK.station);
 
   // A foot marks the ground under a drone only where its stalk is long enough on screen to keep
@@ -139,9 +142,9 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
-  // navigation puts it); each symbol's state is the drone's own activity, drone state rather than
-  // station knowledge (plan departure 5). The mark carries that activity and the height above
-  // ground, the label's altitude figure.
+  // navigation puts it); each symbol's state is the drone's own activity (`activityOf`), not
+  // station knowledge. The mark carries that activity and the height above ground, the label's
+  // altitude figure.
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];

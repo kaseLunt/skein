@@ -95,8 +95,21 @@ test('@capture the operator view', async ({ page }) => {
     writeFileSync(join(OUT, 'valley-watch-3100-lens-tag-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
   }
   console.log(`View as D${viewed}: tag "${await page.getByTestId('lens-tag').textContent()}"`);
+  // Still View as, the drone selected again, after a seek back to 1,000: its knowledge at 1,000 only.
+  await page.evaluate(async (id) => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    if (id !== undefined) s.select({ kind: 'drone', id });
+    await s.seek(1000);
+  }, viewed);
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(OUT, 'valley-watch-1000-view-after-seek.png') });
+  await page.evaluate(async () => {
+    const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
+    s.select(null);
+    await s.seek(3100);
+  });
   await page.keyboard.press('1');
-  await page.waitForTimeout(300);
+  await page.waitForTimeout(800);
   // 3D perspective, one keypress away (spec §9 rule 3).
   await page.keyboard.press('p');
   await page.waitForTimeout(1000);

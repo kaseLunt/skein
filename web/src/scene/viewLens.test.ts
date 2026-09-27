@@ -45,7 +45,8 @@ const result: DroneViewResult = {
     // The operator set (2, 7) to high priority, and this drone has heard it.
     intent: { version: 3, areas: [], high: [{ origin: 2, seq: 7 }] },
   },
-  coverage: new Uint16Array(0),
+  // Seconds since each search cell was observed, as drone 2 knows it.
+  coverage: new Uint16Array([3, 60, 65535]),
 };
 
 describe('the View-as lens (spec §7.3)', () => {
@@ -62,6 +63,8 @@ describe('the View-as lens (spec §7.3)', () => {
     expect(out.linkCount).toBe(2);
     expect(Array.from(out.linkView)).toEqual([2, 5, 1, 0, 9, 2, 7, 0]);
     expect(out.intent).toBe(result.view.intent);
+    // Its own activity, from the query, as the frame layer's code (custody 3).
+    expect(out.activity).toBe(3);
 
     advanceView(out, 120, 0.1, terrain);
     // 20 ticks (2 s) later, (5, 1) has moved 20 m east by its own estimate, and aged 2 s.
@@ -73,10 +76,11 @@ describe('the View-as lens (spec §7.3)', () => {
     expect(out.fleetCount).toBe(1);
     expect(Array.from(out.fleet)).toEqual([2, 302, 396, 850, 0]);
 
-    // A display tick before the query's predicts back; an age never goes below zero.
+    // A display tick before the query's holds the query as it is: knowledge is never predicted back.
     advanceView(out, 95, 0.1, terrain);
-    expect(out.tracks[o + TRACK.e]).toBeCloseTo(995, 4);
-    expect(out.tracks[o + TRACK.age]).toBe(0);
+    expect(out.tracks[o + TRACK.e]).toBe(1000);
+    expect(out.tracks[o + TRACK.age]).toBe(0.5);
+    expect(Array.from(out.fleet)).toEqual([2, 300, 400, 850, 0]);
   });
 
   test('a new query replaces the last: tracks and links it no longer knows are gone', () => {
@@ -97,13 +101,13 @@ describe('the View-as lens (spec §7.3)', () => {
 const SENTINELS = [123456.75, -65432.5, 98765.25, 777, 778];
 const S = SENTINELS;
 
-/** A frame whose drone (pose), fleet, station track, link and vehicle layers are all sentinels. */
-function poisoned(tick: number): Frame {
-  const drone = (activity: number) => [S[0], S[1], S[2], S[0], S[1], activity];
+/** A frame whose drone (pose and activity), fleet, station track, link and vehicle layers are all sentinels. */
+function poisoned(tick: number, ticksStepped = 1): Frame {
+  const drone = [S[0], S[1], S[2], S[0], S[1], S[2]];
   return {
     tick,
-    // Three drones; drone 2 is in custody (3): its activity is drone state (plan departure 5).
-    drones: new Float32Array([...drone(2), ...drone(3), ...drone(2)]),
+    // Three drones, every field a sentinel.
+    drones: new Float32Array([...drone, ...drone, ...drone]),
     // The station's fleet picture of drones 1–3, at sentinel positions.
     fleet: new Float32Array([1, S[0], S[1], S[2], S[0], 2, S[1], S[2], S[0], S[1], 3, S[2], S[0], S[1], S[2]]),
     // Two station tracks, identities 777.1 and 778.1, every field a sentinel, the slot count too.
@@ -113,7 +117,7 @@ function poisoned(tick: number): Frame {
     // A true vehicle, held by 777.1 under the evaluator's rule.
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 777, 1]),
     events: [],
-    stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 },
+    stats: { stepMs: 0, ticksStepped, droneMessages: 0 },
   };
 }
 
@@ -124,12 +128,18 @@ function leaks(a: ArrayLike<number>, n: number): number[] {
   return out;
 }
 
-/** One display frame of `lens`, halfway between two poisoned frames (ticks 99 and 100). */
-function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }) {
+/**
+ * One display frame of `lens`, halfway between two poisoned frames (ticks 99 and 100), or on a seek
+ * frame at tick `seekTo` (the store keeps a seek frame as both frames).
+ */
+function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number) {
   const c = newFrameCache();
   const f = newFocus();
   const v = viewLayers();
-  displayFrame(c, f, v, { prev: poisoned(99), curr: poisoned(100), selection, lens, viewResult }, 0.5, session);
+  const seek = seekTo === undefined ? null : poisoned(seekTo, 0);
+  const prev = seek ?? poisoned(99);
+  const curr = seek ?? poisoned(100);
+  displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
   return { c, f };
 }
 
@@ -151,26 +161,41 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(trackRelated(f, 777, 1)).toBe(false);
     expect(droneRelated(f, 2)).toBe(true);
 
-    // What it draws instead: the drone's tracks, at the display tick 99.5 (0.05 s before its query).
+    // What it draws instead: the drone's tracks. The display tick 99.5 is before its query's (100),
+    // so they stand where the query put them: knowledge is never predicted back.
     expect(c.trackCount).toBe(2);
-    expect(c.tracks[TRACK_STRIDE + TRACK.e]).toBeCloseTo(1000 - 0.5, 3);
+    expect(c.tracks[TRACK_STRIDE + TRACK.e]).toBe(1000);
     expect(c.tracks[TRACK.slots]).toBe(VIEW_SLOTS_UNKNOWN);
     // Only itself, at its navigation solution, 800 m above the 50 m ground.
     expect(c.fleetCount).toBe(1);
-    const fleet = Array.from(c.fleet.subarray(0, FLEET_STRIDE));
-    [2, 299.95, 400.1, 850, 0].forEach((want, k) => expect(fleet[k]).toBeCloseTo(want, 3));
+    expect(Array.from(c.fleet.subarray(0, FLEET_STRIDE))).toEqual([2, 300, 400, 850, 0]);
     expect(c.fleetAgl[0]).toBe(800);
     expect(Array.from(c.links)).toEqual([2, 5, 1, 0, 9, 2, 7, 0]);
     expect(c.links.length).toBe(2 * LINK_STRIDE);
-    // Its activity, the one value taken from drone state: its own record (plan departure 5).
+    // Its activity comes from the query too (custody 3): nothing of the DRONE layer is read.
     expect(c.drones[DRONE_STRIDE + DRONE.activity]).toBe(3);
-    // The intent the watch areas are drawn from is its own copy, never the station's.
+    // The intent the watch areas are drawn from, and the coverage the terrain washes, are its own.
     expect(c.intent).toBe(result.view.intent);
+    expect(c.coverage).toBe(result.coverage);
+  });
+
+  test('after a seek, a query from another tick is not drawn: no tracks, no drone, no claims, no wash', () => {
+    // A seek back from 3,100 to 1,000: the answer to a query made before the seek, at 3,100, holds
+    // tracks the drone only has at 3,100, and coverage it has not gathered by 1,000.
+    const later = { ...result, view: { ...result.view, tick: 3100 } };
+    const { c, f } = show('view', later, { kind: 'drone', id: 2 }, 1000);
+    expect([c.trackCount, c.fleetCount, c.links.length, c.droneCount, c.vehicleCount]).toEqual([0, 0, 0, 0, 0]);
+    expect([c.coverage, c.intent]).toEqual([null, null]);
+    expect(f.trackCount).toBe(0);
+    // A query from the seek's own tick is drawn at once.
+    const now = { ...result, view: { ...result.view, tick: 1000 } };
+    const landed = show('view', now, { kind: 'drone', id: 2 }, 1000);
+    expect([landed.c.trackCount, landed.c.fleetCount]).toEqual([2, 1]);
   });
 
   test('before its first query arrives, View as draws nothing of anyone', () => {
     const { c, f } = show('view', null);
-    expect([c.trackCount, c.fleetCount, c.links.length, c.vehicleCount, c.intent]).toEqual([0, 0, 0, 0, null]);
+    expect([c.trackCount, c.fleetCount, c.links.length, c.vehicleCount, c.intent, c.coverage]).toEqual([0, 0, 0, 0, null, null]);
     expect(leaks(c.drones, c.droneCount * DRONE_STRIDE)).toEqual([]);
     expect(leaks(f.tracks, f.trackCount * 2)).toEqual([]);
   });
@@ -180,7 +205,8 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(leaks(picture.c.tracks, picture.c.trackCount * TRACK_STRIDE).length).toBeGreaterThan(0);
     expect(leaks(picture.c.fleet, picture.c.fleetCount * FLEET_STRIDE).length).toBeGreaterThan(0);
     expect(trackRelated(picture.f, 777, 1)).toBe(true);
-    expect(picture.c.intent).toBeNull();
+    expect(leaks(picture.c.drones, picture.c.droneCount * DRONE_STRIDE).length).toBeGreaterThan(0);
+    expect([picture.c.intent, picture.c.coverage]).toEqual([null, null]);
     // Truth only in the Truth lens: the evaluator's vehicles are in no other lens's frame.
     expect(picture.c.vehicleCount).toBe(0);
     const truth = show('truth', result);

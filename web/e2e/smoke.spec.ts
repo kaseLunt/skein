@@ -39,6 +39,7 @@ interface TestStore {
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
+    viewResult: { view: { tick: number } } | null;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     seek(tick: number): Promise<void>;
@@ -359,6 +360,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
         tier: layer.dataset.tier,
         tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
         badges: texts.filter((t) => /searching|custody/.test(t)).length,
+        ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
         alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
         selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
@@ -379,6 +381,16 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
     expect(scene.tracks, `tick ${tick}`).toBeGreaterThan(0);
     expect(scene.badges, `tick ${tick}`).toBeGreaterThan(0);
     alerts.push(...scene.alerts);
+    // The Truth lens adds a ghost for each of the 12 vehicles, an obstacle and a label each: still
+    // no overlap, and every alert keeps its label.
+    await page.keyboard.press('2');
+    await page.waitForTimeout(1000);
+    const truth = await labels();
+    expect(truth.overlaps, `truth, tick ${tick}`).toBe(0);
+    expect(truth.hiddenHigh, `truth, tick ${tick}`).toBe('0');
+    expect(truth.tracks, `truth, tick ${tick}`).toBeGreaterThan(0);
+    console.log(`truth at tick ${tick}: ${truth.shown} labels, ${truth.ghosts} ghost labels`);
+    await page.keyboard.press('1');
   }
   // The alert check is not vacuous: these scenes put alerts on screen, each with its label.
   expect(alerts.some((t) => t.includes('unheld'))).toBe(true);
@@ -498,9 +510,24 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     return v!.view.tracks.filter((t) => t.confirmed).map((t) => `${t.id.origin}.${t.id.seq}`).sort();
   }, drone);
   expect(shown.ids).toEqual(own);
+  // The panel stays the operator's instrument, and says so; the footprint it toggles is not drawn.
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
+  await expect(page.getByTestId('show-footprint')).toBeDisabled();
+  // A seek drops the drone's knowledge of the old tick: nothing of it is drawn until it is asked again.
+  const afterSeek = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    return { view: window.__skeinStore.getState().viewResult === null };
+  });
+  expect(afterSeek.view).toBe(true);
+  await expect.poll(async () => (await kinds()).drones).toBe(1);
+  const refreshed = await page.evaluate(() => window.__skeinStore.getState().viewResult?.view.tick);
+  expect(refreshed).toBe(1000);
   await page.keyboard.press('1');
   await expect(tag).toHaveText('OPERATOR PICTURE');
   await expect.poll(async () => (await kinds()).drones).toBe(50);
+  await expect(page.getByTestId('panel-lens')).toHaveCount(0);
+  await expect(page.getByTestId('show-footprint')).toBeEnabled();
   expect(errors).toEqual([]);
 });
 

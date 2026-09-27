@@ -52,6 +52,8 @@ export function DronePanel({ id }: { id: number }) {
   const session = useStore((s) => s.session)!;
   const showFootprint = useStore((s) => s.showFootprint);
   const toggleFootprint = useStore((s) => s.toggleFootprint);
+  // The View-as stage draws the drone query alone, so no footprint there to show.
+  const viewing = useStore((s) => s.lens === 'view');
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
   const events = useSampled(() => useStore.getState().events, 2);
@@ -142,8 +144,9 @@ export function DronePanel({ id }: { id: number }) {
         </p>
       </section>
       <footer className="panel-foot">
-        <label>
-          <input type="checkbox" checked={showFootprint} onChange={toggleFootprint} data-testid="show-footprint" /> Show footprint
+        <label title={viewing ? 'Not drawn under View as: the stage shows the drone’s own coverage' : undefined}>
+          <input type="checkbox" checked={showFootprint} onChange={toggleFootprint} disabled={viewing} data-testid="show-footprint" /> Show
+          footprint
         </label>
       </footer>
     </>

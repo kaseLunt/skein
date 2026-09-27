@@ -283,7 +283,8 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
       const dim = focused && !selected && !trackRelated(f, a, seq);
       addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, dim);
     } else if (kind === MARK.drone) {
-      // The activity is the drone's own, not station knowledge (plan departure 5).
+      // The activity is the drone's own, not station knowledge: drone state (plan departure 5), or
+      // under View as the viewed drone's from its query.
       const activity = m.state[k];
       const key = KEY.drone + a;
       // The selected drone is labelled as at the near tier, so its altitude shows at every tier.
@@ -294,7 +295,8 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
         text = droneLabel(a, activity, m.value[k], textTier);
         st.cache.set(textKey, text);
       }
-      // Related through the custody links, which are drone state in every lens (plan departure 5).
+      // Related through the display frame's links: drone state (plan departure 5), or under View as
+      // the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
         addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, focused && !selected && !related);

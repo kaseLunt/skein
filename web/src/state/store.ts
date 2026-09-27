@@ -135,6 +135,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
       currAt: now,
       events: log,
       selection: follow(selection, log, curr?.tick, frame.tick),
+      // The viewed drone's knowledge belongs to the tick it was asked at: a seek drops it until the
+      // next query lands. The worker answers in order, so a query asked before the seek has landed
+      // by the time its frame arrives, and none after the seek can be dropped here.
+      ...(snap ? { viewResult: null } : {}),
     });
   },
   resetEvents: (events) => set({ events }),

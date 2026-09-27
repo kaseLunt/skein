@@ -1,4 +1,4 @@
-import type { SimEvent } from './types';
+import type { Activity, SimEvent } from './types';
 
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
@@ -38,6 +38,9 @@ export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 
 /** Field offsets within one drone; `activity` is 0 idle, 1 patrol, 2 search, 3 custody, 4 handover. */
 export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
+
+/** A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`). */
+export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
 
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
