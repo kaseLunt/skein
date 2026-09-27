@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { LINE_PX } from '../scene/lineWidths';
 import {
+  COVER_PRIORITY,
   FAR_GAP_PX,
   FAR_SLOT,
   type LabelBuffers,
@@ -13,6 +14,7 @@ import {
   leaderInto,
   solveLabels,
 } from './labelSolver';
+import { PRIORITY } from './labels';
 
 /** Add a label anchored at (x, y) beside a symbol of half-size 9, `w × h` px, at `priority`. */
 function label(b: LabelBuffers, x: number, y: number, priority: number, w = 40, h = 18): number {
@@ -47,11 +49,14 @@ function overlaps(b: LabelBuffers): number {
   return n;
 }
 
-/** Placed labels that overlap a symbol other than their own. */
-function overSymbols(b: LabelBuffers): number {
+/**
+ * Placed labels that overlap a symbol other than their own, counting only labels under `covers`
+ * priority when it is given (the cover fallback lets the rest cover symbols).
+ */
+function overSymbols(b: LabelBuffers, covers = Infinity): number {
   let n = 0;
   for (let i = 0; i < b.count; i++) {
-    if (b.slot[i] < 0) continue;
+    if (b.slot[i] < 0 || b.priority[i] >= covers) continue;
     for (let k = 0; k < b.obstacles; k++) {
       if (k === b.own[i]) continue;
       const o = k * 4;
@@ -64,10 +69,11 @@ function overSymbols(b: LabelBuffers): number {
 const shown = (b: LabelBuffers) => Array.from(b.slot.subarray(0, b.count)).filter((s) => s >= 0).length;
 
 /**
- * Leader lines drawn over a symbol other than their label's own, or under another placed label:
+ * Leader lines drawn under another placed label, or over a symbol other than their label's own
+ * unless the label is of `covers` priority or more (the cover fallback lets those cross symbols):
  * each leader taken as the box its stroke covers.
  */
-function leadersOver(b: LabelBuffers): number {
+function leadersOver(b: LabelBuffers, covers = Infinity): number {
   const seg = new Float64Array(4);
   const hw = LINE_PX.labelLeader / 2;
   let n = 0;
@@ -78,7 +84,7 @@ function leadersOver(b: LabelBuffers): number {
     const x1 = Math.max(seg[0], seg[2]) + (seg[0] === seg[2] ? hw : 0);
     const y0 = Math.min(seg[1], seg[3]) - (seg[1] === seg[3] ? hw : 0);
     const y1 = Math.max(seg[1], seg[3]) + (seg[1] === seg[3] ? hw : 0);
-    for (let k = 0; k < b.obstacles; k++) {
+    for (let k = 0; b.priority[i] < covers && k < b.obstacles; k++) {
       const o = k * 4;
       if (k !== b.own[i] && x0 < b.ob[o + 2] && x1 > b.ob[o] && y0 < b.ob[o + 3] && y1 > b.ob[o + 1]) n++;
     }
@@ -159,10 +165,10 @@ describe('solveLabels', () => {
     expect(Number.isInteger(b.x[i]) && Number.isInteger(b.y[i])).toBe(true);
   });
 
-  test('sixty-four labels with their symbols in one bucket: no label overlaps another label or a foreign symbol', () => {
+  test('sixty-four labels with their symbols in one bucket: no label overlaps another label, nor one under alert priority a foreign symbol', () => {
     const b = labelBuffers();
     // An 8 × 8 grid of symbols 5 px apart, all inside the 64 px bucket at (64, 64): a crowd far
-    // beyond what one bucket of a fixed size would hold.
+    // beyond what one bucket of a fixed size would hold. Priorities 2 to 6: the alerts cover.
     for (let r = 0; r < 8; r++) {
       for (let c = 0; c < 8; c++) {
         const i = label(b, 70 + 5 * c, 70 + 5 * r, 2 + ((r * 8 + c) % 5));
@@ -173,8 +179,9 @@ describe('solveLabels', () => {
     solveLabels(b, 800, 600);
     expect(shown(b)).toBeGreaterThan(0);
     expect(overlaps(b)).toBe(0);
-    expect(overSymbols(b)).toBe(0);
-    expect(leadersOver(b)).toBe(0);
+    expect(overSymbols(b)).toBeGreaterThan(0);
+    expect(overSymbols(b, COVER_PRIORITY)).toBe(0);
+    expect(leadersOver(b, COVER_PRIORITY)).toBe(0);
   });
 
   test('beyond 64 buckets across (a stage wider than 4,096 px) boxes are still found', () => {
@@ -217,6 +224,73 @@ describe('solveLabels', () => {
   test('holds at most MAX_LABELS labels and MAX_OBSTACLES symbols', () => {
     const b = labelBuffers();
     expect([b.ax.length, b.ob.length]).toEqual([MAX_LABELS, MAX_OBSTACLES * 4]);
+  });
+});
+
+describe('the cover fallback', () => {
+  /**
+   * An alert whose every slot is blocked: a high-priority label X, placed first, on its near right
+   * slot, and foreign symbols on all the others (L left, U above, Q below right, D below, R under
+   * the far right slot). Last frame the alert sat in the far right slot, whose box is clear of X.
+   * With X `across` the far right leader's line (y 300), that leader would run under X; otherwise
+   * X stands just above it. A held drone's label shares the alert's symbol.
+   */
+  function crowd(across: boolean) {
+    const b = labelBuffers();
+    const alert = label(b, 400, 300, PRIORITY.alert);
+    b.own[alert] = obstacle(b, 400, 300);
+    b.prev[alert] = FAR_SLOT;
+    const held = label(b, 400, 300, PRIORITY.held);
+    b.own[held] = b.own[alert];
+    // X, 18 px square, in the slot above its own symbol Q: y 289–307 across the line, else 281–299.
+    const qy = across ? 322 : 314;
+    const x = label(b, 424, qy, PRIORITY.high, 18, 18);
+    b.own[x] = obstacle(b, 424, qy);
+    b.prev[x] = 2;
+    obstacle(b, 360, 300, 10);
+    obstacle(b, 400, 272);
+    obstacle(b, 400, 342);
+    obstacle(b, 453, 300);
+    return { b, alert, held, x };
+  }
+
+  test('an alert covers a symbol rather than hide, but never another label', () => {
+    for (const across of [true, false]) {
+      // Without the fallback the alert finds no slot and hides.
+      const off = crowd(across);
+      solveLabels(off.b, 800, 600, false);
+      expect(off.b.slot[off.x]).toBe(2);
+      expect(off.b.slot[off.alert], `across ${across}, fallback off`).toBe(-1);
+
+      const on = crowd(across);
+      solveLabels(on.b, 800, 600);
+      // With it the alert is placed over a symbol. Its old far right slot is clear of labels, but
+      // with X across the leader's line it is refused, and the alert takes the near left slot over
+      // L; otherwise it keeps that slot over R, its leader passing clear of X.
+      expect(on.b.slot[on.alert], `across ${across}`).toBe(across ? 1 : FAR_SLOT);
+      expect(overSymbols(on.b)).toBe(1);
+      // It never overlaps another label, and its leader runs under none.
+      expect(overlaps(on.b)).toBe(0);
+      expect(leadersOver(on.b, COVER_PRIORITY)).toBe(0);
+      // Only an alert or more covers: the held drone's label still hides.
+      expect(on.b.slot[on.held]).toBe(-1);
+    }
+    expect(COVER_PRIORITY).toBe(PRIORITY.alert);
+  });
+
+  test('an alert covers symbols, never the stage chrome: the last `chrome` obstacles', () => {
+    const scene = (chrome: number) => {
+      const b = labelBuffers();
+      const alert = label(b, 400, 300, PRIORITY.alert);
+      b.own[alert] = obstacle(b, 400, 300);
+      // One box over every slot the alert has: the chrome, or a symbol.
+      obstacle(b, 400, 300, 150);
+      b.chrome = chrome;
+      solveLabels(b, 800, 600);
+      return b.slot[alert];
+    };
+    expect(scene(0)).toBeGreaterThanOrEqual(0);
+    expect(scene(1)).toBe(-1);
   });
 });
 

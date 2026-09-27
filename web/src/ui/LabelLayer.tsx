@@ -323,11 +323,13 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
     }
   }
 
-  // The stage chrome sits over the labels: keep them out from under it.
+  // The stage chrome sits over the labels: keep them out from under it, alerts too (`b.chrome`).
+  const symbols = b.obstacles;
   for (let c = 0; c < st.chromeCount && b.obstacles < MAX_OBSTACLES; c++) {
     const o = b.obstacles++ * 4;
     for (let j = 0; j < 4; j++) b.ob[o + j] = st.chrome[c * 4 + j];
   }
+  b.chrome = b.obstacles - symbols;
 
   // One badge per bucket of enough drones, beside the box around them. Its key is the bucket, not
   // the counts, so a count that changes between ticks waits for the next one like any figure.
@@ -376,10 +378,17 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
   }
 }
 
+/**
+ * A switch for the browser tests (`window.__skeinLabelSwitches`), never turned in the app: `cover`
+ * off keeps alerts from covering symbols (`COVER_PRIORITY`), so the readability suite can measure
+ * how many would hide without it.
+ */
+export const labelSwitches = { cover: true };
+
 /** Place this frame's labels, and remember each placed label's slot by key for the next frame. */
 export function placeLabels(st: LabelState, width: number, height: number): void {
   const b = st.b;
-  solveLabels(b, width, height);
+  solveLabels(b, width, height, labelSwitches.cover);
   for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
   st.memory.commit();
 }
@@ -391,6 +400,8 @@ export interface Pooled {
   l2: HTMLSpanElement;
   line: SVGLineElement;
   shown: boolean;
+  /** The key of the label shown (`data-key`), so a test can follow one label from frame to frame. */
+  key: number;
   line1: string;
   line2: string;
   tone: Tone;
@@ -426,6 +437,7 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     l2,
     line,
     shown: false,
+    key: NaN,
     line1: '',
     line2: '',
     tone: 'plain',
@@ -463,6 +475,10 @@ function show(st: LabelState, p: Pooled, i: number): void {
   if (!p.shown) {
     p.shown = true;
     p.el.hidden = false;
+  }
+  if (p.key !== st.keys[i]) {
+    p.key = st.keys[i];
+    p.el.dataset.key = String(p.key);
   }
   if (p.line1 !== text.line1) {
     p.line1 = text.line1;
@@ -539,7 +555,7 @@ function show(st: LabelState, p: Pooled, i: number): void {
 /**
  * Show each placed label in its pooled element and hide the rest, writing only what changed. The
  * host publishes the tier (`data-tier`) and how many labels of alert priority or more found no
- * place this frame (`data-hidden-high`), for the tests.
+ * place this frame (`data-hidden-high`), and each shown label its key (`data-key`), for the tests.
  */
 export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, tier: Tier): void {
   const b = st.b;

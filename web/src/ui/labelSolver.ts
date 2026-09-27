@@ -4,9 +4,11 @@ import { LINE_PX } from '../scene/lineWidths';
  * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
  * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
  * first of nine candidate places that stays on screen and clears every placed label and every
- * obstacle (the marks the layer passes in) but its own; a label that finds none hides. A label
- * placed out in a far slot gets a leader line, and takes that slot only if the leader's way is
- * clear too. No two placed labels overlap, and no placed label or leader overlaps an obstacle
+ * obstacle (the marks and the stage chrome the layer passes in) but its own. An alert or more that
+ * finds none tries the same places again allowed over symbols, never the chrome (`COVER_PRIORITY`):
+ * it covers a symbol rather than hide; any other label that finds none hides. A label placed out in a far slot gets a leader line, and
+ * takes that slot only if the leader's way is clear too. No two placed labels overlap, no leader
+ * runs under a label, and no placed label or leader but a covering alert's overlaps an obstacle
  * other than its own, however crowded the screen: every box is indexed wherever it lies. Nine
  * places are not every place, so a label can hide while room remains elsewhere; the layer reports
  * hidden alerts.
@@ -24,6 +26,12 @@ export const FAR_GAP_PX = 24;
 export const SLOTS = 8;
 /** The first far slot: from here on a label takes a leader line back to what it names. */
 export const FAR_SLOT = 4;
+/**
+ * A label of at least this priority (an alert, `PRIORITY.alert`) that finds no free slot tries
+ * them again over symbols: still clear of every label and the stage chrome, its leader too, but
+ * not of other symbols.
+ */
+export const COVER_PRIORITY = 6;
 /** The leader's stroke, px: a whole number, so aligned (`alignStroke`) it covers whole pixels. */
 const LEADER_PX = LINE_PX.labelLeader;
 /** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
@@ -57,6 +65,11 @@ export interface LabelBuffers {
   /** Obstacles: symbols' boxes (x0, y0, x1, y1), which labels avoid. */
   obstacles: number;
   ob: Float32Array;
+  /**
+   * How many of the obstacles, the last ones, are the stage chrome rather than symbols: it sits
+   * over the labels, so no label covers it, not even an alert (`COVER_PRIORITY`).
+   */
+  chrome: number;
   /** Results: each label's top-left corner, on whole pixels, and slot (−1 when hidden). */
   x: Float32Array;
   y: Float32Array;
@@ -89,6 +102,7 @@ export function labelBuffers(): LabelBuffers {
     prev: new Int8Array(MAX_LABELS).fill(-1),
     obstacles: 0,
     ob: new Float32Array(MAX_OBSTACLES * 4),
+    chrome: 0,
     x: new Float32Array(MAX_LABELS),
     y: new Float32Array(MAX_LABELS),
     slot: new Int8Array(MAX_LABELS).fill(-1),
@@ -168,16 +182,30 @@ function hits(b: LabelBuffers, k: number, x0: number, y0: number, x1: number, y1
   return x0 < b.boxes[o + 2] && x1 > b.boxes[o] && y0 < b.boxes[o + 3] && y1 > b.boxes[o + 1];
 }
 
-/** Whether the box lies inside the viewport and clears every stored box except `own`. */
-function isFree(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, width: number, height: number, own: number): boolean {
+/** Whether the box lies inside the viewport and clears every stored box from `skip` on except `own`. */
+function isFree(
+  b: LabelBuffers,
+  x0: number,
+  y0: number,
+  x1: number,
+  y1: number,
+  width: number,
+  height: number,
+  own: number,
+  skip: number,
+): boolean {
   // Written so that a NaN coordinate fails too.
-  return x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height && clears(b, x0, y0, x1, y1, own);
+  return x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height && clears(b, x0, y0, x1, y1, own, skip);
 }
 
-/** Whether the box clears every stored box except `own`. */
-function clears(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, own: number): boolean {
+/**
+ * Whether the box clears every stored box except `own`, and except the first `skip`: the boxes are
+ * stored symbols first, so a `skip` of the symbol count checks the stage chrome and the placed
+ * labels alone.
+ */
+function clears(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, own: number, skip: number): boolean {
   if (b.overflow) {
-    for (let k = 0; k < b.boxCount; k++) if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
+    for (let k = skip; k < b.boxCount; k++) if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
     return true;
   }
   const c0 = bucket(x0, b.cols);
@@ -187,7 +215,7 @@ function clears(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number,
     for (let c = c0; c <= c1; c++) {
       for (let e = b.head[r * b.cols + c]; e >= 0; e = b.next[e]) {
         const k = b.item[e];
-        if (k !== own && hits(b, k, x0, y0, x1, y1)) return false;
+        if (k >= skip && k !== own && hits(b, k, x0, y0, x1, y1)) return false;
       }
     }
   }
@@ -214,12 +242,12 @@ function leaderFrom(b: LabelBuffers, i: number, x0: number, y0: number, out: Flo
 }
 
 /**
- * Whether the leader of label `i` placed at (x0, y0) runs clear of every stored box but its own
- * symbol, taken as the box its stroke covers: half the width to each side, butt ends along it. A
- * leader over the neighbour that pushed its label out would make the label read as that
- * neighbour's.
+ * Whether the leader of label `i` placed at (x0, y0) runs clear of every stored box from `skip` on
+ * but its own symbol, taken as the box its stroke covers: half the width to each side, butt ends
+ * along it. A leader over the neighbour that pushed its label out would make the label read as
+ * that neighbour's; one under another label would read as that label's.
  */
-function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number): boolean {
+function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number, skip: number): boolean {
   leaderFrom(b, i, x0, y0, seg);
   const across = LEADER_PX / 2;
   const level = seg[1] === seg[3];
@@ -231,14 +259,14 @@ function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number): boolea
   const ly0 = Math.min(seg[1], seg[3]) - padY;
   const lx1 = Math.max(seg[0], seg[2]) + padX;
   const ly1 = Math.max(seg[1], seg[3]) + padY;
-  return clears(b, lx0, ly0, lx1, ly1, b.own[i]);
+  return clears(b, lx0, ly0, lx1, ly1, b.own[i], skip);
 }
 
 /**
  * Try label `i`'s previous slot, then every slot in order; take the first that is free and, for a
- * far slot, whose leader's way is clear.
+ * far slot, whose leader's way is clear, of every stored box from `skip` on.
  */
-function place(b: LabelBuffers, i: number, width: number, height: number): boolean {
+function place(b: LabelBuffers, i: number, width: number, height: number, skip: number): boolean {
   const first = b.prev[i];
   for (let t = first >= 0 ? -1 : 0; t < SLOTS; t++) {
     const s = t < 0 ? first : t;
@@ -246,8 +274,8 @@ function place(b: LabelBuffers, i: number, width: number, height: number): boole
     corner(b, i, s, at);
     const x1 = at[0] + b.w[i];
     const y1 = at[1] + b.h[i];
-    const free = isFree(b, at[0], at[1], x1, y1, width, height, b.own[i]);
-    if (free && (s < FAR_SLOT || leaderClear(b, i, at[0], at[1]))) {
+    const free = isFree(b, at[0], at[1], x1, y1, width, height, b.own[i], skip);
+    if (free && (s < FAR_SLOT || leaderClear(b, i, at[0], at[1], skip))) {
       b.x[i] = at[0];
       b.y[i] = at[1];
       b.slot[i] = s;
@@ -261,9 +289,12 @@ function place(b: LabelBuffers, i: number, width: number, height: number): boole
 /**
  * Place `b.count` labels inside a `width × height` viewport. Labels go by falling priority (ties
  * by index); each tries its previous slot, then every slot in order, and takes the first that
- * stays on screen and clears every placed label and every obstacle except its own symbol, or hides.
+ * stays on screen and clears every placed label and every obstacle except its own symbol. One of
+ * `COVER_PRIORITY` or more that finds none tries them all again clear of the placed labels and the
+ * stage chrome alone, over symbols (with `cover`: the app always; tests turn it off to measure what
+ * it saves). A label left without a place hides.
  */
-export function solveLabels(b: LabelBuffers, width: number, height: number): void {
+export function solveLabels(b: LabelBuffers, width: number, height: number, cover = true): void {
   b.cols = Math.max(1, Math.min(MAX_SIDE, Math.ceil(width / BUCKET_PX)));
   b.rows = Math.max(1, Math.min(MAX_SIDE, Math.ceil(height / BUCKET_PX)));
   b.head.fill(-1, 0, b.cols * b.rows);
@@ -271,6 +302,7 @@ export function solveLabels(b: LabelBuffers, width: number, height: number): voi
   b.overflow = false;
   b.boxCount = 0;
   const obstacles = Math.min(b.obstacles, MAX_OBSTACLES);
+  const symbols = obstacles - Math.min(b.chrome, obstacles);
   for (let k = 0; k < obstacles; k++) addBox(b, b.ob[k * 4], b.ob[k * 4 + 1], b.ob[k * 4 + 2], b.ob[k * 4 + 3]);
 
   // Insertion sort by falling priority, stable: a few hundred labels at most.
@@ -287,7 +319,9 @@ export function solveLabels(b: LabelBuffers, width: number, height: number): voi
   for (let n = 0; n < count; n++) {
     const i = b.order[n];
     b.slot[i] = -1;
-    place(b, i, width, height);
+    // The stored boxes are the symbols, the chrome, then the labels placed so far: skipping the
+    // symbols, the second pass checks the chrome and the labels alone.
+    if (!place(b, i, width, height, 0) && cover && b.priority[i] >= COVER_PRIORITY) place(b, i, width, height, symbols);
     b.prev[i] = b.slot[i];
   }
 }

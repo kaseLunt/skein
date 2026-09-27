@@ -12,6 +12,7 @@ import {
   type Pooled,
   addAreaLabels,
   collectLabels,
+  labelSwitches,
   newLabelState,
   placeLabels,
   pooled,
@@ -426,6 +427,72 @@ describe('writing the labels (D8)', () => {
     expect(st.b.slot[0]).toBe(-1);
     expect(host.dataset.hiddenHigh).toBe('1');
     expect(pool[0].el.hidden).toBe(true);
+  });
+
+  test('each shown label carries its key in data-key, written when its element shows another label', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    frame(st, scene([drone(6, 400, 300, ACTIVITY.custody)]), 'mid', 0);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 6));
+    writes.n = 0;
+    frame(st, scene([drone(6, 400, 300, ACTIVITY.custody)]), 'mid', 10);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(0);
+    // The same element now shows another drone's label.
+    frame(st, scene([drone(7, 400, 300, ACTIVITY.custody)]), 'mid', 20);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 7));
+  });
+
+  test('an alert with no free slot covers a symbol rather than hide; with the fallback switched off it hides and counts', () => {
+    // A handover drone boxed in by searchers, their symbols edge to edge well past its farthest slot.
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY.handover)];
+    for (let dx = -120; dx <= 120; dx += 24) {
+      for (let dy = -100; dy <= 100; dy += 20) if (dx !== 0 || dy !== 0) list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY.search));
+    }
+    const count = (cover: boolean) => {
+      const writes = { n: 0 };
+      const host = node(writes) as unknown as HTMLElement;
+      const st = newLabelState(measure);
+      labelSwitches.cover = cover;
+      try {
+        frame(st, scene(list), 'mid', 0);
+      } finally {
+        labelSwitches.cover = true;
+      }
+      writeLabels(st, fakePool(writes), host, 'mid');
+      return { slot: st.b.slot[0], hidden: host.dataset.hiddenHigh };
+    };
+    expect(count(false)).toEqual({ slot: -1, hidden: '1' });
+    const on = count(true);
+    expect(on.slot).toBeGreaterThanOrEqual(0);
+    expect(on.hidden).toBe('0');
+  });
+
+  test('an alert never covers the stage chrome: with the chrome over the crowd it hides and counts', () => {
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY.handover)];
+    for (const [dx, dy] of [
+      [24, 0],
+      [-24, 0],
+      [0, -20],
+      [0, 20],
+    ]) {
+      list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY.search));
+    }
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    // One piece of chrome over the stage round the drone's own symbol: every slot lies under it.
+    st.chrome.set([200, 100, 600, 500]);
+    st.chromeCount = 1;
+    frame(st, scene(list), 'mid', 0);
+    expect(st.b.chrome).toBe(1);
+    writeLabels(st, fakePool(writes), host, 'mid');
+    expect(st.b.slot[0]).toBe(-1);
+    expect(host.dataset.hiddenHigh).toBe('1');
   });
 });
 
