@@ -70,7 +70,10 @@ export interface SkeinState {
   sendInput(input: OperatorInput): Promise<void>;
   /** Drawing a priority watch area on the map (`DrawTool`). */
   drawing: boolean;
-  /** Start drawing (on the map), or stop. */
+  /**
+   * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where
+   * the area drawn shows pending (Truth draws the operator's areas too, and stays).
+   */
   setDrawing(on: boolean): void;
   /** Whether the keyboard shortcuts are listed (`?`). */
   keysOpen: boolean;
@@ -125,10 +128,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
   pending: [],
   pendingSeq: 0,
   sendInput: async (input) => {
-    const { transport, pending, pendingSeq } = get();
+    const { transport, pending, pendingSeq, curr } = get();
     if (!transport) return;
     const id = pendingSeq + 1;
-    set({ pending: [...pending, { id, tick: null, input }], pendingSeq: id });
+    set({ pending: [...pending, { id, sent: curr?.tick ?? 0, tick: null, input }], pendingSeq: id });
     try {
       const tick = await transport.send(input);
       // Scheduled: from now its own event in the log clears it (one already there too).
@@ -142,7 +145,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   drawing: false,
-  setDrawing: (on) => set(on ? { drawing: true, viewMode: 'map' } : { drawing: false }),
+  setDrawing: (on) => {
+    if (on && get().lens === 'view') get().setLens('picture');
+    set(on ? { drawing: true, viewMode: 'map' } : { drawing: false });
+  },
   keysOpen: false,
   setKeysOpen: (keysOpen) => set({ keysOpen }),
   viewMode: 'map',

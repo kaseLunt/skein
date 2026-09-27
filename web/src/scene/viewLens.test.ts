@@ -6,7 +6,7 @@ import { stageAreas } from '../ui/intent';
 import { newFocus, trackRelated, droneRelated } from './focus';
 import { displayFrame, newFrameCache } from './frameCache';
 import { coverageFreshness } from './terrainMaterial';
-import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, viewLayers } from './viewLens';
+import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewLayers } from './viewLens';
 
 /** A 2 × 2 tile of 10 km cells, level at 50 m: the ground under every track is 50 m. */
 const terrain = {
@@ -201,7 +201,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     const heard = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy')], high: [] } } };
     const { c } = show('view', heard);
     const log: SimEvent[] = [{ tick: 50, kind: { OperatorInput: { AddWatchArea: area('777 station log') } } }];
-    const pending = [{ id: 1, tick: 101, input: { AddWatchArea: area('778 pending') } }];
+    const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending') } }];
     const names = (lens: Lens, intent: MissionIntent | null) =>
       stageAreas([area('Scenario')], { lens, events: log, tick: 100, pending, intent }).map((a) => `${a.area.name}:${a.state}`);
     expect(names('view', c.intent)).toEqual(['Scenario:scenario', 'Drone copy:applied']);
@@ -210,6 +210,16 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     // Not vacuous: the operator's lenses draw the station's log and the pending inputs.
     expect(names('picture', null)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
     expect(names('truth', null)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
+  });
+
+  test("a query is drawn only from the frame of its own tick on: the areas and the layers read one rule (M3)", () => {
+    const at = (tick: number) => ({ tick }) as Frame;
+    expect(usableView(result, at(100))).toBe(result);
+    expect(usableView(result, at(250))).toBe(result);
+    // Asked before a seek back, answered for a later tick: not drawn.
+    expect(usableView(result, at(99))).toBeNull();
+    expect(usableView(null, at(100))).toBeNull();
+    expect(usableView(result, null)).toBeNull();
   });
 
   test('before its first query arrives, View as draws nothing of anyone', () => {

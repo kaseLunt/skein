@@ -2,13 +2,12 @@ import { useMemo } from 'react';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { FRESH_S, STALE_S, staleness } from '../scene/palette';
-import { useStore } from '../state/store';
-import { TRACK, TRACK_STRIDE } from '../transport/frame';
+import { type SkeinState, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
-import { pendingForTrack } from './intent';
+import { pendingForTrack, priorityButton } from './intent';
 import { trackHistory } from './trackHistory';
-import { custodyText, trackSnapshot } from './trackSnapshot';
+import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
 import { shallowEqual, useSampled } from './useSampled';
 
 /**
@@ -17,14 +16,16 @@ import { shallowEqual, useSampled } from './useSampled';
  * until it applies it; while one is pending for the track, nothing more is sent.
  */
 export function toggleHighPriority(): void {
-  const { selection, curr, pending, sendInput } = useStore.getState();
-  if (selection?.kind !== 'track' || !curr || pendingForTrack(pending, selection.origin, selection.seq)) return;
-  const t = curr.tracks;
-  for (let o = 0; o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
-    if (t[o + TRACK.origin] !== selection.origin || t[o + TRACK.seq] !== selection.seq) continue;
-    void sendInput(trackPriorityInput(selection, t[o + TRACK.high] !== 1));
-    return;
-  }
+  const s = useStore.getState();
+  const { selection, curr, sendInput } = s;
+  if (selection?.kind !== 'track' || !curr || waitingFor(s, selection.origin, selection.seq)) return;
+  const high = trackHigh(curr, selection.origin, selection.seq);
+  if (high !== null) void sendInput(trackPriorityInput(selection, !high));
+}
+
+/** Whether a priority input for track (origin, seq), as the frame shown names it, is pending. */
+function waitingFor(s: SkeinState, origin: number, seq: number): boolean {
+  return pendingForTrack(s.pending, s.events, origin, seq, s.curr?.tick ?? 0);
 }
 
 /** `2 slots`, `1 slot`. */
@@ -66,20 +67,20 @@ function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number
  * with the button or `H`, pending until the ground station applies it. Figures change at 2 Hz.
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
-  // The track and whether a priority input for it is pending, sampled together: once the station
-  // applies the input, the button leaves "Pending…" in the same sample the HIGH flag and its slots
-  // change, never showing the old flag in between.
+  // The track and whether a priority input for it is pending, sampled together, so the button, the
+  // HIGH chip and the slot count change in the same sample (`priorityButton`).
   const t = useSampled(
     () => {
       const s = useStore.getState();
-      return { ...trackSnapshot(s.curr, origin, seq), waiting: pendingForTrack(s.pending, origin, seq) };
+      return { ...trackSnapshot(s.curr, origin, seq), waiting: waitingFor(s, origin, seq) };
     },
     2,
     shallowEqual,
   );
-  // At once when sent: the press is answered without waiting for the next sample.
-  const sent = useStore((s) => pendingForTrack(s.pending, origin, seq));
-  const waiting = sent || t.waiting;
+  // Live: a press shows at once, and a refusal clears at once (the frame's flag has not moved).
+  const sent = useStore((s) => waitingFor(s, origin, seq));
+  const liveHigh = useStore((s) => trackHigh(s.curr, origin, seq) === true);
+  const button = priorityButton({ sent, sampled: t, liveHigh });
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
   const events = useSampled(() => useStore.getState().events, 2);
@@ -168,8 +169,8 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
        */}
       <footer className="panel-foot priority">
         {t.high && <p data-testid="high-line">HIGH PRIORITY · {slotsText(t.slots)}</p>}
-        <button type="button" data-testid="high-priority" disabled={waiting} onClick={toggleHighPriority} title="H">
-          {waiting ? 'Pending…' : t.high ? 'Clear high priority' : 'Set high priority'}
+        <button type="button" data-testid="high-priority" disabled={button === 'pending'} onClick={toggleHighPriority} title="H">
+          {button === 'pending' ? 'Pending…' : button === 'clear' ? 'Clear high priority' : 'Set high priority'}
         </button>
       </footer>
     </>

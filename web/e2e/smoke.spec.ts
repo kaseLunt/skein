@@ -1,5 +1,6 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
-import { watchAreaInput } from '../src/transport/inputs';
+import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -70,10 +71,17 @@ interface TestMarks {
   visible: Uint8Array;
 }
 
+/** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
+interface TestAreas {
+  anchors: { text: string; pending: boolean }[];
+  dashed: number;
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
     __skeinMarks: TestMarks;
+    __skeinAreas: TestAreas;
   }
 }
 
@@ -726,9 +734,25 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await page.getByLabel('Name').fill('Smoke watch');
   await page.getByRole('button', { name: 'Place' }).click();
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
-  // Paused, the input waits at the ground station.
+  // Paused, the input waits at the ground station: dashed, and labelled pending.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(1);
   expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 2 } });
+  const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
+  await expect.poll(async () => (await areas()).dashed).toBe(1);
+  expect((await areas()).texts).toContain('Smoke watch · pending');
+  // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
+  // knowledge: no dashed outline, no pending label, no Smoke watch at all.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[0] });
+  });
+  await page.keyboard.press('3');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().viewResult !== null)).toBe(true);
+  await expect.poll(async () => (await areas()).dashed).toBe(0);
+  expect((await areas()).texts.filter((t) => t.includes('Smoke watch'))).toEqual([]);
+  // Back in the operator picture, it is pending again.
+  await page.keyboard.press('1');
+  await expect.poll(async () => (await areas()).dashed).toBe(1);
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
   // Applied: the station logged the three vertices drawn, relayed the new intent, and the drones hold it.
@@ -738,21 +762,23 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   });
   expect(logged?.AddWatchArea?.name).toBe('Smoke watch');
   expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
+  await expect.poll(async () => (await areas()).dashed).toBe(0);
+  expect((await areas()).texts).toContain('Smoke watch · P2');
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
     .toContain('Smoke watch');
 
   // High priority on the track the first custodian holds: an operator track at this tick, not HIGH yet.
-  const track = await page.evaluate(() => {
+  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high };
+  const track = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
     s.pause();
     const { links: l, tracks: t } = s.curr!;
-    // TRACK_STRIDE 13: high at 11.
     let high = -1;
-    for (let o = 0; o + 13 <= t.length; o += 13) if (t[o] === l[1] && t[o + 1] === l[2]) high = t[o + 11];
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) high = t[o + k.high];
     s.select({ kind: 'track', origin: l[1], seq: l[2] });
     return { origin: l[1], seq: l[2], high };
-  });
+  }, layout);
   expect(track.high).toBe(0);
   const button = page.getByTestId('high-priority');
   await expect(button).toHaveText('Set high priority');
@@ -768,13 +794,13 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
   await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
   // The station applied it: the selected track (renames followed) is HIGH in the frame.
-  const high = await page.evaluate(() => {
+  const high = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
     const { origin, seq } = s.selection as { origin: number; seq: number };
     const t = s.curr!.tracks;
-    for (let o = 0; o + 13 <= t.length; o += 13) if (t[o] === origin && t[o + 1] === seq) return t[o + 11];
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === origin && t[o + k.seq] === seq) return t[o + k.high];
     return -1;
-  });
+  }, layout);
   expect(high).toBe(1);
   expect(errors).toEqual([]);
 });
@@ -820,6 +846,18 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   }, line);
   expect(pending).toBe(0);
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: AddWatchArea.polygon needs at least 3 vertices, found 2');
+  // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
+  // it, rather than it pending for ever (I2).
+  const end = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(s.session!.durationTicks);
+    await window.__skeinStore.getState().sendInput(input);
+    return { tick: window.__skeinStore.getState().curr!.tick, pending: window.__skeinStore.getState().pending.length };
+  }, trackPriorityInput({ origin: 1, seq: 1 }, true));
+  expect(end.pending).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText(
+    `High priority refused: the run ends at tick ${end.tick}; an input for tick ${end.tick + 1} would never be applied`,
+  );
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

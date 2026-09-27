@@ -201,8 +201,8 @@ describe('the store', () => {
     useStore.setState({ transport: transportWith(send) });
     const input = watchAreaInput('Junction west', triangle, 1);
     const sent = s.sendInput(input);
-    // Shown at once, before the worker has answered with its tick.
-    expect(useStore.getState().pending).toMatchObject([{ tick: null, input }]);
+    // Shown at once, before the worker has answered with its tick; it remembers the tick shown when sent.
+    expect(useStore.getState().pending).toMatchObject([{ sent: 3100, tick: null, input }]);
     await sent;
     expect(send).toHaveBeenCalledWith(input);
     expect(useStore.getState().pending).toMatchObject([{ tick: 3101, input }]);
@@ -252,6 +252,17 @@ describe('the store', () => {
     s.setViewMode('3d');
     s.setDrawing(true);
     expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([true, 'map']);
+    s.setDrawing(false);
+    // From View as, drawing returns to the operator picture, where the pending area shows (M5);
+    // Truth draws the operator's areas too, and stays.
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    s.setDrawing(true);
+    expect([useStore.getState().lens, useStore.getState().viewDrone]).toEqual(['picture', null]);
+    s.setDrawing(false);
+    s.setLens('truth');
+    s.setDrawing(true);
+    expect(useStore.getState().lens).toBe('truth');
     s.setDrawing(false);
     expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([false, 'map']);
     useStore.setState({ transport: transportWith(() => Promise.resolve(11)) });

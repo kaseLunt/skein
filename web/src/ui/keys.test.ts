@@ -22,6 +22,7 @@ function frameWith(tick: number, high: boolean): Frame {
 describe('the operator input keys (spec §7.5)', () => {
   beforeEach(() => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, pending: [], drawing: false, viewMode: 'map', keysOpen: false, toast: null });
+    useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
   });
 
   test('W and H are listed with the other keys', () => {
@@ -39,6 +40,10 @@ describe('the operator input keys (spec §7.5)', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 3 });
     press('escape');
     expect(useStore.getState().selection).toBeNull();
+    // Under View as, W returns to the operator picture, where the area will show pending.
+    useStore.setState({ lens: 'view', viewDrone: 3 });
+    press('w');
+    expect(useStore.getState().lens).toBe('picture');
   });
 
   test('H sends the selected track the opposite of its HIGH flag, once: pressed again while pending it does nothing', async () => {

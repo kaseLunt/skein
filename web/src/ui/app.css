@@ -109,7 +109,9 @@ button, input, select { font: inherit; color: inherit; }
  */
 .draw-button { position: absolute; top: 16px; right: 112px; border: none; border-radius: 4px; background: var(--pill); padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
 .draw-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
-.draw-tool { position: absolute; inset: 0; border: var(--line-rule) solid var(--intent); pointer-events: none; }
+/* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
+.draw-tool { position: absolute; inset: 0; pointer-events: none; }
+.draw-frame { position: absolute; inset: 4px; border: var(--line-rule) solid var(--intent); }
 .draw-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--intent); white-space: nowrap; }
 .draw-outline { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--intent); }
 .draw-outline rect { fill: var(--intent); stroke: none; }

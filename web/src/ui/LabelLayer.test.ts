@@ -449,9 +449,9 @@ describe('mission area labels (spec §7.5)', () => {
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
-    const scenario = [{ text: 'Junction watch · P2', e: 500, n: 500, u: 0 }];
+    const scenario = [{ text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false }];
     expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
-    const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0 }];
+    const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true }];
     expect(areaFrame(drawn)).toEqual(['Junction watch · P2', 'North arm · pending']);
     // The same list again reuses its label texts: nothing is made per frame.
     const texts = labelsOf(st, 'area').map((l) => l.text);
@@ -459,9 +459,28 @@ describe('mission area labels (spec §7.5)', () => {
     expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
     expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
     // Applied: its priority in place of pending. After a seek back before it: gone.
-    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0 }])).toEqual(['Junction watch · P2', 'North arm · P2']);
+    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P2', 'North arm · P2']);
     expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
     // Off the stage: not labelled.
-    expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0 }])).toEqual([]);
+    expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0, pending: false }])).toEqual([]);
+  });
+
+  test("a pending area's label outranks the other area labels, and gives way to alerts (M7)", () => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreaLabels(
+      st,
+      [
+        { text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false },
+        { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true },
+      ],
+      mapCamera(),
+      800,
+      600,
+    );
+    const [applied, pending] = labelsOf(st, 'area').map((l) => l.text.priority);
+    expect(applied).toBe(PRIORITY.area);
+    expect(pending).toBeGreaterThan(PRIORITY.area);
+    expect(pending).toBeLessThan(PRIORITY.alert);
   });
 });

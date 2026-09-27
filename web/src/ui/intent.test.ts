@@ -1,7 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { MissionArea, OperatorInput, SimEvent } from '../transport/types';
-import { type Pending, areaLabel, lastEventTick, pendingForTrack, placeable, sameInput, shownAreas, stillPending } from './intent';
+import {
+  type Pending,
+  appliedAreas,
+  areaLabel,
+  lastEventTick,
+  pendingForTrack,
+  placeable,
+  priorityButton,
+  quantised,
+  sameInput,
+  shownAreas,
+  stillPending,
+} from './intent';
 
 const square = (name: string, priority = 2): MissionArea => ({
   name,
@@ -18,7 +30,29 @@ const added = (tick: number, name: string): SimEvent => applied(tick, { AddWatch
 const renamed = (tick: number): SimEvent => ({ tick, kind: { TrackRenamed: { old: { origin: 1, seq: 1 }, new: { origin: 1, seq: 2 } } } });
 
 let ids = 0;
-const pendingAt = (tick: number | null, input: OperatorInput): Pending => ({ id: ++ids, tick, input });
+/** Pending at `tick`, sent the tick before (the engine schedules an input for the next tick). */
+const pendingAt = (tick: number | null, input: OperatorInput): Pending => ({ id: ++ids, sent: (tick ?? 1) - 1, tick, input });
+
+/**
+ * How the engine (serde_json 1.0 without its `float_roundtrip` feature, as the WASM build has it)
+ * reads a JSON number: its digits as one integer, rounded to f64, then one division by a power of
+ * ten. Up to 2^53 the integer is exact and the one rounding is the division's, so the parse is
+ * exact; with 17 significant digits the integer rounds first, and the result can be 1 ULP off.
+ * (`the_engine_reads_centimetre_vertices_exactly` in skein-model pins the premise on the real parser.)
+ */
+function engineParse(text: string): number {
+  const m = /^(-?)(\d+)(?:\.(\d+))?$/.exec(text);
+  if (!m) throw new Error(`not a plain decimal: ${text}`);
+  const decimals = m[3] ?? '';
+  const whole = Number(BigInt(m[2] + decimals));
+  const v = decimals.length === 0 ? whole : whole / 10 ** decimals.length;
+  return m[1] ? -v : v;
+}
+
+/** An input as the engine echoes it in its event log: sent as JSON, each number read by `engineParse`. */
+function echoed(input: OperatorInput): OperatorInput {
+  return JSON.parse(JSON.stringify(input), (_, v: unknown) => (typeof v === 'number' ? engineParse(JSON.stringify(v)) : v)) as OperatorInput;
+}
 
 describe('operator intent in the view (spec §7.5)', () => {
   test("areas are the scenario's, those applied by the tick shown, and those pending", () => {
@@ -84,8 +118,88 @@ describe('operator intent in the view (spec §7.5)', () => {
 
   test('a track waits while an input setting its priority is pending', () => {
     const pending = [pendingAt(null, trackPriorityInput({ origin: 4, seq: 7 }, true)), pendingAt(900, { AddWatchArea: square('a') })];
-    expect(pendingForTrack(pending, 4, 7)).toBe(true);
-    expect(pendingForTrack(pending, 4, 8)).toBe(false);
+    expect(pendingForTrack(pending, [], 4, 7, 900)).toBe(true);
+    expect(pendingForTrack(pending, [], 4, 8, 900)).toBe(false);
+  });
+
+  test('a track the station renames while its priority input is pending still waits, under its new identity (M6)', () => {
+    const pending = [pendingAt(101, trackPriorityInput({ origin: 4, seq: 7 }, true))];
+    const merge: SimEvent = { tick: 101, kind: { TrackRenamed: { old: { origin: 4, seq: 7 }, new: { origin: 2, seq: 3 } } } };
+    // Before the rename, under its old identity; after it, under its new one only.
+    expect(pendingForTrack(pending, [merge], 4, 7, 100)).toBe(true);
+    expect(pendingForTrack(pending, [merge], 2, 3, 101)).toBe(true);
+    expect(pendingForTrack(pending, [merge], 4, 7, 101)).toBe(false);
+  });
+
+  test('a vertex of 17 significant digits comes back from the engine 1 ULP off: matched within a micrometre, it still clears (C1)', () => {
+    // A vertex as the pointer gives it, and as the engine echoes it.
+    const e = 1008.6588373062195;
+    expect(JSON.stringify(e)).toBe('1008.6588373062195');
+    expect(engineParse('1008.6588373062195')).toBe(1008.6588373062197);
+    const sent = watchAreaInput(
+      'Junction west',
+      [
+        { e, n: 2000 },
+        { e: 1600, n: 2000 },
+        { e: 1600, n: 2600 },
+      ],
+      2,
+    );
+    const back = echoed(sent);
+    // An exact comparison of the vertices never matches, and the input would pend for ever.
+    const echoedArea = (back as { AddWatchArea: MissionArea }).AddWatchArea;
+    expect(echoedArea.polygon[0].e === e).toBe(false);
+    // The match within 1e-6 m clears it.
+    const p = pendingAt(501, sent);
+    expect(stillPending([p], [applied(501, back)])).toEqual([]);
+    // A vertex a millimetre away is still another area.
+    const moved = watchAreaInput(
+      'Junction west',
+      [
+        { e: e + 0.001, n: 2000 },
+        { e: 1600, n: 2000 },
+        { e: 1600, n: 2600 },
+      ],
+      2,
+    );
+    expect(sameInput(sent, moved)).toBe(false);
+  });
+
+  test('vertices quantised to a centimetre come back from the engine exactly; raw pointer coordinates often do not (C1)', () => {
+    let seed = 1;
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    let lossyRaw = 0;
+    let lossyQuantised = 0;
+    for (let i = 0; i < 20_000; i++) {
+      const p = { e: 1000 + 8000 * random(), n: 1000 + 8000 * random() };
+      const q = quantised(p);
+      expect(Math.abs(q.e - p.e)).toBeLessThanOrEqual(0.005);
+      expect(Math.abs(q.n - p.n)).toBeLessThanOrEqual(0.005);
+      if (engineParse(JSON.stringify(q.e)) !== q.e || engineParse(JSON.stringify(q.n)) !== q.n) lossyQuantised++;
+      if (engineParse(JSON.stringify(p.e)) !== p.e) lossyRaw++;
+    }
+    expect(lossyQuantised).toBe(0);
+    // The emulation is not vacuous: about one raw coordinate in twenty comes back changed.
+    expect(lossyRaw).toBeGreaterThan(500);
+  });
+
+  test("the operator's applied areas are one walk of the log up to the tick shown (M8)", () => {
+    const events = [added(500, 'west'), renamed(700), added(900, 'east')];
+    expect(appliedAreas(events, 899).map((a) => a.name)).toEqual(['west']);
+    expect(appliedAreas(events, 900).map((a) => a.name)).toEqual(['west', 'east']);
+    expect(appliedAreas([], 900)).toEqual([]);
+  });
+
+  test('the priority button: pending from the press; once applied, until the sample shows the new flag; once refused, at once not', () => {
+    // Pressed: pending at once, whatever the last sample says.
+    expect(priorityButton({ sent: true, sampled: { waiting: false, high: false }, liveHigh: false })).toBe('pending');
+    // Applied: the frame's flag changed and the sample has not caught up; still pending, so the old flag never flashes.
+    expect(priorityButton({ sent: false, sampled: { waiting: true, high: false }, liveHigh: true })).toBe('pending');
+    // Refused: the flag did not change; not pending from the moment the refusal lands.
+    expect(priorityButton({ sent: false, sampled: { waiting: true, high: false }, liveHigh: false })).toBe('set');
+    // Settled.
+    expect(priorityButton({ sent: false, sampled: { waiting: false, high: true }, liveHigh: true })).toBe('clear');
+    expect(priorityButton({ sent: false, sampled: { waiting: false, high: false }, liveHigh: false })).toBe('set');
   });
 
   test('the latest event at or before a tick: what the stage has reached of the log', () => {

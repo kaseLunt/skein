@@ -1,4 +1,4 @@
-import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, MissionIntent, SessionInfo, TrackId } from '../transport/types';
 import { heightAt } from './coords';
 
@@ -125,6 +125,15 @@ export function loadView(out: ViewLayers, result: DroneViewResult): void {
   }
   out.linkView = out.links.subarray(0, out.linkCount * LINK_STRIDE);
   out.intent = v.intent;
+}
+
+/**
+ * The viewed drone's query if it may be drawn with frame `curr`: not one from a later tick (a query
+ * asked before a seek back), and nothing before a first query or frame. The one rule every View-as
+ * layer and the mission areas follow.
+ */
+export function usableView(result: DroneViewResult | null, curr: Frame | null): DroneViewResult | null {
+  return result !== null && curr !== null && result.view.tick <= curr.tick ? result : null;
 }
 
 /** Forget the view: nothing is drawn until a query lands. */

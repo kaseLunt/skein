@@ -7,7 +7,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { useStore } from '../state/store';
 import { watchAreaInput } from '../transport/inputs';
 import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
-import { type Pending, placeable } from './intent';
+import { type Pending, appliedAreas, placeable, quantised } from './intent';
 
 /** A click this close to the first vertex closes the outline, px. */
 const CLOSE_PX = 10;
@@ -70,8 +70,9 @@ function Drawing({ session }: { session: SessionInfo }) {
           return;
         }
       }
+      // Kept to the centimetre, so the engine echoes the vertex exactly (`quantised`).
       const p = groundAt(view.camera, x, y, view.width, view.height, ground);
-      if (p) setPoints([...points, p]);
+      if (p) setPoints([...points, quantised(p)]);
     };
     return () => {
       drawClicks.add = null;
@@ -129,8 +130,8 @@ function Drawing({ session }: { session: SessionInfo }) {
 
   const place = (e: FormEvent) => {
     e.preventDefault();
-    const { events, pending, sendInput } = useStore.getState();
-    const input = watchAreaInput(name.trim() || defaultName(events, pending), points, priority);
+    const { sendInput } = useStore.getState();
+    const input = watchAreaInput(name.trim() || defaultNameNow(), points, priority);
     setDrawing(false);
     void sendInput(input);
   };
@@ -142,6 +143,9 @@ function Drawing({ session }: { session: SessionInfo }) {
   const [left, top] = last ? popoverAt(onStage(last)) : [0, 0];
   return (
     <div className="draw-tool" data-testid="draw-tool">
+      {/* Inset inside a lens frame, so both show; the layer itself has no border, so its children
+          stand in the stage's own pixels, as the projections are. */}
+      <div className="draw-frame" aria-hidden="true" />
       <div className="draw-banner" data-chrome>
         {closed ? 'Name the watch area and place it · Esc to cancel' : 'Drawing a watch area · click to add points · Enter to finish · Esc to cancel'}
       </div>
@@ -176,15 +180,15 @@ function popoverAt(at: [number, number]): [number, number] {
   return [left, top];
 }
 
-/** The name an unnamed area takes: `Watch area N`, N one more than the operator's areas so far. */
-function defaultName(events: SimEvent[], pending: Pending[]): string {
-  let n = 1;
-  for (const e of events) if ('OperatorInput' in e.kind && 'AddWatchArea' in e.kind.OperatorInput) n++;
-  for (const p of pending) if ('AddWatchArea' in p.input) n++;
-  return `Watch area ${n}`;
+/**
+ * The name an unnamed area takes: `Watch area N`, N one more than the operator's areas on the
+ * timeline shown (applied by the tick shown, and pending).
+ */
+function defaultName(events: SimEvent[], tick: number, pending: Pending[]): string {
+  return `Watch area ${appliedAreas(events, tick).length + pending.filter((p) => 'AddWatchArea' in p.input).length + 1}`;
 }
 
 function defaultNameNow(): string {
-  const { events, pending } = useStore.getState();
-  return defaultName(events, pending);
+  const { events, curr, pending } = useStore.getState();
+  return defaultName(events, curr?.tick ?? 0, pending);
 }

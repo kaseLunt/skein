@@ -359,7 +359,12 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
 export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number): void {
   if (anchors !== st.areaSource) {
     st.areaSource = anchors;
-    st.areas = anchors.map((a) => ({ label: { line1: a.text, line2: '', tone: 'plain', priority: PRIORITY.area }, x: a.e, y: a.u, z: -a.n }));
+    st.areas = anchors.map((a) => ({
+      label: { line1: a.text, line2: '', tone: 'plain', priority: a.pending ? PRIORITY.areaPending : PRIORITY.area },
+      x: a.e,
+      y: a.u,
+      z: -a.n,
+    }));
   }
   for (let k = 0; k < st.areas.length; k++) {
     const area = st.areas[k];

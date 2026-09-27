@@ -1,3 +1,4 @@
+import { followRenames } from '../state/renames';
 import type { Lens } from '../state/store';
 import type { MissionArea, MissionIntent, OperatorInput, SimEvent, Vec2 } from '../transport/types';
 
@@ -17,6 +18,8 @@ import type { MissionArea, MissionIntent, OperatorInput, SimEvent, Vec2 } from '
 export interface Pending {
   /** Which send this is, so its answer and a refusal find it. */
   id: number;
+  /** The tick shown when it was sent: a track it names is followed through the renames since. */
+  sent: number;
   /** The tick the engine scheduled it for; null until the worker answers the send. */
   tick: number | null;
   input: OperatorInput;
@@ -33,15 +36,37 @@ export interface ShownArea {
 const samePoint = (a: Vec2, b: Vec2) => a.e === b.e && a.n === b.n;
 
 /**
- * Whether two inputs say the same: the variant and every field, vertex by vertex. An input and its
- * event are different objects (the event is decoded from the engine's log) with the same content.
+ * Coordinates this close are the same vertex, m. The engine reads JSON numbers without serde_json's
+ * `float_roundtrip`, so a coordinate of 17 significant digits can come back 1 ULP (about 1e-13 m
+ * here) off; far below a centimetre, far above that.
+ */
+export const SAME_VERTEX_M = 1e-6;
+
+const nearPoint = (a: Vec2, b: Vec2) => Math.abs(a.e - b.e) <= SAME_VERTEX_M && Math.abs(a.n - b.n) <= SAME_VERTEX_M;
+
+/** A drawn vertex is kept to this many per metre: whole centimetres, which the engine reads back exactly. */
+const VERTEX_PER_M = 100;
+
+/**
+ * A vertex rounded to the centimetre, as the draw tool sends it. With at most 16 significant digits
+ * a coordinate is read by the engine exactly (its integer digits fit in an f64, then one division),
+ * so the event log echoes the vertex the operator drew.
+ */
+export function quantised(p: Vec2): Vec2 {
+  return { e: Math.round(p.e * VERTEX_PER_M) / VERTEX_PER_M, n: Math.round(p.n * VERTEX_PER_M) / VERTEX_PER_M };
+}
+
+/**
+ * Whether two inputs say the same: the variant and every field, vertex by vertex within
+ * `SAME_VERTEX_M`. An input and its event are different objects (the event is decoded from the
+ * engine's log) with the same content, up to how the engine reads its numbers.
  */
 export function sameInput(a: OperatorInput, b: OperatorInput): boolean {
   if ('AddWatchArea' in a) {
     if (!('AddWatchArea' in b)) return false;
     const x = a.AddWatchArea;
     const y = b.AddWatchArea;
-    return x.name === y.name && x.priority === y.priority && x.polygon.length === y.polygon.length && x.polygon.every((p, i) => samePoint(p, y.polygon[i]));
+    return x.name === y.name && x.priority === y.priority && x.polygon.length === y.polygon.length && x.polygon.every((p, i) => nearPoint(p, y.polygon[i]));
   }
   if ('SetTrackPriority' in a) {
     if (!('SetTrackPriority' in b)) return false;
@@ -50,7 +75,7 @@ export function sameInput(a: OperatorInput, b: OperatorInput): boolean {
     return x.high === y.high && x.track.origin === y.track.origin && x.track.seq === y.track.seq;
   }
   if (!('SetPatrolArea' in b)) return false;
-  return samePoint(a.SetPatrolArea.center, b.SetPatrolArea.center) && a.SetPatrolArea.radius === b.SetPatrolArea.radius;
+  return nearPoint(a.SetPatrolArea.center, b.SetPatrolArea.center) && Math.abs(a.SetPatrolArea.radius - b.SetPatrolArea.radius) <= SAME_VERTEX_M;
 }
 
 /**
@@ -68,10 +93,31 @@ export function stillPending(pending: Pending[], events: SimEvent[]): Pending[] 
   return left.length === pending.length ? pending : left;
 }
 
-/** Whether an input setting track (origin, seq)'s priority is pending. Read at every store change; with nothing pending it allocates nothing. */
-export function pendingForTrack(pending: Pending[], origin: number, seq: number): boolean {
+/**
+ * Whether an input setting track (origin, seq)'s priority is pending at `tick`: the track it names,
+ * followed through the station's renames logged since it was sent, is this one (a merge keeps it
+ * pending under the new identity, as the selection follows it). Read at every store change; with
+ * nothing pending it allocates nothing.
+ */
+export function pendingForTrack(pending: Pending[], events: SimEvent[], origin: number, seq: number, tick: number): boolean {
   if (pending.length === 0) return false;
-  return pending.some((p) => 'SetTrackPriority' in p.input && p.input.SetTrackPriority.track.origin === origin && p.input.SetTrackPriority.track.seq === seq);
+  return pending.some((p) => {
+    if (!('SetTrackPriority' in p.input)) return false;
+    const id = followRenames(events, p.input.SetTrackPriority.track, p.sent, tick);
+    return id.origin === origin && id.seq === seq;
+  });
+}
+
+/**
+ * The track panel's high-priority button: `pending` from the press (`sent`, live) until the station
+ * applies the input; then until the panel's 2 Hz sample shows the new flag, so the button, the HIGH
+ * chip and the slot count change together (the frame's flag, `liveHigh`, already differs from the
+ * sampled one); after a refusal the flag has not changed, so not pending from the moment it lands.
+ * Otherwise `clear` for a HIGH track, `set` for another.
+ */
+export function priorityButton(s: { sent: boolean; sampled: { waiting: boolean; high: boolean }; liveHigh: boolean }): 'pending' | 'set' | 'clear' {
+  if (s.sent || (s.sampled.waiting && s.liveHigh !== s.sampled.high)) return 'pending';
+  return s.sampled.high ? 'clear' : 'set';
 }
 
 /** What a refused input was, for the notice: `Watch area refused: …`. */
@@ -82,17 +128,27 @@ export function inputName(input: OperatorInput): string {
 }
 
 /**
- * The mission areas as of `tick` (spec §7.5): the scenario's, the operator's watch areas the event
- * log shows the ground station applied at or before `tick`, and those still pending. After a seek
- * back, an area applied later on this timeline is not drawn.
+ * The operator's watch areas the event log shows the ground station applied at or before `tick`,
+ * in the order applied. After a seek back, an area applied later on this timeline is not among
+ * them. `events` are in tick order.
  */
-export function shownAreas(scenario: MissionArea[], events: SimEvent[], tick: number, pending: Pending[]): ShownArea[] {
-  const out: ShownArea[] = scenario.map((area) => ({ area, state: 'scenario' }));
+export function appliedAreas(events: SimEvent[], tick: number): MissionArea[] {
+  const out: MissionArea[] = [];
   for (const e of events) {
     if (e.tick > tick) break;
     const k = e.kind;
-    if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) out.push({ area: k.OperatorInput.AddWatchArea, state: 'applied' });
+    if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) out.push(k.OperatorInput.AddWatchArea);
   }
+  return out;
+}
+
+/**
+ * The mission areas as of `tick` (spec §7.5): the scenario's, the operator's watch areas applied by
+ * then (`appliedAreas`), and those still pending.
+ */
+export function shownAreas(scenario: MissionArea[], events: SimEvent[], tick: number, pending: Pending[]): ShownArea[] {
+  const out: ShownArea[] = scenario.map((area) => ({ area, state: 'scenario' }));
+  for (const area of appliedAreas(events, tick)) out.push({ area, state: 'applied' });
   for (const p of pending) if ('AddWatchArea' in p.input) out.push({ area: p.input.AddWatchArea, state: 'pending' });
   return out;
 }

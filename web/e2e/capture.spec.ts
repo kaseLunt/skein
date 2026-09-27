@@ -494,6 +494,15 @@ test('@capture operator inputs: drawing a watch area, pending then applied, high
   // label has room and the searching drones re-routing to it show.
   const stage = (await page.getByTestId('stage').boundingBox())!;
   const [cx, cy] = [stage.x + stage.width * 0.62, stage.y + stage.height * 0.3];
+  // Drawing in the Truth lens: the drawing's frame stands inside the lens frame, both in view.
+  await page.keyboard.press('2');
+  await page.keyboard.press('w');
+  await page.mouse.click(cx - 70, cy - 50);
+  await page.mouse.move(cx + 60, cy - 60);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-draw-truth.png') });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('1');
   await page.keyboard.press('w');
   for (const [dx, dy] of [
     [-70, -50],
@@ -518,6 +527,19 @@ test('@capture operator inputs: drawing a watch area, pending then applied, high
   writeFileSync(join(OUT, 'valley-watch-3100-pending-2x.png'), await magnify(page, await page.screenshot({ clip: crop }), 2));
   console.log(`pending: ${await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pending.length)}`);
   console.log(`labels: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ')}`);
+  // View as the first custodian while the area is pending: the drone has not heard of it, and the
+  // operator's pending input is not its knowledge.
+  await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[0] });
+  });
+  await page.keyboard.press('3');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-view-while-pending.png') });
+  console.log(`view while pending: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ') || 'no Ridge watch label'}`);
+  await page.keyboard.press('1');
+  await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().select(null));
+  await page.waitForTimeout(600);
   // Played until the station applies it, then on a few seconds: solid, with its priority.
   await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().play());
   await page.waitForFunction(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pending.length === 0);

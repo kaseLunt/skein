@@ -19,6 +19,8 @@ export const PRIORITY = {
   selected: 10,
   high: 8,
   alert: 6,
+  /** An area the operator just drew, pending at the ground station: its name is on its label alone. */
+  areaPending: 5,
   held: 4,
   area: 3,
   station: 3,

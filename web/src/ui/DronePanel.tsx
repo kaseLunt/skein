@@ -1,8 +1,9 @@
 import { useMemo } from 'react';
 import { cellCenter } from '../scene/searchGrid';
 import { useStore } from '../state/store';
-import type { Activity, Alternative, Claim, MissionArea, SessionInfo, SimEvent } from '../transport/types';
+import type { Activity, Alternative, Claim } from '../transport/types';
 import { formatClock } from './format';
+import { appliedAreas } from './intent';
 import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName } from './reasonText';
 import { Sparkline } from './Sparkline';
 import { useSampled } from './useSampled';
@@ -17,16 +18,6 @@ const CHIP: Record<Activity, string> = {
 
 /** The widest score bar, px: the best option's. */
 const BAR_PX = 120;
-
-/** The mission areas at `tick`: the scenario's, and the watch areas the operator drew by then (spec §7.5). */
-function areasAt(session: SessionInfo, events: SimEvent[], tick: number): MissionArea[] {
-  const areas = [...(session.scenario.areas ?? [])];
-  for (const e of events) {
-    if (e.tick > tick) break;
-    if ('OperatorInput' in e.kind && 'AddWatchArea' in e.kind.OperatorInput) areas.push(e.kind.OperatorInput.AddWatchArea);
-  }
-  return areas;
-}
 
 /** Who else holds an option's slot, by the claims the drone knows: why a better score may not be taken. */
 function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
@@ -57,7 +48,8 @@ export function DronePanel({ id }: { id: number }) {
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
   const events = useSampled(() => useStore.getState().events, 2);
-  const areas = useMemo(() => areasAt(session, events, tick), [session, events, tick]);
+  // The mission areas at the tick: the scenario's, and the watch areas the operator drew by then (spec §7.5).
+  const areas = useMemo(() => [...(session.scenario.areas ?? []), ...appliedAreas(events, tick)], [session, events, tick]);
   if (!info) {
     return (
       <header className="panel-head">

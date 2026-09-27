@@ -17,7 +17,7 @@ import {
 import type { DroneViewResult, MissionIntent, SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { type Focus, focus, updateFocus } from './focus';
-import { type ViewLayers, advanceView, clearView, loadView, viewLayers } from './viewLens';
+import { type ViewLayers, advanceView, clearView, loadView, usableView, viewLayers } from './viewLens';
 
 /** Most operator tracks drawn: one per vehicle plus short-lived duplicates. */
 export const MAX_TRACKS = 256;
@@ -145,7 +145,7 @@ function updateViewFrame(
   t: number,
   session: Pick<SessionInfo, 'terrain' | 'tickHz'>,
 ): void {
-  const usable = result !== null && result.view.tick <= curr.tick ? result : null;
+  const usable = usableView(result, curr);
   if (usable !== v.source) {
     if (usable) loadView(v, usable);
     else clearView(v);

@@ -63,6 +63,19 @@ export function trackSnapshot(frame: Frame | null, origin: number, seq: number):
   return NONE;
 }
 
+/**
+ * Track (origin, seq)'s HIGH flag in `frame` (the operator set it to high priority), or null when
+ * the frame holds no such track. Read at every store change by the track panel: allocates nothing.
+ */
+export function trackHigh(frame: Frame | null, origin: number, seq: number): boolean | null {
+  if (!frame) return null;
+  const t = frame.tracks;
+  for (let o = 0; o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
+    if (t[o + TRACK.origin] === origin && t[o + TRACK.seq] === seq) return t[o + TRACK.high] === 1;
+  }
+  return null;
+}
+
 /** How many custodians hold the track against its slots: `custodians 1 of 2`. */
 export function custodyText(t: TrackSnapshot): string {
   return `custodians ${t.holding} of ${t.slots}`;

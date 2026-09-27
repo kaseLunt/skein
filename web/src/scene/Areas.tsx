@@ -3,13 +3,12 @@ import { useEffect, useMemo } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { type ShownArea, areaLabel, lastEventTick, stageAreas } from '../ui/intent';
-import { useSampled } from '../ui/useSampled';
 import { centroid, drapedLoop } from './areaLines';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
-import { frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { premixed } from './palette';
+import { usableView } from './viewLens';
 import { type WideLineStyle, type WideLines, disposeWideLines, scaleDashes, showWideLines, staticWideLines } from './wideLines';
 
 /** Area outlines float this far above the terrain under them, m, as roads do. */
@@ -27,8 +26,6 @@ const INTENT_MIX = { low: 0.65, high: 0.85 };
  * yet. The draw tool's outline, not yet placed, is dashed the same.
  */
 export const PENDING_DASH_PX = { on: 8, gap: 6 } as const;
-/** How often the View-as lens's intent is read from the display frame for the areas, Hz. */
-const INTENT_HZ = 4;
 
 /**
  * A priority-2 area differs from a priority-1 area by chroma, not hue (design direction §4):
@@ -48,19 +45,24 @@ export function areaStyle(priority: number, pending = false): WideLineStyle {
   };
 }
 
-/** A mission area's label: its text and where it stands (ENU m), on the ground at the polygon's vertex mean. */
+/**
+ * A mission area's label: its text, where it stands (ENU m), on the ground at the polygon's vertex
+ * mean, and whether the area is pending (its label then outranks the other areas').
+ */
 export interface AreaAnchor {
   text: string;
   e: number;
   n: number;
   u: number;
+  pending: boolean;
 }
 
 /**
  * The labels of the areas drawn now, published for the label layer (`LabelLayer` reads it every
- * frame). The list is replaced, never changed in place, when the areas drawn change.
+ * frame), and how many outlines are drawn dashed (pending), for the browser tests. The list is
+ * replaced, never changed in place, when the areas drawn change.
  */
-export const areaLabels: { anchors: AreaAnchor[] } = { anchors: [] };
+export const areaLabels: { anchors: AreaAnchor[]; dashed: number } = { anchors: [], dashed: 0 };
 
 function outline(shown: ShownArea, session: SessionInfo): WideLines {
   const { header, heights } = session.terrain;
@@ -71,7 +73,7 @@ function outline(shown: ShownArea, session: SessionInfo): WideLines {
 function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
   const { header, heights } = session.terrain;
   const c = centroid(shown.area.polygon);
-  return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n) };
+  return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n), pending: shown.state === 'pending' };
 }
 
 /** What makes the drawn areas differ: each one's state, name, priority and outline. */
@@ -83,17 +85,18 @@ function signatureOf(list: ShownArea[]): string {
  * The mission areas (spec §5.5, §7.2) and the operator's watch areas (§7.5), draped on the terrain
  * in the intent colour, as the lens has them (`stageAreas`): in Picture and Truth, those the ground
  * station applied by the tick shown, solid, and the operator's pending ones, dashed; under View as,
- * those in the viewed drone's own copy of the intent. Outlines and labels are rebuilt only when the
- * set of areas drawn changes, never per frame; the tick shown is followed through the latest event
- * it has reached, which moves only when an event arrives or a seek crosses one.
+ * those in the viewed drone's own copy of the intent, from its query as the other View-as layers
+ * take it (`usableView`). Outlines and labels are rebuilt only when the set of areas drawn changes,
+ * never per frame; the tick shown is followed through the latest event it has reached, which moves
+ * only when an event arrives or a seek crosses one.
  */
 export function Areas({ session }: { session: SessionInfo }) {
   const lens = useStore((s) => s.lens);
   const events = useStore((s) => s.events);
   const pending = useStore((s) => s.pending);
   const reached = useStore((s) => lastEventTick(s.events, s.curr?.tick ?? 0));
-  // Under View as, the display frame holds the viewed drone's own intent (null in the other lenses).
-  const intent = useSampled(() => frameCache.intent, INTENT_HZ);
+  // Under View as, the viewed drone's own intent, the moment its query may be drawn (a seek drops it).
+  const intent = useStore((s) => (s.lens === 'view' ? (usableView(s.viewResult, s.curr)?.view.intent ?? null) : null));
   const scenario = session.scenario.areas;
   const list = useMemo(
     () => stageAreas(scenario ?? [], { lens, events, tick: reached, pending, intent }),
@@ -107,9 +110,13 @@ export function Areas({ session }: { session: SessionInfo }) {
   );
   useEffect(() => {
     areaLabels.anchors = drawn.anchors;
+    areaLabels.dashed = drawn.lines.filter((w) => w.material.dashed).length;
     return () => {
       drawn.lines.forEach(disposeWideLines);
-      if (areaLabels.anchors === drawn.anchors) areaLabels.anchors = [];
+      if (areaLabels.anchors === drawn.anchors) {
+        areaLabels.anchors = [];
+        areaLabels.dashed = 0;
+      }
     };
   }, [drawn]);
   useFrame((state) => {
