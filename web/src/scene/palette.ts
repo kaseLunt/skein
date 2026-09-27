@@ -63,7 +63,7 @@ export function premixed(name: ColorName, alpha: number, ground: ColorName): str
 }
 
 /** The map's ground tone in sRGB: what a dimmed line fades into. */
-const ground = new THREE.Color(COLORS.terrainLit).convertLinearToSRGB();
+const dimGround = new THREE.Color(COLORS.terrainLit).convertLinearToSRGB();
 
 /**
  * `out` (linear, as three.js holds colours) at opacity `alpha` over the lit terrain, as one opaque
@@ -73,7 +73,7 @@ const ground = new THREE.Color(COLORS.terrainLit).convertLinearToSRGB();
  */
 export function dimInto(out: THREE.Color, alpha: number): THREE.Color {
   if (alpha >= 1) return out;
-  return out.convertLinearToSRGB().lerp(ground, 1 - alpha).convertSRGBToLinear();
+  return out.convertLinearToSRGB().lerp(dimGround, 1 - alpha).convertSRGBToLinear();
 }
 
 /** The one staleness ramp (spec §7.2): fresh under 5 s, fully amber at 30 s, when the ground station drops the track. */
