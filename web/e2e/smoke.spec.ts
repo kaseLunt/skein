@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
+import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -496,7 +497,7 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
   expect(back).toBeLessThanOrEqual(14);
 });
 
-test('in the reference scenes no two labels overlap, every alert keeps its label, and the selected drone shows its altitude', async ({
+test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
   page,
 }) => {
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
@@ -512,14 +513,17 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
     await page.waitForTimeout(1000);
   };
   const labels = () =>
-    page.evaluate(() => {
+    page.evaluate((minGap) => {
       const shown = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
       const boxes = shown.map((el) => el.getBoundingClientRect());
+      // Pairs overlapping, and pairs closer than the gap labels keep (touching pills read as one).
       let overlaps = 0;
+      let close = 0;
       for (let i = 0; i < boxes.length; i++) {
         for (let j = i + 1; j < boxes.length; j++) {
           const [a, b] = [boxes[i], boxes[j]];
           if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+          if (Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom) < minGap) close++;
         }
       }
       const layer = document.querySelector<HTMLElement>('[data-testid="labels"]')!;
@@ -528,6 +532,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
       return {
         shown: boxes.length,
         overlaps,
+        close,
         hiddenHigh: layer.dataset.hiddenHigh,
         tier: layer.dataset.tier,
         tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
@@ -537,7 +542,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
         alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
         selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
       };
-    });
+    }, LABEL_GAP_PX);
 
   // Tick 3,100, the capture scene; 4,200, with an unheld track; 6,000, with a drone handing over
   // (Valley Watch, seed 1). Not every scene keeps every alert: at 7,200 drone 20's handover label
@@ -549,6 +554,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
     expect(scene.tier, `tick ${tick}`).toBe('mid');
     expect(scene.shown, `tick ${tick}`).toBeGreaterThan(10);
     expect(scene.overlaps, `tick ${tick}`).toBe(0);
+    expect(scene.close, `tick ${tick}`).toBe(0);
     expect(scene.hiddenHigh, `tick ${tick}`).toBe('0');
     expect(scene.tracks, `tick ${tick}`).toBeGreaterThan(0);
     expect(scene.badges, `tick ${tick}`).toBeGreaterThan(0);
@@ -559,6 +565,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
     await page.waitForTimeout(1000);
     const truth = await labels();
     expect(truth.overlaps, `truth, tick ${tick}`).toBe(0);
+    expect(truth.close, `truth, tick ${tick}`).toBe(0);
     expect(truth.hiddenHigh, `truth, tick ${tick}`).toBe('0');
     expect(truth.tracks, `truth, tick ${tick}`).toBeGreaterThan(0);
     console.log(`truth at tick ${tick}: ${truth.shown} labels, ${truth.ghosts} ghost labels`);
@@ -581,6 +588,7 @@ test('in the reference scenes no two labels overlap, every alert keeps its label
   expect(selected.tier).toBe('mid');
   expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
   expect(selected.overlaps).toBe(0);
+  expect(selected.close).toBe(0);
   expect(selected.hiddenHigh).toBe('0');
 });
 

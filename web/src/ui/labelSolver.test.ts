@@ -4,6 +4,7 @@ import {
   COVER_PRIORITY,
   FAR_GAP_PX,
   FAR_SLOT,
+  LABEL_GAP_PX,
   type LabelBuffers,
   MAX_LABELS,
   MAX_OBSTACLES,
@@ -47,6 +48,25 @@ function overlaps(b: LabelBuffers): number {
     }
   }
   return n;
+}
+
+/**
+ * The space between two boxes (x0, y0, x1, y1), px: how far apart they are along the axis they are
+ * farthest apart on; zero when they touch, negative when they overlap.
+ */
+function gapBetween(a: number[], c: number[]): number {
+  return Math.max(c[0] - a[2], a[0] - c[2], c[1] - a[3], a[1] - c[3]);
+}
+
+const boxOf = (b: LabelBuffers, i: number) => [b.x[i], b.y[i], b.x[i] + b.w[i], b.y[i] + b.h[i]];
+
+/** The least space between any two placed labels, px (Infinity with fewer than two). */
+function minGap(b: LabelBuffers): number {
+  let gap = Infinity;
+  for (let i = 0; i < b.count; i++) {
+    for (let j = i + 1; j < b.count; j++) if (b.slot[i] >= 0 && b.slot[j] >= 0) gap = Math.min(gap, gapBetween(boxOf(b, i), boxOf(b, j)));
+  }
+  return gap;
 }
 
 /**
@@ -179,6 +199,7 @@ describe('solveLabels', () => {
     solveLabels(b, 800, 600);
     expect(shown(b)).toBeGreaterThan(0);
     expect(overlaps(b)).toBe(0);
+    expect(minGap(b)).toBeGreaterThanOrEqual(LABEL_GAP_PX);
     expect(overSymbols(b)).toBeGreaterThan(0);
     expect(overSymbols(b, COVER_PRIORITY)).toBe(0);
     expect(leadersOver(b, COVER_PRIORITY)).toBe(0);
@@ -221,6 +242,33 @@ describe('solveLabels', () => {
     expect(overlaps(b)).toBe(0);
   });
 
+  test('two labels that would touch edge to edge keep LABEL_GAP_PX between them', () => {
+    const b = labelBuffers();
+    // A's label sits right of its symbol, x 115–155, y 91–109.
+    const a = label(b, 100, 100, 4);
+    // C, placed after A, would sit right of its own symbol at x 115–155, y 109–127: its top
+    // edge on A's bottom edge, overlapping nowhere, the two pills one dark block.
+    const c = label(b, 100, 118, 2);
+    solveLabels(b, 800, 600);
+    expect(b.slot[a]).toBe(0);
+    expect(b.slot[c]).toBe(1);
+    expect(minGap(b)).toBeGreaterThanOrEqual(LABEL_GAP_PX);
+  });
+
+  test('a label keeps LABEL_GAP_PX from the stage chrome, and may come up to a symbol', () => {
+    const scene = (chrome: number) => {
+      const b = labelBuffers();
+      // The label's first slot is x 115–155, y 91–109; a box's top edge lies along its bottom.
+      const a = label(b, 100, 100, 4);
+      b.ob.set([110, 109, 160, 130], b.obstacles++ * 4);
+      b.chrome = chrome;
+      solveLabels(b, 800, 600);
+      return b.slot[a];
+    };
+    expect(scene(1)).toBe(1);
+    expect(scene(0)).toBe(0);
+  });
+
   test('holds at most MAX_LABELS labels and MAX_OBSTACLES symbols', () => {
     const b = labelBuffers();
     expect([b.ax.length, b.ob.length]).toEqual([MAX_LABELS, MAX_OBSTACLES * 4]);
@@ -242,10 +290,12 @@ describe('the cover fallback', () => {
     b.prev[alert] = FAR_SLOT;
     const held = label(b, 400, 300, PRIORITY.held);
     b.own[held] = b.own[alert];
-    // X, 18 px square, in the slot above its own symbol Q: y 289–307 across the line, else 281–299.
-    const qy = across ? 322 : 314;
-    const x = label(b, 424, qy, PRIORITY.high, 18, 18);
-    b.own[x] = obstacle(b, 424, qy);
+    // X, 18 px square, in the slot above its own symbol Q: x 413–431, `LABEL_GAP_PX` short of
+    // the far right slot's box; y 289–307 across the line, else 279–297, the gap above the
+    // leader's stroke.
+    const qy = across ? 322 : 312;
+    const x = label(b, 422, qy, PRIORITY.high, 18, 18);
+    b.own[x] = obstacle(b, 422, qy);
     b.prev[x] = 2;
     obstacle(b, 360, 300, 10);
     obstacle(b, 400, 272);
@@ -269,8 +319,10 @@ describe('the cover fallback', () => {
       // L; otherwise it keeps that slot over R, its leader passing clear of X.
       expect(on.b.slot[on.alert], `across ${across}`).toBe(across ? 1 : FAR_SLOT);
       expect(overSymbols(on.b)).toBe(1);
-      // It never overlaps another label, and its leader runs under none.
+      // It never overlaps another label, nor comes within LABEL_GAP_PX of one, and its leader runs
+      // under none.
       expect(overlaps(on.b)).toBe(0);
+      expect(minGap(on.b)).toBeGreaterThanOrEqual(LABEL_GAP_PX);
       expect(leadersOver(on.b, COVER_PRIORITY)).toBe(0);
       // Only an alert or more covers: the held drone's label still hides.
       expect(on.b.slot[on.held]).toBe(-1);
@@ -332,6 +384,24 @@ describe('leader lines', () => {
     expect(b.slot[a]).toBe(FAR_SLOT);
     expect(b.slot[c]).not.toBe(0);
     expect(leadersOver(b)).toBe(0);
+  });
+
+  test('a label keeps LABEL_GAP_PX from an earlier label’s leader, not only off it', () => {
+    const b = labelBuffers();
+    // A keeps its far right slot: its leader's stroke covers x 409–433, y 299–301.
+    const a = label(b, 400, 300, 8);
+    b.prev[a] = FAR_SLOT;
+    // C's first slot (x 414–430, y 302–314) clears that stroke by 1 px, and A's label by 3.
+    const c = label(b, 408, 308, 2, 16, 12);
+    b.ref.set([408, 308, 408, 308], c * 4);
+    solveLabels(b, 800, 600);
+    expect(b.slot[a]).toBe(FAR_SLOT);
+    expect(b.slot[c]).not.toBe(0);
+    const seg = new Float64Array(4);
+    leaderInto(b, a, seg);
+    const hw = LINE_PX.labelLeader / 2;
+    const stroke = [Math.min(seg[0], seg[2]), seg[1] - hw, Math.max(seg[0], seg[2]), seg[1] + hw];
+    expect(gapBetween(boxOf(b, c), stroke)).toBeGreaterThanOrEqual(LABEL_GAP_PX);
   });
 
   test('a far slot whose leader would cross a neighbour is not taken', () => {

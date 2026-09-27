@@ -3,16 +3,17 @@ import { LINE_PX } from '../scene/lineWidths';
 /**
  * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
  * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
- * first of nine candidate places that stays on screen and clears every placed label and every
- * obstacle (the marks and the stage chrome the layer passes in) but its own. An alert or more that
- * finds none tries the same places again allowed over symbols, never the chrome (`COVER_PRIORITY`):
- * it covers a symbol rather than hide; any other label that finds none hides. A label placed out
- * in a far slot gets a leader line, and takes that slot only if the leader's way is clear too; the
- * leader is then stored like a label, so no label placed after it lands on it. No two placed
- * labels overlap, no leader runs under a label or another leader, and no placed label or leader
- * but a covering alert's overlaps an obstacle other than its own, however crowded the screen:
- * every box is indexed wherever it lies. Nine places are not every place, so a label can hide
- * while room remains elsewhere; the layer reports hidden alerts.
+ * first of nine candidate places that stays on screen and clears every obstacle (the marks and the
+ * stage chrome the layer passes in) but its own, and keeps `LABEL_GAP_PX` from every placed label
+ * and leader and from the chrome. An alert or more that finds none tries the same places again
+ * allowed over symbols, never the chrome (`COVER_PRIORITY`): it covers a symbol rather than hide;
+ * any other label that finds none hides. A label placed out in a far slot gets a leader line, and
+ * takes that slot only if the leader's way is clear too; the leader is then stored like a label,
+ * so no label placed after it lands on or against it. No two placed labels come within the gap of
+ * each other, no leader runs under or against a label or another leader, and no placed label or
+ * leader but a covering alert's overlaps an obstacle other than its own, however crowded the
+ * screen: every box is indexed wherever it lies. Nine places are not every place, so a label can
+ * hide while room remains elsewhere; the layer reports hidden alerts.
  *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
@@ -33,6 +34,17 @@ export const FAR_SLOT = 4;
  * too, but not of other symbols.
  */
 export const COVER_PRIORITY = 6;
+/**
+ * The least space between a label and another label, a leader or the stage chrome, px. Two pills
+ * edge to edge read as one block (the 78 % opaque pills merge; the readability audit found seven
+ * such pairs). Two whole pixels of ground is the thinnest band that is no hairline (spec §9
+ * rule 9: nothing under 1.5 px, and labels sit on whole pixels), as wide as a leader's stroke, so
+ * a leader never reads as a label's border. With the pill's 1 px and 4 px padding and the 16 px
+ * line round the 12 px type, the text of two stacked labels then stands about 11 px apart, against
+ * about 7 px between the lines of one label. Symbols are not padded: a slot already stands off its
+ * own, and a pill beside a foreign symbol's halo does not merge with it.
+ */
+export const LABEL_GAP_PX = 2;
 /** The leader's stroke, px: a whole number, so aligned (`alignStroke`) it covers whole pixels. */
 const LEADER_PX = LINE_PX.labelLeader;
 /** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
@@ -291,10 +303,12 @@ function place(b: LabelBuffers, i: number, width: number, height: number, skip: 
     b.x[i] = at[0];
     b.y[i] = at[1];
     b.slot[i] = s;
-    addBox(b, at[0], at[1], x1, y1);
+    // Stored grown by the gap, so every label and leader placed later keeps `LABEL_GAP_PX` from it.
+    const g = LABEL_GAP_PX;
+    addBox(b, at[0] - g, at[1] - g, x1 + g, y1 + g);
     // The leader is stored too (the box `leaderClear` just checked), so no label placed later
-    // lands on it; it belongs to no symbol, so nothing is exempt from it.
-    if (far) addBox(b, lead[0], lead[1], lead[2], lead[3]);
+    // lands on it or against it; it belongs to no symbol, so nothing is exempt from it.
+    if (far) addBox(b, lead[0] - g, lead[1] - g, lead[2] + g, lead[3] + g);
     return true;
   }
   return false;
@@ -303,10 +317,10 @@ function place(b: LabelBuffers, i: number, width: number, height: number, skip: 
 /**
  * Place `b.count` labels inside a `width × height` viewport. Labels go by falling priority (ties
  * by index); each tries its previous slot, then every slot in order, and takes the first that
- * stays on screen and clears every placed label and leader and every obstacle except its own
- * symbol. One of `COVER_PRIORITY` or more that finds none tries them all again clear of the placed
- * labels and leaders and the stage chrome alone, over symbols (with `cover`: the app always; tests
- * turn it off to measure what it saves). A label left without a place hides.
+ * stays on screen, keeps `LABEL_GAP_PX` from every placed label and leader and the stage chrome,
+ * and clears every symbol except its own. One of `COVER_PRIORITY` or more that finds none tries
+ * them all again with the same gaps but over symbols (with `cover`: the app always; tests turn it
+ * off to measure what it saves). A label left without a place hides.
  */
 export function solveLabels(b: LabelBuffers, width: number, height: number, cover = true): void {
   b.cols = Math.max(1, Math.min(MAX_SIDE, Math.ceil(width / BUCKET_PX)));
@@ -317,7 +331,11 @@ export function solveLabels(b: LabelBuffers, width: number, height: number, cove
   b.boxCount = 0;
   const obstacles = Math.min(b.obstacles, MAX_OBSTACLES);
   const symbols = obstacles - Math.min(b.chrome, obstacles);
-  for (let k = 0; k < obstacles; k++) addBox(b, b.ob[k * 4], b.ob[k * 4 + 1], b.ob[k * 4 + 2], b.ob[k * 4 + 3]);
+  // The chrome is stored grown by the gap labels keep from it; symbols as drawn.
+  for (let k = 0; k < obstacles; k++) {
+    const g = k >= symbols ? LABEL_GAP_PX : 0;
+    addBox(b, b.ob[k * 4] - g, b.ob[k * 4 + 1] - g, b.ob[k * 4 + 2] + g, b.ob[k * 4 + 3] + g);
+  }
 
   // Insertion sort by falling priority, stable: a few hundred labels at most.
   const count = Math.min(b.count, MAX_LABELS);

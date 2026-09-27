@@ -8,14 +8,16 @@ import { LINK } from '../src/transport/frame';
 import { KEY } from '../src/ui/LabelLayer';
 import { parseHex } from '../src/ui/contrast';
 import { unheldTracks } from '../src/ui/hudMath';
+import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { decodePng } from './png';
 
 /*
  * The readability checks of spec §9 that need the running app (opt-in; the readability auditor
  * runs them):  READABILITY=1 npx playwright test --grep @readability
  * Valley Watch, seed 1.
- * - The reference scenes: four ticks × three viewports × three camera setups. In each, label
- *   overlaps (rule 4), labels of alert priority or more that found no place, the smallest label
+ * - The reference scenes: five ticks × three viewports × three camera setups. In each, the least
+ *   space between any two labels and the pairs closer than `LABEL_GAP_PX` (rule 4: two pills edge
+ *   to edge read as one), labels of alert priority or more that found no place, the smallest label
  *   type (rule 7) and the friendly-coloured pixels around one drone (rule 2); and the five-second
  *   scene.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
@@ -28,7 +30,11 @@ import { decodePng } from './png';
 /** web/captures/readability/, resolved from this file whatever the working directory. */
 const OUT = fileURLToPath(new URL('../captures/readability/', import.meta.url));
 const RESULTS = join(OUT, 'results.json');
-const TICKS = [600, 3100, 6000, 11000];
+/**
+ * 4,200 is the five-second tick, here reached by one seek from a fresh page, as the task captures
+ * reach it (where the readability audit found two labels touching), rather than in steps.
+ */
+const TICKS = [600, 3100, 4200, 6000, 11000];
 const VIEWPORTS = [
   { width: 1280, height: 720 },
   { width: 1600, height: 900 },
@@ -92,6 +98,10 @@ interface Scene {
   labels: number;
   leaders: number;
   overlaps: number;
+  /** The least space between two labels' boxes, px: negative for an overlap, null for one label. */
+  minGapPx: number | null;
+  /** Pairs of labels closer than `LABEL_GAP_PX`, touching and overlapping ones included. */
+  closePairs: number;
   hiddenHigh: number;
   minFontPx: number;
   friendlyPx: number | null;
@@ -124,16 +134,26 @@ async function mpp(page: Page): Promise<number> {
   return Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
 }
 
-/** Labels and leaders shown, overlapping label pairs, hidden alerts, the tier and the smallest type, px. */
+/**
+ * Labels and leaders shown; overlapping label pairs, the least space between two labels and the
+ * pairs closer than `LABEL_GAP_PX`, from the boxes the app placed; hidden alerts, the tier and the
+ * smallest type, px.
+ */
 async function labelFacts(page: Page) {
-  return page.evaluate(() => {
+  return page.evaluate((minGap) => {
     const els = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
     const boxes = els.map((el) => el.getBoundingClientRect());
     let overlaps = 0;
+    let closePairs = 0;
+    let minGapPx: number | null = null;
     for (let i = 0; i < boxes.length; i++) {
       for (let j = i + 1; j < boxes.length; j++) {
         const [a, b] = [boxes[i], boxes[j]];
         if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+        // How far apart the two are along the axis they are farthest apart on: 0 when they touch.
+        const gap = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+        if (gap < minGap) closePairs++;
+        minGapPx = minGapPx === null ? gap : Math.min(minGapPx, gap);
       }
     }
     // Each label's own type and its lines'.
@@ -144,11 +164,13 @@ async function labelFacts(page: Page) {
       labels: els.length,
       leaders,
       overlaps,
+      minGapPx,
+      closePairs,
       hiddenHigh: Number(layer.dataset.hiddenHigh ?? 0),
       tier: layer.dataset.tier ?? '',
       minFontPx: fonts.length ? Math.min(...fonts) : 0,
     };
-  });
+  }, LABEL_GAP_PX);
 }
 
 /**
@@ -251,7 +273,8 @@ test('@readability the reference scenes', async ({ page }) => {
   // The five-second scene: the earliest tick from 05:00 on with exactly one unheld operator track,
   // counted as the HUD counts it.
   await open(page, 1600, 900);
-  let pinned: { tick: number; track: string; custody: string } | null = null;
+  let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
+    null;
   for (let t = 3000; t <= 6000 && pinned === null; t += 10) {
     const c = await page.evaluate(async (tick) => {
       const store = (window as unknown as Win).__skeinStore;
@@ -264,12 +287,20 @@ test('@readability the reference scenes', async ({ page }) => {
   }
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: join(OUT, 'one-unheld.png') });
-  if (pinned) pinned.custody = await page.getByTestId('custody').innerText();
+  if (pinned) {
+    pinned.custody = await page.getByTestId('custody').innerText();
+    // Why the figure is short, beside it: the unheld tracks and the vehicles no track stands for.
+    pinned.breakdown = await page.getByTestId('custody-breakdown').textContent({ timeout: 1000 }).catch(() => null);
+    pinned.labels = await labelFacts(page);
+  }
 
   const map = scenes.filter((s) => s.mode !== '3d');
+  const gaps = scenes.map((s) => s.minGapPx).filter((g): g is number => g !== null);
   const summary = {
     scenes: scenes.length,
     overlaps: scenes.reduce((a, s) => a + s.overlaps, 0),
+    minGapPx: Math.min(...gaps),
+    closePairs: scenes.reduce((a, s) => a + s.closePairs, 0),
     hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
     smallestFontPx: Math.min(...scenes.map((s) => s.minFontPx)),
     fewestFriendlyPx: Math.min(...map.map((s) => s.friendlyPx ?? Infinity)),
@@ -284,10 +315,16 @@ test('@readability the reference scenes', async ({ page }) => {
   // Not vacuous: every scene shows labels, and every map scene has a drone to measure.
   expect(scenes.filter((s) => s.labels === 0).map(sceneName)).toEqual([]);
   expect(map.filter((s) => s.friendlyPx === null).map(sceneName)).toEqual([]);
-  // Rule 4: no two labels overlap in any reference scene, and (D4) no alert is left without a
-  // place, after the cover fallback.
+  // Rule 4: no two labels overlap in any reference scene, nor touch: every pair keeps at least
+  // `LABEL_GAP_PX` of ground between them. And (D4) no alert is left without a place, after the
+  // cover fallback. The five-second scene too.
   expect(scenes.filter((s) => s.overlaps > 0).map(sceneName)).toEqual([]);
+  const close = scenes.filter((s) => s.closePairs > 0);
+  expect(close.map((s) => `${sceneName(s)}: ${s.closePairs} closer than ${LABEL_GAP_PX} px, least ${s.minGapPx}`)).toEqual([]);
+  expect(summary.minGapPx).toBeGreaterThanOrEqual(LABEL_GAP_PX);
   expect(scenes.filter((s) => s.hiddenHigh > 0).map(sceneName)).toEqual([]);
+  expect(pinned?.labels?.closePairs, 'labels closer than the gap in the five-second scene').toBe(0);
+  expect(pinned?.labels?.hiddenHigh, 'hidden alerts in the five-second scene').toBe(0);
   // Rule 7: nothing under 12 px.
   expect(summary.smallestFontPx).toBeGreaterThanOrEqual(12);
   // Rule 2: a drone's symbol stays visible at every map zoom.
@@ -306,12 +343,16 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
     const tiers = new Set<string>();
     let ticks = 0;
     let overlaps = 0;
+    let closePairs = 0;
+    let minGapPx: number | null = null;
     for (let t = SWEEP_STEP; t <= duration; t += SWEEP_STEP) {
       await seek(page, t);
       await page.waitForTimeout(SETTLE_MS);
       const f = await labelFacts(page);
       ticks++;
       overlaps += f.overlaps;
+      closePairs += f.closePairs;
+      if (f.minGapPx !== null) minGapPx = minGapPx === null ? f.minGapPx : Math.min(minGapPx, f.minGapPx);
       tiers.add(f.tier);
       if (f.hiddenHigh > 0) hiddenAt[t] = f.hiddenHigh;
     }
@@ -325,6 +366,8 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
       totalHidden: counts.reduce((a, b) => a + b, 0),
       hiddenAt,
       overlaps,
+      closePairs,
+      minGapPx,
       tiers: [...tiers],
     };
   };
@@ -336,6 +379,7 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
   expect(on.ticks).toBe(Math.floor(on.to / SWEEP_STEP));
   expect(off.ticks).toBe(on.ticks);
   expect(on.overlaps, 'overlapping labels in the sweep').toBe(0);
+  expect(on.closePairs, `labels closer than ${LABEL_GAP_PX} px in the sweep`).toBe(0);
   // The switch works: without the fallback, alerts hide on this seed (10 at 9 ticks when measured).
   // That is what makes the zero below mean something: the same sweep finds hidden alerts when there
   // are any to find.
@@ -359,6 +403,7 @@ async function countChanges(page: Page) {
       ['clock:hud', '[data-testid="clock"]'],
       ['clock:timeline', '.timeline .clock'],
       ['figure:custody', '[data-testid="custody"]'],
+      ['figure:custody-breakdown', '[data-testid="custody-breakdown"]'],
       ['figure:fleet', '[data-testid="fleet"]'],
       ['figure:message-rate', '[data-testid="message-rate"]'],
     ];
