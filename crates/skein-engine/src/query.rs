@@ -11,6 +11,7 @@ use skein_model::msg::{Claim, NodeId, TrackId};
 use skein_model::params::SensorParams;
 use skein_model::sensor::{TARGET_HEIGHT_M, observable};
 use skein_model::terrain::Terrain;
+use skein_model::view::Activity;
 
 /// The coverage age of a cell never observed.
 pub const NEVER_OBSERVED: u16 = u16::MAX;
@@ -32,15 +33,17 @@ pub struct ViewTrack {
     pub confirmed: bool,
 }
 
-/// What one drone knows (spec §7.3, "View as Dnn"): its navigation solution, its tracks, the
-/// claims it knows and the operator intent it holds. Its coverage grid comes separately
-/// (`Sim::write_coverage_ages`).
+/// What one drone knows (spec §7.3, "View as Dnn"): its navigation solution, its activity, its
+/// tracks, the claims it knows and the operator intent it holds. Its coverage grid comes
+/// separately (`Sim::write_coverage_ages`).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DroneView {
     pub id: NodeId,
     pub tick: u64,
     pub pos: Vec3,
     pub vel: Vec3,
+    /// What it is doing, from its own decision record at `tick`, as its claims are.
+    pub activity: Activity,
     pub tracks: Vec<ViewTrack>,
     /// The winning claims it knows, in slot order; none for a drone without custody.
     pub claims: Vec<Claim>,
@@ -129,6 +132,7 @@ impl Sim {
             tick: now,
             pos: d.kin.pos,
             vel: d.kin.vel,
+            activity: d.record.activity,
             tracks,
             claims: d.record.claims.clone(),
             intent_version: intent.version,
@@ -183,6 +187,9 @@ mod tests {
         assert!(v.tracks.iter().all(|t| t.cee > 0.0 && t.age_s >= 0.0));
         assert_eq!(v.claims, s.drone(custodian).unwrap().record.claims);
         assert!(!v.claims.is_empty());
+        // Its activity is its own decision record's, at the same tick as its claims.
+        assert_eq!(v.activity, s.drone(custodian).unwrap().record.activity);
+        assert!(matches!(v.activity, Activity::Custody | Activity::Handover));
         let mut ages = Vec::new();
         assert!(s.write_coverage_ages(custodian, &mut ages));
         assert_eq!(ages.len(), s.mission().grid.len());

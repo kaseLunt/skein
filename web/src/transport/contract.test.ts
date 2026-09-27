@@ -83,6 +83,8 @@ describe('the engine contract', () => {
     expect(info.footprint.length).toBeGreaterThan(0);
     const view = decodeDroneView(fixture('drone-view.json'));
     expect(view.tracks[0].confirmed).toBe(true);
+    // Its own activity, from its decision record: the View-as symbol's state.
+    expect(view.activity).toBe('Handover');
     // The drone's own copy of the operator intent, whole: its version, watch areas and high tracks.
     expect(view.intent.version).toBe(view.intent_version);
     expect(view.intent.areas.length).toBeGreaterThan(0);

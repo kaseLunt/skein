@@ -267,6 +267,7 @@ export function decodeDroneView(v: unknown, p = 'view'): DroneView {
     tick: num(o.tick, `${p}.tick`),
     pos: vec3(o.pos, `${p}.pos`),
     vel: vec3(o.vel, `${p}.vel`),
+    activity: decodeActivity(o.activity, `${p}.activity`),
     tracks: arr(o.tracks, `${p}.tracks`, viewTrack),
     claims: arr(o.claims, `${p}.claims`, claim),
     intent_version: num(o.intent_version, `${p}.intent_version`),

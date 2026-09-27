@@ -208,6 +208,8 @@ export interface DroneView {
   tick: number;
   pos: Vec3;
   vel: Vec3;
+  /** What it is doing, from its own decision record at `tick`, as its claims are. */
+  activity: Activity;
   tracks: ViewTrack[];
   claims: Claim[];
   intent_version: number;

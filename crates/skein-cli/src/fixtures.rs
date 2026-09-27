@@ -236,6 +236,7 @@ fn drone_view() -> DroneView {
         tick: 3000,
         pos: Vec3::new(3200.0, 4600.0, 900.0),
         vel: Vec3::new(4.0, -3.0, 0.0),
+        activity: Activity::Handover,
         tracks: vec![ViewTrack {
             id: T,
             e: 3250.0,

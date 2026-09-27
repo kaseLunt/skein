@@ -34,6 +34,7 @@ const result: DroneViewResult = {
     tick: 100,
     pos: { e: 300, n: 400, u: 850 },
     vel: { e: 1, n: -2, u: 0 },
+    activity: 'Custody',
     tracks: [track(5, 1, 1000, 10), track(2, 7, 500, 0), track(2, 8, 700, 0, false)],
     claims: [
       { holder: 2, slot: { track: { origin: 5, seq: 1 }, index: 0 }, bid: 0.8, tick: 99 },
