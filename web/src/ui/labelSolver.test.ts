@@ -318,6 +318,22 @@ describe('leader lines', () => {
     expect(leadersOver(b)).toBe(0);
   });
 
+  test('a label placed later keeps off an earlier label’s leader', () => {
+    const b = labelBuffers();
+    // A keeps last frame's far right slot: its leader runs level with y 300 from x 433 back to its
+    // symbol's edge at 409. (No symbol is an obstacle here: only labels and the leader.)
+    const a = label(b, 400, 300, 8);
+    b.prev[a] = FAR_SLOT;
+    // C, a label on a bare anchor at (408, 300), placed after A: its first slot, right of the
+    // anchor (x 414–430, y 294–306), lies across that leader and clear of A's label.
+    const c = label(b, 408, 300, 2, 16, 12);
+    b.ref.set([408, 300, 408, 300], c * 4);
+    solveLabels(b, 800, 600);
+    expect(b.slot[a]).toBe(FAR_SLOT);
+    expect(b.slot[c]).not.toBe(0);
+    expect(leadersOver(b)).toBe(0);
+  });
+
   test('a far slot whose leader would cross a neighbour is not taken', () => {
     const b = labelBuffers();
     // Neighbours hard against every side: each far slot is clear, but its leader would run over
