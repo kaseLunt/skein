@@ -38,6 +38,12 @@ export interface WideLineStyle {
   depthTest: boolean;
   /** Colour each segment's ends from `colors`, multiplied by `color`. */
   vertexColors?: boolean;
+  /**
+   * Dashed: `on` px drawn and `gap` px left out, along the whole line (static lines only, whose
+   * distances `staticWideLines` measures once), at the scale `scaleDashes` gives each frame. Dashes
+   * discard their round caps, and the line keeps its opacity.
+   */
+  dash?: { on: number; gap: number };
 }
 
 export function wideLines(capacity: number, style: WideLineStyle): WideLines {
@@ -61,6 +67,9 @@ export function wideLines(capacity: number, style: WideLineStyle): WideLines {
     polygonOffset: style.depthTest,
     polygonOffsetFactor: -4,
     polygonOffsetUnits: -16,
+    dashed: style.dash !== undefined,
+    dashSize: style.dash?.on ?? 1,
+    gapSize: style.dash?.gap ?? 1,
   });
   const line = new LineSegments2(geometry, material);
   line.frustumCulled = false;
@@ -69,13 +78,26 @@ export function wideLines(capacity: number, style: WideLineStyle): WideLines {
   return { line, geometry, material, positions, colors, capacity, ranges: { positions: { start: 0, count: 0 }, colors: { start: 0, count: 0 } } };
 }
 
-/** Lines that never change: `segments` (six floats each) copied in and uploaded once. */
+/**
+ * Lines that never change: `segments` (six floats each) copied in and uploaded once. A dashed
+ * style's distances run on from segment to segment, so a line joined from short pieces is dashed
+ * as one.
+ */
 export function staticWideLines(segments: Float32Array, style: WideLineStyle): WideLines {
   const w = wideLines(segments.length / 6, style);
   w.positions.set(segments);
   uploadWideLines(w);
   w.geometry.instanceCount = w.capacity;
+  if (style.dash) w.line.computeLineDistances();
   return w;
+}
+
+/**
+ * Keep a dashed line's dashes their size in px at `mpp` metres per px (the view's scale): the dash
+ * lengths are in px, the line's distances in metres. Every frame; allocates nothing.
+ */
+export function scaleDashes(w: WideLines, mpp: number): void {
+  w.material.dashScale = 1 / mpp;
 }
 
 /**

@@ -1,9 +1,8 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
-import { centroid } from '../scene/areaLines';
+import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
-import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks';
@@ -62,14 +61,6 @@ const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention
 /** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
 const RING = cellOf('selection') * 4;
 
-/** A mission area's label: its text and where it stands (ENU m), on the ground at the polygon's vertex mean. */
-export interface AreaAnchor {
-  text: string;
-  e: number;
-  n: number;
-  u: number;
-}
-
 /** The label layer's state, allocated once per session. */
 export interface LabelState {
   b: LabelBuffers;
@@ -98,6 +89,8 @@ export interface LabelState {
   bx1: Float32Array;
   by1: Float32Array;
   station: LabelText;
+  /** The area anchors the labels below were made from: made again only when the stage publishes new ones. */
+  areaSource: AreaAnchor[] | null;
   areas: { label: LabelText; x: number; y: number; z: number }[];
   /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
   chrome: Float32Array;
@@ -110,7 +103,7 @@ export interface LabelState {
   leader: Float64Array;
 }
 
-export function newLabelState(measure: (text: string) => number, areas: AreaAnchor[] = []): LabelState {
+export function newLabelState(measure: (text: string) => number): LabelState {
   const cells = MAX_BUCKET_SIDE * MAX_BUCKET_SIDE;
   return {
     b: labelBuffers(),
@@ -132,7 +125,8 @@ export function newLabelState(measure: (text: string) => number, areas: AreaAnch
     bx1: new Float32Array(cells),
     by1: new Float32Array(cells),
     station: { line1: 'GS', line2: '', tone: 'plain', priority: PRIORITY.station },
-    areas: areas.map((a) => ({ label: { line1: a.text, line2: '', tone: 'plain', priority: PRIORITY.area }, x: a.e, y: a.u, z: -a.n })),
+    areaSource: null,
+    areas: [],
     chrome: new Float32Array(MAX_CHROME * 4),
     chromeCount: 0,
     shownTier: '',
@@ -357,8 +351,16 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
   }
 }
 
-/** Add the mission areas' labels, each at its area's centre as `camera` sees it now. */
-export function addAreaLabels(st: LabelState, camera: THREE.Camera, width: number, height: number): void {
+/**
+ * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its
+ * area's centre as `camera` sees it now. Their texts are made when the stage publishes a new list,
+ * which it does only when the areas drawn change, so nothing is made per frame.
+ */
+export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number): void {
+  if (anchors !== st.areaSource) {
+    st.areaSource = anchors;
+    st.areas = anchors.map((a) => ({ label: { line1: a.text, line2: '', tone: 'plain', priority: PRIORITY.area }, x: a.e, y: a.u, z: -a.n }));
+  }
   for (let k = 0; k < st.areas.length; k++) {
     const area = st.areas[k];
     const v = st.v.set(area.x, area.y, area.z).project(camera);
@@ -625,12 +627,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       }
       return w;
     };
-    const { header, heights } = session.terrain;
-    const areas = (session.scenario.areas ?? []).map((a): AreaAnchor => {
-      const c = centroid(a.polygon);
-      return { text: `${a.name} · P${a.priority}`, e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n) };
-    });
-    const st = newLabelState(measure, areas);
+    const st = newLabelState(measure);
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     driver.update = (width, height) => {
@@ -652,7 +649,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         readChrome(st, stage, host);
       }
       collectLabels(st, marks, tier, focus, now, width, height);
-      addAreaLabels(st, camera, width, height);
+      addAreaLabels(st, areaLabels.anchors, camera, width, height);
       placeLabels(st, width, height);
       writeLabels(st, pool, host, tier);
     };

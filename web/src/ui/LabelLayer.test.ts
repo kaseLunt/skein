@@ -1,4 +1,6 @@
+import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
+import type { AreaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
@@ -8,6 +10,7 @@ import {
   KEY,
   type LabelState,
   type Pooled,
+  addAreaLabels,
   collectLabels,
   newLabelState,
   placeLabels,
@@ -423,5 +426,42 @@ describe('writing the labels (D8)', () => {
     expect(st.b.slot[0]).toBe(-1);
     expect(host.dataset.hiddenHigh).toBe('1');
     expect(pool[0].el.hidden).toBe(true);
+  });
+});
+
+describe('mission area labels (spec §7.5)', () => {
+  /** A map camera straight down over (500, 500), 1 m per px, on an 800 × 600 stage. */
+  function mapCamera(): THREE.OrthographicCamera {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 10_000);
+    camera.position.set(500, 5000, -500);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(500, 0, -500);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+
+  test("follow the areas the stage publishes: a new one is labelled, a pending one says so, one gone is gone", () => {
+    const st = newLabelState(measure);
+    const camera = mapCamera();
+    const areaFrame = (anchors: AreaAnchor[]) => {
+      collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+      addAreaLabels(st, anchors, camera, 800, 600);
+      placeLabels(st, 800, 600);
+      return labelsOf(st, 'area').map((l) => l.text.line1);
+    };
+    const scenario = [{ text: 'Junction watch · P2', e: 500, n: 500, u: 0 }];
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0 }];
+    expect(areaFrame(drawn)).toEqual(['Junction watch · P2', 'North arm · pending']);
+    // The same list again reuses its label texts: nothing is made per frame.
+    const texts = labelsOf(st, 'area').map((l) => l.text);
+    areaFrame(drawn);
+    expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
+    expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
+    // Applied: its priority in place of pending. After a seek back before it: gone.
+    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0 }])).toEqual(['Junction watch · P2', 'North arm · P2']);
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    // Off the stage: not labelled.
+    expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0 }])).toEqual([]);
   });
 });

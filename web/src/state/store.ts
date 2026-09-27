@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
+import { type Pending, inputName, stillPending } from '../ui/intent';
 import { followRenames } from './renames';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
@@ -53,6 +54,24 @@ export interface SkeinState {
   showToast(message: string | null): void;
   /** Counts the notices shown, so the same words shown again restart their time. */
   toastSeq: number;
+  /**
+   * Operator inputs sent and not yet applied by the ground station (spec §2: commands show as
+   * pending), oldest first. One is added when sent, takes its tick when the worker schedules it,
+   * and leaves when the event log shows the station applied it, a branch discards it, or the engine
+   * refuses it.
+   */
+  pending: Pending[];
+  /** Counts the inputs sent, naming each pending one. */
+  pendingSeq: number;
+  /**
+   * Send an operator input through the transport (spec §7.5), pending until the ground station
+   * applies it. A refusal shows the engine's reason as a notice (`Watch area refused: …`).
+   */
+  sendInput(input: OperatorInput): Promise<void>;
+  /** Drawing a priority watch area on the map (`DrawTool`). */
+  drawing: boolean;
+  /** Start drawing (on the map), or stop. */
+  setDrawing(on: boolean): void;
   /** Whether the keyboard shortcuts are listed (`?`). */
   keysOpen: boolean;
   setKeysOpen(open: boolean): void;
@@ -76,7 +95,7 @@ export interface SkeinState {
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
-  /** A branch at `tick` discarded the events after it (and the horizon). */
+  /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
   resetEvents(events: SimEvent[], tick: number): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
   setError(message: string): void;
@@ -103,6 +122,27 @@ export const useStore = create<SkeinState>()((set, get) => ({
   toast: null,
   showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
   toastSeq: 0,
+  pending: [],
+  pendingSeq: 0,
+  sendInput: async (input) => {
+    const { transport, pending, pendingSeq } = get();
+    if (!transport) return;
+    const id = pendingSeq + 1;
+    set({ pending: [...pending, { id, tick: null, input }], pendingSeq: id });
+    try {
+      const tick = await transport.send(input);
+      // Scheduled: from now its own event in the log clears it (one already there too).
+      const mine = get().pending.map((p) => (p.id === id ? { ...p, tick } : p));
+      set({ pending: stillPending(mine, get().events) });
+    } catch (e) {
+      // A new session dropped it already, and its old transport's refusal is no news.
+      if (!get().pending.some((p) => p.id === id)) return;
+      set({ pending: get().pending.filter((p) => p.id !== id) });
+      get().showToast(`${inputName(input)} refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
+  drawing: false,
+  setDrawing: (on) => set(on ? { drawing: true, viewMode: 'map' } : { drawing: false }),
   keysOpen: false,
   setKeysOpen: (keysOpen) => set({ keysOpen }),
   viewMode: 'map',
@@ -142,7 +182,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   setViewResult: (viewResult) => set({ viewResult }),
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, horizon, selection } = get();
+    const { curr, currAt, events, horizon, selection, pending } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
@@ -156,14 +196,21 @@ export const useStore = create<SkeinState>()((set, get) => ({
       events: log,
       horizon: Math.max(horizon, frame.tick),
       selection: follow(selection, log, curr?.tick, frame.tick),
+      // Its own event arrives after the worker answered its send (the worker answers first), and
+      // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
+      pending: stillPending(pending, frame.events),
       // The viewed drone's knowledge belongs to the tick it was asked at: a seek drops it until the
       // next query lands. The worker answers in order, so a query asked before the seek has landed
       // by the time its frame arrives, and none after the seek can be dropped here.
       ...(snap ? { viewResult: null } : {}),
     });
   },
-  resetEvents: (events, tick) => set({ events, horizon: tick }),
-  setSession: (transport, session) => set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null }),
+  resetEvents: (events, tick) =>
+    // The branch discards the inputs scheduled after it with the rest of that future; the input
+    // that branched is not scheduled yet.
+    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
+  setSession: (transport, session) =>
+    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

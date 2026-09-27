@@ -34,12 +34,19 @@ interface TestStore {
         kind: 'view',
         id: number,
       ): Promise<{
-        view: { id: number; tracks: { id: { origin: number; seq: number }; confirmed: boolean }[] };
+        view: {
+          id: number;
+          tracks: { id: { origin: number; seq: number }; confirmed: boolean }[];
+          intent_version: number;
+          intent: { areas: { name: string }[] };
+        };
         coverage: Uint16Array;
       } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
+    pending: { tick: number | null; input: Record<string, unknown> }[];
+    sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
@@ -686,6 +693,133 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('panel-lens')).toHaveCount(0);
   await expect(page.getByTestId('show-footprint')).toBeEnabled();
   expect(errors).toEqual([]);
+});
+
+test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await page.keyboard.press('w');
+  await expect(page.getByTestId('draw-tool')).toBeVisible();
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  for (const [dx, dy] of [
+    [0, 0],
+    [80, 0],
+    [80, 60],
+  ]) {
+    await page.mouse.click(cx + dx, cy + dy);
+  }
+  // Drawing, a click adds a vertex rather than selecting what is under it.
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Name').fill('Smoke watch');
+  await page.getByRole('button', { name: 'Place' }).click();
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  // Paused, the input waits at the ground station.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(1);
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 2 } });
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  // Applied: the station logged the three vertices drawn, relayed the new intent, and the drones hold it.
+  const logged = await page.evaluate(() => {
+    const e = window.__skeinStore.getState().events.find((x) => 'OperatorInput' in x.kind);
+    return e?.kind.OperatorInput as { AddWatchArea?: { name: string; polygon: unknown[] } } | undefined;
+  });
+  expect(logged?.AddWatchArea?.name).toBe('Smoke watch');
+  expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
+  await expect
+    .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
+    .toContain('Smoke watch');
+
+  // High priority on the track the first custodian holds: an operator track at this tick, not HIGH yet.
+  const track = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const { links: l, tracks: t } = s.curr!;
+    // TRACK_STRIDE 13: high at 11.
+    let high = -1;
+    for (let o = 0; o + 13 <= t.length; o += 13) if (t[o] === l[1] && t[o + 1] === l[2]) high = t[o + 11];
+    s.select({ kind: 'track', origin: l[1], seq: l[2] });
+    return { origin: l[1], seq: l[2], high };
+  });
+  expect(track.high).toBe(0);
+  const button = page.getByTestId('high-priority');
+  await expect(button).toHaveText('Set high priority');
+  await page.keyboard.press('h');
+  await expect(button).toHaveText('Pending…');
+  await expect(button).toBeDisabled();
+  // Paused, it stays pending; the frame's HIGH flag has not moved.
+  await page.waitForTimeout(1200);
+  await expect(button).toHaveText('Pending…');
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect(button).toHaveText('Clear high priority');
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  // The station applied it: the selected track (renames followed) is HIGH in the frame.
+  const high = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const { origin, seq } = s.selection as { origin: number; seq: number };
+    const t = s.curr!.tracks;
+    for (let o = 0; o + 13 <= t.length; o += 13) if (t[o] === origin && t[o + 1] === seq) return t[o + 11];
+    return -1;
+  });
+  expect(high).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending", async ({
+  page,
+}) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // In the view: two distinct vertices (a third click on the second) do not close into an area.
+  await page.keyboard.press('w');
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  for (const [dx, dy] of [
+    [0, 0],
+    [80, 0],
+    [80, 0],
+  ]) {
+    await page.mouse.click(cx + dx, cy + dy);
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('draw-tool')).toBeVisible();
+  await expect(page.getByLabel('Name')).toHaveCount(0);
+  // Esc cancels the drawing; nothing was sent.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  // Sent anyway, two vertices: the engine refuses it.
+  const line = watchAreaInput(
+    'Line',
+    [
+      { e: 1000, n: 1000 },
+      { e: 1600, n: 1000 },
+    ],
+    2,
+  );
+  const pending = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.sendInput(input);
+    return window.__skeinStore.getState().pending.length;
+  }, line);
+  expect(pending).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: AddWatchArea.polygon needs at least 3 vertices, found 2');
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

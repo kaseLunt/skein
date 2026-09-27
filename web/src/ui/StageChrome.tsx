@@ -14,16 +14,19 @@ function formatMeters(m: number): string {
 /**
  * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
  * frame in its colour for the two lenses that are not the operator picture, and the lens switch; a
- * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective) and
- * the Map · 3D switch. The compass and the scale bar follow the camera by writing to the DOM
- * directly, only when a value changed, never through React. Each piece is marked `data-chrome`: the
- * label layer keeps its labels out from under it (the frame, round the stage's edge, is not).
+ * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective),
+ * the `Watch area` button that starts drawing one (spec §7.5) and the Map · 3D switch. The compass
+ * and the scale bar follow the camera by writing to the DOM directly, only when a value changed,
+ * never through React. Each piece is marked `data-chrome`: the label layer keeps its labels out from
+ * under it (the frame, round the stage's edge, is not).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  const drawing = useStore((s) => s.drawing);
+  const setDrawing = useStore((s) => s.setDrawing);
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
@@ -71,6 +74,16 @@ export function StageChrome() {
         <div ref={bar} className="bar" data-testid="scale-bar" />
         <span ref={barLabel} data-testid="scale-label" />
       </div>
+      <button
+        type="button"
+        className="draw-button"
+        aria-pressed={drawing}
+        onClick={() => setDrawing(!drawing)}
+        title="Draw a priority watch area (W)"
+        data-chrome
+      >
+        Watch area
+      </button>
       <div className="segmented mode-switch" role="group" aria-label="View" data-chrome>
         <button type="button" aria-pressed={mode === 'map'} onClick={() => setViewMode('map')} title="Tactical map (M)">
           Map

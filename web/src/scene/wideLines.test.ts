@@ -1,6 +1,6 @@
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
-import { areaStyle } from './Areas';
+import { PENDING_DASH_PX, areaStyle } from './Areas';
 import { LINK_STYLES } from './Links';
 import { ROAD_STYLE } from './Roads';
 import { STALK_STYLE } from './Stalks';
@@ -8,7 +8,7 @@ import { SYMBOL_RENDER_ORDER } from './Symbols';
 import { TRACK_STYLES } from './Tracks';
 import { LINE_PX } from './lineWidths';
 import { COLORS, MASK_INK } from './palette';
-import { type WideLines, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
+import { type WideLines, scaleDashes, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
 
 const style = { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false };
 
@@ -88,6 +88,28 @@ describe('wideLines', () => {
     expect([instances(w).version, colors.version]).toEqual([positionVersion + 1, colorVersion + 1]);
     // A single-colour layer has no colour buffer.
     expect(wideLines(1, style).colors).toBeNull();
+  });
+
+  test('a pending area is dashed in screen pixels, in the colour, width and order of the area it will be, at opacity 1', () => {
+    // Two pieces of an outline, 30 m and 40 m long.
+    const segs = new Float32Array([0, 0, 0, 30, 0, 0, 30, 0, 0, 30, 0, -40]);
+    for (const priority of [1, 2]) {
+      const solid = staticWideLines(segs, areaStyle(priority));
+      const dashed = staticWideLines(segs, areaStyle(priority, true));
+      expect([solid.material.dashed, dashed.material.dashed]).toEqual([false, true]);
+      // Joined from short pieces it stays opaque, so overlapping caps cannot bead; its colour is premixed.
+      expect(dashed.material.opacity).toBe(1);
+      expect(dashed.material.color.getHex()).toBe(solid.material.color.getHex());
+      expect(dashed.material.linewidth).toBe(solid.material.linewidth);
+      expect(dashed.line.renderOrder).toBe(solid.line.renderOrder);
+      expect([dashed.material.dashSize, dashed.material.gapSize]).toEqual([PENDING_DASH_PX.on, PENDING_DASH_PX.gap]);
+      // The distance along the outline runs on from piece to piece, so the dashes do too.
+      const d = (dashed.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute).data;
+      expect(Array.from(d.array)).toEqual([0, 30, 30, 70]);
+      // Metres to pixels at the scale shown: the dashes keep their length on screen at any zoom.
+      scaleDashes(dashed, 12.5);
+      expect(dashed.material.dashScale).toBe(1 / 12.5);
+    }
   });
 
   test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < stalk < link < ellipse < leader < symbol', () => {

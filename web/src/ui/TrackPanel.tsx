@@ -3,10 +3,32 @@ import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { FRESH_S, STALE_S, staleness } from '../scene/palette';
 import { useStore } from '../state/store';
+import { TRACK, TRACK_STRIDE } from '../transport/frame';
+import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
+import { pendingForTrack } from './intent';
 import { trackHistory } from './trackHistory';
 import { custodyText, trackSnapshot } from './trackSnapshot';
 import { shallowEqual, useSampled } from './useSampled';
+
+/**
+ * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
+ * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
+ * until it applies it; while one is pending for the track, nothing more is sent.
+ */
+export function toggleHighPriority(): void {
+  const { selection, curr, pending, sendInput } = useStore.getState();
+  if (selection?.kind !== 'track' || !curr || pendingForTrack(pending, selection.origin, selection.seq)) return;
+  const t = curr.tracks;
+  for (let o = 0; o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
+    if (t[o + TRACK.origin] !== selection.origin || t[o + TRACK.seq] !== selection.seq) continue;
+    void sendInput(trackPriorityInput(selection, t[o + TRACK.high] !== 1));
+    return;
+  }
+}
+
+/** `2 slots`, `1 slot`. */
+const slotsText = (n: number) => `${n} slot${n === 1 ? '' : 's'}`;
 
 /** The glyph's box, px, and the room its 2σ ellipse's major axis fills. */
 const GLYPH_PX = 80;
@@ -40,10 +62,24 @@ function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number
  * and age, its custodian's NIS and its custody history from the event log. It says "custodians"
  * rather than "contributing drones": the fusion sources are not exported (design direction,
  * Appendix A.6). The custodians come from the custody links, drone state in every lens (plan
- * departure 5). Figures change at 2 Hz.
+ * departure 5). At its foot, the operator's high priority for the track (§7.5): set or cleared
+ * with the button or `H`, pending until the ground station applies it. Figures change at 2 Hz.
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
-  const t = useSampled(() => trackSnapshot(useStore.getState().curr, origin, seq), 2, shallowEqual);
+  // The track and whether a priority input for it is pending, sampled together: once the station
+  // applies the input, the button leaves "Pending…" in the same sample the HIGH flag and its slots
+  // change, never showing the old flag in between.
+  const t = useSampled(
+    () => {
+      const s = useStore.getState();
+      return { ...trackSnapshot(s.curr, origin, seq), waiting: pendingForTrack(s.pending, origin, seq) };
+    },
+    2,
+    shallowEqual,
+  );
+  // At once when sent: the press is answered without waiting for the next sample.
+  const sent = useStore((s) => pendingForTrack(s.pending, origin, seq));
+  const waiting = sent || t.waiting;
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
   const events = useSampled(() => useStore.getState().events, 2);
@@ -126,6 +162,16 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
           ))}
         </ul>
       </section>
+      {/*
+       * The operator's priority for this track (spec §7.5), sent through the ground station and
+       * pending until it applies it (§2). The slots are the engine's, as the custodian count above.
+       */}
+      <footer className="panel-foot priority">
+        {t.high && <p data-testid="high-line">HIGH PRIORITY · {slotsText(t.slots)}</p>}
+        <button type="button" data-testid="high-priority" disabled={waiting} onClick={toggleHighPriority} title="H">
+          {waiting ? 'Pending…' : t.high ? 'Clear high priority' : 'Set high priority'}
+        </button>
+      </footer>
     </>
   );
 }

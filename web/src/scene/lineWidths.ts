@@ -35,4 +35,9 @@ export const LINE_PX = {
    * grid, so each mark is its full colour rather than a blend with the panel.
    */
   eventMark: 2,
+  /**
+   * The watch area being drawn (`DrawTool`), dashed over the map until it is placed: whole pixels,
+   * as wide as a priority-2 outline.
+   */
+  drawOutline: 2,
 } as const;

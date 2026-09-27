@@ -475,6 +475,98 @@ test('@capture the Truth lens up close: a ghost, its error line and the track th
   console.log(`truth: V${start.vehicle + 1}, ${start.error.toFixed(1)} m from its track, shown at ${await mpp()} m per px`);
 });
 
+interface InputStore {
+  getState(): {
+    curr: { tick: number; links: Float32Array; tracks: Float32Array } | null;
+    pending: unknown[];
+    viewResult: { view: { id: number; tick: number; intent_version: number; intent: { areas: { name: string }[] } } } | null;
+    pause(): void;
+    play(): void;
+    select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
+  };
+}
+
+test('@capture operator inputs: drawing a watch area, pending then applied, high priority, and a drone that has the area', async ({ page }) => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+  await openAt(page, 3100);
+  // A watch area over open ground north-east of the ground station, clear of the busy valley, so its
+  // label has room and the searching drones re-routing to it show.
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width * 0.62, stage.y + stage.height * 0.3];
+  await page.keyboard.press('w');
+  for (const [dx, dy] of [
+    [-70, -50],
+    [60, -60],
+    [80, 40],
+  ]) {
+    await page.mouse.click(cx + dx, cy + dy);
+  }
+  await page.mouse.move(cx - 40, cy + 70);
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-draw.png') });
+  await page.mouse.click(cx - 40, cy + 70);
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Name').fill('Ridge watch');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-draw-popover.png') });
+  await page.getByRole('button', { name: 'Place' }).click();
+  // Paused: pending at the ground station, dashed and labelled so.
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-pending.png') });
+  const crop = { x: Math.max(stage.x, cx - 160), y: Math.max(stage.y, cy - 130), width: 320, height: 260 };
+  writeFileSync(join(OUT, 'valley-watch-3100-pending-2x.png'), await magnify(page, await page.screenshot({ clip: crop }), 2));
+  console.log(`pending: ${await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pending.length)}`);
+  console.log(`labels: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ')}`);
+  // Played until the station applies it, then on a few seconds: solid, with its priority.
+  await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().play());
+  await page.waitForFunction(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pending.length === 0);
+  await page.waitForTimeout(5000);
+  await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pause());
+  await page.waitForTimeout(800);
+  const applied = await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().curr!.tick);
+  await page.screenshot({ path: join(OUT, 'valley-watch-applied.png') });
+  writeFileSync(join(OUT, 'valley-watch-applied-2x.png'), await magnify(page, await page.screenshot({ clip: crop }), 2));
+  console.log(`applied, shown at tick ${applied}: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ')}`);
+
+  // High priority on the track the first custodian holds: set, pending, applied.
+  const track = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
+    const l = s.curr!.links;
+    s.select({ kind: 'track', origin: l[1], seq: l[2] });
+    return { origin: l[1], seq: l[2] };
+  });
+  await page.waitForTimeout(1200);
+  const panel = (await page.getByTestId('panel').boundingBox())!;
+  await page.screenshot({ path: join(OUT, 'valley-watch-track-set-high.png'), clip: panel });
+  await page.keyboard.press('h');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-track-high-pending.png'), clip: panel });
+  await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().play());
+  await page.getByTestId('high-priority').filter({ hasText: 'Clear high priority' }).waitFor();
+  await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().pause());
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(OUT, 'valley-watch-track-high-applied.png'), clip: panel });
+  await page.screenshot({ path: join(OUT, 'valley-watch-track-high-applied-stage.png') });
+  console.log(`T${track.origin}.${track.seq}: ${await page.getByTestId('custody-count').textContent()}; ${await page.getByTestId('high-line').textContent()}`);
+
+  // View as the first custodian: the areas drawn are its own copy of the intent, the new one included.
+  const viewed = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
+    const id = s.curr!.links[0];
+    s.select({ kind: 'drone', id });
+    return id;
+  });
+  await page.keyboard.press('3');
+  await page.waitForFunction(
+    () => ((window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().viewResult?.view.intent.areas.length ?? 0) > 0,
+  );
+  await page.waitForTimeout(1200);
+  await page.screenshot({ path: join(OUT, 'valley-watch-view-received.png') });
+  const heard = await page.evaluate(() => (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().viewResult!.view);
+  console.log(`View as D${viewed}: intent version ${heard.intent_version}, areas ${heard.intent.areas.map((a) => a.name).join(', ')}`);
+});
+
 /** What the label layer shows now: its tier, its labels and the leader lines drawn. */
 async function labelStats(page: Page) {
   return page.evaluate(() => {

@@ -1,11 +1,16 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import type { MissionArea, SessionInfo } from '../transport/types';
-import { drapedLoop } from './areaLines';
+import { useStore } from '../state/store';
+import type { SessionInfo } from '../transport/types';
+import { type ShownArea, areaLabel, lastEventTick, stageAreas } from '../ui/intent';
+import { useSampled } from '../ui/useSampled';
+import { centroid, drapedLoop } from './areaLines';
+import { view } from './CameraRig';
 import { heightAt } from './coords';
+import { frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { premixed } from './palette';
-import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, staticWideLines } from './wideLines';
+import { type WideLineStyle, type WideLines, disposeWideLines, scaleDashes, showWideLines, staticWideLines } from './wideLines';
 
 /** Area outlines float this far above the terrain under them, m, as roads do. */
 const LIFT_M = 8;
@@ -17,14 +22,21 @@ const STEP_M = 25;
  * `readability.test.ts` checks it.
  */
 const INTENT_MIX = { low: 0.65, high: 0.85 };
+/**
+ * A pending area's dashes, px on screen at any zoom: the outline the ground station has not applied
+ * yet. The draw tool's outline, not yet placed, is dashed the same.
+ */
+export const PENDING_DASH_PX = { on: 8, gap: 6 } as const;
+/** How often the View-as lens's intent is read from the display frame for the areas, Hz. */
+const INTENT_HZ = 4;
 
 /**
  * A priority-2 area differs from a priority-1 area by chroma, not hue (design direction §4):
  * thicker, and a stronger mix of the intent colour. Joined from short pieces, the outline is drawn
  * at full opacity in the premixed colour, so overlapping segment caps cannot bead; it draws after
- * the roads and before the custody links.
+ * the roads and before the custody links. A pending area is the same line, dashed.
  */
-export function areaStyle(priority: number): WideLineStyle {
+export function areaStyle(priority: number, pending = false): WideLineStyle {
   const high = priority >= 2;
   return {
     color: premixed('intent', high ? INTENT_MIX.high : INTENT_MIX.low, 'terrainLit'),
@@ -32,25 +44,84 @@ export function areaStyle(priority: number): WideLineStyle {
     opacity: 1,
     renderOrder: 3,
     depthTest: true,
+    ...(pending ? { dash: PENDING_DASH_PX } : {}),
   };
 }
 
-function outline(area: MissionArea, session: SessionInfo): WideLines {
-  const { header, heights } = session.terrain;
-  const segs = drapedLoop(area.polygon, STEP_M, LIFT_M, (e, n) => heightAt(header, heights, e, n));
-  return staticWideLines(segs, areaStyle(area.priority));
+/** A mission area's label: its text and where it stands (ENU m), on the ground at the polygon's vertex mean. */
+export interface AreaAnchor {
+  text: string;
+  e: number;
+  n: number;
+  u: number;
 }
 
-/** The scenario's mission areas (spec §5.5), draped on the terrain in the intent colour (§7.2). */
+/**
+ * The labels of the areas drawn now, published for the label layer (`LabelLayer` reads it every
+ * frame). The list is replaced, never changed in place, when the areas drawn change.
+ */
+export const areaLabels: { anchors: AreaAnchor[] } = { anchors: [] };
+
+function outline(shown: ShownArea, session: SessionInfo): WideLines {
+  const { header, heights } = session.terrain;
+  const segs = drapedLoop(shown.area.polygon, STEP_M, LIFT_M, (e, n) => heightAt(header, heights, e, n));
+  return staticWideLines(segs, areaStyle(shown.area.priority, shown.state === 'pending'));
+}
+
+function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
+  const { header, heights } = session.terrain;
+  const c = centroid(shown.area.polygon);
+  return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n) };
+}
+
+/** What makes the drawn areas differ: each one's state, name, priority and outline. */
+function signatureOf(list: ShownArea[]): string {
+  return list.map(({ area, state }) => `${state}|${area.name}|${area.priority}|${area.polygon.map((p) => `${p.e},${p.n}`).join(' ')}`).join(';');
+}
+
+/**
+ * The mission areas (spec §5.5, §7.2) and the operator's watch areas (§7.5), draped on the terrain
+ * in the intent colour, as the lens has them (`stageAreas`): in Picture and Truth, those the ground
+ * station applied by the tick shown, solid, and the operator's pending ones, dashed; under View as,
+ * those in the viewed drone's own copy of the intent. Outlines and labels are rebuilt only when the
+ * set of areas drawn changes, never per frame; the tick shown is followed through the latest event
+ * it has reached, which moves only when an event arrives or a seek crosses one.
+ */
 export function Areas({ session }: { session: SessionInfo }) {
-  const lines = useMemo(() => (session.scenario.areas ?? []).map((a) => outline(a, session)), [session]);
-  useEffect(() => () => lines.forEach(disposeWideLines), [lines]);
+  const lens = useStore((s) => s.lens);
+  const events = useStore((s) => s.events);
+  const pending = useStore((s) => s.pending);
+  const reached = useStore((s) => lastEventTick(s.events, s.curr?.tick ?? 0));
+  // Under View as, the display frame holds the viewed drone's own intent (null in the other lenses).
+  const intent = useSampled(() => frameCache.intent, INTENT_HZ);
+  const scenario = session.scenario.areas;
+  const list = useMemo(
+    () => stageAreas(scenario ?? [], { lens, events, tick: reached, pending, intent }),
+    [scenario, lens, events, reached, pending, intent],
+  );
+  // Rebuilt when what is drawn changes (the signature), not whenever the list is recomputed.
+  const signature = signatureOf(list);
+  const drawn = useMemo(
+    () => ({ lines: list.map((a) => outline(a, session)), anchors: list.map((a) => anchor(a, session)) }),
+    [signature, session],
+  );
+  useEffect(() => {
+    areaLabels.anchors = drawn.anchors;
+    return () => {
+      drawn.lines.forEach(disposeWideLines);
+      if (areaLabels.anchors === drawn.anchors) areaLabels.anchors = [];
+    };
+  }, [drawn]);
   useFrame((state) => {
-    for (let i = 0; i < lines.length; i++) showWideLines(lines[i], lines[i].capacity, state.size.width, state.size.height);
+    const lines = drawn.lines;
+    for (let i = 0; i < lines.length; i++) {
+      showWideLines(lines[i], lines[i].capacity, state.size.width, state.size.height);
+      if (lines[i].material.dashed) scaleDashes(lines[i], view.mpp);
+    }
   });
   return (
     <>
-      {lines.map((w, i) => (
+      {drawn.lines.map((w, i) => (
         <primitive key={i} object={w.line} />
       ))}
     </>

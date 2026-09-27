@@ -1,0 +1,190 @@
+import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { PENDING_DASH_PX } from '../scene/Areas';
+import { view } from '../scene/CameraRig';
+import { heightAt } from '../scene/coords';
+import { groundAt, screenOf } from '../scene/groundPick';
+import { LINE_PX } from '../scene/lineWidths';
+import { useStore } from '../state/store';
+import { watchAreaInput } from '../transport/inputs';
+import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
+import { type Pending, placeable } from './intent';
+
+/** A click this close to the first vertex closes the outline, px. */
+const CLOSE_PX = 10;
+/** A vertex's square, px. */
+const VERTEX_PX = 6;
+/** The place popover stands this far right of the last vertex, px, and this far inside the stage's edges. */
+const POPOVER_OFFSET_PX = 12;
+const POPOVER_MARGIN_PX = 16;
+/** Room kept for the popover inside the stage, px: about its size. */
+const POPOVER_W_PX = 340;
+const POPOVER_H_PX = 48;
+
+/**
+ * The pointer on the map while drawing: the stage (`Scene`) hands each click, not a drag, to the
+ * drawing, and keeps where the pointer is, px from the stage's top left. A drag still pans and the
+ * wheel still zooms, so the operator can move the map while drawing.
+ */
+export const drawClicks: { add: ((x: number, y: number) => void) | null; x: number; y: number } = { add: null, x: NaN, y: NaN };
+
+/**
+ * Draw a priority watch area (spec §7.5). `W`, or the stage's `Watch area` button, switches to the
+ * map and starts; each click adds a vertex on the ground under the pointer; Enter, or a click on the
+ * first vertex, closes the outline; a popover takes the priority (1 or 2) and a name, and `Place`
+ * sends it through the ground station, where it pends until applied (§2). Esc cancels.
+ */
+export function DrawTool({ session }: { session: SessionInfo }) {
+  const drawing = useStore((s) => s.drawing);
+  // Mounted afresh for each drawing, so every one starts empty.
+  return drawing ? <Drawing session={session} /> : null;
+}
+
+function Drawing({ session }: { session: SessionInfo }) {
+  const setDrawing = useStore((s) => s.setDrawing);
+  const [points, setPoints] = useState<Vec2[]>([]);
+  const [closed, setClosed] = useState(false);
+  const [priority, setPriority] = useState(2);
+  const [name, setName] = useState('');
+  const svg = useRef<SVGSVGElement>(null);
+  const popover = useRef<HTMLFormElement>(null);
+  const shape = useRef({ points, closed });
+  const { header, heights } = session.terrain;
+  const ground = (e: number, n: number) => heightAt(header, heights, e, n);
+
+  useEffect(() => {
+    shape.current = { points, closed };
+  }, [points, closed]);
+
+  // A vertex's position on the stage now, px.
+  const onStage = (p: Vec2): [number, number] =>
+    view.camera ? screenOf(view.camera, p.e, p.n, heightAt(header, heights, p.e, p.n), view.width, view.height) : [0, 0];
+
+  // Clicks on the map add vertices; one on the first vertex closes the outline.
+  useEffect(() => {
+    drawClicks.add = (x, y) => {
+      if (closed || !view.camera) return;
+      if (points.length >= 3 && placeable(points)) {
+        const [fx, fy] = onStage(points[0]);
+        if (Math.hypot(fx - x, fy - y) <= CLOSE_PX) {
+          setClosed(true);
+          return;
+        }
+      }
+      const p = groundAt(view.camera, x, y, view.width, view.height, ground);
+      if (p) setPoints([...points, p]);
+    };
+    return () => {
+      drawClicks.add = null;
+    };
+  });
+
+  // Enter closes an outline that can be placed (Esc, a shortcut, cancels).
+  useEffect(() => {
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key !== 'Enter' || closed || !placeable(points)) return;
+      // Not also a press of the button that has focus, nor a submit of the popover this opens.
+      e.preventDefault();
+      setClosed(true);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [closed, points]);
+
+  // The outline and the popover follow the camera: re-projected every display frame while drawing,
+  // written to the DOM directly. A modal tool, it allocates as it does.
+  useEffect(() => {
+    let frame = 0;
+    const draw = () => {
+      frame = requestAnimationFrame(draw);
+      const el = svg.current;
+      if (!el || !view.camera) return;
+      const { points: pts, closed: shut } = shape.current;
+      const xy = pts.map(onStage);
+      // Open, the outline runs on to the pointer: where the next click puts a vertex.
+      const pointer: [number, number][] = xy.length > 0 && Number.isFinite(drawClicks.x) ? [[drawClicks.x, drawClicks.y]] : [];
+      const line = shut ? [...xy, xy[0]] : [...xy, ...pointer];
+      el.querySelector('polyline')?.setAttribute('points', line.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '));
+      el.querySelectorAll('rect').forEach((r, i) => {
+        const p = xy[i];
+        if (!p) return;
+        r.setAttribute('x', (p[0] - VERTEX_PX / 2).toFixed(1));
+        r.setAttribute('y', (p[1] - VERTEX_PX / 2).toFixed(1));
+      });
+      const form = popover.current;
+      if (form && xy.length > 0) {
+        const [left, top] = popoverAt(xy[xy.length - 1]);
+        const [l, t] = [`${left.toFixed(1)}px`, `${top.toFixed(1)}px`];
+        if (form.style.left !== l) form.style.left = l;
+        if (form.style.top !== t) form.style.top = t;
+      }
+    };
+    draw();
+    return () => {
+      cancelAnimationFrame(frame);
+      drawClicks.x = NaN;
+      drawClicks.y = NaN;
+    };
+    // Started once per drawing: the loop reads the outline from `shape`.
+  }, []);
+
+  const place = (e: FormEvent) => {
+    e.preventDefault();
+    const { events, pending, sendInput } = useStore.getState();
+    const input = watchAreaInput(name.trim() || defaultName(events, pending), points, priority);
+    setDrawing(false);
+    void sendInput(input);
+  };
+  const cancelOnEsc = (e: KeyboardEvent) => {
+    if (e.key === 'Escape') setDrawing(false);
+  };
+
+  const last = points[points.length - 1];
+  const [left, top] = last ? popoverAt(onStage(last)) : [0, 0];
+  return (
+    <div className="draw-tool" data-testid="draw-tool">
+      <div className="draw-banner" data-chrome>
+        {closed ? 'Name the watch area and place it · Esc to cancel' : 'Drawing a watch area · click to add points · Enter to finish · Esc to cancel'}
+      </div>
+      <svg ref={svg} className="draw-outline" aria-hidden="true">
+        <polyline fill="none" strokeWidth={LINE_PX.drawOutline} strokeDasharray={`${PENDING_DASH_PX.on} ${PENDING_DASH_PX.gap}`} />
+        {points.map((_, i) => (
+          <rect key={i} width={VERTEX_PX} height={VERTEX_PX} />
+        ))}
+      </svg>
+      {closed && (
+        <form ref={popover} className="draw-popover" style={{ left, top }} onSubmit={place} onKeyDown={cancelOnEsc} aria-label="Place the watch area" data-chrome>
+          <span className="muted">Priority</span>
+          <div className="segmented" role="group" aria-label="Priority">
+            {[1, 2].map((p) => (
+              <button key={p} type="button" aria-pressed={priority === p} onClick={() => setPriority(p)}>
+                P{p}
+              </button>
+            ))}
+          </div>
+          <input aria-label="Name" placeholder={defaultNameNow()} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
+          <button type="submit">Place</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** The popover's corner for a last vertex at `at`, px: to its right, kept inside the stage. */
+function popoverAt(at: [number, number]): [number, number] {
+  const left = Math.max(POPOVER_MARGIN_PX, Math.min(at[0] + POPOVER_OFFSET_PX, view.width - POPOVER_W_PX - POPOVER_MARGIN_PX));
+  const top = Math.max(POPOVER_MARGIN_PX, Math.min(at[1] - POPOVER_H_PX / 2, view.height - POPOVER_H_PX - POPOVER_MARGIN_PX));
+  return [left, top];
+}
+
+/** The name an unnamed area takes: `Watch area N`, N one more than the operator's areas so far. */
+function defaultName(events: SimEvent[], pending: Pending[]): string {
+  let n = 1;
+  for (const e of events) if ('OperatorInput' in e.kind && 'AddWatchArea' in e.kind.OperatorInput) n++;
+  for (const p of pending) if ('AddWatchArea' in p.input) n++;
+  return `Watch area ${n}`;
+}
+
+function defaultNameNow(): string {
+  const { events, pending } = useStore.getState();
+  return defaultName(events, pending);
+}

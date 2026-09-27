@@ -1,10 +1,20 @@
-import { beforeEach, describe, expect, test } from 'vitest';
+import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, SimEvent } from '../transport/types';
+import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { followRenames } from './renames';
 import { RATES, applyBranch, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
+
+const triangle = [
+  { e: 1000, n: 1000 },
+  { e: 1600, n: 1000 },
+  { e: 1600, n: 1600 },
+];
+
+/** A transport whose `send` is `send`; nothing else is called. */
+const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
 
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1): Frame {
   const none = new Float32Array(0);
@@ -37,6 +47,7 @@ describe('the store', () => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
     useStore.setState({ horizon: 0, toast: null, keysOpen: false });
+    useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
   });
 
   test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
@@ -181,6 +192,73 @@ describe('the store', () => {
     s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
     expect(useStore.getState().droneInfo?.id).toBe(4);
     expect(useStore.getState().nisSamples).toEqual([1.5]);
+  });
+
+  test('an operator input is pending from its send until the event log shows the station applied it (spec §2)', async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100, [], 0), 0);
+    const send = vi.fn(() => Promise.resolve(3101));
+    useStore.setState({ transport: transportWith(send) });
+    const input = watchAreaInput('Junction west', triangle, 1);
+    const sent = s.sendInput(input);
+    // Shown at once, before the worker has answered with its tick.
+    expect(useStore.getState().pending).toMatchObject([{ tick: null, input }]);
+    await sent;
+    expect(send).toHaveBeenCalledWith(input);
+    expect(useStore.getState().pending).toMatchObject([{ tick: 3101, input }]);
+    // Paused, nothing is applied: it keeps waiting at the ground station.
+    s.receiveFrame(frame(3100, [], 0), 100);
+    // Another input applied at its tick is not this one.
+    s.receiveFrame(frame(3101, [{ tick: 3101, kind: { OperatorInput: trackPriorityInput({ origin: 2, seq: 3 }, true) } }]), 200);
+    expect(useStore.getState().pending).toHaveLength(1);
+    // Its own event, decoded from the engine's log: applied.
+    const echoed = JSON.parse(JSON.stringify(input)) as OperatorInput;
+    s.receiveFrame(frame(3102, [{ tick: 3101, kind: { OperatorInput: echoed } }]), 300);
+    expect(useStore.getState().pending).toEqual([]);
+    expect(useStore.getState().toast).toBeNull();
+  });
+
+  test("an input the engine refuses shows the engine's reason and is no longer pending", async () => {
+    const s = useStore.getState();
+    const reason = 'AddWatchArea.polygon needs at least 3 vertices, found 2';
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
+    const sent = s.sendInput(watchAreaInput('Line', triangle.slice(0, 2), 2));
+    expect(useStore.getState().pending).toHaveLength(1);
+    await sent;
+    expect(useStore.getState().pending).toEqual([]);
+    expect(useStore.getState().toast).toBe(`Watch area refused: ${reason}`);
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error('no simulation is loaded'))) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: no simulation is loaded');
+  });
+
+  test('a branch discards the pending inputs it discards from the timeline; one not yet scheduled stays', async () => {
+    const s = useStore.getState();
+    useStore.setState({ transport: transportWith(() => Promise.resolve(3101)) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    let answer: (tick: number) => void = () => {};
+    useStore.setState({ transport: transportWith(() => new Promise<number>((resolve) => (answer = resolve))) });
+    const second = s.sendInput(trackPriorityInput({ origin: 2, seq: 4 }, true));
+    // The seek back to 1,000 and the second input: the worker branches before it answers.
+    s.resetEvents([], 1000);
+    expect(useStore.getState().pending.map((p) => p.tick)).toEqual([null]);
+    answer(1001);
+    await second;
+    expect(useStore.getState().pending.map((p) => p.tick)).toEqual([1001]);
+  });
+
+  test('drawing a watch area switches to the map; a new session drops the drawing and the pending inputs', async () => {
+    const s = useStore.getState();
+    s.setViewMode('3d');
+    s.setDrawing(true);
+    expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([true, 'map']);
+    s.setDrawing(false);
+    expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([false, 'map']);
+    useStore.setState({ transport: transportWith(() => Promise.resolve(11)) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    s.setDrawing(true);
+    s.setSession(transportWith(() => Promise.resolve(1)), {} as SessionInfo);
+    expect([useStore.getState().drawing, useStore.getState().pending]).toEqual([false, []]);
   });
 
   test('NIS samples: one per new tick for the queried drone, afresh for another drone or a new selection', () => {
