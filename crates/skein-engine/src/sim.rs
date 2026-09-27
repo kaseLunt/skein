@@ -154,6 +154,11 @@ pub enum SimError {
     },
     /// An operator input the engine cannot apply, with the reason (`OperatorInput::validate`).
     InvalidInput(String),
+    /// An operator input for a tick after the run's last: the run never steps there.
+    InputAfterEnd {
+        tick: u64,
+        last: u64,
+    },
     Snapshot(String),
 }
 
@@ -167,6 +172,10 @@ impl std::fmt::Display for SimError {
                 )
             }
             Self::InvalidInput(m) => write!(f, "invalid operator input: {m}"),
+            Self::InputAfterEnd { tick, last } => write!(
+                f,
+                "the run ends at tick {last}; an input for tick {tick} would never be applied"
+            ),
             Self::Snapshot(m) => write!(f, "snapshot: {m}"),
         }
     }
@@ -341,11 +350,29 @@ impl Sim {
         self.state.pending.clear();
     }
 
-    /// The one way into the pending queue: refuses an input `OperatorInput::validate` rejects (a
+    /// Whether `apply` would take `input` now, without queueing it: a caller that must not act on
+    /// a refused input (the worker branches the timeline for an input after a seek) asks first.
+    pub fn check_input(&self, input: &OperatorInput) -> Result<(), SimError> {
+        self.admit(input, self.state.tick + 1)
+    }
+
+    /// An input the engine can apply at `tick`: one `OperatorInput::validate` accepts (a
     /// non-finite watch area would otherwise differ from itself and make the station rebroadcast
-    /// its intent every step), else queues it after the inputs already due at its tick.
+    /// its intent every step), for a tick the run reaches (it steps up to `duration_ticks` and no
+    /// further, so a later input would wait for ever).
+    fn admit(&self, input: &OperatorInput, tick: u64) -> Result<(), SimError> {
+        input.validate().map_err(SimError::InvalidInput)?;
+        let last = self.duration_ticks();
+        if tick > last {
+            return Err(SimError::InputAfterEnd { tick, last });
+        }
+        Ok(())
+    }
+
+    /// The one way into the pending queue: refuses an input `admit` refuses, else queues it after
+    /// the inputs already due at its tick.
     fn insert_pending(&mut self, s: ScheduledInput) -> Result<(), SimError> {
-        s.input.validate().map_err(SimError::InvalidInput)?;
+        self.admit(&s.input, s.tick)?;
         let at = self.state.pending.partition_point(|p| p.tick <= s.tick);
         self.state.pending.insert(at, s);
         Ok(())
@@ -1384,6 +1411,54 @@ mod tests {
             s.state.station.intent(),
             &skein_model::mission::MissionIntent::default()
         );
+    }
+
+    #[test]
+    fn the_engine_refuses_an_input_the_run_would_never_apply() {
+        // The run steps up to its last tick and no further, so an input for the tick after it
+        // would wait for ever (the view would show it pending for ever).
+        let mut s = sim(1);
+        let last = s.duration_ticks();
+        s.state.tick = last - 1;
+        // The last tick is stepped: an input for it applies.
+        assert_eq!(s.check_input(&area(1.0, 1.0)), Ok(()));
+        assert_eq!(s.apply(area(1.0, 1.0)).unwrap().tick, last);
+        s.state.tick = last;
+        let after = SimError::InputAfterEnd {
+            tick: last + 1,
+            last,
+        };
+        assert_eq!(s.check_input(&area(2.0, 2.0)), Err(after.clone()));
+        assert_eq!(s.apply(area(2.0, 2.0)), Err(after.clone()));
+        assert_eq!(
+            after.to_string(),
+            format!(
+                "the run ends at tick {last}; an input for tick {} would never be applied",
+                last + 1
+            )
+        );
+        // Replay is held to the same bound.
+        assert_eq!(
+            s.schedule(ScheduledInput {
+                tick: last + 5,
+                input: area(3.0, 3.0),
+            }),
+            Err(SimError::InputAfterEnd {
+                tick: last + 5,
+                last
+            })
+        );
+        // A content refusal still names the content.
+        let line = OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "Line".into(),
+            priority: 2.0,
+            polygon: vec![Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)],
+        });
+        assert!(matches!(
+            s.check_input(&line),
+            Err(SimError::InvalidInput(_))
+        ));
+        assert_eq!(s.pending_inputs().len(), 1);
     }
 
     /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check

@@ -100,11 +100,13 @@ impl WasmSim {
         Ok(self.sim.apply(input).map_err(js_err)?.tick)
     }
 
-    /// Check an operator input (serde JSON) without applying it.
+    /// Check an operator input (serde JSON) without applying it: its content, and that the run
+    /// reaches the tick it would be scheduled for.
     #[wasm_bindgen(js_name = checkInput)]
     pub fn check_input(&self, input_json: &str) -> Result<(), JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
-        input.validate().map_err(js_err)
+        input.validate().map_err(js_err)?;
+        self.sim.check_input(&input).map_err(js_err)
     }
 
     #[wasm_bindgen(js_name = scheduleInput)]
