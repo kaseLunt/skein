@@ -3,8 +3,8 @@ import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { followRenames } from './renames';
 
-/** Ticks per second for 1×, 4× and 16× playback. */
-export const RATES = [10, 40, 160] as const;
+/** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
+export const RATES = [10, 20, 40, 80, 160] as const;
 
 /** The tactical map (default) or 3D perspective (spec §7.2). */
 export type ViewMode = 'map' | '3d';
@@ -45,6 +45,14 @@ export interface SkeinState {
   selection: Selection | null;
   /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
   events: SimEvent[];
+  /** The latest tick simulated on this timeline: beyond it nothing is known yet. */
+  horizon: number;
+  /** A one-line notice, shown for a few seconds. */
+  toast: string | null;
+  showToast(message: string | null): void;
+  /** Whether the keyboard shortcuts are listed (`?`). */
+  keysOpen: boolean;
+  setKeysOpen(open: boolean): void;
   viewMode: ViewMode;
   setViewMode(mode: ViewMode): void;
   /** The selected drone's query, or a selected track's custodian's (2 Hz, `useSelectionQuery`). */
@@ -65,7 +73,8 @@ export interface SkeinState {
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
-  resetEvents(events: SimEvent[]): void;
+  /** A branch at `tick` discarded the events after it (and the horizon). */
+  resetEvents(events: SimEvent[], tick: number): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
   setError(message: string): void;
   play(): void;
@@ -83,10 +92,15 @@ export const useStore = create<SkeinState>()((set, get) => ({
   curr: null,
   prevAt: 0,
   currAt: 0,
-  rate: RATES[1],
+  rate: RATES[2],
   playing: false,
   selection: null,
   events: [],
+  horizon: 0,
+  toast: null,
+  showToast: (toast) => set({ toast }),
+  keysOpen: false,
+  setKeysOpen: (keysOpen) => set({ keysOpen }),
   viewMode: 'map',
   setViewMode: (viewMode) => set({ viewMode }),
   droneInfo: null,
@@ -124,9 +138,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   setViewResult: (viewResult) => set({ viewResult }),
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, selection } = get();
+    const { curr, currAt, events, horizon, selection } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
+    // A frame without new events keeps the list itself: what subscribes to it (the event strip)
+    // re-renders only when an event arrives.
     const log = frame.events.length > 0 ? [...events, ...frame.events] : events;
     set({
       prev: snap ? frame : curr,
@@ -134,6 +150,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       curr: frame,
       currAt: now,
       events: log,
+      horizon: Math.max(horizon, frame.tick),
       selection: follow(selection, log, curr?.tick, frame.tick),
       // The viewed drone's knowledge belongs to the tick it was asked at: a seek drops it until the
       // next query lands. The worker answers in order, so a query asked before the seek has landed
@@ -141,8 +158,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
       ...(snap ? { viewResult: null } : {}),
     });
   },
-  resetEvents: (events) => set({ events }),
-  setSession: (transport, session) => set({ transport, session, error: null, events: [], lens: 'picture', viewDrone: null, viewResult: null }),
+  resetEvents: (events, tick) => set({ events, horizon: tick }),
+  setSession: (transport, session) => set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

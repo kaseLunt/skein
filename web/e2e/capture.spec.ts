@@ -2,6 +2,8 @@ import { type Page, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { trackPriorityInput } from '../src/transport/inputs';
+import type { OperatorInput } from '../src/transport/types';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -129,6 +131,171 @@ test('@capture the operator view', async ({ page }) => {
   await page.keyboard.press('m');
   await page.waitForTimeout(1000);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-high-ground-map-again.png') });
+});
+
+interface HudStore {
+  getState(): {
+    curr: { tick: number; links: Float32Array; tracks: Float32Array } | null;
+    session: { durationTicks: number } | null;
+    events: { tick: number; kind: Record<string, { from?: number | null }> }[];
+    transport: { send(input: OperatorInput): Promise<number> } | null;
+    pause(): void;
+    play(): void;
+    setRate(ticksPerSecond: number): void;
+    seek(tick: number): Promise<void>;
+  };
+  subscribe(listener: (s: ReturnType<HudStore['getState']>) => void): () => void;
+}
+
+test('@capture the HUD, the timeline and its marks, the keys, a notice and the loading screen', async ({ page }) => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+  // The loading screen, the first thing a visitor sees: the terrain heights are held back so it stays up.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const hold = async (route: import('@playwright/test').Route) => {
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    // The page may have moved on by then (the next navigation cancels the request).
+    await route.continue().catch(() => undefined);
+  };
+  await page.context().route('**/height.u16', hold);
+  await page.goto('/?seed=1');
+  await page.getByTestId('loading').waitFor();
+  await page.waitForTimeout(1000);
+  console.log(`loading: "${await page.getByTestId('loading').innerText()}"`);
+  await page.screenshot({ path: join(OUT, 'loading.png') });
+  await page.context().unroute('**/height.u16', hold);
+
+  await openAt(page, 3100);
+  await page.waitForTimeout(600);
+  const hud = { x: 0, y: 0, width: 1600, height: 44 };
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-hud.png'), clip: hud });
+  console.log(`3100: "${await page.getByTestId('custody').innerText()}", "${await page.getByTestId('fleet').innerText()}"`);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline.png'), clip: { x: 0, y: 844, width: 1600, height: 56 } });
+  // Hover the last handoff before 3,100: its tooltip.
+  const strip = (await page.getByTestId('event-strip').boundingBox())!;
+  const handoff = await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState();
+    const e = s.events.filter((x) => x.tick <= 3100 && 'Custody' in x.kind && x.kind.Custody.from !== null).pop();
+    return e ? { tick: e.tick, duration: s.session!.durationTicks } : null;
+  });
+  if (handoff) {
+    await page.mouse.move(strip.x + (handoff.tick / handoff.duration) * strip.width, strip.y + strip.height / 2);
+    await page.waitForTimeout(300);
+    await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline-tip.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
+    await page.mouse.move(800, 400);
+  }
+  // Truth: the evaluator's count.
+  await page.keyboard.press('2');
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-hud-truth.png'), clip: hud });
+  console.log(`3100 truth: "${await page.getByTestId('custody').innerText()}"`);
+  await page.keyboard.press('1');
+  // 4,200 has an unheld track: the figure short, in amber.
+  await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(4200));
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: join(OUT, 'valley-watch-4200-hud.png'), clip: hud });
+  console.log(`4200: "${await page.getByTestId('custody').innerText()}"`);
+
+  // The figure falling short while it plays: find a tick where fewer tracks are held than the
+  // frame before and fewer than the 12 declared, then play up to it at 1× and catch the one amber
+  // pulse. A screenshot of this page takes longer than the pulse lasts, so the capture holds the
+  // pulse on its first keyframe: the animation paused, and the HUD's 600 ms timer that ends it
+  // stretched to a minute while the screenshot is taken.
+  const fall = await page.evaluate(
+    () =>
+      new Promise<number | null>((resolve) => {
+        const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
+        const held = (c: { links: Float32Array; tracks: Float32Array }) => {
+          const seen = new Set<number>();
+          for (let i = 0; i < c.links.length; i += 4) {
+            for (let o = 0; o < c.tracks.length; o += 13) if (c.tracks[o] === c.links[i + 1] && c.tracks[o + 1] === c.links[i + 2]) seen.add(o);
+          }
+          return seen.size;
+        };
+        let last = held(store.getState().curr!);
+        const done = (tick: number | null) => {
+          off();
+          clearTimeout(timer);
+          store.getState().pause();
+          resolve(tick);
+        };
+        // A fall the HUD's 2 Hz sample can see: it lasts at least 1.5 simulated seconds.
+        let candidate: { tick: number; h: number } | null = null;
+        const off = store.subscribe((s) => {
+          const c = s.curr;
+          if (!c) return;
+          const h = held(c);
+          if (candidate && h > candidate.h) candidate = null;
+          else if (candidate && c.tick >= candidate.tick + 15) done(candidate.tick);
+          if (!candidate && h < last && h < 12 && c.tick > 4300) candidate = { tick: c.tick, h };
+          last = h;
+        });
+        const timer = setTimeout(() => done(null), 60_000);
+        store.getState().setRate(160);
+        store.getState().play();
+      }),
+  );
+  if (fall !== null) {
+    type Timers = { setTimeout: typeof setTimeout; __setTimeout?: typeof setTimeout };
+    const frozen = await page.addStyleTag({ content: '.custody-figure .fell { animation-play-state: paused !important; }' });
+    await page.evaluate(() => {
+      const w = window as unknown as Timers;
+      const real = w.setTimeout;
+      w.__setTimeout = real;
+      w.setTimeout = ((fn: () => void, ms?: number) => real(fn, ms === 600 ? 60_000 : ms)) as typeof setTimeout;
+    });
+    await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall);
+    await page.waitForTimeout(800);
+    await page.evaluate(() => {
+      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().setRate(10);
+      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().play();
+    });
+    const pulse = await page
+      .locator('.custody-figure .fell')
+      .waitFor({ timeout: 8000 })
+      .then(() => true, () => false);
+    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().pause());
+    if (pulse) {
+      const look = await page.locator('.custody-figure .fell').evaluate((el) => {
+        const cs = getComputedStyle(el);
+        return `background ${cs.backgroundColor}, text ${cs.color}, ${cs.animationName} ${cs.animationPlayState}`;
+      });
+      await page.screenshot({ path: join(OUT, 'valley-watch-hud-fell.png'), clip: hud });
+      console.log(`fall at tick ${fall}: "${await page.getByTestId('custody').innerText()}", pulse ${look}`);
+    } else {
+      console.log(`fall at tick ${fall}: no pulse seen`);
+    }
+    await page.evaluate(() => {
+      const w = window as unknown as Timers;
+      if (w.__setTimeout) w.setTimeout = w.__setTimeout;
+    });
+    await frozen.evaluate((el) => (el as Element).remove());
+    // Played on a few seconds: the message rate has its window.
+    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().play());
+    await page.waitForTimeout(3000);
+    await page.screenshot({ path: join(OUT, 'valley-watch-hud-playing.png'), clip: hud });
+    console.log(`playing: "${await page.getByTestId('custody').innerText()}", "${await page.getByTestId('message-rate').innerText()}"`);
+    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().pause());
+  }
+
+  // The keys overlay.
+  await page.keyboard.press('?');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-keys.png') });
+  await page.keyboard.press('?');
+  // An input after seeking back branches the timeline: the notice says the earlier future is gone.
+  const track = await page.evaluate(async () => {
+    const s = (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState();
+    await s.seek(3000);
+    const l = s.curr!.links;
+    return { origin: l[1], seq: l[2] };
+  });
+  const input = trackPriorityInput(track, true);
+  await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
+  await page.getByTestId('toast').waitFor();
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: join(OUT, 'valley-watch-branch-toast.png') });
+  console.log(`toast: "${await page.getByTestId('toast').innerText()}"`);
 });
 
 test('@capture the selection panel: a track of two slots counted against them, the footprint up close and in 3D', async ({ page }) => {

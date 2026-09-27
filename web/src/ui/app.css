@@ -24,9 +24,32 @@
 html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; color: inherit; }
 .app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
-.hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); }
-.hud .brand { letter-spacing: 0.18em; font-weight: 600; }
+.hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); white-space: nowrap; }
+.brand { letter-spacing: 0.18em; font-weight: 600; }
+.hud .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 .hud .clock { font-size: 15px; }
+.hud .spacer { flex: 1; }
+.rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.rate-chip svg { width: 12px; height: 12px; }
+/* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
+.custody-figure { border: none; background: none; padding: 0; font-size: 20px; font-weight: 600; cursor: pointer; }
+.custody-figure[aria-disabled='true'] { cursor: default; }
+.custody-figure > span { display: inline-block; padding: 0 6px; border-radius: 4px; }
+.custody-figure .dot { color: var(--friendly); }
+.custody-figure.short, .custody-figure.short .dot { color: var(--attention); }
+.custody-figure.truth, .custody-figure.truth .dot { color: var(--truth); }
+/* The one pulse when it falls (spec §9 rule 8): amber, since red is kept for a track dropped. */
+.custody-figure .fell { animation: fell 600ms ease-out; }
+.custody-figure .fell .dot { color: inherit; }
+@keyframes fell { from { background-color: var(--attention); color: var(--bg); } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .custody-figure .fell { animation: none; background-color: var(--attention); color: var(--bg); } }
+/* The fleet by activity: holding, handing over (hatched), searching (lighter), the rest. */
+.fleet { display: inline-flex; gap: 8px; align-items: center; }
+.fleet-bar { display: inline-flex; width: 120px; height: 6px; overflow: hidden; border-radius: 1px; background: var(--line); }
+.fleet-bar .custody { background: var(--friendly); }
+.fleet-bar .handover { background: repeating-linear-gradient(135deg, var(--friendly) 0 2px, transparent 2px 4px); }
+.fleet-bar .search { background: var(--friendly); opacity: 0.4; }
+.fleet-bar .idle { background: var(--muted); }
 /* The stage and, beside it, the selection panel (spec §7.1, §7.4); the stage shrinks to make room. */
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
 .stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
@@ -93,7 +116,26 @@ button, input, select { font: inherit; color: inherit; }
 .label.truth { color: var(--truth); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
-.timeline input[type='range'] { flex: 1; }
-.timeline button, .timeline select { background: var(--bg); border: none; border-radius: 4px; padding: 4px 8px; }
-.loading, .error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--muted); }
-.error { color: var(--attention); }
+.timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
+.timeline > button:disabled { opacity: 0.4; cursor: default; }
+.scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.scrub input[type='range'] { width: 100%; margin: 0; accent-color: var(--friendly); }
+/* The event strip: the simulated span as a band, the marks over it. */
+.event-strip { position: relative; height: 12px; }
+.event-strip.over-mark { cursor: pointer; }
+.event-strip .simulated { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 1px; background: var(--line); }
+.event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
+.strip-tip { position: absolute; bottom: 16px; transform: translateX(-50%); padding: 2px 6px; border-radius: 2px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.toast { position: fixed; top: 60px; left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
+.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+.keys-overlay h2 { margin: 0 0 16px; font-size: 15px; }
+.keys-overlay dl { margin: 0; display: grid; gap: 8px; }
+.keys-overlay dl div { display: grid; grid-template-columns: 64px 1fr; }
+.keys-overlay dt { color: var(--muted); }
+.keys-overlay dd { margin: 0; }
+.keys-overlay p { margin: 16px 0 0; font-size: 12px; color: var(--muted); }
+/* The first thing a visitor sees: static, the stage the start has reached. */
+.loading-screen { display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; }
+.loading-screen .brand { margin-bottom: 8px; font-size: 20px; }
+.loading-screen .muted { min-height: 16px; font-size: 12px; color: var(--muted); }
+.error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--attention); }

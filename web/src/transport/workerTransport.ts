@@ -1,6 +1,6 @@
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
-import type { OperatorInput, QueryKind, QueryResults, SessionInfo, SimEvent, SimTransport } from './types';
+import type { LoadStage, OperatorInput, QueryKind, QueryResults, SessionInfo, SimEvent, SimTransport } from './types';
 
 export interface WorkerLike {
   postMessage(msg: ToWorker): void;
@@ -18,8 +18,10 @@ interface Pending {
 export class WorkerTransport implements SimTransport {
   private nextId = 1;
   private pending = new Map<number, Pending>();
+  /** Each start in flight's stage listener, by request, until the start settles. */
+  private stageListeners = new Map<number, (stage: LoadStage) => void>();
   private frameListeners = new Set<(frame: Frame) => void>();
-  private resetListeners = new Set<(events: SimEvent[]) => void>();
+  private resetListeners = new Set<(events: SimEvent[], tick: number) => void>();
   private errorListeners = new Set<(message: string) => void>();
   private seekInFlight: Promise<void> | null = null;
   private queuedSeek: { tick: number; waiters: Array<() => void> } | null = null;
@@ -44,6 +46,7 @@ export class WorkerTransport implements SimTransport {
   }
 
   private settle(requestId: number, value: unknown): void {
+    this.stageListeners.delete(requestId);
     const p = this.pending.get(requestId);
     if (p) {
       this.pending.delete(requestId);
@@ -60,6 +63,9 @@ export class WorkerTransport implements SimTransport {
       case 'frame':
         for (const cb of this.frameListeners) cb(msg.frame);
         break;
+      case 'progress':
+        this.stageListeners.get(msg.requestId)?.(msg.stage);
+        break;
       case 'started':
         this.settle(msg.requestId, msg.session);
         break;
@@ -70,7 +76,7 @@ export class WorkerTransport implements SimTransport {
         this.settle(msg.requestId, msg.tick);
         break;
       case 'eventsReset':
-        for (const cb of this.resetListeners) cb(msg.events);
+        for (const cb of this.resetListeners) cb(msg.events, msg.tick);
         break;
       case 'queryResult':
         this.settle(msg.requestId, msg.result);
@@ -79,6 +85,7 @@ export class WorkerTransport implements SimTransport {
         const p = msg.requestId === undefined ? undefined : this.pending.get(msg.requestId);
         if (p && msg.requestId !== undefined) {
           this.pending.delete(msg.requestId);
+          this.stageListeners.delete(msg.requestId);
           p.reject(new Error(msg.message));
         } else {
           this.fail(msg.message);
@@ -88,8 +95,11 @@ export class WorkerTransport implements SimTransport {
     }
   }
 
-  start(scenarioUrl: string, seed: bigint): Promise<SessionInfo> {
-    return this.request((requestId) => ({ type: 'start', scenarioUrl, seed, requestId }));
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo> {
+    return this.request((requestId) => {
+      if (onStage) this.stageListeners.set(requestId, onStage);
+      return { type: 'start', scenarioUrl, seed, requestId };
+    });
   }
 
   send(input: OperatorInput): Promise<number> {
@@ -103,7 +113,7 @@ export class WorkerTransport implements SimTransport {
     };
   }
 
-  onEventsReset(cb: (events: SimEvent[]) => void): () => void {
+  onEventsReset(cb: (events: SimEvent[], tick: number) => void): () => void {
     this.resetListeners.add(cb);
     return () => {
       this.resetListeners.delete(cb);
@@ -150,5 +160,6 @@ export class WorkerTransport implements SimTransport {
     this.worker.terminate();
     for (const p of this.pending.values()) p.reject(new Error('transport disposed'));
     this.pending.clear();
+    this.stageListeners.clear();
   }
 }

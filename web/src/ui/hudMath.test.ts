@@ -1,0 +1,114 @@
+import { describe, expect, test } from 'vitest';
+import {
+  custodyFigure,
+  evaluatorHeld,
+  fell,
+  fleetCounts,
+  fleetSummary,
+  heldTracks,
+  messageRate,
+  nextUnheld,
+  unheldTracks,
+} from './hudMath';
+
+/** An operator track with identity (origin, seq); other fields fixed (TRACK_STRIDE 13, one slot). */
+const track = (origin: number, seq: number) => [origin, seq, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1];
+
+describe('the custody figure', () => {
+  const tracks = new Float32Array([...track(1, 0), ...track(2, 7), ...track(4, 1)]);
+
+  test('counts distinct operator tracks a custody or handover link reaches', () => {
+    // Drone 3 holds (1, 0) and drone 6 hands it over: one track. Drone 5 holds (2, 7). A link to a
+    // track not in the picture counts for nothing.
+    const links = new Float32Array([3, 1, 0, 0, 5, 2, 7, 0, 6, 1, 0, 1, 8, 9, 9, 0]);
+    expect(heldTracks(tracks, links)).toBe(2);
+    expect(unheldTracks(tracks, links)).toEqual([{ origin: 4, seq: 1 }]);
+  });
+
+  test('the evaluator counts vehicles its custody rule pairs with a track', () => {
+    // VEHICLE_STRIDE 6: e, n, u, heading, holder origin, holder seq (−1 when none).
+    const vehicles = new Float32Array([0, 0, 0, 0, 1, 0, 0, 0, 0, 0, -1, -1, 0, 0, 0, 0, 2, 7]);
+    expect(evaluatorHeld(vehicles)).toBe(2);
+  });
+
+  test('reads N of the vehicles the exercise declares: amber when short, duplicates never clamped, the evaluator named in Truth', () => {
+    const base = { held: 11, evaluator: 10, unheld: 1, declared: 12 };
+    const short = custodyFigure({ ...base, lens: 'picture' });
+    expect(short.text).toBe('11/12 held');
+    expect(short.tone).toBe('short');
+    // The count of vehicles is exercise metadata, not something the station senses.
+    expect(short.title).toContain('12 declared in the exercise');
+    expect(short.title).toContain('1 unheld');
+    expect(custodyFigure({ ...base, held: 12, unheld: 0, lens: 'picture' })).toMatchObject({ text: '12/12 held', tone: 'held' });
+    // More tracks than vehicles: duplicate tracks, shown as such rather than clamped to 12/12.
+    expect(custodyFigure({ ...base, held: 13, lens: 'picture' })).toMatchObject({ text: '13/12 · duplicates', tone: 'held' });
+    // Under View as the HUD stays the operator's instrument.
+    expect(custodyFigure({ ...base, lens: 'view' }).text).toBe('11/12 held');
+    const truth = custodyFigure({ ...base, lens: 'truth' });
+    expect(truth).toMatchObject({ text: '10/12 in custody · evaluator', tone: 'truth' });
+    // The whole custody rule (spec §6.8, CUSTODY_RULE), not the age alone.
+    expect(truth.title).toContain('3σ gate');
+    expect(truth.title).toContain('at most 5 s old');
+    expect(truth.title).toContain('associated with that vehicle');
+    expect(truth.title).toContain('12 declared in the exercise');
+  });
+
+  test('flashes only when it falls short on one timeline in one lens, not when a seek or a lens switch changes it', () => {
+    const at = (n: number, lens: 'picture' | 'truth' = 'picture', jumps = 0) => ({ n, lens, jumps });
+    expect(fell(null, at(11), 12)).toBe(false);
+    expect(fell(at(12), at(11), 12)).toBe(true);
+    expect(fell(at(11), at(10), 12)).toBe(true);
+    expect(fell(at(11), at(11), 12)).toBe(false);
+    expect(fell(at(11), at(12), 12)).toBe(false);
+    // A duplicate track merged: fewer tracks held, every declared vehicle still covered.
+    expect(fell(at(13), at(12), 12)).toBe(false);
+    expect(fell(at(12), at(10, 'truth'), 12)).toBe(false);
+    expect(fell(at(12, 'truth'), at(11, 'truth'), 12)).toBe(true);
+    expect(fell(at(12, 'picture', 3), at(11, 'picture', 4), 12)).toBe(false);
+  });
+
+  test('a click selects the next unheld track in identity order, cycling', () => {
+    const unheld = [
+      { origin: 2, seq: 1 },
+      { origin: 4, seq: 0 },
+      { origin: 4, seq: 3 },
+    ];
+    expect(nextUnheld(unheld, null)).toEqual({ origin: 2, seq: 1 });
+    expect(nextUnheld(unheld, { kind: 'drone', id: 7 })).toEqual({ origin: 2, seq: 1 });
+    expect(nextUnheld(unheld, { kind: 'track', origin: 2, seq: 1 })).toEqual({ origin: 4, seq: 0 });
+    // A selected track that is held (or gone) still orders the cycle.
+    expect(nextUnheld(unheld, { kind: 'track', origin: 4, seq: 1 })).toEqual({ origin: 4, seq: 3 });
+    expect(nextUnheld(unheld, { kind: 'track', origin: 4, seq: 3 })).toEqual({ origin: 2, seq: 1 });
+    expect(nextUnheld([], null)).toBeNull();
+  });
+});
+
+describe('the fleet bar', () => {
+  test('counts drones by activity', () => {
+    // DRONE_STRIDE 6; activity 2 search, 3 custody, 4 handover, 0 idle.
+    const drones = new Float32Array([0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
+    expect(fleetCounts(drones)).toEqual({ custody: 2, handover: 1, search: 1, idle: 1 });
+  });
+
+  test('reads custody (handing over included) and search', () => {
+    const s = fleetSummary({ custody: 22, handover: 2, search: 25, idle: 1 });
+    expect(s.text).toBe('24 custody · 25 search');
+    expect(s.title).toBe('22 holding · 2 handing over · 25 searching · 1 idle or on patrol');
+  });
+});
+
+describe('the message rate', () => {
+  test('is messages per drone-second over the last ten simulated seconds', () => {
+    const history = [
+      { tick: 0, messages: 0 },
+      { tick: 100, messages: 500 },
+      { tick: 200, messages: 1500 },
+      { tick: 250, messages: 2000 },
+    ];
+    // From tick 150 on: the window starts at the first sample within 100 ticks of 250, tick 200.
+    // (2,000 − 1,500) messages in 5 s from 50 drones: 2 per drone-second.
+    expect(messageRate(history, 50, 10)).toBe(2);
+    expect(messageRate(history.slice(0, 1), 50, 10)).toBeNull();
+    expect(messageRate([{ tick: 0, messages: 0 }, { tick: 5, messages: 9 }], 50, 10)).toBeNull();
+  });
+});

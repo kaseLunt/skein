@@ -362,10 +362,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   })();
 
   test('panel and HUD text reaches 4.5:1 on the panel and the background', () => {
-    for (const name of ['text', 'muted', 'friendly', 'attention', 'intent']) {
+    // Truth grey: the HUD's custody figure in the Truth lens.
+    for (const name of ['text', 'muted', 'friendly', 'attention', 'intent', 'truth']) {
       expect(contrast(parseHex(tokens[name]), panel), name).toBeGreaterThanOrEqual(4.5);
       expect(contrast(parseHex(tokens[name]), bg), name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
+    expect(contrast(parseHex(tokens.text), parseHex(tokens.line))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(bg, parseHex(tokens.attention))).toBeGreaterThanOrEqual(4.5);
   });
 
   test('label text reaches 4.5:1 on its pill over any ground the map draws', () => {

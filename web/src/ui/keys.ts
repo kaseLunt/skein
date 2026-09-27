@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
+import { stepEvent, stepRate } from './Timeline';
 
 /** One keyboard shortcut: the key (`KeyboardEvent.key`, lower case), what it does, and the action. */
 export interface Shortcut {
@@ -14,10 +15,17 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
-    { key: 'escape', label: 'Clear the selection', run: () => s.select(null) },
+    // With the keys list open, Esc closes it first.
+    { key: 'escape', label: 'Clear the selection', run: () => (s.keysOpen ? s.setKeysOpen(false) : s.select(null)) },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
+    { key: ' ', label: 'Play or pause', run: () => (s.playing ? s.pause() : s.play()) },
+    { key: '[', label: 'Previous event', run: () => stepEvent(-1) },
+    { key: ']', label: 'Next event', run: () => stepEvent(1) },
+    { key: ',', label: 'Slower', run: () => stepRate(-1) },
+    { key: '.', label: 'Faster', run: () => stepRate(1) },
+    { key: '?', label: 'This list of keys', run: () => s.setKeysOpen(!s.keysOpen) },
   ];
 }
 

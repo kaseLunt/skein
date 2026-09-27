@@ -1,7 +1,7 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import { decodeDroneInfo, decodeDroneView, decodeEvents, decodeViewConfig } from '../transport/decode';
 import { type Frame, strideMismatches } from '../transport/frame';
-import type { DroneViewResult, SessionInfo } from '../transport/types';
+import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
@@ -85,14 +85,18 @@ function loop(): void {
 }
 
 async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
+  const stage = (s: LoadStage) => post({ type: 'progress', requestId: msg.requestId, stage: s });
   try {
+    stage('engine');
     await init();
     const frameStrides = JSON.parse(WasmSim.frameStrides()) as Record<string, number>;
     const mismatches = strideMismatches(frameStrides);
     if (mismatches.length > 0) {
       throw new Error(`the engine and the web app disagree on the frame layout (${mismatches.join('; ')}); rebuild the WASM package`);
     }
+    stage('files');
     const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
+    stage('simulation');
     sim?.free();
     let s: WasmSim;
     try {
@@ -167,7 +171,7 @@ function input(msg: Extract<ToWorker, { type: 'input' }>): void {
     if (log.beginLiveInput(current)) {
       s.clearPendingInputs();
       for (const t of [...snapshots.keys()]) if (t > current) snapshots.delete(t);
-      post({ type: 'eventsReset', events: events.branch(current) });
+      post({ type: 'eventsReset', events: events.branch(current), tick: current });
     }
     const tick = Number(s.applyInput(json));
     log.push({ tick, input: msg.input });

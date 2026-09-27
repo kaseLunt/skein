@@ -42,6 +42,8 @@ interface TestStore {
     viewResult: { view: { tick: number } } | null;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
+    horizon: number;
+    receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
     play(): void;
@@ -73,10 +75,103 @@ test('loads the test world, renders and simulates without errors', async ({ page
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/?scenario=/test-ridges.json&seed=1');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
   await expect(page.getByTestId('clock')).not.toHaveText('00:00');
   expect(errors).toEqual([]);
+});
+
+test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  // "N/12 held": the vehicles the scenario declares.
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
+  await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
+  await expect(page.getByTestId('message-rate')).toHaveText(/msg\/s·drone$/);
+  // Truth: the evaluator's count, labelled as such.
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  // Next event: from 3 s before a track's first detection, the next mark is no later than it.
+  const detection = await page.evaluate(() => {
+    const e = window.__skeinStore.getState().events.find((x) => x.tick > 100 && 'TrackConfirmed' in x.kind);
+    return e!.tick;
+  });
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 30), detection);
+  await page.keyboard.press(']');
+  await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
+  const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
+  expect(next).toBeLessThanOrEqual(detection);
+  // Previous event: more than a second back.
+  await page.keyboard.press('[');
+  await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? t) < t - 10, next);
+  // Rates step with , and . between 1× and 16×.
+  const speed = page.getByRole('group', { name: 'Playback speed' });
+  await page.keyboard.press('.');
+  await expect(speed.getByRole('button', { name: '8×' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press(',');
+  await page.keyboard.press(',');
+  await expect(speed.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+  // At the live edge nothing is simulated beyond: next is disabled and says why.
+  await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
+  const nextButton = page.getByRole('button', { name: 'Next event' });
+  await expect(nextButton).toBeDisabled();
+  await expect(nextButton).toHaveAttribute('title', 'No event simulated yet');
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('keys')).toContainText('Next event');
+  await expect(page.getByTestId('keys')).toContainText('Play or pause');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('keys')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the event strip redraws its marks only when the event list changes, not on every frame', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  const strip = page.getByTestId('event-strip');
+  await expect(strip).toHaveAttribute('data-draws', /^[1-9]\d*$/);
+  await page.waitForTimeout(600);
+  const draws = async () => Number(await strip.getAttribute('data-draws'));
+  const before = await draws();
+  const band = () => page.getByTestId('simulated').evaluate((el) => (el as HTMLElement).style.width);
+  const bandBefore = await band();
+  // Paused, the worker posts no frame: feed the store frames of its own, as playback does, first
+  // without events. The horizon moves on (the simulated band follows it) and no mark is redrawn.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    for (let k = 1; k <= 30; k++) {
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0 } }, performance.now());
+    }
+  });
+  await page.waitForTimeout(1200);
+  expect(await draws()).toBe(before);
+  expect(await band()).not.toBe(bandBefore);
+  // A frame with a new event draws once more: that mark.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } }, performance.now());
+  });
+  await expect(strip).toHaveAttribute('data-draws', String(before + 1));
 });
 
 test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {
@@ -86,7 +181,7 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   const sample = () =>
     page.evaluate(() => {
@@ -141,7 +236,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   expect(seen.floats).toBeGreaterThan(0);
   expect(seen.floats % 13).toBe(0);
   expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 });
-  await expect(page.getByTestId('tracks')).not.toHaveText('0 tracks');
+  await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
 

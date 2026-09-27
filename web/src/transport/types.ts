@@ -247,14 +247,21 @@ export interface QueryResults {
 
 export type QueryKind = keyof QueryResults;
 
+/**
+ * What a starting session is doing, in order: loading the engine (WASM), fetching the scenario,
+ * terrain and roads, and building the simulation. The loading screen names the current one.
+ */
+export type LoadStage = 'engine' | 'files' | 'simulation';
+
 /** The single seam between the UI and a simulation (spec §4.3). */
 export interface SimTransport {
-  start(scenarioUrl: string, seed: bigint): Promise<SessionInfo>;
+  /** Start a session; `onStage` hears each stage of the start as it begins. */
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo>;
   /** Queue an input for the next tick and record it; resolves to that tick. */
   send(input: OperatorInput): Promise<number>;
   onFrame(cb: (frame: import('./frame').Frame) => void): () => void;
-  /** The whole event log, sent when a branch discarded the events after it. */
-  onEventsReset(cb: (events: SimEvent[]) => void): () => void;
+  /** The whole event log, sent when a branch at `tick` discarded the events after it. */
+  onEventsReset(cb: (events: SimEvent[], tick: number) => void): () => void;
   onError(cb: (message: string) => void): () => void;
   query<K extends QueryKind>(kind: K, id: number): Promise<QueryResults[K]>;
   seek(tick: number): Promise<void>;

@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
-import type { SimEvent } from './types';
+import type { SessionInfo, SimEvent } from './types';
 import { WorkerTransport, type WorkerLike } from './workerTransport';
 
 class FakeWorker implements WorkerLike {
@@ -81,16 +81,32 @@ test('an input resolves to its scheduled tick, or rejects when the engine refuse
   await expect(bad).rejects.toThrow('AddWatchArea.polygon');
 });
 
-test('delivers the event log a branch leaves to reset listeners until unsubscribed', () => {
+test('delivers the event log a branch leaves, and the branch tick, to reset listeners until unsubscribed', () => {
   const w = new FakeWorker();
   const t = new WorkerTransport(w);
-  const resets: SimEvent[][] = [];
-  const off = t.onEventsReset((events) => resets.push(events));
+  const resets: [SimEvent[], number][] = [];
+  const off = t.onEventsReset((events, tick) => resets.push([events, tick]));
   const kept: SimEvent[] = [{ tick: 5, kind: { TrackConfirmed: { track: { origin: 1, seq: 0 } } } }];
-  w.emit({ type: 'eventsReset', events: kept });
+  w.emit({ type: 'eventsReset', events: kept, tick: 1000 });
   off();
-  w.emit({ type: 'eventsReset', events: [] });
-  expect(resets).toEqual([kept]);
+  w.emit({ type: 'eventsReset', events: [], tick: 0 });
+  expect(resets).toEqual([[kept, 1000]]);
+});
+
+test("reports the start's progress, stage by stage, to the caller's callback until it settles", async () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const stages: string[] = [];
+  const started = t.start('/valley-watch.json', 1n, (stage) => stages.push(stage));
+  const msg = w.sent[0] as Extract<ToWorker, { type: 'start' }>;
+  w.emit({ type: 'progress', requestId: msg.requestId, stage: 'engine' });
+  w.emit({ type: 'progress', requestId: msg.requestId, stage: 'files' });
+  w.emit({ type: 'progress', requestId: msg.requestId + 1, stage: 'simulation' });
+  w.emit({ type: 'progress', requestId: msg.requestId, stage: 'simulation' });
+  w.emit({ type: 'started', requestId: msg.requestId, session: {} as SessionInfo });
+  await started;
+  w.emit({ type: 'progress', requestId: msg.requestId, stage: 'files' });
+  expect(stages).toEqual(['engine', 'files', 'simulation']);
 });
 
 test('forwards the worker error event to error listeners', () => {

@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, test } from 'vitest';
 import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SimEvent } from '../transport/types';
 import { followRenames } from './renames';
-import { useStore } from './store';
+import { RATES, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -36,6 +36,48 @@ describe('the store', () => {
   beforeEach(() => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
+    useStore.setState({ horizon: 0, toast: null, keysOpen: false });
+  });
+
+  test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
+    expect(RATES).toEqual([10, 20, 40, 80, 160]);
+    expect(useStore.getInitialState().rate).toBe(40);
+  });
+
+  test('the horizon is the latest tick simulated: a seek back keeps it, a branch sets it to the branch', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(3100), 100);
+    expect(useStore.getState().horizon).toBe(3100);
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect(useStore.getState().horizon).toBe(3100);
+    const kept = [renamed(900, [1, 1], [1, 2])];
+    s.resetEvents(kept, 1000);
+    expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
+  });
+
+  test('a frame without new events keeps the event list itself, so the event strip does not redraw', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(10, [renamed(10, [1, 1], [1, 2])]), 0);
+    const log = useStore.getState().events;
+    s.receiveFrame(frame(11), 100);
+    s.receiveFrame(frame(12), 200);
+    expect(useStore.getState().events).toBe(log);
+    s.receiveFrame(frame(13, [renamed(13, [1, 2], [1, 3])]), 300);
+    expect(useStore.getState().events).not.toBe(log);
+    expect(useStore.getState().events).toHaveLength(2);
+  });
+
+  test('a notice shows until cleared; the keys list opens and closes', () => {
+    const s = useStore.getState();
+    s.showToast('Timeline branched at 05:10; the earlier future is discarded');
+    expect(useStore.getState().toast).toBe('Timeline branched at 05:10; the earlier future is discarded');
+    s.showToast(null);
+    expect(useStore.getState().toast).toBeNull();
+    s.setKeysOpen(true);
+    expect(useStore.getState().keysOpen).toBe(true);
+    s.setKeysOpen(false);
+    expect(useStore.getState().keysOpen).toBe(false);
   });
 
   test('the lens (spec §7.3): the operator picture by default; View as takes the selected drone and is refused without one', () => {
@@ -99,7 +141,7 @@ describe('the store', () => {
 
   test('a seek forward over logged ticks follows the renames in the log; a seek back keeps the identity', () => {
     const s = useStore.getState();
-    s.resetEvents([renamed(300, [7, 1], [3, 4])]);
+    s.resetEvents([renamed(300, [7, 1], [3, 4])], 400);
     s.receiveFrame(frame(100, [], 0), 0);
     s.select({ kind: 'track', origin: 7, seq: 1 });
     // The worker re-sends no event it logged before: the jump reads the store's log.

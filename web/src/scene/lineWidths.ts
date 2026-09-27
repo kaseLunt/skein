@@ -30,4 +30,9 @@ export const LINE_PX = {
   /** A high-priority track's outer frame and the truth ghost's dashed frame: lighter than a frame's stroke. */
   symbolHighFrame: 1.5,
   symbolGhost: 1.5,
+  /**
+   * An event's mark on the timeline's strip (`EventStrip`): whole pixels, drawn on the device-pixel
+   * grid, so each mark is its full colour rather than a blend with the panel.
+   */
+  eventMark: 2,
 } as const;
