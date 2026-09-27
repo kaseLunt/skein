@@ -7,6 +7,7 @@ import {
   type FleetCounts,
   type MessageSample,
   RATE_WINDOW_S,
+  custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
   fell,
@@ -147,6 +148,8 @@ export function Hud() {
 
   if (!session) return null;
   const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared });
+  // Short in the Picture lens: why, beside the figure, from the same 2 Hz sample.
+  const breakdown = custodyBreakdown({ lens, held: f.held, unheld: f.unheld, declared });
   // Nothing to select in Truth (the figure counts vehicles) or with every track held.
   const inert = truth || f.unheld === 0;
   const selectUnheld = () => {
@@ -168,19 +171,26 @@ export function Hud() {
         {rate / session.tickHz}×
       </span>
       <span className="spacer" />
-      <button
-        type="button"
-        className={`custody-figure ${figure.tone}`}
-        data-testid="custody"
-        title={figure.title}
-        aria-disabled={inert}
-        onClick={selectUnheld}
-        style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
-      >
-        <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
-          <span className="dot">●</span> {figure.text}
-        </span>
-      </button>
+      <span className="custody">
+        <button
+          type="button"
+          className={`custody-figure ${figure.tone}`}
+          data-testid="custody"
+          title={figure.title}
+          aria-disabled={inert}
+          onClick={selectUnheld}
+          style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
+        >
+          <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
+            <span className="dot">●</span> {figure.text}
+          </span>
+        </button>
+        {breakdown && (
+          <span className="custody-breakdown" data-testid="custody-breakdown" title={breakdown.title}>
+            {breakdown.text}
+          </span>
+        )}
+      </span>
       <FleetBar counts={f} total={session.drones} />
       <span
         className="message-rate"

@@ -44,6 +44,9 @@ button, input, select { font: inherit; color: inherit; }
 .custody-figure .fell .dot { color: inherit; }
 @keyframes fell { from { background-color: var(--attention); color: var(--bg); } to { background-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .custody-figure .fell { animation: none; background-color: var(--attention); color: var(--bg); } }
+/* Beside the short figure, why it is short ("1 unheld · 1 untracked"): the attention ink, body size. */
+.custody { display: inline-flex; align-items: baseline; gap: 8px; }
+.custody-breakdown { color: var(--attention); }
 /*
  * The fleet by activity: holding, handing over (hatched), searching (lighter; its fill set from
  * Hud.tsx), the rest. The segments stand apart on the panel, a gap between each, so each borders

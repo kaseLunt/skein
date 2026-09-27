@@ -93,6 +93,47 @@ export function custodyFigure(f: { lens: Lens; held: number; evaluator: number; 
   };
 }
 
+
+export interface CustodyBreakdown {
+  /** Beside the short figure: `1 unheld · 1 untracked`, `2 unheld` or `2 untracked`. */
+  text: string;
+  /** The tooltip: what each count counts, and what the station cannot know. */
+  title: string;
+}
+
+/**
+ * Why the custody figure is short, in the Picture lens (Truth shows the evaluator's count): the
+ * operator tracks no drone holds (`unheld`, which a click on the figure cycles through), and the
+ * declared vehicles no operator track stands for (`untracked`). The station cannot tell a
+ * duplicate track from a second vehicle, so declared minus tracks is only a floor on the vehicles
+ * without a track: the tooltip says "at least", and with as many tracks as vehicles or more no
+ * count of untracked vehicles is claimed. Null unless the figure is short.
+ */
+export function custodyBreakdown(f: { lens: Lens; held: number; unheld: number; declared: number }): CustodyBreakdown | null {
+  if (f.lens !== 'picture' || f.held >= f.declared) return null;
+  const tracks = f.held + f.unheld;
+  const untracked = f.declared - tracks;
+  const text: string[] = [];
+  const title: string[] = [];
+  if (f.unheld > 0) {
+    text.push(`${f.unheld} unheld`);
+    title.push(`${f.unheld} operator track${f.unheld === 1 ? '' : 's'} no drone holds (a click on the figure selects each in turn)`);
+  }
+  if (untracked > 0) {
+    text.push(`${untracked} untracked`);
+    title.push(
+      `at least ${untracked} of the ${f.declared} declared vehicles ${untracked === 1 ? 'has' : 'have'} no operator track ` +
+        `(${f.declared} declared, ${tracks} tracks; a duplicate track would hide one more)`,
+    );
+  } else {
+    title.push(
+      `${tracks} operator track${tracks === 1 ? '' : 's'} for ${f.declared} declared vehicles: whether any vehicle has no track is not known, ` +
+        'since a duplicate track can stand in for it',
+    );
+  }
+  return { text: text.join(' · '), title: title.join(' · ') };
+}
+
 /** One sample of the custody figure: its value, the lens it was read in, and the seeks so far. */
 export interface FigureSample {
   n: number;

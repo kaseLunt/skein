@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import {
+  custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
   fell,
@@ -52,6 +53,34 @@ describe('the custody figure', () => {
     expect(truth.title).toContain('at most 5 s old');
     expect(truth.title).toContain('associated with that vehicle');
     expect(truth.title).toContain('12 declared in the exercise');
+  });
+
+  test('when short in the Picture lens, says why: the tracks no drone holds, and at least how many vehicles have no track', () => {
+    // 10 held and 1 unheld: 11 tracks for 12 declared vehicles.
+    const both = custodyBreakdown({ lens: 'picture', held: 10, unheld: 1, declared: 12 })!;
+    expect(both.text).toBe('1 unheld · 1 untracked');
+    expect(both.title).toContain('1 operator track no drone holds');
+    // A duplicate track would stand in for a vehicle with none: declared minus tracks is a floor.
+    expect(both.title).toContain('at least 1 of the 12 declared vehicles has no operator track');
+    // Every track held: the shortfall is vehicles without one.
+    expect(custodyBreakdown({ lens: 'picture', held: 10, unheld: 0, declared: 12 })!.text).toBe('2 untracked');
+    const three = custodyBreakdown({ lens: 'picture', held: 9, unheld: 0, declared: 12 })!;
+    expect(three.title).toContain('at least 3 of the 12 declared vehicles have no operator track');
+    // As many tracks as vehicles: no count of untracked vehicles is claimed.
+    const even = custodyBreakdown({ lens: 'picture', held: 10, unheld: 2, declared: 12 })!;
+    expect(even.text).toBe('2 unheld');
+    expect(even.title).toContain('not known');
+    // More tracks than vehicles: some are duplicates; still no count of untracked vehicles.
+    const dup = custodyBreakdown({ lens: 'picture', held: 10, unheld: 3, declared: 12 })!;
+    expect(dup.text).toBe('3 unheld');
+    expect(dup.text).not.toContain('untracked');
+    expect(dup.title).toContain('13 operator tracks for 12 declared vehicles');
+    expect(dup.title).toContain('not known');
+    // Only when short, and only in the Picture lens (Truth shows the evaluator's count).
+    expect(custodyBreakdown({ lens: 'picture', held: 12, unheld: 0, declared: 12 })).toBeNull();
+    expect(custodyBreakdown({ lens: 'picture', held: 13, unheld: 0, declared: 12 })).toBeNull();
+    expect(custodyBreakdown({ lens: 'truth', held: 10, unheld: 1, declared: 12 })).toBeNull();
+    expect(custodyBreakdown({ lens: 'view', held: 10, unheld: 1, declared: 12 })).toBeNull();
   });
 
   test('flashes only when it falls short on one timeline in one lens, not when a seek or a lens switch changes it', () => {
