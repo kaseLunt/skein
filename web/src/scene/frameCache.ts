@@ -14,7 +14,7 @@ import {
   interpolateInto,
   interpolateTracksInto,
 } from '../transport/frame';
-import type { DroneViewResult, MissionIntent, SessionInfo } from '../transport/types';
+import type { DroneViewResult, SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { type Focus, focus, updateFocus } from './focus';
 import { type ViewLayers, advanceView, clearView, loadView, usableView, viewLayers } from './viewLens';
@@ -65,12 +65,6 @@ export function newFrameCache() {
      * every winning claim the viewed drone knows.
      */
     links: new Float32Array(0) as Float32Array,
-    /**
-     * The operator intent whose watch areas the stage draws: under View as, the viewed drone's own
-     * copy (`DroneView.intent`), never the station's; null in the other lenses until the station's
-     * intent is reported to the web app.
-     */
-    intent: null as MissionIntent | null,
     /**
      * The coverage grid the terrain washes (seconds since each search cell was observed): under
      * View as, the viewed drone's own (`DroneViewResult.coverage`); null otherwise, and no wash.
@@ -129,12 +123,12 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
 
 /**
  * Fill `c` with drone `v`'s own knowledge in place of the operator picture (spec §7.3, "View as
- * Dnn"), at the display time `t` of the way from `prev` to `curr`: its tracks, itself, its
- * activity, the claims it knows, its copy of the intent and its coverage grid, all from the drone
- * query (`result`, loaded when it is a new one). Nothing of the frame is copied but its tick: not
- * the station's picture, not truth, not the drone layer. A query newer than the newest frame is
- * not drawn (knowledge from another tick, as after a seek back), and neither is anything before a
- * first query.
+ * Dnn"), at the display time `t` of the way from `prev` to `curr`: its tracks (HIGH as its copy of
+ * the intent says), itself, its activity, the claims it knows and its coverage grid, all from the
+ * drone query (`result`, loaded when it is a new one). Nothing of the frame is copied but its
+ * tick: not the station's picture, not truth, not the drone layer. A query newer than the newest
+ * frame is not drawn (knowledge from another tick, as after a seek back: `usableView`), and neither
+ * is anything before a first query.
  */
 function updateViewFrame(
   c: FrameCache,
@@ -157,7 +151,6 @@ function updateViewFrame(
   c.fleetCount = v.fleetCount;
   for (let k = 0; k < FLEET_STRIDE; k++) c.fleet[k] = v.fleet[k];
   c.links = v.linkView;
-  c.intent = v.intent;
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
   c.droneCount = 0;
@@ -200,9 +193,11 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  * is computed after the swap, so under View as it follows the drone's own claims.
  *
  * Every lens also draws the static public layers from the session, not from `c`: the ground
- * station, the mission areas, the roads and the terrain with its tile edge. Under View as they are
- * not a leak: they are the scenario's public mission and map data (`MissionPublic`, `PublicMap`),
- * which every drone holds in its `LocalView` (spec §4.2). Allocates nothing.
+ * station, the scenario's mission areas, the roads and the terrain with its tile edge. Under View as
+ * they are not a leak: they are the scenario's public mission and map data (`MissionPublic`,
+ * `PublicMap`), which every drone holds in its `LocalView` (spec §4.2). The operator's watch areas
+ * are not in `c`: `Areas` takes them by lens from the store (`areaSources`), under View as from the
+ * drone's own query by the rule this frame follows (`usableView`). Allocates nothing.
  */
 export function displayFrame(
   c: FrameCache,
@@ -218,7 +213,6 @@ export function displayFrame(
     updateViewFrame(c, v, s.viewResult, prev, curr, t, session);
   } else {
     updateFrameCache(c, prev, curr, t, session.terrain);
-    c.intent = null;
     c.coverage = null;
     if (s.lens !== 'truth') c.vehicleCount = 0;
   }

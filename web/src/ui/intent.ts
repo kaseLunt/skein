@@ -1,5 +1,6 @@
+import { usableView } from '../scene/viewLens';
 import { followRenames } from '../state/renames';
-import type { Lens } from '../state/store';
+import type { Lens, SkeinState } from '../state/store';
 import type { MissionArea, MissionIntent, OperatorInput, SimEvent, Vec2 } from '../transport/types';
 
 /*
@@ -109,15 +110,16 @@ export function pendingForTrack(pending: Pending[], events: SimEvent[], origin: 
 }
 
 /**
- * The track panel's high-priority button: `pending` from the press (`sent`, live) until the station
- * applies the input; then until the panel's 2 Hz sample shows the new flag, so the button, the HIGH
- * chip and the slot count change together (the frame's flag, `liveHigh`, already differs from the
- * sampled one); after a refusal the flag has not changed, so not pending from the moment it lands.
- * Otherwise `clear` for a HIGH track, `set` for another.
+ * The track panel's high-priority button. A click sends the opposite of the frame's live flag
+ * (`liveHigh`), so the button offers only that: `clear` for a HIGH track, `set` for another. It is
+ * `pending` (no action) from the press (`sent`, live) until the station applies the input or the
+ * engine refuses it, and whenever the panel's sampled figures (the HIGH chip, the slot count) do not
+ * yet show the live flag. The panel resamples them the moment the flag changes, so that last case
+ * lasts no longer than one render before the browser paints.
  */
-export function priorityButton(s: { sent: boolean; sampled: { waiting: boolean; high: boolean }; liveHigh: boolean }): 'pending' | 'set' | 'clear' {
-  if (s.sent || (s.sampled.waiting && s.liveHigh !== s.sampled.high)) return 'pending';
-  return s.sampled.high ? 'clear' : 'set';
+export function priorityButton(s: { sent: boolean; sampled: { high: boolean }; liveHigh: boolean }): 'pending' | 'set' | 'clear' {
+  if (s.sent || s.liveHigh !== s.sampled.high) return 'pending';
+  return s.liveHigh ? 'clear' : 'set';
 }
 
 /** What a refused input was, for the notice: `Watch area refused: …`. */
@@ -162,6 +164,24 @@ export interface AreaSources {
   pending: Pending[];
   /** The display frame's intent: under View as, the viewed drone's own copy; null before its query lands. */
   intent: MissionIntent | null;
+}
+
+/**
+ * What the stage's mission areas are drawn from, taken from the store: the one path `Areas` reads
+ * (through `useShallow`, so it re-renders only when one of these changes). The tick is the latest
+ * event the frame shown has reached, which moves only when an event arrives or a seek crosses one.
+ * Under View as the intent is the viewed drone's own copy, from its query as the other View-as
+ * layers take it (`usableView`: not before its first query, nor from a later tick); in the other
+ * lenses there is none.
+ */
+export function areaSources(s: Pick<SkeinState, 'lens' | 'events' | 'pending' | 'viewResult' | 'curr'>): AreaSources {
+  return {
+    lens: s.lens,
+    events: s.events,
+    tick: lastEventTick(s.events, s.curr?.tick ?? 0),
+    pending: s.pending,
+    intent: s.lens === 'view' ? (usableView(s.viewResult, s.curr)?.view.intent ?? null) : null,
+  };
 }
 
 /**

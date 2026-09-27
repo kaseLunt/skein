@@ -67,19 +67,12 @@ function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number
  * with the button or `H`, pending until the ground station applies it. Figures change at 2 Hz.
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
-  // The track and whether a priority input for it is pending, sampled together, so the button, the
-  // HIGH chip and the slot count change in the same sample (`priorityButton`).
-  const t = useSampled(
-    () => {
-      const s = useStore.getState();
-      return { ...trackSnapshot(s.curr, origin, seq), waiting: waitingFor(s, origin, seq) };
-    },
-    2,
-    shallowEqual,
-  );
-  // Live: a press shows at once, and a refusal clears at once (the frame's flag has not moved).
+  // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
   const sent = useStore((s) => waitingFor(s, origin, seq));
   const liveHigh = useStore((s) => trackHigh(s.curr, origin, seq) === true);
+  // The figures at 2 Hz, and at once when the HIGH flag changes (the station applied an input), so the
+  // HIGH chip and the slot count change with the button (`priorityButton`) before the next paint.
+  const t = useSampled(() => trackSnapshot(useStore.getState().curr, origin, seq), 2, shallowEqual, liveHigh);
   const button = priorityButton({ sent, sampled: t, liveHigh });
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);

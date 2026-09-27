@@ -117,9 +117,10 @@ fn blames_a_broken_road_file_and_not_the_scenario() {
 #[test]
 fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
     let bundle = Arc::new(test_ridges_bundle());
-    let inputs = read_inputs(Some(
-        &repo().join("scenarios/inputs/test-ridges-parity.json"),
-    ))
+    let inputs = read_inputs(
+        Some(&repo().join("scenarios/inputs/test-ridges-parity.json")),
+        &bundle,
+    )
     .unwrap();
     assert_eq!(inputs.len(), 3);
     let with = digest_stream(bundle.clone(), 7, 200, &inputs).unwrap();
@@ -149,9 +150,37 @@ fn an_input_log_with_an_invalid_watch_area_is_refused() {
             "polygon": [{ "e": 0.0, "n": 0.0 }, { "e": 10.0, "n": 0.0 }] } } }]"#,
     )
     .unwrap();
-    let err = read_inputs(Some(&path)).unwrap_err().to_string();
+    let err = read_inputs(Some(&path), &Arc::new(test_ridges_bundle()))
+        .unwrap_err()
+        .to_string();
     assert!(
         err.contains("inputs.json: input 0: AddWatchArea.polygon"),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_input_log_with_an_input_after_the_runs_end_is_refused_naming_file_and_input() {
+    let bundle = Arc::new(test_ridges_bundle());
+    let last = bundle.duration_ticks();
+    let dir = std::env::temp_dir().join("skein-cli-late-input");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inputs.json");
+    let input = r#"{ "SetTrackPriority": { "track": { "origin": 1, "seq": 1 }, "high": true } }"#;
+    std::fs::write(
+        &path,
+        format!(
+            r#"[{{ "tick": 5, "input": {input} }}, {{ "tick": {}, "input": {input} }}]"#,
+            last + 1
+        ),
+    )
+    .unwrap();
+    let err = read_inputs(Some(&path), &bundle).unwrap_err().to_string();
+    assert!(
+        err.contains(&format!(
+            "inputs.json: input 1: the run ends at tick {last}; an input for tick {} would never be applied",
+            last + 1
+        )),
         "{err}"
     );
 }

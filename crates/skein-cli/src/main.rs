@@ -91,7 +91,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
-            let inputs = read_inputs(flags.get("inputs").map(Path::new))?;
+            let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
             if command == "run" {
                 emit(
                     to_json(&run(bundle, seed, ticks, &inputs)?),

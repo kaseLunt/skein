@@ -1,8 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
-import type { DroneViewResult, MissionArea, MissionIntent, SimEvent, TerrainHeader } from '../transport/types';
-import { stageAreas } from '../ui/intent';
+import type { DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import { areaSources, stageAreas } from '../ui/intent';
 import { newFocus, trackRelated, droneRelated } from './focus';
 import { displayFrame, newFrameCache } from './frameCache';
 import { coverageFreshness } from './terrainMaterial';
@@ -63,7 +63,6 @@ describe('the View-as lens (spec §7.3)', () => {
     // Every winning claim it knows is a link; only its own will draw, since drone 9 is not drawn.
     expect(out.linkCount).toBe(2);
     expect(Array.from(out.linkView)).toEqual([2, 5, 1, 0, 9, 2, 7, 0]);
-    expect(out.intent).toBe(result.view.intent);
     // Its own activity, from the query, as the frame layer's code (custody 3).
     expect(out.activity).toBe(3);
 
@@ -175,8 +174,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(c.links.length).toBe(2 * LINK_STRIDE);
     // Its activity comes from the query too (custody 3): nothing of the DRONE layer is read.
     expect(c.drones[DRONE_STRIDE + DRONE.activity]).toBe(3);
-    // The intent the watch areas are drawn from, and the coverage the terrain washes, are its own.
-    expect(c.intent).toBe(result.view.intent);
+    // The coverage the terrain washes is its own.
     expect(c.coverage).toBe(result.coverage);
   });
 
@@ -186,7 +184,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     const later = { ...result, view: { ...result.view, tick: 3100 } };
     const { c, f } = show('view', later, { kind: 'drone', id: 2 }, 1000);
     expect([c.trackCount, c.fleetCount, c.links.length, c.droneCount, c.vehicleCount]).toEqual([0, 0, 0, 0, 0]);
-    expect([c.coverage, c.intent]).toEqual([null, null]);
+    expect(c.coverage).toBeNull();
     expect(f.trackCount).toBe(0);
     // A query from the seek's own tick is drawn at once.
     const now = { ...result, view: { ...result.view, tick: 1000 } };
@@ -199,17 +197,19 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     // The drone has heard of one operator area; the station's log and the operator's pending list
     // hold sentinel areas it has not.
     const heard = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy')], high: [] } } };
-    const { c } = show('view', heard);
     const log: SimEvent[] = [{ tick: 50, kind: { OperatorInput: { AddWatchArea: area('777 station log') } } }];
     const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending') } }];
-    const names = (lens: Lens, intent: MissionIntent | null) =>
-      stageAreas([area('Scenario')], { lens, events: log, tick: 100, pending, intent }).map((a) => `${a.area.name}:${a.state}`);
-    expect(names('view', c.intent)).toEqual(['Scenario:scenario', 'Drone copy:applied']);
-    // Before its query lands: the scenario's public areas alone.
-    expect(names('view', show('view', null).c.intent)).toEqual(['Scenario:scenario']);
+    // The store as `Areas` reads it: its sources come from `areaSources`, the one path it takes.
+    const names = (lens: Lens, viewResult: DroneViewResult | null, curr = poisoned(100)) =>
+      stageAreas([area('Scenario')], areaSources({ lens, events: log, pending, viewResult, curr })).map((a) => `${a.area.name}:${a.state}`);
+    expect(names('view', heard)).toEqual(['Scenario:scenario', 'Drone copy:applied']);
+    // Before its query lands, or with a query from a later tick (asked before a seek back): the
+    // scenario's public areas alone.
+    expect(names('view', null)).toEqual(['Scenario:scenario']);
+    expect(names('view', { ...heard, view: { ...heard.view, tick: 3100 } }, poisoned(1000, 0))).toEqual(['Scenario:scenario']);
     // Not vacuous: the operator's lenses draw the station's log and the pending inputs.
-    expect(names('picture', null)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
-    expect(names('truth', null)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
+    expect(names('picture', heard)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
+    expect(names('truth', heard)).toEqual(['Scenario:scenario', '777 station log:applied', '778 pending:pending']);
   });
 
   test("a query is drawn only from the frame of its own tick on: the areas and the layers read one rule (M3)", () => {
@@ -224,7 +224,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
 
   test('before its first query arrives, View as draws nothing of anyone', () => {
     const { c, f } = show('view', null);
-    expect([c.trackCount, c.fleetCount, c.links.length, c.vehicleCount, c.intent, c.coverage]).toEqual([0, 0, 0, 0, null, null]);
+    expect([c.trackCount, c.fleetCount, c.links.length, c.vehicleCount, c.coverage]).toEqual([0, 0, 0, 0, null]);
     expect(leaks(c.drones, c.droneCount * DRONE_STRIDE)).toEqual([]);
     expect(leaks(f.tracks, f.trackCount * 2)).toEqual([]);
   });
@@ -235,7 +235,7 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     expect(leaks(picture.c.fleet, picture.c.fleetCount * FLEET_STRIDE).length).toBeGreaterThan(0);
     expect(trackRelated(picture.f, 777, 1)).toBe(true);
     expect(leaks(picture.c.drones, picture.c.droneCount * DRONE_STRIDE).length).toBeGreaterThan(0);
-    expect([picture.c.intent, picture.c.coverage]).toEqual([null, null]);
+    expect(picture.c.coverage).toBeNull();
     // Truth only in the Truth lens: the evaluator's vehicles are in no other lens's frame.
     expect(picture.c.vehicleCount).toBe(0);
     const truth = show('truth', result);

@@ -1,14 +1,14 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/shallow';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
-import { type ShownArea, areaLabel, lastEventTick, stageAreas } from '../ui/intent';
+import { type ShownArea, areaLabel, areaSources, stageAreas } from '../ui/intent';
 import { centroid, drapedLoop } from './areaLines';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { premixed } from './palette';
-import { usableView } from './viewLens';
 import { type WideLineStyle, type WideLines, disposeWideLines, scaleDashes, showWideLines, staticWideLines } from './wideLines';
 
 /** Area outlines float this far above the terrain under them, m, as roads do. */
@@ -86,22 +86,13 @@ function signatureOf(list: ShownArea[]): string {
  * in the intent colour, as the lens has them (`stageAreas`): in Picture and Truth, those the ground
  * station applied by the tick shown, solid, and the operator's pending ones, dashed; under View as,
  * those in the viewed drone's own copy of the intent, from its query as the other View-as layers
- * take it (`usableView`). Outlines and labels are rebuilt only when the set of areas drawn changes,
- * never per frame; the tick shown is followed through the latest event it has reached, which moves
- * only when an event arrives or a seek crosses one.
+ * take it. Its sources come from the store through `areaSources`, one path. Outlines and labels are
+ * rebuilt only when the set of areas drawn changes, never per frame.
  */
 export function Areas({ session }: { session: SessionInfo }) {
-  const lens = useStore((s) => s.lens);
-  const events = useStore((s) => s.events);
-  const pending = useStore((s) => s.pending);
-  const reached = useStore((s) => lastEventTick(s.events, s.curr?.tick ?? 0));
-  // Under View as, the viewed drone's own intent, the moment its query may be drawn (a seek drops it).
-  const intent = useStore((s) => (s.lens === 'view' ? (usableView(s.viewResult, s.curr)?.view.intent ?? null) : null));
+  const sources = useStore(useShallow(areaSources));
   const scenario = session.scenario.areas;
-  const list = useMemo(
-    () => stageAreas(scenario ?? [], { lens, events, tick: reached, pending, intent }),
-    [scenario, lens, events, reached, pending, intent],
-  );
+  const list = useMemo(() => stageAreas(scenario ?? [], sources), [scenario, sources]);
   // Rebuilt when what is drawn changes (the signature), not whenever the list is recomputed.
   const signature = signatureOf(list);
   const drawn = useMemo(

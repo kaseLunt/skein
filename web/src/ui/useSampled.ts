@@ -1,28 +1,37 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
  * A value read at most `hz` times a second, re-rendering only when it changes (compared with
  * `same`): changing figures update at a limited rate so they do not jitter (spec §9 rule 7), and
- * the frame loop never touches React state.
+ * the frame loop never touches React state. A change of `resampleOn` (a state the caller follows
+ * live, such as a flag an operator input sets) is read at once, before the browser paints, so the
+ * figures that depend on it never show it late.
  */
-export function useSampled<T>(read: () => T, hz: number, same: (a: T, b: T) => boolean = Object.is): T {
+export function useSampled<T>(read: () => T, hz: number, same: (a: T, b: T) => boolean = Object.is, resampleOn?: unknown): T {
   const latest = useRef(read);
   const compare = useRef(same);
-  useEffect(() => {
+  useLayoutEffect(() => {
     latest.current = read;
     compare.current = same;
   });
   const [value, setValue] = useState(read);
+  const sample = useRef(() =>
+    setValue((prev) => {
+      const next = latest.current();
+      return compare.current(prev, next) ? prev : next;
+    }),
+  );
   useEffect(() => {
-    const sample = () =>
-      setValue((prev) => {
-        const next = latest.current();
-        return compare.current(prev, next) ? prev : next;
-      });
-    sample();
-    const id = setInterval(sample, 1000 / hz);
+    sample.current();
+    const id = setInterval(sample.current, 1000 / hz);
     return () => clearInterval(id);
   }, [hz]);
+  const followed = useRef(resampleOn);
+  useLayoutEffect(() => {
+    if (Object.is(followed.current, resampleOn)) return;
+    followed.current = resampleOn;
+    sample.current();
+  }, [resampleOn]);
   return value;
 }
 

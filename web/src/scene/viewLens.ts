@@ -1,5 +1,5 @@
 import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
-import type { DroneViewResult, MissionIntent, SessionInfo, TrackId } from '../transport/types';
+import type { DroneViewResult, SessionInfo, TrackId } from '../transport/types';
 import { heightAt } from './coords';
 
 /** Most tracks and claims of one drone's view kept for drawing. */
@@ -45,8 +45,6 @@ export interface ViewLayers {
   linkCount: number;
   /** The first `linkCount` links, as a view the frame cache can hold. */
   linkView: Float32Array;
-  /** Its own copy of the operator's intent (watch areas, high-priority tracks), never the station's. */
-  intent: MissionIntent | null;
 }
 
 export function viewLayers(): ViewLayers {
@@ -65,7 +63,6 @@ export function viewLayers(): ViewLayers {
     links: new Float32Array(MAX_VIEW_LINKS * LINK_STRIDE),
     linkCount: 0,
     linkView: NO_LINKS,
-    intent: null,
   };
 }
 
@@ -124,7 +121,6 @@ export function loadView(out: ViewLayers, result: DroneViewResult): void {
     out.links[o + 3] = 0;
   }
   out.linkView = out.links.subarray(0, out.linkCount * LINK_STRIDE);
-  out.intent = v.intent;
 }
 
 /**
@@ -143,7 +139,6 @@ export function clearView(out: ViewLayers): void {
   out.fleetCount = 0;
   out.linkCount = 0;
   out.linkView = NO_LINKS;
-  out.intent = null;
 }
 
 /**

@@ -190,16 +190,34 @@ describe('operator intent in the view (spec §7.5)', () => {
     expect(appliedAreas([], 900)).toEqual([]);
   });
 
-  test('the priority button: pending from the press; once applied, until the sample shows the new flag; once refused, at once not', () => {
-    // Pressed: pending at once, whatever the last sample says.
-    expect(priorityButton({ sent: true, sampled: { waiting: false, high: false }, liveHigh: false })).toBe('pending');
-    // Applied: the frame's flag changed and the sample has not caught up; still pending, so the old flag never flashes.
-    expect(priorityButton({ sent: false, sampled: { waiting: true, high: false }, liveHigh: true })).toBe('pending');
-    // Refused: the flag did not change; not pending from the moment the refusal lands.
-    expect(priorityButton({ sent: false, sampled: { waiting: true, high: false }, liveHigh: false })).toBe('set');
-    // Settled.
-    expect(priorityButton({ sent: false, sampled: { waiting: false, high: true }, liveHigh: true })).toBe('clear');
-    expect(priorityButton({ sent: false, sampled: { waiting: false, high: false }, liveHigh: false })).toBe('set');
+  test('the priority button never offers the opposite of what a click sends, even when the station applies the input between two samples (N1)', () => {
+    // What a click sends (`toggleHighPriority`): the opposite of the frame's live flag.
+    const clickSetsHigh = (liveHigh: boolean) => !liveHigh;
+    const offers = (label: string, liveHigh: boolean, when: string) => {
+      if (label === 'set') expect(clickSetsHigh(liveHigh), `${when}: offers Set`).toBe(true);
+      if (label === 'clear') expect(clickSetsHigh(liveHigh), `${when}: offers Clear`).toBe(false);
+    };
+    // Playing: the press at 0 ms; the station applies it at 150 ms, before any 2 Hz sample has landed
+    // since the press; the next sample at 500 ms.
+    const moments = [
+      { when: 'before the press', sent: false, liveHigh: false, sampledHigh: false, label: 'set' },
+      { when: 'pressed', sent: true, liveHigh: false, sampledHigh: false, label: 'pending' },
+      { when: 'applied, no sample yet', sent: false, liveHigh: true, sampledHigh: false, label: 'pending' },
+      { when: 'the next sample', sent: false, liveHigh: true, sampledHigh: true, label: 'clear' },
+    ];
+    for (const m of moments) {
+      const label = priorityButton({ sent: m.sent, sampled: { high: m.sampledHigh }, liveHigh: m.liveHigh });
+      offers(label, m.liveHigh, m.when);
+      expect(label, m.when).toBe(m.label);
+    }
+    // A refusal leaves the flag as it was: the offer is back at once.
+    expect(priorityButton({ sent: false, sampled: { high: false }, liveHigh: false })).toBe('set');
+    // Every state: an action is offered only when it is what a click does.
+    for (const sent of [false, true]) {
+      for (const liveHigh of [false, true]) {
+        for (const high of [false, true]) offers(priorityButton({ sent, sampled: { high }, liveHigh }), liveHigh, `${sent} ${liveHigh} ${high}`);
+      }
+    }
   });
 
   test('the latest event at or before a tick: what the stage has reached of the log', () => {
