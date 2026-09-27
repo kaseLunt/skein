@@ -171,7 +171,7 @@ export function Hud() {
         {rate / session.tickHz}×
       </span>
       <span className="spacer" />
-      <span className="custody">
+      <span className="custody-summary">
         <button
           type="button"
           className={`custody-figure ${figure.tone}`}
