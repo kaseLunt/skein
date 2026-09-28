@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
@@ -271,11 +271,15 @@ describe('the store', () => {
     useStore.setState({ transport, session });
     const s = useStore.getState();
     const status = (now: number) => settleStatus(useStore.getState(), now);
+    // The clock the store stamps a seek with, held on whole ms: `since + 250 - since` is 250 exactly.
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(5000);
+    onTestFinished(() => clock.mockRestore());
     s.receiveFrame(frame(1000), 0);
 
     // Within reach of the frame drawn: nothing at once, the status once the settle has run long enough.
     const near = s.seek(1000 + SETTLE_STATUS_TICKS);
     const since = useStore.getState().seekSince!;
+    expect(since).toBe(5000);
     expect(status(since)).toBeNull();
     expect(status(since + SETTLE_STATUS_MS - 1)).toBeNull();
     expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 01:40');
@@ -290,10 +294,13 @@ describe('the store', () => {
     expect([useStore.getState().seekTo, useStore.getState().seekSince, status(since + SETTLE_STATUS_MS)]).toEqual([null, null, null]);
 
     // Far: at once. Past the end, the target shown is the run's last tick.
+    clock.mockReturnValue(6000);
     const far = s.seek(10 * session.durationTicks);
     const start = useStore.getState().seekSince!;
+    expect(start).toBe(6000);
     expect(status(start)).toBe('Simulating to 20:00 · at 02:30');
     // A later seek takes it over: the settle has run since the first.
+    clock.mockReturnValue(6100);
     const again = s.seek(11990);
     expect([useStore.getState().seekTo, useStore.getState().seekSince]).toEqual([11990, start]);
     // A progress frame within reach of the target: the status waits for the time again.
