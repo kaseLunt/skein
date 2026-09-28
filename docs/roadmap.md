@@ -109,7 +109,8 @@ Outline, about nine tasks:
    - badge hysteresis (world-anchored buckets) and the drones left unlabelled at the middle tier;
      the branch notice as stage chrome; the five-second scene's overlapping `T12.26` and `T12.28`
      symbols; the playback state shown at the end of the run; the refusal notices' wording; the
-     other small review items in the M1c release note.
+     draw tool's end-of-run check while an outline is open (the run can end mid-outline, since
+     drawing does not pause playback); the other small review items in the M1c release note.
 9. **The M1 release note and study note**: the §13 exit criteria line by line with their evidence,
    and the budgets on all three machines.
 
@@ -117,7 +118,7 @@ Outline, about nine tasks:
 - M2: identity collisions, with high priority resolved across identities, the one-round lag after a
   station rename, and the custody-link residual; the Picture lens's drone activity from what the
   station received; intent under loss, with a rebroadcast or version gossip and the drones'
-  acknowledgement of each version.
+  acknowledgement of each version; an enforced fixture guard as the message types grow.
 - M1d or M3: a per-track NIS history.
 - M3: validating a snapshot's pending inputs when it is loaded, before share links load sessions.
 - M4: the drone query's position from the drone's own navigation state.

@@ -2,10 +2,10 @@
 
 A study note explains one milestone's mechanisms well enough to defend them in a technical
 interview: the idea, the key equations, the tuning, the measured results, and where each piece
-breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` changed only code
-comments; code links point at `ccf617e`'s line numbers. Every number comes from the [M1c release
-note](../releases/m1c.md), a command it cites, a test named where the number appears, or the code
-itself (constants, named where they appear).
+breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` corrected four code
+comments and changed no code; code links point at `ccf617e`'s line numbers. Every number comes from
+the [M1c release note](../releases/m1c.md), a command it cites, a test named where the number
+appears, or the code itself (constants, named where they appear).
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
 §11 aloud before expanding the answers. The [M1b study note](m1b-search-and-custody.md) covers the
@@ -464,7 +464,10 @@ read, which could move digests and the parity baseline: a change for the owner, 
 **The end-of-run refusal.** An input sent on the last tick would be scheduled for a tick the run
 never reaches, and pend for ever. [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L356)
 and every path into the queue refuse it with `SimError::InputAfterEnd`
-(`the run ends at tick 6000; an input for tick 6001 would never be applied`).
+(`the run ends at tick 6000; an input for tick 6001 would never be applied`). The view says so
+earlier, in clock time, when `W` or `H` is pressed at the last tick. It does not yet catch an
+outline still open when the run ends, since drawing does not pause playback: that outline gets the
+engine's refusal only when it is placed (M1d).
 
 **Determinism under seek.** The input log plus the seed fully describe a session:
 - **Seek.** The worker restores the latest snapshot (one every 100 ticks) at or before the tick
