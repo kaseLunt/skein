@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, test } from 'vitest';
+import { useStore } from '../state/store';
+import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { selectNextUnheld } from './Hud';
+
+/** A frame at 3,100 whose operator picture holds tracks (2, 1) and (4, 0), neither held. */
+function unheldFrame(): Frame {
+  const tracks = new Float32Array(2 * TRACK_STRIDE);
+  [
+    [2, 1],
+    [4, 0],
+  ].forEach(([origin, seq], i) => {
+    tracks[i * TRACK_STRIDE + TRACK.origin] = origin;
+    tracks[i * TRACK_STRIDE + TRACK.seq] = seq;
+    tracks[i * TRACK_STRIDE + TRACK.slots] = 1;
+  });
+  const none = new Float32Array(0);
+  return { tick: 3100, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } };
+}
+
+describe('a click on the short custody figure', () => {
+  beforeEach(() => {
+    useStore.setState({ curr: unheldFrame(), prev: null, selection: null, lens: 'picture', viewDrone: null, viewResult: null, drawing: false });
+  });
+
+  test('selects the next unheld track, cycling', () => {
+    selectNextUnheld();
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 2, seq: 1 });
+    selectNextUnheld();
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 4, seq: 0 });
+  });
+
+  test('under View as, shows the operator picture, where the track it selects is drawn (M5)', () => {
+    useStore.setState({ selection: { kind: 'drone', id: 3 }, lens: 'view', viewDrone: 3 });
+    selectNextUnheld();
+    const s = useStore.getState();
+    expect([s.lens, s.viewDrone, s.selection]).toEqual(['picture', null, { kind: 'track', origin: 2, seq: 1 }]);
+  });
+
+  test('in Truth, where the figure counts vehicles, selects nothing', () => {
+    useStore.setState({ lens: 'truth' });
+    selectNextUnheld();
+    expect([useStore.getState().lens, useStore.getState().selection]).toEqual(['truth', null]);
+  });
+});

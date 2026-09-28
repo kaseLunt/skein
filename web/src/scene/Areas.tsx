@@ -1,0 +1,127 @@
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
+import { useShallow } from 'zustand/shallow';
+import { useStore } from '../state/store';
+import type { SessionInfo } from '../transport/types';
+import { type ShownArea, areaLabel, areaSources, stageAreas } from '../ui/intent';
+import { centroid, drapedLoop } from './areaLines';
+import { view } from './CameraRig';
+import { heightAt } from './coords';
+import { LINE_PX } from './lineWidths';
+import { premixed } from './palette';
+import { type WideLineStyle, type WideLines, disposeWideLines, scaleDashes, showWideLines, staticWideLines } from './wideLines';
+
+/** Area outlines float this far above the terrain under them, m, as roads do. */
+const LIFT_M = 8;
+/** Longest piece of a draped outline, m, so it follows the ground between vertices. */
+const STEP_M = 25;
+/**
+ * How much of the intent colour each priority's outline mixes over the lit terrain, the ground an
+ * outline mostly crosses. Both reach 3:1 against it and the valley floor (WCAG 1.4.11);
+ * `readability.test.ts` checks it.
+ */
+const INTENT_MIX = { low: 0.65, high: 0.85 };
+/**
+ * A pending area's dashes, px on screen at any zoom: the outline the ground station has not applied
+ * yet. The draw tool's outline, not yet placed, is dashed the same.
+ */
+export const PENDING_DASH_PX = { on: 8, gap: 6 } as const;
+
+/**
+ * A priority-2 area differs from a priority-1 area by chroma, not hue (design direction §4):
+ * thicker, and a stronger mix of the intent colour. Joined from short pieces, the outline is drawn
+ * at full opacity in the premixed colour, so overlapping segment caps cannot bead; it draws after
+ * the roads and before the custody links. A pending area is the same line, dashed.
+ */
+export function areaStyle(priority: number, pending = false): WideLineStyle {
+  const high = priority >= 2;
+  return {
+    color: premixed('intent', high ? INTENT_MIX.high : INTENT_MIX.low, 'terrainLit'),
+    widthPx: high ? LINE_PX.areaHighOutline : LINE_PX.areaOutline,
+    opacity: 1,
+    renderOrder: 3,
+    depthTest: true,
+    ...(pending ? { dash: PENDING_DASH_PX } : {}),
+  };
+}
+
+/**
+ * A mission area's label: its text, where it stands (ENU m), on the ground at the polygon's vertex
+ * mean, and whether the area is pending (its label then outranks the other areas').
+ */
+export interface AreaAnchor {
+  text: string;
+  e: number;
+  n: number;
+  u: number;
+  pending: boolean;
+}
+
+/**
+ * The labels of the areas drawn now, published for the label layer (`LabelLayer` reads it every
+ * frame), and how many outlines are drawn dashed (pending), for the browser tests. The list is
+ * replaced, never changed in place, when the areas drawn change.
+ */
+export const areaLabels: { anchors: AreaAnchor[]; dashed: number } = { anchors: [], dashed: 0 };
+
+function outline(shown: ShownArea, session: SessionInfo): WideLines {
+  const { header, heights } = session.terrain;
+  const segs = drapedLoop(shown.area.polygon, STEP_M, LIFT_M, (e, n) => heightAt(header, heights, e, n));
+  return staticWideLines(segs, areaStyle(shown.area.priority, shown.state === 'pending'));
+}
+
+function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
+  const { header, heights } = session.terrain;
+  const c = centroid(shown.area.polygon);
+  return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n), pending: shown.state === 'pending' };
+}
+
+/** What makes the drawn areas differ: each one's state, name, priority and outline. */
+function signatureOf(list: ShownArea[]): string {
+  return list.map(({ area, state }) => `${state}|${area.name}|${area.priority}|${area.polygon.map((p) => `${p.e},${p.n}`).join(' ')}`).join(';');
+}
+
+/**
+ * The mission areas (spec §5.5, §7.2) and the operator's watch areas (§7.5), draped on the terrain
+ * in the intent colour, as the lens has them (`stageAreas`): in Picture and Truth, those the ground
+ * station applied by the tick shown, solid, and the operator's pending ones, dashed; under View as,
+ * those in the viewed drone's own copy of the intent, from its query as the other View-as layers
+ * take it. Its sources come from the store through `areaSources`, one path. Outlines and labels are
+ * rebuilt only when the set of areas drawn changes, never per frame.
+ */
+export function Areas({ session }: { session: SessionInfo }) {
+  const sources = useStore(useShallow(areaSources));
+  const scenario = session.scenario.areas;
+  const list = useMemo(() => stageAreas(scenario ?? [], sources), [scenario, sources]);
+  // Rebuilt when what is drawn changes (the signature), not whenever the list is recomputed.
+  const signature = signatureOf(list);
+  const drawn = useMemo(
+    () => ({ lines: list.map((a) => outline(a, session)), anchors: list.map((a) => anchor(a, session)) }),
+    [signature, session],
+  );
+  useEffect(() => {
+    areaLabels.anchors = drawn.anchors;
+    areaLabels.dashed = drawn.lines.filter((w) => w.material.dashed).length;
+    return () => {
+      drawn.lines.forEach(disposeWideLines);
+      if (areaLabels.anchors === drawn.anchors) {
+        areaLabels.anchors = [];
+        areaLabels.dashed = 0;
+      }
+    };
+  }, [drawn]);
+  useFrame((state) => {
+    const lines = drawn.lines;
+    for (let i = 0; i < lines.length; i++) {
+      showWideLines(lines[i], lines[i].capacity, state.size.width, state.size.height);
+      if (lines[i].material.dashed) scaleDashes(lines[i], view.mpp);
+    }
+  });
+  return (
+    <>
+      {drawn.lines.map((w, i) => (
+        <primitive key={i} object={w.line} />
+      ))}
+    </>
+  );
+}

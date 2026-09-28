@@ -1,0 +1,62 @@
+import { type Lens, useStore } from '../state/store';
+import type { QueryResults } from '../transport/types';
+import { seekWatch, usePolledQuery } from './useSelectionQuery';
+
+/** The drone the View-as lens shows, or none outside it. */
+const viewedDrone = () => {
+  const { lens, viewDrone } = useStore.getState();
+  return lens === 'view' ? viewDrone : null;
+};
+
+const setViewResult: (result: QueryResults['view'] | null) => void = (result) => useStore.getState().setViewResult(result);
+
+/**
+ * Keep `viewResult` current while the View-as lens is on: the `view` query of its drone, at 2 Hz, and
+ * at once after a seek (`seekWatch`), at the tick it landed on, rather than showing nothing for up to
+ * half a second.
+ */
+function useViewQuery(): void {
+  usePolledQuery('view', viewedDrone, setViewResult, seekWatch);
+}
+
+/** The lens tag's words: the viewer always knows which lens is on. */
+export function lensTag(lens: Lens, drone: number | null): string {
+  if (lens === 'truth') return 'TRUTH · EVALUATOR';
+  if (lens === 'view') return `VIEW AS D${drone} · LOCAL KNOWLEDGE`;
+  return 'OPERATOR PICTURE';
+}
+
+/**
+ * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
+ * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
+ * as takes the selected drone, and is disabled without one or while a watch area is drawn.
+ */
+export function LensSwitch() {
+  const lens = useStore((s) => s.lens);
+  const viewDrone = useStore((s) => s.viewDrone);
+  const selected = useStore((s) => (s.selection?.kind === 'drone' ? s.selection.id : null));
+  const setLens = useStore((s) => s.setLens);
+  // View as is off while a watch area is drawn: the outline would vanish from its stage (M12).
+  const drawing = useStore((s) => s.drawing);
+  useViewQuery();
+  const drone = lens === 'view' ? viewDrone : selected;
+  return (
+    <div className="segmented lens-switch" role="group" aria-label="Lens" data-chrome>
+      <button type="button" aria-pressed={lens === 'picture'} onClick={() => setLens('picture')} title="Operator picture (1)">
+        Picture
+      </button>
+      <button type="button" aria-pressed={lens === 'truth'} onClick={() => setLens('truth')} title="Truth (2)">
+        Truth
+      </button>
+      <button
+        type="button"
+        aria-pressed={lens === 'view'}
+        disabled={drone === null || drawing}
+        onClick={() => setLens('view')}
+        title={drawing ? 'View as is off while drawing a watch area (Esc cancels it)' : 'View as the selected drone (3)'}
+      >
+        View as {drone === null ? '—' : `D${drone}`}
+      </button>
+    </div>
+  );
+}

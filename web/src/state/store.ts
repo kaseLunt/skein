@@ -1,9 +1,39 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
-import type { SessionInfo, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { formatClock } from '../ui/format';
+import { type Pending, inputName, stillPending } from '../ui/intent';
+import { usableInfo } from './queryRule';
+import { followRenames } from './renames';
 
-/** Ticks per second for 1×, 4× and 16× playback. */
-export const RATES = [10, 40, 160] as const;
+/** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
+export const RATES = [10, 20, 40, 80, 160] as const;
+
+/** The tactical map (default) or 3D perspective (spec §7.2). */
+export type ViewMode = 'map' | '3d';
+
+/** What the operator selected: a drone by id, or an operator track by identity. */
+export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
+/**
+ * The lens (spec §7.3), an information boundary: the operator picture (what the ground station
+ * has), truth (the evaluator's view added) or View as Dnn (one drone's own knowledge alone).
+ */
+export type Lens = 'picture' | 'truth' | 'view';
+
+/** The NIS trace keeps this many samples (at most two a second: the panel's query rate). */
+export const MAX_NIS_SAMPLES = 60;
+
+/**
+ * `selection` in the frame at `to`: a selected track follows the operator picture's renames logged
+ * after `from` (the previous frame's tick), so a merge keeps it selected. Only forward: after a
+ * seek back the selection keeps the identity it has.
+ */
+function follow(selection: Selection | null, events: SimEvent[], from: number | undefined, to: number): Selection | null {
+  if (selection?.kind !== 'track' || from === undefined || to <= from) return selection;
+  const id = followRenames(events, selection, from, to);
+  return id === selection ? selection : { kind: 'track', origin: id.origin, seq: id.seq };
+}
 
 export interface SkeinState {
   transport: SimTransport | null;
@@ -15,15 +45,78 @@ export interface SkeinState {
   currAt: number;
   rate: number;
   playing: boolean;
-  selectedDrone: number | null;
+  selection: Selection | null;
+  /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
+  events: SimEvent[];
+  /** The latest tick simulated on this timeline: beyond it nothing is known yet. */
+  horizon: number;
+  /** A one-line notice, shown for a few seconds. */
+  toast: string | null;
+  showToast(message: string | null): void;
+  /** Counts the notices shown, so the same words shown again restart their time. */
+  toastSeq: number;
+  /**
+   * Operator inputs sent and not yet applied by the ground station (spec §2: commands show as
+   * pending), oldest first. One is added when sent, takes its tick when the worker schedules it,
+   * and leaves when the event log shows the station applied it, a branch discards it, or the engine
+   * refuses it.
+   */
+  pending: Pending[];
+  /** Counts the inputs sent, naming each pending one. */
+  pendingSeq: number;
+  /**
+   * Send an operator input through the transport (spec §7.5), pending until the ground station
+   * applies it. A refusal shows the engine's reason as a notice (`Watch area refused: …`).
+   */
+  sendInput(input: OperatorInput): Promise<void>;
+  /** Drawing a priority watch area on the map (`DrawTool`). */
+  drawing: boolean;
+  /**
+   * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where the
+   * area drawn shows pending (Truth draws the operator's areas too, and stays). Refused with a
+   * notice at the run's last tick (`runEnded`).
+   */
+  setDrawing(on: boolean): void;
+  /** Whether the keyboard shortcuts are listed (`?`). */
+  keysOpen: boolean;
+  setKeysOpen(open: boolean): void;
+  viewMode: ViewMode;
+  setViewMode(mode: ViewMode): void;
+  /**
+   * The selected drone's query, or a selected track's custodian's (2 Hz, `useSelectionQuery`). Drawn
+   * only by the rule every drone query follows (`usableInfo`); a seek drops it.
+   */
+  droneInfo: DroneInfo | null;
+  /** The queried drone's NIS since the selection (or the last seek), oldest first: one sample per new tick. */
+  nisSamples: number[];
+  /** The tick of the newest NIS sample (−1 for none). */
+  nisTick: number;
+  /** Whether the selected drone's sensor footprint is drawn (spec §7.2). */
+  showFootprint: boolean;
+  setDroneInfo(info: DroneInfo | null): void;
+  toggleFootprint(): void;
+  lens: Lens;
+  /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
+  viewDrone: number | null;
+  viewResult: DroneViewResult | null;
+  /**
+   * Switch lens; View as takes the selected drone (or keeps the one it shows), and is refused with a
+   * notice without one or while drawing.
+   */
+  setLens(lens: Lens): void;
+  setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
+  /** Counts start and seek frames (no ticks stepped): the query pollers ask again at once when it changes. */
+  seeks: number;
+  /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
+  resetEvents(events: SimEvent[], tick: number): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
   setError(message: string): void;
   play(): void;
   pause(): void;
   setRate(rate: number): void;
   seek(tick: number): Promise<void>;
-  select(id: number | null): void;
+  select(selection: Selection | null): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -34,16 +127,122 @@ export const useStore = create<SkeinState>()((set, get) => ({
   curr: null,
   prevAt: 0,
   currAt: 0,
-  rate: RATES[1],
+  rate: RATES[2],
   playing: false,
-  selectedDrone: null,
+  selection: null,
+  events: [],
+  horizon: 0,
+  toast: null,
+  showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
+  toastSeq: 0,
+  pending: [],
+  pendingSeq: 0,
+  sendInput: async (input) => {
+    const { transport, pending, pendingSeq, curr } = get();
+    if (!transport) return;
+    const id = pendingSeq + 1;
+    set({ pending: [...pending, { id, sent: curr?.tick ?? 0, tick: null, input }], pendingSeq: id });
+    try {
+      const tick = await transport.send(input);
+      // Scheduled: from now its own event in the log clears it (one already there too).
+      const mine = get().pending.map((p) => (p.id === id ? { ...p, tick } : p));
+      set({ pending: stillPending(mine, get().events) });
+    } catch (e) {
+      // A new session dropped it already, and its old transport's refusal is no news.
+      if (!get().pending.some((p) => p.id === id)) return;
+      set({ pending: get().pending.filter((p) => p.id !== id) });
+      get().showToast(`${inputName(input)} refused: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  },
+  drawing: false,
+  setDrawing: (on) => {
+    // At the run's last tick nothing drawn could be applied: refused at once, not after the drawing.
+    if (on && runEnded(get())) {
+      get().showToast(refusedAtEnd('Watch area', get()));
+      return;
+    }
+    if (on && get().lens === 'view') get().setLens('picture');
+    set(on ? { drawing: true, viewMode: 'map' } : { drawing: false });
+  },
+  keysOpen: false,
+  setKeysOpen: (keysOpen) => set({ keysOpen }),
+  viewMode: 'map',
+  setViewMode: (viewMode) => set({ viewMode }),
+  droneInfo: null,
+  nisSamples: [],
+  nisTick: -1,
+  showFootprint: true,
+  setDroneInfo: (info) => {
+    const { droneInfo, nisSamples, nisTick, curr } = get();
+    // Another drone, or a seek back: the trace starts afresh, forward in simulated time.
+    const fresh = !info || droneInfo?.id !== info.id || info.tick < nisTick;
+    let samples = fresh ? [] : nisSamples;
+    let at = fresh ? -1 : nisTick;
+    // Sampled at the tick it answers for, and only once the view has reached it (`usableInfo`).
+    const nis = usableInfo(info, curr)?.record.nis ?? null;
+    // One sample per tick: a paused session's repeated queries add nothing.
+    if (info && nis !== null && info.tick !== at) {
+      samples = [...samples, nis].slice(-MAX_NIS_SAMPLES);
+      at = info.tick;
+    }
+    set({ droneInfo: info, nisSamples: samples, nisTick: at });
+  },
+  toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  lens: 'picture',
+  viewDrone: null,
+  viewResult: null,
+  setLens: (lens) => {
+    if (lens !== 'view') {
+      set({ lens, viewDrone: null, viewResult: null });
+      return;
+    }
+    const { selection, viewDrone, viewResult, drawing } = get();
+    // View as draws one drone's knowledge, where the outline being drawn would vanish (M12): refused
+    // while drawing, as drawing from View as returns to the operator picture.
+    if (drawing) {
+      get().showToast('View as is off while drawing a watch area: place it or press Esc first');
+      return;
+    }
+    const id = selection?.kind === 'drone' ? selection.id : viewDrone;
+    if (id === null) {
+      get().showToast('View as needs a selected drone: select one first');
+      return;
+    }
+    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
+  },
+  setViewResult: (viewResult) => set({ viewResult }),
+  seeks: 0,
   receiveFrame: (frame, now) => {
-    const { curr, currAt } = get();
+    const { curr, currAt, events, horizon, selection, pending, seeks } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
-    set({ prev: snap ? frame : curr, prevAt: snap ? now : currAt, curr: frame, currAt: now });
+    // A frame without new events keeps the list itself: what subscribes to it (the event strip)
+    // re-renders only when an event arrives.
+    const log = frame.events.length > 0 ? [...events, ...frame.events] : events;
+    set({
+      prev: snap ? frame : curr,
+      prevAt: snap ? now : currAt,
+      curr: frame,
+      currAt: now,
+      events: log,
+      horizon: Math.max(horizon, frame.tick),
+      selection: follow(selection, log, curr?.tick, frame.tick),
+      // Its own event arrives after the worker answered its send (the worker answers first), and
+      // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
+      pending: stillPending(pending, frame.events),
+      // A drone query belongs to the tick it was asked at (`answersFor`): a seek drops the viewed
+      // drone's knowledge and the selected drone's query, with its NIS trace, and counts the seek so
+      // both pollers ask again at once. The worker answers in order, so a query asked before the seek
+      // has landed by the time its frame arrives, and none after the seek can be dropped here.
+      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1, seeks: seeks + 1 } : {}),
+    });
   },
-  setSession: (transport, session) => set({ transport, session, error: null }),
+  resetEvents: (events, tick) =>
+    // The branch discards the inputs scheduled after it with the rest of that future; the input
+    // that branched is not scheduled yet.
+    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
+  setSession: (transport, session) =>
+    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -62,5 +261,33 @@ export const useStore = create<SkeinState>()((set, get) => ({
   seek: async (tick) => {
     await get().transport?.seek(tick);
   },
-  select: (id) => set({ selectedDrone: id }),
+  select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
+
+/**
+ * Whether the run has reached its last tick: an input now would be for a tick the run never steps
+ * to, which the engine refuses (`InputAfterEnd`). The view refuses what would come to that at once.
+ */
+export function runEnded(s: Pick<SkeinState, 'curr' | 'session'>): boolean {
+  return s.curr !== null && s.session !== null && s.curr.tick >= s.session.durationTicks;
+}
+
+/** The notice for an input `what` refused at the run's end, in the clock the view shows. */
+export function refusedAtEnd(what: string, s: Pick<SkeinState, 'session'>): string {
+  const end = formatClock(s.session?.durationTicks ?? 0, s.session?.tickHz ?? 10);
+  return `${what} refused: the run ends at ${end}, so nothing more can be applied`;
+}
+
+/**
+ * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
+ * log and the horizon go back to `tick`, and a notice says the earlier future is discarded. The
+ * worker branches only for an input behind the horizon (`InputLog.beginLiveInput`), so an input at
+ * it (after a seek to it, or after playing past the old horizon) sends no reset; the check here
+ * stays, so a reset at the horizon would still show nothing.
+ */
+export function applyBranch(events: SimEvent[], tick: number): void {
+  const s = useStore.getState();
+  const discarded = tick < s.horizon;
+  s.resetEvents(events, tick);
+  if (discarded) s.showToast(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+}

@@ -5,19 +5,25 @@ use crate::DT;
 use crate::sim::Sim;
 use crate::vehicles;
 use skein_autonomy::Duty;
+use skein_autonomy::custody::track_priority;
 use skein_model::msg::TrackId;
 use skein_model::view::Activity;
 
 /// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
 pub const DRONE_STRIDE: usize = 6;
-/// `e, n, u, heading`
-pub const VEHICLE_STRIDE: usize = 4;
-/// `id, e, n, u, age_s` — the ground station's last heartbeat from each drone.
+/// `e, n, u, heading, holder_origin, holder_seq` — true vehicle poses, and the operator track the
+/// evaluator counts as holding each one under `CUSTODY_RULE` (−1, −1 when none). Truth: the
+/// Truth lens only.
+pub const VEHICLE_STRIDE: usize = 6;
+/// `id, e, n, u, age_s` — the ground station's picture of its fleet: each drone's last heartbeat,
+/// dead-reckoned to the current tick with the heartbeat's velocity, and the heartbeat's age.
 pub const FLEET_STRIDE: usize = 5;
-/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s` — the operator picture: the ground
-/// station's tracks in identity order, with the position covariance (m²) and the age since the
-/// last contributing measurement (s). `u` is the terrain height under the track.
-pub const TRACK_STRIDE: usize = 11;
+/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots` — the operator picture: the
+/// ground station's tracks in identity order, with the position covariance (m²), the age since
+/// the last contributing measurement (s), 1 when the operator set the track to high priority, and
+/// the custody slots it has (1 or 2) by the drones' own rule (`track_priority`) applied to the
+/// station's intent and estimate. `u` is the terrain height under the track.
+pub const TRACK_STRIDE: usize = 13;
 /// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
@@ -26,13 +32,16 @@ pub const LINK_STRIDE: usize = 4;
 /// this distance, m; identity breaks only exact ties, since identities can collide across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
 
-fn activity_code(a: Activity) -> f32 {
+/// A decision record's activity as the drone layer codes it. The web app's one code table
+/// (`ACTIVITY_CODE` in `web/src/transport/frame.ts`) is checked against these through the web
+/// fixtures (`activity-codes.json`).
+pub fn activity_code(a: Activity) -> u8 {
     match a {
-        Activity::Idle => 0.0,
-        Activity::Patrol => 1.0,
-        Activity::Search => 2.0,
-        Activity::Custody => 3.0,
-        Activity::Handover => 4.0,
+        Activity::Idle => 0,
+        Activity::Patrol => 1,
+        Activity::Search => 2,
+        Activity::Custody => 3,
+        Activity::Handover => 4,
     }
 }
 
@@ -49,7 +58,7 @@ impl Sim {
                 d.kin.pos.u as f32,
                 heading as f32,
                 speed as f32,
-                activity_code(d.record.activity),
+                f32::from(activity_code(d.record.activity)),
             ]);
         }
     }
@@ -57,9 +66,20 @@ impl Sim {
     pub fn write_vehicles(&self, out: &mut Vec<f32>) {
         out.clear();
         let b = self.bundle();
-        for v in self.vehicles() {
+        let records = self.state.evaluator.vehicles();
+        for (v, rec) in self.vehicles().iter().zip(records) {
             let (p, heading) = vehicles::pose(v, &b.roads, &b.terrain);
-            out.extend_from_slice(&[p.e as f32, p.n as f32, p.u as f32, heading as f32]);
+            let (origin, seq) = rec
+                .holder()
+                .map_or((-1.0, -1.0), |id| (id.origin as f32, id.seq as f32));
+            out.extend_from_slice(&[
+                p.e as f32,
+                p.n as f32,
+                p.u as f32,
+                heading as f32,
+                origin,
+                seq,
+            ]);
         }
     }
 
@@ -67,9 +87,15 @@ impl Sim {
         out.clear();
         let now = self.tick();
         let terrain = &self.bundle().terrain;
+        let custody = &self.bundle().scenario.custody;
+        let intent = self.state.station.intent();
         for t in self.operator_picture() {
             let p = t.est.pos();
             let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
+            // Station knowledge: the intent it broadcasts and its own estimate, through the drones'
+            // own slot rule. A drone whose estimate or intent version differs from the station's
+            // can count differently (plan departure 5; identities converge in M2).
+            let (_, slots) = track_priority(intent, &self.mission().areas, custody, t.id, p);
             out.extend_from_slice(&[
                 t.id.origin as f32,
                 t.id.seq as f32,
@@ -82,6 +108,8 @@ impl Sim {
                 t.est.p[0][1] as f32,
                 t.est.p[1][1] as f32,
                 age_s as f32,
+                f32::from(u8::from(intent.is_high(t.id))),
+                f32::from(slots),
             ]);
         }
     }
@@ -91,7 +119,11 @@ impl Sim {
     /// one with the custodian's identity wins, else the lower identity. Identities can collide
     /// across nodes (one identity naming different vehicles at different nodes), so position is
     /// the reliable key and identity only breaks ties. Presentation only.
-    fn operator_track_for(&self, own: TrackId, pos: skein_model::geom::Vec2) -> Option<TrackId> {
+    pub(crate) fn operator_track_for(
+        &self,
+        own: TrackId,
+        pos: skein_model::geom::Vec2,
+    ) -> Option<TrackId> {
         self.operator_picture()
             .iter()
             .map(|t| (t.id, (t.est.pos() - pos).norm()))
@@ -127,11 +159,12 @@ impl Sim {
         let now = self.tick();
         for (id, entry) in self.station_fleet() {
             let age_s = now.saturating_sub(entry.reported_tick) as f64 * DT;
+            let (p, v) = (entry.pos, entry.vel);
             out.extend_from_slice(&[
                 *id as f32,
-                entry.pos.e as f32,
-                entry.pos.n as f32,
-                entry.pos.u as f32,
+                (p.e + v.e * age_s) as f32,
+                (p.n + v.n * age_s) as f32,
+                (p.u + v.u * age_s) as f32,
                 age_s as f32,
             ]);
         }
@@ -143,6 +176,10 @@ mod tests {
     use super::*;
     use crate::sim::Sim;
     use crate::testworld::test_ridges_bundle;
+    use skein_model::geom::Vec2;
+    use skein_model::mission::MissionArea;
+    use skein_model::msg::OperatorInput;
+    use skein_model::view::Alternative;
     use std::sync::Arc;
 
     #[test]
@@ -187,9 +224,154 @@ mod tests {
         assert_eq!(t[8], first.est.p[0][1] as f32);
         assert!(t[7] > 0.0 && t[9] > 0.0);
         assert_eq!(t[10], ((s.tick() - first.meas_tick) as f64 * DT) as f32);
+        assert_eq!(t[11], 0.0); // nobody set it to high priority
+        assert_eq!(t[12], 1.0); // the test world has no area of priority 2: one slot
         // Identities ascend, so the web app can match tracks between frames in one pass.
         let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
         assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn each_operator_track_carries_the_slots_the_drones_give_it() {
+        // Crossing (custody drones, no scenario areas): a priority-2 watch area drawn around a
+        // track some drone holds under the station's own identity. The slots column is checked
+        // against the area's geometry (two slots inside, one outside), not against the rule that
+        // computed it, and against the slot count the drones themselves use for the same track.
+        let mut s = Sim::new(Arc::new(crate::testworld::crossing_bundle()), 1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let held = s
+            .drones()
+            .iter()
+            .filter_map(|d| d.record.slot)
+            .map(|slot| slot.track)
+            .find(|id| s.operator_picture().iter().any(|t| t.id == *id))
+            .expect("a drone holds a track under the station's identity at tick 600");
+        let centre = s
+            .operator_picture()
+            .iter()
+            .find(|t| t.id == held)
+            .unwrap()
+            .est
+            .pos();
+        const HALF: f64 = 400.0;
+        let d = Vec2::new(HALF, HALF);
+        s.apply(OperatorInput::AddWatchArea(MissionArea {
+            name: "Junction".into(),
+            priority: 2.0,
+            polygon: vec![
+                centre - d,
+                centre + Vec2::new(d.e, -d.n),
+                centre + d,
+                centre + Vec2::new(-d.e, d.n),
+            ],
+        }))
+        .unwrap();
+        // The station applies the area, the drones receive it, and each runs allocation rounds
+        // (1 Hz) with it.
+        for _ in 0..30 {
+            s.step();
+        }
+        let mut t = Vec::new();
+        s.write_operator_tracks(&mut t);
+        let high = s.bundle().scenario.custody.high_priority;
+        let station = s.state.station.intent().version;
+        // A track's distance inside (positive) or outside (negative) the square's border.
+        let depth = |p: Vec2| HALF - (p.e - centre.e).abs().max((p.n - centre.n).abs());
+        let (mut inside, mut compared) = (0, [0usize; 2]);
+        for (row, track) in t.chunks(TRACK_STRIDE).zip(s.operator_picture()) {
+            let p = track.est.pos();
+            let expected = if depth(p) > 0.0 { 2.0 } else { 1.0 };
+            assert_eq!(row[12], expected, "track {:?} at {p:?}", track.id);
+            // The high flag stays the operator's alone: the area gives slots, not HIGH.
+            assert_eq!(row[11], 0.0);
+            inside += usize::from(expected == 2.0);
+            // The drones' own count, where a drone agrees with the station on the intent and on
+            // the track's identity (its own estimate within `LINK_MATCH_M`), away from the border
+            // where the two estimates can fall on either side of it.
+            if depth(p).abs() < 100.0 {
+                continue;
+            }
+            for drone in s.drones() {
+                let brain = drone.brain.custody().unwrap();
+                if brain.intent().version != station {
+                    continue;
+                }
+                let Some(own) = brain.perception().track(track.id) else {
+                    continue;
+                };
+                if (own.est.pos() - p).norm() > LINK_MATCH_M {
+                    continue;
+                }
+                for a in &drone.record.alternatives {
+                    if let Alternative::Hold { slot, priority, .. } = a
+                        && slot.track == track.id
+                    {
+                        let slots = if *priority >= high { 2.0 } else { 1.0 };
+                        assert_eq!(
+                            row[12], slots,
+                            "drone {} gives {:?} {slots} slots",
+                            drone.id, track.id
+                        );
+                        compared[usize::from(slots == 2.0)] += 1;
+                    }
+                }
+            }
+        }
+        assert!(inside >= 1, "the watch area gives a track two slots");
+        assert!(
+            compared[0] >= 1 && compared[1] >= 1,
+            "drones scored tracks both outside and inside the area: {compared:?}"
+        );
+    }
+
+    #[test]
+    fn the_fleet_picture_dead_reckons_each_drones_last_heartbeat() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        for _ in 0..35 {
+            s.step();
+        }
+        let mut f = Vec::new();
+        s.write_fleet_picture(&mut f);
+        for (row, (id, entry)) in f.chunks(FLEET_STRIDE).zip(s.station_fleet()) {
+            let age = row[4] as f64;
+            assert_eq!(row[0], *id as f32);
+            assert!(
+                (0.0..=1.1).contains(&age),
+                "heartbeats are at most a second old"
+            );
+            let at = entry.pos.e + entry.vel.e * age;
+            assert!((row[1] as f64 - at).abs() < 0.01);
+            // Within a few metres of where the drone really is.
+            let truth = s.drone(*id).unwrap().kin.pos.horiz();
+            let gap = (skein_model::geom::Vec2::new(row[1] as f64, row[2] as f64) - truth).norm();
+            assert!(gap < 5.0, "drone {id} dead-reckoned {gap:.1} m off");
+        }
+    }
+
+    #[test]
+    fn vehicles_carry_the_evaluators_custody_holder() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        let mut v = Vec::new();
+        let mut held = 0;
+        for _ in 0..600 {
+            s.step();
+            s.write_vehicles(&mut v);
+            for row in v.chunks(VEHICLE_STRIDE) {
+                if row[4] >= 0.0 {
+                    let id = TrackId {
+                        origin: row[4] as u32,
+                        seq: row[5] as u32,
+                    };
+                    assert!(s.operator_picture().iter().any(|t| t.id == id));
+                    held += 1;
+                } else {
+                    assert_eq!(row[5], -1.0);
+                }
+            }
+        }
+        assert!(held > 0);
     }
 
     #[test]

@@ -127,6 +127,13 @@ pub struct Histogram {
     pub counts: [u64; 7],
 }
 
+impl VehicleRecord {
+    /// The operator track holding the vehicle on the latest tick, under the evaluator's rule.
+    pub fn holder(&self) -> Option<TrackId> {
+        self.holder
+    }
+}
+
 impl Histogram {
     fn add(&mut self, edges: &[f64; 6], value: f64) {
         self.samples += 1;

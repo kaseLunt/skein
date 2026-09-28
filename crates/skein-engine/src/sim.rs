@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
-use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput};
+use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, TrackId};
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
@@ -114,15 +114,51 @@ pub struct Event {
     pub kind: EventKind,
 }
 
+/// What the timeline shows (spec §7.5). Events are derived for display from each tick's changes;
+/// nothing in the simulation reads them, and they are not part of the state or its digest.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub enum EventKind {
     OperatorInput(OperatorInput),
-    ClearanceGuard { drone: NodeId },
+    ClearanceGuard {
+        drone: NodeId,
+    },
+    /// A track appeared in the operator picture: a vehicle detected and reported.
+    TrackConfirmed {
+        track: TrackId,
+    },
+    /// The operator picture dropped a track after `tracking.station_drop_s` without a
+    /// measurement.
+    TrackDropped {
+        track: TrackId,
+    },
+    /// An operator-picture track took another identity (a merge, or a lower reported identity).
+    TrackRenamed {
+        old: TrackId,
+        new: TrackId,
+    },
+    /// `drone` won custody of a slot (spec §6.5), displacing `from` (a handoff) or nobody.
+    /// `track` is the operator track its own track links to (as custody links do), or its own
+    /// identity when none matches.
+    Custody {
+        drone: NodeId,
+        track: TrackId,
+        from: Option<NodeId>,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum SimError {
-    InputInPast { tick: u64, current: u64 },
+    InputInPast {
+        tick: u64,
+        current: u64,
+    },
+    /// An operator input the engine cannot apply, with the reason (`OperatorInput::validate`).
+    InvalidInput(String),
+    /// An operator input for a tick after the run's last: the run never steps there.
+    InputAfterEnd {
+        tick: u64,
+        last: u64,
+    },
     Snapshot(String),
 }
 
@@ -135,6 +171,11 @@ impl std::fmt::Display for SimError {
                     "input scheduled for tick {tick}, but the simulation is already at tick {current}"
                 )
             }
+            Self::InvalidInput(m) => write!(f, "invalid operator input: {m}"),
+            Self::InputAfterEnd { tick, last } => write!(
+                f,
+                "the run ends at tick {last}; an input for tick {tick} would never be applied"
+            ),
             Self::Snapshot(m) => write!(f, "snapshot: {m}"),
         }
     }
@@ -156,6 +197,8 @@ pub struct Sim {
     detected: Vec<bool>,
     vehicle_ground: Vec<Vec2>,
     vehicle_truth: Vec<VehicleTruth>,
+    /// The operator picture's identities before this tick's station step.
+    picture_before: Vec<TrackId>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -224,6 +267,7 @@ impl Sim {
             detected: vec![false; vehicle_count],
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
+            picture_before: Vec::new(),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -280,16 +324,19 @@ impl Sim {
     }
 
     /// Queue an operator input for the next tick and return its scheduled form for the session log.
-    pub fn apply(&mut self, input: OperatorInput) -> ScheduledInput {
+    /// An input the engine cannot apply is refused with the reason, as `check_input` refuses it.
+    pub fn apply(&mut self, input: OperatorInput) -> Result<ScheduledInput, SimError> {
+        self.check_input(&input)?;
         let s = ScheduledInput {
             tick: self.state.tick + 1,
             input,
         };
-        self.insert_pending(s.clone());
-        s
+        self.insert_pending(s.clone())?;
+        Ok(s)
     }
 
     /// Queue an input for a future tick (replay). Inputs for the same tick keep insertion order.
+    /// An input the engine cannot apply is refused with the reason.
     pub fn schedule(&mut self, s: ScheduledInput) -> Result<(), SimError> {
         if s.tick <= self.state.tick {
             return Err(SimError::InputInPast {
@@ -297,17 +344,59 @@ impl Sim {
                 current: self.state.tick,
             });
         }
-        self.insert_pending(s);
-        Ok(())
+        self.insert_pending(s)
     }
 
     pub fn clear_pending_inputs(&mut self) {
         self.state.pending.clear();
     }
 
-    fn insert_pending(&mut self, s: ScheduledInput) {
+    /// Whether `apply` would take `input` now, without queueing it: a caller that must not act on
+    /// a refused input (the worker branches the timeline for an input after a seek) asks first.
+    pub fn check_input(&self, input: &OperatorInput) -> Result<(), SimError> {
+        self.admit(input, self.state.tick + 1)?;
+        self.in_picture(input)
+    }
+
+    /// A live input (`apply`, `check_input`) must name a track the operator picture holds now. The
+    /// operator picks a track in a frame that trails the engine; if the station renamed or dropped
+    /// it since, the station would discard the input while the log showed it applied. The station
+    /// applies it next tick, following that step's own renames. A track the station drops in that
+    /// very step still takes the input silently: high priority ends with the track. Replay
+    /// (`schedule`) is not held to this: a recorded input's tick can lie ahead of its track's birth.
+    fn in_picture(&self, input: &OperatorInput) -> Result<(), SimError> {
+        if let OperatorInput::SetTrackPriority { track, .. } = input
+            && !self.operator_picture().iter().any(|t| t.id == *track)
+        {
+            return Err(SimError::InvalidInput(format!(
+                "SetTrackPriority.track T{}.{} is not in the operator picture; it may have been \
+                 renamed or dropped",
+                track.origin, track.seq
+            )));
+        }
+        Ok(())
+    }
+
+    /// An input the engine can apply at `tick`: one `OperatorInput::validate` accepts (a
+    /// non-finite watch area would otherwise differ from itself and make the station rebroadcast
+    /// its intent every step), for a tick the run reaches (it steps up to `duration_ticks` and no
+    /// further, so a later input would wait for ever).
+    fn admit(&self, input: &OperatorInput, tick: u64) -> Result<(), SimError> {
+        input.validate().map_err(SimError::InvalidInput)?;
+        let last = self.duration_ticks();
+        if tick > last {
+            return Err(SimError::InputAfterEnd { tick, last });
+        }
+        Ok(())
+    }
+
+    /// The one way into the pending queue: refuses an input `admit` refuses, else queues it after
+    /// the inputs already due at its tick.
+    fn insert_pending(&mut self, s: ScheduledInput) -> Result<(), SimError> {
+        self.admit(&s.input, s.tick)?;
         let at = self.state.pending.partition_point(|p| p.tick <= s.tick);
         self.state.pending.insert(at, s);
+        Ok(())
     }
 
     /// Advance one tick in the fixed order of spec §5.1.
@@ -435,6 +524,9 @@ impl Sim {
             tracking,
         };
         self.station_intents.outbox.clear();
+        self.picture_before.clear();
+        self.picture_before
+            .extend(st.station.picture().iter().map(|t| t.id));
         st.station.decide(&station_view, &mut self.station_intents);
         for o in self.station_intents.outbox.drain(..) {
             let msg = Message {
@@ -473,12 +565,60 @@ impl Sim {
             inbox.clear();
         }
         st.tick = t;
+        self.display_events(t);
+    }
+
+    /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
+    /// the station step and the drones' custody wins. Presentation only, like frames.
+    fn display_events(&mut self, t: u64) {
+        let picture = self.state.station.picture();
+        let renames = self.state.station.picture_renames();
+        let mut out = Vec::new();
+        let mut push = |kind| out.push(Event { tick: t, kind });
+        for &(old, new) in renames {
+            push(EventKind::TrackRenamed { old, new });
+        }
+        let has = |id: &TrackId| picture.binary_search_by(|t| t.id.cmp(id)).is_ok();
+        for id in &self.picture_before {
+            if !has(id) && !renames.iter().any(|(old, _)| old == id) {
+                push(EventKind::TrackDropped { track: *id });
+            }
+        }
+        for tr in picture {
+            let was = self.picture_before.binary_search(&tr.id).is_ok();
+            if !was && !renames.iter().any(|(_, new)| *new == tr.id) {
+                push(EventKind::TrackConfirmed { track: tr.id });
+            }
+        }
+        for d in &self.state.drones {
+            if d.record.last_change_tick != t {
+                continue;
+            }
+            let (slot, from) = match d.record.reason {
+                Reason::Won { slot, from } => (slot, from),
+                Reason::LeaseExpired { slot } => (slot, None),
+                _ => continue,
+            };
+            let track = d
+                .brain
+                .perception()
+                .track(slot.track)
+                .and_then(|own| self.operator_track_for(own.id, own.est.pos()))
+                .unwrap_or(slot.track);
+            push(EventKind::Custody {
+                drone: d.id,
+                track,
+                from,
+            });
+        }
+        self.events.extend(out);
     }
 }
 
 /// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state; 3: M1b's
-/// custody brain, track identity state and decision records).
-const SNAPSHOT_FORMAT: u32 = 3;
+/// custody brain, track identity state and decision records; 4: M1c's decision-record choice and
+/// operator intent).
+const SNAPSHOT_FORMAT: u32 = 4;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
@@ -502,10 +642,17 @@ struct SnapshotOwned {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DroneInfo {
     pub id: NodeId,
+    /// The tick it answers for: the view draws a query only with a frame at or after that tick,
+    /// and drops it on a seek until a fresh one arrives.
+    pub tick: u64,
     pub pos: Vec3,
     pub vel: Vec3,
+    /// Height above the terrain under the drone, m.
+    pub agl: f64,
     pub record: DecisionRecord,
     pub command: Option<MotionCommand>,
+    /// The grid cells its sensor could observe a vehicle at now (`query::footprint`).
+    pub footprint: Vec<u32>,
 }
 
 impl Sim {
@@ -569,22 +716,43 @@ impl Sim {
     }
 
     pub fn drone_info(&self, id: NodeId) -> Option<DroneInfo> {
+        let b = &self.bundle;
         self.drone(id).map(|d| DroneInfo {
             id: d.id,
+            tick: self.state.tick,
             pos: d.kin.pos,
             vel: d.kin.vel,
+            agl: d.kin.pos.u - b.terrain.height_at(d.kin.pos.horiz()),
             record: d.record.clone(),
             command: d.command,
+            footprint: crate::query::footprint(
+                &b.scenario.sensor,
+                &b.terrain,
+                &self.mission.grid,
+                d.kin.pos,
+            ),
         })
+    }
+
+    /// The scenario's public mission data: ground station, mission areas and search grid.
+    pub fn mission(&self) -> &MissionPublic {
+        &self.mission
+    }
+
+    /// Messages sent by drones since the start (the ground station's are left out).
+    pub fn drone_messages_sent(&self) -> u64 {
+        self.state.metrics.sent_by_node.iter().skip(1).sum()
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
     use skein_model::geom::Vec2;
-    use skein_model::msg::PatrolArea;
+    use skein_model::msg::{PatrolArea, SlotId};
+    use skein_model::params::TrackingParams;
     use skein_model::view::Reason;
 
     fn sim(seed: u64) -> Sim {
@@ -622,7 +790,7 @@ mod tests {
     #[test]
     fn operator_input_reaches_drones_through_the_ground_station() {
         let mut s = sim(1);
-        let scheduled = s.apply(area(600.0, 600.0));
+        let scheduled = s.apply(area(600.0, 600.0)).unwrap();
         assert_eq!(scheduled.tick, 1);
         s.step(); // tick 1: the station relays
         assert_ne!(patrol_area(&s, 1).center, Vec2::new(600.0, 600.0));
@@ -641,8 +809,8 @@ mod tests {
     #[test]
     fn inputs_in_the_same_tick_apply_in_order_and_the_last_one_wins() {
         let mut s = sim(1);
-        s.apply(area(600.0, 600.0));
-        s.apply(area(1800.0, 1800.0));
+        s.apply(area(600.0, 600.0)).unwrap();
+        s.apply(area(1800.0, 1800.0)).unwrap();
         s.step();
         s.step();
         assert_eq!(patrol_area(&s, 3).center, Vec2::new(1800.0, 1800.0));
@@ -693,8 +861,8 @@ mod tests {
         let mut forward = Sim::new(bundle.clone(), 3);
         let mut reversed = Sim::new(bundle, 3);
         reversed.decide_reversed = true;
-        forward.apply(area(800.0, 1600.0));
-        reversed.apply(area(800.0, 1600.0));
+        forward.apply(area(800.0, 1600.0)).unwrap();
+        reversed.apply(area(800.0, 1600.0)).unwrap();
         for _ in 0..600 {
             forward.step();
             reversed.step();
@@ -878,7 +1046,7 @@ mod tests {
             direct.schedule(s.clone()).unwrap();
         }
         let mut early = sim(2);
-        early.apply(area(10.0, 10.0)); // an input the log does not contain
+        early.apply(area(10.0, 10.0)).unwrap(); // an input the log does not contain
         let mut seeking = sim(2);
         seeking.load_snapshot(&early.snapshot()).unwrap();
         seeking.clear_pending_inputs();
@@ -903,6 +1071,649 @@ mod tests {
         }
         assert!(forward.drones().iter().any(|d| d.record.slot.is_some()));
         assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn every_drone_records_that_it_started_on_its_first_tick() {
+        let mut s = custody_sim(1);
+        s.step();
+        for d in s.drones() {
+            assert_eq!(
+                (d.record.reason, d.record.last_change_tick),
+                (Reason::Started, 1),
+                "drone {}",
+                d.id
+            );
+        }
+    }
+
+    fn watch_area() -> OperatorInput {
+        OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "North arm".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(1300.0, 2000.0),
+                Vec2::new(1700.0, 2000.0),
+                Vec2::new(1700.0, 2700.0),
+                Vec2::new(1300.0, 2700.0),
+            ],
+        })
+    }
+
+    fn intent_version(s: &Sim, id: NodeId) -> u32 {
+        s.drone(id)
+            .unwrap()
+            .brain
+            .custody()
+            .unwrap()
+            .intent()
+            .version
+    }
+
+    #[test]
+    fn operator_intent_reaches_every_drone_through_the_ground_station() {
+        let mut s = custody_sim(1);
+        assert_eq!(s.apply(watch_area()).unwrap().tick, 1);
+        s.step(); // tick 1: the station applies the input and broadcasts its intent
+        assert_eq!(s.state.station.intent().version, 1);
+        assert!(s.drones().iter().all(|d| intent_version(&s, d.id) == 0));
+        s.step(); // tick 2: every drone receives it
+        assert!(s.drones().iter().all(|d| intent_version(&s, d.id) == 1));
+        let events = s.drain_events();
+        assert!(matches!(
+            &events[0].kind,
+            EventKind::OperatorInput(OperatorInput::AddWatchArea(a)) if a.name == "North arm"
+        ));
+    }
+
+    #[test]
+    fn a_high_priority_track_draws_a_second_custodian() {
+        let mut s = custody_sim(1);
+        for _ in 0..600 {
+            s.step();
+        }
+        // Drone 2 holds the operator track (4, 0) at tick 600 (seed 1).
+        let track = TrackId { origin: 4, seq: 0 };
+        assert!(s.operator_picture().iter().any(|t| t.id == track));
+        let second = |s: &Sim| {
+            s.drones().iter().any(|d| {
+                d.brain.custody().unwrap().slot()
+                    == Some(skein_model::msg::SlotId { track, index: 1 })
+            })
+        };
+        assert!(!second(&s));
+        s.apply(OperatorInput::SetTrackPriority { track, high: true })
+            .unwrap();
+        let mut drawn = None;
+        for _ in 0..300 {
+            s.step();
+            if second(&s) {
+                drawn = Some(s.tick());
+                break;
+            }
+        }
+        assert!(drawn.is_some(), "no drone took the second slot within 30 s");
+    }
+
+    #[test]
+    fn operator_inputs_resume_identically_from_a_snapshot() {
+        let log = [
+            ScheduledInput {
+                tick: 300,
+                input: watch_area(),
+            },
+            ScheduledInput {
+                tick: 601,
+                input: OperatorInput::SetTrackPriority {
+                    track: TrackId { origin: 4, seq: 0 },
+                    high: true,
+                },
+            },
+        ];
+        let mut a = custody_sim(1);
+        for input in &log {
+            a.schedule(input.clone()).unwrap();
+        }
+        for _ in 0..700 {
+            a.step();
+        }
+        assert_eq!(a.state.station.intent().version, 2);
+        let snap = a.snapshot();
+        let rest_a = digests(&mut a, 600);
+        let mut b = custody_sim(1);
+        b.load_snapshot(&snap).unwrap();
+        assert_eq!(digests(&mut b, 600), rest_a);
+        // The inputs changed the run, so the equality above is not vacuous.
+        let mut plain = custody_sim(1);
+        for _ in 0..700 {
+            plain.step();
+        }
+        assert_ne!(digests(&mut plain, 600), rest_a);
+    }
+
+    /// By when a named handoff's previous holder must have released the slot, derived from the
+    /// scenario's own `CustodyParams` (spec §6.6), not restated: one tick for the challenger's
+    /// claim to be delivered, up to one round period for the outgoing holder's own round to
+    /// notice it, up to the handover timeout for the handover to complete or be forced, and a
+    /// small margin for slack.
+    fn handover_release_ticks(s: &Sim) -> u64 {
+        const MARGIN_TICKS: u64 = 20;
+        let c = &s.bundle().scenario.custody;
+        1 + TrackingParams::ticks(c.round_period_s, DT)
+            + TrackingParams::ticks(c.handover_timeout_s, DT)
+            + MARGIN_TICKS
+    }
+
+    /// Runs `ticks` ticks, checks every display event against the state it describes, and returns
+    /// how many of each kind occurred (confirmed, dropped, renamed, custody) and the handoffs.
+    /// Every check reads state the event was not built from:
+    /// - a handoff's named previous holder must have held that exact slot (via its own
+    ///   `CustodyBrain::slot()`) the tick before, and must let go of it within
+    ///   `handover_release_ticks`;
+    /// - a custody event's `track` must be an operator-picture track within `LINK_MATCH_M` of the
+    ///   winning drone's own held track, or, when none is that close, the held slot's own track
+    ///   (the same rule `operator_track_for` follows, checked here only by distance, not its
+    ///   tie-break).
+    ///
+    /// A rename is checked against the picture too, tolerant of a same-tick chain (A renamed to
+    /// B, then B to C): an identity that is some other rename's `new` (or `old`) this tick need
+    /// not itself be in the picture before (or after).
+    fn tally_events(s: &mut Sim, ticks: u64) -> ([usize; 4], usize) {
+        let release_ticks = handover_release_ticks(s);
+        let mut previous: Vec<TrackId> = Vec::new();
+        let mut kinds = [0usize; 4];
+        let mut handoffs = 0;
+        let mut slots: Vec<Option<SlotId>> = s
+            .drones()
+            .iter()
+            .map(|d| d.brain.custody().and_then(CustodyBrain::slot))
+            .collect();
+        // (deadline tick, drone index, slot it must have released by then).
+        let mut releases: Vec<(u64, usize, SlotId)> = Vec::new();
+        for _ in 0..ticks {
+            s.step();
+            let now: Vec<TrackId> = s.operator_picture().iter().map(|t| t.id).collect();
+            let after: Vec<Option<SlotId>> = s
+                .drones()
+                .iter()
+                .map(|d| d.brain.custody().and_then(CustodyBrain::slot))
+                .collect();
+            releases.retain(|&(deadline, idx, slot)| {
+                if s.tick() < deadline {
+                    return true;
+                }
+                assert_ne!(
+                    after[idx],
+                    Some(slot),
+                    "drone {} still holds {slot:?} {release_ticks} ticks after its handoff",
+                    idx + 1
+                );
+                false
+            });
+            let events = s.drain_events();
+            let renamed_olds: Vec<TrackId> = events
+                .iter()
+                .filter_map(|e| match e.kind {
+                    EventKind::TrackRenamed { old, .. } => Some(old),
+                    _ => None,
+                })
+                .collect();
+            let renamed_news: Vec<TrackId> = events
+                .iter()
+                .filter_map(|e| match e.kind {
+                    EventKind::TrackRenamed { new, .. } => Some(new),
+                    _ => None,
+                })
+                .collect();
+            for e in events {
+                assert_eq!(e.tick, s.tick());
+                match e.kind {
+                    EventKind::TrackConfirmed { track } => {
+                        assert!(now.contains(&track) && !previous.contains(&track));
+                        kinds[0] += 1;
+                    }
+                    EventKind::TrackDropped { track } => {
+                        assert!(previous.contains(&track) && !now.contains(&track));
+                        kinds[1] += 1;
+                    }
+                    EventKind::TrackRenamed { old, new } => {
+                        // A chain (A->B, then B->C) makes the intermediate B neither an identity
+                        // the previous picture held nor one the new picture shows.
+                        assert!(
+                            previous.contains(&old) || renamed_news.contains(&old),
+                            "renamed-from {old:?} was in neither the previous picture nor an \
+                             earlier rename's new identity this tick"
+                        );
+                        assert!(
+                            now.contains(&new) || renamed_olds.contains(&new),
+                            "renamed-to {new:?} is in neither the picture nor renamed again \
+                             this tick"
+                        );
+                        kinds[2] += 1;
+                    }
+                    EventKind::Custody { drone, track, from } => {
+                        let d = s.drone(drone).unwrap();
+                        let slot = d.brain.custody().unwrap().slot();
+                        assert!(slot.is_some());
+                        let slot = slot.unwrap();
+                        assert_eq!(d.record.last_change_tick, s.tick());
+                        assert_eq!(after[(drone - 1) as usize], Some(slot));
+                        // The event's `track`, checked independently of `operator_track_for`'s
+                        // own tie-break: a picture track within `LINK_MATCH_M` of the drone's own
+                        // held track, or, when none is that close, the held slot's own track.
+                        let own_pos = d
+                            .brain
+                            .perception()
+                            .track(slot.track)
+                            .expect("the held track exists")
+                            .est
+                            .pos();
+                        let picture = s.operator_picture();
+                        if picture
+                            .iter()
+                            .any(|t| (t.est.pos() - own_pos).norm() <= LINK_MATCH_M)
+                        {
+                            assert!(
+                                picture.iter().any(|t| t.id == track
+                                    && (t.est.pos() - own_pos).norm() <= LINK_MATCH_M),
+                                "custody event's track {track:?} is not a picture track within \
+                                 {LINK_MATCH_M} m of drone {drone}'s own held track"
+                            );
+                        } else {
+                            assert_eq!(
+                                track, slot.track,
+                                "custody event's track should fall back to the held slot's own \
+                                 track {:?} when nothing is within {LINK_MATCH_M} m",
+                                slot.track
+                            );
+                        }
+                        if let Some(from) = from {
+                            assert_eq!(
+                                slots[(from - 1) as usize],
+                                Some(slot),
+                                "drone {from} did not hold {slot:?} the tick before {}",
+                                s.tick()
+                            );
+                            releases.push((s.tick() + release_ticks, (from - 1) as usize, slot));
+                            handoffs += 1;
+                        }
+                        kinds[3] += 1;
+                    }
+                    other => panic!("unexpected {other:?}"),
+                }
+            }
+            previous = now;
+            slots = after;
+        }
+        (kinds, handoffs)
+    }
+
+    #[test]
+    fn display_events_follow_the_operator_picture_and_custody() {
+        // Patrol drones find, lose and re-find vehicles: tracks confirm, merge and drop.
+        let (kinds, _) = tally_events(&mut sim(1), 3000);
+        assert!(kinds[..3].iter().all(|&k| k > 0), "{kinds:?}");
+        // Custody drones win slots and hand them over (Crossing, seed 1). Every handoff tallied
+        // above was independently checked against the drones' own custody slots, not only against
+        // the `Reason::Won` field the metrics also read.
+        let mut s = custody_sim(1);
+        let (kinds, handoffs) = tally_events(&mut s, 3000);
+        assert!(kinds[3] > 0 && handoffs > 0, "{kinds:?}");
+        // A handoff on the timeline is a custody transfer in the metrics.
+        assert_eq!(handoffs as u64, s.metrics().custody_transfers);
+    }
+
+    #[test]
+    fn a_lone_custodian_never_hands_off() {
+        // Crossing with every drone but one removed: nobody exists to hand a slot to or from, so
+        // the log must never report one, however many slots the lone drone wins.
+        let mut bundle = crate::testworld::crossing_bundle();
+        bundle.scenario.fleet.count = 1;
+        let mut s = Sim::new(Arc::new(bundle), 1);
+        let (kinds, handoffs) = tally_events(&mut s, 3000);
+        assert!(kinds[3] > 0, "the lone drone never won a slot: {kinds:?}");
+        assert_eq!(handoffs, 0);
+    }
+
+    #[test]
+    fn display_events_regenerate_identically_after_a_restore() {
+        // The patrol world (track events) and the custody world (Crossing: custody events and
+        // handoffs, which read the drones' records and the operator picture).
+        let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
+        for (world, make) in worlds.into_iter().enumerate() {
+            let mut a = make(1);
+            for _ in 0..600 {
+                a.step();
+            }
+            a.drain_events();
+            let snap = a.snapshot();
+            let mut b = make(1);
+            b.load_snapshot(&snap).unwrap();
+            let (mut ea, mut eb) = (Vec::new(), Vec::new());
+            for _ in 0..2400 {
+                a.step();
+                b.step();
+                ea.extend(a.drain_events());
+                eb.extend(b.drain_events());
+            }
+            assert!(ea.len() >= 3, "world {world}: {} events", ea.len());
+            if world == 1 {
+                let handoffs = ea
+                    .iter()
+                    .filter(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
+                    .count();
+                assert!(handoffs > 0, "no handoff after the restore");
+            }
+            assert_eq!(ea, eb, "world {world}");
+        }
+    }
+
+    #[test]
+    fn the_engine_refuses_an_input_it_cannot_apply() {
+        // JSON cannot carry NaN, but a Rust caller can: such an area never equals itself, so the
+        // station would find its intent changed and rebroadcast it every step.
+        let nan = OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "North arm".into(),
+            priority: 2.0,
+            polygon: vec![
+                Vec2::new(f64::NAN, 2000.0),
+                Vec2::new(1700.0, 2000.0),
+                Vec2::new(1700.0, 2700.0),
+            ],
+        });
+        let mut s = custody_sim(1);
+        let err = s.apply(nan.clone()).unwrap_err();
+        assert_eq!(
+            err,
+            SimError::InvalidInput("AddWatchArea.polygon has a non-finite vertex".into())
+        );
+        assert_eq!(
+            err.to_string(),
+            "invalid operator input: AddWatchArea.polygon has a non-finite vertex"
+        );
+        let err = s
+            .schedule(ScheduledInput {
+                tick: 5,
+                input: nan,
+            })
+            .unwrap_err();
+        assert!(matches!(err, SimError::InvalidInput(_)), "{err}");
+        assert!(s.pending_inputs().is_empty());
+        for _ in 0..10 {
+            s.step();
+        }
+        assert_eq!(s.metrics().inputs_applied, 0);
+        assert_eq!(s.metrics().sent_by_node[0], 0);
+        assert_eq!(
+            s.state.station.intent(),
+            &skein_model::mission::MissionIntent::default()
+        );
+    }
+
+    #[test]
+    fn the_engine_refuses_an_input_the_run_would_never_apply() {
+        // The run steps up to its last tick and no further, so an input for the tick after it
+        // would wait for ever (the view would show it pending for ever).
+        let mut s = sim(1);
+        let last = s.duration_ticks();
+        s.state.tick = last - 1;
+        // The last tick is stepped: an input for it applies.
+        assert_eq!(s.check_input(&area(1.0, 1.0)), Ok(()));
+        assert_eq!(s.apply(area(1.0, 1.0)).unwrap().tick, last);
+        s.state.tick = last;
+        let after = SimError::InputAfterEnd {
+            tick: last + 1,
+            last,
+        };
+        assert_eq!(s.check_input(&area(2.0, 2.0)), Err(after.clone()));
+        assert_eq!(s.apply(area(2.0, 2.0)), Err(after.clone()));
+        assert_eq!(
+            after.to_string(),
+            format!(
+                "the run ends at tick {last}; an input for tick {} would never be applied",
+                last + 1
+            )
+        );
+        // Replay is held to the same bound.
+        assert_eq!(
+            s.schedule(ScheduledInput {
+                tick: last + 5,
+                input: area(3.0, 3.0),
+            }),
+            Err(SimError::InputAfterEnd {
+                tick: last + 5,
+                last
+            })
+        );
+        // A content refusal still names the content.
+        let line = OperatorInput::AddWatchArea(skein_model::mission::MissionArea {
+            name: "Line".into(),
+            priority: 2.0,
+            polygon: vec![Vec2::new(0.0, 0.0), Vec2::new(10.0, 0.0)],
+        });
+        assert!(matches!(
+            s.check_input(&line),
+            Err(SimError::InvalidInput(_))
+        ));
+        assert_eq!(s.pending_inputs().len(), 1);
+    }
+
+    /// The operator clicks a track in the frame on screen, which trails the engine by a frame or
+    /// more. If the station renamed the track in between, the input names an identity the picture
+    /// no longer holds: the station would drop it while the log showed it applied (the autonomy
+    /// review's S1). The engine refuses it instead, and nothing changes. Replay (`schedule`) is
+    /// not held to the picture, since a recorded input's tick can lie ahead of its track's birth.
+    #[test]
+    fn a_priority_input_naming_a_track_the_picture_no_longer_holds_is_refused() {
+        let mut s = custody_sim(1);
+        let mut found = None;
+        for _ in 0..6000 {
+            let before: Vec<TrackId> = s.operator_picture().iter().map(|t| t.id).collect();
+            s.step();
+            found = s
+                .state
+                .station
+                .picture_renames()
+                .iter()
+                .copied()
+                .find(|(old, new)| {
+                    before.contains(old) && s.operator_picture().iter().any(|t| t.id == *new)
+                });
+            if found.is_some() {
+                break;
+            }
+        }
+        let (old, new) = found.expect("the picture renames a track the operator could see");
+        // Crossing seed 1: the review's probe case.
+        assert_eq!(
+            (s.tick(), old, new),
+            (
+                158,
+                TrackId { origin: 5, seq: 44 },
+                TrackId { origin: 5, seq: 1 }
+            )
+        );
+        let intent = s.state.station.intent().clone();
+        let station_sent = s.metrics().sent_by_node[0];
+        let refusal = SimError::InvalidInput(
+            "SetTrackPriority.track T5.44 is not in the operator picture; it may have been \
+             renamed or dropped"
+                .into(),
+        );
+        for high in [true, false] {
+            let input = OperatorInput::SetTrackPriority { track: old, high };
+            assert_eq!(s.check_input(&input), Err(refusal.clone()));
+            assert_eq!(s.apply(input), Err(refusal.clone()));
+        }
+        assert!(s.pending_inputs().is_empty());
+        // The track under its current identity is accepted.
+        let current = OperatorInput::SetTrackPriority {
+            track: new,
+            high: true,
+        };
+        assert_eq!(s.check_input(&current), Ok(()));
+        s.drain_events();
+        s.step();
+        assert!(
+            !s.drain_events()
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::OperatorInput(_)))
+        );
+        assert_eq!(s.metrics().inputs_applied, 0);
+        assert_eq!(s.state.station.intent(), &intent);
+        assert_eq!(s.metrics().sent_by_node[0], station_sent);
+        // Replay takes the same input for a tick when the track does not exist yet.
+        let mut replay = custody_sim(1);
+        assert!(replay.operator_picture().is_empty());
+        assert_eq!(
+            replay.schedule(ScheduledInput {
+                tick: 159,
+                input: OperatorInput::SetTrackPriority {
+                    track: old,
+                    high: true
+                },
+            }),
+            Ok(())
+        );
+    }
+
+    /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
+    /// load it.
+    fn committed(name: &str) -> Arc<ScenarioBundle> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        let read = |p: &std::path::Path| {
+            std::fs::read_to_string(p).unwrap_or_else(|e| panic!("{}: {e}", p.display()))
+        };
+        let scenario_json = read(&dir.join(format!("{name}.json")));
+        let scenario = crate::scenario::Scenario::from_json(&scenario_json).unwrap();
+        let header_path = dir.join(&scenario.terrain);
+        let header_json = read(&header_path);
+        let header: skein_model::terrain::TerrainHeader =
+            serde_json::from_str(&header_json).unwrap();
+        let heights = std::fs::read(header_path.parent().unwrap().join(&header.heights)).unwrap();
+        let roads_json = read(&dir.join(&scenario.roads));
+        Arc::new(
+            ScenarioBundle::from_parts(&scenario_json, &header_json, &heights, &roads_json)
+                .unwrap(),
+        )
+    }
+
+    /// A scenario's committed parity input log (`scenarios/inputs/NAME-parity.json`).
+    fn parity_inputs(name: &str) -> Vec<ScheduledInput> {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join(format!("../../scenarios/inputs/{name}-parity.json"));
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    fn scheduled(bundle: &Arc<ScenarioBundle>, seed: u64, inputs: &[ScheduledInput]) -> Sim {
+        let mut s = Sim::new(Arc::clone(bundle), seed);
+        for i in inputs {
+            s.schedule(i.clone()).unwrap();
+        }
+        s
+    }
+
+    /// A run of `bundle` over its full duration with `inputs`, as the parity check runs it.
+    fn full_run(bundle: &Arc<ScenarioBundle>, seed: u64, inputs: &[ScheduledInput]) -> Sim {
+        let mut s = scheduled(bundle, seed, inputs);
+        for _ in 0..s.duration_ticks() {
+            s.step();
+        }
+        s
+    }
+
+    fn is_watch_area(i: &OperatorInput) -> bool {
+        matches!(i, OperatorInput::AddWatchArea(_))
+    }
+
+    fn is_track_priority(i: &OperatorInput) -> bool {
+        matches!(i, OperatorInput::SetTrackPriority { .. })
+    }
+
+    fn without(log: &[ScheduledInput], kind: fn(&OperatorInput) -> bool) -> Vec<ScheduledInput> {
+        log.iter().filter(|s| !kind(&s.input)).cloned().collect()
+    }
+
+    /// Whether the drones behaved differently in two runs: the evaluation of the operator picture
+    /// against truth, or the drones' own messages, bytes and custody transfers. The station's
+    /// messages, their deliveries and `inputs_applied` are left out: any input changes those.
+    fn drones_behaved_differently(a: &Sim, b: &Sim) -> bool {
+        let (ma, mb) = (a.metrics(), b.metrics());
+        a.evaluation() != b.evaluation()
+            || ma.sent_by_node[1..] != mb.sent_by_node[1..]
+            || ma.bytes_by_node[1..] != mb.bytes_by_node[1..]
+            || ma.custody_transfers != mb.custody_transfers
+    }
+
+    /// Each operator input the Crossing parity case (seed 3, full length) replays does what the
+    /// case relies on it for. Without it the final digest differs, but the digest also hashes the
+    /// pending inputs and `inputs_applied`, so that would hold for an input that did nothing; each
+    /// input is also checked for its effect. The watch area changes how the drones behave. High
+    /// priority on (2, 5) changes the station's intent and its broadcasts only (see below).
+    #[test]
+    fn crossing_parity_inputs_change_the_digest_and_do_what_they_are_for() {
+        let bundle = committed("crossing");
+        let log = parity_inputs("crossing");
+        let track = TrackId { origin: 2, seq: 5 };
+        let mut all = scheduled(&bundle, 3, &log);
+        let mut no_high = scheduled(&bundle, 3, &without(&log, is_track_priority));
+        let mut high_ticks = 0;
+        for _ in 0..all.duration_ticks() {
+            all.step();
+            no_high.step();
+            high_ticks += u64::from(all.state.station.intent().is_high(track));
+            assert!(no_high.state.station.intent().high.is_empty());
+        }
+
+        // The watch area changes how the drones behave.
+        let no_area = full_run(&bundle, 3, &without(&log, is_watch_area));
+        assert_ne!(all.digest(), no_area.digest());
+        assert!(drones_behaved_differently(&all, &no_area));
+
+        // High priority on (2, 5). The track is in the operator picture from tick 789 to tick
+        // 5299 and drone 2 holds its slot 0, but no other drone knows the vehicle under the
+        // identity (2, 5), so none bids for the second slot (high priority is matched by
+        // identity) and the drones behave as without the input. It exercises the station's
+        // intent state and broadcasts only. The assertion pins that named limit (D22): when M2
+        // gives the drones the station's identities, it flips here rather than silently.
+        assert!(!drones_behaved_differently(&all, &no_high));
+        assert_ne!(all.digest(), no_high.digest());
+        // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
+        assert_eq!(high_ticks, 2500);
+        // One more intent broadcast for setting it, one for clearing it.
+        assert_eq!(
+            all.metrics().sent_by_node[0],
+            no_high.metrics().sent_by_node[0] + 2
+        );
+        assert_eq!(
+            (
+                all.state.station.intent().version,
+                no_high.state.station.intent().version
+            ),
+            (3, 1)
+        );
+    }
+
+    /// Each operator input the Valley Watch parity case (seed 1, full length) replays changes how
+    /// the drones behave, not only the final digest (which also hashes the pending inputs and
+    /// `inputs_applied`). Three full Valley Watch runs take about 45 s in release and far longer in
+    /// the default debug build, so it is ignored by default. Run it with:
+    ///
+    /// ```text
+    /// cargo test --release -p skein-engine --lib valley_watch_parity_inputs -- --ignored
+    /// ```
+    #[test]
+    #[ignore = "three full Valley Watch runs; run with --release -- --ignored"]
+    fn valley_watch_parity_inputs_change_the_digest_and_how_the_drones_behave() {
+        let bundle = committed("valley-watch");
+        let log = parity_inputs("valley-watch");
+        let all = full_run(&bundle, 1, &log);
+        let kinds: [fn(&OperatorInput) -> bool; 2] = [is_track_priority, is_watch_area];
+        for kind in kinds {
+            let other = full_run(&bundle, 1, &without(&log, kind));
+            assert_ne!(all.digest(), other.digest());
+            assert!(drones_behaved_differently(&all, &other));
+        }
     }
 
     #[test]
@@ -931,6 +1742,8 @@ mod tests {
             .expect("someone holds a slot after a minute")
             .id;
         let json = serde_json::to_value(s.drone_info(custodian).unwrap()).unwrap();
+        // The tick it was asked at: the view draws a query only at the tick it answers for.
+        assert_eq!(json["tick"], 600);
         let record = &json["record"];
         assert!(matches!(
             record["activity"].as_str(),
@@ -939,7 +1752,12 @@ mod tests {
         assert!(record["slot"]["track"]["origin"].is_u64());
         let alternatives = record["alternatives"].as_array().unwrap();
         assert!((1..=3).contains(&alternatives.len()));
-        let hold = &alternatives[0]["Hold"];
+        // The chosen option is the held slot.
+        let chosen = record["chosen"]
+            .as_u64()
+            .expect("a custodian has a chosen option");
+        let hold = &alternatives[chosen as usize]["Hold"];
+        assert_eq!(hold["slot"], record["slot"]);
         for key in ["priority", "visibility", "travel", "continuity", "score"] {
             assert!(hold[key].is_f64(), "{key} in {hold}");
         }

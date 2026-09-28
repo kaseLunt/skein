@@ -1,4 +1,7 @@
-//! Native tools: headless runs, digest streams, benchmarks and test-world files.
+//! Native tools: headless runs, digest streams, benchmarks, test-world files and the web
+//! contract's fixtures.
+
+pub mod fixtures;
 
 use serde::Serialize;
 use skein_engine::DT;
@@ -73,12 +76,29 @@ pub fn load_bundle(scenario_path: &Path) -> Result<ScenarioBundle, CliError> {
     })
 }
 
-pub fn read_inputs(path: Option<&Path>) -> Result<Vec<ScheduledInput>, CliError> {
-    match path {
-        None => Ok(Vec::new()),
-        Some(p) => serde_json::from_str(&read_text(p)?)
-            .map_err(|e| CliError(format!("{}: {e}", p.display()))),
+/// Read a recorded operator input log for `bundle`'s scenario, refusing any input the engine
+/// cannot apply: its content, and its tick (after the start, at most the run's last). The error
+/// names the file and the input.
+pub fn read_inputs(
+    path: Option<&Path>,
+    bundle: &Arc<ScenarioBundle>,
+) -> Result<Vec<ScheduledInput>, CliError> {
+    let Some(p) = path else {
+        return Ok(Vec::new());
+    };
+    let inputs: Vec<ScheduledInput> = serde_json::from_str(&read_text(p)?)
+        .map_err(|e| CliError(format!("{}: {e}", p.display())))?;
+    let refused =
+        |i: usize, e: &dyn std::fmt::Display| CliError(format!("{}: input {i}: {e}", p.display()));
+    for (i, s) in inputs.iter().enumerate() {
+        s.input.validate().map_err(|e| refused(i, &e))?;
     }
+    // The engine's own check of each tick, as a run schedules the log.
+    let mut sim = Sim::new(Arc::clone(bundle), 0);
+    for (i, s) in inputs.iter().enumerate() {
+        sim.schedule(s.clone()).map_err(|e| refused(i, &e))?;
+    }
+    Ok(inputs)
 }
 
 fn scheduled_sim(
@@ -87,9 +107,9 @@ fn scheduled_sim(
     inputs: &[ScheduledInput],
 ) -> Result<Sim, CliError> {
     let mut sim = Sim::new(bundle, seed);
-    for s in inputs {
+    for (i, s) in inputs.iter().enumerate() {
         sim.schedule(s.clone())
-            .map_err(|e| CliError(e.to_string()))?;
+            .map_err(|e| CliError(format!("input {i}: {e}")))?;
     }
     Ok(sim)
 }
@@ -416,6 +436,17 @@ pub fn write_test_world(scenarios_dir: &Path) -> Result<Vec<PathBuf>, CliError> 
     let mut written = Vec::new();
     for (name, files) in test_worlds() {
         written.extend(write_world(scenarios_dir, name, &files)?);
+    }
+    Ok(written)
+}
+
+/// Write the web contract's fixtures into `dir` (normally `web/src/transport/fixtures`).
+pub fn write_web_fixtures(dir: &Path) -> Result<Vec<PathBuf>, CliError> {
+    let mut written = Vec::new();
+    for (name, text) in fixtures::web_fixtures() {
+        let path = dir.join(name);
+        write_text(&path, &text)?;
+        written.push(path);
     }
     Ok(written)
 }

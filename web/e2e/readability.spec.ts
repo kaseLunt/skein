@@ -1,0 +1,518 @@
+import { type Page, expect, test } from '@playwright/test';
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MARK } from '../src/scene/marks';
+import { COLORS } from '../src/scene/palette';
+import { LINK } from '../src/transport/frame';
+import { KEY } from '../src/ui/LabelLayer';
+import { parseHex } from '../src/ui/contrast';
+import { unheldTracks } from '../src/ui/hudMath';
+import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { decodePng } from './png';
+
+/*
+ * The readability checks of spec §9 that need the running app (opt-in; the readability auditor
+ * runs them):  READABILITY=1 npx playwright test --grep @readability
+ * Valley Watch, seed 1.
+ * - The reference scenes: five ticks × three viewports × three camera setups. In each, the least
+ *   space between any two labels and the pairs closer than `LABEL_GAP_PX` (rule 4: two pills edge
+ *   to edge read as one), labels of alert priority or more that found no place, the smallest label
+ *   type (rule 7) and the friendly-coloured pixels around one drone (rule 2); and the five-second
+ *   scene.
+ * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
+ *   fallback and without it.
+ * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
+ * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
+ * display's frame rate) go to web/captures/readability/, which git ignores.
+ */
+
+/** web/captures/readability/, resolved from this file whatever the working directory. */
+const OUT = fileURLToPath(new URL('../captures/readability/', import.meta.url));
+const RESULTS = join(OUT, 'results.json');
+/**
+ * 4,200 is the five-second tick, here reached by one seek from a fresh page, as the task captures
+ * reach it (where the readability audit found two labels touching), rather than in steps.
+ */
+const TICKS = [600, 3100, 4200, 6000, 11000];
+const VIEWPORTS = [
+  { width: 1280, height: 720 },
+  { width: 1600, height: 900 },
+  { width: 1920, height: 1080 },
+];
+const MODES = ['map', 'map-3x', '3d'] as const;
+type Mode = (typeof MODES)[number];
+/**
+ * One wheel event of this delta about the stage centre: three's controls zoom by 1 / 0.95 for each
+ * 100, so about 3×. Each scene records the scale it reached.
+ */
+const ZOOM_3X_WHEEL = -2150;
+/** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
+const SETTLE_MS = 900;
+/** The sweep's step, ticks. */
+const SWEEP_STEP = 100;
+/** The side of the crop about a drone, px. */
+const CROP_PX = 28;
+/**
+ * A drone symbol keeps at least this many friendly-coloured pixels within 14 px of its centre: its
+ * 2 px stroke, dashed while handing over, and never a sub-pixel dot.
+ */
+const MIN_FRIENDLY_PX = 40;
+/** A pixel is friendly-coloured within this RGB distance (8-bit channels) of the friendly token. */
+const FRIENDLY_DISTANCE = 70;
+const FRIENDLY = parseHex(COLORS.friendly);
+/** The rate test's window of 16× playback, ms, and the rates (spec §9 rule 7; Task 14): the clocks 4 Hz, every other figure 2 Hz. */
+const RATE_WINDOW_MS = 5000;
+const CLOCK_HZ = 4;
+const FIGURE_HZ = 2;
+
+interface Store {
+  getState(): {
+    session: { durationTicks: number } | null;
+    curr: { tick: number; tracks: Float32Array; links: Float32Array } | null;
+    pause(): void;
+    play(): void;
+    setRate(ticksPerSecond: number): void;
+    seek(tick: number): Promise<void>;
+  };
+}
+interface Marks {
+  count: number;
+  kind: Uint8Array;
+  a: Float64Array;
+  x: Float32Array;
+  y: Float32Array;
+  visible: Uint8Array;
+}
+type Win = { __skeinStore: Store; __skeinMarks: Marks; __skeinLabelSwitches: { cover: boolean } };
+
+interface Scene {
+  tick: number;
+  viewport: string;
+  mode: Mode;
+  /** Metres per px on the map, at the focus in 3D (the scale bar's). */
+  mpp: number;
+  /** The zoom from the default framing, on the zoomed map. */
+  zoom: number | null;
+  tier: string;
+  labels: number;
+  leaders: number;
+  overlaps: number;
+  /** The least space between two labels' boxes, px: negative for an overlap, null for one label. */
+  minGapPx: number | null;
+  /** Pairs of labels closer than `LABEL_GAP_PX`, touching and overlapping ones included. */
+  closePairs: number;
+  hiddenHigh: number;
+  minFontPx: number;
+  friendlyPx: number | null;
+  friendlyDrone: number | null;
+}
+
+const sceneName = (s: { tick: number; viewport: string; mode: string }) => `${s.tick} ${s.viewport} ${s.mode}`;
+
+/** Merge `entries` into results.json, so each test adds its part whichever ran before it. */
+function record(entries: Record<string, unknown>): void {
+  mkdirSync(OUT, { recursive: true });
+  const prior = existsSync(RESULTS) ? (JSON.parse(readFileSync(RESULTS, 'utf8')) as Record<string, unknown>) : {};
+  writeFileSync(RESULTS, JSON.stringify({ ...prior, ...entries }, null, 2));
+}
+
+/** Open Valley Watch, seed 1, at `width × height`, framed by default and paused. */
+async function open(page: Page, width: number, height: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
+}
+
+async function seek(page: Page, tick: number): Promise<void> {
+  await page.evaluate((t) => (window as unknown as Win).__skeinStore.getState().seek(t), tick);
+}
+
+/** The scale bar's metres per px. */
+async function mpp(page: Page): Promise<number> {
+  return Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+}
+
+/**
+ * Labels and leaders shown; overlapping label pairs, the least space between two labels and the
+ * pairs closer than `LABEL_GAP_PX`, from the boxes the app placed; hidden alerts, the tier and the
+ * smallest type, px.
+ */
+async function labelFacts(page: Page) {
+  return page.evaluate((minGap) => {
+    const els = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
+    const boxes = els.map((el) => el.getBoundingClientRect());
+    let overlaps = 0;
+    let closePairs = 0;
+    let minGapPx: number | null = null;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+        // How far apart the two are along the axis they are farthest apart on: 0 when they touch.
+        const gap = Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom);
+        if (gap < minGap) closePairs++;
+        minGapPx = minGapPx === null ? gap : Math.min(minGapPx, gap);
+      }
+    }
+    // Each label's own type and its lines'.
+    const fonts = els.flatMap((el) => [el, ...Array.from(el.children)].map((e) => parseFloat(getComputedStyle(e).fontSize)));
+    const leaders = Array.from(document.querySelectorAll<SVGLineElement>('.leaders line')).filter((l) => l.style.display !== 'none').length;
+    const layer = document.querySelector<HTMLElement>('[data-testid="labels"]')!;
+    return {
+      labels: els.length,
+      leaders,
+      overlaps,
+      minGapPx,
+      closePairs,
+      hiddenHigh: Number(layer.dataset.hiddenHigh ?? 0),
+      tier: layer.dataset.tier ?? '',
+      minFontPx: fonts.length ? Math.min(...fonts) : 0,
+    };
+  }, LABEL_GAP_PX);
+}
+
+/**
+ * Friendly-coloured pixels in a `CROP_PX` square about the most isolated visible drone whose crop
+ * lies on the stage, and that drone; null if none.
+ */
+async function friendlyPixels(page: Page): Promise<{ px: number; drone: number } | null> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const half = CROP_PX / 2;
+  const at = await page.evaluate(
+    ({ w, h, half, drone }) => {
+      const m = (window as unknown as Win).__skeinMarks;
+      let best: { x: number; y: number; gap: number; id: number } | null = null;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== drone || !m.visible[i]) continue;
+        if (m.x[i] < half || m.y[i] < half || m.x[i] > w - half || m.y[i] > h - half) continue;
+        let gap = Infinity;
+        for (let j = 0; j < m.count; j++) if (j !== i && m.visible[j]) gap = Math.min(gap, Math.hypot(m.x[j] - m.x[i], m.y[j] - m.y[i]));
+        if (!best || gap > best.gap) best = { x: m.x[i], y: m.y[i], gap, id: m.a[i] };
+      }
+      return best;
+    },
+    { w: stage.width, h: stage.height, half, drone: MARK.drone },
+  );
+  if (!at) return null;
+  const clip = { x: Math.round(stage.x + at.x) - half, y: Math.round(stage.y + at.y) - half, width: CROP_PX, height: CROP_PX };
+  const img = decodePng(await page.screenshot({ clip }));
+  const [fr, fg, fb] = [FRIENDLY.r * 255, FRIENDLY.g * 255, FRIENDLY.b * 255];
+  let n = 0;
+  for (let i = 0; i < img.data.length; i += 4) {
+    if (Math.hypot(img.data[i] - fr, img.data[i + 1] - fg, img.data[i + 2] - fb) < FRIENDLY_DISTANCE) n++;
+  }
+  return { px: n, drone: at.id };
+}
+
+/** FNV-1a over the bytes: equal hashes, equal pixels. */
+function fnv1a(bytes: Uint8Array | Uint8ClampedArray): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193) >>> 0;
+  return h.toString(16);
+}
+
+/** The browser's own decoding of `png`, hashed as `fnv1a` hashes: `decodePng` must read the same pixels. */
+async function browserHash(page: Page, png: Buffer): Promise<string> {
+  return page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.drawImage(bitmap, 0, 0);
+    const data = ctx.getImageData(0, 0, bitmap.width, bitmap.height).data;
+    let h = 0x811c9dc5;
+    for (let i = 0; i < data.length; i++) h = Math.imul(h ^ data[i], 0x01000193) >>> 0;
+    return h.toString(16);
+  }, png.toString('base64'));
+}
+
+test('@readability the reference scenes', async ({ page }) => {
+  test.setTimeout(1_200_000);
+  mkdirSync(OUT, { recursive: true });
+  const scenes: Scene[] = [];
+  let decoder: { node: string; browser: string } | null = null;
+  for (const vp of VIEWPORTS) {
+    for (const tick of TICKS) {
+      // A fresh page frames the whole tile; each tick's three setups follow from there: the
+      // default map, the map zoomed 3× about the stage centre, then 3D from that zoomed view.
+      await open(page, vp.width, vp.height);
+      await seek(page, tick);
+      const framed = await mpp(page);
+      for (const mode of MODES) {
+        if (mode === 'map-3x') {
+          const stage = (await page.getByTestId('stage').boundingBox())!;
+          await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+          await page.mouse.wheel(0, ZOOM_3X_WHEEL);
+        } else if (mode === '3d') {
+          await page.keyboard.press('p');
+        }
+        await page.waitForTimeout(SETTLE_MS);
+        const name = `valley-watch-${tick}-${vp.width}x${vp.height}-${mode}`;
+        const shot = await page.screenshot({ path: join(OUT, `${name}.png`) });
+        // Once: the decoder reads a whole screenshot exactly as the browser does.
+        decoder ??= { node: fnv1a(decodePng(shot).data), browser: await browserHash(page, shot) };
+        const facts = await labelFacts(page);
+        const scale = await mpp(page);
+        const friendly = mode === '3d' ? null : await friendlyPixels(page);
+        scenes.push({
+          tick,
+          viewport: `${vp.width}x${vp.height}`,
+          mode,
+          mpp: scale,
+          zoom: mode === 'map-3x' ? framed / scale : null,
+          ...facts,
+          friendlyPx: friendly?.px ?? null,
+          friendlyDrone: friendly?.drone ?? null,
+        });
+      }
+    }
+  }
+
+  // The five-second scene: the earliest tick from 05:00 on with exactly one unheld operator track,
+  // counted as the HUD counts it.
+  await open(page, 1600, 900);
+  let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
+    null;
+  for (let t = 3000; t <= 6000 && pinned === null; t += 10) {
+    const c = await page.evaluate(async (tick) => {
+      const store = (window as unknown as Win).__skeinStore;
+      await store.getState().seek(tick);
+      const curr = store.getState().curr!;
+      return { tracks: Array.from(curr.tracks), links: Array.from(curr.links) };
+    }, t);
+    const unheld = unheldTracks(Float32Array.from(c.tracks), Float32Array.from(c.links));
+    if (unheld.length === 1) pinned = { tick: t, track: `T${unheld[0].origin}.${unheld[0].seq}`, custody: '' };
+  }
+  await page.waitForTimeout(SETTLE_MS);
+  await page.screenshot({ path: join(OUT, 'one-unheld.png') });
+  if (pinned) {
+    pinned.custody = await page.getByTestId('custody').innerText();
+    // Why the figure is short, beside it: the unheld tracks and the vehicles no track stands for.
+    pinned.breakdown = await page.getByTestId('custody-breakdown').textContent({ timeout: 1000 }).catch(() => null);
+    pinned.labels = await labelFacts(page);
+  }
+
+  const map = scenes.filter((s) => s.mode !== '3d');
+  const gaps = scenes.map((s) => s.minGapPx).filter((g): g is number => g !== null);
+  const summary = {
+    scenes: scenes.length,
+    overlaps: scenes.reduce((a, s) => a + s.overlaps, 0),
+    minGapPx: Math.min(...gaps),
+    closePairs: scenes.reduce((a, s) => a + s.closePairs, 0),
+    hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
+    smallestFontPx: Math.min(...scenes.map((s) => s.minFontPx)),
+    fewestFriendlyPx: Math.min(...map.map((s) => s.friendlyPx ?? Infinity)),
+    fewestLabels: Math.min(...scenes.map((s) => s.labels)),
+  };
+  const measuredAt = new Date().toISOString();
+  record({ summary, pinned, decoder, scenes, scenesMeasuredAt: measuredAt });
+  console.log(JSON.stringify({ summary, pinned, decoder }));
+
+  expect(decoder!.node, 'decodePng reads the pixels the browser decodes').toBe(decoder!.browser);
+  expect(scenes).toHaveLength(TICKS.length * VIEWPORTS.length * MODES.length);
+  // Not vacuous: every scene shows labels, and every map scene has a drone to measure.
+  expect(scenes.filter((s) => s.labels === 0).map(sceneName)).toEqual([]);
+  expect(map.filter((s) => s.friendlyPx === null).map(sceneName)).toEqual([]);
+  // Rule 4: no two labels overlap in any reference scene, nor touch: every pair keeps at least
+  // `LABEL_GAP_PX` of ground between them. And (D4) no alert is left without a place, after the
+  // cover fallback. The five-second scene too.
+  expect(scenes.filter((s) => s.overlaps > 0).map(sceneName)).toEqual([]);
+  const close = scenes.filter((s) => s.closePairs > 0);
+  expect(close.map((s) => `${sceneName(s)}: ${s.closePairs} closer than ${LABEL_GAP_PX} px, least ${s.minGapPx}`)).toEqual([]);
+  expect(summary.minGapPx).toBeGreaterThanOrEqual(LABEL_GAP_PX);
+  expect(scenes.filter((s) => s.hiddenHigh > 0).map(sceneName)).toEqual([]);
+  expect(pinned?.labels?.closePairs, 'labels closer than the gap in the five-second scene').toBe(0);
+  expect(pinned?.labels?.hiddenHigh, 'hidden alerts in the five-second scene').toBe(0);
+  // Rule 7: nothing under 12 px.
+  expect(summary.smallestFontPx).toBeGreaterThanOrEqual(12);
+  // Rule 2: a drone's symbol stays visible at every map zoom.
+  expect(map.filter((s) => s.friendlyPx! < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
+  expect(pinned).not.toBeNull();
+});
+
+test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {
+  test.setTimeout(900_000);
+  /** Every `SWEEP_STEP` ticks from the first to the end, on a fresh page at 1600 × 900 on the default map. */
+  const sweep = async (cover: boolean) => {
+    await open(page, 1600, 900);
+    await page.evaluate((on) => ((window as unknown as Win).__skeinLabelSwitches.cover = on), cover);
+    const duration = await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().session!.durationTicks);
+    const hiddenAt: Record<string, number> = {};
+    const tiers = new Set<string>();
+    let ticks = 0;
+    let overlaps = 0;
+    let closePairs = 0;
+    let minGapPx: number | null = null;
+    for (let t = SWEEP_STEP; t <= duration; t += SWEEP_STEP) {
+      await seek(page, t);
+      await page.waitForTimeout(SETTLE_MS);
+      const f = await labelFacts(page);
+      ticks++;
+      overlaps += f.overlaps;
+      closePairs += f.closePairs;
+      if (f.minGapPx !== null) minGapPx = minGapPx === null ? f.minGapPx : Math.min(minGapPx, f.minGapPx);
+      tiers.add(f.tier);
+      if (f.hiddenHigh > 0) hiddenAt[t] = f.hiddenHigh;
+    }
+    const counts = Object.values(hiddenAt);
+    return {
+      cover,
+      from: SWEEP_STEP,
+      to: duration,
+      ticks,
+      ticksWithHidden: counts.length,
+      totalHidden: counts.reduce((a, b) => a + b, 0),
+      hiddenAt,
+      overlaps,
+      closePairs,
+      minGapPx,
+      tiers: [...tiers],
+    };
+  };
+  const on = await sweep(true);
+  const off = await sweep(false);
+  record({ sweep: { viewport: '1600x900', mode: 'map', step: SWEEP_STEP, on, off, measuredAt: new Date().toISOString() } });
+  console.log(JSON.stringify({ on, off }));
+
+  expect(on.ticks).toBe(Math.floor(on.to / SWEEP_STEP));
+  expect(off.ticks).toBe(on.ticks);
+  expect(on.overlaps, 'overlapping labels in the sweep').toBe(0);
+  expect(on.closePairs, `labels closer than ${LABEL_GAP_PX} px in the sweep`).toBe(0);
+  // The switch works: without the fallback, alerts hide on this seed (10 at 9 ticks when measured).
+  // That is what makes the zero below mean something: the same sweep finds hidden alerts when there
+  // are any to find.
+  expect(off.totalHidden, 'hidden alerts with the fallback switched off').toBeGreaterThan(0);
+  // Measured: with the fallback no alert hides at any tick of the sweep.
+  expect(on.hiddenAt).toEqual({});
+});
+
+/**
+ * Play at 16× for `RATE_WINDOW_MS` and count every change of text: the HUD's clock and the
+ * timeline's, the HUD's other figures, and each label by its key. Read whenever the page's text, a
+ * label's key or whether it shows changes (a mutation observer), not once a display frame: a
+ * page drawing few frames would otherwise see fewer changes than it shows.
+ */
+async function countChanges(page: Page) {
+  return page.evaluate(async (windowMs) => {
+    const store = (window as unknown as Win).__skeinStore;
+    const counts: Record<string, number> = {};
+    const last = new Map<string, string>();
+    const figures: [string, string][] = [
+      ['clock:hud', '[data-testid="clock"]'],
+      ['clock:timeline', '.timeline .clock'],
+      ['figure:custody', '[data-testid="custody"]'],
+      ['figure:custody-breakdown', '[data-testid="custody-breakdown"]'],
+      ['figure:fleet', '[data-testid="fleet"]'],
+      ['figure:message-rate', '[data-testid="message-rate"]'],
+    ];
+    let reads = 0;
+    const sample = () => {
+      reads++;
+      const seen: [string, string][] = [];
+      for (const [k, sel] of figures) {
+        const el = document.querySelector(sel);
+        if (el) seen.push([k, el.textContent ?? '']);
+      }
+      document.querySelectorAll<HTMLElement>('.label:not([hidden])').forEach((el) => seen.push([`label:${el.dataset.key}`, el.textContent ?? '']));
+      for (const [k, text] of seen) {
+        if (last.has(k) && last.get(k) !== text) counts[k] = (counts[k] ?? 0) + 1;
+        last.set(k, text);
+      }
+    };
+    const s = store.getState();
+    const startTick = s.curr!.tick;
+    sample();
+    const observer = new MutationObserver(sample);
+    observer.observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['data-key', 'hidden'] });
+    let frames = 0;
+    const counting = () => {
+      frames++;
+      frame = requestAnimationFrame(counting);
+    };
+    let frame = requestAnimationFrame(counting);
+    s.setRate(160);
+    s.play();
+    await new Promise((resolve) => setTimeout(resolve, windowMs));
+    cancelAnimationFrame(frame);
+    observer.disconnect();
+    s.pause();
+    const labels = Array.from(last.keys()).filter((k) => k.startsWith('label:')).length;
+    return { startTick, endTick: store.getState().curr!.tick, frames, reads, labelsSeen: labels, counts };
+  }, RATE_WINDOW_MS);
+}
+
+test('@readability changing figures update at a limited rate', async ({ page, headless }) => {
+  test.setTimeout(180_000);
+  await open(page, 1600, 900);
+  await seek(page, 3000);
+  await page.waitForTimeout(SETTLE_MS);
+  const layer = page.getByTestId('labels');
+  // The default framing is the middle tier, where drones not holding custody are badged ("6 searching").
+  await expect(layer).toHaveAttribute('data-tier', 'mid');
+  const midMpp = await mpp(page);
+  const mid = await countChanges(page);
+
+  // The near tier, where every drone label carries its altitude: wheel in about the first custodian.
+  const at = await page.evaluate(
+    ({ drone, link }) => {
+      const s = (window as unknown as Win).__skeinStore.getState();
+      const m = (window as unknown as Win).__skeinMarks;
+      const id = s.curr!.links[link];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === drone && m.a[i] === id) return { x: m.x[i], y: m.y[i] };
+      return null;
+    },
+    { drone: MARK.drone, link: LINK.drone },
+  );
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(stage.x + (at?.x ?? stage.width / 2), stage.y + (at?.y ?? stage.height / 2));
+  for (let i = 0; i < 60 && (await layer.getAttribute('data-tier')) !== 'near'; i++) {
+    await page.mouse.wheel(0, -200);
+    await page.waitForTimeout(50);
+  }
+  await page.waitForTimeout(SETTLE_MS);
+  await expect(layer).toHaveAttribute('data-tier', 'near');
+  const nearMpp = await mpp(page);
+  const near = await countChanges(page);
+
+  /** Each tier's counts by kind: the most changes of any one, and how many changed at all. */
+  const kinds = (counts: Record<string, number>) => {
+    const of = (test: (k: string) => boolean) => {
+      const n = Object.entries(counts).filter(([k]) => test(k));
+      return { changed: n.length, most: Math.max(0, ...n.map(([, c]) => c)) };
+    };
+    const badge = (k: string) => k.startsWith('label:') && Number(k.slice(6)) >= KEY.badge && Number(k.slice(6)) < KEY.area;
+    return {
+      clocks: of((k) => k.startsWith('clock:')),
+      figures: of((k) => k.startsWith('figure:')),
+      labels: of((k) => k.startsWith('label:') && !badge(k)),
+      badges: of(badge),
+    };
+  };
+  const limits = { windowMs: RATE_WINDOW_MS, clocks: CLOCK_HZ * (RATE_WINDOW_MS / 1000) + 1, others: FIGURE_HZ * (RATE_WINDOW_MS / 1000) + 1 };
+  const tiers = [
+    { tier: 'mid', mpp: midMpp, ...mid, byKind: kinds(mid.counts) },
+    { tier: 'near', mpp: nearMpp, ...near, byKind: kinds(near.counts) },
+  ];
+  // Headless Chromium draws in software, a few frames a second at 16×; headed, at the display's
+  // rate. Each run keeps its own file.
+  mkdirSync(OUT, { recursive: true });
+  const out = join(OUT, headless ? 'rates.json' : 'rates-headed.json');
+  writeFileSync(out, JSON.stringify({ headless, limits, tiers, measuredAt: new Date().toISOString() }, null, 2));
+  console.log(JSON.stringify({ limits, tiers: tiers.map((t) => ({ tier: t.tier, ticks: t.endTick - t.startTick, frames: t.frames, reads: t.reads, byKind: t.byKind })) }));
+
+  // Not vacuous: a HUD figure other than the clocks changed in one window at least (whether the
+  // counts or the message rate, to a tenth, change within 5 s depends on the run), and at each
+  // tier the clocks and a label or a badge changed.
+  expect(tiers.some((t) => t.byKind.figures.changed > 0), 'a HUD figure other than the clocks changed').toBe(true);
+  for (const t of tiers) {
+    expect(t.byKind.clocks.changed, `${t.tier}: the clocks changed`).toBeGreaterThan(0);
+    expect(t.byKind.labels.changed + t.byKind.badges.changed, `${t.tier}: a label or badge changed`).toBeGreaterThan(0);
+    // Spec §9 rule 7: the clocks at most 4 Hz; every other HUD figure, label and badge at most 2 Hz
+    // (over the window, with one change of slack).
+    for (const [k, n] of Object.entries(t.counts)) {
+      expect(n, `${t.tier} ${k}`).toBeLessThanOrEqual(k.startsWith('clock:') ? limits.clocks : limits.others);
+    }
+  }
+});

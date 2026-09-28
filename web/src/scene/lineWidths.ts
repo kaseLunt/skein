@@ -1,0 +1,43 @@
+/**
+ * Every screen-space line width in the scene and the label layer, px. Spec §9 rule 9: lines must
+ * survive video, so none is under 1.5 px; `readability.test.ts` checks every value and that no
+ * line width is written anywhere else. CSS borders take theirs from the `--line-*` tokens in
+ * `ui/app.css`'s `:root`, whole pixels of at least 2 px, since browsers snap border widths down
+ * to whole device pixels.
+ */
+export const LINE_PX = {
+  road: 1.5,
+  link: 2,
+  areaOutline: 1.5,
+  areaHighOutline: 2,
+  tileEdge: 1.5,
+  ellipse: 1.5,
+  velocity: 1.5,
+  stalk: 1.5,
+  footprint: 1.5,
+  errorLine: 1.5,
+  /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
+  sparkline: 1.5,
+  /**
+   * A displaced label's leader: a whole number of pixels, drawn aligned to them (`alignStroke`), so
+   * every pixel it covers is the full ink; a fractional width would spread over partly covered
+   * rows and draw fainter than its colour.
+   */
+  labelLeader: 2,
+  /** Symbol frames (`symbolGeometry.ts`): the frame's stroke, and the dark halo beyond it on each side. */
+  symbolStroke: 2,
+  symbolHalo: 2,
+  /** A high-priority track's outer frame and the truth ghost's dashed frame: lighter than a frame's stroke. */
+  symbolHighFrame: 1.5,
+  symbolGhost: 1.5,
+  /**
+   * An event's mark on the timeline's strip (`EventStrip`): whole pixels, drawn on the device-pixel
+   * grid, so each mark is its full colour rather than a blend with the panel.
+   */
+  eventMark: 2,
+  /**
+   * The watch area being drawn (`DrawTool`), dashed over the map until it is placed: whole pixels,
+   * as wide as a priority-2 outline.
+   */
+  drawOutline: 2,
+} as const;

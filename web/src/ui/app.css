@@ -5,18 +5,174 @@
   --text: #d7dee6;
   --muted: #8593a1;
   --line: #243140;
+  --friendly: #4da3ff;
+  --attention: #f0902a;
+  --alert: #ff5d3a;
+  --selection: #ffffff;
+  --intent: #a8c4e0;
+  --truth: #8a939e;
+  --pill: rgba(11, 15, 20, 0.78);
+  --stage-bottom: #111821;
+  /* The stage chrome's rules, the scale bar and the compass ring: whole pixels, at least 2 (see scene/lineWidths.ts). */
+  --line-rule: 2px;
   font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-size: 13px;
+  line-height: 1.3;
   font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
-.app { display: grid; grid-template-rows: auto 1fr auto; height: 100%; }
-.hud { display: flex; gap: 20px; align-items: center; padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--line); font-size: 13px; }
-.hud .brand { letter-spacing: 0.18em; }
-.hud .clock { font-family: 'IBM Plex Mono', ui-monospace, monospace; }
+button, input, select { font: inherit; color: inherit; }
+.app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
+.hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); white-space: nowrap; }
+.brand { letter-spacing: 0.18em; font-weight: 600; }
+.hud .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.hud .clock { font-size: 15px; }
+.hud .spacer { flex: 1; }
+.rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
+.rate-chip svg { width: 12px; height: 12px; }
+/* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
+.custody-figure { border: none; background: none; padding: 0; font-size: 20px; font-weight: 600; cursor: pointer; }
+.custody-figure[aria-disabled='true'] { cursor: default; }
+.custody-figure > span { display: inline-block; padding: 0 6px; border-radius: 4px; }
+.custody-figure .dot { color: var(--friendly); }
+.custody-figure.short, .custody-figure.short .dot { color: var(--attention); }
+.custody-figure.truth, .custody-figure.truth .dot { color: var(--truth); }
+/* The one pulse when it falls (spec §9 rule 8): amber, since red is kept for a track dropped. */
+/* Its duration, `--pulse`, is set from Hud.tsx, where the pulse's timer is. */
+.custody-figure .fell { animation: fell var(--pulse) ease-out; }
+.custody-figure .fell .dot { color: inherit; }
+@keyframes fell { from { background-color: var(--attention); color: var(--bg); } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .custody-figure .fell { animation: none; background-color: var(--attention); color: var(--bg); } }
+/* Beside the short figure, why it is short ("1 unheld · 1 untracked"): the attention ink, body size. */
+.custody-summary { display: inline-flex; align-items: baseline; gap: 8px; }
+.custody-breakdown { color: var(--attention); }
+/*
+ * The fleet by activity: holding, handing over (hatched), searching (lighter; its fill set from
+ * Hud.tsx), the rest. The segments stand apart on the panel, a gap between each, so each borders
+ * only the panel, and reaches 3:1 against it.
+ */
+.fleet { display: inline-flex; gap: 8px; align-items: center; }
+.fleet-bar { display: inline-flex; gap: 2px; height: 6px; }
+.fleet-bar > span { border-radius: 1px; }
+.fleet-bar .custody { background: var(--friendly); }
+.fleet-bar .handover { background: repeating-linear-gradient(135deg, var(--friendly) 0 2px, transparent 2px 4px); }
+.fleet-bar .idle { background: var(--muted); }
+/* The stage and, beside it, the selection panel (spec §7.1, §7.4); the stage shrinks to make room. */
+.body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
+.stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
+.panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
+.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel .panel-lens { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.panel-foot label:has(input:disabled) { color: var(--muted); }
+.panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.panel p { margin: 8px 0; }
+.panel .muted { color: var(--muted); }
+.panel .small { font-size: 12px; }
+.panel .empty { display: grid; place-content: center; height: 100%; text-align: center; color: var(--muted); }
+.panel .empty p { margin: 4px 0; }
+.panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.panel .facts { display: flex; gap: 16px; flex-wrap: wrap; }
+.panel .attention { color: var(--attention); }
+.chip { font-size: 12px; letter-spacing: 0.08em; padding: 0 6px; border-radius: 2px; border: var(--line-rule) solid var(--friendly); color: var(--friendly); }
+.chip.custody { background: var(--friendly); color: var(--bg); }
+.chip.handover { border-style: dashed; }
+.chip.high { border-color: var(--text); color: var(--text); }
+.alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
+.alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
+.alternatives li.chosen { color: var(--text); }
+.alternatives .mark { display: inline-block; width: 16px; }
+.alternatives .score { grid-column: 2; grid-row: 1; }
+.alternatives .bar { grid-column: 1 / span 2; height: 6px; border-radius: 1px; background: var(--muted); }
+.alternatives li.chosen .bar { background: var(--friendly); }
+.alternatives li.chosen.stale .bar { background: var(--muted); }
+.alternatives .factors { grid-column: 1 / span 2; font-size: 12px; color: var(--muted); }
+.panel .note { color: var(--muted); }
+.claims, .history { margin: 8px 0; padding-left: 16px; }
+.sparkline { vertical-align: middle; stroke: var(--text); }
+.covariance { display: flex; gap: 16px; align-items: center; }
+.covariance p { margin: 0; }
+.ellipse-glyph { flex: none; stroke: var(--text); }
+.age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
+.panel-foot { margin-top: 24px; }
 .scene { width: 100%; height: 100%; }
-.timeline { display: flex; gap: 12px; align-items: center; padding: 10px 16px; background: var(--panel); border-top: 1px solid var(--line); font-size: 13px; }
-.timeline input[type='range'] { flex: 1; }
-.timeline button, .timeline select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 4px; padding: 4px 10px; font: inherit; }
-.loading, .error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--muted); }
-.error { color: #f0a36b; }
+.compass { position: absolute; right: 16px; bottom: 56px; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
+.compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 1; transform: translate(0, -6px); }
+.scalebar { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; pointer-events: none; }
+.scalebar .bar { height: 6px; border: var(--line-rule) solid var(--muted); border-top: none; }
+.segmented { display: inline-flex; border-radius: 4px; overflow: hidden; background: var(--pill); }
+.segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+.segmented button:focus-visible { outline-offset: -2px; }
+.mode-switch { position: absolute; top: 16px; right: 16px; }
+/*
+ * Operator inputs (spec §7.5): the Watch area button; while drawing, a frame round the stage in the
+ * intent colour, a banner, the dashed outline (its width from LINE_PX, set in DrawTool.tsx) and the
+ * place popover. The overlay lets the pointer through to the map, so it still pans and zooms.
+ */
+.draw-button { position: absolute; top: 16px; right: 112px; border: none; border-radius: 4px; background: var(--pill); padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.draw-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+/* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
+.draw-tool { position: absolute; inset: 0; pointer-events: none; }
+.draw-frame { position: absolute; inset: 4px; border: var(--line-rule) solid var(--intent); }
+.draw-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--intent); white-space: nowrap; }
+.draw-outline { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--intent); }
+.draw-outline rect { fill: var(--intent); stroke: none; }
+.draw-popover { position: absolute; display: flex; gap: 8px; align-items: center; padding: 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); pointer-events: auto; }
+.draw-popover input { width: 140px; padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 2px; background: var(--bg); }
+.draw-popover button[type='submit'], .panel-foot.priority button { border: var(--line-rule) solid var(--friendly); border-radius: 4px; background: none; color: var(--friendly); padding: 4px 8px; cursor: pointer; }
+.panel-foot.priority p { margin: 0 0 8px; }
+.panel-foot.priority button:disabled { border-color: var(--muted); color: var(--muted); cursor: default; }
+/* The lenses (spec §7.3): the tag is always on; the two lenses that are not the picture frame the stage in its colour. */
+.lens-switch { position: absolute; left: 16px; bottom: 16px; }
+.lens-switch button:disabled { cursor: default; opacity: 0.6; }
+.lens-tag { position: absolute; top: 16px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); pointer-events: none; }
+.lens-tag.truth { color: var(--truth); }
+.lens-tag.view { color: var(--friendly); }
+.lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }
+.lens-frame.view { border-color: var(--friendly); }
+.labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
+.label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
+.label { position: absolute; left: 0; top: 0; padding: 1px 4px; border-radius: 2px; background: var(--pill); overflow: hidden; will-change: transform; }
+.label .l1, .label .l2 { display: block; }
+.label .l2[hidden] { display: none; }
+.label .l2.attention { color: var(--attention); }
+.label.selected { color: var(--selection); }
+.label.truth { color: var(--truth); }
+.label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
+.timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
+.timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
+.timeline > button:disabled { opacity: 0.4; cursor: default; }
+.scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+/*
+ * The slider, its thumb `--thumb` wide (THUMB_PX, set from Timeline.tsx) so the event strip above
+ * places each tick where the thumb stands for it; the track played up to the thumb's centre (`--played`).
+ */
+.scrub input[type='range'] { -webkit-appearance: none; appearance: none; width: 100%; height: var(--thumb); margin: 0; background: transparent; cursor: pointer; }
+.scrub input[type='range']::-webkit-slider-runnable-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--friendly) var(--played), var(--line) var(--played)); }
+.scrub input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc(2px - var(--thumb) / 2); border-radius: 50%; background: var(--friendly); }
+.scrub input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--friendly) var(--played), var(--line) var(--played)); }
+.scrub input[type='range']::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: none; border-radius: 50%; background: var(--friendly); }
+/* The event strip: the simulated span as a band, the marks over it. */
+.event-strip { position: relative; height: 12px; }
+.event-strip.over-mark { cursor: pointer; }
+.event-strip .simulated { position: absolute; left: calc(var(--thumb) / 2); top: 0; bottom: 0; width: calc((100% - var(--thumb)) * var(--simulated)); border-radius: 1px; background: var(--line); }
+.event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
+.strip-tip { position: absolute; bottom: 16px; transform: translateX(-50%); padding: 2px 6px; border-radius: 2px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.toast { position: fixed; top: 60px; left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
+.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+.keys-overlay:focus { outline: none; }
+.keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }
+.keys-overlay h2 { margin: 0; font-size: 15px; }
+.keys-overlay .keys-head button { padding: 4px 8px; border: none; border-radius: 4px; background: var(--line); cursor: pointer; }
+.keys-overlay dl { margin: 0; display: grid; gap: 8px; }
+.keys-overlay dl div { display: grid; grid-template-columns: 64px 1fr; }
+.keys-overlay dt { color: var(--muted); }
+.keys-overlay dd { margin: 0; }
+.keys-overlay p { margin: 16px 0 0; font-size: 12px; color: var(--muted); }
+/* The first thing a visitor sees: static, the stage the start has reached. */
+.loading-screen { display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; }
+.loading-screen .brand { margin-bottom: 8px; font-size: 20px; }
+.loading-screen .muted { min-height: 16px; font-size: 12px; color: var(--muted); }
+.error { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--attention); }

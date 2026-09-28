@@ -1,4 +1,4 @@
-import type { TerrainHeader } from '../transport/types';
+import type { TerrainHeader, Vec2 } from '../transport/types';
 
 /** Engine ENU meters → three.js: x = east, y = up, z = −north. */
 export function enuToThree(e: number, n: number, u: number): [number, number, number] {
@@ -10,7 +10,15 @@ export function headingToYaw(heading: number): number {
   return -heading;
 }
 
-/** Bilinear terrain height in meters, clamped to the tile (mirrors `Terrain::height_at`). */
+/** The height of grid post (c, r), m. */
+function post(h: TerrainHeader, heights: Uint16Array, c: number, r: number): number {
+  return h.height_offset_m + heights[r * h.cols + c] * h.height_scale_m;
+}
+
+/**
+ * Bilinear terrain height in meters, clamped to the tile (mirrors `Terrain::height_at`). The
+ * display frame calls it for every drone every rendered frame, so it allocates nothing.
+ */
 export function heightAt(h: TerrainHeader, heights: Uint16Array, e: number, n: number): number {
   const w = (h.cols - 1) * h.cell_m;
   const d = (h.rows - 1) * h.cell_m;
@@ -20,10 +28,18 @@ export function heightAt(h: TerrainHeader, heights: Uint16Array, e: number, n: n
   const r0 = Math.min(Math.floor(fy), h.rows - 2);
   const tx = fx - c0;
   const ty = fy - r0;
-  const s = (c: number, r: number) => h.height_offset_m + heights[r * h.cols + c] * h.height_scale_m;
-  const south = s(c0, r0) + (s(c0 + 1, r0) - s(c0, r0)) * tx;
-  const north = s(c0, r0 + 1) + (s(c0 + 1, r0 + 1) - s(c0, r0 + 1)) * tx;
+  const sw = post(h, heights, c0, r0);
+  const nw = post(h, heights, c0, r0 + 1);
+  const south = sw + (post(h, heights, c0 + 1, r0) - sw) * tx;
+  const north = nw + (post(h, heights, c0 + 1, r0 + 1) - nw) * tx;
   return south + (north - south) * ty;
+}
+
+/** Point `p` kept on the tile, each coordinate clamped to its edges (mirrors `Terrain::clamp`). */
+export function clampToTile(h: TerrainHeader, p: Vec2): Vec2 {
+  const w = (h.cols - 1) * h.cell_m;
+  const d = (h.rows - 1) * h.cell_m;
+  return { e: Math.min(Math.max(p.e, 0), w), n: Math.min(Math.max(p.n, 0), d) };
 }
 
 export function tileCenter(h: TerrainHeader, heights: Uint16Array): [number, number, number] {

@@ -73,6 +73,13 @@ impl WasmSim {
         self.sim.bundle().scenario.name.clone()
     }
 
+    /// The resolved search grid and sensor limits the operator view draws with (JSON;
+    /// `skein_engine::query::ViewConfig`), so the web app restates no engine default.
+    #[wasm_bindgen(js_name = viewConfigJson)]
+    pub fn view_config_json(&self) -> Result<String, JsError> {
+        serde_json::to_string(&self.sim.view_config()).map_err(js_err)
+    }
+
     pub fn step(&mut self) {
         self.sim.step();
     }
@@ -84,16 +91,29 @@ impl WasmSim {
         }
     }
 
-    /// Queue an operator input (serde JSON) for the next tick; returns that tick.
+    /// Queue an operator input (serde JSON) for the next tick; returns that tick. An input the
+    /// engine cannot apply is refused with a message naming the field.
     #[wasm_bindgen(js_name = applyInput)]
     pub fn apply_input(&mut self, input_json: &str) -> Result<u64, JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
-        Ok(self.sim.apply(input).tick)
+        input.validate().map_err(js_err)?;
+        Ok(self.sim.apply(input).map_err(js_err)?.tick)
+    }
+
+    /// Check an operator input (serde JSON) without applying it: its content, that the run
+    /// reaches the tick it would be scheduled for, and, for high priority, that the operator
+    /// picture still holds the track.
+    #[wasm_bindgen(js_name = checkInput)]
+    pub fn check_input(&self, input_json: &str) -> Result<(), JsError> {
+        let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        input.validate().map_err(js_err)?;
+        self.sim.check_input(&input).map_err(js_err)
     }
 
     #[wasm_bindgen(js_name = scheduleInput)]
     pub fn schedule_input(&mut self, tick: u64, input_json: &str) -> Result<(), JsError> {
         let input: OperatorInput = serde_json::from_str(input_json).map_err(js_err)?;
+        input.validate().map_err(js_err)?;
         self.sim
             .schedule(ScheduledInput { tick, input })
             .map_err(js_err)
@@ -157,6 +177,29 @@ impl WasmSim {
             .drone_info(id)
             .and_then(|info| serde_json::to_string(&info).ok())
     }
+
+    /// What drone `id` knows, for the "View as" lens (JSON; `skein_engine::query::DroneView`).
+    #[wasm_bindgen(js_name = droneViewJson)]
+    pub fn drone_view_json(&self, id: u32) -> Option<String> {
+        self.sim
+            .drone_view(id)
+            .and_then(|view| serde_json::to_string(&view).ok())
+    }
+
+    /// Seconds since drone `id` last knew each grid cell observed (65535: never); empty for a
+    /// drone without a coverage grid.
+    #[wasm_bindgen(js_name = droneCoverage)]
+    pub fn drone_coverage(&self, id: u32) -> js_sys::Uint16Array {
+        let mut ages = Vec::new();
+        self.sim.write_coverage_ages(id, &mut ages);
+        js_sys::Uint16Array::from(ages.as_slice())
+    }
+
+    /// Messages sent by drones since the start, for the HUD's message rate.
+    #[wasm_bindgen(js_name = droneMessagesSent)]
+    pub fn drone_messages_sent(&self) -> f64 {
+        self.sim.drone_messages_sent() as f64
+    }
 }
 
 #[cfg(test)]
@@ -168,7 +211,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 4, "fleet": 5, "track": 11, "link": 4 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 13, "link": 4 })
         );
     }
 }

@@ -1,0 +1,7 @@
+{
+  "Custody": 3,
+  "Handover": 4,
+  "Idle": 0,
+  "Patrol": 1,
+  "Search": 2
+}

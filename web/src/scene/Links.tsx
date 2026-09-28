@@ -1,105 +1,88 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
-import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
-import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
-import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
-import { useStore } from '../state/store';
-import { DRONE_STRIDE, HEADING_OFFSET, TRACK_STRIDE, alphaAt, interpolateInto, interpolateTracksInto } from '../transport/frame';
-import type { SessionInfo } from '../transport/types';
-import { type LinkCounts, linkSegmentsInto } from './linkSegments';
-import { COLORS } from './palette';
-import { LIFT_M, MAX_TRACKS } from './Tracks';
+import { focus, linkRelated } from './focus';
+import { frameCache } from './frameCache';
+import { LINE_PX } from './lineWidths';
+import { type LinkCounts, type LinkFilter, linkSegmentsInto } from './linkSegments';
+import { COLORS, DIM } from './palette';
+import { LIFT_M } from './Tracks';
+import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Most links drawn per kind: one per drone. */
 export const MAX_LINKS = 128;
-/** Screen-space width, px: at least 1.5 px so links survive video (spec §9 rule 9). */
-const LINK_WIDTH_PX = 2;
 
-interface Segments {
-  line: LineSegments2;
-  positions: Float32Array;
-  geometry: LineSegmentsGeometry;
-  material: LineMaterial;
+/** Custody links in the friendly colour over every map layer; a handing-over custodian's is dimmer. */
+export const LINK_STYLES: { custody: WideLineStyle; handover: WideLineStyle } = {
+  custody: { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false },
+  handover: { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.4, renderOrder: 9, depthTest: false },
+};
+
+/** A style drawn at `DIM` of its opacity: a link the selection does not relate to. Each link is one segment, so translucent is safe. */
+const dimmed = (style: WideLineStyle): WideLineStyle => ({ ...style, opacity: style.opacity * DIM });
+
+/** Links the selection relates to (every link with nothing selected), and the rest. Read `focus`, set each frame. */
+const RELATED: LinkFilter = (drone, origin, seq) => linkRelated(focus, drone, origin, seq);
+const UNRELATED: LinkFilter = (drone, origin, seq) => !linkRelated(focus, drone, origin, seq);
+
+/** One set of custody and handover lines, drawn from the links `keep` accepts. */
+interface LinkSet {
+  custody: WideLines;
+  handover: WideLines;
+  counts: LinkCounts;
+  keep: LinkFilter;
 }
 
-function segments(opacity: number): Segments {
-  const positions = new Float32Array(MAX_LINKS * 6);
-  const geometry = new LineSegmentsGeometry();
-  geometry.setPositions(positions);
-  const material = new LineMaterial({
-    color: COLORS.friendly,
-    linewidth: LINK_WIDTH_PX,
-    transparent: true,
-    opacity,
-    depthTest: false,
-    depthWrite: false,
-  });
-  const line = new LineSegments2(geometry, material);
-  line.frustumCulled = false;
-  line.renderOrder = 9;
-  return { line, positions, geometry, material };
-}
-
-function show(s: Segments, count: number, width: number, height: number): void {
-  s.geometry.instanceCount = count;
-  const start = s.geometry.getAttribute('instanceStart') as unknown as { data: { needsUpdate: boolean } };
-  start.data.needsUpdate = true;
-  s.material.resolution.set(width, height);
+function linkSet(custody: WideLineStyle, handover: WideLineStyle, keep: LinkFilter): LinkSet {
+  return { custody: wideLines(MAX_LINKS, custody), handover: wideLines(MAX_LINKS, handover), counts: { custody: 0, handover: 0 }, keep };
 }
 
 /**
- * Custody links (spec §7.2): a line from each custodian drone to the operator track it holds.
- * While a custodian hands its slot over (make-before-break), its link stays, dimmer, beside the
- * new custodian's.
+ * Custody links (spec §7.2): a line from each custodian drone, where the ground station's fleet
+ * picture puts it (so the link meets the drone's symbol), to the operator track it holds; under View
+ * as, from the viewed drone where its own navigation puts it to its own track, for each claim of
+ * its own it knows. While a custodian hands its slot over (make-before-break), its link stays,
+ * dimmer, beside the new custodian's. With a selection, links it does not relate to are drawn at
+ * `DIM` with the rest (spec §9 rule 6). In the Picture and Truth lenses the links are drone state
+ * (plan departure 5); under View as, the claims the viewed drone knows, from its own query. Reads
+ * the display frame (`frameCache`) in place: nothing is copied or allocated per frame.
  */
-export function Links({ session }: { session: SessionInfo }) {
-  const scratch = useMemo(
-    () => ({
-      custody: segments(0.85),
-      handover: segments(0.4),
-      drones: new Float32Array(session.drones * DRONE_STRIDE),
-      tracks: new Float32Array(MAX_TRACKS * TRACK_STRIDE),
-      counts: { custody: 0, handover: 0 } as LinkCounts,
-    }),
-    [session.drones],
+export function Links() {
+  const sets = useMemo(
+    () => [linkSet(LINK_STYLES.custody, LINK_STYLES.handover, RELATED), linkSet(dimmed(LINK_STYLES.custody), dimmed(LINK_STYLES.handover), UNRELATED)],
+    [],
   );
   useEffect(
     () => () => {
-      for (const s of [scratch.custody, scratch.handover]) {
-        s.geometry.dispose();
-        s.material.dispose();
+      for (const s of sets) {
+        disposeWideLines(s.custody);
+        disposeWideLines(s.handover);
       }
     },
-    [scratch],
+    [sets],
   );
 
   useFrame((state) => {
-    const { prev, curr, prevAt, currAt } = useStore.getState();
-    if (!prev || !curr) return;
-    const alpha = alphaAt(performance.now(), prevAt, currAt);
-    interpolateInto(scratch.drones, prev.drones, curr.drones, DRONE_STRIDE, HEADING_OFFSET, alpha);
-    const trackCount = interpolateTracksInto(scratch.tracks, prev.tracks, curr.tracks, alpha);
-    const droneCount = Math.min(session.drones, Math.floor(curr.drones.length / DRONE_STRIDE));
-    const c = linkSegmentsInto(
-      scratch.custody.positions,
-      scratch.handover.positions,
-      scratch.counts,
-      curr.links,
-      scratch.drones,
-      droneCount,
-      scratch.tracks,
-      trackCount,
-      LIFT_M,
-    );
+    const c = frameCache;
     const { width, height } = state.size;
-    show(scratch.custody, c.custody, width, height);
-    show(scratch.handover, c.handover, width, height);
+    for (let k = 0; k < sets.length; k++) {
+      const s = sets[k];
+      const n = linkSegmentsInto(s.custody.positions, s.handover.positions, s.counts, c.links, c.fleet, c.fleetCount, c.tracks, c.trackCount, LIFT_M, s.keep);
+      // The links move every frame, so the segments drawn are uploaded every frame.
+      uploadWideLines(s.custody, n.custody);
+      uploadWideLines(s.handover, n.handover);
+      showWideLines(s.custody, n.custody, width, height);
+      showWideLines(s.handover, n.handover, width, height);
+    }
   });
 
   return (
     <>
-      <primitive object={scratch.custody.line} />
-      <primitive object={scratch.handover.line} />
+      {sets.map((s, k) => (
+        <group key={k}>
+          <primitive object={s.custody.line} />
+          <primitive object={s.handover.line} />
+        </group>
+      ))}
     </>
   );
 }

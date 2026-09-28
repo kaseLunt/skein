@@ -1,0 +1,38 @@
+[
+  {
+    "Hold": {
+      "slot": {
+        "track": {
+          "origin": 12,
+          "seq": 3
+        },
+        "index": 0
+      },
+      "priority": 1.0,
+      "visibility": 0.8,
+      "travel": 0.9,
+      "continuity": 0.05,
+      "score": 0.756
+    }
+  },
+  {
+    "Search": {
+      "cell": 4711,
+      "priority": 2.0,
+      "staleness_s": 120.5,
+      "travel_cost": 2.5,
+      "penalty": 1.0,
+      "score": 0.4
+    }
+  },
+  {
+    "Search": {
+      "cell": 4711,
+      "priority": 2.0,
+      "staleness_s": null,
+      "travel_cost": 2.5,
+      "penalty": 1.0,
+      "score": 0.4
+    }
+  }
+]

@@ -1,18 +1,90 @@
 import * as THREE from 'three';
+import { over, parseHex, toHex } from '../ui/contrast';
 
-/** Colours carry meaning and are defined once (spec §9 rule 1). */
+/**
+ * Colours carry meaning and are defined once (spec §9 rule 1). This file and `ui/app.css`'s
+ * `:root` are the only places a colour is written; `readability.test.ts` enforces it and checks
+ * the two agree.
+ */
 export const COLORS = {
-  /** Own drones and their custody links: friendly. */
+  /** Own drones, their custody links and the ground station: friendly. */
   friendly: '#4da3ff',
   /** A fresh operator track: a ground vehicle of unknown affiliation. */
   trackFresh: '#e8c547',
-  /** The same track at the end of the staleness ramp: needs attention. */
+  /** The same track at the end of the staleness ramp. */
   trackStale: '#f0902a',
-  /** The scene background, which stale tracks fade toward. */
-  background: '#0b0f14',
+  /** Needs the operator: an unheld track, a short custody figure, a handover that timed out. */
+  attention: '#f0902a',
+  /** A track dropped: the only red, on the stage and the timeline. */
+  alert: '#ff5d3a',
+  /** The selection ring, the selected label and operator inputs on the timeline. */
+  selection: '#ffffff',
+  /** Mission areas and the operator's watch areas: intent, not an affiliation. */
+  intent: '#a8c4e0',
+  /** Roads: structure, below every symbol. */
+  road: '#6e7681',
   /** True vehicle positions: the evaluator's view, deliberately neutral. */
   truth: '#8a939e',
+  /** The stage background, and the halo every symbol carries. */
+  background: '#0b0f14',
+  /** The HUD, the selection panel and the timeline: the instruments' ground. */
+  panel: '#121922',
+  /** Quiet structure: the tile's edge, where the simulated world ends, and the stage chrome's rules. */
+  edge: '#243140',
+  /** Terrain in shadow and in full light: the map sits below every symbol in luminance. */
+  terrainBase: '#161d25',
+  terrainLit: '#38424d',
+  /** Contour lines, drawn at `CONTOUR_ALPHA`. */
+  contour: '#7f8c99',
 } as const;
+
+export type ColorName = keyof typeof COLORS;
+
+/**
+ * The fleet bar's searching drones: friendly at this weight over the panel, lighter than those
+ * holding and still 3:1 against the panel it stands on (WCAG 1.4.11; `readability.test.ts`).
+ */
+export const FLEET_SEARCH_ALPHA = 0.6;
+
+/** Opacity multiplier for entities outside the selection's related set (spec §9 rule 6). */
+export const DIM = 0.4;
+/** Contour lines blend into the terrain at this weight. */
+export const CONTOUR_ALPHA = 0.22;
+/** Symbol halos are the background at this opacity. */
+export const HALO_ALPHA = 0.85;
+/** A track's 2σ ellipse is filled with the track's colour at this opacity (`Tracks`). */
+export const TRACK_FILL_ALPHA = 0.12;
+/**
+ * Not a colour anything is drawn in: full-strength ink for masks and multipliers, never displayed.
+ * The symbol atlas paints each channel's coverage in it (the sprite shader reads only the coverage
+ * and draws the symbol in its tint, the halo and the attention colours), and a vertex-coloured
+ * line layer's material carries it, so its per-vertex colours are multiplied by one and draw as written.
+ */
+export const MASK_INK = '#ffffff';
+
+/**
+ * `name` at opacity `alpha` over `ground`, as one opaque `#rrggbb` colour (mixed in sRGB, as the
+ * canvas blends). A line joined from short pieces is drawn at full opacity in this colour rather
+ * than translucent: LineMaterial's round caps overlap at every joint, and a translucent line would
+ * blend there twice and bead.
+ */
+export function premixed(name: ColorName, alpha: number, ground: ColorName): string {
+  return toHex(over(parseHex(COLORS[name]), alpha, parseHex(COLORS[ground])));
+}
+
+/** The map's ground tone in sRGB: what a dimmed line fades into. */
+const dimGround = new THREE.Color(COLORS.terrainLit).convertLinearToSRGB();
+
+/**
+ * `out` (linear, as three.js holds colours) at opacity `alpha` over the lit terrain, as one opaque
+ * colour mixed in sRGB like `premixed`: how a line layer drawn opaque, or a vertex-coloured one,
+ * dims what the selection does not relate to (spec §9 rule 6). Toward the ground rather than the
+ * near-black background, so over the map a dimmed line reads fainter, not darker. Allocates nothing.
+ */
+export function dimInto(out: THREE.Color, alpha: number): THREE.Color {
+  if (alpha >= 1) return out;
+  return out.convertLinearToSRGB().lerp(dimGround, 1 - alpha).convertSRGBToLinear();
+}
 
 /** The one staleness ramp (spec §7.2): fresh under 5 s, fully amber at 30 s, when the ground station drops the track. */
 export const FRESH_S = 5;
@@ -25,10 +97,8 @@ export function staleness(ageS: number): number {
 
 const fresh = new THREE.Color(COLORS.trackFresh);
 const stale = new THREE.Color(COLORS.trackStale);
-const background = new THREE.Color(COLORS.background);
 
-/** A track's colour at `ageS` into `out`: yellow turning amber and fading halfway to the background. */
+/** A track's colour at `ageS` into `out`: the unknown yellow turning amber along the ramp. */
 export function trackColorInto(out: THREE.Color, ageS: number): THREE.Color {
-  const s = staleness(ageS);
-  return out.lerpColors(fresh, stale, s).lerp(background, 0.5 * s);
+  return out.lerpColors(fresh, stale, staleness(ageS));
 }

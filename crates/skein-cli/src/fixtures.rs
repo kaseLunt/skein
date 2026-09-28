@@ -1,0 +1,323 @@
+//! The web contract: one sample of every type the web app decodes from the engine, one of each
+//! enum variant, written as JSON under `web/src/transport/fixtures/`. The TypeScript mirror's
+//! contract test (`web/src/transport/contract.test.ts`) decodes every file, so a Rust type that
+//! changes without its mirror fails a test on one side or the other. Regenerate with
+//! `cargo run -p skein-cli -- web-fixtures --out web/src/transport/fixtures`.
+
+use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
+use skein_engine::frame::activity_code;
+use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
+use skein_engine::sim::{DroneInfo, Event, EventKind};
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
+use skein_model::msg::{Claim, OperatorInput, PatrolArea, SlotId, TrackId};
+use skein_model::params::{SearchParams, SensorParams};
+use skein_model::sensor::TARGET_HEIGHT_M;
+use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
+
+const T: TrackId = TrackId { origin: 12, seq: 3 };
+const U: TrackId = TrackId { origin: 7, seq: 1 };
+const SLOT: SlotId = SlotId { track: T, index: 0 };
+
+fn watch_area() -> MissionArea {
+    MissionArea {
+        name: "Junction west".into(),
+        priority: 2.0,
+        polygon: vec![
+            Vec2::new(2400.0, 4400.0),
+            Vec2::new(2700.0, 4400.0),
+            Vec2::new(2700.0, 4800.0),
+        ],
+    }
+}
+
+fn inputs() -> Vec<OperatorInput> {
+    let all = vec![
+        OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::new(5115.0, 5115.0),
+            radius: 4500.0,
+        }),
+        OperatorInput::AddWatchArea(watch_area()),
+        OperatorInput::SetTrackPriority {
+            track: T,
+            high: true,
+        },
+    ];
+    // Adding a variant breaks this match: add its sample above.
+    for i in &all {
+        match i {
+            OperatorInput::SetPatrolArea(_)
+            | OperatorInput::AddWatchArea(_)
+            | OperatorInput::SetTrackPriority { .. } => {}
+        }
+    }
+    all
+}
+
+fn events() -> Vec<Event> {
+    let mut kinds: Vec<EventKind> = inputs().into_iter().map(EventKind::OperatorInput).collect();
+    kinds.extend([
+        EventKind::ClearanceGuard { drone: 4 },
+        EventKind::TrackConfirmed { track: T },
+        EventKind::TrackDropped { track: U },
+        EventKind::TrackRenamed { old: U, new: T },
+        EventKind::Custody {
+            drone: 12,
+            track: T,
+            from: Some(7),
+        },
+        EventKind::Custody {
+            drone: 7,
+            track: U,
+            from: None,
+        },
+    ]);
+    for k in &kinds {
+        match k {
+            EventKind::OperatorInput(_)
+            | EventKind::ClearanceGuard { .. }
+            | EventKind::TrackConfirmed { .. }
+            | EventKind::TrackDropped { .. }
+            | EventKind::TrackRenamed { .. }
+            | EventKind::Custody { .. } => {}
+        }
+    }
+    kinds
+        .into_iter()
+        .enumerate()
+        .map(|(i, kind)| Event {
+            tick: 3000 + i as u64,
+            kind,
+        })
+        .collect()
+}
+
+fn reasons() -> Vec<Reason> {
+    let all = vec![
+        Reason::None,
+        Reason::Started,
+        Reason::ReachedWaypoint,
+        Reason::NewPatrolArea,
+        Reason::ReachedCell,
+        Reason::BetterCell,
+        Reason::Won {
+            slot: SLOT,
+            from: Some(7),
+        },
+        Reason::Won {
+            slot: SLOT,
+            from: None,
+        },
+        Reason::Outbid {
+            by: 7,
+            los_loss_s: Some(14.0),
+        },
+        Reason::Outbid {
+            by: 7,
+            los_loss_s: None,
+        },
+        Reason::HandedOver { to: 7 },
+        Reason::HandoverTimedOut { to: 7 },
+        Reason::LeaseExpired { slot: SLOT },
+        Reason::TrackLost,
+        Reason::SlotRetired { slot: SLOT },
+    ];
+    for r in &all {
+        match r {
+            Reason::None
+            | Reason::Started
+            | Reason::ReachedWaypoint
+            | Reason::NewPatrolArea
+            | Reason::ReachedCell
+            | Reason::BetterCell
+            | Reason::Won { .. }
+            | Reason::Outbid { .. }
+            | Reason::HandedOver { .. }
+            | Reason::HandoverTimedOut { .. }
+            | Reason::LeaseExpired { .. }
+            | Reason::TrackLost
+            | Reason::SlotRetired { .. } => {}
+        }
+    }
+    all
+}
+
+fn activities() -> Vec<Activity> {
+    let all = vec![
+        Activity::Idle,
+        Activity::Patrol,
+        Activity::Search,
+        Activity::Custody,
+        Activity::Handover,
+    ];
+    for a in &all {
+        match a {
+            Activity::Idle
+            | Activity::Patrol
+            | Activity::Search
+            | Activity::Custody
+            | Activity::Handover => {}
+        }
+    }
+    all
+}
+
+fn hold(slot: SlotId, score: f64) -> Alternative {
+    Alternative::Hold {
+        slot,
+        priority: 1.0,
+        visibility: 0.8,
+        travel: 0.9,
+        continuity: 0.05,
+        score,
+    }
+}
+
+fn search(staleness_s: Option<f64>) -> Alternative {
+    Alternative::Search {
+        cell: 4711,
+        priority: 2.0,
+        staleness_s,
+        travel_cost: 2.5,
+        penalty: 1.0,
+        score: 0.4,
+    }
+}
+
+fn alternatives() -> Vec<Alternative> {
+    let all = vec![hold(SLOT, 0.756), search(Some(120.5)), search(None)];
+    for a in &all {
+        match a {
+            Alternative::Hold { .. } | Alternative::Search { .. } => {}
+        }
+    }
+    all
+}
+
+fn drone_info() -> DroneInfo {
+    DroneInfo {
+        id: 12,
+        tick: 3000,
+        pos: Vec3::new(3200.0, 4600.0, 900.0),
+        vel: Vec3::new(4.0, -3.0, 0.0),
+        agl: 180.0,
+        record: DecisionRecord {
+            activity: Activity::Custody,
+            target: Some(Vec2::new(3300.0, 4700.0)),
+            slot: Some(SLOT),
+            reason: Reason::Won {
+                slot: SLOT,
+                from: Some(7),
+            },
+            last_change_tick: 2980,
+            alternatives: vec![
+                hold(SLOT, 0.756),
+                search(None),
+                hold(SlotId { track: U, index: 1 }, 0.3),
+            ],
+            chosen: Some(0),
+            claims: vec![Claim {
+                holder: 12,
+                slot: Some(SLOT),
+                bid: 0.756,
+                tick: 2980,
+            }],
+            nis: Some(1.9),
+        },
+        command: Some(MotionCommand {
+            goal: Vec2::new(3300.0, 4700.0),
+            agl: 150.0,
+            speed: 20.0,
+        }),
+        footprint: vec![4509, 4510, 4611],
+    }
+}
+
+fn drone_view() -> DroneView {
+    DroneView {
+        id: 12,
+        tick: 3000,
+        pos: Vec3::new(3200.0, 4600.0, 900.0),
+        vel: Vec3::new(4.0, -3.0, 0.0),
+        activity: Activity::Handover,
+        tracks: vec![ViewTrack {
+            id: T,
+            e: 3250.0,
+            n: 4680.0,
+            ve: 8.0,
+            vn: 1.5,
+            cee: 16.0,
+            cen: 2.0,
+            cnn: 12.0,
+            age_s: 0.4,
+            confirmed: true,
+        }],
+        claims: vec![Claim {
+            holder: 7,
+            slot: None,
+            bid: 0.0,
+            tick: 2990,
+        }],
+        intent_version: 2,
+        intent: MissionIntent {
+            version: 2,
+            areas: vec![watch_area()],
+            high: vec![T],
+        },
+    }
+}
+
+/// The engine defaults over a 10,230 m tile: the Valley Watch grid.
+fn view_config() -> ViewConfig {
+    let sensor = SensorParams::default();
+    ViewConfig {
+        search: CellGrid::covering(10_230.0, 10_230.0, SearchParams::default().cell_m),
+        sensor: SensorLimits {
+            max_range_m: sensor.max_range_m,
+            min_depression_deg: sensor.min_depression_deg,
+            vehicle_height_m: TARGET_HEIGHT_M,
+        },
+        custody: CustodyView {
+            rule: CUSTODY_RULE,
+            gate_sigma: CUSTODY_GATE.sqrt(),
+        },
+    }
+}
+
+/// The drone layer's activity codes (`frame::activity_code`), by activity name: the web app's one
+/// code table is checked against them.
+fn activity_codes() -> serde_json::Map<String, serde_json::Value> {
+    activities()
+        .into_iter()
+        .map(|a| {
+            let name = serde_json::to_value(a).expect("activities serialize");
+            let name = name
+                .as_str()
+                .expect("an activity is a unit variant")
+                .to_owned();
+            (name, activity_code(a).into())
+        })
+        .collect()
+}
+
+fn pretty<T: serde::Serialize>(value: &T) -> String {
+    format!(
+        "{}\n",
+        serde_json::to_string_pretty(value).expect("fixtures serialize")
+    )
+}
+
+/// The fixture files: name and contents.
+pub fn web_fixtures() -> Vec<(&'static str, String)> {
+    vec![
+        ("inputs.json", pretty(&inputs())),
+        ("events.json", pretty(&events())),
+        ("reasons.json", pretty(&reasons())),
+        ("activities.json", pretty(&activities())),
+        ("activity-codes.json", pretty(&activity_codes())),
+        ("alternatives.json", pretty(&alternatives())),
+        ("drone-info.json", pretty(&drone_info())),
+        ("drone-view.json", pretty(&drone_view())),
+        ("view-config.json", pretty(&view_config())),
+    ]
+}

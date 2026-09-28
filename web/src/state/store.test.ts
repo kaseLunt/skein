@@ -1,0 +1,355 @@
+import { beforeEach, describe, expect, test, vi } from 'vitest';
+import type { Frame } from '../transport/frame';
+import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { followRenames } from './renames';
+import { RATES, applyBranch, runEnded, useStore } from './store';
+
+const t = (origin: number, seq: number) => ({ origin, seq });
+
+const triangle = [
+  { e: 1000, n: 1000 },
+  { e: 1600, n: 1000 },
+  { e: 1600, n: 1600 },
+];
+
+/** A transport whose `send` is `send`; nothing else is called. */
+const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
+
+function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1): Frame {
+  const none = new Float32Array(0);
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0 } };
+}
+
+const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
+  tick,
+  kind: { TrackRenamed: { old: t(...from), new: t(...to) } },
+});
+
+describe('followRenames', () => {
+  const events = [renamed(50, [1, 1], [9, 9]), renamed(100, [7, 1], [3, 4]), renamed(100, [3, 4], [2, 0]), renamed(200, [2, 0], [1, 5])];
+
+  test('takes every rename of the identity after `from` up to `to`, same-tick chains included', () => {
+    expect(followRenames(events, t(7, 1), 99, 100)).toEqual(t(2, 0));
+    expect(followRenames(events, t(7, 1), 0, 300)).toEqual(t(1, 5));
+    expect(followRenames(events, t(7, 1), 100, 300)).toEqual(t(7, 1));
+    expect(followRenames(events, t(2, 0), 150, 199)).toEqual(t(2, 0));
+  });
+
+  test('keeps the identity itself when nothing renamed it', () => {
+    const id = t(5, 5);
+    expect(followRenames(events, id, 0, 300)).toBe(id);
+  });
+});
+
+describe('the store', () => {
+  beforeEach(() => {
+    useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
+    useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
+    useStore.setState({ horizon: 0, toast: null, keysOpen: false });
+    useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
+  });
+
+  test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
+    expect(RATES).toEqual([10, 20, 40, 80, 160]);
+    expect(useStore.getInitialState().rate).toBe(40);
+  });
+
+  test('the horizon is the latest tick simulated: a seek back keeps it, a branch sets it to the branch', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(3100), 100);
+    expect(useStore.getState().horizon).toBe(3100);
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect(useStore.getState().horizon).toBe(3100);
+    const kept = [renamed(900, [1, 1], [1, 2])];
+    s.resetEvents(kept, 1000);
+    expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
+  });
+
+  test('a frame without new events keeps the event list itself, so the event strip does not redraw', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(10, [renamed(10, [1, 1], [1, 2])]), 0);
+    const log = useStore.getState().events;
+    s.receiveFrame(frame(11), 100);
+    s.receiveFrame(frame(12), 200);
+    expect(useStore.getState().events).toBe(log);
+    s.receiveFrame(frame(13, [renamed(13, [1, 2], [1, 3])]), 300);
+    expect(useStore.getState().events).not.toBe(log);
+    expect(useStore.getState().events).toHaveLength(2);
+  });
+
+  test('a branch resets the log to it; the notice shows only when simulated ticks past it are discarded', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(3000), 100);
+    // An input at the horizon after a seek: the worker resets the log, but nothing was discarded.
+    applyBranch([], 3000);
+    expect([useStore.getState().toast, useStore.getState().horizon]).toEqual([null, 3000]);
+    // Well before the horizon: 1,000 to 3,000 is gone.
+    const kept = [renamed(900, [1, 1], [1, 2])];
+    applyBranch(kept, 1000);
+    expect(useStore.getState().toast).toBe('Timeline branched at 01:40; the earlier future is discarded');
+    expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
+  });
+
+  test('a notice shown again, the same words, counts as a new one (its timer restarts)', () => {
+    const s = useStore.getState();
+    s.showToast('No event simulated yet');
+    const first = useStore.getState().toastSeq;
+    s.showToast('No event simulated yet');
+    expect(useStore.getState().toastSeq).toBe(first + 1);
+  });
+
+  test('a notice shows until cleared; the keys list opens and closes', () => {
+    const s = useStore.getState();
+    s.showToast('Timeline branched at 05:10; the earlier future is discarded');
+    expect(useStore.getState().toast).toBe('Timeline branched at 05:10; the earlier future is discarded');
+    s.showToast(null);
+    expect(useStore.getState().toast).toBeNull();
+    s.setKeysOpen(true);
+    expect(useStore.getState().keysOpen).toBe(true);
+    s.setKeysOpen(false);
+    expect(useStore.getState().keysOpen).toBe(false);
+  });
+
+  test('the lens (spec §7.3): the operator picture by default; View as takes the selected drone and is refused without one', () => {
+    const s = useStore.getState();
+    const lens = () => {
+      const { lens: l, viewDrone, viewResult } = useStore.getState();
+      return { lens: l, viewDrone, viewResult };
+    };
+    expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
+    s.setLens('view');
+    expect(lens().lens).toBe('picture');
+    // Refused with a notice that says why, not in silence (M11).
+    expect(useStore.getState().toast).toBe('View as needs a selected drone: select one first');
+    s.setLens('truth');
+    s.select({ kind: 'track', origin: 1, seq: 2 });
+    s.setLens('view');
+    expect(lens().lens).toBe('truth');
+
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 7, viewResult: null });
+    const view = { view: { id: 7 } } as DroneViewResult;
+    s.setViewResult(view);
+    // Clearing the selection keeps the drone viewed, and pressing 3 again keeps its knowledge.
+    s.select(null);
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 7, viewResult: view });
+    // Another drone selected: View as turns to it, its knowledge not yet queried.
+    s.select({ kind: 'drone', id: 9 });
+    s.setLens('view');
+    expect(lens()).toEqual({ lens: 'view', viewDrone: 9, viewResult: null });
+    // Leaving View as lets go of the drone and its knowledge.
+    s.setViewResult({ view: { id: 9 } } as DroneViewResult);
+    s.setLens('picture');
+    expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
+  });
+
+  test("a seek drops the viewed drone's knowledge: it belongs to the tick before the seek", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100), 0);
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    const view = { view: { id: 7, tick: 3100 } } as DroneViewResult;
+    s.setViewResult(view);
+    // Playing on keeps it until the next query lands.
+    s.receiveFrame(frame(3101), 100);
+    expect(useStore.getState().viewResult).toBe(view);
+    // A seek frame (no ticks stepped) drops it; the lens and the drone stay.
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect([useStore.getState().viewResult, useStore.getState().lens, useStore.getState().viewDrone]).toEqual([null, 'view', 7]);
+  });
+
+  test("a seek drops the selected drone's query and its NIS trace: they answer for the tick before the seek", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100), 0);
+    s.select({ kind: 'drone', id: 7 });
+    const info = { id: 7, tick: 3100, record: { nis: 1.5 } } as DroneInfo;
+    s.setDroneInfo(info);
+    // Playing on keeps it until the next query lands.
+    s.receiveFrame(frame(3101), 100);
+    expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([info, [1.5]]);
+    // A seek frame (no ticks stepped) drops both, and counts the seek so the pollers ask again at once.
+    const seeks = useStore.getState().seeks;
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect([useStore.getState().droneInfo, useStore.getState().nisSamples, useStore.getState().seeks]).toEqual([null, [], seeks + 1]);
+    // The query asked again at the tick the seek landed on starts the trace afresh.
+    s.setDroneInfo({ id: 7, tick: 1000, record: { nis: 3 } } as DroneInfo);
+    expect(useStore.getState().nisSamples).toEqual([3]);
+    // An ordinary frame is no seek.
+    s.receiveFrame(frame(1001), 300);
+    expect(useStore.getState().seeks).toBe(seeks + 1);
+  });
+
+  test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(290), 0);
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+    // Another track's rename leaves it alone.
+    s.receiveFrame(frame(310, [renamed(310, [8, 8], [3, 5])]), 200);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+  });
+
+  test('a seek forward over logged ticks follows the renames in the log; a seek back keeps the identity', () => {
+    const s = useStore.getState();
+    s.resetEvents([renamed(300, [7, 1], [3, 4])], 400);
+    s.receiveFrame(frame(100, [], 0), 0);
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    // The worker re-sends no event it logged before: the jump reads the store's log.
+    s.receiveFrame(frame(400, [], 0), 100);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+    s.receiveFrame(frame(100, [], 0), 200);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+  });
+
+  test('a rename keeps the query and the NIS samples: it is the same track', () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(290), 0);
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    useStore.setState({ droneInfo: { id: 4 } as DroneInfo, nisSamples: [1.5] });
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
+    expect(useStore.getState().droneInfo?.id).toBe(4);
+    expect(useStore.getState().nisSamples).toEqual([1.5]);
+  });
+
+  test('an operator input is pending from its send until the event log shows the station applied it (spec §2)', async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100, [], 0), 0);
+    const send = vi.fn(() => Promise.resolve(3101));
+    useStore.setState({ transport: transportWith(send) });
+    const input = watchAreaInput('Junction west', triangle, 1);
+    const sent = s.sendInput(input);
+    // Shown at once, before the worker has answered with its tick; it remembers the tick shown when sent.
+    expect(useStore.getState().pending).toMatchObject([{ sent: 3100, tick: null, input }]);
+    await sent;
+    expect(send).toHaveBeenCalledWith(input);
+    expect(useStore.getState().pending).toMatchObject([{ tick: 3101, input }]);
+    // Paused, nothing is applied: it keeps waiting at the ground station.
+    s.receiveFrame(frame(3100, [], 0), 100);
+    // Another input applied at its tick is not this one.
+    s.receiveFrame(frame(3101, [{ tick: 3101, kind: { OperatorInput: trackPriorityInput({ origin: 2, seq: 3 }, true) } }]), 200);
+    expect(useStore.getState().pending).toHaveLength(1);
+    // Its own event, decoded from the engine's log: applied.
+    const echoed = JSON.parse(JSON.stringify(input)) as OperatorInput;
+    s.receiveFrame(frame(3102, [{ tick: 3101, kind: { OperatorInput: echoed } }]), 300);
+    expect(useStore.getState().pending).toEqual([]);
+    expect(useStore.getState().toast).toBeNull();
+  });
+
+  test("an input the engine refuses shows the engine's reason and is no longer pending", async () => {
+    const s = useStore.getState();
+    const reason = 'AddWatchArea.polygon needs at least 3 vertices, found 2';
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
+    const sent = s.sendInput(watchAreaInput('Line', triangle.slice(0, 2), 2));
+    expect(useStore.getState().pending).toHaveLength(1);
+    await sent;
+    expect(useStore.getState().pending).toEqual([]);
+    expect(useStore.getState().toast).toBe(`Watch area refused: ${reason}`);
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error('no simulation is loaded'))) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: no simulation is loaded');
+  });
+
+  test('a branch discards the pending inputs it discards from the timeline; one not yet scheduled stays', async () => {
+    const s = useStore.getState();
+    useStore.setState({ transport: transportWith(() => Promise.resolve(3101)) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    let answer: (tick: number) => void = () => {};
+    useStore.setState({ transport: transportWith(() => new Promise<number>((resolve) => (answer = resolve))) });
+    const second = s.sendInput(trackPriorityInput({ origin: 2, seq: 4 }, true));
+    // The seek back to 1,000 and the second input: the worker branches before it answers.
+    s.resetEvents([], 1000);
+    expect(useStore.getState().pending.map((p) => p.tick)).toEqual([null]);
+    answer(1001);
+    await second;
+    expect(useStore.getState().pending.map((p) => p.tick)).toEqual([1001]);
+  });
+
+  test('drawing a watch area switches to the map; a new session drops the drawing and the pending inputs', async () => {
+    const s = useStore.getState();
+    s.setViewMode('3d');
+    s.setDrawing(true);
+    expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([true, 'map']);
+    s.setDrawing(false);
+    // From View as, drawing returns to the operator picture, where the pending area shows (M5);
+    // Truth draws the operator's areas too, and stays.
+    s.select({ kind: 'drone', id: 7 });
+    s.setLens('view');
+    s.setDrawing(true);
+    expect([useStore.getState().lens, useStore.getState().viewDrone]).toEqual(['picture', null]);
+    s.setDrawing(false);
+    s.setLens('truth');
+    s.setDrawing(true);
+    expect(useStore.getState().lens).toBe('truth');
+    s.setDrawing(false);
+    expect([useStore.getState().drawing, useStore.getState().viewMode]).toEqual([false, 'map']);
+    useStore.setState({ transport: transportWith(() => Promise.resolve(11)) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    s.setDrawing(true);
+    s.setSession(transportWith(() => Promise.resolve(1)), {} as SessionInfo);
+    expect([useStore.getState().drawing, useStore.getState().pending]).toEqual([false, []]);
+  });
+
+  test('View as is refused while a watch area is being drawn: the outline would vanish from the stage (M12)', () => {
+    const s = useStore.getState();
+    s.select({ kind: 'drone', id: 7 });
+    s.setDrawing(true);
+    s.setLens('view');
+    const t = useStore.getState();
+    expect([t.lens, t.viewDrone, t.drawing]).toEqual(['picture', null, true]);
+    expect(t.toast).toBe('View as is off while drawing a watch area: place it or press Esc first');
+    // Truth draws the operator's areas too: allowed, and drawing goes on.
+    s.setLens('truth');
+    expect([useStore.getState().lens, useStore.getState().drawing]).toEqual(['truth', true]);
+    s.setDrawing(false);
+    s.setLens('view');
+    expect(useStore.getState().lens).toBe('view');
+  });
+
+  test("at the run's last tick drawing a watch area is refused at once: nothing drawn now could be applied (M11)", () => {
+    const s = useStore.getState();
+    useStore.setState({ session: { durationTicks: 12000, tickHz: 10 } as SessionInfo });
+    s.receiveFrame(frame(11999), 0);
+    expect(runEnded(useStore.getState())).toBe(false);
+    s.setDrawing(true);
+    expect(useStore.getState().drawing).toBe(true);
+    s.setDrawing(false);
+    s.receiveFrame(frame(12000), 100);
+    expect(runEnded(useStore.getState())).toBe(true);
+    s.setDrawing(true);
+    expect(useStore.getState().drawing).toBe(false);
+    expect(useStore.getState().toast).toBe('Watch area refused: the run ends at 20:00, so nothing more can be applied');
+  });
+
+  test('NIS samples: one per new tick for the queried drone, afresh for another drone or a new selection', () => {
+    const s = useStore.getState();
+    const info = (id: number, tick: number, nis: number | null) => ({ id, tick, record: { nis } }) as DroneInfo;
+    s.receiveFrame(frame(10), 0);
+    s.select({ kind: 'drone', id: 4 });
+    s.setDroneInfo(info(4, 10, 1.5));
+    // A second query at the same tick (paused) adds nothing.
+    s.setDroneInfo(info(4, 10, 1.5));
+    s.receiveFrame(frame(11), 100);
+    s.setDroneInfo(info(4, 11, null));
+    s.receiveFrame(frame(12), 200);
+    s.setDroneInfo(info(4, 12, 2.25));
+    expect(useStore.getState().nisSamples).toEqual([1.5, 2.25]);
+    // An answer for a tick the view has not reached (asked before a seek back) adds nothing.
+    s.setDroneInfo(info(4, 40, 9));
+    expect(useStore.getState().nisSamples).toEqual([1.5, 2.25]);
+    // A seek back starts the trace afresh: it runs forward in simulated time.
+    s.receiveFrame(frame(5, [], 0), 250);
+    s.setDroneInfo(info(4, 5, 3));
+    expect(useStore.getState().nisSamples).toEqual([3]);
+    s.setDroneInfo(info(6, 5, 0.5));
+    s.receiveFrame(frame(13), 300);
+    expect(useStore.getState().nisSamples).toEqual([0.5]);
+    s.select({ kind: 'drone', id: 6 });
+    expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
+  });
+});

@@ -1,14 +1,28 @@
 import { describe, expect, test } from 'vitest';
+import { ACTIVITIES } from './decode';
 import {
+  ACTIVITY_CODE,
   DRONE_STRIDE,
   HEADING_OFFSET,
   TRACK_STRIDE,
   alphaAt,
   interpolateInto,
   interpolateTracksInto,
+  droneState,
   lerpAngle,
   strideMismatches,
 } from './frame';
+
+describe('activity codes', () => {
+  test('code each activity as the drone layer does, in the engine declaration order (the fixture pins the values)', () => {
+    expect(ACTIVITIES.map((a) => ACTIVITY_CODE[a])).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  test('class each code one way: patrol as searching, an unknown code as idle', () => {
+    expect(ACTIVITIES.map((a) => droneState(ACTIVITY_CODE[a]))).toEqual(['idle', 'search', 'search', 'custody', 'handover']);
+    expect(droneState(7)).toBe('idle');
+  });
+});
 
 describe('lerpAngle', () => {
   test('takes the short way across ±π', () => {
@@ -27,6 +41,15 @@ describe('interpolateInto', () => {
     expect(Math.abs(out[3])).toBeCloseTo(Math.PI, 2);
   });
 
+  test('copies codes and identities from the newer frame instead of blending them', () => {
+    const a = new Float32Array([0, 0, 100, 0, 10, 2]);
+    const b = new Float32Array([10, 20, 120, 0, 10, 3]);
+    const out = new Float32Array(DRONE_STRIDE);
+    interpolateInto(out, a, b, DRONE_STRIDE, HEADING_OFFSET, 0.5, 5);
+    // Position halfway; the activity code (search → custody) is the newer frame's, never 2.5.
+    expect(Array.from(out)).toEqual([5, 10, 110, 0, 10, 3]);
+  });
+
   test('falls back to the newer frame when entity counts differ', () => {
     const out = new Float32Array(DRONE_STRIDE);
     const b = new Float32Array([1, 2, 3, 4, 5, 6]);
@@ -37,7 +60,7 @@ describe('interpolateInto', () => {
 
 /** One operator track: identity (origin, seq), east position and age; other fields fixed. */
 function track(origin: number, seq: number, e: number, age: number): number[] {
-  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age];
+  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age, 0, 1];
 }
 
 describe('interpolateTracksInto', () => {
@@ -62,11 +85,11 @@ describe('interpolateTracksInto', () => {
 
 describe('strideMismatches', () => {
   test('is empty when the engine agrees and names each disagreement', () => {
-    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 })).toEqual([]);
-    expect(strideMismatches({ drone: 6, vehicle: 4, fleet: 5, track: 12, extra: 2 })).toEqual([
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 11, extra: 2 })).toEqual([
       'extra: engine 2, web none',
       'link: engine none, web 4',
-      'track: engine 12, web 11',
+      'track: engine 11, web 13',
     ]);
   });
 });

@@ -1,6 +1,12 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
+import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
+import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 
-type PatrolInput = { SetPatrolArea: { center: { e: number; n: number }; radius: number } };
+type Vec2 = { e: number; n: number };
+type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
+type WatchInput = { AddWatchArea: { name: string; priority: number; polygon: Vec2[] } };
+type PriorityInput = { SetTrackPriority: { track: { origin: number; seq: number }; high: boolean } };
 
 interface TestDroneInfo {
   record: { activity: string; slot: unknown; alternatives: unknown[]; claims: unknown[]; reason: unknown };
@@ -23,11 +29,33 @@ interface TestStore {
       frameStrides: Record<string, number>;
     } | null;
     transport: {
-      send(input: PatrolInput): void;
+      send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
       query(kind: 'digest', id: number): Promise<string>;
       query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
+      query(
+        kind: 'view',
+        id: number,
+      ): Promise<{
+        view: {
+          id: number;
+          tracks: { id: { origin: number; seq: number }; confirmed: boolean }[];
+          intent_version: number;
+          intent: { areas: { name: string }[] };
+        };
+        coverage: Uint16Array;
+      } | null>;
     } | null;
+    events: { tick: number; kind: Record<string, unknown> }[];
+    selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
+    pending: { tick: number | null; input: Record<string, unknown> }[];
+    sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
+    viewResult: { view: { tick: number } } | null;
+    droneInfo: { id: number; tick: number } | null;
+    select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
+    horizon: number;
+    toast: string | null;
+    receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
     play(): void;
@@ -35,9 +63,27 @@ interface TestStore {
   };
 }
 
+interface TestMarks {
+  count: number;
+  kind: Uint8Array;
+  a: Float64Array;
+  b: Float64Array;
+  x: Float32Array;
+  y: Float32Array;
+  visible: Uint8Array;
+}
+
+/** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
+interface TestAreas {
+  anchors: { text: string; pending: boolean }[];
+  dashed: number;
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
+    __skeinMarks: TestMarks;
+    __skeinAreas: TestAreas;
   }
 }
 
@@ -48,10 +94,163 @@ test('loads the test world, renders and simulates without errors', async ({ page
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/?scenario=/test-ridges.json&seed=1');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
   await expect(page.getByTestId('clock')).not.toHaveText('00:00');
   expect(errors).toEqual([]);
+});
+
+test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  // "N/12 held": the vehicles the scenario declares.
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
+  await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
+  await expect(page.getByTestId('message-rate')).toHaveText(/msg\/s·drone$/);
+  // Truth: the evaluator's count, labelled as such.
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  // Next event: from 3 s before a track's first detection, the next mark is no later than it.
+  const detection = await page.evaluate(() => {
+    const e = window.__skeinStore.getState().events.find((x) => x.tick > 100 && 'TrackConfirmed' in x.kind);
+    return e!.tick;
+  });
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 30), detection);
+  await page.keyboard.press(']');
+  await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
+  const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
+  expect(next).toBeLessThanOrEqual(detection);
+  // Previous event: more than a second back.
+  await page.keyboard.press('[');
+  await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? t) < t - 10, next);
+  // Rates step with , and . between 1× and 16×.
+  const speed = page.getByRole('group', { name: 'Playback speed' });
+  await page.keyboard.press('.');
+  await expect(speed.getByRole('button', { name: '8×' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press(',');
+  await page.keyboard.press(',');
+  await expect(speed.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+  // At the live edge nothing is simulated beyond: next is disabled and says why.
+  await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
+  const nextButton = page.getByRole('button', { name: 'Next event' });
+  await expect(nextButton).toBeDisabled();
+  await expect(nextButton).toHaveAttribute('title', 'No event simulated yet');
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('keys')).toContainText('Next event');
+  await expect(page.getByTestId('keys')).toContainText('Play or pause');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('keys')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  const strip = page.getByTestId('event-strip');
+  await expect(strip).toHaveAttribute('data-draws', /^[1-9]\d*$/);
+  await expect(strip).toHaveAttribute('data-renders', /^[1-9]\d*$/);
+  await page.waitForTimeout(600);
+  const draws = async () => Number(await strip.getAttribute('data-draws'));
+  const renders = async () => Number(await strip.getAttribute('data-renders'));
+  const [drawsBefore, rendersBefore] = [await draws(), await renders()];
+  const band = page.getByTestId('simulated');
+  const bandBefore = await band.getAttribute('data-horizon');
+  // Paused, the worker posts no frame: feed the store frames of its own, as playback does, without
+  // events, one per display frame so each has its own chance to render. The horizon moves on (the
+  // simulated band follows it); the marks neither re-render nor redraw.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    for (let k = 1; k <= 30; k++) {
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0 } }, performance.now());
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    }
+  });
+  await page.waitForTimeout(1200);
+  expect(await renders()).toBe(rendersBefore);
+  expect(await draws()).toBe(drawsBefore);
+  expect(await band.getAttribute('data-horizon')).not.toBe(bandBefore);
+  // A frame with a new event renders and draws once more: that mark.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } }, performance.now());
+  });
+  await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+});
+
+test('the branch notice shows only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const input = watchAreaInput(
+    'Test box',
+    [
+      { e: 1000, n: 1000 },
+      { e: 1600, n: 1000 },
+      { e: 1600, n: 1600 },
+    ],
+    2,
+  );
+  // A seek to 3,000 simulates up to it: an input there, at the horizon, discards nothing. The worker
+  // posts any reset before it answers the input.
+  await page.evaluate(async (i) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3000);
+    await s.transport!.send(i);
+  }, input);
+  // Read once, not retried: a notice would clear itself after 4 s.
+  expect(await page.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect(await page.getByTestId('toast').count()).toBe(0);
+  // Back to 1,000: an input there discards what was simulated from 1,000 to 3,000.
+  await page.evaluate(async (i) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    await s.transport!.send(i);
+  }, input);
+  await expect(page.getByTestId('toast')).toHaveText('Timeline branched at 01:40; the earlier future is discarded');
+  // The whole run simulated: no later event, rather than none simulated yet.
+  await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
+  await expect(page.getByRole('button', { name: 'Next event' })).toHaveAttribute('title', 'No later event');
+});
+
+test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const map = page.getByRole('button', { name: 'Map', exact: true });
+  await map.focus();
+  await page.keyboard.press('?');
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  await expect(dialog).toHaveAttribute('aria-modal', 'true');
+  await expect(dialog).toBeFocused();
+  const close = dialog.getByRole('button', { name: 'Close' });
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(close).toBeFocused();
+  await close.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(map).toBeFocused();
 });
 
 test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {
@@ -61,7 +260,7 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/');
-  await expect(page.locator('canvas')).toBeVisible();
+  await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   const sample = () =>
     page.evaluate(() => {
@@ -82,17 +281,17 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
   const first = await sample();
   expect(first.name).toContain('Valley Watch');
   expect({ drones: first.drones, vehicles: first.vehicles }).toEqual({ drones: 50, vehicles: 12 });
-  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (4) floats per frame.
+  // 50 × DRONE_STRIDE (6) and 12 × VEHICLE_STRIDE (6) floats per frame.
   expect({ droneFloats: first.droneFloats, vehicleFloats: first.vehicleFloats }).toEqual({
     droneFloats: 300,
-    vehicleFloats: 48,
+    vehicleFloats: 72,
   });
   expect(first.playing).toBe(true);
   await page.waitForTimeout(1_200);
   const later = await sample();
   expect(later.tick).toBeGreaterThan(first.tick);
   expect(later.droneFloats).toBe(300);
-  expect(later.vehicleFloats).toBe(48);
+  expect(later.vehicleFloats).toBe(72);
   expect(later.positions).not.toEqual(first.positions);
   expect(errors).toEqual([]);
 });
@@ -112,11 +311,11 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
     const s = window.__skeinStore.getState();
     return { floats: s.curr!.tracks.length, strides: s.session!.frameStrides };
   });
-  // TRACK_STRIDE (11): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s.
+  // TRACK_STRIDE (13): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots.
   expect(seen.floats).toBeGreaterThan(0);
-  expect(seen.floats % 11).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 4, fleet: 5, track: 11, link: 4 });
-  await expect(page.getByTestId('tracks')).not.toHaveText('0 tracks');
+  expect(seen.floats % 13).toBe(0);
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 });
+  await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
 
@@ -128,22 +327,570 @@ test('Valley Watch draws custody links and explains a custodian', async ({ page 
   });
   await page.goto('/');
   // A headless run (skein run, seed 1) has its first custodian within the first two seconds.
-  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0, undefined, {
-    timeout: 30_000,
-  });
-  const result = await page.evaluate(async () => {
+  const linked = await page.waitForFunction(
+    () => {
+      const curr = window.__skeinStore.getState().curr;
+      return curr !== null && curr.links.length > 0 ? curr.tick : 0;
+    },
+    undefined,
+    { timeout: 30_000 },
+  );
+  const tick = (await linked.jsonValue()) as number;
+  const result = await page.evaluate(async (t) => {
     const s = window.__skeinStore.getState();
-    const links = Array.from(s.curr!.links);
+    // The worker answers a query at its own tick. Playing on, that is later than the frame the
+    // link came from, and a short first custody may have ended by then: land back on that tick,
+    // replayed exactly, so the query explains the frame that drew the link.
+    s.pause();
+    await s.seek(t);
+    const links = Array.from(window.__skeinStore.getState().curr!.links);
     // LINK_STRIDE (4): drone, origin, seq, kind.
     const info = await s.transport!.query('drone', links[0]);
     return { floats: links.length, info };
-  });
+  }, tick);
   expect(result.floats % 4).toBe(0);
   expect(['Custody', 'Handover']).toContain(result.info!.record.activity);
   expect(result.info!.record.slot).not.toBeNull();
   expect(result.info!.record.alternatives.length).toBeGreaterThan(0);
   expect(result.info!.record.alternatives.length).toBeLessThanOrEqual(3);
   expect(errors).toEqual([]);
+});
+
+test('the event log, the drone view and operator inputs work through the worker', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  // A headless run (skein run, seed 1) puts its first track in the operator picture at 0.3 s.
+  await page.waitForFunction(() => window.__skeinStore.getState().events.some((e) => 'TrackConfirmed' in e.kind));
+  const result = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const t = s.transport!;
+    const v = await t.query('view', 1);
+    const refused = await t
+      .send({ AddWatchArea: { name: 'line', priority: 2, polygon: [] } })
+      .then(() => 'applied', (e: Error) => e.message);
+    const tick = await t.send({
+      AddWatchArea: {
+        name: 'Smoke area',
+        priority: 2,
+        polygon: [
+          { e: 5000, n: 5000 },
+          { e: 5400, n: 5000 },
+          { e: 5400, n: 5400 },
+        ],
+      },
+    });
+    return {
+      viewId: v?.view.id,
+      coverage: v?.coverage.length,
+      refused,
+      tick,
+      current: window.__skeinStore.getState().curr!.tick,
+    };
+  });
+  expect(result.viewId).toBe(1);
+  // The coverage grid of the 10,230 m tile: 103 × 103 cells of 100 m.
+  expect(result.coverage).toBe(103 * 103);
+  expect(result.refused).toContain('AddWatchArea.polygon');
+  expect(result.tick).toBe(result.current + 1);
+  // Playing on, the input comes back in the event log at its tick.
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await page.waitForFunction(
+    (tick) =>
+      window.__skeinStore
+        .getState()
+        .events.some((e) => e.tick === tick && 'OperatorInput' in e.kind),
+    result.tick,
+  );
+  expect(errors).toEqual([]);
+});
+
+test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
+  await page.goto('/');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // Every drone has sent a heartbeat by 3 s, so all 50 are drawn where the ground station sees them.
+  await page.waitForFunction(() => {
+    const m = window.__skeinMarks;
+    return Array.from(m.kind.subarray(0, m.count)).filter((k) => k === 1).length === 50;
+  });
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const target = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      // MARK.drone is 1; take the first drone at least 120 px inside every edge of the stage, clear
+      // of the stage chrome (the Map · 3D switch stands in the top-right corner).
+      const margin = 120;
+      for (let i = 0; i < m.count; i++) {
+        const inside = m.x[i] >= margin && m.x[i] <= width - margin && m.y[i] >= margin && m.y[i] <= height - margin;
+        if (m.kind[i] === 1 && m.visible[i] && inside) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+      }
+      return null;
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(target).not.toBeNull();
+  await page.mouse.click(stage.x + target!.x, stage.y + target!.y);
+  const selection = await page.evaluate(() => window.__skeinStore.getState().selection);
+  expect(selection?.kind).toBe('drone');
+  // A symbol overlapping the target may win the pick, but it is a drone within 14 px.
+  const picked = await page.evaluate(
+    ({ id, x, y }) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
+      }
+      return Infinity;
+    },
+    { id: selection!.id!, x: target!.x, y: target!.y },
+  );
+  expect(picked).toBeLessThanOrEqual(14);
+  // A press on the stage chrome is not a click on the map: the selection stays.
+  await page.getByRole('button', { name: 'Map', exact: true }).click();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(selection);
+  await page.keyboard.press('Escape');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+
+  // A click on empty ground clears the selection: select again, then click where no symbol is
+  // within 40 px (still clear of the stage chrome).
+  await page.mouse.click(stage.x + target!.x, stage.y + target!.y);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('drone');
+  const empty = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      for (let y = 120; y <= height - 120; y += 20) {
+        for (let x = 120; x <= width - 120; x += 20) {
+          let clear = true;
+          for (let i = 0; i < m.count && clear; i++) clear = Math.hypot(m.x[i] - x, m.y[i] - y) > 40;
+          if (clear) return { x, y };
+        }
+      }
+      return null;
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(empty).not.toBeNull();
+  await page.mouse.click(stage.x + empty!.x, stage.y + empty!.y);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+
+  // A drag that starts on a drone and comes back to where it started pans the map there and back
+  // and selects nothing, though it ends where it began. The map pans with the pointer, so the drone
+  // is under it again at the release: a drag taken for a click would select it.
+  await page.mouse.move(stage.x + target!.x, stage.y + target!.y);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + target!.x + 40, stage.y + target!.y + 30, { steps: 5 });
+  await page.mouse.move(stage.x + target!.x, stage.y + target!.y, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await page.waitForTimeout(100);
+  const back = await page.evaluate(
+    ({ id, x, y }) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === id) return Math.hypot(m.x[i] - x, m.y[i] - y);
+      return Infinity;
+    },
+    { id: target!.id, x: target!.x, y: target!.y },
+  );
+  expect(back).toBeLessThanOrEqual(14);
+});
+
+test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
+  page,
+}) => {
+  // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const at = async (tick: number) => {
+    await page.evaluate(async (t) => {
+      const s = window.__skeinStore.getState();
+      s.pause();
+      await s.seek(t);
+    }, tick);
+    await page.waitForTimeout(1000);
+  };
+  const labels = () =>
+    page.evaluate((minGap) => {
+      const shown = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
+      const boxes = shown.map((el) => el.getBoundingClientRect());
+      // Pairs overlapping, and pairs closer than the gap labels keep (touching pills read as one).
+      let overlaps = 0;
+      let close = 0;
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const [a, b] = [boxes[i], boxes[j]];
+          if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+          if (Math.max(b.left - a.right, a.left - b.right, b.top - a.bottom, a.top - b.bottom) < minGap) close++;
+        }
+      }
+      const layer = document.querySelector<HTMLElement>('[data-testid="labels"]')!;
+      const texts = shown.map((el) => el.textContent ?? '');
+      const selected = document.querySelector<HTMLElement>('.label.selected:not([hidden])');
+      return {
+        shown: boxes.length,
+        overlaps,
+        close,
+        hiddenHigh: layer.dataset.hiddenHigh,
+        tier: layer.dataset.tier,
+        tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
+        badges: texts.filter((t) => /searching|custody/.test(t)).length,
+        ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
+        // Labels of alert priority (6) or more on screen.
+        alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
+        selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
+      };
+    }, LABEL_GAP_PX);
+
+  // Tick 3,100, the capture scene; 4,200, with an unheld track; 6,000, with a drone handing over
+  // (Valley Watch, seed 1). Not every scene keeps every alert: at 7,200 drone 20's handover label
+  // finds none of its nine places free with its leader's way clear, and data-hidden-high says 1.
+  const alerts: string[] = [];
+  for (const tick of [3100, 4200, 6000]) {
+    await at(tick);
+    const scene = await labels();
+    expect(scene.tier, `tick ${tick}`).toBe('mid');
+    expect(scene.shown, `tick ${tick}`).toBeGreaterThan(10);
+    expect(scene.overlaps, `tick ${tick}`).toBe(0);
+    expect(scene.close, `tick ${tick}`).toBe(0);
+    expect(scene.hiddenHigh, `tick ${tick}`).toBe('0');
+    expect(scene.tracks, `tick ${tick}`).toBeGreaterThan(0);
+    expect(scene.badges, `tick ${tick}`).toBeGreaterThan(0);
+    alerts.push(...scene.alerts);
+    // The Truth lens adds a ghost for each of the 12 vehicles, an obstacle and a label each: still
+    // no overlap, and every alert keeps its label.
+    await page.keyboard.press('2');
+    await page.waitForTimeout(1000);
+    const truth = await labels();
+    expect(truth.overlaps, `truth, tick ${tick}`).toBe(0);
+    expect(truth.close, `truth, tick ${tick}`).toBe(0);
+    expect(truth.hiddenHigh, `truth, tick ${tick}`).toBe('0');
+    expect(truth.tracks, `truth, tick ${tick}`).toBeGreaterThan(0);
+    console.log(`truth at tick ${tick}: ${truth.shown} labels, ${truth.ghosts} ghost labels`);
+    await page.keyboard.press('1');
+  }
+  // The alert check is not vacuous: these scenes put alerts on screen, each with its label.
+  expect(alerts.some((t) => t.includes('unheld'))).toBe(true);
+  expect(alerts.some((t) => t.includes('handover'))).toBe(true);
+
+  // Select the first custodian at tick 3,100: at the middle tier its label carries the altitude figure.
+  await at(3100);
+  const id = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const drone = s.curr!.links[0];
+    s.select({ kind: 'drone', id: drone });
+    return drone;
+  });
+  await page.waitForTimeout(300);
+  const selected = await labels();
+  expect(selected.tier).toBe('mid');
+  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
+  expect(selected.overlaps).toBe(0);
+  expect(selected.close).toBe(0);
+  expect(selected.hiddenHigh).toBe('0');
+});
+
+test('the panel explains a selected custodian and inspects the track it holds', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const link = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+    const l = window.__skeinStore.getState().curr!.links;
+    // LINK_STRIDE (4): drone, origin, seq, kind.
+    return { drone: l[0], origin: l[1], seq: l[2] };
+  });
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-selected', 'none');
+  await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), link.drone);
+  await expect(panel).toHaveAttribute('data-selected', `drone:${link.drone}`);
+  // The reason sentence, and the options: at most three, each with its factors, the chosen one marked.
+  await expect(page.getByTestId('reason')).toContainText(/Took custody|Outbid|Handed|lapsed|Started|search|cell/);
+  const rows = page.getByTestId('alternatives').locator('li');
+  await expect(rows.first()).toBeVisible();
+  const n = await rows.count();
+  expect(n).toBeLessThanOrEqual(3);
+  await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
+  await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
+  await expect(page.getByTestId('activity')).toHaveText(/CUSTODY|HANDOVER/);
+
+  await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
+  await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
+  await expect(panel.locator('.held')).toContainText(`held by D${link.drone}`);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
+  await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
+  // The custodian's NIS, asked of the custodian.
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}`);
+
+  // Set the track to high priority (two custody slots): the count is against two.
+  await page.evaluate(async (t) => {
+    const s = window.__skeinStore.getState();
+    await s.transport!.send({ SetTrackPriority: { track: t, high: true } });
+    await s.seek(window.__skeinStore.getState().curr!.tick + 20);
+  }, { origin: link.origin, seq: link.seq });
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  await expect(panel.locator('.chip.high')).toHaveText('HIGH');
+  expect(errors).toEqual([]);
+});
+
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const drone = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+    // LINK_STRIDE (4): the first custodian.
+    return window.__skeinStore.getState().curr!.links[0];
+  });
+  const tag = page.getByTestId('lens-tag');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  const kinds = () =>
+    page.evaluate(() => {
+      const m = window.__skeinMarks;
+      const count = (k: number) => Array.from(m.kind.subarray(0, m.count)).filter((x) => x === k).length;
+      const tracks: string[] = [];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 2) tracks.push(`${m.a[i]}.${m.b[i]}`);
+      // MARK: drone 1, track 2, station 3, ghost 4.
+      return { drones: count(1), tracks: count(2), ghosts: count(4), ids: tracks.sort() };
+    });
+  await expect.poll(async () => (await kinds()).drones).toBe(50);
+  expect((await kinds()).ghosts).toBe(0);
+  await page.keyboard.press('2');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  // One ghost per true vehicle.
+  await expect.poll(async () => (await kinds()).ghosts).toBe(12);
+  // View as needs a selected drone: without one the key changes nothing, and a notice says why.
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
+  await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
+  await expect.poll(async () => (await kinds()).drones).toBe(1);
+  await expect.poll(async () => (await kinds()).tracks).toBeGreaterThan(0);
+  const shown = await kinds();
+  expect(shown.ghosts).toBe(0);
+  // The tracks drawn are exactly the drone's own confirmed tracks: not one of the station's.
+  const own = await page.evaluate(async (id) => {
+    const v = await window.__skeinStore.getState().transport!.query('view', id);
+    return v!.view.tracks.filter((t) => t.confirmed).map((t) => `${t.id.origin}.${t.id.seq}`).sort();
+  }, drone);
+  expect(shown.ids).toEqual(own);
+  // The drone panel is the drone's own record, and says so; the footprint it toggles is not drawn.
+  await expect(page.getByTestId('panel-lens')).toHaveText(`D${drone}'s own record`);
+  await expect(page.getByTestId('show-footprint')).toBeDisabled();
+  // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
+  // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
+  const afterSeek = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    const t = window.__skeinStore.getState();
+    return { view: t.viewResult === null, info: t.droneInfo === null };
+  });
+  expect(afterSeek).toEqual({ view: true, info: true });
+  await expect.poll(async () => (await kinds()).drones).toBe(1);
+  const refreshed = await page.evaluate(() => window.__skeinStore.getState().viewResult?.view.tick);
+  expect(refreshed).toBe(1000);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().droneInfo?.tick)).toBe(1000);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  await expect.poll(async () => (await kinds()).drones).toBe(50);
+  await expect(page.getByTestId('panel-lens')).toHaveCount(0);
+  await expect(page.getByTestId('show-footprint')).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
+  // The longest end-to-end test: it seeks 3,100 ticks from the start, then plays until each input
+  // applies. About 19 s here; CI runners run the smoke suite about 3.6× slower.
+  test.setTimeout(180_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await page.keyboard.press('w');
+  await expect(page.getByTestId('draw-tool')).toBeVisible();
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  for (const [dx, dy] of [
+    [0, 0],
+    [80, 0],
+    [80, 60],
+  ]) {
+    await page.mouse.click(cx + dx, cy + dy);
+  }
+  // Drawing, a click adds a vertex rather than selecting what is under it.
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Name').fill('Smoke watch');
+  await page.getByRole('button', { name: 'Place' }).click();
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  // Paused, the input waits at the ground station: dashed, and labelled pending.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(1);
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 2 } });
+  const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
+  await expect.poll(async () => (await areas()).dashed).toBe(1);
+  expect((await areas()).texts).toContain('Smoke watch · pending');
+  // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
+  // knowledge: no dashed outline, no pending label, no Smoke watch at all.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[0] });
+  });
+  await page.keyboard.press('3');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().viewResult !== null)).toBe(true);
+  await expect.poll(async () => (await areas()).dashed).toBe(0);
+  expect((await areas()).texts.filter((t) => t.includes('Smoke watch'))).toEqual([]);
+  // Back in the operator picture, it is pending again.
+  await page.keyboard.press('1');
+  await expect.poll(async () => (await areas()).dashed).toBe(1);
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  // Applied: the station logged the three vertices drawn, relayed the new intent, and the drones hold it.
+  const logged = await page.evaluate(() => {
+    const e = window.__skeinStore.getState().events.find((x) => 'OperatorInput' in x.kind);
+    return e?.kind.OperatorInput as { AddWatchArea?: { name: string; polygon: unknown[] } } | undefined;
+  });
+  expect(logged?.AddWatchArea?.name).toBe('Smoke watch');
+  expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
+  await expect.poll(async () => (await areas()).dashed).toBe(0);
+  expect((await areas()).texts).toContain('Smoke watch · P2');
+  await expect
+    .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
+    .toContain('Smoke watch');
+
+  // High priority on the track the first custodian holds: an operator track at this tick, not HIGH yet.
+  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high };
+  const track = await page.evaluate((k) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const { links: l, tracks: t } = s.curr!;
+    let high = -1;
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) high = t[o + k.high];
+    s.select({ kind: 'track', origin: l[1], seq: l[2] });
+    return { origin: l[1], seq: l[2], high };
+  }, layout);
+  expect(track.high).toBe(0);
+  const button = page.getByTestId('high-priority');
+  await expect(button).toHaveText('Set high priority');
+  await page.keyboard.press('h');
+  await expect(button).toHaveText('Pending…');
+  await expect(button).toBeDisabled();
+  // Paused, it stays pending; the frame's HIGH flag has not moved.
+  await page.waitForTimeout(1200);
+  await expect(button).toHaveText('Pending…');
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect(button).toHaveText('Clear high priority');
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
+  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  // The station applied it: the selected track (renames followed) is HIGH in the frame.
+  const high = await page.evaluate((k) => {
+    const s = window.__skeinStore.getState();
+    const { origin, seq } = s.selection as { origin: number; seq: number };
+    const t = s.curr!.tracks;
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === origin && t[o + k.seq] === seq) return t[o + k.high];
+    return -1;
+  }, layout);
+  expect(high).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending", async ({
+  page,
+}) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // In the view: two distinct vertices (a third click on the second) do not close into an area.
+  await page.keyboard.press('w');
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  for (const [dx, dy] of [
+    [0, 0],
+    [80, 0],
+    [80, 0],
+  ]) {
+    await page.mouse.click(cx + dx, cy + dy);
+  }
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('draw-tool')).toBeVisible();
+  await expect(page.getByLabel('Name')).toHaveCount(0);
+  // Esc cancels the drawing; nothing was sent.
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  // Sent anyway, two vertices: the engine refuses it.
+  const line = watchAreaInput(
+    'Line',
+    [
+      { e: 1000, n: 1000 },
+      { e: 1600, n: 1000 },
+    ],
+    2,
+  );
+  const pending = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.sendInput(input);
+    return window.__skeinStore.getState().pending.length;
+  }, line);
+  expect(pending).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: AddWatchArea.polygon needs at least 3 vertices, found 2');
+  // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
+  // it, rather than it pending for ever (I2).
+  const end = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(s.session!.durationTicks);
+    await window.__skeinStore.getState().sendInput(input);
+    return { tick: window.__skeinStore.getState().curr!.tick, pending: window.__skeinStore.getState().pending.length };
+  }, trackPriorityInput({ origin: 1, seq: 1 }, true));
+  expect(end.pending).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText(
+    `High priority refused: the run ends at tick ${end.tick}; an input for tick ${end.tick + 1} would never be applied`,
+  );
+  // There the view refuses a watch area at once, before anything is drawn, and its button is off.
+  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  await page.keyboard.press('w');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveText(/^Watch area refused: the run ends at \d\d:\d\d, so nothing more can be applied$/);
+  // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
+  // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
+  const gone = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    await s.sendInput(input);
+    return window.__skeinStore.getState().pending.length;
+  }, trackPriorityInput({ origin: 999, seq: 999 }, true));
+  expect(gone).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText(
+    'High priority refused: invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped',
+  );
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -177,41 +924,102 @@ test('rapid seeks settle on the last target', async ({ page }) => {
 
 type Step = { seek: number } | { input: PatrolInput };
 
-/** Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest. */
-async function digestAfter(context: BrowserContext, steps: Step[]): Promise<string> {
+interface Run {
+  digest: string;
+  events: { tick: number; kind: Record<string, unknown> }[];
+  /** The tick each input was scheduled for, in order. */
+  scheduled: number[];
+}
+
+/**
+ * Open a fresh test-ridges session, pause it, apply `steps` in order and return the state digest,
+ * the store's event log and the ticks the inputs were scheduled for.
+ */
+async function runSteps(context: BrowserContext, steps: Step[]): Promise<Run> {
   const page = await context.newPage();
   await page.goto('/?scenario=/test-ridges.json&seed=1');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  const digest = await page.evaluate(async (list) => {
+  const run = await page.evaluate(async (list) => {
     const s = window.__skeinStore.getState();
     s.pause();
     const transport = s.transport!;
+    const scheduled: number[] = [];
     for (const step of list) {
-      // Worker messages are ordered, so an input sent here is applied before the next seek runs.
+      // An input the engine refuses rejects here and fails the test.
       if ('seek' in step) await s.seek(step.seek);
-      else transport.send(step.input);
+      else scheduled.push(await transport.send(step.input));
     }
-    return transport.query('digest', 0);
+    const digest = await transport.query('digest', 0);
+    return { digest, events: window.__skeinStore.getState().events, scheduled };
   }, steps);
   await page.close();
-  return digest;
+  return run;
 }
 
 test('seek and branch equal direct simulation', async ({ context }) => {
   // A restores from a snapshot a later seek created; B runs straight from the start.
-  const restored = await digestAfter(context, [{ seek: 3000 }, { seek: 1234 }]);
-  const direct = await digestAfter(context, [{ seek: 1234 }]);
+  const restored = (await runSteps(context, [{ seek: 3000 }, { seek: 1234 }])).digest;
+  const direct = (await runSteps(context, [{ seek: 1234 }])).digest;
   expect(restored).toMatch(/^[0-9a-f]{64}$/);
   expect(restored).toBe(direct);
 
   // An input after seeking back branches the timeline: the old future and its snapshots are gone.
   const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
-  const branched = await digestAfter(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
-  const straight = await digestAfter(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
-  expect(branched).toMatch(/^[0-9a-f]{64}$/);
-  expect(branched).toBe(straight);
+  const branched = await runSteps(context, [{ seek: 3000 }, { seek: 1000 }, { input }, { seek: 2000 }]);
+  const straight = await runSteps(context, [{ seek: 1000 }, { input }, { seek: 2000 }]);
+  expect(branched.digest).toMatch(/^[0-9a-f]{64}$/);
+  expect(branched.digest).toBe(straight.digest);
   // The input changed the outcome, so equality above is not vacuous.
-  expect(branched).not.toBe(await digestAfter(context, [{ seek: 2000 }]));
+  expect(branched.digest).not.toBe((await runSteps(context, [{ seek: 2000 }])).digest);
+
+  // The event log went with the old future: it reaches no further than the new timeline, the new
+  // future's events are logged, the input included (a log that kept the old future past the branch
+  // would drop them as already seen), and it is the log of a session that never saw the old future.
+  expect(Math.max(...branched.events.map((e) => e.tick))).toBeLessThanOrEqual(2000);
+  expect(branched.events.some((e) => e.tick === branched.scheduled[0] && 'OperatorInput' in e.kind)).toBe(true);
+  expect(branched.events).toEqual(straight.events);
+});
+
+test('an input at the horizon after a seek keeps an input still pending for the next tick', async ({ context }) => {
+  // Paused at 3,000, the horizon, with X sent for 3,001; a seek to 3,000 itself, then Y: no branch,
+  // so both apply at 3,001, as they would without the seek.
+  const x: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  const y: PatrolInput = { SetPatrolArea: { center: { e: 2400, n: 1200 }, radius: 400 } };
+  const reseeked = await runSteps(context, [{ seek: 3000 }, { input: x }, { seek: 3000 }, { input: y }, { seek: 3010 }]);
+  const straight = await runSteps(context, [{ seek: 3000 }, { input: x }, { input: y }, { seek: 3010 }]);
+  expect(reseeked.scheduled).toEqual([3001, 3001]);
+  expect(reseeked.digest).toBe(straight.digest);
+  expect(reseeked.events.filter((e) => 'OperatorInput' in e.kind).map((e) => e.tick)).toEqual([3001, 3001]);
+  expect(reseeked.events).toEqual(straight.events);
+});
+
+test('an input the engine refuses after a seek back keeps the logged future', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const result = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3000);
+    await s.seek(1000);
+    const before = window.__skeinStore.getState().events;
+    // The worker posts a branch's eventsReset before it answers the input, so any reset has
+    // reached the store by the time the refusal does.
+    const refused = await s
+      .transport!.send({ AddWatchArea: { name: 'line', priority: 2, polygon: [] } })
+      .then(() => 'applied', (e: Error) => e.message);
+    const after = window.__skeinStore.getState().events;
+    return {
+      refused,
+      unchanged: after === before,
+      latestBefore: Math.max(...before.map((e) => e.tick)),
+      latestAfter: Math.max(...after.map((e) => e.tick)),
+    };
+  });
+  expect(result.refused).toContain('AddWatchArea.polygon');
+  // The old future was logged past the seek target, and the refusal left the log as it was.
+  expect(result.latestBefore).toBeGreaterThan(1000);
+  expect(result.latestAfter).toBe(result.latestBefore);
+  expect(result.unchanged).toBe(true);
 });
 
 test('playback continues after reaching the end and seeking back', async ({ page }) => {
@@ -231,6 +1039,36 @@ test('playback continues after reaching the end and seeking back', async ({ page
     timeout: 5_000,
   });
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
+});
+
+test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  await page.goto('/?seed=1');
+  const bar = page.getByTestId('scale-bar');
+  const label = page.getByTestId('scale-label');
+  const mpp = async () => Number(await bar.getAttribute('data-mpp'));
+  await expect(label).toHaveText(/^\d+ k?m$/);
+  await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  // The 10,230 m tile fits the stage with a 24 px margin: metres per pixel = 10,230 / (short side − 48).
+  const stage = (await page.locator('.stage').boundingBox())!;
+  const fit = 10230 / (Math.min(stage.width, stage.height) - 48);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+
+  await page.keyboard.press('p');
+  await expect(page.getByRole('button', { name: '3D', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(label).toHaveText(/^\d+ k?m at focus$/);
+  // Tilting keeps the distance, so the scale at the focus holds.
+  await page.waitForTimeout(700);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+
+  await page.keyboard.press('m');
+  await expect(label).toHaveText(/^\d+ k?m$/);
+  expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
+  expect(errors).toEqual([]);
 });
 
 test('shows a readable error for a missing scenario', async ({ page }) => {

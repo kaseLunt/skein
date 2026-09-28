@@ -8,8 +8,18 @@ export interface PatrolArea {
   radius: number;
 }
 
+/** Mirrors `skein_model::mission::MissionArea`. */
+export interface MissionArea {
+  name: string;
+  priority: number;
+  polygon: Vec2[];
+}
+
 /** Mirrors `skein_model::msg::OperatorInput` (serde externally tagged JSON). */
-export type OperatorInput = { SetPatrolArea: PatrolArea };
+export type OperatorInput =
+  | { SetPatrolArea: PatrolArea }
+  | { AddWatchArea: MissionArea }
+  | { SetTrackPriority: { track: TrackId; high: boolean } };
 
 export interface TerrainHeader {
   format: string;
@@ -40,9 +50,48 @@ export interface ScenarioFile {
   fleet: { count: number; launch_center: Vec2; launch_radius: number };
   vehicles: { count: number };
   patrol: PatrolArea;
+  /** Mission areas and their priorities; absent means the whole tile at priority 1. */
+  areas?: MissionArea[];
 }
 
-export interface SessionInfo {
+/** Mirrors `skein_model::mission::CellGrid`: the search grid, row by row from the tile's south-west corner. */
+export interface SearchGrid {
+  cell_m: number;
+  cols: number;
+  rows: number;
+}
+
+/** Mirrors `skein_engine::query::SensorLimits`: what cuts a drone's footprint. */
+export interface SensorLimits {
+  max_range_m: number;
+  min_depression_deg: number;
+  /** The line of sight ends this high above the ground: a vehicle's top, m. */
+  vehicle_height_m: number;
+}
+
+/** Mirrors `skein_engine::evaluator::CustodyRule` (serde externally tagged JSON). */
+export type CustodyRule = 'ThreeSigma' | { MaxAge: { max_age_s: number } } | { MaxSigma: { max_sigma_m: number } };
+
+/**
+ * Mirrors `skein_engine::query::CustodyView`: the evaluator's custody test, which the Truth lens
+ * words. A track holds a vehicle inside its `gate_sigma` gate that passes `rule`.
+ */
+export interface CustodyView {
+  rule: CustodyRule;
+  gate_sigma: number;
+}
+
+/**
+ * Mirrors `skein_engine::query::ViewConfig`: the search grid, sensor limits and custody rule the
+ * engine resolved from the scenario and its defaults, so the view restates no engine default.
+ */
+export interface ViewConfig {
+  search: SearchGrid;
+  sensor: SensorLimits;
+  custody: CustodyView;
+}
+
+export interface SessionInfo extends ViewConfig {
   scenario: ScenarioFile;
   engineVersion: string;
   tickHz: number;
@@ -113,32 +162,121 @@ export interface DecisionRecord {
   slot: SlotId | null;
   reason: Reason;
   last_change_tick: number;
+  /** Best first: the chosen option, the best slot on another track, the best other cell. */
   alternatives: Alternative[];
+  /** Index in `alternatives` of the option the drone is carrying out. */
+  chosen: number | null;
   claims: Claim[];
   nis: number | null;
 }
 
+export interface Vec3 {
+  e: number;
+  n: number;
+  u: number;
+}
+
+/** Mirrors `skein_engine::sim::DroneInfo`. */
 export interface DroneInfo {
   id: number;
-  pos: { e: number; n: number; u: number };
-  vel: { e: number; n: number; u: number };
+  /** The tick it answers for: drawn only with a frame at or after it (`answersFor`); cleared on a seek. */
+  tick: number;
+  pos: Vec3;
+  vel: Vec3;
+  agl: number;
   record: DecisionRecord;
   command: { goal: Vec2; agl: number; speed: number } | null;
+  /** Grid cells its sensor could observe a vehicle at now. */
+  footprint: number[];
+}
+
+/** Mirrors `skein_engine::query::ViewTrack`. */
+export interface ViewTrack {
+  id: TrackId;
+  e: number;
+  n: number;
+  ve: number;
+  vn: number;
+  cee: number;
+  cen: number;
+  cnn: number;
+  age_s: number;
+  confirmed: boolean;
+}
+
+/**
+ * Mirrors `skein_model::mission::MissionIntent`: the operator's intent as the ground station
+ * relays it (spec §7.5), watch areas added on top of the scenario's and tracks set to high
+ * priority. Every change raises `version`.
+ */
+export interface MissionIntent {
+  version: number;
+  /** Priority watch areas the operator drew, in the order drawn. */
+  areas: MissionArea[];
+  /** Tracks the operator set to high priority, in identity order. */
+  high: TrackId[];
+}
+
+/** Mirrors `skein_engine::query::DroneView`: what one drone knows (spec §7.3). */
+export interface DroneView {
+  id: number;
+  tick: number;
+  pos: Vec3;
+  vel: Vec3;
+  /** What it is doing, from its own decision record at `tick`, as its claims are. */
+  activity: Activity;
+  tracks: ViewTrack[];
+  claims: Claim[];
+  intent_version: number;
+  /** The drone's own copy of the operator's intent, never the station's; empty when it keeps none. */
+  intent: MissionIntent;
+}
+
+/** A drone's view and its coverage grid: seconds since each cell was observed (65535: never). */
+export interface DroneViewResult {
+  view: DroneView;
+  coverage: Uint16Array;
+}
+
+/** Mirrors `skein_engine::sim::EventKind` (serde externally tagged JSON). */
+export type SimEventKind =
+  | { OperatorInput: OperatorInput }
+  | { ClearanceGuard: { drone: number } }
+  | { TrackConfirmed: { track: TrackId } }
+  | { TrackDropped: { track: TrackId } }
+  | { TrackRenamed: { old: TrackId; new: TrackId } }
+  | { Custody: { drone: number; track: TrackId; from: number | null } };
+
+/** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
+export interface SimEvent {
+  tick: number;
+  kind: SimEventKind;
 }
 
 export interface QueryResults {
   drone: DroneInfo | null;
+  view: DroneViewResult | null;
   /** Debug: hex state digest at the current tick (the query's `id` is ignored). */
   digest: string;
 }
 
 export type QueryKind = keyof QueryResults;
 
+/**
+ * What a starting session is doing, in order: loading the engine (WASM), fetching the scenario,
+ * terrain and roads, and building the simulation. The loading screen names the current one.
+ */
+export type LoadStage = 'engine' | 'files' | 'simulation';
+
 /** The single seam between the UI and a simulation (spec §4.3). */
 export interface SimTransport {
-  start(scenarioUrl: string, seed: bigint): Promise<SessionInfo>;
-  send(input: OperatorInput): void;
+  /** Start a session; `onStage` hears each stage of the start as it begins. */
+  start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo>;
+  /** Queue an input for the next tick and record it; resolves to that tick. */
+  send(input: OperatorInput): Promise<number>;
   onFrame(cb: (frame: import('./frame').Frame) => void): () => void;
+  /** The whole event log, sent when a branch at `tick` discarded the events after it. */
+  onEventsReset(cb: (events: SimEvent[], tick: number) => void): () => void;
   onError(cb: (message: string) => void): () => void;
   query<K extends QueryKind>(kind: K, id: number): Promise<QueryResults[K]>;
   seek(tick: number): Promise<void>;

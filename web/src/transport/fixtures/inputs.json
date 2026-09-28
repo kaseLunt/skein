@@ -1,0 +1,40 @@
+[
+  {
+    "SetPatrolArea": {
+      "center": {
+        "e": 5115.0,
+        "n": 5115.0
+      },
+      "radius": 4500.0
+    }
+  },
+  {
+    "AddWatchArea": {
+      "name": "Junction west",
+      "priority": 2.0,
+      "polygon": [
+        {
+          "e": 2400.0,
+          "n": 4400.0
+        },
+        {
+          "e": 2700.0,
+          "n": 4400.0
+        },
+        {
+          "e": 2700.0,
+          "n": 4800.0
+        }
+      ]
+    }
+  },
+  {
+    "SetTrackPriority": {
+      "track": {
+        "origin": 12,
+        "seq": 3
+      },
+      "high": true
+    }
+  }
+]

@@ -1,13 +1,72 @@
+import type { Activity, SimEvent } from './types';
+
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
-export const VEHICLE_STRIDE = 4; // e, n, u, heading
-export const FLEET_STRIDE = 5; // id, e, n, u, age_s
-export const TRACK_STRIDE = 11; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s
+export const VEHICLE_STRIDE = 6; // e, n, u, heading, holder_origin, holder_seq (truth)
+export const FLEET_STRIDE = 5; // id, e, n, u, age_s (dead-reckoned heartbeat)
+export const TRACK_STRIDE = 13; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots
 export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
 
-/** Field offsets within one operator track. */
-export const TRACK = { origin: 0, seq: 1, e: 2, n: 3, u: 4, ve: 5, vn: 6, cee: 7, cen: 8, cnn: 9, age: 10 } as const;
+/**
+ * Field offsets within one operator track. `high` is 1 when the operator set the track to high
+ * priority (the HIGH label); `slots` is how many custody slots it has (1 or 2), by the drones' own
+ * rule applied to the ground station's intent and estimate: two when high, or inside an area of
+ * the high-priority threshold.
+ */
+export const TRACK = {
+  origin: 0,
+  seq: 1,
+  e: 2,
+  n: 3,
+  u: 4,
+  ve: 5,
+  vn: 6,
+  cee: 7,
+  cen: 8,
+  cnn: 9,
+  age: 10,
+  high: 11,
+  slots: 12,
+} as const;
+
+/** Field offsets within one true vehicle; `holderOrigin` is −1 when no track holds it. */
+export const VEHICLE = { e: 0, n: 1, u: 2, heading: 3, holderOrigin: 4, holderSeq: 5 } as const;
+
+/** Field offsets within one fleet-picture entry. */
+export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
+
+/** Field offsets within one drone; `activity` is coded by `ACTIVITY_CODE`. */
+export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
+
+/**
+ * A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`):
+ * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. Activity
+ * codes are drone state, not station knowledge (plan departure 5).
+ */
+export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
+
+/** How the view classes a drone by its activity (spec §7.4): the symbols, badges, labels and fleet bar all read it. */
+export type DroneState = 'search' | 'custody' | 'handover' | 'idle';
+
+/**
+ * The one classification of an activity code. A patrolling drone (M0's brain) works its area as a
+ * searcher does and holds nothing, so it counts as searching everywhere; idle is a drone that has not
+ * decided yet (or a code this table does not know).
+ */
+export function droneState(code: number): DroneState {
+  switch (code) {
+    case ACTIVITY_CODE.Patrol:
+    case ACTIVITY_CODE.Search:
+      return 'search';
+    case ACTIVITY_CODE.Custody:
+      return 'custody';
+    case ACTIVITY_CODE.Handover:
+      return 'handover';
+    default:
+      return 'idle';
+  }
+}
 
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
@@ -34,6 +93,8 @@ export interface FrameStats {
   stepMs: number;
   /** Ticks stepped since the previous frame; 0 marks a discontinuity (start or seek). */
   ticksStepped: number;
+  /** Messages the drones have sent since the start, for the message rate. */
+  droneMessages: number;
 }
 
 export interface Frame {
@@ -45,6 +106,8 @@ export interface Frame {
   tracks: Float32Array;
   /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
   links: Float32Array;
+  /** Timeline events logged since the previous frame (spec §7.5). */
+  events: SimEvent[];
   stats: FrameStats;
 }
 
@@ -56,7 +119,11 @@ export function lerpAngle(a: number, b: number, t: number): number {
   return a + d * t;
 }
 
-/** Write the interpolation a→b into `out`. When entity counts differ, copy `b`. */
+/**
+ * Write the interpolation a→b into `out`. The field at `angleOffset` interpolates along the
+ * shorter arc; fields from `copyFrom` on (codes and identities) are copied from `b`. When entity
+ * counts differ, copy `b`. Allocates nothing: the display frame calls it every rendered frame.
+ */
 export function interpolateInto(
   out: Float32Array,
   a: Float32Array,
@@ -64,21 +131,25 @@ export function interpolateInto(
   stride: number,
   angleOffset: number,
   t: number,
+  copyFrom = stride,
 ): void {
+  const n = Math.min(out.length, b.length);
   if (a.length !== b.length) {
-    out.set(b.subarray(0, out.length));
+    for (let i = 0; i < n; i++) out[i] = b[i];
     return;
   }
-  const n = Math.min(out.length, b.length);
   for (let i = 0; i < n; i++) {
-    out[i] = i % stride === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
+    const k = i % stride;
+    if (k >= copyFrom) out[i] = b[i];
+    else out[i] = k === angleOffset ? lerpAngle(a[i], b[i], t) : a[i] + (b[i] - a[i]) * t;
   }
 }
 
 /**
  * Interpolate the operator picture a→b into `out`, matching tracks by identity: both frames list
- * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied.
- * Returns the number of tracks written (those of `b`, up to the capacity of `out`).
+ * tracks in ascending (origin, seq) order, so one pass pairs them. A track only in `b` is copied,
+ * and so are the high-priority flag and the slot count. Returns the number of tracks written (those of `b`, up to the
+ * capacity of `out`).
  */
 export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Float32Array, t: number): number {
   const s = TRACK_STRIDE;
@@ -94,7 +165,9 @@ export function interpolateTracksInto(out: Float32Array, a: Float32Array, b: Flo
     const match = j < na && a[oa] === origin && a[oa + 1] === seq;
     out[ob] = origin;
     out[ob + 1] = seq;
-    for (let k = 2; k < s; k++) out[ob + k] = match ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+    for (let k = 2; k < s; k++) {
+      out[ob + k] = match && k < TRACK.high ? a[oa + k] + (b[ob + k] - a[oa + k]) * t : b[ob + k];
+    }
   }
   return n;
 }

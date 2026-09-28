@@ -1,9 +1,13 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { Scene } from './scene/Scene';
-import { useStore } from './state/store';
+import { applyBranch, useStore } from './state/store';
+import type { LoadStage } from './transport/types';
 import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
+import { KeysOverlay, Loading, Toast } from './ui/Overlays';
+import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
+import { useShortcuts } from './ui/keys';
 
 export const DEFAULT_SCENARIO = '/valley-watch.json';
 
@@ -15,6 +19,8 @@ function startParams(): { scenario: string; seed: bigint } {
 export function App() {
   const session = useStore((s) => s.session);
   const error = useStore((s) => s.error);
+  const [stage, setStage] = useState<LoadStage | null>(null);
+  useShortcuts();
 
   useEffect(() => {
     // React StrictMode mounts effects twice in development; results from a disposed transport
@@ -22,11 +28,14 @@ export function App() {
     let active = true;
     const transport = WorkerTransport.create();
     const offFrame = transport.onFrame((f) => useStore.getState().receiveFrame(f, performance.now()));
+    const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
     try {
       const { scenario, seed } = startParams();
       transport
-        .start(scenario, seed)
+        .start(scenario, seed, (st) => {
+          if (active) setStage(st);
+        })
         .then((s) => {
           if (!active) return;
           useStore.getState().setSession(transport, s);
@@ -41,6 +50,7 @@ export function App() {
     return () => {
       active = false;
       offFrame();
+      offReset();
       offError();
       transport.dispose();
     };
@@ -53,12 +63,17 @@ export function App() {
       </div>
     );
   }
-  if (!session) return <div className="loading">Loading scenario…</div>;
+  if (!session) return <Loading stage={stage} />;
   return (
     <div className="app">
       <Hud />
-      <Scene session={session} />
+      <main className="body">
+        <Scene session={session} />
+        <Panel />
+      </main>
       <Timeline />
+      <Toast />
+      <KeysOverlay />
     </div>
   );
 }

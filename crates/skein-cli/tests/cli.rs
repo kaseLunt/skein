@@ -37,6 +37,16 @@ fn committed_test_worlds_match_the_generator() {
 }
 
 #[test]
+fn committed_web_fixtures_match_the_generator() {
+    let dir = repo().join("web/src/transport/fixtures");
+    for (name, text) in skein_cli::fixtures::web_fixtures() {
+        let committed = std::fs::read_to_string(dir.join(name))
+            .unwrap_or_else(|e| panic!("{name}: {e}; run skein web-fixtures"));
+        assert_eq!(committed, text, "{name} is stale: run skein web-fixtures");
+    }
+}
+
+#[test]
 fn loads_the_committed_scenarios_like_the_generator() {
     let scenarios = repo().join("scenarios");
     assert_eq!(
@@ -107,9 +117,10 @@ fn blames_a_broken_road_file_and_not_the_scenario() {
 #[test]
 fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
     let bundle = Arc::new(test_ridges_bundle());
-    let inputs = read_inputs(Some(
-        &repo().join("scenarios/inputs/test-ridges-parity.json"),
-    ))
+    let inputs = read_inputs(
+        Some(&repo().join("scenarios/inputs/test-ridges-parity.json")),
+        &bundle,
+    )
     .unwrap();
     assert_eq!(inputs.len(), 3);
     let with = digest_stream(bundle.clone(), 7, 200, &inputs).unwrap();
@@ -126,6 +137,52 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
     let summary = run(bundle, 7, 200, &inputs).unwrap();
     assert_eq!(summary.final_digest, with.digests[199]);
     assert_eq!(summary.metrics.inputs_applied, 2);
+}
+
+#[test]
+fn an_input_log_with_an_invalid_watch_area_is_refused() {
+    let dir = std::env::temp_dir().join("skein-cli-bad-input");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inputs.json");
+    std::fs::write(
+        &path,
+        r#"[{ "tick": 5, "input": { "AddWatchArea": { "name": "line", "priority": 2.0,
+            "polygon": [{ "e": 0.0, "n": 0.0 }, { "e": 10.0, "n": 0.0 }] } } }]"#,
+    )
+    .unwrap();
+    let err = read_inputs(Some(&path), &Arc::new(test_ridges_bundle()))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("inputs.json: input 0: AddWatchArea.polygon"),
+        "{err}"
+    );
+}
+
+#[test]
+fn an_input_log_with_an_input_after_the_runs_end_is_refused_naming_file_and_input() {
+    let bundle = Arc::new(test_ridges_bundle());
+    let last = bundle.duration_ticks();
+    let dir = std::env::temp_dir().join("skein-cli-late-input");
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("inputs.json");
+    let input = r#"{ "SetTrackPriority": { "track": { "origin": 1, "seq": 1 }, "high": true } }"#;
+    std::fs::write(
+        &path,
+        format!(
+            r#"[{{ "tick": 5, "input": {input} }}, {{ "tick": {}, "input": {input} }}]"#,
+            last + 1
+        ),
+    )
+    .unwrap();
+    let err = read_inputs(Some(&path), &bundle).unwrap_err().to_string();
+    assert!(
+        err.contains(&format!(
+            "inputs.json: input 1: the run ends at tick {last}; an input for tick {} would never be applied",
+            last + 1
+        )),
+        "{err}"
+    );
 }
 
 #[test]

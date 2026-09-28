@@ -15,13 +15,37 @@ use crate::search::{Coverage, best_cells, cell_of};
 use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
-use skein_model::mission::{CellGrid, area_priority};
-use skein_model::msg::{Claim, Dest, NodeId, Payload, SlotId, TrackId};
-use skein_model::params::TrackingParams;
+use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
+use skein_model::msg::{Claim, Dest, GROUND_STATION, NodeId, Payload, SlotId, TrackId};
+use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
 };
 use std::collections::BTreeMap;
+
+/// The priority of the track `id` at `pos` and how many custody slots it has (spec §6.5, §7.5):
+/// the highest mission area containing it, the scenario's `areas` or the operator's in `intent`
+/// (`custody.outside_priority` outside them all), and at least `custody.high_priority` when the
+/// operator set it to high priority; two slots from `custody.high_priority` up, else one. The one
+/// slot rule: drones bid for and retire slots by it with their own intent and track estimate, and
+/// the operator view counts a track's custodians against it with the ground station's.
+pub fn track_priority(
+    intent: &MissionIntent,
+    areas: &[MissionArea],
+    custody: &CustodyParams,
+    id: TrackId,
+    pos: Vec2,
+) -> (f64, u8) {
+    let area = intent
+        .priority(areas, pos)
+        .unwrap_or(custody.outside_priority);
+    let p = if intent.is_high(id) {
+        area.max(custody.high_priority)
+    } else {
+        area
+    };
+    (p, if p >= custody.high_priority { 2 } else { 1 })
+}
 
 /// What the drone is doing.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -55,6 +79,8 @@ pub struct CustodyBrain {
     record: DecisionRecord,
     /// Coverage updates made so far: selects which footprint subset the next one tests.
     updates: u64,
+    /// The operator's intent, as last received from the ground station.
+    intent: MissionIntent,
 }
 
 impl CustodyBrain {
@@ -67,7 +93,13 @@ impl CustodyBrain {
             duty: SEARCHING,
             record: DecisionRecord::default(),
             updates: 0,
+            intent: MissionIntent::default(),
         }
+    }
+
+    /// The operator's intent as this drone last received it.
+    pub fn intent(&self) -> &MissionIntent {
+        &self.intent
     }
 
     pub fn perception(&self) -> &Perception {
@@ -142,6 +174,11 @@ impl CustodyBrain {
                         }
                     }
                 }
+                Payload::Intent(intent)
+                    if msg.from == GROUND_STATION && intent.version > self.intent.version =>
+                {
+                    self.intent = intent.clone();
+                }
                 _ => {}
             }
         }
@@ -178,30 +215,29 @@ impl CustodyBrain {
         }
     }
 
-    /// The priority of a track at `pos`, and how many slots it has.
-    fn priority(view: &LocalView<'_>, pos: Vec2) -> (f64, u8) {
-        let p = area_priority(&view.mission.areas, pos).unwrap_or(view.custody.outside_priority);
-        (
-            p,
-            if p >= view.custody.high_priority {
-                2
-            } else {
-                1
-            },
+    /// The priority of track `t` and how many slots it has, by this drone's own copy of the
+    /// operator's intent and its own estimate of the track (`track_priority`).
+    fn priority(&self, view: &LocalView<'_>, t: &Track) -> (f64, u8) {
+        track_priority(
+            &self.intent,
+            &view.mission.areas,
+            view.custody,
+            t.id,
+            t.est.pos(),
         )
     }
 
     /// Whether `slot`'s index no longer fits the track's current slot count (spec §6.5): a track
     /// keeps its second slot only while it stays high priority, so its holder releases the slot
-    /// once the track leaves the area that gave it one. Uses the same slot-count computation
-    /// `bid_for_slot` uses, so the two cannot disagree; slot 0 never retires, so no
-    /// make-before-break is needed.
+    /// once the track leaves the area that gave it one or the operator clears its high priority.
+    /// Uses the same slot-count computation `bid_for_slot` uses, so the two cannot disagree; slot
+    /// 0 never retires, so no make-before-break is needed.
     fn slot_retired(&self, view: &LocalView<'_>, slot: SlotId) -> bool {
         let t = self
             .perception
             .track(slot.track)
             .expect("check_duty keeps the held or handed-over track");
-        let (_, slots) = Self::priority(view, t.est.pos());
+        let (_, slots) = self.priority(view, t);
         slot.index >= slots
     }
 
@@ -221,13 +257,14 @@ impl CustodyBrain {
     /// This drone's bid for watching track `t` in `slot`, when it exceeds `floor`: the best
     /// observation point and the score breakdown (spec §6.5).
     fn bid(
+        &self,
         view: &LocalView<'_>,
         t: &Track,
         slot: SlotId,
         floor: f64,
         holder: bool,
     ) -> Option<(ObsPoint, Alternative)> {
-        let (priority, _) = Self::priority(view, t.est.pos());
+        let (priority, _) = self.priority(view, t);
         let continuity = if holder { view.custody.continuity } else { 0.0 };
         let scale = priority * (1.0 + continuity);
         let path = Self::path(view, t);
@@ -255,30 +292,118 @@ impl CustodyBrain {
 
     /// Re-fetch the track held in `slot` and bid on it again this round: the custodian's
     /// continuity-bonus bid when `holder` is `true`, the challenger's bid made while handing
-    /// over when `false`. Pushes the bid's `Alternative` onto `alternatives` (when the planner
-    /// found a point) and returns the track, the point to watch from (the previous `point` when
-    /// it didn't) and the bid's score (0 when it didn't).
+    /// over when `false`. Returns the track, the point to watch from (the previous `point` when
+    /// the planner found none), the bid's score (0 when it found none) and the bid's
+    /// `Alternative`, if any.
     fn rebid(
         &self,
         view: &LocalView<'_>,
         slot: SlotId,
         point: ObsPoint,
         holder: bool,
-        alternatives: &mut Vec<Alternative>,
-    ) -> (Track, ObsPoint, f64) {
+    ) -> (Track, ObsPoint, f64, Option<Alternative>) {
         let t = self
             .perception
             .track(slot.track)
             .expect("check_duty keeps the held or handed-over track")
             .clone();
-        let (point, bid) = match Self::bid(view, &t, slot, 0.0, holder) {
-            Some((p, alt)) => {
-                alternatives.push(alt);
-                (p, alt.score())
-            }
-            None => (point, 0.0),
+        match self.bid(view, &t, slot, 0.0, holder) {
+            Some((p, alt)) => (t, p, alt.score(), Some(alt)),
+            None => (t, point, 0.0, None),
+        }
+    }
+
+    /// Confirmed tracks within bidding reach, nearest first (ties by identity).
+    fn reachable(&self, view: &LocalView<'_>) -> Vec<(f64, &Track)> {
+        let here = view.nav.pos.horiz();
+        let mut tracks: Vec<(f64, &Track)> = self
+            .perception
+            .tracks()
+            .iter()
+            .filter(|t| t.is_confirmed())
+            .map(|t| ((t.est.pos() - here).norm(), t))
+            .filter(|(d, _)| *d <= view.custody.bid_radius_m)
+            .collect();
+        tracks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
+        tracks
+    }
+
+    /// The slot of track `t` that is cheapest for this drone to win, and the bid it must beat;
+    /// `None` when this drone already wins every slot of `t`.
+    fn cheapest_slot(
+        &self,
+        view: &LocalView<'_>,
+        t: &Track,
+        winners: &BTreeMap<SlotId, Claim>,
+    ) -> Option<(SlotId, f64)> {
+        let (_, slots) = self.priority(view, t);
+        (0..slots)
+            .map(|index| SlotId { track: t.id, index })
+            .filter_map(|s| to_beat(winners, s, view.id, view.custody.hysteresis).map(|b| (s, b)))
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+    }
+
+    /// For the decision record only: the best slot this drone could bid for on a track other than
+    /// `except`, scored without the auction's thresholds, so a slot it cannot win still shows its
+    /// score. `known` holds bids already scored exactly this round; every other confirmed track
+    /// within reach is scored, pruned only against the best score found so far. The decision
+    /// itself keeps its pruned search.
+    fn best_other_slot(
+        &self,
+        view: &LocalView<'_>,
+        winners: &BTreeMap<SlotId, Claim>,
+        except: Option<TrackId>,
+        known: &[Alternative],
+    ) -> Option<Alternative> {
+        let track_of = |a: &Alternative| match a {
+            Alternative::Hold { slot, .. } => Some(slot.track),
+            Alternative::Search { .. } => None,
         };
-        (t, point, bid)
+        let mut best: Option<Alternative> = known
+            .iter()
+            .filter(|a| track_of(a) != except)
+            .copied()
+            .reduce(|a, b| if b.score() > a.score() { b } else { a });
+        for (_, t) in self.reachable(view) {
+            if Some(t.id) == except || known.iter().any(|a| track_of(a) == Some(t.id)) {
+                continue;
+            }
+            let Some((slot, _)) = self.cheapest_slot(view, t, winners) else {
+                continue;
+            };
+            let floor = best.map_or(0.0, |b| b.score());
+            if let Some((_, alt)) = self.bid(view, t, slot, floor, false) {
+                best = Some(alt);
+            }
+        }
+        best
+    }
+
+    /// The decision record's options (spec §6.7): the option `chosen` this round, the best slot on
+    /// another track and the best search cell other than the chosen one, best first.
+    fn explain(
+        &mut self,
+        view: &LocalView<'_>,
+        winners: &BTreeMap<SlotId, Claim>,
+        chosen: Option<Alternative>,
+        bids: &[Alternative],
+        cells: &[Alternative],
+    ) {
+        let except = self.slot().map(|s| s.track);
+        let best_slot = self.best_other_slot(view, winners, except, bids);
+        let chosen_cell = chosen.as_ref().and_then(cell_of);
+        let best_cell = cells.iter().find(|a| cell_of(a) != chosen_cell).copied();
+        let mut alternatives: Vec<Alternative> = chosen
+            .into_iter()
+            .chain(best_slot)
+            .chain(best_cell)
+            .collect();
+        // Stable: on equal scores the chosen option stays first.
+        alternatives.sort_by(|a, b| b.score().total_cmp(&a.score()));
+        self.record.chosen = chosen
+            .and_then(|c| alternatives.iter().position(|a| *a == c))
+            .map(|i| i as u8);
+        self.record.alternatives = alternatives;
     }
 
     /// One allocation round (spec §6.5): settle the held slot, then bid for one or search.
@@ -287,7 +412,9 @@ impl CustodyBrain {
         let lease = TrackingParams::ticks(c.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);
         let me = view.id;
-        let mut alternatives: Vec<Alternative> = Vec::new();
+        // The held slot's bid this round, and the slot bids a searcher scored.
+        let mut held: Option<Alternative> = None;
+        let mut bids: Vec<Alternative> = Vec::new();
         let mut my_claim = Claim {
             holder: me,
             slot: None,
@@ -303,7 +430,8 @@ impl CustodyBrain {
                 self.change(view.tick, Reason::SlotRetired { slot });
             }
             Duty::Custody { slot, point } => {
-                let (t, point, bid) = self.rebid(view, slot, point, true, &mut alternatives);
+                let (t, point, bid, alt) = self.rebid(view, slot, point, true);
+                held = alt;
                 match winners.get(&slot) {
                     // Another drone's claim won the slot. This drone is now the challenger: it
                     // keeps the slot only with a bid beyond the hysteresis margin. Otherwise, if
@@ -350,7 +478,8 @@ impl CustodyBrain {
                 to,
                 until,
             } => {
-                let (_, point, bid) = self.rebid(view, slot, point, false, &mut alternatives);
+                let (_, point, bid, alt) = self.rebid(view, slot, point, false);
+                held = alt;
                 match winners.get(&slot) {
                     // The new custodian withdrew before reporting: take the slot back.
                     None => {
@@ -379,21 +508,36 @@ impl CustodyBrain {
                 }
             }
         }
+        // The option this drone carries out: the slot it still holds or hands over, a slot it
+        // wins now, or its search goal.
+        let mut chosen = if self.slot().is_some() { held } else { None };
         if matches!(self.duty, Duty::Search { .. })
-            && let Some((slot, bid)) = self.bid_for_slot(view, &winners, &mut alternatives)
+            && let Some((slot, bid, alt)) = self.bid_for_slot(view, &winners, &mut bids)
         {
             my_claim.slot = Some(slot);
             my_claim.bid = bid;
+            chosen = Some(alt);
         }
+        let goal = match self.duty {
+            Duty::Search { cell, .. } => cell,
+            _ => None,
+        };
+        let (cells, current) = self.best_search(view, goal);
         if let Duty::Search { cell, since } = self.duty {
-            let (cells, current) = self.best_search(view, cell);
-            alternatives.extend(cells.iter().copied());
             self.reselect(view, &cells, cell.zip(current), since);
+            if let Duty::Search {
+                cell: Some(goal), ..
+            } = self.duty
+            {
+                chosen = cells
+                    .iter()
+                    .chain(current.iter())
+                    .find(|a| cell_of(a) == Some(goal))
+                    .copied();
+            }
         }
         self.claims.merge(my_claim);
-        alternatives.sort_by(|a, b| b.score().total_cmp(&a.score()));
-        alternatives.truncate(3);
-        self.record.alternatives = alternatives;
+        self.explain(view, &winners, chosen, &bids, &cells);
         let winners = self.claims.winners(view.tick, lease);
         self.record.claims = winners.values().copied().collect();
         let mut claims = self.record.claims.clone();
@@ -413,50 +557,34 @@ impl CustodyBrain {
     }
 
     /// Without a slot: bid on the slots of confirmed tracks within reach, nearest first, and claim
-    /// the best one this drone can win (spec §6.5). Returns the claim made, if any.
+    /// the best one this drone can win (spec §6.5). Every bid scored is pushed onto `scored`.
+    /// Returns the claim made and its `Alternative`, if any.
     fn bid_for_slot(
         &mut self,
         view: &LocalView<'_>,
         winners: &BTreeMap<SlotId, Claim>,
-        alternatives: &mut Vec<Alternative>,
-    ) -> Option<(SlotId, f64)> {
+        scored: &mut Vec<Alternative>,
+    ) -> Option<(SlotId, f64, Alternative)> {
         let c = view.custody;
         let me = view.id;
-        let here = view.nav.pos.horiz();
-        let mut tracks: Vec<(f64, &Track)> = self
-            .perception
-            .tracks()
-            .iter()
-            .filter(|t| t.is_confirmed())
-            .map(|t| ((t.est.pos() - here).norm(), t))
-            .filter(|(d, _)| *d <= c.bid_radius_m)
-            .collect();
-        tracks.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.id.cmp(&b.1.id)));
         let mut bids = Vec::new();
-        let mut points: Vec<(SlotId, ObsPoint)> = Vec::new();
+        let mut points: Vec<(SlotId, ObsPoint, Alternative)> = Vec::new();
         let mut best = 0.0f64;
-        for (_, t) in tracks {
-            let (_, slots) = Self::priority(view, t.est.pos());
-            // The slot of this track that is cheapest to win.
-            let Some((slot, threshold)) = (0..slots)
-                .map(|index| SlotId { track: t.id, index })
-                .filter_map(|s| to_beat(winners, s, me, c.hysteresis).map(|b| (s, b)))
-                .min_by(|a, b| a.1.total_cmp(&b.1))
-            else {
+        for (_, t) in self.reachable(view) {
+            let Some((slot, threshold)) = self.cheapest_slot(view, t, winners) else {
                 continue;
             };
-            if let Some((point, alt)) = Self::bid(view, t, slot, threshold.max(best), false) {
+            if let Some((point, alt)) = self.bid(view, t, slot, threshold.max(best), false) {
                 best = best.max(alt.score());
                 bids.push((slot, alt.score()));
-                points.push((slot, point));
-                alternatives.push(alt);
+                points.push((slot, point, alt));
+                scored.push(alt);
             }
         }
         let (slot, bid) = choose(&bids, winners, me, c.hysteresis)?;
-        let point = points
+        let (_, point, alt) = *points
             .iter()
-            .find(|(s, _)| *s == slot)
-            .map(|(_, p)| *p)
+            .find(|(s, _, _)| *s == slot)
             .expect("every bid has a point");
         // A live winner comes first: outbidding it is a transfer from it, whatever older claim
         // on the slot has expired. Only a slot with no live winner can have been freed by a lease.
@@ -473,7 +601,7 @@ impl CustodyBrain {
         };
         self.duty = Duty::Custody { slot, point };
         self.change(view.tick, reason);
-        Some((slot, bid))
+        Some((slot, bid, alt))
     }
 
     fn best_search(
@@ -487,7 +615,13 @@ impl CustodyBrain {
             .filter(|(id, _)| **id != view.id)
             .map(|(_, p)| *p)
             .collect();
-        best_cells(view, &self.coverage, &mates, goal)
+        let m = view.mission;
+        if self.intent.areas.is_empty() {
+            best_cells(view, &m.search_cells, &self.coverage, &mates, goal)
+        } else {
+            let cells = self.intent.search_cells(&m.grid, &m.search_cells);
+            best_cells(view, &cells, &self.coverage, &mates, goal)
+        }
     }
 
     /// Keep the search goal until someone has observed it since it was chosen, or a cell scores
@@ -517,12 +651,7 @@ impl CustodyBrain {
                 self.change(view.tick, Reason::BetterCell);
             }
             Some(_) => {}
-            None => {
-                self.duty = next;
-                if self.record.activity == Activity::Idle {
-                    self.change(view.tick, Reason::Started);
-                }
-            }
+            None => self.duty = next,
         }
     }
 
@@ -576,6 +705,10 @@ impl CustodyBrain {
 
 impl DroneAutonomy for CustodyBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        // The first decision starts the record, whatever tick the drone's rounds fall on.
+        if self.record.reason == Reason::None {
+            self.change(view.tick, Reason::Started);
+        }
         self.perception.step_drone(view);
         self.follow_renames();
         self.ingest(view);

@@ -1,8 +1,10 @@
-import { useMemo } from 'react';
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { SessionInfo } from '../transport/types';
 import { downsampleFactor } from './coords';
-import { terrainMaterial } from './terrainMaterial';
+import { frameCache } from './frameCache';
+import { coverageFreshness, terrainMaterial } from './terrainMaterial';
 
 export function buildTerrainGeometry(session: SessionInfo): THREE.BufferGeometry {
   const { header, heights } = session.terrain;
@@ -41,8 +43,51 @@ export function buildTerrainGeometry(session: SessionInfo): THREE.BufferGeometry
   return g;
 }
 
+/**
+ * The terrain, and the coverage grid the display frame holds washed over it: under the View-as lens
+ * the viewed drone's own (spec §7.3), put there by `displayFrame` with the rest of its knowledge,
+ * so the wash follows the same rules as every other layer (nothing after a seek until the drone is
+ * asked again). One byte of freshness per search cell of the grid the engine resolved
+ * (`session.search`), rewritten only when a new grid arrives (2 Hz), never per frame.
+ */
 export function Terrain({ session }: { session: SessionInfo }) {
   const geometry = useMemo(() => buildTerrainGeometry(session), [session]);
   const material = useMemo(() => terrainMaterial(), []);
+  const coverage = useMemo(() => {
+    const { cols, rows } = session.search;
+    const data = new Uint8Array(cols * rows);
+    const texture = new THREE.DataTexture(data, cols, rows, THREE.RedFormat, THREE.UnsignedByteType);
+    texture.magFilter = THREE.NearestFilter;
+    texture.minFilter = THREE.NearestFilter;
+    // Rows of `cols` bytes, not padded to four.
+    texture.unpackAlignment = 1;
+    texture.needsUpdate = true;
+    return { texture, data };
+  }, [session]);
+  /** The coverage grid the texture holds now, so it is rewritten only for a new one. */
+  const shown = useRef<Uint16Array | null>(null);
+  useEffect(() => {
+    const u = material.uniforms;
+    const { cols, rows, cell_m } = session.search;
+    u.uCoverage.value = coverage.texture;
+    (u.uGrid.value as THREE.Vector2).set(cols, rows);
+    u.uCellM.value = cell_m;
+    u.uCoverageOn.value = 0;
+    shown.current = null;
+    return () => coverage.texture.dispose();
+  }, [coverage, material, session]);
+
+  useFrame(() => {
+    const ages = frameCache.coverage;
+    if (ages === shown.current) return;
+    shown.current = ages;
+    const on = ages !== null && ages.length === coverage.data.length;
+    if (on) {
+      for (let i = 0; i < ages.length; i++) coverage.data[i] = Math.round(255 * coverageFreshness(ages[i]));
+      coverage.texture.needsUpdate = true;
+    }
+    material.uniforms.uCoverageOn.value = on ? 1 : 0;
+  });
+
   return <mesh geometry={geometry} material={material} />;
 }

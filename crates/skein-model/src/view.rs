@@ -198,8 +198,14 @@ pub struct DecisionRecord {
     pub slot: Option<SlotId>,
     pub reason: Reason,
     pub last_change_tick: u64,
-    /// The best options at the latest allocation round, best first, at most three.
+    /// The options weighed at the latest allocation round, best first, at most three: the option
+    /// chosen, the best slot on another track and the best search cell other than the chosen
+    /// one. Slot scores are this drone's bids without the auction's thresholds, so a slot it could
+    /// not win still shows its score; the decision itself prunes them.
     pub alternatives: Vec<Alternative>,
+    /// The index in `alternatives` of the option the drone is carrying out: the slot it holds or
+    /// hands over, or its search goal. `None` before the first round, or when it has neither.
+    pub chosen: Option<u8>,
     /// The winning claims this drone knows, in slot order.
     pub claims: Vec<Claim>,
     /// Normalized innovation squared of the held track's latest own update.

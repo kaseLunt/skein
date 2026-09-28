@@ -7,7 +7,7 @@
 
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
-use skein_model::mission::CellGrid;
+use skein_model::mission::{CellGrid, SearchCell};
 use skein_model::sensor::observable;
 use skein_model::view::{Alternative, LocalView};
 
@@ -71,11 +71,13 @@ impl Coverage {
     }
 }
 
-/// Up to three best search cells from `here` at `tick`, best first, as decision-record
-/// alternatives. `teammates` are teammates' announced search goals. The current `goal`, if
-/// any, is also scored and returned separately so the caller can compare against it.
+/// Up to three best of the search `cells` (normally `view.mission.search_cells`, with any
+/// operator watch areas added) from `here` at `tick`, best first, as decision-record
+/// alternatives. `teammates` are teammates' announced search goals. The current `goal`, if any,
+/// is also scored and returned separately so the caller can compare against it.
 pub fn best_cells(
     view: &LocalView<'_>,
+    cells: &[SearchCell],
     coverage: &Coverage,
     teammates: &[Vec2],
     goal: Option<u32>,
@@ -84,16 +86,16 @@ pub fn best_cells(
     let p = view.search;
     let here = view.nav.pos.horiz();
     let mut near = vec![false; grid.len()];
-    let mut cells = Vec::new();
+    let mut close = Vec::new();
     for &t in teammates {
-        grid.cells_within(t, p.teammate_radius_m, &mut cells);
-        for &c in &cells {
+        grid.cells_within(t, p.teammate_radius_m, &mut close);
+        for &c in &close {
             near[c as usize] = true;
         }
     }
     let mut best: Vec<Alternative> = Vec::with_capacity(4);
     let mut current = None;
-    for sc in &view.mission.search_cells {
+    for sc in cells {
         let seen = coverage.seen(sc.cell);
         // A cell nobody has observed is as stale as a cell can be.
         let staleness_s = (seen > 0).then(|| view.tick.saturating_sub(seen) as f64 * view.dt);
