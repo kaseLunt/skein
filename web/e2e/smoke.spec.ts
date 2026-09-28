@@ -50,6 +50,7 @@ interface TestStore {
     pending: { tick: number | null; input: Record<string, unknown> }[];
     sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
+    droneInfo: { id: number; tick: number } | null;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     horizon: number;
@@ -693,16 +694,19 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // The panel stays the operator's instrument, and says so; the footprint it toggles is not drawn.
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await expect(page.getByTestId('show-footprint')).toBeDisabled();
-  // A seek drops the drone's knowledge of the old tick: nothing of it is drawn until it is asked again.
+  // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
+  // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
   const afterSeek = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     await s.seek(1000);
-    return { view: window.__skeinStore.getState().viewResult === null };
+    const t = window.__skeinStore.getState();
+    return { view: t.viewResult === null, info: t.droneInfo === null };
   });
-  expect(afterSeek.view).toBe(true);
+  expect(afterSeek).toEqual({ view: true, info: true });
   await expect.poll(async () => (await kinds()).drones).toBe(1);
   const refreshed = await page.evaluate(() => window.__skeinStore.getState().viewResult?.view.tick);
   expect(refreshed).toBe(1000);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().droneInfo?.tick)).toBe(1000);
   await page.keyboard.press('1');
   await expect(tag).toHaveText('OPERATOR PICTURE');
   await expect.poll(async () => (await kinds()).drones).toBe(50);

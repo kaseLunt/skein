@@ -1,6 +1,6 @@
 import { type Lens, useStore } from '../state/store';
 import type { QueryResults } from '../transport/types';
-import { usePolledQuery } from './useSelectionQuery';
+import { seekWatch, usePolledQuery } from './useSelectionQuery';
 
 /** The drone the View-as lens shows, or none outside it. */
 const viewedDrone = () => {
@@ -11,18 +11,12 @@ const viewedDrone = () => {
 const setViewResult: (result: QueryResults['view'] | null) => void = (result) => useStore.getState().setViewResult(result);
 
 /**
- * The first frame after a seek (the store keeps it as both frames), else null: a seek asks for the
- * view again at once, at the tick it landed on, rather than showing the old tick's knowledge for
- * up to half a second.
+ * Keep `viewResult` current while the View-as lens is on: the `view` query of its drone, at 2 Hz, and
+ * at once after a seek (`seekWatch`), at the tick it landed on, rather than showing nothing for up to
+ * half a second.
  */
-const seekFrame = () => {
-  const { prev, curr } = useStore.getState();
-  return curr !== null && curr === prev ? curr : null;
-};
-
-/** Keep `viewResult` current while the View-as lens is on: the `view` query of its drone, at 2 Hz. */
 function useViewQuery(): void {
-  usePolledQuery('view', viewedDrone, setViewResult, seekFrame);
+  usePolledQuery('view', viewedDrone, setViewResult, seekWatch);
 }
 
 /** The lens tag's words: the viewer always knows which lens is on. */

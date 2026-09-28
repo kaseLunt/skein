@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { FRESH_S, STALE_S, staleness } from '../scene/palette';
+import { usableInfo } from '../state/queryRule';
 import { type SkeinState, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
@@ -77,7 +78,8 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
   const events = useSampled(() => useStore.getState().events, 2);
-  const info = useStore((s) => s.droneInfo);
+  // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
+  const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
   const session = useStore((s) => s.session)!;
   const name = `T${origin}.${seq}`;
   const history = useMemo(() => trackHistory(events, { origin, seq }, 6, tick), [events, origin, seq, tick]);

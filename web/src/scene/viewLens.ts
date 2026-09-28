@@ -1,4 +1,5 @@
 import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { answersFor } from '../state/queryRule';
 import type { DroneViewResult, SessionInfo, TrackId } from '../transport/types';
 import { heightAt } from './coords';
 
@@ -124,12 +125,12 @@ export function loadView(out: ViewLayers, result: DroneViewResult): void {
 }
 
 /**
- * The viewed drone's query if it may be drawn with frame `curr`: not one from a later tick (a query
- * asked before a seek back), and nothing before a first query or frame. The one rule every View-as
- * layer and the mission areas follow.
+ * The viewed drone's query if it may be drawn with frame `curr` (`answersFor`, the one rule the
+ * selected drone's query follows too): not one from a later tick (a query asked before a seek back),
+ * and nothing before a first query or frame. Every View-as layer and the mission areas follow it.
  */
 export function usableView(result: DroneViewResult | null, curr: Frame | null): DroneViewResult | null {
-  return result !== null && curr !== null && result.view.tick <= curr.tick ? result : null;
+  return result !== null && answersFor(result.view.tick, curr) ? result : null;
 }
 
 /** Forget the view: nothing is drawn until a query lands. */

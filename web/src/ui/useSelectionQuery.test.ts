@@ -1,6 +1,8 @@
 import { describe, expect, test } from 'vitest';
+import { useStore } from '../state/store';
+import type { Frame } from '../transport/frame';
 import type { QueryKind } from '../transport/types';
-import { QueryPoller, queriedDrone } from './useSelectionQuery';
+import { QueryPoller, queriedDrone, selectionWatch } from './useSelectionQuery';
 
 // Links (drone, origin, seq, kind): drone 4 hands (1, 0) over to drone 3; drone 6 alone hands (2, 7) over.
 const links = new Float32Array([3, 1, 0, 0, 4, 1, 0, 1, 6, 2, 7, 1]);
@@ -101,11 +103,12 @@ describe('QueryPoller', () => {
     expect([first, second]).toEqual([[{ id: 5 }], [{ id: 7 }]]);
   });
 
-  test('asks again at once when the drone named or the watched value changes, not otherwise (M7)', async () => {
+  test('asks again at once when the drone named or a watched value changes, not otherwise (M7)', async () => {
     const transport = fakeTransport();
     let subject = 5;
     let selection: object = { kind: 'track' };
-    const poller = new QueryPoller('drone', { subject: () => subject, deliver: () => {}, watch: () => selection }, () => transport);
+    let seeks = 0;
+    const poller = new QueryPoller('drone', { subject: () => subject, deliver: () => {}, watch: () => [selection, seeks] }, () => transport);
     poller.onChange();
     transport.asked[0].resolve({ id: 5 });
     await settle();
@@ -121,6 +124,34 @@ describe('QueryPoller', () => {
     subject = 6;
     poller.onChange();
     expect(transport.asked.map((a) => a.id)).toEqual([5, 5, 6]);
+    transport.asked[2].resolve({ id: 6 });
+    await settle();
+    // A seek: the same drone and selection, asked again at once for the tick it landed on.
+    seeks++;
+    poller.onChange();
+    expect(transport.asked.map((a) => a.id)).toEqual([5, 5, 6, 6]);
+  });
+
+  test("the selection's query watches the selection and the seeks: a seek asks again at once (I1)", () => {
+    const none = new Float32Array(0);
+    const frame = (tick: number, ticksStepped: number): Frame => ({
+      tick,
+      drones: none,
+      vehicles: none,
+      fleet: none,
+      tracks: none,
+      links: none,
+      events: [],
+      stats: { stepMs: 0, ticksStepped, droneMessages: 0 },
+    });
+    useStore.setState({ curr: null, prev: null, selection: { kind: 'drone', id: 4 }, seeks: 0 });
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100, 1), 0);
+    const before = selectionWatch();
+    s.receiveFrame(frame(3101, 1), 100);
+    expect(selectionWatch()).toEqual(before);
+    s.receiveFrame(frame(1000, 0), 200);
+    expect(selectionWatch()).not.toEqual(before);
   });
 
   test('a failed query is dropped and the next poll asks again', async () => {

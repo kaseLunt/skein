@@ -3,6 +3,7 @@ import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
@@ -80,9 +81,12 @@ export interface SkeinState {
   setKeysOpen(open: boolean): void;
   viewMode: ViewMode;
   setViewMode(mode: ViewMode): void;
-  /** The selected drone's query, or a selected track's custodian's (2 Hz, `useSelectionQuery`). */
+  /**
+   * The selected drone's query, or a selected track's custodian's (2 Hz, `useSelectionQuery`). Drawn
+   * only by the rule every drone query follows (`usableInfo`); a seek drops it.
+   */
   droneInfo: DroneInfo | null;
-  /** The queried drone's NIS since the selection, oldest first: one sample per new tick. */
+  /** The queried drone's NIS since the selection (or the last seek), oldest first: one sample per new tick. */
   nisSamples: number[];
   /** The tick of the newest NIS sample (−1 for none). */
   nisTick: number;
@@ -98,6 +102,8 @@ export interface SkeinState {
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
+  /** Counts start and seek frames (no ticks stepped): the query pollers ask again at once when it changes. */
+  seeks: number;
   /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
   resetEvents(events: SimEvent[], tick: number): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
@@ -159,16 +165,16 @@ export const useStore = create<SkeinState>()((set, get) => ({
   showFootprint: true,
   setDroneInfo: (info) => {
     const { droneInfo, nisSamples, nisTick, curr } = get();
-    const tick = curr?.tick ?? 0;
     // Another drone, or a seek back: the trace starts afresh, forward in simulated time.
-    const fresh = !info || droneInfo?.id !== info.id || tick < nisTick;
+    const fresh = !info || droneInfo?.id !== info.id || info.tick < nisTick;
     let samples = fresh ? [] : nisSamples;
     let at = fresh ? -1 : nisTick;
-    const nis = info?.record.nis ?? null;
+    // Sampled at the tick it answers for, and only once the view has reached it (`usableInfo`).
+    const nis = usableInfo(info, curr)?.record.nis ?? null;
     // One sample per tick: a paused session's repeated queries add nothing.
-    if (nis !== null && tick !== at) {
+    if (info && nis !== null && info.tick !== at) {
       samples = [...samples, nis].slice(-MAX_NIS_SAMPLES);
-      at = tick;
+      at = info.tick;
     }
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
@@ -187,8 +193,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
   },
   setViewResult: (viewResult) => set({ viewResult }),
+  seeks: 0,
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, horizon, selection, pending } = get();
+    const { curr, currAt, events, horizon, selection, pending, seeks } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
@@ -205,10 +212,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // Its own event arrives after the worker answered its send (the worker answers first), and
       // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
       pending: stillPending(pending, frame.events),
-      // The viewed drone's knowledge belongs to the tick it was asked at: a seek drops it until the
-      // next query lands. The worker answers in order, so a query asked before the seek has landed
-      // by the time its frame arrives, and none after the seek can be dropped here.
-      ...(snap ? { viewResult: null } : {}),
+      // A drone query belongs to the tick it was asked at (`answersFor`): a seek drops the viewed
+      // drone's knowledge and the selected drone's query, with its NIS trace, and counts the seek so
+      // both pollers ask again at once. The worker answers in order, so a query asked before the seek
+      // has landed by the time its frame arrives, and none after the seek can be dropped here.
+      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1, seeks: seeks + 1 } : {}),
     });
   },
   resetEvents: (events, tick) =>

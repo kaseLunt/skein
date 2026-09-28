@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { cellCenter } from '../scene/searchGrid';
+import { usableInfo } from '../state/queryRule';
 import { useStore } from '../state/store';
 import type { Activity, Alternative, Claim } from '../transport/types';
 import { formatClock } from './format';
@@ -38,7 +39,8 @@ function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
  * knowledge (plan departure 5). Figures change at the query's 2 Hz.
  */
 export function DronePanel({ id }: { id: number }) {
-  const info = useStore((s) => (s.droneInfo?.id === id ? s.droneInfo : null));
+  // The query only at the tick it answers for (`usableInfo`); after a seek, "asking…" until it lands.
+  const info = useStore((s) => (s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null));
   const nis = useStore((s) => s.nisSamples);
   const session = useStore((s) => s.session)!;
   const showFootprint = useStore((s) => s.showFootprint);

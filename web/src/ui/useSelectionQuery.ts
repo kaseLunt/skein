@@ -32,9 +32,16 @@ export interface QuerySources<K extends QueryKind> {
   /** The drone to ask about, or null for none. */
   subject(): number | null;
   deliver(result: QueryResults[K] | null): void;
-  /** A value whose change asks again at once, even about the same drone (a new selection). */
-  watch?(): unknown;
+  /**
+   * Values whose change asks again at once, even about the same drone (a new selection, a seek),
+   * compared one by one.
+   */
+  watch?(): readonly unknown[];
 }
+
+const NOTHING_WATCHED: readonly unknown[] = [];
+
+const sameValues = (a: readonly unknown[], b: readonly unknown[]) => a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
 
 /**
  * One drone query kept current (spec §4.3: the selected drone is "fetched on demand through
@@ -48,7 +55,7 @@ export class QueryPoller<K extends QueryKind> {
   private holding = false;
   private stopped = false;
   private named: number | null | undefined = undefined;
-  private watched: unknown = undefined;
+  private watched: readonly unknown[] | undefined = undefined;
 
   constructor(
     private readonly kind: K,
@@ -61,11 +68,11 @@ export class QueryPoller<K extends QueryKind> {
     this.stopped = true;
   }
 
-  /** Poll at once if the drone named or the watched value changed since the last look. */
+  /** Poll at once if the drone named or a watched value changed since the last look. */
   onChange(): void {
     const id = this.sources.subject();
-    const watched = this.sources.watch?.();
-    if (id === this.named && Object.is(watched, this.watched)) return;
+    const watched = this.sources.watch?.() ?? NOTHING_WATCHED;
+    if (id === this.named && this.watched !== undefined && sameValues(watched, this.watched)) return;
     this.named = id;
     this.watched = watched;
     this.poll();
@@ -114,7 +121,7 @@ export function usePolledQuery<K extends QueryKind>(
   kind: K,
   subject: () => number | null,
   deliver: (result: QueryResults[K] | null) => void,
-  watch?: () => unknown,
+  watch?: () => readonly unknown[],
   hz = QUERY_HZ,
 ): void {
   const sources = useRef<QuerySources<K>>({ subject, deliver, watch });
@@ -143,13 +150,20 @@ const selectedDrone = () => {
 
 const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => useStore.getState().setDroneInfo(info);
 
-const currentSelection = () => useStore.getState().selection;
-
 /**
- * Keep the store's `droneInfo` current for the selection: the selected drone, or the selected
- * track's custodian. A new selection asks at once, even about the same drone (a track's custodian
- * selected right after the track), since selecting clears `droneInfo`.
+ * What asks the selection's query again at once: a new selection, even of the same drone (a track's
+ * custodian selected right after the track), since selecting clears `droneInfo`; and a seek, which
+ * drops it (the rule `usableInfo` states).
  */
+export const selectionWatch = (): readonly unknown[] => {
+  const { selection, seeks } = useStore.getState();
+  return [selection, seeks];
+};
+
+/** What asks the View-as query again at once: a seek, which drops the view (`usableView`). */
+export const seekWatch = (): readonly unknown[] => [useStore.getState().seeks];
+
+/** Keep the store's `droneInfo` current for the selection: the selected drone, or the selected track's custodian. */
 export function useSelectionQuery(): void {
-  usePolledQuery('drone', selectedDrone, setDroneInfo, currentSelection);
+  usePolledQuery('drone', selectedDrone, setDroneInfo, selectionWatch);
 }

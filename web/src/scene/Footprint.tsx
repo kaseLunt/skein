@@ -1,6 +1,7 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { usableInfo } from '../state/queryRule';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { drapedLoop } from './areaLines';
@@ -31,8 +32,10 @@ const RING_ALPHA = 0.6;
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
+  // The query only at the tick it answers for (`usableInfo`): after a seek the footprint waits for
+  // the query asked again rather than trail the drone's old position.
   const info = useStore((s) =>
-    s.lens !== 'view' && s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? s.droneInfo : null,
+    s.lens !== 'view' && s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? usableInfo(s.droneInfo, s.curr) : null,
   );
   const res = useMemo(
     () => ({

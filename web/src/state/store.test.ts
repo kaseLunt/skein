@@ -161,6 +161,27 @@ describe('the store', () => {
     expect([useStore.getState().viewResult, useStore.getState().lens, useStore.getState().viewDrone]).toEqual([null, 'view', 7]);
   });
 
+  test("a seek drops the selected drone's query and its NIS trace: they answer for the tick before the seek", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100), 0);
+    s.select({ kind: 'drone', id: 7 });
+    const info = { id: 7, tick: 3100, record: { nis: 1.5 } } as DroneInfo;
+    s.setDroneInfo(info);
+    // Playing on keeps it until the next query lands.
+    s.receiveFrame(frame(3101), 100);
+    expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([info, [1.5]]);
+    // A seek frame (no ticks stepped) drops both, and counts the seek so the pollers ask again at once.
+    const seeks = useStore.getState().seeks;
+    s.receiveFrame(frame(1000, [], 0), 200);
+    expect([useStore.getState().droneInfo, useStore.getState().nisSamples, useStore.getState().seeks]).toEqual([null, [], seeks + 1]);
+    // The query asked again at the tick the seek landed on starts the trace afresh.
+    s.setDroneInfo({ id: 7, tick: 1000, record: { nis: 3 } } as DroneInfo);
+    expect(useStore.getState().nisSamples).toEqual([3]);
+    // An ordinary frame is no seek.
+    s.receiveFrame(frame(1001), 300);
+    expect(useStore.getState().seeks).toBe(seeks + 1);
+  });
+
   test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {
     const s = useStore.getState();
     s.receiveFrame(frame(290), 0);
@@ -274,22 +295,25 @@ describe('the store', () => {
 
   test('NIS samples: one per new tick for the queried drone, afresh for another drone or a new selection', () => {
     const s = useStore.getState();
-    const info = (id: number, nis: number | null) => ({ id, record: { nis } }) as DroneInfo;
+    const info = (id: number, tick: number, nis: number | null) => ({ id, tick, record: { nis } }) as DroneInfo;
     s.receiveFrame(frame(10), 0);
     s.select({ kind: 'drone', id: 4 });
-    s.setDroneInfo(info(4, 1.5));
+    s.setDroneInfo(info(4, 10, 1.5));
     // A second query at the same tick (paused) adds nothing.
-    s.setDroneInfo(info(4, 1.5));
+    s.setDroneInfo(info(4, 10, 1.5));
     s.receiveFrame(frame(11), 100);
-    s.setDroneInfo(info(4, null));
+    s.setDroneInfo(info(4, 11, null));
     s.receiveFrame(frame(12), 200);
-    s.setDroneInfo(info(4, 2.25));
+    s.setDroneInfo(info(4, 12, 2.25));
+    expect(useStore.getState().nisSamples).toEqual([1.5, 2.25]);
+    // An answer for a tick the view has not reached (asked before a seek back) adds nothing.
+    s.setDroneInfo(info(4, 40, 9));
     expect(useStore.getState().nisSamples).toEqual([1.5, 2.25]);
     // A seek back starts the trace afresh: it runs forward in simulated time.
     s.receiveFrame(frame(5, [], 0), 250);
-    s.setDroneInfo(info(4, 3));
+    s.setDroneInfo(info(4, 5, 3));
     expect(useStore.getState().nisSamples).toEqual([3]);
-    s.setDroneInfo(info(6, 0.5));
+    s.setDroneInfo(info(6, 5, 0.5));
     s.receiveFrame(frame(13), 300);
     expect(useStore.getState().nisSamples).toEqual([0.5]);
     s.select({ kind: 'drone', id: 6 });
