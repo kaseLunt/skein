@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { ACTIVITY, PRIORITY, altitudeText, badgeText, droneLabel, tierOf, trackLabel } from './labels';
+import { ACTIVITY_CODE } from '../transport/frame';
+import { PRIORITY, altitudeText, badgeText, droneLabel, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -11,18 +12,18 @@ describe('label tiers (spec §9 rule 5)', () => {
   });
 
   test('searching drones become badges at the middle tier, every drone at the far tier', () => {
-    expect(droneLabel(12, ACTIVITY.search, 250, 'mid')).toBeNull();
-    expect(droneLabel(12, ACTIVITY.custody, 180, 'mid')).toEqual({ line1: 'D12', line2: '', tone: 'plain', priority: PRIORITY.held });
-    expect(droneLabel(12, ACTIVITY.custody, 180, 'far')).toBeNull();
+    expect(droneLabel(12, ACTIVITY_CODE.Search, 250, 'mid')).toBeNull();
+    expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'mid')).toEqual({ line1: 'D12', line2: '', tone: 'plain', priority: PRIORITY.held });
+    expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'far')).toBeNull();
     // Near: everything labelled, with the altitude above ground.
-    expect(droneLabel(7, ACTIVITY.search, 249.6, 'near')?.line2).toBe('250 m');
-    expect(droneLabel(7, ACTIVITY.handover, 150, 'mid')).toEqual({ line1: 'D7', line2: 'handover', tone: 'plain', priority: PRIORITY.alert });
+    expect(droneLabel(7, ACTIVITY_CODE.Search, 249.6, 'near')?.line2).toBe('250 m');
+    expect(droneLabel(7, ACTIVITY_CODE.Handover, 150, 'mid')).toEqual({ line1: 'D7', line2: 'handover', tone: 'plain', priority: PRIORITY.alert });
   });
 
   test('every drone label at the near tier carries its altitude, a handover too', () => {
-    expect(droneLabel(3, ACTIVITY.custody, 182, 'near')).toEqual({ line1: 'D3', line2: '180 m', tone: 'plain', priority: PRIORITY.held });
-    expect(droneLabel(3, ACTIVITY.handover, 182, 'near')?.line2).toBe('handover · 180 m');
-    expect(droneLabel(3, ACTIVITY.patrol, 96, 'near')).toEqual({ line1: 'D3', line2: '100 m', tone: 'plain', priority: PRIORITY.search });
+    expect(droneLabel(3, ACTIVITY_CODE.Custody, 182, 'near')).toEqual({ line1: 'D3', line2: '180 m', tone: 'plain', priority: PRIORITY.held });
+    expect(droneLabel(3, ACTIVITY_CODE.Handover, 182, 'near')?.line2).toBe('handover · 180 m');
+    expect(droneLabel(3, ACTIVITY_CODE.Patrol, 96, 'near')).toEqual({ line1: 'D3', line2: '100 m', tone: 'plain', priority: PRIORITY.search });
   });
 });
 

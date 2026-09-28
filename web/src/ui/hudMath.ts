@@ -1,6 +1,6 @@
 import { findTrack } from '../scene/linkSegments';
 import type { Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import { DRONE, DRONE_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { TrackId } from '../transport/types';
 
 /*
@@ -173,18 +173,13 @@ export interface FleetCounts {
 }
 
 /**
- * The fleet by activity (spec §7.6): custody, handing over, searching, and the rest (idle or on
- * patrol). Activity codes are drone state (plan departure 5), not station knowledge.
+ * The fleet by activity (spec §7.6): custody, handing over, searching (patrol included) and idle,
+ * classed by `droneState` as the map's symbols and badges are. Activity codes are drone state (plan
+ * departure 5), not station knowledge.
  */
 export function fleetCounts(drones: Float32Array): FleetCounts {
   const c: FleetCounts = { custody: 0, handover: 0, search: 0, idle: 0 };
-  for (let o = 0; o + DRONE_STRIDE <= drones.length; o += DRONE_STRIDE) {
-    const a = drones[o + DRONE.activity];
-    if (a === 3) c.custody++;
-    else if (a === 4) c.handover++;
-    else if (a === 2) c.search++;
-    else c.idle++;
-  }
+  for (let o = 0; o + DRONE_STRIDE <= drones.length; o += DRONE_STRIDE) c[droneState(drones[o + DRONE.activity])]++;
   return c;
 }
 
@@ -192,7 +187,7 @@ export function fleetCounts(drones: Float32Array): FleetCounts {
 export function fleetSummary(c: FleetCounts): { text: string; title: string } {
   return {
     text: `${c.custody + c.handover} custody · ${c.search} search`,
-    title: `${c.custody} holding · ${c.handover} handing over · ${c.search} searching · ${c.idle} idle or on patrol`,
+    title: `${c.custody} holding · ${c.handover} handing over · ${c.search} searching or on patrol · ${c.idle} idle`,
   };
 }
 

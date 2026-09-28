@@ -12,6 +12,7 @@ import {
   TRACK_STRIDE,
   VEHICLE,
   VEHICLE_STRIDE,
+  droneState,
 } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { view } from './CameraRig';
@@ -23,7 +24,7 @@ import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
-import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, droneState, trackCell } from './symbolGeometry';
+import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 

@@ -1,3 +1,4 @@
+import type { DroneState } from '../transport/frame';
 import { LINE_PX } from './lineWidths';
 
 /**
@@ -122,20 +123,8 @@ const TRIANGLE: Point[] = [
   [C - 3, 8.2],
 ];
 
-/** Drone states (spec §7.4 activity): the frame's fill and stroke carry them. */
-export type DroneState = 'search' | 'custody' | 'handover' | 'idle';
-
-/**
- * The symbol state for a drone's activity code (0 idle, 1 patrol, 2 search, 3 custody,
- * 4 handover). A patrolling drone works its area holding nothing, so it is hollow like a
- * searcher; the idle marker is for a drone that has not started.
- */
-export function droneState(activity: number): DroneState {
-  if (activity === 1 || activity === 2) return 'search';
-  if (activity === 3) return 'custody';
-  if (activity === 4) return 'handover';
-  return 'idle';
-}
+// Drone states (spec §7.4 activity, `droneState`): the frame's fill and stroke carry them. A
+// patrolling drone is hollow like a searcher; the idle marker is for a drone that has not started.
 
 function drone(state: DroneState): SymbolSpec {
   const frame = arch();

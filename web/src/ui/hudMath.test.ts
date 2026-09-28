@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, droneState } from '../transport/frame';
 import {
   custodyBreakdown,
   custodyFigure,
@@ -113,17 +114,31 @@ describe('the custody figure', () => {
   });
 });
 
+/** A drone layer holding one drone per activity code in `codes`. */
+const dronesDoing = (...codes: number[]) => {
+  const drones = new Float32Array(codes.length * DRONE_STRIDE);
+  codes.forEach((c, i) => (drones[i * DRONE_STRIDE + DRONE.activity] = c));
+  return drones;
+};
+
 describe('the fleet bar', () => {
   test('counts drones by activity', () => {
-    // DRONE_STRIDE 6; activity 2 search, 3 custody, 4 handover, 0 idle.
-    const drones = new Float32Array([0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 3, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0, 2, 0, 0, 0, 0, 0, 0]);
-    expect(fleetCounts(drones)).toEqual({ custody: 2, handover: 1, search: 1, idle: 1 });
+    const { Custody, Handover, Search, Idle } = ACTIVITY_CODE;
+    expect(fleetCounts(dronesDoing(Custody, Custody, Handover, Search, Idle))).toEqual({ custody: 2, handover: 1, search: 1, idle: 1 });
+  });
+
+  test("counts a patrolling drone as searching, as the map's symbols and badges do: one rule (droneState)", () => {
+    expect(fleetCounts(dronesDoing(ACTIVITY_CODE.Patrol, ACTIVITY_CODE.Patrol))).toEqual({ custody: 0, handover: 0, search: 2, idle: 0 });
+    for (const code of Object.values(ACTIVITY_CODE)) {
+      const counts = fleetCounts(dronesDoing(code));
+      expect(counts[droneState(code)], `code ${code}`).toBe(1);
+    }
   });
 
   test('reads custody (handing over included) and search', () => {
     const s = fleetSummary({ custody: 22, handover: 2, search: 25, idle: 1 });
     expect(s.text).toBe('24 custody · 25 search');
-    expect(s.title).toBe('22 holding · 2 handing over · 25 searching · 1 idle or on patrol');
+    expect(s.title).toBe('22 holding · 2 handing over · 25 searching or on patrol · 1 idle');
   });
 });
 

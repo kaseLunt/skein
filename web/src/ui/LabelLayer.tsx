@@ -8,10 +8,10 @@ import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks';
 import { DIM, trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
-  ACTIVITY,
   BADGE_BUCKET_PX,
   BADGE_MIN,
   type LabelText,
@@ -298,8 +298,9 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
       }
       // Left to a badge: counted in its screen bucket, whose box grows around it.
       const cell = bucketOf(y, rows) * cols + bucketOf(x, cols);
-      if (activity === ACTIVITY.custody || activity === ACTIVITY.handover) st.custody[cell]++;
-      else if (activity === ACTIVITY.idle) st.idle[cell]++;
+      const state = droneState(activity);
+      if (state === 'custody' || state === 'handover') st.custody[cell]++;
+      else if (state === 'idle') st.idle[cell]++;
       else st.search[cell]++;
       if (related) st.related[cell]++;
       const o = own * 4;

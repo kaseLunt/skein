@@ -1,4 +1,5 @@
 import { FRESH_S } from '../scene/palette';
+import { droneState } from '../transport/frame';
 
 /*
  * What each label says and how much it matters (spec §9 rules 4, 5 and 7; design direction §3).
@@ -72,12 +73,6 @@ export function ghostLabel(vehicle: number): LabelText {
   return { line1: `V${vehicle + 1}`, line2: '', tone: 'truth', priority: PRIORITY.ghost };
 }
 
-/**
- * The frame's activity codes (`skein_engine::frame`). They are drone state, not station knowledge
- * (plan departure 5): the station keeps no allocation gossip in M1.
- */
-export const ACTIVITY = { idle: 0, patrol: 1, search: 2, custody: 3, handover: 4 } as const;
-
 /** A drone's altitude figure (spec §7.2): its height above the ground under it, to the nearest 10 m. */
 export function altitudeText(aglM: number): string {
   return `${Math.max(0, Math.round(aglM / 10) * 10)} m`;
@@ -90,11 +85,13 @@ export function altitudeText(aglM: number): string {
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
  */
 export function droneLabel(id: number, activity: number, aglM: number, tier: Tier): LabelText | null {
-  const holding = activity === ACTIVITY.custody || activity === ACTIVITY.handover;
+  // The activity code is drone state, not station knowledge (plan departure 5), classed by `droneState`.
+  const state = droneState(activity);
+  const holding = state === 'custody' || state === 'handover';
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;
   const line1 = `D${id}`;
   const altitude = tier === 'near' ? altitudeText(aglM) : '';
-  if (activity === ACTIVITY.handover) {
+  if (state === 'handover') {
     return { line1, line2: altitude ? `handover · ${altitude}` : 'handover', tone: 'plain', priority: PRIORITY.alert };
   }
   return { line1, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };

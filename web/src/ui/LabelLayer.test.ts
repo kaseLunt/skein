@@ -6,6 +6,7 @@ import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/mar
 import { DIM } from '../scene/palette';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
+import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
   KEY,
   type LabelState,
@@ -19,7 +20,7 @@ import {
   writeLabels,
 } from './LabelLayer';
 import { MAX_LABELS } from './labelSolver';
-import { ACTIVITY, type LabelText, PRIORITY, type Tier } from './labels';
+import { type LabelText, PRIORITY, type Tier } from './labels';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
@@ -36,8 +37,7 @@ interface Mark {
 }
 
 function drone(id: number, x: number, y: number, activity: number, agl = 184): Mark {
-  const state = activity === ACTIVITY.custody ? 'custody' : activity === ACTIVITY.handover ? 'handover' : 'search';
-  return { kind: MARK.drone, a: id, x, y, cell: droneCell(state), state: activity, value: agl };
+  return { kind: MARK.drone, a: id, x, y, cell: droneCell(droneState(activity)), state: activity, value: agl };
 }
 
 function track(origin: number, seq: number, x: number, y: number, held: boolean, high = false, age = 1): Mark {
@@ -93,7 +93,7 @@ function frame(
 describe('what the label layer keeps clear (D17)', () => {
   test("each symbol's obstacle is its drawn extent, halo included, and the selected one's reaches its ring", () => {
     const st = newLabelState(measure);
-    const m = scene([drone(5, 200, 200, ACTIVITY.custody), track(2, 1, 400, 300, true, true), track(2, 2, 600, 300, false)]);
+    const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), track(2, 1, 400, 300, true, true), track(2, 2, 600, 300, false)]);
     frame(st, m, 'mid', 0);
     const box = (k: number) => Array.from(st.b.ob.subarray(k * 4, k * 4 + 4));
     // The friendly air frame 18 × 14 with a 1 px half-stroke and a 2 px halo; a high-priority
@@ -116,12 +116,12 @@ describe('what the label layer keeps clear (D17)', () => {
 describe('badge figures (D5, spec §9 rule 7)', () => {
   test('change only on the 500 ms tick: a count that changes between ticks shows at the next', () => {
     const st = newLabelState(measure);
-    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
     frame(st, scene(six), 'mid', 0);
     const first = labelsOf(st, 'badge');
     expect(first.map((l) => l.text.line1)).toEqual(['6 searching']);
     // A seventh drone joins the cluster before the next tick: the figure holds, the badge is the same.
-    const seven = [...six, drone(7, 110, 130, ACTIVITY.search)];
+    const seven = [...six, drone(7, 110, 130, ACTIVITY_CODE.Search)];
     frame(st, scene(seven), 'mid', 200);
     expect(labelsOf(st, 'badge')).toEqual(first);
     frame(st, scene(seven), 'mid', 499);
@@ -134,9 +134,9 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
   // changes the figures at most twice a second, and a seek's new figures show at the next tick.
   test('while the timeline is dragged, no two refreshes are closer than 500 ms, and figures change only on one', () => {
     const st = newLabelState(measure);
-    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY.search));
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
     // Each seek lands on a scene whose badge count differs from the last one's.
-    const scenes = [scene(six), scene([...six, drone(7, 110, 130, ACTIVITY.search)])];
+    const scenes = [scene(six), scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)])];
     const refreshes: number[] = [];
     const changes: number[] = [];
     let shown = '';
@@ -159,10 +159,10 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
   test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {
     const st = newLabelState(measure);
     const m = scene([
-      drone(1, 110, 110, ACTIVITY.search),
-      drone(2, 130, 110, ACTIVITY.search),
-      drone(3, 150, 110, ACTIVITY.custody),
-      drone(4, 170, 110, ACTIVITY.search),
+      drone(1, 110, 110, ACTIVITY_CODE.Search),
+      drone(2, 130, 110, ACTIVITY_CODE.Search),
+      drone(3, 150, 110, ACTIVITY_CODE.Custody),
+      drone(4, 170, 110, ACTIVITY_CODE.Search),
     ]);
     frame(st, m, 'mid', 0);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
@@ -174,7 +174,7 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
 
   test('sit beside their cluster, clear of every drone in it', () => {
     const st = newLabelState(measure);
-    const m = scene([0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120 + 6 * k, ACTIVITY.search)));
+    const m = scene([0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120 + 6 * k, ACTIVITY_CODE.Search)));
     frame(st, m, 'mid', 0);
     const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
     // The badge's reference box is the cluster's: the union of its drones' boxes.
@@ -187,7 +187,7 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
 describe('the altitude figure (D20, spec §7.2)', () => {
   test('every drone label shows it at the near tier, and the selected drone at every tier', () => {
     const st = newLabelState(measure);
-    const m = scene([drone(12, 300, 300, ACTIVITY.custody, 184), drone(13, 500, 300, ACTIVITY.search, 247)]);
+    const m = scene([drone(12, 300, 300, ACTIVITY_CODE.Custody, 184), drone(13, 500, 300, ACTIVITY_CODE.Search, 247)]);
     const text = (id: number) => labelsOf(st, 'drone').find((l) => l.key === KEY.drone + id)?.text;
     frame(st, m, 'near', 0);
     expect([text(12)?.line2, text(13)?.line2]).toEqual(['180 m', '250 m']);
@@ -218,7 +218,7 @@ describe('tiers', () => {
   test('the ground station is labelled; full buffers keep the labels that matter most', () => {
     const st = newLabelState(measure);
     const list: Mark[] = [{ kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') }];
-    for (let k = 0; k < MAX_LABELS + 20; k++) list.push(drone(k + 1, 40 + (k % 30) * 20, 40 + Math.floor(k / 30) * 20, ACTIVITY.search));
+    for (let k = 0; k < MAX_LABELS + 20; k++) list.push(drone(k + 1, 40 + (k % 30) * 20, 40 + Math.floor(k / 30) * 20, ACTIVITY_CODE.Search));
     frame(st, scene(list), 'near', 0, { kind: 'drone', id: MAX_LABELS + 20 });
     expect(st.b.count).toBe(MAX_LABELS);
     expect(labelsOf(st, 'station').map((l) => l.text.line1)).toEqual(['GS']);
@@ -230,7 +230,7 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
   // D5 holds T2.1, D6 holds T2.2 (links are drone, origin, seq, kind).
   const links = new Float32Array([5, 2, 1, 0, 6, 2, 2, 0]);
   const m = () =>
-    scene([drone(5, 200, 200, ACTIVITY.custody), drone(6, 500, 200, ACTIVITY.custody), track(2, 1, 300, 400, true), track(2, 2, 600, 400, true)]);
+    scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(6, 500, 200, ACTIVITY_CODE.Custody), track(2, 1, 300, 400, true), track(2, 2, 600, 400, true)]);
   const shown = (st: LabelState) =>
     Array.from({ length: st.b.count }, (_, i) => [st.texts[i]!.line1, st.b.priority[i], st.dim[i] === 1]).sort((a, b) =>
       String(a[0]).localeCompare(String(b[0])),
@@ -264,7 +264,7 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
 
   test('a badge dims unless a drone it stands for is related, and the ground station dims with the rest', () => {
     const st = newLabelState(measure);
-    const list = [0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120, ACTIVITY.search));
+    const list = [0, 1, 2, 3].map((k) => drone(k + 1, 110 + 14 * k, 120, ACTIVITY_CODE.Search));
     list.push({ kind: MARK.station, a: 0, x: 600, y: 500, cell: cellOf('ground-station') });
     const dimOf = (kind: keyof typeof KEY) => st.dim[st.keys.indexOf(labelsOf(st, kind)[0].key)] === 1;
     frame(st, scene(list), 'far', 0, { kind: 'drone', id: 40 });
@@ -291,7 +291,7 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
     const st = newLabelState(measure);
-    const one = scene([drone(6, 400, 300, ACTIVITY.custody)]);
+    const one = scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]);
     frame(st, one, 'mid', 0);
     writeLabels(st, pool, host, 'mid');
     expect(pool[0].el.style.opacity ?? '').toBe('');
@@ -368,7 +368,7 @@ describe('truth ghost labels (spec §7.3)', () => {
     const classes = (p: Pooled) => (p.el as unknown as { classes: Record<string, boolean> }).classes;
     expect([classes(pool[0]).truth, classes(pool[1]).truth]).toEqual([true, true]);
     // A drone's label in the same pooled element afterwards is plain ink again.
-    frame(st, scene([drone(6, 200, 300, ACTIVITY.custody)]), 'mid', 1000);
+    frame(st, scene([drone(6, 200, 300, ACTIVITY_CODE.Custody)]), 'mid', 1000);
     writeLabels(st, pool, host, 'mid');
     expect(classes(pool[0]).truth).toBe(false);
   });
@@ -381,11 +381,11 @@ describe('writing the labels (D8)', () => {
    */
   const crowd = (dx: number) =>
     scene([
-      drone(1, 400 + dx, 300, ACTIVITY.custody),
-      drone(2, 424 + dx, 289, ACTIVITY.search),
-      drone(3, 376 + dx, 300, ACTIVITY.search),
-      drone(4, 400 + dx, 278, ACTIVITY.search),
-      drone(5, 400 + dx, 322, ACTIVITY.search),
+      drone(1, 400 + dx, 300, ACTIVITY_CODE.Custody),
+      drone(2, 424 + dx, 289, ACTIVITY_CODE.Search),
+      drone(3, 376 + dx, 300, ACTIVITY_CODE.Search),
+      drone(4, 400 + dx, 278, ACTIVITY_CODE.Search),
+      drone(5, 400 + dx, 322, ACTIVITY_CODE.Search),
     ]);
 
   test('touches the DOM only where something changed', () => {
@@ -434,24 +434,24 @@ describe('writing the labels (D8)', () => {
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
     const st = newLabelState(measure);
-    frame(st, scene([drone(6, 400, 300, ACTIVITY.custody)]), 'mid', 0);
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 0);
     writeLabels(st, pool, host, 'mid');
     expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 6));
     writes.n = 0;
-    frame(st, scene([drone(6, 400, 300, ACTIVITY.custody)]), 'mid', 10);
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 10);
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBe(0);
     // The same element now shows another drone's label.
-    frame(st, scene([drone(7, 400, 300, ACTIVITY.custody)]), 'mid', 20);
+    frame(st, scene([drone(7, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 20);
     writeLabels(st, pool, host, 'mid');
     expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 7));
   });
 
   test('an alert with no free slot covers a symbol rather than hide; with the fallback switched off it hides and counts', () => {
     // A handover drone boxed in by searchers, their symbols edge to edge well past its farthest slot.
-    const list: Mark[] = [drone(1, 400, 300, ACTIVITY.handover)];
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY_CODE.Handover)];
     for (let dx = -120; dx <= 120; dx += 24) {
-      for (let dy = -100; dy <= 100; dy += 20) if (dx !== 0 || dy !== 0) list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY.search));
+      for (let dy = -100; dy <= 100; dy += 20) if (dx !== 0 || dy !== 0) list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY_CODE.Search));
     }
     const count = (cover: boolean) => {
       const writes = { n: 0 };
@@ -473,14 +473,14 @@ describe('writing the labels (D8)', () => {
   });
 
   test('an alert never covers the stage chrome: with the chrome over the crowd it hides and counts', () => {
-    const list: Mark[] = [drone(1, 400, 300, ACTIVITY.handover)];
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY_CODE.Handover)];
     for (const [dx, dy] of [
       [24, 0],
       [-24, 0],
       [0, -20],
       [0, 20],
     ]) {
-      list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY.search));
+      list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY_CODE.Search));
     }
     const writes = { n: 0 };
     const host = node(writes) as unknown as HTMLElement;

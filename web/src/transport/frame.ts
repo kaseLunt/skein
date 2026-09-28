@@ -36,11 +36,37 @@ export const VEHICLE = { e: 0, n: 1, u: 2, heading: 3, holderOrigin: 4, holderSe
 /** Field offsets within one fleet-picture entry. */
 export const FLEET = { id: 0, e: 1, n: 2, u: 3, age: 4 } as const;
 
-/** Field offsets within one drone; `activity` is 0 idle, 1 patrol, 2 search, 3 custody, 4 handover. */
+/** Field offsets within one drone; `activity` is coded by `ACTIVITY_CODE`. */
 export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as const;
 
-/** A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`). */
+/**
+ * A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`):
+ * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. Activity
+ * codes are drone state, not station knowledge (plan departure 5).
+ */
 export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
+
+/** How the view classes a drone by its activity (spec §7.4): the symbols, badges, labels and fleet bar all read it. */
+export type DroneState = 'search' | 'custody' | 'handover' | 'idle';
+
+/**
+ * The one classification of an activity code. A patrolling drone (M0's brain) works its area as a
+ * searcher does and holds nothing, so it counts as searching everywhere; idle is a drone that has not
+ * decided yet (or a code this table does not know).
+ */
+export function droneState(code: number): DroneState {
+  switch (code) {
+    case ACTIVITY_CODE.Patrol:
+    case ACTIVITY_CODE.Search:
+      return 'search';
+    case ACTIVITY_CODE.Custody:
+      return 'custody';
+    case ACTIVITY_CODE.Handover:
+      return 'handover';
+    default:
+      return 'idle';
+  }
+}
 
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;

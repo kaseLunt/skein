@@ -11,7 +11,6 @@ import {
   type SymbolSpec,
   cellOf,
   droneCell,
-  droneState,
   frameSize,
   trackCell,
 } from './symbolGeometry';
@@ -109,10 +108,6 @@ describe('symbols (spec §9 rule 2)', () => {
     expect([s(cellOf('ghost')).halo, s(cellOf('ghost')).backed]).toEqual([true, false]);
   });
 
-  test("a drone's activity code names its state; a patrolling drone works its area, hollow like a searcher", () => {
-    // Activity codes (skein_engine::frame): 0 idle, 1 patrol, 2 search, 3 custody, 4 handover.
-    expect([0, 1, 2, 3, 4, 7].map(droneState)).toEqual(['idle', 'search', 'search', 'custody', 'handover', 'idle']);
-  });
 
   test("each cell's extent is the box its ink covers about the anchor, stroke and halo included", () => {
     const extent = (name: string) => Array.from(EXTENTS.subarray(cellOf(name) * 4, cellOf(name) * 4 + 4));
