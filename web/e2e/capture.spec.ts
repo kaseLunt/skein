@@ -2,6 +2,8 @@ import { type Page, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MARK } from '../src/scene/marks';
+import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
 
@@ -15,6 +17,12 @@ import type { OperatorInput } from '../src/transport/types';
 /** web/captures/m1c/, resolved from this file so captures land there whatever the working directory. */
 const OUT = fileURLToPath(new URL('../captures/m1c/', import.meta.url));
 
+/**
+ * The frame and mark layouts (`transport/frame.ts`, `scene/marks.ts`), handed into the page, whose
+ * code cannot import them: no offset is written here as a number.
+ */
+const K = { TRACK, TRACK_STRIDE, LINK, LINK_STRIDE, VEHICLE, VEHICLE_STRIDE, MARK };
+
 interface CaptureStore {
   getState(): {
     session: object | null;
@@ -26,7 +34,7 @@ interface CaptureStore {
   };
 }
 
-/** Where each symbol is drawn (`scene/marks.ts`); kind 2 is a track, identified by (a, b) = (origin, seq). */
+/** Where each symbol is drawn (`scene/marks.ts`); a track (`MARK.track`) is identified by (a, b) = (origin, seq). */
 interface CaptureMarks {
   count: number;
   kind: Uint8Array;
@@ -56,19 +64,19 @@ test('@capture the operator view', async ({ page }) => {
   await openAt(page, 3100);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100.png') });
   // Select the first custodian: its ring, its footprint, the panel's "Why?", and the rest dimmed.
-  await page.evaluate(() => {
+  await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
-    const drone = s.curr?.links[0];
+    const drone = s.curr?.links[k.LINK.drone];
     if (drone !== undefined) s.select({ kind: 'drone', id: drone });
-  });
+  }, K);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-selected.png') });
   // Select the track that custodian holds: the panel turns to the track.
-  await page.evaluate(() => {
+  await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
     const l = s.curr?.links;
-    if (l && l.length >= 4) s.select({ kind: 'track', origin: l[1], seq: l[2] });
-  });
+    if (l && l.length >= k.LINK_STRIDE) s.select({ kind: 'track', origin: l[k.LINK.origin], seq: l[k.LINK.seq] });
+  }, K);
   await page.waitForTimeout(1200);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-track.png') });
   await page.evaluate(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select(null));
@@ -78,12 +86,12 @@ test('@capture the operator view', async ({ page }) => {
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth.png') });
   // View as the first custodian, selected (its held tracks at full strength), then with nothing selected.
-  const viewed = await page.evaluate(() => {
+  const viewed = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
-    const drone = s.curr?.links[0];
+    const drone = s.curr?.links[k.LINK.drone];
     if (drone !== undefined) s.select({ kind: 'drone', id: drone });
     return drone;
-  });
+  }, K);
   await page.keyboard.press('3');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-view.png') });
@@ -212,13 +220,15 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   // pulse on its first keyframe: the animation paused, and the HUD's 600 ms timer that ends it
   // stretched to a minute while the screenshot is taken.
   const fall = await page.evaluate(
-    () =>
+    (k) =>
       new Promise<number | null>((resolve) => {
         const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
         const held = (c: { links: Float32Array; tracks: Float32Array }) => {
           const seen = new Set<number>();
-          for (let i = 0; i < c.links.length; i += 4) {
-            for (let o = 0; o < c.tracks.length; o += 13) if (c.tracks[o] === c.links[i + 1] && c.tracks[o + 1] === c.links[i + 2]) seen.add(o);
+          for (let i = 0; i < c.links.length; i += k.LINK_STRIDE) {
+            for (let o = 0; o < c.tracks.length; o += k.TRACK_STRIDE) {
+              if (c.tracks[o + k.TRACK.origin] === c.links[i + k.LINK.origin] && c.tracks[o + k.TRACK.seq] === c.links[i + k.LINK.seq]) seen.add(o);
+            }
           }
           return seen.size;
         };
@@ -244,6 +254,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
         store.getState().setRate(160);
         store.getState().play();
       }),
+    K,
   );
   if (fall !== null) {
     type Timers = { setTimeout: typeof setTimeout; __setTimeout?: typeof setTimeout };
@@ -295,12 +306,12 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   await page.screenshot({ path: join(OUT, 'valley-watch-keys.png') });
   await page.keyboard.press('?');
   // An input after seeking back branches the timeline: the notice says the earlier future is gone.
-  const track = await page.evaluate(async () => {
+  const track = await page.evaluate(async (k) => {
     const s = (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState();
     await s.seek(3000);
     const l = s.curr!.links;
-    return { origin: l[1], seq: l[2] };
-  });
+    return { origin: l[k.LINK.origin], seq: l[k.LINK.seq] };
+  }, K);
   const input = trackPriorityInput(track, true);
   await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
   await page.getByTestId('toast').waitFor();
@@ -315,18 +326,20 @@ test('@capture the selection panel: a track of two slots counted against them, t
   await openAt(page, 3100);
   // A track the engine gives two slots (Junction watch is a priority 2 area), every 100 ticks over
   // the run: the first with one custodian short ("1 of 2"), else the first with two slots; if none,
-  // the first held track at 3,100 set high by the operator. TRACK_STRIDE 13: slots at 12.
-  const found = await page.evaluate(async () => {
+  // the first held track at 3,100 set high by the operator.
+  const found = await page.evaluate(async (k) => {
     const s = () => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
     let two: { tick: number; origin: number; seq: number; holding: number } | null = null;
     for (let tick = 1000; tick <= 12000; tick += 100) {
       await s().seek(tick);
       const { tracks: t, links: l } = s().curr!;
-      for (let o = 0; o < t.length; o += 13) {
-        if (t[o + 12] !== 2) continue;
+      for (let o = 0; o < t.length; o += k.TRACK_STRIDE) {
+        if (t[o + k.TRACK.slots] !== 2) continue;
+        const [origin, seq] = [t[o + k.TRACK.origin], t[o + k.TRACK.seq]];
         let holding = 0;
-        for (let i = 0; i < l.length; i += 4) if (l[i + 1] === t[o] && l[i + 2] === t[o + 1] && l[i + 3] === 0) holding++;
-        const hit = { tick, origin: t[o], seq: t[o + 1], holding };
+        // A custody link (kind 0), not a handover.
+        for (let i = 0; i < l.length; i += k.LINK_STRIDE) if (l[i + k.LINK.origin] === origin && l[i + k.LINK.seq] === seq && l[i + k.LINK.kind] === 0) holding++;
+        const hit = { tick, origin, seq, holding };
         if (holding === 1) return { ...hit, scripted: false };
         two ??= hit;
       }
@@ -337,10 +350,11 @@ test('@capture the selection panel: a track of two slots counted against them, t
     }
     await s().seek(3100);
     const l = s().curr!.links;
-    await s().transport!.send({ SetTrackPriority: { track: { origin: l[1], seq: l[2] }, high: true } });
+    const [origin, seq] = [l[k.LINK.origin], l[k.LINK.seq]];
+    await s().transport!.send({ SetTrackPriority: { track: { origin, seq }, high: true } });
     await s().seek(3120);
-    return { tick: 3120, origin: l[1], seq: l[2], holding: -1, scripted: true };
-  });
+    return { tick: 3120, origin, seq, holding: -1, scripted: true };
+  }, K);
   await page.evaluate((t) => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().select({ kind: 'track', origin: t.origin, seq: t.seq }), found);
   await page.waitForTimeout(1200);
   const count = await page.getByTestId('custody-count').textContent();
@@ -352,19 +366,19 @@ test('@capture the selection panel: a track of two slots counted against them, t
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
     await s.seek(3100);
   });
-  const id = await page.evaluate(() => {
+  const id = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
-    const drone = s.curr!.links[0];
+    const drone = s.curr!.links[k.LINK.drone];
     s.select({ kind: 'drone', id: drone });
     return drone;
-  });
+  }, K);
   await page.waitForTimeout(1200);
   const stage = (await page.locator('.stage').boundingBox())!;
-  const at = await page.evaluate((a) => {
+  const at = await page.evaluate(({ a, k }) => {
     const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
-    for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === k.MARK.drone && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
     return null;
-  }, id);
+  }, { a: id, k: K });
   if (at) {
     await page.mouse.move(stage.x + at.x, stage.y + at.y);
     for (let i = 0; i < 4; i++) {
@@ -396,18 +410,19 @@ test('@capture a track ellipse up close, magnified 4×', async ({ page }) => {
   await openAt(page, 3100);
   // The track with the widest 2σ ellipse, and where its symbol is drawn.
   const track = () =>
-    page.evaluate(() => {
+    page.evaluate((k) => {
       const { tracks } = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().curr!;
+      const T = k.TRACK;
       let best = 0;
-      for (let o = 0; o < tracks.length; o += 13) if (tracks[o + 7] + tracks[o + 9] > tracks[best + 7] + tracks[best + 9]) best = o;
-      const [cee, cen, cnn] = [tracks[best + 7], tracks[best + 8], tracks[best + 9]];
+      for (let o = 0; o < tracks.length; o += k.TRACK_STRIDE) if (tracks[o + T.cee] + tracks[o + T.cnn] > tracks[best + T.cee] + tracks[best + T.cnn]) best = o;
+      const [cee, cen, cnn] = [tracks[best + T.cee], tracks[best + T.cen], tracks[best + T.cnn]];
       const major = 2 * Math.sqrt((cee + cnn) / 2 + Math.hypot((cee - cnn) / 2, cen));
       const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
       for (let i = 0; i < m.count; i++) {
-        if (m.kind[i] === 2 && m.a[i] === tracks[best] && m.b[i] === tracks[best + 1]) return { x: m.x[i], y: m.y[i], major };
+        if (m.kind[i] === k.MARK.track && m.a[i] === tracks[best + T.origin] && m.b[i] === tracks[best + T.seq]) return { x: m.x[i], y: m.y[i], major };
       }
       return null;
-    });
+    }, K);
   const stage = (await page.locator('.stage').boundingBox())!;
   const start = (await track())!;
   // Wheel in about the track until its ellipse is about 120 px across (the map stops at 0.5 m per px).
@@ -436,24 +451,26 @@ test('@capture the Truth lens up close: a ghost, its error line and the track th
   await openAt(page, 3100);
   await page.keyboard.press('2');
   await page.waitForTimeout(600);
-  // The held vehicle whose track stands furthest from it (VEHICLE_STRIDE 6: holder at 4 and 5;
-  // TRACK_STRIDE 13), and where its ghost (mark kind 4, a = vehicle index) is drawn.
+  // The held vehicle whose track stands furthest from it (its holder in the vehicle layer), and
+  // where its ghost (`MARK.ghost`, a = vehicle index) is drawn.
   const ghost = () =>
-    page.evaluate(() => {
+    page.evaluate((k) => {
       const { vehicles: v, tracks: t } = (window as unknown as { __skeinStore: { getState(): { curr: { vehicles: Float32Array; tracks: Float32Array } } } }).__skeinStore.getState().curr;
+      const [V, T] = [k.VEHICLE, k.TRACK];
       let best = -1;
       let far = -1;
-      for (let i = 0; i * 6 < v.length; i++) {
-        for (let o = 0; o < t.length; o += 13) {
-          if (t[o] !== v[i * 6 + 4] || t[o + 1] !== v[i * 6 + 5]) continue;
-          const d = Math.hypot(t[o + 2] - v[i * 6], t[o + 3] - v[i * 6 + 1]);
+      for (let i = 0; (i + 1) * k.VEHICLE_STRIDE <= v.length; i++) {
+        const w = i * k.VEHICLE_STRIDE;
+        for (let o = 0; o < t.length; o += k.TRACK_STRIDE) {
+          if (t[o + T.origin] !== v[w + V.holderOrigin] || t[o + T.seq] !== v[w + V.holderSeq]) continue;
+          const d = Math.hypot(t[o + T.e] - v[w + V.e], t[o + T.n] - v[w + V.n]);
           if (d > far) [best, far] = [i, d];
         }
       }
       const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
-      for (let i = 0; i < m.count; i++) if (m.kind[i] === 4 && m.a[i] === best) return { x: m.x[i], y: m.y[i], vehicle: best, error: far };
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === k.MARK.ghost && m.a[i] === best) return { x: m.x[i], y: m.y[i], vehicle: best, error: far };
       return null;
-    });
+    }, K);
   const start = await ghost();
   if (!start) return;
   const stage = (await page.locator('.stage').boundingBox())!;
@@ -529,10 +546,10 @@ test('@capture operator inputs: drawing a watch area, pending then applied, high
   console.log(`labels: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ')}`);
   // View as the first custodian while the area is pending: the drone has not heard of it, and the
   // operator's pending input is not its knowledge.
-  await page.evaluate(() => {
+  await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
-    s.select({ kind: 'drone', id: s.curr!.links[0] });
-  });
+    s.select({ kind: 'drone', id: s.curr!.links[k.LINK.drone] });
+  }, K);
   await page.keyboard.press('3');
   await page.waitForTimeout(1500);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-view-while-pending.png') });
@@ -552,12 +569,13 @@ test('@capture operator inputs: drawing a watch area, pending then applied, high
   console.log(`applied, shown at tick ${applied}: ${(await labelStats(page)).texts.filter((t) => t.includes('Ridge watch')).join(' | ')}`);
 
   // High priority on the track the first custodian holds: set, pending, applied.
-  const track = await page.evaluate(() => {
+  const track = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
     const l = s.curr!.links;
-    s.select({ kind: 'track', origin: l[1], seq: l[2] });
-    return { origin: l[1], seq: l[2] };
-  });
+    const [origin, seq] = [l[k.LINK.origin], l[k.LINK.seq]];
+    s.select({ kind: 'track', origin, seq });
+    return { origin, seq };
+  }, K);
   await page.waitForTimeout(1200);
   const panel = (await page.getByTestId('panel').boundingBox())!;
   await page.screenshot({ path: join(OUT, 'valley-watch-track-set-high.png'), clip: panel });
@@ -573,12 +591,12 @@ test('@capture operator inputs: drawing a watch area, pending then applied, high
   console.log(`T${track.origin}.${track.seq}: ${await page.getByTestId('custody-count').textContent()}; ${await page.getByTestId('high-line').textContent()}`);
 
   // View as the first custodian: the areas drawn are its own copy of the intent, the new one included.
-  const viewed = await page.evaluate(() => {
+  const viewed = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: InputStore }).__skeinStore.getState();
-    const id = s.curr!.links[0];
+    const id = s.curr!.links[k.LINK.drone];
     s.select({ kind: 'drone', id });
     return id;
-  });
+  }, K);
   await page.keyboard.press('3');
   await page.waitForFunction(
     () => ((window as unknown as { __skeinStore: InputStore }).__skeinStore.getState().viewResult?.view.intent.areas.length ?? 0) > 0,
@@ -665,12 +683,12 @@ test('@capture the labels: badges at the middle tier, the selected altitude, nea
   let leader = await captureLeader(page, 'valley-watch-3100-leader');
 
   // The first custodian selected: its label, with the altitude, magnified 2×.
-  const id = await page.evaluate(() => {
+  const id = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
-    const drone = s.curr!.links[0];
+    const drone = s.curr!.links[k.LINK.drone];
     s.select({ kind: 'drone', id: drone });
     return drone;
-  });
+  }, K);
   await page.waitForTimeout(300);
   const stage = (await page.locator('.stage').boundingBox())!;
   const box = await page.locator('.label.selected').boundingBox();
@@ -682,11 +700,11 @@ test('@capture the labels: badges at the middle tier, the selected altitude, nea
 
   // Wheel in about the selected drone to the near tier: every drone label carries its altitude.
   const drone = () =>
-    page.evaluate((a) => {
+    page.evaluate(({ a, k }) => {
       const m = (window as unknown as { __skeinMarks: CaptureMarks }).__skeinMarks;
-      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === k.MARK.drone && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
       return null;
-    }, id);
+    }, { a: id, k: K });
   const start = (await drone())!;
   await page.mouse.move(stage.x + start.x, stage.y + start.y);
   const layer = page.getByTestId('labels');
