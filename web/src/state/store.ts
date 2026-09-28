@@ -1,9 +1,9 @@
 import { create } from 'zustand';
 import type { Frame } from '../transport/frame';
+import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
-import { clampTick } from '../worker/session';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 
@@ -254,12 +254,13 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // Its own event arrives after the worker answered its send (the worker answers first), and
       // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
       pending: stillPending(pending, frame.events),
-      // A drone query belongs to the tick it was asked at (`answersFor`): a seek frame, a preview
+      // A drone query belongs to the tick it answers for (`answersFor`): a seek frame, a preview
       // included, drops the viewed drone's knowledge and the selected drone's query, with its NIS
-      // trace. The worker answers in order, so a query asked before the seek has landed by the time
-      // its frame arrives. One answered while the seek settles is for the tick the engine had reached,
-      // past the preview drawn, so it is not drawn: the next preview or the landing frame drops it.
-      // So only a frame that is no preview counts as a seek, for both pollers to ask again at once.
+      // trace. The worker answers a query only after any frame a seek owes, so the latest frame it
+      // has sent shows the run the answer comes from, at or before the answer's tick: an answer is
+      // never drawn with a frame older than its tick. One answered while a seek settles is drawn only
+      // with a frame at or after its tick, and the next preview or the landing frame drops it. So
+      // only a frame that is no preview counts as a seek, for both pollers to ask again at once.
       ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1 } : {}),
       ...(snap && !frame.stats.preview ? { seeks: seeks + 1 } : {}),
     });
@@ -289,6 +290,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
     const { session, seekSince } = get();
     // Where the worker will land: it clamps the target into the run.
     const to = session ? clampTick(tick, session.durationTicks) : tick;
+    // Deliberately from the first seek not yet answered, whatever took it over since: a slider drag,
+    // a seek sent after the worker landed the last but before its answer came, or one held behind an
+    // input. The status (`settleStatus`) says how long the operator has waited, not the latest seek.
     set({ seekTo: to, seekSince: seekSince ?? performance.now() });
     try {
       await get().transport?.seek(tick);

@@ -3,6 +3,8 @@ import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import { formatClock } from '../src/ui/format';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { SNAPSHOT_INTERVAL } from '../src/worker/session';
+import { LOOP_MS } from '../src/worker/timeline';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -923,23 +925,34 @@ test('seeking lands exactly on the requested tick and past the end clamps', asyn
 test('a seek shows the snapshot it starts from at once, then lands on the exact tick', async ({ page }) => {
   await page.goto('/?scenario=/test-ridges.json&seed=1');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  const shown = await page.evaluate(async () => {
-    const store = window.__skeinStore;
-    const s = store.getState();
-    s.pause();
-    await s.seek(3000);
-    const frames: [number, boolean][] = [];
-    const off = store.subscribe((st, prev) => {
-      if (st.curr && st.curr !== prev.curr) frames.push([st.curr.tick, st.curr.stats.preview]);
-    });
-    await s.seek(1777);
-    off();
-    return frames;
-  });
-  expect(shown).toEqual([
-    [1700, true],
-    [1777, false],
-  ]);
+  const target = 1777;
+  const shown = await page.evaluate(
+    async ({ to, gate }) => {
+      const store = window.__skeinStore;
+      const s = store.getState();
+      s.pause();
+      await s.seek(3000);
+      // Past the frame gate after that landing, so the next seek's preview posts at once.
+      await new Promise((resolve) => setTimeout(resolve, 3 * gate));
+      const frames: [number, boolean][] = [];
+      const off = store.subscribe((st, prev) => {
+        if (st.curr && st.curr !== prev.curr) frames.push([st.curr.tick, st.curr.stats.preview]);
+      });
+      await s.seek(to);
+      off();
+      return frames;
+    },
+    { to: target, gate: LOOP_MS },
+  );
+  // The snapshot first, the exact tick last. On a loaded machine the settle can outlast
+  // PROGRESS_MS, and its progress shows between them: previews only, each further on.
+  const snapshot = Math.floor(target / SNAPSHOT_INTERVAL) * SNAPSHOT_INTERVAL;
+  expect(shown[0]).toEqual([snapshot, true]);
+  expect(shown[shown.length - 1]).toEqual([target, false]);
+  const between = shown.slice(1, -1);
+  expect(between.every(([, preview]) => preview)).toBe(true);
+  expect(between.map(([tick]) => tick)).toEqual([...between.map(([tick]) => tick)].sort((a, b) => a - b));
+  expect(between.every(([tick]) => tick > snapshot && tick < target)).toBe(true);
 });
 
 test('a seek far past the frame drawn says where it is, clear of the other chrome, until it lands', async ({ page }) => {

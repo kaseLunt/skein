@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import type { OperatorInput, SimEvent } from '../transport/types';
-import { EventLog, InputLog, clampTick, planSeek } from './session';
+import { clampTick } from '../transport/ticks';
+import { EventLog, InputLog, planSeek } from './session';
 
 const input = (e: number): OperatorInput => ({ SetPatrolArea: { center: { e, n: 0 }, radius: 10 } });
 

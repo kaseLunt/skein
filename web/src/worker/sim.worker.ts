@@ -64,6 +64,12 @@ const pump = new MessageChannel();
 let pumping = false;
 pump.port1.onmessage = () => {
   pumping = false;
+  slice();
+};
+/** A seek owing only its landing frame has no tick left to step: it waits for the frame gate on a timer. */
+let waiting = false;
+
+function slice(): void {
   const t = timeline;
   if (!t?.settling) return;
   try {
@@ -73,14 +79,27 @@ pump.port1.onmessage = () => {
     return;
   }
   afterSeek();
-};
+}
 
 /** Keep a seek settling; once it has landed, resume playback from here and read what waited. */
 function afterSeek(): void {
-  if (timeline?.settling) {
-    if (!pumping) {
-      pumping = true;
-      pump.port2.postMessage(null);
+  const t = timeline;
+  if (t?.settling) {
+    const landsAt = t.landsAt;
+    if (landsAt === null) {
+      if (!pumping) {
+        pumping = true;
+        pump.port2.postMessage(null);
+      }
+    } else if (!waiting) {
+      waiting = true;
+      setTimeout(
+        () => {
+          waiting = false;
+          slice();
+        },
+        Math.max(0, landsAt - performance.now()),
+      );
     }
     return;
   }
@@ -226,7 +245,9 @@ function handle(msg: ToWorker): void {
       input(msg);
       break;
     case 'query':
-      query(msg);
+      // After any frame the seek owes: the answer never goes ahead of the frame that shows its state.
+      if (timeline) timeline.whenShown(() => query(msg));
+      else query(msg);
       break;
   }
 }
@@ -234,9 +255,11 @@ function handle(msg: ToWorker): void {
 scope.addEventListener('message', (e) => {
   const msg = e.data;
   // While a seek settles, what depends on where it lands waits, in order: an input, a new start.
-  // A seek with nothing waiting before it takes over; the rate and queries go through (a query
-  // answers for the tick the engine stands at, which the view draws only with a frame at or after
-  // that tick, `answersFor`; the landing frame drops it).
+  // A seek with nothing waiting before it takes over, and the rate goes through. A query goes
+  // through, answered once the frame the seek owes, if any, has posted (`whenShown`). It answers for
+  // the tick the engine stands at, on the run the latest frame shows, at or past that frame's tick.
+  // So an answer is never drawn with a frame older than its tick: the view draws it only with a
+  // frame at or after that tick (`answersFor`), and the next preview or the landing frame drops it.
   const waits = timeline?.settling && (msg.type === 'input' || msg.type === 'start' || (msg.type === 'seek' && held.length > 0));
   if (waits) held.push(msg);
   else handle(msg);

@@ -92,8 +92,3 @@ export function planSeek(snapshotTicks: Iterable<number>, target: number): numbe
   for (const t of snapshotTicks) if (t <= target && t > best) best = t;
   return best;
 }
-
-export function clampTick(tick: number, duration: number): number {
-  if (!Number.isFinite(tick)) return 0;
-  return Math.min(duration, Math.max(0, Math.round(tick)));
-}

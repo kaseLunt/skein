@@ -1,19 +1,21 @@
 import { decodeEvents } from '../transport/decode';
 import type { OperatorInput, SimEvent } from '../transport/types';
-import { EventLog, InputLog, SNAPSHOT_INTERVAL, clampTick, planSeek } from './session';
+import { clampTick } from '../transport/ticks';
+import { EventLog, InputLog, SNAPSHOT_INTERVAL, planSeek } from './session';
 
 /**
- * The worker's frame interval, ms: its loop posts at most one frame per interval, and the previews
- * of successive seeks (a slider drag sends a seek per input event) post at most one per interval
- * too. Controller ruling R5: 17 ms (not the plan's 16 ms), so the worker posts at most ~59 frames a
- * second, keeping within spec §4.3's "at most 60 frames per second".
+ * The worker's frame interval, ms: its loop posts at most one frame per interval, and so does a
+ * seek, through the frame gate (`Timeline`), whatever the frame: its preview, its progress or its
+ * landing (a slider drag sends a seek per input event). Controller ruling R5: 17 ms (not the plan's
+ * 16 ms), so the worker posts at most ~59 frames a second, keeping within spec §4.3's "at most 60
+ * frames per second".
  */
 export const LOOP_MS = 17;
 /** How long a seek settles before the worker reads its messages again, ms: a later seek can take over. */
 export const SLICE_MS = 8;
 /**
  * While a seek settles, it shows its progress, a preview of the tick it has reached, at most once
- * per this many ms after the last preview, so the scene moves toward the target (spec §8.2: a seek
+ * per this many ms after its last frame, so the scene moves toward the target (spec §8.2: a seek
  * beyond the simulated horizon shows its progress).
  */
 export const PROGRESS_MS = 100;
@@ -51,16 +53,26 @@ export interface TimelineOut {
  * it at once as a preview, and settles on the exact tick in slices (`work`), showing its progress
  * on the way, so a later seek can take over before it lands. While a seek settles (`settling`), the
  * worker holds back what depends on where it lands (an input, a new start) and any seek behind
- * them, in order; a seek with nothing held goes through and takes over, and so do the playback rate
- * and queries.
+ * them, in order; a seek with nothing held goes through and takes over, and so does the playback
+ * rate. A query goes through once no frame is owed (`whenShown`).
+ *
+ * The frame gate: a seek posts its frames, preview, progress and landing alike, at most one per
+ * `LOOP_MS` on the timeline's clock. A frame due within that window is owed, the latest due winning,
+ * and posts at the first moment the gate allows (a slice's end, or a seek). A seek whose landing
+ * frame is owed has not landed: it settles on until the frame posts, its answers follow the frame,
+ * and a seek meanwhile takes it over.
  */
 export class Timeline {
   readonly events = new EventLog();
   readonly log = new InputLog();
   private readonly snapshots = new Map<number, Uint8Array>();
   private settle: { target: number; waiters: number[] } | null = null;
-  /** When the latest preview was posted, on the timeline's clock: the next waits from there. */
-  private previewAt = Number.NEGATIVE_INFINITY;
+  /** When a seek last posted a frame, on the timeline's clock: the frame gate counts from there. */
+  private postedAt = Number.NEGATIVE_INFINITY;
+  /** The frame due while the gate is shut, posted when it opens: the latest due wins. */
+  private owed: 'preview' | 'landing' | null = null;
+  /** What waits for the owed frame (the worker's queries), in order. */
+  private afterOwed: (() => void)[] = [];
 
   constructor(
     readonly sim: Engine,
@@ -76,9 +88,27 @@ export class Timeline {
     return Number(this.sim.tick());
   }
 
-  /** Whether a seek is on its way to its target. */
+  /** Whether a seek is on its way to its target: until its landing frame posts. */
   get settling(): boolean {
     return this.settle !== null;
+  }
+
+  /**
+   * While a seek owes only its landing frame, with no tick left to step, when the frame gate lets
+   * it post, on the timeline's clock; null otherwise. The worker waits for it rather than slicing.
+   */
+  get landsAt(): number | null {
+    return this.owed === 'landing' ? this.postedAt + LOOP_MS : null;
+  }
+
+  /**
+   * Run `fn` once the view has been sent the engine as it stands: at once, or, while a frame is
+   * owed, right after it posts. The worker answers queries through it, so no answer goes ahead of
+   * the frame that shows the state it answers from.
+   */
+  whenShown(fn: () => void): void {
+    if (this.owed) this.afterOwed.push(fn);
+    else fn();
   }
 
   /** The ticks that have a snapshot, in no particular order. */
@@ -117,8 +147,8 @@ export class Timeline {
    * Seek to `target` (clamped into the run). The engine continues from where it stands when that
    * lies between the snapshot the seek would restore and the target, as it does when a later seek
    * takes over one on its way; otherwise it restores that snapshot, replays the logged inputs after
-   * it, and a preview frame shows it at once (unless a preview was posted less than `LOOP_MS` ago).
-   * A seek already at its target lands at once; the rest settle in `work`.
+   * it, and a preview frame shows it: at once if the frame gate allows, else owed until it opens. A
+   * seek already at its target lands when its frame posts; the rest settle in `work`.
    */
   seek(target: number, requestId: number): void {
     const to = clampTick(target, this.duration);
@@ -136,44 +166,64 @@ export class Timeline {
     } else {
       this.settle = { target: to, waiters: [requestId] };
     }
+    // A frame still owed shows the engine as the seek taken over left it: now this seek's preview.
+    if (this.owed) this.owed = 'preview';
     // A snapshot at the target itself needs no preview: the landing frame shows it.
-    if (this.tick === to) this.land();
-    else if (restore) this.preview(LOOP_MS);
+    if (this.tick === to) this.owed = 'landing';
+    else if (restore) this.owed = 'preview';
+    this.postOwed();
   }
 
   /**
-   * Step a seek on its way until `until` on the timeline's clock, or until it lands. Short of the
-   * target, it shows its progress, at most once per `PROGRESS_MS`.
+   * Step a seek on its way until `until` on the timeline's clock, or to its target. Then, through
+   * the frame gate: at the target, the landing; short of it, a frame owed, or else its progress, at
+   * most once per `PROGRESS_MS`.
    */
   work(until: number): void {
     const s = this.settle;
     if (!s) return;
-    do this.stepOnce();
-    while (this.tick < s.target && this.now() < until);
-    // The log follows the engine, so every snapshot lies within the ticks it has logged.
-    this.drain();
-    if (this.tick === s.target) this.land();
-    else this.preview(PROGRESS_MS);
+    // At its target, a seek owing its landing frame has nothing to step.
+    if (this.tick < s.target) {
+      do this.stepOnce();
+      while (this.tick < s.target && this.now() < until);
+      // The log follows the engine, so every snapshot lies within the ticks it has logged.
+      this.drain();
+    }
+    if (this.tick === s.target) this.owed = 'landing';
+    if (this.owed) {
+      this.postOwed();
+    } else {
+      const now = this.now();
+      if (now - this.postedAt >= PROGRESS_MS) this.post(false, now);
+    }
+  }
+
+  /** Post the frame owed, once the gate has been shut for `LOOP_MS` since the seek's last frame. */
+  private postOwed(): void {
+    if (!this.owed) return;
+    const now = this.now();
+    if (now - this.postedAt >= LOOP_MS) this.post(this.owed === 'landing', now);
   }
 
   /**
-   * Post a preview frame of the engine now, unless the latest preview was posted less than `gap` ms
-   * ago. One skipped is harmless: a later preview, and the landing frame, show the engine further on.
+   * Post a frame at `now`: a preview, or the landing, the exact frame then the answer to every seek
+   * it settles. Then what waited for an owed frame runs.
    */
-  private preview(gap: number): void {
-    const now = this.now();
-    if (now - this.previewAt < gap) return;
-    this.previewAt = now;
-    this.out.frame(0, 0, true);
-  }
-
-  /** At the target: the exact frame, which always posts, then the answer to every seek it settles. */
-  private land(): void {
-    const s = this.settle!;
-    this.settle = null;
-    this.log.seeked();
-    this.out.frame(0, 0, false);
-    this.out.seeked(s.waiters);
+  private post(landing: boolean, now: number): void {
+    this.postedAt = now;
+    this.owed = null;
+    if (landing) {
+      const s = this.settle!;
+      this.settle = null;
+      this.log.seeked();
+      this.out.frame(0, 0, false);
+      this.out.seeked(s.waiters);
+    } else {
+      this.out.frame(0, 0, true);
+    }
+    const waiting = this.afterOwed;
+    this.afterOwed = [];
+    for (const fn of waiting) fn();
   }
 
   /**

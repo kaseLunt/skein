@@ -22,7 +22,8 @@ interface Shown {
  * A timeline over a `FakeEngine`, with what the worker would post: every frame (its tick, and
  * whether it is a preview), every settled seek and branch, and the event log the view would hold
  * (each frame's events appended, a branch's log replacing it). Its clock ticks once per reading;
- * `shown` keeps each frame with the clock's reading when it was posted.
+ * `shown` keeps each frame with the clock's reading when it was posted, and `wait` moves the clock
+ * on without a reading.
  */
 function session(duration = 50 * I) {
   const sim = new FakeEngine(duration);
@@ -67,6 +68,10 @@ function session(duration = 50 * I) {
     workFor(steps: number) {
       t.work(clock + steps);
     },
+    /** Time passes, `ms` on the clock, with nothing done. */
+    wait(ms: number) {
+      clock += ms;
+    },
   };
 }
 
@@ -97,7 +102,8 @@ describe('seeking', () => {
     s.play(30 * I);
     s.posted.length = 0;
     s.t.seek(17 * I + 77, 1);
-    s.workFor(20);
+    // Past the frame gate, so the next seek's preview posts at once, and short of a progress frame.
+    s.workFor((LOOP_MS + PROGRESS_MS) / 2);
     expect(s.t.settling).toBe(true);
     s.t.seek(29 * I + 50, 2);
     while (s.t.settling) s.t.work(Number.POSITIVE_INFINITY);
@@ -178,7 +184,7 @@ describe('seeking', () => {
 });
 
 describe('the frames a seek posts', () => {
-  test(`previews from successive seeks post at most one per ${LOOP_MS} ms of the clock; the landing frame posts all the same`, () => {
+  test(`previews from successive seeks post at most one per ${LOOP_MS} ms of the clock; the landing frame follows them`, () => {
     const s = session();
     s.play(30 * I);
     s.posted.length = 0;
@@ -200,31 +206,116 @@ describe('the frames a seek posts', () => {
     expect(s.sim.digest()).toBe(direct([], 10 * I + 50).digest);
   });
 
-  test("a seek to a snapshot's own tick restores it and lands at once, with no preview before the exact frame", () => {
+  test("a seek's preview due within the frame gate is owed, never dropped: it posts at the first slice end the gate allows", () => {
     const s = session();
-    s.play(30 * I);
-    const before = s.sim.steps;
-    s.posted.length = 0;
-    s.t.seek(17 * I, 4);
-    expect(s.posted).toEqual([{ frame: 17 * I, preview: false }, { seeked: [4] }]);
-    expect([s.t.settling, s.sim.steps - before]).toEqual([false, 0]);
+    s.play(10 * I);
+    s.seek(5 * I + 50);
+    s.wait(LOOP_MS);
+    s.shown.length = 0;
+    // Far past the horizon: the snapshot at 10 intervals at once, then until a progress preview posts.
+    s.t.seek(40 * I + 50, 1);
+    while (s.shown.length < 2) s.workFor(SLICE_MS);
+    const progress = s.shown[1];
+    expect(s.shown[0]).toMatchObject({ tick: 10 * I, preview: true });
+    expect(progress.preview).toBe(true);
+    expect(progress.tick).toBeGreaterThan(10 * I);
+    // Within the gate, a seek back: it restores an earlier snapshot, and its preview is owed. The
+    // view still shows the progress frame, ticks ahead of the engine.
+    const shown = s.shown.length;
+    s.t.seek(3 * I + 90, 2);
+    expect(s.shown.length).toBe(shown);
+    let slices = 0;
+    while (s.shown.length === shown) {
+      s.workFor(SLICE_MS);
+      slices++;
+    }
+    const owed = s.shown[shown];
+    // The restored run, as a preview, at the first slice end at least LOOP_MS after the progress
+    // frame: not at the next progress frame, nor at the landing.
+    expect(owed.preview).toBe(true);
+    expect(owed.tick).toBeGreaterThanOrEqual(3 * I);
+    expect(owed.tick).toBeLessThan(3 * I + 90);
+    expect(owed.at - progress.at).toBeGreaterThanOrEqual(LOOP_MS);
+    expect(owed.at - progress.at - LOOP_MS).toBeLessThanOrEqual(SLICE_MS + 2);
+    expect(slices).toBeGreaterThan(0);
+    while (s.t.settling) s.workFor(SLICE_MS);
+    expect(s.posted.slice(-2)).toEqual([{ frame: 3 * I + 90, preview: false }, { seeked: [1, 2] }]);
+    expect(s.sim.digest()).toBe(direct([], 3 * I + 90).digest);
   });
 
-  test(`the landing frame posts even within ${LOOP_MS} ms of the preview`, () => {
+  test(`a landing due within ${LOOP_MS} ms of the last frame is owed: the seek settles on until its frame posts, and a seek meanwhile takes it over`, () => {
     const s = session();
     s.play(30 * I);
+    s.posted.length = 0;
     s.shown.length = 0;
+    // The preview at once, then a few ticks: on the target well within the gate.
     s.t.seek(29 * I + 5, 1);
-    while (s.t.settling) s.t.work(Number.POSITIVE_INFINITY);
+    s.workFor(SLICE_MS);
+    expect([s.t.tick, s.t.settling]).toEqual([29 * I + 5, true]);
+    expect(s.posted).toEqual([{ frame: 29 * I, preview: true }]);
+    // Not landed: an input still waits, and a query waits for the frame.
+    expect(() => s.t.input(patrol(1))).toThrow('while a seek settles');
+    const answered: number[] = [];
+    s.t.whenShown(() => answered.push(s.posted.length));
+    // A seek meanwhile takes it over, as before a landing, and its waiter joins.
+    s.t.seek(29 * I + 8, 2);
+    while (s.t.settling) s.workFor(SLICE_MS);
+    expect(s.posted).toEqual([{ frame: 29 * I, preview: true }, { frame: 29 * I + 8, preview: false }, { seeked: [1, 2] }]);
     const [preview, landing] = s.shown;
-    expect([preview.tick, preview.preview, landing.tick, landing.preview]).toEqual([29 * I, true, 29 * I + 5, false]);
-    expect(landing.at - preview.at).toBeLessThan(LOOP_MS);
+    expect(landing.at - preview.at).toBeGreaterThanOrEqual(LOOP_MS);
+    // The query, after the landing frame and its answers.
+    expect(answered).toEqual([3]);
+  });
+
+  test(`a burst of seeks 1 ms apart posts the seek's frames at most one per ${LOOP_MS} ms, and answers each seek after its frame`, () => {
+    const s = session();
+    s.play(30 * I);
+    s.posted.length = 0;
+    s.shown.length = 0;
+    // Back and forth, some on a snapshot's own tick (which lands at once), some within reach of the
+    // engine (which continues), some behind it (which restores).
+    const targets = [20 * I + 50, 20 * I, 25 * I + 10, 12 * I, 12 * I + 3, 28 * I, 5 * I + 70, 5 * I + 71, 18 * I, 18 * I + 40, 7 * I, 7 * I + 1, 22 * I + 60];
+    targets.forEach((to, k) => {
+      s.t.seek(to, k + 1);
+      s.wait(1);
+    });
+    while (s.t.settling) s.workFor(SLICE_MS);
+    for (let i = 1; i < s.shown.length; i++) expect(s.shown[i].at - s.shown[i - 1].at).toBeGreaterThanOrEqual(LOOP_MS);
+    // Each seek answered once, right after the landing frame on the last target it waited for.
+    const answers = s.posted.flatMap((p, i) => ('seeked' in p ? [{ ids: p.seeked, after: s.posted[i - 1] }] : []));
+    expect(answers.flatMap((a) => a.ids).sort((a, b) => a - b)).toEqual(targets.map((_, k) => k + 1));
+    for (const a of answers) expect(a.after).toEqual({ frame: targets[Math.max(...a.ids) - 1], preview: false });
+    expect(s.sim.digest()).toBe(direct([], targets[targets.length - 1]).digest);
+  });
+
+  test('a query that arrives while a frame is owed is answered only after that frame, from the state it shows', () => {
+    const s = session();
+    s.play(30 * I);
+    s.t.seek(20 * I + 50, 1);
+    s.posted.length = 0;
+    // Within the gate, a seek back: its preview is owed, and the view still shows the one at 20 intervals.
+    s.t.seek(10 * I + 50, 2);
+    expect(s.posted).toEqual([]);
+    const answers: { tick: number; after: Posted[] }[] = [];
+    const ask = () => s.t.whenShown(() => answers.push({ tick: s.t.tick, after: [...s.posted] }));
+    ask();
+    expect(answers).toEqual([]);
+    while (s.posted.length === 0) s.workFor(SLICE_MS);
+    // Answered right after the owed preview, at the tick it shows.
+    const preview = s.posted[0] as { frame: number; preview: boolean };
+    expect(preview.preview).toBe(true);
+    expect(answers).toEqual([{ tick: preview.frame, after: [preview] }]);
+    // With no frame owed, at once.
+    ask();
+    expect(answers).toHaveLength(2);
   });
 
   test(`a long settle shows its progress, a preview at most every ${PROGRESS_MS} ms of the clock, and lands on an exact frame`, () => {
     const s = session();
     s.play(10 * I);
     s.seek(5 * I + 50);
+    // Past the frame gate after that landing, so the next preview posts at once.
+    s.wait(LOOP_MS);
     s.posted.length = 0;
     s.shown.length = 0;
     // Far past the horizon: from the snapshot there, thousands of ticks to simulate, in the
