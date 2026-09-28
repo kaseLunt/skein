@@ -9,7 +9,7 @@ view complete; M1d Release next** ·
 [M1b study note](study/m1b-search-and-custody.md) · [M1c plan](plans/2026-09-26-m1c-operator-view.md) ·
 [M1c release note](releases/m1c.md) · [M1c study note](study/m1c-operator-view.md)
 
-Every milestone ships a hosted, working demo, a one-page release note and a study note that
+Every milestone ships a working local demo, a one-page release note and a study note that
 explains its mechanisms for interview preparation. Each later milestone gets its own short spec
 when the previous one is nearly done; this table keeps all of them in view until then.
 
@@ -29,7 +29,7 @@ when the previous one is nearly done; this table keeps all of them in view until
 
 - ~~Terrain tile for M0~~ — decided: `valley-of-fire` (Valley of Fire, NV).
 - ~~GitHub repository creation and CI activation~~ — decided: private repository `kaseLunt/skein`; CI green on PR #1.
-- First public URL: at the end of M1d.
+- First public URL: at M7, with the application-ready release (owner decision, 2026-09-27).
 - Seek ahead of simulated time misses the 500 ms budget since M1a, snapshots are 1,114,015 bytes,
   and M1c's scrub misses the 100 ms response budget (see the M1c release note): fix in M1d with
   look-ahead snapshots that are also thinned.
@@ -37,7 +37,7 @@ when the previous one is nearly done; this table keeps all of them in view until
   adds `@axe-core/playwright` (listed in spec §10) and runs it on the running app. M1c checks
   contrast from the palette tokens; on rendered pixels only the readability auditor's spot
   measurements checked it.
-- A bundled font: M1d decides after the cold visitor's run whether to self-host Inter.
+- A bundled font: decided at M7, with the release presentation (owner decision, 2026-09-27).
 - ~~M1b owner decisions~~ — decided at the M1b plan review (2026-09-25):
   - Custody counts a vehicle only while an operator track holds it with a contributing measurement at
     most 5 s old: freshness plus accuracy against truth, never the track's own covariance.
@@ -70,19 +70,19 @@ when the previous one is nearly done; this table keeps all of them in view until
   needs a way to select an area and a new input; until then, seeking back and branching is the only
   way (controller ruling, confirmed by the owner on 2026-09-27).
 
-## Next plan: M1d Release
+## Next plan: M1d Release (slimmed)
 
 M1c split the M1 work in two (controller ruling, 2026-09-26): M1c built the operator view; M1d
-makes it releasable. It gets its own plan after M1c merges. Deployment and the first public URL
-remain the owner's decision at the end of M1d.
+closes M1. On 2026-09-27 the owner slimmed M1d to the work that gets harder the longer it waits;
+the release presentation moves to M7, where the application-ready release is, and the
+operator-layer leftovers move to M3 (spec §3, §13 amended).
 
-**Goal.** Every §8.2 budget is measured on the three reference machines and met or recorded as
-missed. Seeking meets its budget. A cold visitor passes the five-second test. The README, the
-architecture diagram and the "About the model" panel explain the system, each claim citing a test
-or a measurement. A Vercel preview configuration exists. The M1 release note checks every §13 exit
-criterion against its evidence.
+**Goal.** Seeking meets its §8.2 budgets. Snapshots are small enough for the phone. Every §8.2
+budget is measured on the three reference machines and met or recorded as missed, so each later
+milestone can catch its own regressions. A cold visitor, on a local preview, passes the five-second
+test. The M1 release note checks every §13 exit criterion against its evidence.
 
-Outline, about nine tasks:
+Outline, about four tasks:
 1. **Seek.** Look-ahead snapshots while playing, thinned with distance from the playhead, so a seek
    ahead of playback meets 500 ms; the scrubber shows the nearest snapshot at once and settles on the
    exact tick after (M1c: the scrub misses 100 ms). Measure the worker's snapshot memory per session
@@ -93,36 +93,32 @@ Outline, about nine tasks:
    graphics and on a phone; engine state to screen at 1×; largest contentful paint and layout shift;
    time to interactive on the laptop, with the two costs the desktop hides (the per-frame copy of
    the event list, the label layer's text measurement). Axe contrast checks on the running app
-  (`@axe-core/playwright`, owner decision 2026-09-27).
-4. **"About the model" panel.** The §6.9 simplifications, the custody rule and the information
-   boundary, each citing its test, opened from the HUD like the keys overlay. With it, removing a
-   watch area: selecting an area, and a new input the station applies.
-5. **README.** A GIF captured from a pinned scene, one architecture diagram (engine, worker, frame
-   cache, lenses), claims that cite tests or measurements.
-6. **Vercel preview configuration** and a documented local preview command; nothing deploys. The
-   test hooks (`window.__skein*`) are gated out of production builds before any public URL.
-7. **The cold-visitor run** against the local preview URL, with the five-second test (spec §13);
-   every finding fixed or recorded.
-8. **Readability re-audit and the open design items**, after the fixes:
-   - the font decision;
-   - mission-area prominence together with the area fill;
-   - whether the station merges coverage for a Picture-lens tint, or the spec drops it;
-   - badge hysteresis (world-anchored buckets) and the drones left unlabelled at the middle tier;
-     the branch notice as stage chrome; the five-second scene's overlapping `T12.26` and `T12.28`
-     symbols; the playback state shown at the end of the run; the refusal notices' wording; the
-     draw tool's end-of-run check while an outline is open (the run can end mid-outline, since
-     drawing does not pause playback); the other small review items in the M1c release note.
-9. **The M1 release note and study note**: the §13 exit criteria line by line with their evidence,
-   and the budgets on all three machines.
+   (`@axe-core/playwright`, owner decision 2026-09-27).
+4. **M1 close-out.** The `cold-visitor` run against a local preview, with the five-second test
+   (spec §13), findings fixed or recorded; a readability re-audit; the M1 release note (the §13
+   exit criteria line by line with their evidence, the budgets on all three machines) and the M1
+   study note.
+
+**Moved to M7 (the application-ready release):** the Vercel preview and first public URL; gating
+the test hooks (`window.__skein*`) out of production builds; the README with a GIF and one
+architecture diagram; the "About the model" panel (the §6.9 simplifications, the custody rule and
+the information boundary, each citing its test); the font decision; mission-area prominence with
+the area fill; badge hysteresis (world-anchored buckets) and the drones left unlabelled at the
+middle tier; the five-second scene's overlapping `T12.26` and `T12.28` symbols.
+
+**Moved to M3 (the command layer):** removing a watch area (selecting an area, and a new input
+the station applies); the branch notice as stage chrome; the playback state shown at the end of the
+run; the refusal notices' wording; the draw tool's end-of-run check while an outline is open.
 
 **Carried from M1c to later milestones:**
 - M2: identity collisions, with high priority resolved across identities, the one-round lag after a
   station rename, and the custody-link residual; the Picture lens's drone activity from what the
   station received; intent under loss, with a rebroadcast or version gossip and the drones'
   acknowledgement of each version; an enforced fixture guard as the message types grow.
-- M1d or M3: a per-track NIS history.
-- M3: validating a snapshot's pending inputs when it is loaded, before share links load sessions.
+- M3: a per-track NIS history; validating a snapshot's pending inputs when it is loaded, before
+  share links load sessions.
 - M4: the drone query's position from the drone's own navigation state.
 - M5: transit-aware positioning (or later); the evaluator's in-area weighting for operator areas.
+- M1d or M7: whether the station merges coverage for a Picture-lens tint, or the spec drops it.
 
-**Owner gates:** the first public URL; the font asset if the cold visitor's run calls for it.
+**Owner gates:** none in M1d. The first public URL and the font are decided at M7.

@@ -53,7 +53,8 @@ honest. In an interview the author can go deep on every mechanism, including whe
 3. **Knowledge versus truth.** Every participant, including the operator's ground station,
    acts only on what it has received. The UI distinguishes the operator picture, a selected
    drone's local view and evaluator truth.
-4. **Every increment is visible.** Each milestone ships a hosted, working demo. Each change
+4. **Every increment is visible.** Each milestone ships a working demo, run locally; hosting starts
+   with the application-ready release (M7, owner decision 2026-09-27). Each change
    alters what the demo shows or what its measurements say. Process and evidence stay
    proportionate to that.
 5. **Honest, not hedged.** Claims in the README are backed by a test or benchmark in the
@@ -71,10 +72,12 @@ are limited to sensing, movement, relay, priorities and permissions.
 
 ## 3. Milestones
 
-Each milestone ships to the same URL with a one-page release note, plus a study note in
+Each milestone ships a working local demo with a one-page release note, plus a study note in
 `docs/study/` that explains its mechanisms for the author's interview preparation. The
 application-ready release, the one put in front of hiring managers, is the finished roadmap
-(M7); earlier releases are working checkpoints.
+(M7); earlier releases are working checkpoints. The release presentation (the public URL, the
+README with its GIF and architecture diagram, the "About the model" panel, the font) is built at
+M7, when the system it describes is complete (owner decision, 2026-09-27).
 
 | # | Milestone | Headline visible result |
 |---|---|---|
@@ -605,8 +608,8 @@ beyond this list requires owner approval.
 ## 11. Development workflow
 
 - **Loop.** Per milestone: short spec → implementation plan → small pull requests to `main`,
-  each passing CI and each changing something testable → hosted preview → release note and
-  study note.
+  each passing CI and each changing something testable → local preview → release note and
+  study note. The hosted preview starts at M7.
 - **Status.** `docs/roadmap.md`, one screen: milestone table and current focus.
 - **Project instructions.** A lean `CLAUDE.md` (under 60 lines) carrying the content boundary,
   determinism rules, crate boundary, readability rules and evidence policy.
@@ -673,10 +676,11 @@ Exit criteria:
   generated from its own model. Failures at turns are recorded as the IMM upgrade case.
 - Determinism: parity and exact seek/replay pass.
 - All §8.2 budgets met.
-- Readability: automated checks pass; the `cold-visitor` passes the five-second test; findings
-  are fixed or recorded in the release note.
-- Released: Vercel preview, owner approval, public URL; README with GIF, one architecture
-  diagram and the "About the model" panel.
+- Readability: automated checks pass; the `cold-visitor`, run against a local preview, passes
+  the five-second test; findings are fixed or recorded in the release note.
+- Released as a working local demo with its release note and study note. The Vercel preview,
+  public URL, README with GIF, architecture diagram and "About the model" panel move to M7
+  (owner decision, 2026-09-27).
 
 Out of M1: RF and jamming (M2); full command layer (M3); attrition, GPS denial, energy and
 multiple drone types (M4); baselines and Monte Carlo (M5); plain-language tasking (M6);
