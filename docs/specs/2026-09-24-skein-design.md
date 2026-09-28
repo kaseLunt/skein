@@ -544,13 +544,13 @@ M1c on.
 | Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core) |
 | Render frame time, p95, desktop and laptop | ≤ 16.7 ms |
 | Interaction response (select, lens switch, scrub, command), desktop and laptop | Visible response ≤ 100 ms; interaction to next paint ≤ 200 ms |
-| Engine state to screen, 1× playback | ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network) |
+| Engine state to screen, 1× playback | First visible change ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network). The frame is shown whole one tick later by design, because the view interpolates between the two latest frames (§4.3); that figure is reported (owner decision, 2026-09-28) |
 | Time to interactive, desktop and laptop | ≤ 3 s |
 | Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
 | Phone | Best-effort: the picture renders and the guided opening plays. Measured and reported, never gated. No design choice is made for the phone's sake: it gets reduced fidelity through device-sized settings (resolution, look-ahead window), never a smaller system (owner decision, 2026-09-27). Full operator interaction targets desktop and laptop |
 | WASM size, gzipped | ≤ 1.5 MB |
 | Terrain tile | ≤ 5 MB |
-| Seek to any tick | ≤ 500 ms |
+| Seek to any simulated tick | ≤ 500 ms, with a visible preview ≤ 100 ms. Seeking beyond the simulated horizon is bounded by simulation speed and shows its progress; the time for the look-ahead to cover the run is measured and reported per machine (owner decision, 2026-09-28) |
 | Scale probe (headless, 200 and 500 drones) | Reported, not gated |
 
 ### 8.3 CI
