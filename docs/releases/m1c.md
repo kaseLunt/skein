@@ -1,14 +1,16 @@
 # M1c Operator View — release note
 
 Internal increment of M1 Custody. Source: `da2e3a6`, where every timing below was measured (the next
-commit, `ccf617e`, changes only code comments), on Intel(R) Core(TM) Ultra 7 265KF (20 cores),
-NVIDIA GeForce RTX 5070, 68,414,750,720 bytes RAM (~63.7 GiB), with a 2560 × 1440 display at 359 Hz,
-on 2026-09-27; the browser figures come from headed Chromium (`Chrome/153.0.8010.12`). Other
-applications used about one and a half of the 20 cores during the timed runs (per-process CPU time);
-Valley Watch (M0), whose code M1c does not change, benched at 333.35 µs against M1b's 333.98 µs, so
-the machine compares with M1b's. An earlier pass, taken while a game used about four cores, was
-discarded. Timings vary between runs; every other figure is exact, and every figure is truncated,
-never rounded up. Without operator inputs, M1c changes no custody behaviour: apart from
+commit, `ccf617e`, corrects four code comments and changes no code), on Intel(R) Core(TM) Ultra 7
+265KF (20 cores), NVIDIA GeForce RTX 5070, 68,414,750,720 bytes RAM (~63.7 GiB), with a 2560 × 1440
+display at 359 Hz, on 2026-09-27; the browser figures come from headed Chromium
+(`Chrome/153.0.8010.12`). The machine's load was checked once, at 19:54, just before the timed runs:
+two other applications used 0.96 and 0.30 of a core (per-process CPU over 5 s), and total processor
+time was 14.7–26.4 % of the 20 cores (`typeperf`). Valley Watch (M0), whose code M1c does not
+change, benched at 336.59 µs in a check run and 333.35 µs in the timed run, both within 1 % of M1b's
+333.98 µs, so the machine compares with M1b's. An earlier pass, taken while a game used about four
+cores, was discarded. Timings vary between runs; every other figure is exact, and every figure is
+truncated, never rounded up. Without operator inputs, M1c changes no custody behaviour: apart from
 `final_digest`, every committed metric is the same as at M1b (`git diff 069b334 -- docs/metrics`
 shows only the six `final_digest` lines).
 
@@ -81,8 +83,8 @@ shows only the six `final_digest` lines).
 - **Three lenses** (spec §7.3):
   - **Operator picture** draws what the ground station has: its tracks, its fleet picture
     (heartbeats dead-reckoned to the tick) and the custody links resolved against its tracks. It
-    draws no vehicle. Two things come from drone state, and are named limits: drone activity and the
-    links themselves, and the selected drone's footprint (Honest limits).
+    draws no vehicle. Two named exceptions come from drone state: drone activity and the custody
+    links (departure 5), and the selected drone's footprint (Honest limits).
   - **Truth** adds a grey ghost, haloed like every symbol, at each true vehicle, and an error line
     to the track the evaluator pairs it with under the custody rule.
   - **View as Dnn** draws only the drone query: its confirmed tracks predicted to the display tick,
@@ -135,8 +137,9 @@ shows only the six `final_digest` lines).
   watch area with fewer than three vertices or a priority outside (0, 100]; an input for a tick
   after the run's last; and a live high-priority input (set or clear) for a track the operator
   picture no longer holds, for example one just renamed. The draw tool keeps every vertex on the
-  tile. `W` at the run's last tick, `3` with no drone selected, `H` with no track selected and View
-  as while drawing each say at once why nothing happens (`tests/intent.rs`;
+  tile. `W` pressed at the run's last tick, `3` with no drone selected, `H` with no track selected
+  and View as while drawing each say at once why nothing happens; one exception, an outline still
+  open when the run ends, is a named limit (`tests/intent.rs`;
   `a_high_priority_track_draws_a_second_custodian`;
   `the_engine_refuses_an_input_the_run_would_never_apply`;
   `a_priority_input_naming_a_track_the_picture_no_longer_holds_is_refused`;
@@ -280,6 +283,10 @@ fixed or recorded before this release note, in 13 commits (`770e232`..`da2e3a6`)
   - Recorded: parity never renames or drops a high-priority track (native tests cover it);
     wording on CBBA's shared task list and on both directions of the identity limit (the study
     note, and Honest limits).
+- **Fix-wave review** (scoped, `c6ce573..da2e3a6`): Approved; 0 Critical, 0 Important, 2 Minor.
+  Its Minor 2, four inaccurate code comments about the query's tick and the input check, was fixed
+  in `ccf617e`. Its Minor 1, the draw tool's end-of-run check while an outline is open, is parked
+  for M1d (Honest limits).
 
 Gates at `da2e3a6`: `cargo test --workspace` 265 passed, 2 ignored; `npx vitest run` 329 passed in
 43 files; `npm run smoke` 23 passed; parity six of six with the same final digests as before the
@@ -429,8 +436,8 @@ Watch (M1): 1,114,015 bytes (M1b: 1,111,624); Valley Watch (M0): 109,321 bytes (
   station's keeps the vehicle's area priority, so for that drone high priority adds no second slot
   (`a_drone_raises_a_high_priority_track_that_carries_the_stations_identity`); in the Crossing
   parity case, high priority on (2, 5) changes no drone's behaviour for that reason, and the test
-  asserts it. The same matching can also go the other way: a drone whose identity names a different
-  vehicle from the station's gives that other vehicle two slots. M1c makes the missing custodian
+  asserts it. The same matching can also go the other way, giving two slots to a different vehicle
+  that a drone knows under the station's identity. M1c makes the missing custodian
   visible: the track panel shows `custodians N of M` in amber whenever a track has fewer custodians
   than slots, as a natural run shows for a two-slot track in Junction watch
   (`m1c/valley-watch-two-slot-track.png`: T12.28, `custodians 1 of 2`). The identity-collision
@@ -501,6 +508,10 @@ Watch (M1): 1,114,015 bytes (M1b: 1,111,624); Valley Watch (M0): 109,321 bytes (
     (M1d);
   - the test hooks (`window.__skein*`) ship in production builds: gate them before a public URL
     (M1d);
+  - the draw tool's end-of-run check misfires if the run ends while an outline is open, since
+    drawing does not pause playback: `W` pressed again says the area is refused while the tool
+    stays open, and placing the outline gets the engine's refusal, worded in ticks, after the whole
+    outline is drawn (M1d; fix-wave review);
   - the Truth ghost in 3D was not audited (M1d re-audit);
   - the fixture guard is advisory: a new enum variant must be given a match arm beside the samples,
     which prompts a sample, but nothing enforces the sample itself (M2, which adds message types);
@@ -529,7 +540,8 @@ regenerate them. Later runs wrote to the same paths, so those files now show the
   - Vercel preview configuration and a documented local preview command, with the test hooks gated;
   - the cold-visitor run and its five-second test, then a readability re-audit; the font decision;
     mission-area prominence together with the area fill; the coverage tint in the Picture lens;
-  - badge hysteresis, the branch notice as chrome, and the smaller review items above;
+  - badge hysteresis, the branch notice as chrome, the draw tool's end-of-run check while an
+    outline is open, and the smaller review items above;
   - the M1 release note and study note.
 - **M2:**
   - identity collisions and the custody-link residual, with high priority resolved across
