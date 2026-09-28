@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 // Runs a scenario in the WASM build and writes its per-tick digest stream. Also checks that
-// resuming from a mid-run snapshot reproduces the final digest.
+// resuming from a mid-run snapshot reproduces the digest of every later tick. The final digest
+// alone is not enough: a restore that swaps drones' coverage grids diverges at once, but merging
+// gossip takes the maximum, so the grids converge again by the end.
 // Usage: node tools/parity/run-wasm.mjs --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -49,10 +51,13 @@ for (let i = 1; i <= ticks; i++) {
 if (snapshot) {
   const resumed = new WasmSim(scenarioJson, headerJson, heights, roadsJson, seed);
   resumed.loadSnapshot(snapshot);
-  resumed.stepN(ticks - mid);
-  if (resumed.digestHex() !== digests[ticks - 1]) {
-    console.error(`restore mismatch: resumed ${resumed.digestHex()} vs ${digests[ticks - 1]}`);
-    process.exit(1);
+  for (let i = mid + 1; i <= ticks; i++) {
+    resumed.step();
+    const d = resumed.digestHex();
+    if (d !== digests[i - 1]) {
+      console.error(`restore mismatch at tick ${i} (resumed at ${mid}): ${d} vs ${digests[i - 1]}`);
+      process.exit(1);
+    }
   }
 }
 writeFileSync(a.out, JSON.stringify({ scenario: sim.scenarioName(), seed: a.seed, ticks, digests }));
