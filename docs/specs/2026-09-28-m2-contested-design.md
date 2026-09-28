@@ -562,7 +562,9 @@ renames:
   once.
 - A group left without an id takes its lowest member id that is neither a current group's id nor the
   group of any task not yet withdrawn. If there is none, it takes the next value of a station group-id
-  counter that starts above the fleet's largest drone id and never reuses a value.
+  counter that starts above the fleet's largest drone id and never reuses a value. Leftover groups
+  are handled in ascending order of their lowest member id, which fixes the order in which they take
+  member ids and counter values.
 
 **Tasks and their withdrawal.** A task is `RelayTask { id, slot, group, members, point, agl }`:
 - its `id` comes from a station task-id counter that never reuses a value;
@@ -578,11 +580,17 @@ station lists a task until it is withdrawn. A task is withdrawn in only two ways
 
 A rename, merge, dissolution or re-plan never withdraws a task; a task can still lapse unheld.
 
-**Standing plans.** The station plans a group that has no task, and re-plans it only when:
+**Standing plans.** The station plans a group that has no task, unless bounded re-planning (below)
+holds it back: the two-failure stop and the 60 s lapse wait take precedence. It re-plans a group only
+when:
 - a task lapses unheld;
 - every holder of the group's plan has reached its point (within 50 m), and the group is still cut off
   10 s after the last arrival (the plan has *failed*); or
 - the group's membership changes.
+
+A plan is *empty* when it emits no task: A → T is already predicted linked, or no chain of ≤ 3 relays
+exists. After an empty plan the anchor is re-chosen at the next plan, and a second consecutive empty
+plan counts as a failure.
 
 A re-plan keeps a held task whose new point in the same slot lies within 250 m (one lattice step) of
 its old point, keeping the old point, the id and the holder. A held task that the re-plan omits enters
@@ -590,13 +598,18 @@ release at once, without waiting for the trigger (§7.3), since it no longer bel
 does an *orphaned* task, whose group was merged into a group that inherited a different id, or
 dissolved. Such a task still leaves only through release's connectivity check, decaying over 30 s.
 
-**Bounded re-planning** (D8, refined), so that a chain cannot walk:
+**Bounded re-planning** (D8, refined). The kept anchor is a node, not a position, so the chain follows
+that node's motion rather than re-anchoring, and the two-failure stop bounds how far a failing chain
+can move:
 - **The anchor stays.** A group's anchor (below) is kept from plan to plan while it stays in the
-  station's two-way component and is not a helper. Only then is a new one chosen.
-- **Failed plans stop.** After a group's second failed plan, its tasks enter release, and the group is
-  left to the climb (§7.4) until its membership changes.
+  station's two-way component and is not a helper, and until an empty plan. Only then is a new one
+  chosen.
+- **Failed plans stop.** After a group's second failed plan (a failure being a failed plan or a second
+  consecutive empty one), its tasks enter release, and the group is left to the climb (§7.4) until its
+  membership changes. A membership change resets the failure count.
 - **Lapses pause.** After two unheld lapses of a group's plan, the station waits 60 s before
-  re-planning it.
+  re-planning it. The lapse count restarts when the wait begins, and the wait simply runs out; a
+  membership change does not end it.
 
 **Scheduling.** Groups are planned largest first, ties to the lower group id, sharing the per-tick
 evaluation budget below. A run in progress is not preempted; it completes within 25 ticks. A run whose
@@ -606,9 +619,9 @@ group's membership changes is abandoned, and the group is planned afresh.
 2010):
 1. **Anchor and target.** The anchor A is the node in the station's two-way component nearest the
    group that is not a helper (§7.3): the station, or a drone at its last heartbeat, ties to the lower
-   id. It is chosen at the group's first plan, and again only when the kept anchor leaves the component
-   or becomes a helper. The target T is the member nearest A, ties to the lower id. If A → T is itself predicted linked,
-   nothing is emitted and the climb (§7.4) acts.
+   id. It is chosen at the group's first plan, and again only after an empty plan or when the kept
+   anchor leaves the component or becomes a helper. The target T is the member nearest A, ties to the
+   lower id. If A → T is itself predicted linked, the plan is empty and the climb (§7.4) acts.
 2. **Lattice:** points 250 m apart along A→T in five lanes (0, ±250 m, ±500 m), at 400 m AGL
    (*proposed*, D5).
 3. **Search:** a widest-path BFS from A over predicted two-way links, using the planning model (§3.6)
@@ -632,14 +645,16 @@ group's membership changes is abandoned, and the group is planned afresh.
      state lives in `SimState`. At the per-group cap the planner emits the best complete chain found,
      else nothing, and the evaluator counts the run as `capped`.
 4. **Emit** 1–3 tasks into `RelayPlan { seq, tasks, bridges, release }`, which is broadcast every 5 s
-   while non-empty. With no chain of ≤ 3 relays, nothing is emitted, and the stranded side's climb
+   while non-empty. With no chain of ≤ 3 relays the plan is empty, and the stranded side's climb
    (§7.4) is the only move.
 
 **Hops shorten under jamming by construction:** measured NI raises the signal needed, so predicted
 links shrink to §6.2's burn-through ratio and the chain gains relays, without the planner ever using
 a jammer's site. **(est.)** 80 evaluations cost 0.08–0.16 ms native, only in ticks while a run is
-active; a full 2,000-evaluation run spans 25 ticks (2.5 s). Averaged, planning costs under 0.02 ms per
-tick.
+active; a full 2,000-evaluation run spans 25 ticks (2.5 s). A group re-planned at every 5 s grouping,
+as after empty plans, costs at most 2,000 evaluations per 5 s (0.04–0.08 ms per tick), and the
+failure stop ends that within four plans, about 20 s. Averaged over a run, planning costs under
+0.02 ms per tick; the probe reports it.
 
 ### 7.3 Bridges, release and thrash
 
@@ -982,7 +997,8 @@ the evaluator's attribution.
 **Scope:** relay tasks, the chain planner with standing plans, bridges and triggered one-at-a-time
 release with the climbers' own-link check; the stranded-side climb;
 Stranded and the headline on Valley Watch (contested); the M2 release note and study note; the
-main-spec amendments (§19) and the roadmap.
+roadmap. The main-spec amendments (§19) are already applied, so M2d only corrects them if the build
+departs from this spec.
 
 **Exit criteria:**
 - The reconnect and custody-under-contest gates are set from their first baselines and pass; the other
@@ -1162,7 +1178,11 @@ bibliographic details confirmed by search or from memory; the link was not opene
 
 ## 19. Amendments to the main spec
 
-This document does not edit the main spec. M2d applies these edits (§14), by main-spec section:
+**Applied on 2026-09-28**, in each main-spec section named: §2 (content boundary), §3 (the M2 row
+and the note below the table), §4.1, §4.2, §4.3 (frame layers, `SimTransport`, seek and replay,
+channels), §5.1, §5.3 (the mast row), §5.4, §5.5, §6.3, §6.4, §6.5, §6.7, §6.8, §6.9, §6.10, §7.2,
+§7.3, §7.4, §7.5, §7.6, §8.1, §8.2, §9 (validation), §12 (the reuse table and its note), §14 and §15.
+§10 is unchanged. Each edit points back to this spec for detail. The list as agreed:
 1. **§2, content boundary,** gains: "Jammers are environmental and adversary comms effects. Skein
    measures where comms are degraded, never estimates an emitter's position, and does no
    counter-jamming."
