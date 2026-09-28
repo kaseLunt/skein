@@ -77,7 +77,7 @@ closes M1. On 2026-09-27 the owner slimmed M1d to the work that gets harder the 
 the release presentation moves to M7, where the application-ready release is, and the
 operator-layer leftovers move to M3 (spec §3, §13 amended).
 
-**Goal.** Seeking meets its §8.2 budgets. Snapshots are small enough for the phone. Every §8.2
+**Goal.** Seeking meets its §8.2 budgets. Snapshots are sized for the laptop. Every §8.2
 budget is measured on the three reference machines and met or recorded as missed, so each later
 milestone can catch its own regressions. A cold visitor, on a local preview, passes the five-second
 test. The M1 release note checks every §13 exit criterion against its evidence.
@@ -90,7 +90,8 @@ Outline, about four tasks:
 2. **Snapshot size.** Shrink the coverage grids that dominate the 1.1 MB snapshot, measured
    (`wasm-tick.mjs` `snapshotBytes`, and parity).
 3. **The missing §8.2 probes.** `perf.spec.ts` unchanged on a mid-range laptop with integrated
-   graphics and on a phone; engine state to screen at 1×; largest contentful paint and layout shift;
+   graphics, the target that matters, and a best-effort phone check (reported, never gated, never a
+   design constraint); engine state to screen at 1×; largest contentful paint and layout shift;
    time to interactive on the laptop, with the two costs the desktop hides (the per-frame copy of
    the event list, the label layer's text measurement). Axe contrast checks on the running app
    (`@axe-core/playwright`, owner decision 2026-09-27).

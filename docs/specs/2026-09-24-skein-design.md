@@ -547,7 +547,7 @@ M1c on.
 | Engine state to screen, 1× playback | ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network) |
 | Time to interactive, desktop and laptop | ≤ 3 s |
 | Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
-| Phone | The picture renders and the guided opening plays; full operator interaction targets desktop and laptop |
+| Phone | Best-effort: the picture renders and the guided opening plays. Measured and reported, never gated. No design choice is made for the phone's sake: it gets reduced fidelity through device-sized settings (resolution, look-ahead window), never a smaller system (owner decision, 2026-09-27). Full operator interaction targets desktop and laptop |
 | WASM size, gzipped | ≤ 1.5 MB |
 | Terrain tile | ≤ 5 MB |
 | Seek to any tick | ≤ 500 ms |
