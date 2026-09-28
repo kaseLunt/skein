@@ -473,8 +473,8 @@ Watch (M1): 1,114,015 bytes (M1b: 1,111,624); Valley Watch (M0): 109,321 bytes (
   costs the desktop hides are for M1d's laptop measurement: the store copies the event list on each
   frame that brings events, and the label layer measures each new text in the DOM.
 - **No axe check on the running app** (spec §8.1). Adding `@axe-core/playwright`, which spec §10
-  lists but the repository does not install, was deferred to M1d by a controller ruling, as an
-  owner decision. Contrast is computed from the palette tokens; on rendered pixels only the
+  lists but the repository does not install, is deferred to M1d: the owner decided on 2026-09-27
+  to add it there. Contrast is computed from the palette tokens; on rendered pixels only the
   auditor's spot measurements checked it.
 - **Fonts.** No font is bundled (owner decision). Where Inter is not installed, the app renders in
   the system UI font; the readability checks measure what renders.
@@ -534,7 +534,7 @@ regenerate them. Later runs wrote to the same paths, so those files now show the
   - look-ahead snapshots, thinned with distance from the playhead, and a scrub that shows the
     nearest snapshot at once; smaller snapshots;
   - the §8.2 probes on the laptop and the phone, engine state to screen, LCP and CLS; axe on the
-    running app (an owner decision);
+    running app (the owner's decision, 2026-09-27);
   - removing a watch area;
   - the "About the model" panel, the README with a GIF, and the architecture diagram;
   - Vercel preview configuration and a documented local preview command, with the test hooks gated;

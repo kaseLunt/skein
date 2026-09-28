@@ -33,8 +33,8 @@ when the previous one is nearly done; this table keeps all of them in view until
 - Seek ahead of simulated time misses the 500 ms budget since M1a, snapshots are 1,114,015 bytes,
   and M1c's scrub misses the 100 ms response budget (see the M1c release note): fix in M1d with
   look-ahead snapshots that are also thinned.
-- Axe contrast checks on the running app (spec §8.1): adding `@axe-core/playwright` (listed in spec
-  §10, not yet installed) is an owner decision for M1d (controller ruling, 2026-09-26). M1c checks
+- ~~Axe contrast checks on the running app (spec §8.1)~~ — decided by the owner on 2026-09-27: M1d
+  adds `@axe-core/playwright` (listed in spec §10) and runs it on the running app. M1c checks
   contrast from the palette tokens; on rendered pixels only the readability auditor's spot
   measurements checked it.
 - A bundled font: M1d decides after the cold visitor's run whether to self-host Inter.
@@ -68,7 +68,7 @@ when the previous one is nearly done; this table keeps all of them in view until
   ruling, 2026-09-26).
 - ~~Removing a watch area (final review of M1c)~~ — a named limit in M1c, built in M1d: removal
   needs a way to select an area and a new input; until then, seeking back and branching is the only
-  way (controller ruling, 2026-09-27).
+  way (controller ruling, confirmed by the owner on 2026-09-27).
 
 ## Next plan: M1d Release
 
@@ -92,7 +92,8 @@ Outline, about nine tasks:
 3. **The missing §8.2 probes.** `perf.spec.ts` unchanged on a mid-range laptop with integrated
    graphics and on a phone; engine state to screen at 1×; largest contentful paint and layout shift;
    time to interactive on the laptop, with the two costs the desktop hides (the per-frame copy of
-   the event list, the label layer's text measurement). Decide axe on the running app.
+   the event list, the label layer's text measurement). Axe contrast checks on the running app
+  (`@axe-core/playwright`, owner decision 2026-09-27).
 4. **"About the model" panel.** The §6.9 simplifications, the custody rule and the information
    boundary, each citing its test, opened from the HUD like the keys overlay. With it, removing a
    watch area: selecting an area, and a new input the station applies.
@@ -124,4 +125,4 @@ Outline, about nine tasks:
 - M4: the drone query's position from the drone's own navigation state.
 - M5: transit-aware positioning (or later); the evaluator's in-area weighting for operator areas.
 
-**Owner gates:** the first public URL; the font asset if the cold visitor's run calls for it; axe.
+**Owner gates:** the first public URL; the font asset if the cold visitor's run calls for it.
