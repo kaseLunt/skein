@@ -57,9 +57,23 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ pending: [], curr: frameWith(3102, true) });
     press('h');
     expect(send.mock.calls[1]).toEqual([trackPriorityInput({ origin: 4, seq: 7 }, false)]);
-    // Nothing selected, or a drone: nothing sent.
-    useStore.setState({ pending: [], selection: { kind: 'drone', id: 3 } });
+    // Nothing selected, or a drone: nothing sent, and a notice says why (M11).
+    useStore.setState({ pending: [], selection: { kind: 'drone', id: 3 }, toast: null });
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().toast).toBe('High priority needs a selected track');
+    useStore.setState({ selection: null, toast: null });
+    press('h');
+    expect(useStore.getState().toast).toBe('High priority needs a selected track');
+    // A track the picture no longer holds at this tick: nothing sent, and the notice names it.
+    useStore.setState({ selection: { kind: 'track', origin: 9, seq: 9 }, toast: null });
+    press('h');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().toast).toBe('High priority: T9.9 is not in the operator picture at this tick');
+  });
+
+  test('3 with no drone selected says why rather than doing nothing (M11)', () => {
+    press('3');
+    expect([useStore.getState().lens, useStore.getState().toast]).toEqual(['picture', 'View as needs a selected drone: select one first']);
   });
 });

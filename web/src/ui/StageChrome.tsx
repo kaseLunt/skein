@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { useStore } from '../state/store';
+import { runEnded, useStore } from '../state/store';
 import { LensSwitch, lensTag } from './LensSwitch';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
@@ -27,6 +27,8 @@ export function StageChrome() {
   const viewDrone = useStore((s) => s.viewDrone);
   const drawing = useStore((s) => s.drawing);
   const setDrawing = useStore((s) => s.setDrawing);
+  // At the run's last tick nothing drawn could be applied (`runEnded`): the button is off, and says why.
+  const ended = useStore(runEnded);
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
@@ -78,8 +80,9 @@ export function StageChrome() {
         type="button"
         className="draw-button"
         aria-pressed={drawing}
+        disabled={ended && !drawing}
         onClick={() => setDrawing(!drawing)}
-        title="Draw a priority watch area (W)"
+        title={ended && !drawing ? 'The run has ended: nothing more can be applied' : 'Draw a priority watch area (W)'}
         data-chrome
       >
         Watch area

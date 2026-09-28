@@ -3,7 +3,7 @@ import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { followRenames } from './renames';
-import { RATES, applyBranch, useStore } from './store';
+import { RATES, applyBranch, runEnded, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -122,6 +122,8 @@ describe('the store', () => {
     expect(lens()).toEqual({ lens: 'picture', viewDrone: null, viewResult: null });
     s.setLens('view');
     expect(lens().lens).toBe('picture');
+    // Refused with a notice that says why, not in silence (M11).
+    expect(useStore.getState().toast).toBe('View as needs a selected drone: select one first');
     s.setLens('truth');
     s.select({ kind: 'track', origin: 1, seq: 2 });
     s.setLens('view');
@@ -291,6 +293,37 @@ describe('the store', () => {
     s.setDrawing(true);
     s.setSession(transportWith(() => Promise.resolve(1)), {} as SessionInfo);
     expect([useStore.getState().drawing, useStore.getState().pending]).toEqual([false, []]);
+  });
+
+  test('View as is refused while a watch area is being drawn: the outline would vanish from the stage (M12)', () => {
+    const s = useStore.getState();
+    s.select({ kind: 'drone', id: 7 });
+    s.setDrawing(true);
+    s.setLens('view');
+    const t = useStore.getState();
+    expect([t.lens, t.viewDrone, t.drawing]).toEqual(['picture', null, true]);
+    expect(t.toast).toBe('View as is off while drawing a watch area: place it or press Esc first');
+    // Truth draws the operator's areas too: allowed, and drawing goes on.
+    s.setLens('truth');
+    expect([useStore.getState().lens, useStore.getState().drawing]).toEqual(['truth', true]);
+    s.setDrawing(false);
+    s.setLens('view');
+    expect(useStore.getState().lens).toBe('view');
+  });
+
+  test("at the run's last tick drawing a watch area is refused at once: nothing drawn now could be applied (M11)", () => {
+    const s = useStore.getState();
+    useStore.setState({ session: { durationTicks: 12000, tickHz: 10 } as SessionInfo });
+    s.receiveFrame(frame(11999), 0);
+    expect(runEnded(useStore.getState())).toBe(false);
+    s.setDrawing(true);
+    expect(useStore.getState().drawing).toBe(true);
+    s.setDrawing(false);
+    s.receiveFrame(frame(12000), 100);
+    expect(runEnded(useStore.getState())).toBe(true);
+    s.setDrawing(true);
+    expect(useStore.getState().drawing).toBe(false);
+    expect(useStore.getState().toast).toBe('Watch area refused: the run ends at 20:00, so nothing more can be applied');
   });
 
   test('NIS samples: one per new tick for the queried drone, afresh for another drone or a new selection', () => {

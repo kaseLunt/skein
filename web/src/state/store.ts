@@ -72,8 +72,9 @@ export interface SkeinState {
   /** Drawing a priority watch area on the map (`DrawTool`). */
   drawing: boolean;
   /**
-   * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where
-   * the area drawn shows pending (Truth draws the operator's areas too, and stays).
+   * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where the
+   * area drawn shows pending (Truth draws the operator's areas too, and stays). Refused with a
+   * notice at the run's last tick (`runEnded`).
    */
   setDrawing(on: boolean): void;
   /** Whether the keyboard shortcuts are listed (`?`). */
@@ -98,7 +99,10 @@ export interface SkeinState {
   /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
   viewDrone: number | null;
   viewResult: DroneViewResult | null;
-  /** Switch lens; View as takes the selected drone (or keeps the one it shows) and is refused without one. */
+  /**
+   * Switch lens; View as takes the selected drone (or keeps the one it shows), and is refused with a
+   * notice without one or while drawing.
+   */
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
@@ -152,6 +156,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   drawing: false,
   setDrawing: (on) => {
+    // At the run's last tick nothing drawn could be applied: refused at once, not after the drawing.
+    if (on && runEnded(get())) {
+      get().showToast(refusedAtEnd('Watch area', get()));
+      return;
+    }
     if (on && get().lens === 'view') get().setLens('picture');
     set(on ? { drawing: true, viewMode: 'map' } : { drawing: false });
   },
@@ -187,9 +196,18 @@ export const useStore = create<SkeinState>()((set, get) => ({
       set({ lens, viewDrone: null, viewResult: null });
       return;
     }
-    const { selection, viewDrone, viewResult } = get();
+    const { selection, viewDrone, viewResult, drawing } = get();
+    // View as draws one drone's knowledge, where the outline being drawn would vanish (M12): refused
+    // while drawing, as drawing from View as returns to the operator picture.
+    if (drawing) {
+      get().showToast('View as is off while drawing a watch area: place it or press Esc first');
+      return;
+    }
     const id = selection?.kind === 'drone' ? selection.id : viewDrone;
-    if (id === null) return;
+    if (id === null) {
+      get().showToast('View as needs a selected drone: select one first');
+      return;
+    }
     set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
   },
   setViewResult: (viewResult) => set({ viewResult }),
@@ -245,6 +263,20 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
+
+/**
+ * Whether the run has reached its last tick: an input now would be for a tick the run never steps
+ * to, which the engine refuses (`InputAfterEnd`). The view refuses what would come to that at once.
+ */
+export function runEnded(s: Pick<SkeinState, 'curr' | 'session'>): boolean {
+  return s.curr !== null && s.session !== null && s.curr.tick >= s.session.durationTicks;
+}
+
+/** The notice for an input `what` refused at the run's end, in the clock the view shows. */
+export function refusedAtEnd(what: string, s: Pick<SkeinState, 'session'>): string {
+  const end = formatClock(s.session?.durationTicks ?? 0, s.session?.tickHz ?? 10);
+  return `${what} refused: the run ends at ${end}, so nothing more can be applied`;
+}
 
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The

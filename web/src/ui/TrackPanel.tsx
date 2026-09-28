@@ -3,7 +3,7 @@ import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { FRESH_S, STALE_S, staleness } from '../scene/palette';
 import { usableInfo } from '../state/queryRule';
-import { type SkeinState, useStore } from '../state/store';
+import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
@@ -14,14 +14,28 @@ import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
 /**
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
  * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
- * until it applies it; while one is pending for the track, nothing more is sent.
+ * until it applies it; while one is pending for the track, nothing more is sent (the button says
+ * Pending…). Without a selected track, or with one the picture does not hold at this tick, or at the
+ * run's last tick, a notice says why nothing was sent.
  */
 export function toggleHighPriority(): void {
   const s = useStore.getState();
   const { selection, curr, sendInput } = s;
-  if (selection?.kind !== 'track' || !curr || waitingFor(s, selection.origin, selection.seq)) return;
+  if (selection?.kind !== 'track') {
+    s.showToast('High priority needs a selected track');
+    return;
+  }
+  if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
   const high = trackHigh(curr, selection.origin, selection.seq);
-  if (high !== null) void sendInput(trackPriorityInput(selection, !high));
+  if (high === null) {
+    s.showToast(`High priority: T${selection.origin}.${selection.seq} is not in the operator picture at this tick`);
+    return;
+  }
+  if (runEnded(s)) {
+    s.showToast(refusedAtEnd('High priority', s));
+    return;
+  }
+  void sendInput(trackPriorityInput(selection, !high));
 }
 
 /** Whether a priority input for track (origin, seq), as the frame shown names it, is pending. */

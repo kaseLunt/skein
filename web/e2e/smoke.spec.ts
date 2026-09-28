@@ -674,9 +674,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // One ghost per true vehicle.
   await expect.poll(async () => (await kinds()).ghosts).toBe(12);
-  // View as needs a selected drone: without one the key does nothing.
+  // View as needs a selected drone: without one the key changes nothing, and a notice says why.
   await page.keyboard.press('3');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
@@ -691,8 +692,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     return v!.view.tracks.filter((t) => t.confirmed).map((t) => `${t.id.origin}.${t.id.seq}`).sort();
   }, drone);
   expect(shown.ids).toEqual(own);
-  // The panel stays the operator's instrument, and says so; the footprint it toggles is not drawn.
-  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
+  // The drone panel is the drone's own record, and says so; the footprint it toggles is not drawn.
+  await expect(page.getByTestId('panel-lens')).toHaveText(`D${drone}'s own record`);
   await expect(page.getByTestId('show-footprint')).toBeDisabled();
   // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
   // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
@@ -869,6 +870,23 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(end.pending).toBe(0);
   await expect(page.getByTestId('toast')).toHaveText(
     `High priority refused: the run ends at tick ${end.tick}; an input for tick ${end.tick + 1} would never be applied`,
+  );
+  // There the view refuses a watch area at once, before anything is drawn, and its button is off.
+  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  await page.keyboard.press('w');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  await expect(page.getByTestId('toast')).toHaveText(/^Watch area refused: the run ends at \d\d:\d\d, so nothing more can be applied$/);
+  // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
+  // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
+  const gone = await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1000);
+    await s.sendInput(input);
+    return window.__skeinStore.getState().pending.length;
+  }, trackPriorityInput({ origin: 999, seq: 999 }, true));
+  expect(gone).toBe(0);
+  await expect(page.getByTestId('toast')).toHaveText(
+    'High priority refused: invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped',
   );
 });
 

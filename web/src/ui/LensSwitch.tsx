@@ -29,13 +29,15 @@ export function lensTag(lens: Lens, drone: number | null): string {
 /**
  * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
  * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
- * as takes the selected drone and is disabled without one.
+ * as takes the selected drone, and is disabled without one or while a watch area is drawn.
  */
 export function LensSwitch() {
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
   const selected = useStore((s) => (s.selection?.kind === 'drone' ? s.selection.id : null));
   const setLens = useStore((s) => s.setLens);
+  // View as is off while a watch area is drawn: the outline would vanish from its stage (M12).
+  const drawing = useStore((s) => s.drawing);
   useViewQuery();
   const drone = lens === 'view' ? viewDrone : selected;
   return (
@@ -46,7 +48,13 @@ export function LensSwitch() {
       <button type="button" aria-pressed={lens === 'truth'} onClick={() => setLens('truth')} title="Truth (2)">
         Truth
       </button>
-      <button type="button" aria-pressed={lens === 'view'} disabled={drone === null} onClick={() => setLens('view')} title="View as the selected drone (3)">
+      <button
+        type="button"
+        aria-pressed={lens === 'view'}
+        disabled={drone === null || drawing}
+        onClick={() => setLens('view')}
+        title={drawing ? 'View as is off while drawing a watch area (Esc cancels it)' : 'View as the selected drone (3)'}
+      >
         View as {drone === null ? '—' : `D${drone}`}
       </button>
     </div>
