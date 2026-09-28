@@ -7,7 +7,7 @@ import { formatClock } from './format';
 import { appliedAreas } from './intent';
 import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { useSampled } from './useSampled';
+import { FIGURE_HZ, useSampled } from './useSampled';
 
 const CHIP: Record<Activity, string> = {
   Idle: 'IDLE',
@@ -48,8 +48,8 @@ export function DronePanel({ id }: { id: number }) {
   // The View-as stage draws the drone query alone, so no footprint there to show.
   const viewing = useStore((s) => s.lens === 'view');
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
-  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
-  const events = useSampled(() => useStore.getState().events, 2);
+  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, FIGURE_HZ);
+  const events = useSampled(() => useStore.getState().events, FIGURE_HZ);
   // The mission areas at the tick: the scenario's, and the watch areas the operator drew by then (spec §7.5).
   const areas = useMemo(() => [...(session.scenario.areas ?? []), ...appliedAreas(events, tick)], [session, events, tick]);
   if (!info) {

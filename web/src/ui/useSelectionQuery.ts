@@ -2,9 +2,8 @@ import { useEffect, useRef } from 'react';
 import { type Selection, useStore } from '../state/store';
 import { LINK, LINK_STRIDE } from '../transport/frame';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
+import { FIGURE_HZ } from './useSampled';
 
-/** A queried drone is asked again this often, Hz (spec §9 rule 7: the panel's figures at 2 Hz). */
-export const QUERY_HZ = 2;
 
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
@@ -112,7 +111,8 @@ export class QueryPoller<K extends QueryKind> {
 }
 
 /**
- * Run a `QueryPoller` while the component is mounted: at `hz`, and at once whenever the store
+ * Run a `QueryPoller` while the component is mounted: at `hz` (the panel's figures' rate by default,
+ * `FIGURE_HZ`), and at once whenever the store
  * changes what `subject` names or what `watch` returns. `subject`, `deliver` and `watch` are held
  * in a ref refreshed after every render, so the latest ones are used even if a caller passes
  * inline closures.
@@ -122,7 +122,7 @@ export function usePolledQuery<K extends QueryKind>(
   subject: () => number | null,
   deliver: (result: QueryResults[K] | null) => void,
   watch?: () => readonly unknown[],
-  hz = QUERY_HZ,
+  hz = FIGURE_HZ,
 ): void {
   const sources = useRef<QuerySources<K>>({ subject, deliver, watch });
   useEffect(() => {

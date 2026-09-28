@@ -5,15 +5,13 @@ import { useStore } from '../state/store';
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX } from './timelineMath';
-import { useSampled } from './useSampled';
+import { FIGURE_HZ, useSampled } from './useSampled';
 
 /** The strip's height and each mark's, CSS px. */
 const HEIGHT_PX = 12;
 const MARK_H_PX = 8;
 /** A hover names the nearest mark within this many px. */
 const HOVER_PX = 4;
-/** The simulated band follows the horizon this often, Hz: as the labels' figures (spec §9 rule 7). */
-const HORIZON_HZ = 2;
 
 /** Each mark's colour: its meaning in the palette. */
 const INK: Record<Mark, string> = {
@@ -89,7 +87,8 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
  * beyond it nothing is known yet. Sampled at 2 Hz.
  */
 function Simulated({ duration }: { duration: number }) {
-  const horizon = useSampled(() => useStore.getState().horizon, HORIZON_HZ);
+  // The simulated band follows the horizon at the figures' rate (spec §9 rule 7).
+  const horizon = useSampled(() => useStore.getState().horizon, FIGURE_HZ);
   const f = Math.min(1, horizon / duration);
   const style = { '--simulated': f.toFixed(4) } as CSSProperties;
   return <div className="simulated" data-testid="simulated" data-horizon={horizon} style={style} />;

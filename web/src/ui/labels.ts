@@ -29,9 +29,6 @@ export const PRIORITY = {
   ghost: 1,
 } as const;
 
-/** Figures in labels change at most twice a second (spec §9 rule 7): text is recomputed on this tick. */
-export const TEXT_REFRESH_MS = 500;
-
 /**
  * How a label is inked: line 2 in the attention colour, the staleness ramp or plain text, or the
  * whole label in truth grey (a truth ghost's: the evaluator's view).

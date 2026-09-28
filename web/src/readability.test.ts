@@ -602,3 +602,49 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
     expect(sizes.filter(tooSmall).map(({ path, decl, px }) => `${path}: ${decl} (${px} px)`)).toEqual([]);
   });
 });
+
+/** The one file that writes the figures' refresh rate (spec §9 rule 7). */
+const CADENCE = 'ui/useSampled.ts';
+
+/** The top-level arguments of each call of `name(` in `text`, as source strings. */
+function callArgs(text: string, name: string): string[][] {
+  const calls: string[][] = [];
+  for (const m of text.matchAll(new RegExp(`\\b${name}\\(`, 'g'))) {
+    const args: string[] = [];
+    let depth = 0;
+    let start = m.index + m[0].length;
+    for (let i = start; i < text.length; i++) {
+      const c = text[i];
+      if (c === '(' || c === '[' || c === '{') depth++;
+      else if ((c === ')' || c === ']' || c === '}') && depth > 0) depth--;
+      else if (c === ')' || (c === ',' && depth === 0)) {
+        args.push(text.slice(start, i).trim());
+        start = i + 1;
+        if (c === ')') break;
+      }
+    }
+    calls.push(args);
+  }
+  return calls;
+}
+
+describe('figure cadence (spec §9 rule 7)', () => {
+  test('the argument reader splits calls at their top level', () => {
+    expect(callArgs('useSampled(() => f(1, 2), FIGURE_HZ, shallowEqual, live);', 'useSampled')).toEqual([['() => f(1, 2)', 'FIGURE_HZ', 'shallowEqual', 'live']]);
+    expect(callArgs('useSampled(() => useStore.getState().curr?.tick ?? 0, 2)', 'useSampled')).toEqual([['() => useStore.getState().curr?.tick ?? 0', '2']]);
+  });
+
+  test('every figure that changes at 2 Hz takes its rate from one constant: no rate or interval is written as a number elsewhere', () => {
+    const found: string[] = [];
+    for (const path of sources().filter(isScript)) {
+      const text = read(path);
+      // A sampled figure's rate is a name, never a number.
+      for (const args of callArgs(text, 'useSampled')) if (/^[\d.]+$/.test(args[1] ?? '')) found.push(`${path}: useSampled(…, ${args[1]})`);
+      if (path === CADENCE) continue;
+      // Nor is a 2 Hz rate, or its 500 ms refresh interval, defined anywhere but the one place.
+      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*2|REFRESH_MS\s*=\s*500)\s*;/g)) found.push(`${path}: ${m[0]}`);
+    }
+    expect(found).toEqual([]);
+    expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 2;/);
+  });
+});

@@ -19,16 +19,10 @@ import {
   unheldTracks,
 } from './hudMath';
 import { PauseIcon, PlayIcon } from './icons';
-import { TEXT_REFRESH_MS } from './labels';
-import { shallowEqual, useSampled } from './useSampled';
+import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
 
 /** The mission clock updates four times a second, the HUD's limit (spec §9 rule 7). */
 const CLOCK_HZ = 4;
-/**
- * The counts and the message rate update twice a second, as the labels' figures do: a count that
- * changes faster (a track handed between drones, a rate to one decimal) cannot be read.
- */
-const FIGURE_HZ = 1000 / TEXT_REFRESH_MS;
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
 /** The one pulse when the custody figure falls, ms (spec §9 rule 8): the CSS animation takes it as `--pulse`. */
@@ -121,6 +115,8 @@ export function Hud() {
   const rate = useStore((s) => s.rate);
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, CLOCK_HZ);
   const history = useRef<MessageSample[]>([]);
+  // The counts and the message rate at `FIGURE_HZ`, as the labels' figures: a count that changes
+  // faster (a track handed between drones, a rate to one decimal) cannot be read.
   const f = useSampled(() => readFigures(history.current), FIGURE_HZ, shallowEqual);
   const jumps = useJumps();
   const previous = useRef<FigureSample | null>(null);

@@ -1,6 +1,16 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 /**
+ * How often changing figures refresh, Hz: spec §9 rule 7 allows at most 2 Hz in labels and 4 Hz in
+ * the HUD, and every figure but the mission clock (4 Hz) keeps to 2 Hz: the labels' text, the HUD's
+ * counts and message rate, the panels' figures, the drone queries behind them and the timeline's
+ * simulated band. The one place the rate is written.
+ */
+export const FIGURE_HZ = 2;
+/** The same cadence as an interval, ms. */
+export const FIGURE_MS = 1000 / FIGURE_HZ;
+
+/**
  * A value read at most `hz` times a second, re-rendering only when it changes (compared with
  * `same`): changing figures update at a limited rate so they do not jitter (spec §9 rule 7), and
  * the frame loop never touches React state. A change of `resampleOn` (a state the caller follows

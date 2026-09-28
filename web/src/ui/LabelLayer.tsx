@@ -9,6 +9,7 @@ import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks'
 import { DIM, trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { droneState } from '../transport/frame';
+import { FIGURE_MS } from './useSampled';
 import type { SessionInfo } from '../transport/types';
 import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
@@ -16,7 +17,6 @@ import {
   BADGE_MIN,
   type LabelText,
   PRIORITY,
-  TEXT_REFRESH_MS,
   type Tier,
   type Tone,
   badgeText,
@@ -70,7 +70,7 @@ export interface LabelState {
   /** Each label's priority before the selection dims it, and 1 where it is dimmed. */
   base: Float32Array;
   dim: Uint8Array;
-  /** Texts by text key, recomputed at most every `TEXT_REFRESH_MS` (null: a drone left to a badge). */
+  /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge). */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
   /** A text's width in label type, whole px. */
@@ -225,7 +225,7 @@ function bucketOf(v: number, n: number): number {
  * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
- * from a cache refreshed every `TEXT_REFRESH_MS`, so figures (ages, altitudes, badge counts)
+ * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
  * change at most twice a second (spec §9 rule 7). Allocates nothing but the texts it makes on a
  * tick or for a new label.
  */
@@ -233,7 +233,7 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
   const b = st.b;
   const selection = f.selection;
   const focused = selection !== null;
-  if (now - st.refreshedAt >= TEXT_REFRESH_MS) {
+  if (now - st.refreshedAt >= FIGURE_MS) {
     st.refreshedAt = now;
     st.cache.clear();
   }
@@ -666,7 +666,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         writeLabels(st, pool, host, tier);
         return;
       }
-      if (stage && now - chromeAt >= TEXT_REFRESH_MS) {
+      if (stage && now - chromeAt >= FIGURE_MS) {
         chromeAt = now;
         readChrome(st, stage, host);
       }

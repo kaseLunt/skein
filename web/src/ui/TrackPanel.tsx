@@ -9,7 +9,7 @@ import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
 import { trackHistory } from './trackHistory';
 import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
-import { shallowEqual, useSampled } from './useSampled';
+import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
 
 /**
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
@@ -73,11 +73,11 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const liveHigh = useStore((s) => trackHigh(s.curr, origin, seq) === true);
   // The figures at 2 Hz, and at once when the HIGH flag changes (the station applied an input), so the
   // HIGH chip and the slot count change with the button (`priorityButton`) before the next paint.
-  const t = useSampled(() => trackSnapshot(useStore.getState().curr, origin, seq), 2, shallowEqual, liveHigh);
+  const t = useSampled(() => trackSnapshot(useStore.getState().curr, origin, seq), FIGURE_HZ, shallowEqual, liveHigh);
   const button = priorityButton({ sent, sampled: t, liveHigh });
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
-  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, 2);
-  const events = useSampled(() => useStore.getState().events, 2);
+  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, FIGURE_HZ);
+  const events = useSampled(() => useStore.getState().events, FIGURE_HZ);
   // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
   const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
   const session = useStore((s) => s.session)!;
