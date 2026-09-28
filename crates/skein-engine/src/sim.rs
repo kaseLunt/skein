@@ -324,8 +324,9 @@ impl Sim {
     }
 
     /// Queue an operator input for the next tick and return its scheduled form for the session log.
-    /// An input the engine cannot apply is refused with the reason.
+    /// An input the engine cannot apply is refused with the reason, as `check_input` refuses it.
     pub fn apply(&mut self, input: OperatorInput) -> Result<ScheduledInput, SimError> {
+        self.check_input(&input)?;
         let s = ScheduledInput {
             tick: self.state.tick + 1,
             input,
@@ -353,7 +354,26 @@ impl Sim {
     /// Whether `apply` would take `input` now, without queueing it: a caller that must not act on
     /// a refused input (the worker branches the timeline for an input after a seek) asks first.
     pub fn check_input(&self, input: &OperatorInput) -> Result<(), SimError> {
-        self.admit(input, self.state.tick + 1)
+        self.admit(input, self.state.tick + 1)?;
+        self.in_picture(input)
+    }
+
+    /// A live input (`apply`, `check_input`) must name a track the operator picture holds now. The
+    /// operator picks a track in a frame that trails the engine; if the station renamed or dropped
+    /// it since, the station would discard the input while the log showed it applied. The station
+    /// applies it next tick, following that step's own renames. Replay (`schedule`) is not held
+    /// to this: a recorded input's tick can lie ahead of its track's birth.
+    fn in_picture(&self, input: &OperatorInput) -> Result<(), SimError> {
+        if let OperatorInput::SetTrackPriority { track, .. } = input
+            && !self.operator_picture().iter().any(|t| t.id == *track)
+        {
+            return Err(SimError::InvalidInput(format!(
+                "SetTrackPriority.track T{}.{} is not in the operator picture; it may have been \
+                 renamed or dropped",
+                track.origin, track.seq
+            )));
+        }
+        Ok(())
     }
 
     /// An input the engine can apply at `tick`: one `OperatorInput::validate` accepts (a
@@ -1459,6 +1479,85 @@ mod tests {
             Err(SimError::InvalidInput(_))
         ));
         assert_eq!(s.pending_inputs().len(), 1);
+    }
+
+    /// The operator clicks a track in the frame on screen, which trails the engine by a frame or
+    /// more. If the station renamed the track in between, the input names an identity the picture
+    /// no longer holds: the station would drop it while the log showed it applied (the autonomy
+    /// review's S1). The engine refuses it instead, and nothing changes. Replay (`schedule`) is
+    /// not held to the picture, since a recorded input's tick can lie ahead of its track's birth.
+    #[test]
+    fn a_priority_input_naming_a_track_the_picture_no_longer_holds_is_refused() {
+        let mut s = custody_sim(1);
+        let mut found = None;
+        for _ in 0..6000 {
+            let before: Vec<TrackId> = s.operator_picture().iter().map(|t| t.id).collect();
+            s.step();
+            found = s
+                .state
+                .station
+                .picture_renames()
+                .iter()
+                .copied()
+                .find(|(old, new)| {
+                    before.contains(old) && s.operator_picture().iter().any(|t| t.id == *new)
+                });
+            if found.is_some() {
+                break;
+            }
+        }
+        let (old, new) = found.expect("the picture renames a track the operator could see");
+        // Crossing seed 1: the review's probe case.
+        assert_eq!(
+            (s.tick(), old, new),
+            (
+                158,
+                TrackId { origin: 5, seq: 44 },
+                TrackId { origin: 5, seq: 1 }
+            )
+        );
+        let intent = s.state.station.intent().clone();
+        let station_sent = s.metrics().sent_by_node[0];
+        let refusal = SimError::InvalidInput(
+            "SetTrackPriority.track T5.44 is not in the operator picture; it may have been \
+             renamed or dropped"
+                .into(),
+        );
+        for high in [true, false] {
+            let input = OperatorInput::SetTrackPriority { track: old, high };
+            assert_eq!(s.check_input(&input), Err(refusal.clone()));
+            assert_eq!(s.apply(input), Err(refusal.clone()));
+        }
+        assert!(s.pending_inputs().is_empty());
+        // The track under its current identity is accepted.
+        let current = OperatorInput::SetTrackPriority {
+            track: new,
+            high: true,
+        };
+        assert_eq!(s.check_input(&current), Ok(()));
+        s.drain_events();
+        s.step();
+        assert!(
+            !s.drain_events()
+                .iter()
+                .any(|e| matches!(e.kind, EventKind::OperatorInput(_)))
+        );
+        assert_eq!(s.metrics().inputs_applied, 0);
+        assert_eq!(s.state.station.intent(), &intent);
+        assert_eq!(s.metrics().sent_by_node[0], station_sent);
+        // Replay takes the same input for a tick when the track does not exist yet.
+        let mut replay = custody_sim(1);
+        assert!(replay.operator_picture().is_empty());
+        assert_eq!(
+            replay.schedule(ScheduledInput {
+                tick: 159,
+                input: OperatorInput::SetTrackPriority {
+                    track: old,
+                    high: true
+                },
+            }),
+            Ok(())
+        );
     }
 
     /// A committed scenario, loaded from `scenarios/` the way `skein run` and the parity check
