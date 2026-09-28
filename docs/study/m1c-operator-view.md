@@ -2,9 +2,10 @@
 
 A study note explains one milestone's mechanisms well enough to defend them in a technical
 interview: the idea, the key equations, the tuning, the measured results, and where each piece
-breaks. This one describes the M1c branch at `da2e3a6`; code links point at that commit's line
-numbers. Every number comes from the [M1c release note](../releases/m1c.md), a command it cites,
-a test named where the number appears, or the code itself (constants, named where they appear).
+breaks. This one describes the M1c branch at `ccf617e`, which after `da2e3a6` changed only code
+comments; code links point at `ccf617e`'s line numbers. Every number comes from the [M1c release
+note](../releases/m1c.md), a command it cites, a test named where the number appears, or the code
+itself (constants, named where they appear).
 
 **How to use it.** Read a section, open its code links, run its test, then answer the questions in
 §11 aloud before expanding the answers. The [M1b study note](m1b-search-and-custody.md) covers the
@@ -390,9 +391,9 @@ on.
    ([`input`](../../web/src/worker/sim.worker.ts#L160) calls `checkInput`, which runs
    [`Sim::check_input`](../../crates/skein-engine/src/sim.rs#L356)): the content must pass
    [`OperatorInput::validate`](../../crates/skein-model/src/msg.rs#L111) (a watch area needs, among
-   other things, three vertices and a priority in (0, 100]), the tick must be one the run reaches, and a high-priority input must name
-   a track the operator picture holds now. A refused input does not branch the timeline, and the
-   view shows the engine's reason.
+   other things, three vertices and a priority in (0, 100]), the tick must be one the run reaches,
+   and a high-priority input must name a track the operator picture holds now. A refused input does
+   not branch the timeline, and the view shows the engine's reason.
 2. The engine schedules it for the next tick. In that tick's station step,
    [`StationBrain::decide`](../../crates/skein-autonomy/src/station.rs#L50) applies it to one
    [`MissionIntent`](../../crates/skein-model/src/mission.rs#L211) (watch areas, high-priority
@@ -436,12 +437,12 @@ identities, is M2's.
 **Pending.** The view shows an input as pending until the event log records the station applying
 that input ([`stillPending`](../../web/src/ui/intent.ts#L100)): an `OperatorInput` event with the
 same content, at or after the tick the input was scheduled for. In M1 that is the scheduled tick
-itself, since the station applies inputs directly; another input's event does not clear it. "Applied"
-means the station acted on it: an input it would drop, such as high priority for a track just
-renamed, is refused up front. One silent case is left: a track the picture drops on the very tick
-the input applies, which follows the rule that high priority ends when the picture drops the track.
-M2 adds a later, different state: "applied at the station, not yet acknowledged by the drones",
-which each drone's `intent_version` reports. That state is what partitions will delay.
+itself, since the station applies inputs directly; another input's event does not clear it.
+"Applied" means the station acted on it: an input it would drop, such as high priority for a track
+just renamed, is refused up front. One silent case is left: a track the picture drops on the very
+tick the input applies, which follows the rule that high priority ends when the picture drops the
+track. M2 adds a later, different state: "applied at the station, not yet acknowledged by the
+drones", which each drone's `intent_version` reports. That state is what partitions will delay.
 
 **The float round-trip lesson.** The first version compared the pending input with its event
 exactly, and some drawn areas never left pending. The event is the engine's echo of the input, and

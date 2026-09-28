@@ -1,15 +1,16 @@
 # M1c Operator View — release note
 
-Internal increment of M1 Custody. Source: `da2e3a6`, where every timing below was measured, on
-Intel(R) Core(TM) Ultra 7 265KF (20 cores), NVIDIA GeForce RTX 5070, 68,414,750,720 bytes RAM
-(~63.7 GiB), with a 2560 × 1440 display at 359 Hz, on 2026-09-27; the browser figures come from
-headed Chromium (`Chrome/153.0.8010.12`). Other applications used about one and a half of the 20
-cores during the timed runs (per-process CPU time); Valley Watch (M0), whose code M1c does not
-change, benched at 333.35 µs against M1b's 333.98 µs, so the machine compares with M1b's. An earlier
-pass, taken while a game used about four cores, was discarded. Timings vary between runs; every
-other figure is exact, and every figure is truncated, never rounded up. Without operator inputs,
-M1c changes no custody behaviour: apart from `final_digest`, every committed metric is the same as
-at M1b (`git diff 069b334 -- docs/metrics` shows only the six `final_digest` lines).
+Internal increment of M1 Custody. Source: `da2e3a6`, where every timing below was measured (the next
+commit, `ccf617e`, changes only code comments), on Intel(R) Core(TM) Ultra 7 265KF (20 cores),
+NVIDIA GeForce RTX 5070, 68,414,750,720 bytes RAM (~63.7 GiB), with a 2560 × 1440 display at 359 Hz,
+on 2026-09-27; the browser figures come from headed Chromium (`Chrome/153.0.8010.12`). Other
+applications used about one and a half of the 20 cores during the timed runs (per-process CPU time);
+Valley Watch (M0), whose code M1c does not change, benched at 333.35 µs against M1b's 333.98 µs, so
+the machine compares with M1b's. An earlier pass, taken while a game used about four cores, was
+discarded. Timings vary between runs; every other figure is exact, and every figure is truncated,
+never rounded up. Without operator inputs, M1c changes no custody behaviour: apart from
+`final_digest`, every committed metric is the same as at M1b (`git diff 069b334 -- docs/metrics`
+shows only the six `final_digest` lines).
 
 ## What works
 - **The tactical map is the default view** (spec §7.2, §9 rule 3). An orthographic camera looks
@@ -93,10 +94,10 @@ at M1b (`git diff 069b334 -- docs/metrics` shows only the six `final_digest` lin
   A persistent tag names the lens, and the two non-default lenses add an inset frame. The lens
   governs the stage; the HUD, the track panel and the timeline stay the operator's, and the drone
   panel shows the selected drone's own record. Outside the Picture lens the drone panel is captioned
-  as that drone's own record and the track panel "Operator picture". The View-as tests poison the truth layer, the station's tracks, fleet and links, the
-  drone layer, the station's event log and the operator's pending inputs with sentinel values, and
-  offer a query from a later tick after a seek back; none of it reaches what the layers draw, and in
-  the Picture lens the same sentinels do
+  as that drone's own record and the track panel "Operator picture". The View-as tests poison the
+  truth layer, the station's tracks, fleet and links, the drone layer, the station's event log and
+  the operator's pending inputs with sentinel values, and offer a query from a later tick after a
+  seek back; none of it reaches what the layers draw, and in the Picture lens the same sentinels do
   (`the View-as frame path reads the drone query and nothing else (D1)`,
   `a_drones_view_is_its_own_knowledge`; the smoke test
   `the three lenses: picture, truth with ghosts, and one drone's own knowledge`).
@@ -145,11 +146,12 @@ at M1b (`git diff 069b334 -- docs/metrics` shows only the six `final_digest` lin
   `a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending`).
 - **Determinism.** Native and WASM runs give identical per-tick digests for all six scenarios at
   full length, and the Valley Watch and Crossing cases replay both new inputs; Crossing sets high
-  priority and later clears it (`bash tools/parity/parity.sh`: six `parity ok` lines). Removing either kind of input from either
-  case changes the final digest. The watch areas in both cases, and high priority in Valley Watch,
-  also change how the drones behave; in Crossing the test asserts that high priority does not,
-  because no drone other than its custodian knows that vehicle under the station's identity
-  (Honest limits) (`crossing_parity_inputs_change_the_digest_and_do_what_they_are_for`;
+  priority and later clears it (`bash tools/parity/parity.sh`: six `parity ok` lines). Removing
+  either kind of input from either case changes the final digest. The watch areas in both cases, and
+  high priority in Valley Watch, also change how the drones behave; in Crossing the test asserts
+  that high priority does not, because no drone other than its custodian knows that vehicle under
+  the station's identity (Honest limits)
+  (`crossing_parity_inputs_change_the_digest_and_do_what_they_are_for`;
   `valley_watch_parity_inputs_change_the_digest_and_how_the_drones_behave`, ignored by default and
   run for this note; `operator_inputs_resume_identically_from_a_snapshot`).
 - **The engine contract.** The TypeScript mirror of the engine's types is pinned three ways:
