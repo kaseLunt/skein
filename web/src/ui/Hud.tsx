@@ -19,10 +19,8 @@ import {
   unheldTracks,
 } from './hudMath';
 import { PauseIcon, PlayIcon } from './icons';
-import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
+import { CLOCK_HZ, FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
 
-/** The mission clock updates four times a second, the HUD's limit (spec §9 rule 7); so does a seek's status. */
-export const CLOCK_HZ = 4;
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
 /** The one pulse when the custody figure falls, ms (spec §9 rule 8): the CSS animation takes it as `--pulse`. */

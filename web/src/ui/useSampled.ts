@@ -9,6 +9,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 export const FIGURE_HZ = 2;
 /** The same cadence as an interval, ms. */
 export const FIGURE_MS = 1000 / FIGURE_HZ;
+/** The mission clock updates four times a second, the HUD's limit (spec §9 rule 7); so does a seek's status. */
+export const CLOCK_HZ = 4;
 
 /**
  * A value read at most `hz` times a second, re-rendering only when it changes (compared with

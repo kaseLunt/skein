@@ -2,9 +2,8 @@ import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { runEnded, settleStatus, useStore } from '../state/store';
-import { CLOCK_HZ } from './Hud';
 import { LensSwitch, lensTag } from './LensSwitch';
-import { useSampled } from './useSampled';
+import { CLOCK_HZ, useSampled } from './useSampled';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
