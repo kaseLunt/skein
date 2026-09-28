@@ -166,9 +166,10 @@ function input(msg: Extract<ToWorker, { type: 'input' }>): void {
   try {
     const json = JSON.stringify(msg.input);
     const current = Number(s.tick());
-    // An input the engine refuses must not branch the timeline.
+    // An input the engine refuses must not branch the timeline, nor one at the horizon, which
+    // would discard an input still pending for the next tick.
     s.checkInput(json);
-    if (log.beginLiveInput(current)) {
+    if (log.beginLiveInput(current, events.horizon)) {
       s.clearPendingInputs();
       for (const t of [...snapshots.keys()]) if (t > current) snapshots.delete(t);
       post({ type: 'eventsReset', events: events.branch(current), tick: current });

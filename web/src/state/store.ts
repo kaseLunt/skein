@@ -248,10 +248,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
 
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
- * log and the horizon go back to `tick`, and a notice says the earlier future is discarded when
- * ticks past it had been simulated. The worker resets on the first input after any seek, so an
- * input at the horizon (after a seek to it, or after playing past the old horizon) discards
- * nothing and shows nothing.
+ * log and the horizon go back to `tick`, and a notice says the earlier future is discarded. The
+ * worker branches only for an input behind the horizon (`InputLog.beginLiveInput`), so an input at
+ * it (after a seek to it, or after playing past the old horizon) sends no reset; the check here
+ * stays, so a reset at the horizon would still show nothing.
  */
 export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();

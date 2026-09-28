@@ -959,6 +959,19 @@ test('seek and branch equal direct simulation', async ({ context }) => {
   expect(branched.events).toEqual(straight.events);
 });
 
+test('an input at the horizon after a seek keeps an input still pending for the next tick', async ({ context }) => {
+  // Paused at 3,000, the horizon, with X sent for 3,001; a seek to 3,000 itself, then Y: no branch,
+  // so both apply at 3,001, as they would without the seek.
+  const x: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  const y: PatrolInput = { SetPatrolArea: { center: { e: 2400, n: 1200 }, radius: 400 } };
+  const reseeked = await runSteps(context, [{ seek: 3000 }, { input: x }, { seek: 3000 }, { input: y }, { seek: 3010 }]);
+  const straight = await runSteps(context, [{ seek: 3000 }, { input: x }, { input: y }, { seek: 3010 }]);
+  expect(reseeked.scheduled).toEqual([3001, 3001]);
+  expect(reseeked.digest).toBe(straight.digest);
+  expect(reseeked.events.filter((e) => 'OperatorInput' in e.kind).map((e) => e.tick)).toEqual([3001, 3001]);
+  expect(reseeked.events).toEqual(straight.events);
+});
+
 test('an input the engine refuses after a seek back keeps the logged future', async ({ page }) => {
   await page.goto('/?scenario=/test-ridges.json&seed=1');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);

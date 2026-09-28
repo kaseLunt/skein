@@ -8,8 +8,10 @@ export interface ScheduledInput {
 export const SNAPSHOT_INTERVAL = 100;
 
 /**
- * The session's operator input recording. After a seek, recorded inputs replay. A new input
- * issued while replaying branches the timeline: the recorded future is discarded.
+ * The session's operator input recording. After a seek, recorded inputs replay. A new input issued
+ * while replaying, behind the simulated horizon, branches the timeline: the recorded future is
+ * discarded. At the horizon there is no recorded future to discard, so an input still pending for
+ * the next tick stays.
  */
 export class InputLog {
   private items: ScheduledInput[] = [];
@@ -20,13 +22,15 @@ export class InputLog {
   }
 
   /**
-   * Call before applying a live input at `currentTick`. Returns true when the timeline branched,
-   * in which case the caller must clear the simulation's pending inputs and drop snapshots after
-   * `currentTick`.
+   * Call before applying a live input at `currentTick`, with `horizon` the latest tick simulated
+   * (`EventLog.horizon`). Returns true when the timeline branched: only after a seek, and only when
+   * `currentTick` is behind the horizon. The caller must then clear the simulation's pending inputs
+   * and drop snapshots and events after `currentTick`.
    */
-  beginLiveInput(currentTick: number): boolean {
+  beginLiveInput(currentTick: number, horizon: number): boolean {
     if (!this.replaying) return false;
     this.replaying = false;
+    if (currentTick >= horizon) return false;
     this.items = this.items.filter((s) => s.tick <= currentTick);
     return true;
   }
@@ -48,24 +52,29 @@ export class InputLog {
 export class EventLog {
   private items: SimEvent[] = [];
   private unsent: SimEvent[] = [];
-  private horizon = 0;
+  private latest = 0;
+
+  /** The latest tick simulated on this timeline: a seek back keeps it, a branch moves it back. */
+  get horizon(): number {
+    return this.latest;
+  }
 
   /** Log `drained`, the engine's events for ticks up to `tick`, keeping those past the horizon. */
   add(drained: SimEvent[], tick: number): void {
     for (const e of drained) {
-      if (e.tick > this.horizon) {
+      if (e.tick > this.latest) {
         this.items.push(e);
         this.unsent.push(e);
       }
     }
-    this.horizon = Math.max(this.horizon, tick);
+    this.latest = Math.max(this.latest, tick);
   }
 
   /** A branch at `tick`: discard every later event. Returns the log that remains. */
   branch(tick: number): SimEvent[] {
     this.items = this.items.filter((e) => e.tick <= tick);
     this.unsent = this.unsent.filter((e) => e.tick <= tick);
-    this.horizon = tick;
+    this.latest = tick;
     return [...this.items];
   }
 
