@@ -1372,23 +1372,35 @@ mod tests {
 
     #[test]
     fn display_events_regenerate_identically_after_a_restore() {
-        let mut a = sim(1);
-        for _ in 0..600 {
-            a.step();
+        // The patrol world (track events) and the custody world (Crossing: custody events and
+        // handoffs, which read the drones' records and the operator picture).
+        let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
+        for (world, make) in worlds.into_iter().enumerate() {
+            let mut a = make(1);
+            for _ in 0..600 {
+                a.step();
+            }
+            a.drain_events();
+            let snap = a.snapshot();
+            let mut b = make(1);
+            b.load_snapshot(&snap).unwrap();
+            let (mut ea, mut eb) = (Vec::new(), Vec::new());
+            for _ in 0..2400 {
+                a.step();
+                b.step();
+                ea.extend(a.drain_events());
+                eb.extend(b.drain_events());
+            }
+            assert!(ea.len() >= 3, "world {world}: {} events", ea.len());
+            if world == 1 {
+                let handoffs = ea
+                    .iter()
+                    .filter(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
+                    .count();
+                assert!(handoffs > 0, "no handoff after the restore");
+            }
+            assert_eq!(ea, eb, "world {world}");
         }
-        a.drain_events();
-        let snap = a.snapshot();
-        let mut b = sim(1);
-        b.load_snapshot(&snap).unwrap();
-        let (mut ea, mut eb) = (Vec::new(), Vec::new());
-        for _ in 0..2400 {
-            a.step();
-            b.step();
-            ea.extend(a.drain_events());
-            eb.extend(b.drain_events());
-        }
-        assert!(ea.len() >= 3, "{} events", ea.len());
-        assert_eq!(ea, eb);
     }
 
     #[test]
@@ -1657,7 +1669,9 @@ mod tests {
         // 5299 and drone 2 holds its slot 0, but no other drone knows the vehicle under the
         // identity (2, 5), so none bids for the second slot (high priority is matched by
         // identity) and the drones behave as without the input. It exercises the station's
-        // intent state and broadcasts only.
+        // intent state and broadcasts only. The assertion pins that named limit (D22): when M2
+        // gives the drones the station's identities, it flips here rather than silently.
+        assert!(!drones_behaved_differently(&all, &no_high));
         assert_ne!(all.digest(), no_high.digest());
         // Set at tick 1000 and cleared at tick 3500, with the track in the picture throughout.
         assert_eq!(high_ticks, 2500);

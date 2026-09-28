@@ -176,6 +176,7 @@ mod tests {
     use skein_model::geom::Vec2;
     use skein_model::mission::MissionArea;
     use skein_model::msg::OperatorInput;
+    use skein_model::view::Alternative;
     use std::sync::Arc;
 
     #[test]
@@ -229,45 +230,97 @@ mod tests {
 
     #[test]
     fn each_operator_track_carries_the_slots_the_drones_give_it() {
-        // Valley-like: a priority-2 watch area drawn around the first track gives it two slots, as
-        // the drones' own rule does; every other track keeps the count the same rule gives it.
-        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
-        for _ in 0..300 {
+        // Crossing (custody drones, no scenario areas): a priority-2 watch area drawn around a
+        // track some drone holds under the station's own identity. The slots column is checked
+        // against the area's geometry (two slots inside, one outside), not against the rule that
+        // computed it, and against the slot count the drones themselves use for the same track.
+        let mut s = Sim::new(Arc::new(crate::testworld::crossing_bundle()), 1);
+        for _ in 0..600 {
             s.step();
         }
-        let p = s.operator_picture()[0].est.pos();
-        let d = Vec2::new(150.0, 150.0);
+        let held = s
+            .drones()
+            .iter()
+            .filter_map(|d| d.record.slot)
+            .map(|slot| slot.track)
+            .find(|id| s.operator_picture().iter().any(|t| t.id == *id))
+            .expect("a drone holds a track under the station's identity at tick 600");
+        let centre = s
+            .operator_picture()
+            .iter()
+            .find(|t| t.id == held)
+            .unwrap()
+            .est
+            .pos();
+        const HALF: f64 = 400.0;
+        let d = Vec2::new(HALF, HALF);
         s.apply(OperatorInput::AddWatchArea(MissionArea {
             name: "Junction".into(),
             priority: 2.0,
             polygon: vec![
-                p - d,
-                p + Vec2::new(d.e, -d.n),
-                p + d,
-                p + Vec2::new(-d.e, d.n),
+                centre - d,
+                centre + Vec2::new(d.e, -d.n),
+                centre + d,
+                centre + Vec2::new(-d.e, d.n),
             ],
         }))
         .unwrap();
-        s.step();
+        // The station applies the area, the drones receive it, and each runs allocation rounds
+        // (1 Hz) with it.
+        for _ in 0..30 {
+            s.step();
+        }
         let mut t = Vec::new();
         s.write_operator_tracks(&mut t);
-        let custody = &s.bundle().scenario.custody;
-        let intent = s.state.station.intent();
-        let mut two = 0;
+        let high = s.bundle().scenario.custody.high_priority;
+        let station = s.state.station.intent().version;
+        // A track's distance inside (positive) or outside (negative) the square's border.
+        let depth = |p: Vec2| HALF - (p.e - centre.e).abs().max((p.n - centre.n).abs());
+        let (mut inside, mut compared) = (0, [0usize; 2]);
         for (row, track) in t.chunks(TRACK_STRIDE).zip(s.operator_picture()) {
-            let (_, slots) = track_priority(
-                intent,
-                &s.mission().areas,
-                custody,
-                track.id,
-                track.est.pos(),
-            );
-            assert_eq!(row[12], f32::from(slots), "track {:?}", track.id);
+            let p = track.est.pos();
+            let expected = if depth(p) > 0.0 { 2.0 } else { 1.0 };
+            assert_eq!(row[12], expected, "track {:?} at {p:?}", track.id);
             // The high flag stays the operator's alone: the area gives slots, not HIGH.
             assert_eq!(row[11], 0.0);
-            two += usize::from(slots == 2);
+            inside += usize::from(expected == 2.0);
+            // The drones' own count, where a drone agrees with the station on the intent and on
+            // the track's identity (its own estimate within `LINK_MATCH_M`), away from the border
+            // where the two estimates can fall on either side of it.
+            if depth(p).abs() < 100.0 {
+                continue;
+            }
+            for drone in s.drones() {
+                let brain = drone.brain.custody().unwrap();
+                if brain.intent().version != station {
+                    continue;
+                }
+                let Some(own) = brain.perception().track(track.id) else {
+                    continue;
+                };
+                if (own.est.pos() - p).norm() > LINK_MATCH_M {
+                    continue;
+                }
+                for a in &drone.record.alternatives {
+                    if let Alternative::Hold { slot, priority, .. } = a
+                        && slot.track == track.id
+                    {
+                        let slots = if *priority >= high { 2.0 } else { 1.0 };
+                        assert_eq!(
+                            row[12], slots,
+                            "drone {} gives {:?} {slots} slots",
+                            drone.id, track.id
+                        );
+                        compared[usize::from(slots == 2.0)] += 1;
+                    }
+                }
+            }
         }
-        assert!(two >= 1, "the watch area gives a track two slots");
+        assert!(inside >= 1, "the watch area gives a track two slots");
+        assert!(
+            compared[0] >= 1 && compared[1] >= 1,
+            "drones scored tracks both outside and inside the area: {compared:?}"
+        );
     }
 
     #[test]
