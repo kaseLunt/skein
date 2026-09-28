@@ -32,13 +32,16 @@ pub const LINK_STRIDE: usize = 4;
 /// this distance, m; identity breaks only exact ties, since identities can collide across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
 
-fn activity_code(a: Activity) -> f32 {
+/// A decision record's activity as the drone layer codes it. The web app's one code table
+/// (`ACTIVITY_CODE` in `web/src/transport/frame.ts`) is checked against these through the web
+/// fixtures (`activity-codes.json`).
+pub fn activity_code(a: Activity) -> u8 {
     match a {
-        Activity::Idle => 0.0,
-        Activity::Patrol => 1.0,
-        Activity::Search => 2.0,
-        Activity::Custody => 3.0,
-        Activity::Handover => 4.0,
+        Activity::Idle => 0,
+        Activity::Patrol => 1,
+        Activity::Search => 2,
+        Activity::Custody => 3,
+        Activity::Handover => 4,
     }
 }
 
@@ -55,7 +58,7 @@ impl Sim {
                 d.kin.pos.u as f32,
                 heading as f32,
                 speed as f32,
-                activity_code(d.record.activity),
+                f32::from(activity_code(d.record.activity)),
             ]);
         }
     }

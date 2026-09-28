@@ -8,5 +8,13 @@
     "max_range_m": 1500.0,
     "min_depression_deg": 10.0,
     "vehicle_height_m": 2.0
+  },
+  "custody": {
+    "rule": {
+      "MaxAge": {
+        "max_age_s": 5.0
+      }
+    },
+    "gate_sigma": 3.0
   }
 }

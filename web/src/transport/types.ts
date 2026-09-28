@@ -69,13 +69,26 @@ export interface SensorLimits {
   vehicle_height_m: number;
 }
 
+/** Mirrors `skein_engine::evaluator::CustodyRule` (serde externally tagged JSON). */
+export type CustodyRule = 'ThreeSigma' | { MaxAge: { max_age_s: number } } | { MaxSigma: { max_sigma_m: number } };
+
 /**
- * Mirrors `skein_engine::query::ViewConfig`: the search grid and sensor limits the engine resolved
- * from the scenario and its defaults, so the view restates no engine default.
+ * Mirrors `skein_engine::query::CustodyView`: the evaluator's custody test, which the Truth lens
+ * words. A track holds a vehicle inside its `gate_sigma` gate that passes `rule`.
+ */
+export interface CustodyView {
+  rule: CustodyRule;
+  gate_sigma: number;
+}
+
+/**
+ * Mirrors `skein_engine::query::ViewConfig`: the search grid, sensor limits and custody rule the
+ * engine resolved from the scenario and its defaults, so the view restates no engine default.
  */
 export interface ViewConfig {
   search: SearchGrid;
   sensor: SensorLimits;
+  custody: CustodyView;
 }
 
 export interface SessionInfo extends ViewConfig {
@@ -166,6 +179,8 @@ export interface Vec3 {
 /** Mirrors `skein_engine::sim::DroneInfo`. */
 export interface DroneInfo {
   id: number;
+  /** The tick it answers for: drawn only at that tick (`answersFor`). */
+  tick: number;
   pos: Vec3;
   vel: Vec3;
   agl: number;

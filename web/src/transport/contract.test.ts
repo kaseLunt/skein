@@ -8,6 +8,7 @@ import {
   REASONS,
   decodeActivity,
   decodeAlternative,
+  decodeCustodyRule,
   decodeDroneInfo,
   decodeDroneView,
   decodeEvents,
@@ -15,6 +16,7 @@ import {
   decodeReason,
   decodeViewConfig,
 } from './decode';
+import { ACTIVITY_CODE } from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
 
@@ -30,9 +32,17 @@ const each =
   (raw: unknown): T[] =>
     (raw as unknown[]).map((v) => decode(v));
 
+/**
+ * The drone layer's activity codes by activity name. The app decodes no such file: it codes
+ * activities with `ACTIVITY_CODE`, which the test below holds to these.
+ */
+const activityCodes = (raw: unknown) =>
+  Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([k, v], i) => [decodeActivity(k, `codes[${i}]`), v]));
+
 /** Every fixture file and the decoder the app runs over it. */
 const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'activities.json': each(decodeActivity),
+  'activity-codes.json': activityCodes,
   'alternatives.json': each(decodeAlternative),
   'drone-info.json': decodeDroneInfo,
   'drone-view.json': decodeDroneView,
@@ -76,6 +86,11 @@ describe('the engine contract', () => {
     expect(staleness.some((s) => typeof s === 'number')).toBe(true);
   });
 
+  test("the web app's activity codes are the drone layer's", () => {
+    // `ACTIVITY_CODE` is the one table the symbols, badges, labels and fleet bar read codes through.
+    expect(fixture('activity-codes.json')).toStrictEqual({ ...ACTIVITY_CODE });
+  });
+
   test('a drone query and a drone view decode', () => {
     const info = decodeDroneInfo(fixture('drone-info.json'));
     expect(info.record.alternatives.map(variantOf)).toEqual(['Hold', 'Search', 'Hold']);
@@ -96,6 +111,12 @@ describe('the engine contract', () => {
     // 100 m cells over a 10,230 m tile, and the sensor's range, depression and vehicle height.
     expect(c.search).toEqual({ cell_m: 100, cols: 103, rows: 103 });
     expect(c.sensor).toEqual({ max_range_m: 1500, min_depression_deg: 10, vehicle_height_m: 2 });
+    // The evaluator's custody rule (`CUSTODY_RULE`) and its 3σ gate, which the Truth lens words.
+    expect(c.custody).toEqual({ rule: { MaxAge: { max_age_s: 5 } }, gate_sigma: 3 });
+    expect(decodeCustodyRule('ThreeSigma')).toBe('ThreeSigma');
+    expect(decodeCustodyRule({ MaxSigma: { max_sigma_m: 25 } })).toEqual({ MaxSigma: { max_sigma_m: 25 } });
+    expect(() => decodeCustodyRule({ MaxAge: {} })).toThrow('rule.MaxAge.max_age_s should be a finite number');
+    expect(() => decodeCustodyRule('Nearest')).toThrow('rule should be one of ThreeSigma, MaxAge, MaxSigma');
     expect(() => decodeViewConfig({ ...c, search: { cell_m: 100, cols: 103 } })).toThrow('config.search.rows should be a finite number');
   });
 

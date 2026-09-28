@@ -3,6 +3,7 @@
 //! could observe now. Presentation only: nothing here feeds back into the state.
 
 use crate::DT;
+use crate::evaluator::{CUSTODY_GATE, CUSTODY_RULE, CustodyRule};
 use crate::sim::Sim;
 use serde::Serialize;
 use skein_model::geom::Vec3;
@@ -83,6 +84,16 @@ pub struct SensorLimits {
 pub struct ViewConfig {
     pub search: CellGrid,
     pub sensor: SensorLimits,
+    pub custody: CustodyView,
+}
+
+/// The evaluator's custody test, which the Truth lens puts in words: a track holds a vehicle
+/// inside its `gate_sigma` gate that passes `rule` (`evaluator::CUSTODY_RULE`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct CustodyView {
+    pub rule: CustodyRule,
+    /// The gate's Mahalanobis radius, sigma: the square root of `evaluator::CUSTODY_GATE`.
+    pub gate_sigma: f64,
 }
 
 impl Sim {
@@ -94,6 +105,10 @@ impl Sim {
                 max_range_m: sensor.max_range_m,
                 min_depression_deg: sensor.min_depression_deg,
                 vehicle_height_m: TARGET_HEIGHT_M,
+            },
+            custody: CustodyView {
+                rule: CUSTODY_RULE,
+                gate_sigma: CUSTODY_GATE.sqrt(),
             },
         }
     }
@@ -311,6 +326,8 @@ mod tests {
             serde_json::json!({
                 "search": { "cell_m": 200.0, "cols": c.search.cols, "rows": c.search.rows },
                 "sensor": { "max_range_m": 1200.0, "min_depression_deg": 12.5, "vehicle_height_m": 2.0 },
+                // The evaluator's custody rule and gate, which the Truth lens words.
+                "custody": { "rule": { "MaxAge": { "max_age_s": 5.0 } }, "gate_sigma": 3.0 },
             })
         );
     }

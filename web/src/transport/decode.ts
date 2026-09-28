@@ -2,6 +2,7 @@ import type {
   Activity,
   Alternative,
   Claim,
+  CustodyRule,
   DecisionRecord,
   DroneInfo,
   DroneView,
@@ -234,6 +235,7 @@ export function decodeDroneInfo(v: unknown, p = 'drone'): DroneInfo {
   });
   return {
     id: num(o.id, `${p}.id`),
+    tick: num(o.tick, `${p}.tick`),
     pos: vec3(o.pos, `${p}.pos`),
     vel: vec3(o.vel, `${p}.vel`),
     agl: num(o.agl, `${p}.agl`),
@@ -341,11 +343,30 @@ export function decodeEvents(v: unknown, p = 'events'): SimEvent[] {
   });
 }
 
-/** The session's resolved search grid and sensor limits (`WasmSim.viewConfigJson`). */
+/** Every `CustodyRule` variant, in the Rust declaration order. */
+export const CUSTODY_RULES = ['ThreeSigma', 'MaxAge', 'MaxSigma'] as const;
+
+export function decodeCustodyRule(v: unknown, p = 'rule'): CustodyRule {
+  const [name, body] = variant(v, p);
+  switch (name) {
+    case 'ThreeSigma':
+      if (body !== undefined) fail(p, 'the unit variant ThreeSigma', v);
+      return name;
+    case 'MaxAge':
+      return { MaxAge: { max_age_s: num(obj(body, `${p}.MaxAge`).max_age_s, `${p}.MaxAge.max_age_s`) } };
+    case 'MaxSigma':
+      return { MaxSigma: { max_sigma_m: num(obj(body, `${p}.MaxSigma`).max_sigma_m, `${p}.MaxSigma.max_sigma_m`) } };
+    default:
+      return fail(p, `one of ${CUSTODY_RULES.join(', ')}`, v);
+  }
+}
+
+/** The session's resolved search grid, sensor limits and custody rule (`WasmSim.viewConfigJson`). */
 export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
   const o = obj(v, p);
   const search = obj(o.search, `${p}.search`);
   const sensor = obj(o.sensor, `${p}.sensor`);
+  const custody = obj(o.custody, `${p}.custody`);
   return {
     search: {
       cell_m: num(search.cell_m, `${p}.search.cell_m`),
@@ -356,6 +377,10 @@ export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
       max_range_m: num(sensor.max_range_m, `${p}.sensor.max_range_m`),
       min_depression_deg: num(sensor.min_depression_deg, `${p}.sensor.min_depression_deg`),
       vehicle_height_m: num(sensor.vehicle_height_m, `${p}.sensor.vehicle_height_m`),
+    },
+    custody: {
+      rule: decodeCustodyRule(custody.rule, `${p}.custody.rule`),
+      gate_sigma: num(custody.gate_sigma, `${p}.custody.gate_sigma`),
     },
   };
 }

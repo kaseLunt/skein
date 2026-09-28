@@ -4,7 +4,9 @@
 //! changes without its mirror fails a test on one side or the other. Regenerate with
 //! `cargo run -p skein-cli -- web-fixtures --out web/src/transport/fixtures`.
 
-use skein_engine::query::{DroneView, SensorLimits, ViewConfig, ViewTrack};
+use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
+use skein_engine::frame::activity_code;
+use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
 use skein_engine::sim::{DroneInfo, Event, EventKind};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
@@ -195,6 +197,7 @@ fn alternatives() -> Vec<Alternative> {
 fn drone_info() -> DroneInfo {
     DroneInfo {
         id: 12,
+        tick: 3000,
         pos: Vec3::new(3200.0, 4600.0, 900.0),
         vel: Vec3::new(4.0, -3.0, 0.0),
         agl: 180.0,
@@ -274,7 +277,27 @@ fn view_config() -> ViewConfig {
             min_depression_deg: sensor.min_depression_deg,
             vehicle_height_m: TARGET_HEIGHT_M,
         },
+        custody: CustodyView {
+            rule: CUSTODY_RULE,
+            gate_sigma: CUSTODY_GATE.sqrt(),
+        },
     }
+}
+
+/// The drone layer's activity codes (`frame::activity_code`), by activity name: the web app's one
+/// code table is checked against them.
+fn activity_codes() -> serde_json::Map<String, serde_json::Value> {
+    activities()
+        .into_iter()
+        .map(|a| {
+            let name = serde_json::to_value(a).expect("activities serialize");
+            let name = name
+                .as_str()
+                .expect("an activity is a unit variant")
+                .to_owned();
+            (name, activity_code(a).into())
+        })
+        .collect()
 }
 
 fn pretty<T: serde::Serialize>(value: &T) -> String {
@@ -291,6 +314,7 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("events.json", pretty(&events())),
         ("reasons.json", pretty(&reasons())),
         ("activities.json", pretty(&activities())),
+        ("activity-codes.json", pretty(&activity_codes())),
         ("alternatives.json", pretty(&alternatives())),
         ("drone-info.json", pretty(&drone_info())),
         ("drone-view.json", pretty(&drone_view())),

@@ -641,6 +641,9 @@ struct SnapshotOwned {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DroneInfo {
     pub id: NodeId,
+    /// The tick it answers for: the view draws a query only at that tick (after a seek it waits
+    /// for a fresh one).
+    pub tick: u64,
     pub pos: Vec3,
     pub vel: Vec3,
     /// Height above the terrain under the drone, m.
@@ -715,6 +718,7 @@ impl Sim {
         let b = &self.bundle;
         self.drone(id).map(|d| DroneInfo {
             id: d.id,
+            tick: self.state.tick,
             pos: d.kin.pos,
             vel: d.kin.vel,
             agl: d.kin.pos.u - b.terrain.height_at(d.kin.pos.horiz()),
@@ -1737,6 +1741,8 @@ mod tests {
             .expect("someone holds a slot after a minute")
             .id;
         let json = serde_json::to_value(s.drone_info(custodian).unwrap()).unwrap();
+        // The tick it was asked at: the view draws a query only at the tick it answers for.
+        assert_eq!(json["tick"], 600);
         let record = &json["record"];
         assert!(matches!(
             record["activity"].as_str(),
