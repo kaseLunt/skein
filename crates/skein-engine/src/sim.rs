@@ -629,6 +629,8 @@ impl Sim {
 /// kept apart, as patches).
 const SNAPSHOT_FORMAT: u32 = 5;
 
+/// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
+/// `load_snapshot` reads in that order.
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
     format: u32,
@@ -641,12 +643,19 @@ struct SnapshotRef<'a> {
     state: &'a SimState,
 }
 
+/// The fields every snapshot format so far begins with, read and checked before the rest so that
+/// a snapshot of another format or world is refused as such.
 #[derive(Deserialize)]
-struct SnapshotOwned {
+struct SnapshotHeader {
     format: u32,
     scenario: String,
     drones: u32,
     vehicles: u32,
+}
+
+/// The rest of a snapshot, after its header.
+#[derive(Deserialize)]
+struct SnapshotBody {
     coverage: Vec<Grid>,
     state: SimState,
 }
@@ -703,54 +712,67 @@ impl Sim {
     }
 
     pub fn load_snapshot(&mut self, bytes: &[u8]) -> Result<(), SimError> {
-        let snap: SnapshotOwned = postcard::from_bytes(bytes)
-            .map_err(|e| SimError::Snapshot(format!("unreadable snapshot: {e}")))?;
-        if snap.format != SNAPSHOT_FORMAT {
+        let unreadable =
+            |e: postcard::Error| SimError::Snapshot(format!("unreadable snapshot: {e}"));
+        let (head, rest) =
+            postcard::take_from_bytes::<SnapshotHeader>(bytes).map_err(unreadable)?;
+        if head.format != SNAPSHOT_FORMAT {
             return Err(SimError::Snapshot(format!(
                 "snapshot format {} is not supported (expected {SNAPSHOT_FORMAT})",
-                snap.format
+                head.format
             )));
         }
         let sc = &self.bundle.scenario;
-        if snap.scenario != sc.name
-            || snap.drones != sc.fleet.count
-            || snap.vehicles != sc.vehicles.count
-            || snap.state.drones.len() != sc.fleet.count as usize
-            || snap.state.vehicles.len() != sc.vehicles.count as usize
-        {
-            return Err(SimError::Snapshot(format!(
+        let foreign = || {
+            SimError::Snapshot(format!(
                 "snapshot is for \"{}\" with {} drones and {} vehicles, not \"{}\" with {} and {}",
-                snap.scenario,
-                snap.drones,
-                snap.vehicles,
+                head.scenario,
+                head.drones,
+                head.vehicles,
                 sc.name,
                 sc.fleet.count,
                 sc.vehicles.count
+            ))
+        };
+        if head.scenario != sc.name
+            || head.drones != sc.fleet.count
+            || head.vehicles != sc.vehicles.count
+        {
+            return Err(foreign());
+        }
+        let body: SnapshotBody = postcard::from_bytes(rest).map_err(unreadable)?;
+        if body.state.drones.len() != sc.fleet.count as usize
+            || body.state.vehicles.len() != sc.vehicles.count as usize
+        {
+            return Err(foreign());
+        }
+        // Count the grids before building any: `decode` copies a grid for every patch.
+        let custody = body
+            .state
+            .drones
+            .iter()
+            .filter(|d| d.brain.custody().is_some())
+            .count();
+        if body.coverage.len() != custody {
+            return Err(SimError::Snapshot(format!(
+                "corrupt coverage: {} grids for {custody} custody drones",
+                body.coverage.len()
             )));
         }
-        let mut state = snap.state;
-        let mut grids = snapshot::decode(snap.coverage, self.mission.grid.len())
-            .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?
-            .into_iter();
-        for d in &mut state.drones {
+        let grids = snapshot::decode(body.coverage, self.mission.grid.len())
+            .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?;
+        let mut state = body.state;
+        let brains = state.drones.iter_mut().filter_map(|d| {
             let id = d.id;
-            let Some(b) = d.brain.custody_mut() else {
-                continue;
-            };
-            let cells = grids.next().ok_or_else(|| {
-                SimError::Snapshot("corrupt coverage: fewer grids than custody drones".to_owned())
-            })?;
+            d.brain.custody_mut().map(|b| (id, b))
+        });
+        for ((id, b), cells) in brains.zip(grids) {
             b.restore_coverage_cells(&self.mission.grid, cells)
                 .map_err(|_| {
                     SimError::Snapshot(format!(
                         "corrupt coverage: drone {id}'s grid is already in the state"
                     ))
                 })?;
-        }
-        if grids.next().is_some() {
-            return Err(SimError::Snapshot(
-                "corrupt coverage: more grids than custody drones".to_owned(),
-            ));
         }
         self.state = state;
         for inbox in &mut self.inboxes {
@@ -1819,6 +1841,12 @@ mod tests {
     fn a_snapshot_whose_coverage_does_not_fit_the_world_is_refused() {
         let s = custody_sim(6);
         let sc = &s.bundle().scenario;
+        let n = s
+            .drones()
+            .iter()
+            .filter(|d| d.brain.custody().is_some())
+            .count();
+        assert!(n > 1, "a custody world with teammates");
         let mut state = s.state.clone();
         for b in state
             .drones
@@ -1839,33 +1867,36 @@ mod tests {
             .unwrap()
         };
         let with = |coverage: Vec<Grid>| with_state(&state, coverage);
-        let cells = s.mission().grid.len();
-        let refused = |coverage: Vec<Grid>| {
-            custody_sim(6)
-                .load_snapshot(&with(coverage))
-                .unwrap_err()
-                .to_string()
+        let whole = |grids: usize, cells: usize| vec![Grid::Whole(vec![0; cells]); grids];
+        // A refused load leaves the simulation as it was.
+        let refused = |bytes: Vec<u8>| {
+            let mut t = custody_sim(6);
+            for _ in 0..10 {
+                t.step();
+            }
+            let before = t.state.clone();
+            let err = t.load_snapshot(&bytes).unwrap_err().to_string();
+            assert!(t.state == before, "a refused load changed the state: {err}");
+            err
         };
-        assert!(
-            refused(vec![Grid::Whole(vec![0; cells])]).contains("fewer grids than custody drones")
-        );
-        assert!(
-            refused(vec![Grid::Whole(vec![0; cells]); 7])
-                .contains("more grids than custody drones")
-        );
-        assert!(refused(vec![Grid::Whole(vec![0; 3]); 6]).contains("grid 0 has 3 cells"));
+        let cells = s.mission().grid.len();
+        for k in [n - 1, n + 1] {
+            let err = refused(with(whole(k, cells)));
+            assert!(
+                err.contains(&format!("{k} grids for {n} custody drones")),
+                "{err}"
+            );
+        }
+        // The table's length is checked before any grid is built from it.
+        let err = refused(with(whole(n + 1, 3)));
+        assert!(err.contains(&format!("{} grids for {n}", n + 1)), "{err}");
+        let err = refused(with(whole(n, 3)));
+        assert!(err.contains("grid 0 has 3 cells"), "{err}");
         // A state that still holds the drones' grids is refused: a grid comes back only into a
         // brain whose cells were taken.
-        let err = custody_sim(6)
-            .load_snapshot(&with_state(&s.state, vec![Grid::Whole(vec![0; cells]); 6]))
-            .unwrap_err()
-            .to_string();
+        let err = refused(with_state(&s.state, whole(n, cells)));
         assert!(err.contains("grid is already in the state"), "{err}");
-        assert!(
-            custody_sim(6)
-                .load_snapshot(&with(vec![Grid::Whole(vec![0; cells]); 6]))
-                .is_ok()
-        );
+        assert!(custody_sim(6).load_snapshot(&with(whole(n, cells))).is_ok());
     }
 
     #[test]
@@ -1973,5 +2004,36 @@ mod tests {
         let foreign = Sim::new(Arc::new(other), 1).snapshot();
         let err = s.load_snapshot(&foreign).unwrap_err();
         assert!(err.to_string().contains("3 drones"), "{err}");
+    }
+
+    #[test]
+    fn a_snapshot_of_an_earlier_format_is_refused_by_its_format() {
+        // Format 4 (M1c) had no coverage table: the state followed the header directly.
+        #[derive(Serialize)]
+        struct Format4<'a> {
+            format: u32,
+            scenario: &'a str,
+            drones: u32,
+            vehicles: u32,
+            state: &'a SimState,
+        }
+        let mut s = custody_sim(6);
+        for _ in 0..905 {
+            s.step();
+        }
+        let sc = &s.bundle().scenario;
+        let old = postcard::to_allocvec(&Format4 {
+            format: 4,
+            scenario: &sc.name,
+            drones: sc.fleet.count,
+            vehicles: sc.vehicles.count,
+            state: &s.state,
+        })
+        .unwrap();
+        let err = custody_sim(6).load_snapshot(&old).unwrap_err().to_string();
+        assert!(
+            err.contains("snapshot format 4 is not supported (expected 5)"),
+            "{err}"
+        );
     }
 }
