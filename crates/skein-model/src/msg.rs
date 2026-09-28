@@ -111,10 +111,14 @@ impl OperatorInput {
     pub fn validate(&self) -> Result<(), String> {
         match self {
             Self::SetPatrolArea(a) => {
-                if a.center.e.is_finite() && a.center.n.is_finite() && a.radius > 0.0 {
+                if a.center.e.is_finite()
+                    && a.center.n.is_finite()
+                    && a.radius.is_finite()
+                    && a.radius > 0.0
+                {
                     Ok(())
                 } else {
-                    Err("SetPatrolArea needs a finite center and a positive radius".into())
+                    Err("SetPatrolArea needs a finite center and a finite, positive radius".into())
                 }
             }
             Self::AddWatchArea(area) => {
@@ -218,6 +222,36 @@ mod tests {
             radius: 0.0,
         });
         assert!(patrol.validate().is_err());
+    }
+
+    #[test]
+    fn operator_inputs_are_bounded() {
+        // JSON can carry a priority of 1.79e308; it would overflow a custodian's bid.
+        let huge: OperatorInput = serde_json::from_str(
+            r#"{"AddWatchArea":{"name":"All","priority":1.79e308,"polygon":[{"e":0.0,"n":0.0},{"e":10.0,"n":0.0},{"e":10.0,"n":10.0}]}}"#,
+        )
+        .unwrap();
+        let err = huge.validate().unwrap_err();
+        assert!(
+            err.starts_with("AddWatchArea.priority must be in (0, 100], found 179"),
+            "{err}"
+        );
+        // JSON cannot carry infinity, but a Rust caller can.
+        for radius in [f64::INFINITY, f64::NAN, -1.0] {
+            let patrol = OperatorInput::SetPatrolArea(PatrolArea {
+                center: Vec2::ZERO,
+                radius,
+            });
+            assert_eq!(
+                patrol.validate().unwrap_err(),
+                "SetPatrolArea needs a finite center and a finite, positive radius"
+            );
+        }
+        let patrol = OperatorInput::SetPatrolArea(PatrolArea {
+            center: Vec2::ZERO,
+            radius: 1e6,
+        });
+        assert_eq!(patrol.validate(), Ok(()));
     }
 
     #[test]

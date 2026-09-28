@@ -5,6 +5,15 @@ use crate::geom::Vec2;
 use crate::msg::TrackId;
 use serde::{Deserialize, Serialize};
 
+/// The highest priority an area may carry. Priorities are relative weights: the committed
+/// scenarios use 0.5 outside every area, 1 and 2 inside, and 2 as the high-priority threshold, and
+/// the draw tool offers 1 and 2. A custodian's bid scale is `priority * (1 + continuity)` with
+/// `continuity <= 1`, so this bound keeps it at most 200, where a priority near `f64::MAX` would
+/// overflow it to infinity (no one could outbid that custodian, and its record would serialise
+/// the score as JSON null). It leaves fifty times the highest committed priority, and an area
+/// already outweighs every visibility and travel factor, each at most 1, well below it.
+pub const MAX_PRIORITY: f64 = 100.0;
+
 /// A polygonal area the operator wants watched, with its priority (spec §5.5).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -48,9 +57,9 @@ impl MissionArea {
     }
 
     pub fn validate(&self, label: &str) -> Result<(), String> {
-        if !(self.priority.is_finite() && self.priority > 0.0) {
+        if !(self.priority > 0.0 && self.priority <= MAX_PRIORITY) {
             return Err(format!(
-                "{label}.priority must be positive, found {}",
+                "{label}.priority must be in (0, {MAX_PRIORITY}], found {}",
                 self.priority
             ));
         }
@@ -342,6 +351,21 @@ mod tests {
                 .unwrap_err()
                 .contains("areas[2].polygon")
         );
+    }
+
+    #[test]
+    fn area_priorities_are_bounded_above() {
+        let mut a = square("a", MAX_PRIORITY, 0.0, 10.0);
+        assert!(a.validate("areas[0]").is_ok());
+        // 1.79e308 is finite and JSON can carry it, but a custodian's bid scale
+        // `priority * (1 + continuity)` overflows to infinity.
+        for priority in [MAX_PRIORITY + 0.5, 1.79e308, f64::INFINITY, f64::NAN] {
+            a.priority = priority;
+            assert_eq!(
+                a.validate("areas[0]").unwrap_err(),
+                format!("areas[0].priority must be in (0, 100], found {priority}")
+            );
+        }
     }
 
     #[test]
