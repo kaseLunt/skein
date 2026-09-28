@@ -131,6 +131,8 @@ button, input, select { font: inherit; color: inherit; }
 .lens-tag.view { color: var(--friendly); }
 .lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }
 .lens-frame.view { border-color: var(--friendly); }
+/* A long seek's status: neutral text, bottom centre, between the lens switch and the scale bar. */
+.settle-status { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
 .label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }

@@ -2,8 +2,9 @@ import { beforeEach, describe, expect, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { RATES, applyBranch, runEnded, useStore } from './store';
+import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -16,9 +17,9 @@ const triangle = [
 /** A transport whose `send` is `send`; nothing else is called. */
 const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
 
-function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1): Frame {
+function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0 } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview } };
 }
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
@@ -48,6 +49,7 @@ describe('the store', () => {
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
     useStore.setState({ horizon: 0, toast: null, keysOpen: false });
     useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
+    useStore.setState({ landed: null, seekTo: null, seekSince: null });
   });
 
   test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
@@ -184,6 +186,22 @@ describe('the store', () => {
     expect(useStore.getState().seeks).toBe(seeks + 1);
   });
 
+  test("a seek's preview drops the drone query without counting as a seek; an answer from mid-settle is not drawn, and the landing frame drops it", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100), 0);
+    s.select({ kind: 'drone', id: 7 });
+    s.setDroneInfo({ id: 7, tick: 3100, record: { nis: 1.5 } } as DroneInfo);
+    const seeks = useStore.getState().seeks;
+    s.receiveFrame(frame(1000, [], 0, true), 100);
+    expect([useStore.getState().droneInfo, useStore.getState().seeks]).toEqual([null, seeks]);
+    // Answered while the seek settles, for the tick the engine had reached, past the preview.
+    s.setDroneInfo({ id: 7, tick: 1040, record: { nis: 2 } } as DroneInfo);
+    expect(usableInfo(useStore.getState().droneInfo, useStore.getState().curr)).toBeNull();
+    // The landing frame drops it and counts the seek, so the pollers ask again at once.
+    s.receiveFrame(frame(1077, [], 0), 200);
+    expect([useStore.getState().droneInfo, useStore.getState().seeks]).toEqual([null, seeks + 1]);
+  });
+
   test("a selected track follows the station's renames as frames arrive (a merge keeps the ring)", () => {
     const s = useStore.getState();
     s.receiveFrame(frame(290), 0);
@@ -205,6 +223,88 @@ describe('the store', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
     s.receiveFrame(frame(100, [], 0), 200);
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
+  });
+
+  test("a seek's preview follows no rename: a seek back that shows an earlier snapshot first keeps the identity", () => {
+    const s = useStore.getState();
+    s.resetEvents([renamed(1050, [7, 1], [3, 4])], 5000);
+    s.receiveFrame(frame(5000, [], 0), 0);
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    // Back to 1,077: the snapshot at 1,000 shows first, then the exact tick. Straight from 5,000
+    // to 1,077 is a seek back, which keeps the identity, whatever the preview passed through.
+    s.receiveFrame(frame(1000, [], 0, true), 100);
+    s.receiveFrame(frame(1077, [], 0), 200);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
+    // Forward again from 1,077 over the rename at 1,050? No: 1,050 is before 1,077. On to 2,000
+    // past a later rename, through a preview at 1,900: followed, from where the last seek landed.
+    s.resetEvents([renamed(1050, [7, 1], [3, 4]), renamed(1500, [7, 1], [2, 2])], 5000);
+    s.receiveFrame(frame(1900, [], 0, true), 300);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 7, seq: 1 });
+    s.receiveFrame(frame(2000, [], 0), 400);
+    expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 2, seq: 2 });
+  });
+
+  test('while a seek settles the timeline shows its target, not the snapshot it shows first', async () => {
+    const lands: (() => void)[] = [];
+    const transport = { seek: () => new Promise<void>((resolve) => lands.push(resolve)) } as unknown as SimTransport;
+    useStore.setState({ transport, seekTo: null });
+    const s = useStore.getState();
+    s.receiveFrame(frame(5000), 0);
+    const seeking = s.seek(1077);
+    s.receiveFrame(frame(1000, [], 0, true), 100);
+    expect([useStore.getState().seekTo, timelineTick(useStore.getState())]).toEqual([1077, 1077]);
+    // A later seek takes over: the earlier one's landing leaves the later target in place.
+    const later = s.seek(3000);
+    lands[0]();
+    await seeking;
+    expect(timelineTick(useStore.getState())).toBe(3000);
+    lands[1]();
+    await later;
+    s.receiveFrame(frame(3000, [], 0), 200);
+    expect([useStore.getState().seekTo, timelineTick(useStore.getState())]).toEqual([null, 3000]);
+  });
+
+  test(`a settle says where it is once it has run ${SETTLE_STATUS_MS} ms, or at once more than ${SETTLE_STATUS_TICKS} ticks short of its target, until it lands`, async () => {
+    const lands: (() => void)[] = [];
+    const transport = { seek: () => new Promise<void>((resolve) => lands.push(resolve)) } as unknown as SimTransport;
+    const session = { durationTicks: 12000, tickHz: 10 } as SessionInfo;
+    useStore.setState({ transport, session });
+    const s = useStore.getState();
+    const status = (now: number) => settleStatus(useStore.getState(), now);
+    s.receiveFrame(frame(1000), 0);
+
+    // Within reach of the frame drawn: nothing at once, the status once the settle has run long enough.
+    const near = s.seek(1000 + SETTLE_STATUS_TICKS);
+    const since = useStore.getState().seekSince!;
+    expect(status(since)).toBeNull();
+    expect(status(since + SETTLE_STATUS_MS - 1)).toBeNull();
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 01:40');
+    // A progress frame on the way: the status follows the frame drawn.
+    s.receiveFrame(frame(1300, [], 0, true), 100);
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 02:10');
+    // The exact frame: landed, and the status goes, before the worker's answer and after it.
+    s.receiveFrame(frame(1000 + SETTLE_STATUS_TICKS, [], 0), 200);
+    expect(status(since + SETTLE_STATUS_MS)).toBeNull();
+    lands[0]();
+    await near;
+    expect([useStore.getState().seekTo, useStore.getState().seekSince, status(since + SETTLE_STATUS_MS)]).toEqual([null, null, null]);
+
+    // Far: at once. Past the end, the target shown is the run's last tick.
+    const far = s.seek(10 * session.durationTicks);
+    const start = useStore.getState().seekSince!;
+    expect(status(start)).toBe('Simulating to 20:00 · at 02:30');
+    // A later seek takes it over: the settle has run since the first.
+    const again = s.seek(11990);
+    expect([useStore.getState().seekTo, useStore.getState().seekSince]).toEqual([11990, start]);
+    // A progress frame within reach of the target: the status waits for the time again.
+    s.receiveFrame(frame(11990 - SETTLE_STATUS_TICKS, [], 0, true), 300);
+    expect(status(start)).toBeNull();
+    expect(status(start + SETTLE_STATUS_MS)).toBe('Simulating to 19:59 · at 19:09');
+    s.receiveFrame(frame(11990, [], 0), 400);
+    lands[1]();
+    lands[2]();
+    await Promise.all([far, again]);
+    expect([useStore.getState().seekTo, status(start + SETTLE_STATUS_MS)]).toEqual([null, null]);
   });
 
   test('a rename keeps the query and the NIS samples: it is the same track', () => {

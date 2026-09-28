@@ -95,6 +95,11 @@ export interface FrameStats {
   ticksStepped: number;
   /** Messages the drones have sent since the start, for the message rate. */
   droneMessages: number;
+  /**
+   * A frame of a seek on its way: the snapshot it starts from, shown at once, or the tick it has
+   * reached as it settles. A seek frame (`ticksStepped` 0) at the exact tick follows.
+   */
+  preview: boolean;
 }
 
 export interface Frame {

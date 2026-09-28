@@ -23,8 +23,6 @@ export class WorkerTransport implements SimTransport {
   private frameListeners = new Set<(frame: Frame) => void>();
   private resetListeners = new Set<(events: SimEvent[], tick: number) => void>();
   private errorListeners = new Set<(message: string) => void>();
-  private seekInFlight: Promise<void> | null = null;
-  private queuedSeek: { tick: number; waiters: Array<() => void> } | null = null;
 
   constructor(private readonly worker: WorkerLike) {
     worker.addEventListener('message', (e) => this.handle(e.data));
@@ -131,25 +129,12 @@ export class WorkerTransport implements SimTransport {
     return this.request((requestId) => ({ type: 'query', kind, id, requestId }));
   }
 
-  /** While a seek runs, later requests collapse into one seek to the most recent target. */
+  /**
+   * Sent at once: the worker shows the snapshot it starts from and settles on the target, and a
+   * seek sent while another settles takes it over; both resolve when it lands.
+   */
   seek(tick: number): Promise<void> {
-    if (this.seekInFlight) {
-      return new Promise<void>((resolve) => {
-        if (this.queuedSeek) {
-          this.queuedSeek.tick = tick;
-          this.queuedSeek.waiters.push(resolve);
-        } else {
-          this.queuedSeek = { tick, waiters: [resolve] };
-        }
-      });
-    }
-    this.seekInFlight = this.request<void>((requestId) => ({ type: 'seek', tick, requestId })).finally(() => {
-      this.seekInFlight = null;
-      const queued = this.queuedSeek;
-      this.queuedSeek = null;
-      if (queued) void this.seek(queued.tick).then(() => queued.waiters.forEach((w) => w()));
-    });
-    return this.seekInFlight;
+    return this.request<void>((requestId) => ({ type: 'seek', tick, requestId }));
   }
 
   setRate(ticksPerSecond: number): void {

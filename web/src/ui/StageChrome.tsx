@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { runEnded, useStore } from '../state/store';
+import { runEnded, settleStatus, useStore } from '../state/store';
+import { CLOCK_HZ } from './Hud';
 import { LensSwitch, lensTag } from './LensSwitch';
+import { useSampled } from './useSampled';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
@@ -12,13 +14,31 @@ function formatMeters(m: number): string {
 }
 
 /**
+ * A long seek's status (`settleStatus`, spec §8.2): `Simulating to 20:00 · at 03:20`, the target and
+ * the tick drawn as the scene moves toward it. Read at the clocks' rate (spec §9 rule 7), and at once
+ * when a seek starts, is taken over or lands, so it goes with the landing. Neutral text: a seek is no
+ * alert (spec §9 rule 1).
+ */
+function SettleStatus() {
+  const seekTo = useStore((s) => s.seekTo);
+  const text = useSampled(() => settleStatus(useStore.getState(), performance.now()), CLOCK_HZ, Object.is, seekTo);
+  if (text === null) return null;
+  return (
+    <div className="settle-status" data-testid="settle-status" data-chrome>
+      {text}
+    </div>
+  );
+}
+
+/**
  * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
  * frame in its colour for the two lenses that are not the operator picture, and the lens switch; a
  * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective),
- * the `Watch area` button that starts drawing one (spec §7.5) and the Map · 3D switch. The compass
- * and the scale bar follow the camera by writing to the DOM directly, only when a value changed,
- * never through React. Each piece is marked `data-chrome`: the label layer keeps its labels out from
- * under it (the frame, round the stage's edge, is not).
+ * the `Watch area` button that starts drawing one (spec §7.5), the Map · 3D switch, and a long
+ * seek's status at the bottom centre, clear of the rest. The compass and the scale bar follow the
+ * camera by writing to the DOM directly, only when a value changed, never through React. Each piece
+ * is marked `data-chrome`: the label layer keeps its labels out from under it (the frame, round the
+ * stage's edge, is not).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -95,6 +115,7 @@ export function StageChrome() {
           3D
         </button>
       </div>
+      <SettleStatus />
     </>
   );
 }

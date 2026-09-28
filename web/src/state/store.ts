@@ -3,6 +3,7 @@ import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import { clampTick } from '../worker/session';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 
@@ -26,8 +27,8 @@ export const MAX_NIS_SAMPLES = 60;
 
 /**
  * `selection` in the frame at `to`: a selected track follows the operator picture's renames logged
- * after `from` (the previous frame's tick), so a merge keeps it selected. Only forward: after a
- * seek back the selection keeps the identity it has.
+ * after `from` (the tick of the latest frame that was not a preview, `landed`), so a merge keeps it
+ * selected. Only forward: after a seek back the selection keeps the identity it has.
  */
 function follow(selection: Selection | null, events: SimEvent[], from: number | undefined, to: number): Selection | null {
   if (selection?.kind !== 'track' || from === undefined || to <= from) return selection;
@@ -106,8 +107,27 @@ export interface SkeinState {
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
   receiveFrame(frame: Frame, now: number): void;
-  /** Counts start and seek frames (no ticks stepped): the query pollers ask again at once when it changes. */
+  /**
+   * Counts start and seek frames (no ticks stepped) that are not a seek's preview: the query pollers
+   * ask again at once when it changes. Asked at a preview, a query would answer for a tick the
+   * settling engine has passed, never drawn.
+   */
   seeks: number;
+  /**
+   * The tick of the latest frame that was not a seek's preview: a selected track follows renames
+   * from there, so a seek back that shows an earlier snapshot first still keeps the identity.
+   */
+  landed: number | null;
+  /**
+   * The target of the seek on its way, until it lands: where the timeline shows the playhead. Past
+   * the run's end it is the last tick, where the worker lands.
+   */
+  seekTo: number | null;
+  /**
+   * When the seek on its way was sent (`performance.now()`), for its status (`settleStatus`): a
+   * later seek that takes it over keeps the time. Null with `seekTo`.
+   */
+  seekSince: number | null;
   /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
   resetEvents(events: SimEvent[], tick: number): void;
   setSession(transport: SimTransport, session: SessionInfo): void;
@@ -212,8 +232,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   setViewResult: (viewResult) => set({ viewResult }),
   seeks: 0,
+  landed: null,
+  seekTo: null,
+  seekSince: null,
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, horizon, selection, pending, seeks } = get();
+    const { curr, currAt, events, horizon, selection, pending, seeks, landed } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
@@ -226,15 +249,19 @@ export const useStore = create<SkeinState>()((set, get) => ({
       currAt: now,
       events: log,
       horizon: Math.max(horizon, frame.tick),
-      selection: follow(selection, log, curr?.tick, frame.tick),
+      selection: frame.stats.preview ? selection : follow(selection, log, landed ?? undefined, frame.tick),
+      landed: frame.stats.preview ? landed : frame.tick,
       // Its own event arrives after the worker answered its send (the worker answers first), and
       // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
       pending: stillPending(pending, frame.events),
-      // A drone query belongs to the tick it was asked at (`answersFor`): a seek drops the viewed
-      // drone's knowledge and the selected drone's query, with its NIS trace, and counts the seek so
-      // both pollers ask again at once. The worker answers in order, so a query asked before the seek
-      // has landed by the time its frame arrives, and none after the seek can be dropped here.
-      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1, seeks: seeks + 1 } : {}),
+      // A drone query belongs to the tick it was asked at (`answersFor`): a seek frame, a preview
+      // included, drops the viewed drone's knowledge and the selected drone's query, with its NIS
+      // trace. The worker answers in order, so a query asked before the seek has landed by the time
+      // its frame arrives. One answered while the seek settles is for the tick the engine had reached,
+      // past the preview drawn, so it is not drawn: the next preview or the landing frame drops it.
+      // So only a frame that is no preview counts as a seek, for both pollers to ask again at once.
+      ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1 } : {}),
+      ...(snap && !frame.stats.preview ? { seeks: seeks + 1 } : {}),
     });
   },
   resetEvents: (events, tick) =>
@@ -242,7 +269,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false }),
+    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -259,10 +286,45 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ rate });
   },
   seek: async (tick) => {
-    await get().transport?.seek(tick);
+    const { session, seekSince } = get();
+    // Where the worker will land: it clamps the target into the run.
+    const to = session ? clampTick(tick, session.durationTicks) : tick;
+    set({ seekTo: to, seekSince: seekSince ?? performance.now() });
+    try {
+      await get().transport?.seek(tick);
+    } finally {
+      // A later seek took over this one: its own landing clears it.
+      if (get().seekTo === to) set({ seekTo: null, seekSince: null });
+    }
   },
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
+
+/** Where the timeline shows the playhead: a seek's target while it settles, else the frame's tick. */
+export function timelineTick(s: Pick<SkeinState, 'seekTo' | 'curr'>): number {
+  return s.seekTo ?? s.curr?.tick ?? 0;
+}
+
+/** A seek on its way says where it is once it has run this long, ms (spec §8.2: a seek shows its progress). */
+export const SETTLE_STATUS_MS = 250;
+/** …and at once while its target is more than this many ticks past the frame drawn. */
+export const SETTLE_STATUS_TICKS = 500;
+
+/**
+ * The status line of a seek on its way, `Simulating to 20:00 · at 03:20`: its target and the tick
+ * of the frame drawn (a preview as it settles), in the clock the view shows. Shown once the seek has
+ * run `SETTLE_STATUS_MS`, or while its target is more than `SETTLE_STATUS_TICKS` past the frame
+ * drawn; null otherwise, and once the exact frame is drawn. `now` is on `seekSince`'s clock.
+ */
+export function settleStatus(s: Pick<SkeinState, 'seekTo' | 'seekSince' | 'curr' | 'session'>, now: number): string | null {
+  const { seekTo, seekSince, curr } = s;
+  if (seekTo === null || seekSince === null || curr === null) return null;
+  // Landed: the exact frame is drawn, before the worker's answer clears the seek.
+  if (!curr.stats.preview && curr.tick === seekTo) return null;
+  if (now - seekSince < SETTLE_STATUS_MS && seekTo - curr.tick <= SETTLE_STATUS_TICKS) return null;
+  const hz = s.session?.tickHz ?? 10;
+  return `Simulating to ${formatClock(seekTo, hz)} · at ${formatClock(curr.tick, hz)}`;
+}
 
 /**
  * Whether the run has reached its last tick: an input now would be for a tick the run never steps

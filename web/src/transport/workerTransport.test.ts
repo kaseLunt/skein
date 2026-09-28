@@ -30,18 +30,18 @@ class FakeWorker implements WorkerLike {
   }
 }
 
-test('coalesces seeks to the most recent target', async () => {
+test('sends every seek at once, and each resolves when the worker says it landed', async () => {
   const w = new FakeWorker();
   const t = new WorkerTransport(w);
-  const first = t.seek(100);
-  const second = t.seek(200);
-  const third = t.seek(300);
-  expect(w.seeks().map((m) => m.tick)).toEqual([100]);
-  w.emit({ type: 'seeked', requestId: w.seeks()[0].requestId });
-  await first;
-  expect(w.seeks().map((m) => m.tick)).toEqual([100, 300]);
-  w.emit({ type: 'seeked', requestId: w.seeks()[1].requestId });
-  await Promise.all([second, third]);
+  let landed = 0;
+  const seeks = [t.seek(100), t.seek(200), t.seek(300)].map((p) => p.then(() => landed++));
+  // The worker settles on the last and answers for all three (`Timeline.seek`).
+  expect(w.seeks().map((m) => m.tick)).toEqual([100, 200, 300]);
+  await Promise.resolve();
+  expect(landed).toBe(0);
+  for (const m of w.seeks()) w.emit({ type: 'seeked', requestId: m.requestId });
+  await Promise.all(seeks);
+  expect(landed).toBe(3);
 });
 
 test('rejects a request when the worker reports its error', async () => {

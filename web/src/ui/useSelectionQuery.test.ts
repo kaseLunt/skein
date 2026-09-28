@@ -142,7 +142,7 @@ describe('QueryPoller', () => {
       tracks: none,
       links: none,
       events: [],
-      stats: { stepMs: 0, ticksStepped, droneMessages: 0 },
+      stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false },
     });
     useStore.setState({ curr: null, prev: null, selection: { kind: 'drone', id: 4 }, seeks: 0 });
     const s = useStore.getState();

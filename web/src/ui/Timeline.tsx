@@ -1,5 +1,5 @@
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
-import { RATES, useStore } from '../state/store';
+import { RATES, timelineTick, useStore } from '../state/store';
 import { EventStrip } from './EventStrip';
 import { formatClock } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
@@ -16,7 +16,7 @@ const TIMELINE_HZ = 4;
  */
 export function stepEvent(direction: 1 | -1): void {
   const s = useStore.getState();
-  const tick = s.curr?.tick ?? 0;
+  const tick = timelineTick(s);
   const hz = s.session?.tickHz ?? 10;
   const to = direction > 0 ? nextEvent(s.events, tick) : prevEvent(s.events, tick, hz);
   if (to !== null) void s.seek(to);
@@ -50,7 +50,8 @@ export function Timeline() {
   const t = useSampled(
     (): Sampled => {
       const s = useStore.getState();
-      const tick = s.curr?.tick ?? 0;
+      // A seek's target while it settles, not the snapshot it shows first.
+      const tick = timelineTick(s);
       const hz = s.session?.tickHz ?? 10;
       return { tick, horizon: s.horizon, hasNext: nextEvent(s.events, tick) !== null, hasPrev: prevEvent(s.events, tick, hz) !== null };
     },

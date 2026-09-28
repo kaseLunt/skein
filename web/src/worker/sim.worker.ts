@@ -1,11 +1,11 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
-import { decodeDroneInfo, decodeDroneView, decodeEvents, decodeViewConfig } from '../transport/decode';
+import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport/decode';
 import { type Frame, strideMismatches } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
-import { EventLog, InputLog, SNAPSHOT_INTERVAL, clampTick, planSeek } from './session';
+import { LOOP_MS, SLICE_MS, Timeline, type TimelineOut } from './timeline';
 
 interface WorkerScope {
   postMessage(msg: FromWorker, transfer?: Transferable[]): void;
@@ -16,33 +16,29 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 const TICK_HZ = 10;
 const MAX_TICKS_PER_LOOP = 64;
-// Controller ruling R5: 17ms (not the plan's 16ms) so the worker posts at most ~59 frames/s,
-// keeping within spec §4.3's "at most 60 frames per second".
-const LOOP_MS = 17;
 
 let sim: WasmSim | null = null;
-let duration = 0;
-const snapshots = new Map<number, Uint8Array>();
-const log = new InputLog();
-let events = new EventLog();
+let timeline: Timeline | null = null;
+/** Messages that wait while a seek settles, in the order they came. */
+const held: ToWorker[] = [];
 const pacer = new Pacer(performance.now());
 let looping = false;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
 
-function postFrame(s: WasmSim, stepMs: number, ticksStepped: number): void {
-  const tick = Number(s.tick());
-  events.add(decodeEvents(JSON.parse(s.drainEventsJson())), tick);
+function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void {
+  const s = sim!;
+  const t = timeline!;
   const frame: Frame = {
-    tick,
+    tick: t.tick,
     drones: s.drones(),
     vehicles: s.vehicles(),
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
-    events: events.takeUnsent(),
-    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent() },
+    events: t.takeEvents(),
+    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
   const buffers = [
@@ -55,28 +51,56 @@ function postFrame(s: WasmSim, stepMs: number, ticksStepped: number): void {
   post({ type: 'frame', frame }, buffers);
 }
 
-function stepOnce(s: WasmSim): void {
-  s.step();
-  const t = Number(s.tick());
-  if (t % SNAPSHOT_INTERVAL === 0 && !snapshots.has(t)) snapshots.set(t, s.snapshot());
+const out: TimelineOut = {
+  frame: postFrame,
+  seeked: (ids) => {
+    for (const requestId of ids) post({ type: 'seeked', requestId });
+  },
+  reset: (events, tick) => post({ type: 'eventsReset', events, tick }),
+};
+
+/** A seek settles slice by slice, each a task of its own, so messages in between are read. */
+const pump = new MessageChannel();
+let pumping = false;
+pump.port1.onmessage = () => {
+  pumping = false;
+  const t = timeline;
+  if (!t?.settling) return;
+  try {
+    t.work(performance.now() + SLICE_MS);
+  } catch (e) {
+    post({ type: 'error', message: message(e) });
+    return;
+  }
+  afterSeek();
+};
+
+/** Keep a seek settling; once it has landed, resume playback from here and read what waited. */
+function afterSeek(): void {
+  if (timeline?.settling) {
+    if (!pumping) {
+      pumping = true;
+      pump.port2.postMessage(null);
+    }
+    return;
+  }
+  pacer.rebase(performance.now());
+  while (held.length > 0 && !timeline?.settling) handle(held.shift()!);
 }
 
 function loop(): void {
   setTimeout(loop, LOOP_MS);
-  const s = sim;
-  if (!s) return;
+  const t = timeline;
+  // A seek on its way has the engine.
+  if (!t || t.settling) return;
   const n = pacer.due(performance.now(), MAX_TICKS_PER_LOOP);
   if (n === 0) return;
   try {
     const t0 = performance.now();
-    let stepped = 0;
     // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
-    while (stepped < n && Number(s.tick()) < duration) {
-      stepOnce(s);
-      stepped++;
-    }
+    const stepped = t.advance(n);
     const ms = performance.now() - t0;
-    if (stepped > 0) postFrame(s, ms / stepped, stepped);
+    if (stepped > 0) postFrame(ms / stepped, stepped, false);
   } catch (e) {
     // A WASM trap: stop stepping and show the error instead of a frozen scene.
     pacer.setRate(0, performance.now());
@@ -105,10 +129,8 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
       throw new Error(withFileUrl(message(e), loaded.urls), { cause: e });
     }
     sim = s;
-    duration = Number(s.durationTicks());
-    events = new EventLog();
-    snapshots.clear();
-    snapshots.set(0, s.snapshot());
+    const duration = Number(s.durationTicks());
+    timeline = new Timeline(s, duration, out, () => performance.now());
     const heights = new Uint16Array(loaded.heights.slice().buffer);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.
@@ -125,7 +147,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     };
     pacer.setRate(0, performance.now());
     post({ type: 'started', requestId: msg.requestId, session }, [heights.buffer as ArrayBuffer]);
-    postFrame(s, 0, 0);
+    postFrame(0, 0, false);
     if (!looping) {
       looping = true;
       loop();
@@ -136,46 +158,27 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
 }
 
 function seek(msg: Extract<ToWorker, { type: 'seek' }>): void {
-  const s = sim;
-  if (!s) {
+  const t = timeline;
+  if (!t) {
     post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
     return;
   }
   try {
-    const target = clampTick(msg.tick, duration);
-    const base = planSeek(snapshots.keys(), target);
-    s.loadSnapshot(snapshots.get(base)!);
-    s.clearPendingInputs();
-    for (const r of log.after(base)) s.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
-    while (Number(s.tick()) < target) stepOnce(s);
-    log.seeked();
-    pacer.rebase(performance.now());
-    postFrame(s, 0, 0);
-    post({ type: 'seeked', requestId: msg.requestId });
+    t.seek(msg.tick, msg.requestId);
   } catch (e) {
     post({ type: 'error', requestId: msg.requestId, message: message(e) });
   }
+  afterSeek();
 }
 
 function input(msg: Extract<ToWorker, { type: 'input' }>): void {
-  const s = sim;
-  if (!s) {
+  const t = timeline;
+  if (!t) {
     post({ type: 'error', requestId: msg.requestId, message: 'no simulation is loaded' });
     return;
   }
   try {
-    const json = JSON.stringify(msg.input);
-    const current = Number(s.tick());
-    // An input the engine refuses must not branch the timeline, nor one at the horizon, which
-    // would discard an input still pending for the next tick.
-    s.checkInput(json);
-    if (log.beginLiveInput(current, events.horizon)) {
-      s.clearPendingInputs();
-      for (const t of [...snapshots.keys()]) if (t > current) snapshots.delete(t);
-      post({ type: 'eventsReset', events: events.branch(current), tick: current });
-    }
-    const tick = Number(s.applyInput(json));
-    log.push({ tick, input: msg.input });
+    const tick = t.input(msg.input);
     post({ type: 'inputScheduled', requestId: msg.requestId, tick });
   } catch (e) {
     post({ type: 'error', requestId: msg.requestId, message: message(e) });
@@ -208,8 +211,7 @@ function query(msg: Extract<ToWorker, { type: 'query' }>): void {
   }
 }
 
-scope.addEventListener('message', (e) => {
-  const msg = e.data;
+function handle(msg: ToWorker): void {
   switch (msg.type) {
     case 'start':
       void start(msg);
@@ -227,4 +229,15 @@ scope.addEventListener('message', (e) => {
       query(msg);
       break;
   }
+}
+
+scope.addEventListener('message', (e) => {
+  const msg = e.data;
+  // While a seek settles, what depends on where it lands waits, in order: an input, a new start.
+  // A seek with nothing waiting before it takes over; the rate and queries go through (a query
+  // answers for the tick the engine stands at, which the view draws only with a frame at or after
+  // that tick, `answersFor`; the landing frame drops it).
+  const waits = timeline?.settling && (msg.type === 'input' || msg.type === 'start' || (msg.type === 'seek' && held.length > 0));
+  if (waits) held.push(msg);
+  else handle(msg);
 });

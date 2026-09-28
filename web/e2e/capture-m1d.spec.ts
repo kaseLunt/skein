@@ -1,0 +1,57 @@
+import { type Page, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/*
+ * Screenshots of what M1d changes on screen, for the controller and reviewers (opt-in):
+ *   CAPTURE=1 npx playwright test --grep @capture
+ * Written to web/captures/m1d/<name>.png, which git ignores.
+ */
+
+const OUT = fileURLToPath(new URL('../captures/m1d/', import.meta.url));
+
+interface Store {
+  getState(): {
+    session: object | null;
+    pause(): void;
+    seek(tick: number): Promise<void>;
+  };
+}
+type Win = { __skeinStore: Store };
+
+/** Valley Watch, seed 1, at 1600 × 900, paused on `tick`, rendered (as `capture.spec.ts` opens it). */
+async function openAt(page: Page, tick: number): Promise<void> {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1');
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
+  await page.evaluate(async (t) => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(t);
+  }, tick);
+  await page.waitForTimeout(800);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, `${name}.png`) });
+}
+
+test('@capture a seek back lands on its tick; the header and the timeline agree', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 3100);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(1777));
+  await page.waitForTimeout(800);
+  await shot(page, 'seek-landed');
+});
+
+test('@capture a seek past the simulated horizon says where it is while it settles', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 3100);
+  // From 05:10 to 15:00, beyond what has been simulated: not awaited, so the shot is mid-settle.
+  await page.evaluate(() => void (window as unknown as Win).__skeinStore.getState().seek(9000));
+  await page.getByTestId('settle-status').waitFor();
+  await page.waitForTimeout(600);
+  await shot(page, 'seek-settling');
+});

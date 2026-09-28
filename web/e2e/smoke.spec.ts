@@ -1,6 +1,7 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
+import { formatClock } from '../src/ui/format';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 
 type Vec2 = { e: number; n: number };
@@ -13,6 +14,7 @@ interface TestDroneInfo {
 }
 
 interface TestStore {
+  subscribe(cb: (state: ReturnType<TestStore['getState']>, prev: ReturnType<TestStore['getState']>) => void): () => void;
   getState(): {
     curr: {
       tick: number;
@@ -20,9 +22,11 @@ interface TestStore {
       vehicles: Float32Array;
       tracks: Float32Array;
       links: Float32Array;
+      stats: { preview: boolean };
     } | null;
     session: {
       durationTicks: number;
+      tickHz: number;
       drones: number;
       vehicles: number;
       scenario: { name: string };
@@ -101,6 +105,8 @@ test('loads the test world, renders and simulates without errors', async ({ page
 });
 
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
+  // About 15 s here: it seeks Valley Watch 3,100 ticks from the start; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -157,6 +163,8 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 });
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
+  // About 16 s here: it seeks Valley Watch 3,100 ticks and waits out the strip; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   await page.goto('/');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -180,7 +188,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     for (let k = 1; k <= 30; k++) {
-      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0 } }, performance.now());
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false } }, performance.now());
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
   });
@@ -193,7 +201,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
-    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } }, performance.now());
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
   await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
@@ -501,6 +509,8 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
 test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
   page,
 }) => {
+  // About 25 s here: it seeks Valley Watch through three scenes in two lenses; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1');
@@ -908,6 +918,55 @@ test('seeking lands exactly on the requested tick and past the end clamps', asyn
     return [a, b, c, s.session?.durationTicks];
   });
   expect(ticks).toEqual([1234, 10, 6000, 6000]);
+});
+
+test('a seek shows the snapshot it starts from at once, then lands on the exact tick', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const shown = await page.evaluate(async () => {
+    const store = window.__skeinStore;
+    const s = store.getState();
+    s.pause();
+    await s.seek(3000);
+    const frames: [number, boolean][] = [];
+    const off = store.subscribe((st, prev) => {
+      if (st.curr && st.curr !== prev.curr) frames.push([st.curr.tick, st.curr.stats.preview]);
+    });
+    await s.seek(1777);
+    off();
+    return frames;
+  });
+  expect(shown).toEqual([
+    [1700, true],
+    [1777, false],
+  ]);
+});
+
+test('a seek far past the frame drawn says where it is, clear of the other chrome, until it lands', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const seen = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const read = () => document.querySelector<HTMLElement>('[data-testid="settle-status"]');
+    const painted = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // To the run's end from its start: the whole run to simulate.
+    const landing = s.seek(s.session!.durationTicks);
+    await painted();
+    const status = read();
+    const box = status?.getBoundingClientRect();
+    const overlaps = Array.from(document.querySelectorAll<HTMLElement>('[data-chrome]'))
+      .filter((el) => el !== status)
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => box && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
+    const during = status?.textContent ?? null;
+    await landing;
+    await painted();
+    return { during, overlaps, after: read()?.textContent ?? null, end: s.session!.durationTicks, hz: s.session!.tickHz };
+  });
+  expect(seen.during).toMatch(new RegExp(`^Simulating to ${formatClock(seen.end, seen.hz)} · at \\d\\d:\\d\\d$`));
+  expect(seen.overlaps).toBe(0);
+  expect(seen.after).toBeNull();
 });
 
 test('rapid seeks settle on the last target', async ({ page }) => {
