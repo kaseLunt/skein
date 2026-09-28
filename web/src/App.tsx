@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Scene } from './scene/Scene';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
+import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
 import { Hud } from './ui/Hud';
 import { KeysOverlay, Loading, Toast } from './ui/Overlays';
@@ -26,10 +27,16 @@ export function App() {
     // React StrictMode mounts effects twice in development; results from a disposed transport
     // must not reach the store.
     let active = true;
-    const transport = WorkerTransport.create();
+    // `?lookahead=0` and `?snapshotBudget=<MiB>`, for tests and devices (`workerOptions`).
+    const transport = WorkerTransport.create(workerOptions(window.location.search));
     const offFrame = transport.onFrame((f) => useStore.getState().receiveFrame(f, performance.now()));
     const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
+    const offNotice = transport.onNotice((m) => useStore.getState().showToast(m));
+    // The worker's look-ahead waits while the page is hidden, a tab opened in the background included.
+    const onVisibility = () => transport.setHidden(document.visibilityState === 'hidden');
+    onVisibility();
+    document.addEventListener('visibilitychange', onVisibility);
     try {
       const { scenario, seed } = startParams();
       transport
@@ -52,6 +59,8 @@ export function App() {
       offFrame();
       offReset();
       offError();
+      offNotice();
+      document.removeEventListener('visibilitychange', onVisibility);
       transport.dispose();
     };
   }, []);

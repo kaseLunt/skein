@@ -1,7 +1,7 @@
 import { decodeEvents } from '../transport/decode';
-import type { OperatorInput, SimEvent } from '../transport/types';
+import type { OperatorInput, SimEvent, WorkerMemory } from '../transport/types';
 import { clampTick } from '../transport/ticks';
-import { EventLog, InputLog, SNAPSHOT_INTERVAL, planSeek } from './session';
+import { EventLog, InputLog, SNAPSHOT_INTERVAL, planSeek, thinSnapshots } from './session';
 
 /**
  * The worker's frame interval, ms: its loop posts at most one frame per interval, and so does a
@@ -45,6 +45,11 @@ export interface TimelineOut {
   seeked(requestIds: number[]): void;
   /** A branch at `tick` discarded every later event; `events` is the log that remains. */
   reset(events: SimEvent[], tick: number): void;
+  /**
+   * The look-ahead failed, with `message`: it is off for the rest of the session, and what it
+   * simulated past the horizon is discarded. Not an error of the run: playback and seeks go on.
+   */
+  lookAheadFailed(message: string): void;
 }
 
 /**
@@ -61,12 +66,24 @@ export interface TimelineOut {
  * and posts at the first moment the gate allows (a slice's end, or a seek). A seek whose landing
  * frame is owed has not landed: it settles on until the frame posts, its answers follow the frame,
  * and a seek meanwhile takes it over.
+ *
+ * Between seeks a second engine, the look-ahead, simulates past the horizon with the logged inputs
+ * and adds snapshots there, so a seek ahead of the horizon also starts at most one snapshot interval
+ * short of its target. It never runs while a seek settles, and posts no frame. Its events wait in the
+ * event log until a seek restores one of its snapshots. An operator input changes that future, so it
+ * discards the look-ahead's snapshots and events and the look-ahead starts again from the horizon.
+ * Its first error turns it off for the session. Snapshots past the budget are thinned with distance
+ * from the playhead (`thinSnapshots`).
  */
 export class Timeline {
   readonly events = new EventLog();
   readonly log = new InputLog();
   private readonly snapshots = new Map<number, Uint8Array>();
+  /** What the snapshots take, bytes. */
+  private bytes = 0;
   private settle: { target: number; waiters: number[] } | null = null;
+  /** Whether the look-ahead must start again from the horizon before it goes on. */
+  private restartAhead = true;
   /** When a seek last posted a frame, on the timeline's clock: the frame gate counts from there. */
   private postedAt = Number.NEGATIVE_INFINITY;
   /** The frame due while the gate is shut, posted when it opens: the latest due wins. */
@@ -79,8 +96,12 @@ export class Timeline {
     readonly duration: number,
     private readonly out: TimelineOut,
     private readonly now: () => number,
+    /** The look-ahead engine, on the same scenario and seed; null for none, and once it has failed. */
+    private ahead: Engine | null = null,
+    /** What the snapshots may take before they are thinned (`snapshotBudget`), bytes. */
+    private readonly budgetBytes = Number.POSITIVE_INFINITY,
   ) {
-    this.snapshots.set(0, sim.snapshot());
+    this.store(0, sim.snapshot());
   }
 
   /** The tick the engine stands at. */
@@ -116,10 +137,39 @@ export class Timeline {
     return this.snapshots.keys();
   }
 
+  /** Where the timeline stands and what its snapshots hold; the worker adds its WebAssembly memory. */
+  memory(): Omit<WorkerMemory, 'wasmBytes'> {
+    return {
+      tick: this.tick,
+      horizon: this.events.horizon,
+      reach: this.events.reach,
+      snapshots: this.snapshots.size,
+      snapshotBytes: this.bytes,
+      budgetBytes: this.budgetBytes,
+    };
+  }
+
+  /** Keep a snapshot at `tick`; past the budget, thin them all with distance from the playhead. */
+  private store(tick: number, bytes: Uint8Array): void {
+    this.snapshots.set(tick, bytes);
+    this.bytes += bytes.length;
+    if (this.bytes <= this.budgetBytes) return;
+    const sizes = new Map<number, number>();
+    for (const [t, b] of this.snapshots) sizes.set(t, b.length);
+    for (const t of thinSnapshots(sizes, this.tick, this.budgetBytes)) this.drop(t);
+  }
+
+  private drop(tick: number): void {
+    const b = this.snapshots.get(tick);
+    if (!b) return;
+    this.snapshots.delete(tick);
+    this.bytes -= b.length;
+  }
+
   private stepOnce(): void {
     this.sim.step();
     const t = this.tick;
-    if (t % SNAPSHOT_INTERVAL === 0 && !this.snapshots.has(t)) this.snapshots.set(t, this.sim.snapshot());
+    if (t % SNAPSHOT_INTERVAL === 0 && !this.snapshots.has(t)) this.store(t, this.sim.snapshot());
   }
 
   /** Log the engine's events up to now. */
@@ -148,7 +198,9 @@ export class Timeline {
    * lies between the snapshot the seek would restore and the target, as it does when a later seek
    * takes over one on its way; otherwise it restores that snapshot, replays the logged inputs after
    * it, and a preview frame shows it: at once if the frame gate allows, else owed until it opens. A
-   * seek already at its target lands when its frame posts; the rest settle in `work`.
+   * snapshot past the horizon is the look-ahead's: the ticks up to it join the timeline as it is
+   * restored, with the events the look-ahead logged for them (`EventLog.promote`). A seek already at
+   * its target lands when its frame posts; the rest settle in `work`.
    */
   seek(target: number, requestId: number): void {
     const to = clampTick(target, this.duration);
@@ -159,6 +211,8 @@ export class Timeline {
       this.sim.loadSnapshot(this.snapshots.get(base)!);
       this.sim.clearPendingInputs();
       for (const r of this.log.after(base)) this.sim.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
+      // A look-ahead snapshot: the ticks up to it join the timeline, with the events logged ahead.
+      if (base > this.events.horizon) this.events.promote(base);
     }
     if (this.settle) {
       this.settle.target = to;
@@ -177,11 +231,14 @@ export class Timeline {
   /**
    * Step a seek on its way until `until` on the timeline's clock, or to its target. Then, through
    * the frame gate: at the target, the landing; short of it, a frame owed, or else its progress, at
-   * most once per `PROGRESS_MS`.
+   * most once per `PROGRESS_MS`. With no seek on its way, run the look-ahead until `until`.
    */
   work(until: number): void {
     const s = this.settle;
-    if (!s) return;
+    if (!s) {
+      this.lookAhead(until);
+      return;
+    }
     // At its target, a seek owing its landing frame has nothing to step.
     if (this.tick < s.target) {
       do this.stepOnce();
@@ -196,6 +253,48 @@ export class Timeline {
       const now = this.now();
       if (now - this.postedAt >= PROGRESS_MS) this.post(false, now);
     }
+  }
+
+  /**
+   * Simulate past the horizon with the look-ahead engine until `until`, adding a snapshot every
+   * `SNAPSHOT_INTERVAL` ticks there and keeping its events apart. It starts again from the latest
+   * snapshot at or before the horizon after an input, and when playback has passed it by that
+   * snapshot; short of it, it catches up, however few ticks a slice steps. Its first error turns it
+   * off, and what it simulated past the horizon goes with it: a snapshot stored in the slice that
+   * failed has no events logged ahead.
+   */
+  private lookAhead(until: number): void {
+    const a = this.ahead;
+    if (!a) return;
+    try {
+      const base = planSeek(this.snapshots.keys(), this.events.horizon);
+      if (this.restartAhead || Number(a.tick()) < base) {
+        a.loadSnapshot(this.snapshots.get(base)!);
+        a.clearPendingInputs();
+        for (const r of this.log.after(base)) a.scheduleInput(BigInt(r.tick), JSON.stringify(r.input));
+        this.events.clearAhead();
+        this.restartAhead = false;
+      }
+      const from = Number(a.tick());
+      let t = from;
+      while (t < this.duration && this.now() < until) {
+        a.step();
+        t++;
+        if (t % SNAPSHOT_INTERVAL === 0 && t > this.events.horizon && !this.snapshots.has(t)) this.store(t, a.snapshot());
+      }
+      if (t > from) this.events.addAhead(decodeEvents(JSON.parse(a.drainEventsJson())), t);
+    } catch (e) {
+      this.ahead = null;
+      this.dropAhead();
+      this.out.lookAheadFailed(e instanceof Error ? e.message : String(e));
+    }
+  }
+
+  /** Discard what the look-ahead simulated: its snapshots, every one past the horizon, and its events. */
+  private dropAhead(): void {
+    const horizon = this.events.horizon;
+    for (const t of [...this.snapshots.keys()]) if (t > horizon) this.drop(t);
+    this.events.clearAhead();
   }
 
   /** Post the frame owed, once the gate has been shut for `LOOP_MS` since the seek's last frame. */
@@ -229,7 +328,8 @@ export class Timeline {
   /**
    * A live operator input, applied at the tick after the engine's; returns that tick. Refused
    * before anything changes when the engine refuses it. Behind the simulated horizon after a seek,
-   * it branches the timeline: the logged future, its snapshots and its events are discarded.
+   * it branches the timeline: the logged future, its snapshots and its events are discarded. The
+   * look-ahead's future is discarded whatever the input, and it starts again from the horizon.
    */
   input(input: OperatorInput): number {
     if (this.settle) throw new Error('an input while a seek settles: the worker holds it back until the seek lands');
@@ -240,9 +340,12 @@ export class Timeline {
     this.sim.checkInput(json);
     if (this.log.beginLiveInput(current, this.events.horizon)) {
       this.sim.clearPendingInputs();
-      for (const t of [...this.snapshots.keys()]) if (t > current) this.snapshots.delete(t);
       this.out.reset(this.events.branch(current), current);
     }
+    // The future after `current` changes: the logged one on a branch, the look-ahead's always.
+    for (const t of [...this.snapshots.keys()]) if (t > current) this.drop(t);
+    this.events.clearAhead();
+    this.restartAhead = true;
     const tick = Number(this.sim.applyInput(json));
     this.log.push({ tick, input });
     return tick;

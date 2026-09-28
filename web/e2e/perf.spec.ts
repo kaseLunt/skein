@@ -62,7 +62,9 @@ type Win = { __skeinStore: PerfStore; __skeinMarks: Marks; __visibility: Omit<Vi
 async function openFullView(page: Page): Promise<number> {
   await page.setViewportSize({ width: 1600, height: 900 });
   const t0 = Date.now();
-  await page.goto('/?scenario=/valley-watch.json&seed=1');
+  // No look-ahead: these are M1c's figures, whose seeks past the snapshots an input discarded
+  // re-simulate (the look-ahead would fill them in).
+  await page.goto('/?scenario=/valley-watch.json&seed=1&lookahead=0');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().curr !== null);
   const timeToFirstFrameMs = Date.now() - t0;
   await page.bringToFront();

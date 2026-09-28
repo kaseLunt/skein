@@ -23,12 +23,15 @@ interface Shown {
  * whether it is a preview), every settled seek and branch, and the event log the view would hold
  * (each frame's events appended, a branch's log replacing it). Its clock ticks once per reading;
  * `shown` keeps each frame with the clock's reading when it was posted, and `wait` moves the clock
- * on without a reading.
+ * on without a reading. With `ahead`, a second engine is the look-ahead (`true` for a `FakeEngine`),
+ * and `notices` keeps what the timeline reports of its failure; `budget` is the snapshot budget.
  */
-function session(duration = 50 * I) {
+function session(duration = 50 * I, opts: { ahead?: boolean | FakeEngine; budget?: number } = {}) {
   const sim = new FakeEngine(duration);
+  const ahead = opts.ahead === true ? new FakeEngine(duration) : opts.ahead || null;
   const posted: Posted[] = [];
   const shown: Shown[] = [];
+  const notices: string[] = [];
   let log: SimEvent[] = [];
   let clock = 0;
   const t: Timeline = new Timeline(
@@ -45,14 +48,19 @@ function session(duration = 50 * I) {
         log = [...events];
         posted.push({ reset: tick });
       },
+      lookAheadFailed: (message) => notices.push(message),
     },
     () => clock++,
+    ahead,
+    opts.budget,
   );
   return {
     sim,
+    ahead,
     t,
     posted,
     shown,
+    notices,
     events: () => log,
     /** Playback: step `n` ticks and post the frame, as the worker's loop does. */
     play(n: number) {
@@ -64,7 +72,7 @@ function session(duration = 50 * I) {
       t.seek(tick, id);
       while (t.settling) t.work(Number.POSITIVE_INFINITY);
     },
-    /** Let a settling seek step for about `steps` ticks. */
+    /** Let a settling seek, or else the look-ahead, step for about `steps` ticks. */
     workFor(steps: number) {
       t.work(clock + steps);
     },
@@ -143,6 +151,20 @@ describe('seeking', () => {
     s.t.seek(12 * I + 34, 5);
     expect(s.posted).toEqual([{ frame: 12 * I + 34, preview: false }, { seeked: [5] }]);
     expect([s.t.settling, s.sim.steps - before]).toEqual([false, 0]);
+  });
+
+  test("a seek onto a snapshot's own tick, with the frame gate open, restores it and posts only the landing frame", () => {
+    const s = session();
+    s.play(30 * I);
+    // A landing shuts the gate; the wait opens it again.
+    s.seek(20 * I + 50);
+    s.wait(LOOP_MS);
+    const before = s.sim.steps;
+    s.posted.length = 0;
+    s.t.seek(17 * I, 4);
+    expect(s.posted).toEqual([{ frame: 17 * I, preview: false }, { seeked: [4] }]);
+    expect([s.t.settling, s.sim.steps - before]).toEqual([false, 0]);
+    expect(s.sim.digest()).toBe(direct([], 17 * I).digest);
   });
 
   test('a seek back replays the logged inputs and equals a direct run; its log keeps each tick once', () => {
@@ -394,5 +416,175 @@ describe('operator inputs', () => {
     s.play(30 * I);
     s.t.seek(17 * I + 77, 1);
     expect(() => s.t.input(patrol(1))).toThrow('while a seek settles');
+  });
+});
+
+/** A look-ahead engine that traps, as a WebAssembly trap would, when it would step to tick `at`. */
+class TrappingEngine extends FakeEngine {
+  constructor(
+    duration: number,
+    private readonly at: number,
+  ) {
+    super(duration);
+  }
+
+  override step(): void {
+    if (Number(this.tick()) + 1 === this.at) throw new Error('unreachable executed');
+    super.step();
+  }
+}
+
+describe('the look-ahead', () => {
+  test('adds snapshots past the horizon, so a seek ahead re-simulates less than one interval', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(I);
+    s.workFor(30 * I);
+    expect(s.t.memory()).toMatchObject({ horizon: I, reach: 31 * I });
+    const before = s.sim.steps;
+    s.posted.length = 0;
+    s.seek(29 * I + 50);
+    expect(s.posted).toEqual([{ frame: 29 * I, preview: true }, { frame: 29 * I + 50, preview: false }, { seeked: [1] }]);
+    expect(s.sim.steps - before).toBe(50);
+    const straight = direct([], 29 * I + 50);
+    expect(s.sim.digest()).toBe(straight.digest);
+    // The ticks it passed over joined the log with the events the look-ahead logged for them.
+    expect(s.events()).toEqual(straight.events);
+    expect(s.t.events.horizon).toBe(29 * I + 50);
+  });
+
+  test('keeps its events apart until the timeline reaches them, and the log holds each tick once', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(I);
+    s.workFor(20 * I);
+    expect(Math.max(...s.events().map((e) => e.tick))).toBeLessThanOrEqual(I);
+    s.play(19 * I);
+    expect(s.events()).toEqual(direct([], 20 * I).events);
+  });
+
+  test('an input discards its snapshots and events, and it starts again from the horizon with the input', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(I);
+    s.workFor(15 * I);
+    const tick = s.t.input(patrol(3));
+    expect(Math.max(...s.t.snapshotTicks())).toBe(I);
+    expect(s.t.memory().reach).toBe(I);
+    s.workFor(15 * I);
+    expect(s.t.memory().reach).toBe(16 * I);
+    s.seek(14 * I + 50);
+    const straight = direct([{ tick, input: patrol(3) }], 14 * I + 50);
+    expect(s.sim.digest()).toBe(straight.digest);
+    expect(s.events()).toEqual(straight.events);
+  });
+
+  test('starts again from the horizon once playback has passed it', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(I);
+    s.workFor(2 * I);
+    s.play(10 * I);
+    expect(s.t.memory()).toMatchObject({ horizon: 11 * I, reach: 11 * I });
+    const before = s.ahead!.steps;
+    s.workFor(50);
+    // From the snapshot at 11 intervals, not from where it stood at 3.
+    expect(s.ahead!.tick()).toBe(BigInt(11 * I + s.ahead!.steps - before));
+    expect(s.t.memory().reach).toBeGreaterThan(11 * I);
+  });
+
+  test('catches up with a horizon between snapshots, however few ticks a slice steps', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(10 * I + 50);
+    // Slices of 20 ticks from the snapshot at 10 intervals: the third reaches past the horizon.
+    for (let i = 0; i < 5; i++) s.workFor(20);
+    expect(s.t.memory().reach).toBeGreaterThan(10 * I + 50);
+    expect(s.ahead!.steps).toBe(5 * 20);
+  });
+
+  test('stops at the end of the run', () => {
+    const s = session(6 * I, { ahead: true });
+    s.workFor(50 * I);
+    expect(s.t.memory().reach).toBe(6 * I);
+    const before = s.ahead!.steps;
+    s.workFor(I);
+    expect(s.ahead!.steps).toBe(before);
+  });
+
+  test('never runs while a seek settles, and posts no frame of its own', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(10 * I);
+    s.posted.length = 0;
+    s.t.seek(40 * I + 50, 1);
+    while (s.t.settling) s.workFor(SLICE_MS);
+    expect(s.ahead!.steps).toBe(0);
+    const frames = s.posted.length;
+    s.workFor(5 * I);
+    expect(s.ahead!.steps).toBeGreaterThan(0);
+    expect(s.posted).toHaveLength(frames);
+  });
+
+  test('what a seek promotes when it restores a look-ahead snapshot stands when a later seek takes it over', () => {
+    const s = session(50 * I, { ahead: true });
+    s.play(I);
+    s.workFor(30 * I);
+    // Restores the look-ahead's snapshot at 29 intervals: the ticks up to it join the timeline.
+    s.t.seek(29 * I + 50, 1);
+    expect(s.t.events.horizon).toBe(29 * I);
+    // Taken over on its way, back to 5 intervals.
+    s.t.seek(5 * I, 2);
+    while (s.t.settling) s.workFor(SLICE_MS);
+    expect(s.posted.slice(-2)).toEqual([{ frame: 5 * I, preview: false }, { seeked: [1, 2] }]);
+    expect(s.t.events.horizon).toBe(29 * I);
+    expect(s.events()).toEqual(direct([], 29 * I).events);
+    // So an input there is behind the horizon, and branches.
+    s.posted.length = 0;
+    const tick = s.t.input(patrol(4));
+    expect(s.posted).toEqual([{ reset: 5 * I }]);
+    s.seek(8 * I);
+    expect(s.sim.digest()).toBe(direct([{ tick, input: patrol(4) }], 8 * I).digest);
+  });
+
+  test('its first error turns it off and is reported once, with what it simulated; playback and seeks go on', () => {
+    const s = session(50 * I, { ahead: new TrappingEngine(50 * I, 2 * I + 50) });
+    s.play(I);
+    // It stores its snapshot at 2 intervals, then traps.
+    s.workFor(5 * I);
+    expect(s.notices).toEqual([expect.stringContaining('unreachable executed')]);
+    expect(s.t.memory()).toMatchObject({ horizon: I, reach: I });
+    expect(Math.max(...s.t.snapshotTicks())).toBe(I);
+    const steps = s.ahead!.steps;
+    s.workFor(5 * I);
+    expect(s.ahead!.steps).toBe(steps);
+    expect(s.notices).toHaveLength(1);
+    s.play(10 * I);
+    s.seek(25 * I + 50);
+    const straight = direct([], 25 * I + 50);
+    expect(s.sim.digest()).toBe(straight.digest);
+    expect(s.events()).toEqual(straight.events);
+    expect(s.notices).toHaveLength(1);
+  });
+});
+
+describe('the snapshot budget', () => {
+  test('thins snapshots with distance from the playhead to fit it, keeping tick 0', () => {
+    const size = new FakeEngine().snapshot().length;
+    const s = session(50 * I, { budget: 12 * size });
+    s.play(30 * I);
+    const kept = [...s.t.snapshotTicks()].sort((a, b) => a - b);
+    const m = s.t.memory();
+    expect(m.snapshotBytes).toBeLessThanOrEqual(m.budgetBytes);
+    expect(m.snapshots).toBe(kept.length);
+    expect(kept[0]).toBe(0);
+    // Dense near the playhead, sparser farther back; fewer than the 31 from 0 to 30 intervals.
+    expect(kept).toEqual(expect.arrayContaining([28 * I, 29 * I, 30 * I]));
+    expect(kept.length).toBeLessThan(31);
+    const gaps = kept.slice(1).map((t, i) => t - kept[i]);
+    expect(gaps[0]).toBeGreaterThan(gaps[gaps.length - 1]);
+  });
+
+  test('a seek from a thinned snapshot still lands exactly', () => {
+    const size = new FakeEngine().snapshot().length;
+    const s = session(50 * I, { budget: 12 * size });
+    s.play(30 * I);
+    s.seek(3 * I + 70);
+    expect(s.sim.digest()).toBe(direct([], 3 * I + 70).digest);
+    expect(s.t.memory().snapshotBytes).toBeLessThanOrEqual(12 * size);
   });
 });

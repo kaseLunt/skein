@@ -47,7 +47,8 @@ interface CaptureMarks {
 /** Open Valley Watch (seed 1) at `width × height`, paused on `tick`, with the scene rendered. */
 export async function openAt(page: Page, tick: number, width = 1600, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
-  await page.goto('/?seed=1');
+  // No look-ahead: these scenes do not need it, and it would take a core.
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().session !== null);
   await page.evaluate(async (t) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
@@ -166,7 +167,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     await route.continue().catch(() => undefined);
   };
   await page.context().route('**/height.u16', hold);
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.getByTestId('loading').waitFor();
   await page.waitForTimeout(1000);
   console.log(`loading: "${await page.getByTestId('loading').innerText()}"`);

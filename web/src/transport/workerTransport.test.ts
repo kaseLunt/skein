@@ -119,3 +119,34 @@ test('forwards the worker error event to error listeners', () => {
   w.crash();
   expect(errors).toEqual(['Uncaught RuntimeError: unreachable', 'the simulation worker stopped unexpectedly']);
 });
+
+test('delivers a notice, such as a look-ahead that stopped, to notice listeners and never as an error', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const notices: string[] = [];
+  const errors: string[] = [];
+  const off = t.onNotice((m) => notices.push(m));
+  t.onError((m) => errors.push(m));
+  w.emit({ type: 'notice', message: 'the look-ahead stopped' });
+  off();
+  w.emit({ type: 'notice', message: 'again' });
+  expect(notices).toEqual(['the look-ahead stopped']);
+  expect(errors).toEqual([]);
+});
+
+test("sends each start with the page's options for the worker, and tells the worker when the page is hidden", () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w, { lookAhead: false, snapshotBudgetBytes: 16 * 2 ** 20 });
+  void t.start('/valley-watch.json', 1n);
+  t.setHidden(true);
+  t.setHidden(false);
+  expect(w.sent[0]).toMatchObject({ type: 'start', options: { lookAhead: false, snapshotBudgetBytes: 16 * 2 ** 20 } });
+  expect(w.sent.slice(1)).toEqual([
+    { type: 'hidden', hidden: true },
+    { type: 'hidden', hidden: false },
+  ]);
+  // Without options, the look-ahead is on and the device sets the budget.
+  const d = new FakeWorker();
+  void new WorkerTransport(d).start('/valley-watch.json', 1n);
+  expect(d.sent[0]).toMatchObject({ options: { lookAhead: true, snapshotBudgetBytes: null } });
+});

@@ -37,6 +37,10 @@ interface TestStore {
     transport: {
       send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
       query(kind: 'digest', id: number): Promise<string>;
+      query(
+        kind: 'memory',
+        id: number,
+      ): Promise<{ tick: number; horizon: number; reach: number; snapshots: number; snapshotBytes: number; budgetBytes: number; wasmBytes: number }>;
       query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
       query(
         kind: 'view',
@@ -93,7 +97,15 @@ declare global {
   }
 }
 
+// The tests open the app with `lookahead=0`, but for the look-ahead's own and this first one, which
+// loads the app as it ships: the look-ahead keeps the worker busy about 70 % of a core, and CI has two.
+// Those three state their timeouts from their slowest of ten runs here pinned to two cores
+// (`start /affinity 3`, one worker). CI runs about 3.6× slower than this machine, 1.36× of it from
+// having two cores (this suite pinned: 185.4 s of tests against 136.6 s), so about 2.65× on top.
+
 test('loads the test world, renders and simulates without errors', async ({ page }) => {
+  // 0.99 s at most pinned, so about 2.6 s on CI, and a cold first load: 15 s.
+  test.setTimeout(15_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -114,7 +126,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -167,7 +179,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
   // About 16 s here: it seeks Valley Watch 3,100 ticks and waits out the strip; CI runs about 3.6× slower.
   test.setTimeout(120_000);
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -210,7 +222,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
 });
 
 test('the branch notice shows only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const input = watchAreaInput(
     'Test box',
@@ -245,7 +257,7 @@ test('the branch notice shows only when an input discards simulated ticks; at th
 });
 
 test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const map = page.getByRole('button', { name: 'Map', exact: true });
   await map.focus();
@@ -269,7 +281,7 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   const sample = () =>
@@ -315,7 +327,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 100);
   const seen = await page.evaluate(() => {
     const s = window.__skeinStore.getState();
@@ -335,7 +347,7 @@ test('Valley Watch draws custody links and explains a custodian', async ({ page 
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   // A headless run (skein run, seed 1) has its first custodian within the first two seconds.
   const linked = await page.waitForFunction(
     () => {
@@ -372,7 +384,7 @@ test('the event log, the drone view and operator inputs work through the worker'
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   // A headless run (skein run, seed 1) puts its first track in the operator picture at 0.3 s.
   await page.waitForFunction(() => window.__skeinStore.getState().events.some((e) => 'TrackConfirmed' in e.kind));
   const result = await page.evaluate(async () => {
@@ -420,7 +432,7 @@ test('the event log, the drone view and operator inputs work through the worker'
 });
 
 test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // Every drone has sent a heartbeat by 3 s, so all 50 are drawn where the ground station sees them.
@@ -515,7 +527,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   test.setTimeout(120_000);
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const at = async (tick: number) => {
     await page.evaluate(async (t) => {
@@ -611,7 +623,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const link = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -660,7 +672,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const drone = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -738,7 +750,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -836,7 +848,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
 test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending", async ({
   page,
 }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // In the view: two distinct vertices (a third click on the second) do not close into an area.
@@ -906,7 +918,7 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const ticks = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -923,7 +935,7 @@ test('seeking lands exactly on the requested tick and past the end clamps', asyn
 });
 
 test('a seek shows the snapshot it starts from at once, then lands on the exact tick', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const target = 1777;
   const shown = await page.evaluate(
@@ -956,7 +968,7 @@ test('a seek shows the snapshot it starts from at once, then lands on the exact 
 });
 
 test('a seek far past the frame drawn says where it is, clear of the other chrome, until it lands', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const seen = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -983,7 +995,7 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
 });
 
 test('rapid seeks settle on the last target', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const tick = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -1009,7 +1021,7 @@ interface Run {
  */
 async function runSteps(context: BrowserContext, steps: Step[]): Promise<Run> {
   const page = await context.newPage();
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const run = await page.evaluate(async (list) => {
     const s = window.__skeinStore.getState();
@@ -1052,6 +1064,97 @@ test('seek and branch equal direct simulation', async ({ context }) => {
   expect(branched.events).toEqual(straight.events);
 });
 
+test('the look-ahead covers the run, and a seek that lands on it equals the same seek in another session', async ({ context }) => {
+  // 3.7 s at most pinned (2.8 s median; 1.4 s unpinned), so about 10 s on CI: 30 s.
+  test.setTimeout(30_000);
+  const open = async (query = '') => {
+    const page = await context.newPage();
+    await page.goto(`/?scenario=/test-ridges.json&seed=1${query}`);
+    await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+    await page.evaluate(() => window.__skeinStore.getState().pause());
+    return page;
+  };
+  const seekTo = async (tick: number) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(tick);
+    return { digest: await s.transport!.query('digest', 0), events: window.__skeinStore.getState().events };
+  };
+  // Paused near the start, the look-ahead simulates the whole run.
+  const a = await open();
+  const errors: string[] = [];
+  a.on('pageerror', (e) => errors.push(e.message));
+  a.on('console', (m) => {
+    if (m.type() === 'error') errors.push(m.text());
+  });
+  const { memory, end } = await a.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    const end = s.session!.durationTicks;
+    // Within the test's timeout, so a look-ahead that falls short says how far it got.
+    const deadline = performance.now() + 20_000;
+    let m = await s.transport!.query('memory', 0);
+    while (m.reach < end && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      m = await s.transport!.query('memory', 0);
+    }
+    return { memory: m, end };
+  });
+  expect(memory.reach).toBe(end);
+  expect(memory.horizon).toBeLessThan(end - SNAPSHOT_INTERVAL);
+  // Every SNAPSHOT_INTERVAL ticks from 0 to the end, within the budget.
+  expect(memory.snapshots).toBe(end / SNAPSHOT_INTERVAL + 1);
+  expect(memory.snapshotBytes).toBeLessThanOrEqual(memory.budgetBytes);
+  expect(memory.wasmBytes).toBeGreaterThan(0);
+  // The seek lands on the look-ahead's last snapshot but one, past the horizon. The other session
+  // has no look-ahead: it simulates the same seek from its own snapshots.
+  const target = end - SNAPSHOT_INTERVAL / 2;
+  const ahead = await a.evaluate(seekTo, target);
+  const other = await (await open('&lookahead=0')).evaluate(seekTo, target);
+  expect(ahead.digest).toMatch(/^[0-9a-f]{64}$/);
+  expect(ahead.digest).toBe(other.digest);
+  expect(ahead.events).toEqual(other.events);
+  expect(Math.max(...ahead.events.map((e) => e.tick))).toBeLessThanOrEqual(target);
+  // It never failed: a failure is a notice, not an error of the run.
+  expect(await a.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect(errors).toEqual([]);
+});
+
+test('the look-ahead waits while the page is hidden, and runs once it is shown', async ({ page }) => {
+  // 1.5 s at most pinned, 1 s of it a fixed wait, so under 4 s on CI: 15 s.
+  test.setTimeout(15_000);
+  // Hidden from the start, as a page opened in a background tab.
+  await page.addInitScript(() => {
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { __show: () => void }).__show = () => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const seen = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const memory = () => s.transport!.query('memory', 0);
+    const first = await memory();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const later = await memory();
+    (window as unknown as { __show: () => void }).__show();
+    const deadline = performance.now() + 10_000;
+    let shown = await memory();
+    while (shown.reach <= later.horizon && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      shown = await memory();
+    }
+    return { first, later, shown };
+  });
+  // Hidden, it simulates nothing past the horizon; shown, it goes on past it.
+  expect(seen.first.reach).toBe(seen.first.horizon);
+  expect(seen.later.reach).toBe(seen.later.horizon);
+  expect(seen.shown.reach).toBeGreaterThan(seen.later.horizon);
+});
+
 test('an input at the horizon after a seek keeps an input still pending for the next tick', async ({ context }) => {
   // Paused at 3,000, the horizon, with X sent for 3,001; a seek to 3,000 itself, then Y: no branch,
   // so both apply at 3,001, as they would without the seek.
@@ -1066,7 +1169,7 @@ test('an input at the horizon after a seek keeps an input still pending for the 
 });
 
 test('an input the engine refuses after a seek back keeps the logged future', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const result = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -1095,7 +1198,7 @@ test('an input the engine refuses after a seek back keeps the logged future', as
 });
 
 test('playback continues after reaching the end and seeking back', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -1119,7 +1222,7 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   const bar = page.getByTestId('scale-bar');
   const label = page.getByTestId('scale-label');
   const mpp = async () => Number(await bar.getAttribute('data-mpp'));
@@ -1144,7 +1247,7 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
 });
 
 test('shows a readable error for a missing scenario', async ({ page }) => {
-  await page.goto('/?scenario=/does-not-exist.json');
+  await page.goto('/?scenario=/does-not-exist.json&lookahead=0');
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('Could not start the simulation');
   await expect(alert).toContainText('does-not-exist.json');

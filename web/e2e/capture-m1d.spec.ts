@@ -23,7 +23,8 @@ type Win = { __skeinStore: Store };
 /** Valley Watch, seed 1, at 1600 × 900, paused on `tick`, rendered (as `capture.spec.ts` opens it). */
 async function openAt(page: Page, tick: number): Promise<void> {
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?seed=1');
+  // No look-ahead: these scenes do not need it, and a seek past the horizon must settle to be seen.
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(async (t) => {
     const s = (window as unknown as Win).__skeinStore.getState();

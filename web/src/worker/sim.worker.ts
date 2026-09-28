@@ -5,6 +5,7 @@ import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
+import { snapshotBudget } from './session';
 import { LOOP_MS, SLICE_MS, Timeline, type TimelineOut } from './timeline';
 
 interface WorkerScope {
@@ -16,9 +17,25 @@ interface WorkerScope {
 const scope = self as unknown as WorkerScope;
 const TICK_HZ = 10;
 const MAX_TICKS_PER_LOOP = 64;
+/**
+ * The look-ahead runs until this long after the loop began, ms; the rest of the loop is for
+ * messages. So it keeps the worker busy about 12 ms in every 17 (`LOOP_MS`), about 70 % of a core.
+ */
+const LOOKAHEAD_MS = 12;
 
 let sim: WasmSim | null = null;
+/** The look-ahead's engine (`Timeline`), when the page asked for one; dropped once it fails. */
+let ahead: WasmSim | null = null;
+/** The WebAssembly memory the engines live in. */
+let wasmMemory: WebAssembly.Memory | null = null;
 let timeline: Timeline | null = null;
+/** Whether the page is hidden: the look-ahead waits until it is shown again, so a hidden tab takes no core. */
+let hidden = false;
+/**
+ * Set when playback's engine fails in the loop: the error is posted once, and the loop steps
+ * nothing more, the look-ahead included, until a new start.
+ */
+let failed = false;
 /** Messages that wait while a seek settles, in the order they came. */
 const held: ToWorker[] = [];
 const pacer = new Pacer(performance.now());
@@ -57,6 +74,11 @@ const out: TimelineOut = {
     for (const requestId of ids) post({ type: 'seeked', requestId });
   },
   reset: (events, tick) => post({ type: 'eventsReset', events, tick }),
+  lookAheadFailed: (reason) => {
+    // After a trap its object may not even free: it is dropped, and goes with the worker.
+    ahead = null;
+    post({ type: 'notice', message: `The look-ahead stopped after an error (${reason}); seeks past the simulated horizon now simulate the whole way` });
+  },
 };
 
 /** A seek settles slice by slice, each a task of its own, so messages in between are read. */
@@ -98,7 +120,8 @@ function afterSeek(): void {
           waiting = false;
           slice();
         },
-        Math.max(0, landsAt - performance.now()),
+        // Rounded up: a timer rounded down would fire before the gate opens, and wait again.
+        Math.max(0, Math.ceil(landsAt - performance.now())),
       );
     }
     return;
@@ -110,18 +133,24 @@ function afterSeek(): void {
 function loop(): void {
   setTimeout(loop, LOOP_MS);
   const t = timeline;
-  // A seek on its way has the engine.
-  if (!t || t.settling) return;
-  const n = pacer.due(performance.now(), MAX_TICKS_PER_LOOP);
-  if (n === 0) return;
+  // A seek on its way has the engine. After a failure nothing enters the engines again: the guard
+  // keeps the catch below from posting its error every loop.
+  if (!t || t.settling || failed) return;
+  const began = performance.now();
+  const n = pacer.due(began, MAX_TICKS_PER_LOOP);
   try {
-    const t0 = performance.now();
-    // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
-    const stepped = t.advance(n);
-    const ms = performance.now() - t0;
-    if (stepped > 0) postFrame(ms / stepped, stepped, false);
+    if (n > 0) {
+      // At the end the guard stops stepping but keeps the rate, so seeking back resumes playback.
+      const stepped = t.advance(n);
+      const ms = performance.now() - began;
+      if (stepped > 0) postFrame(ms / stepped, stepped, false);
+    }
+    // What is left of the loop goes to the look-ahead (`Timeline.work`, with no seek on its way),
+    // unless the page is hidden. Its own errors stay in the timeline: they turn it off, not the run.
+    if (!hidden && performance.now() < began + LOOKAHEAD_MS) t.work(began + LOOKAHEAD_MS);
   } catch (e) {
-    // A WASM trap: stop stepping and show the error instead of a frozen scene.
+    // A WASM trap in playback: stop stepping and show the error instead of a frozen scene.
+    failed = true;
     pacer.setRate(0, performance.now());
     post({ type: 'error', message: message(e) });
   }
@@ -131,7 +160,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
   const stage = (s: LoadStage) => post({ type: 'progress', requestId: msg.requestId, stage: s });
   try {
     stage('engine');
-    await init();
+    wasmMemory = (await init()).memory;
     const frameStrides = JSON.parse(WasmSim.frameStrides()) as Record<string, number>;
     const mismatches = strideMismatches(frameStrides);
     if (mismatches.length > 0) {
@@ -140,16 +169,29 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     stage('files');
     const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
     stage('simulation');
+    // Nothing may reach the engines once freed, the look-ahead in the loop included.
     sim?.free();
+    ahead?.free();
+    sim = null;
+    ahead = null;
+    timeline = null;
     let s: WasmSim;
+    let a: WasmSim | null = null;
     try {
       s = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
+      // The look-ahead: the same scenario and seed, so its snapshots are the timeline's own.
+      if (msg.options.lookAhead) a = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
     } catch (e) {
       throw new Error(withFileUrl(message(e), loaded.urls), { cause: e });
     }
     sim = s;
+    ahead = a;
     const duration = Number(s.durationTicks());
-    timeline = new Timeline(s, duration, out, () => performance.now());
+    // The URL's budget if it set one; else the device's where the browser reports its memory
+    // (Chromium, in a secure context), and the laptop's 64 MiB everywhere else.
+    const budget = msg.options.snapshotBudgetBytes ?? snapshotBudget((navigator as { deviceMemory?: number }).deviceMemory);
+    timeline = new Timeline(s, duration, out, () => performance.now(), a, budget);
+    failed = false;
     const heights = new Uint16Array(loaded.heights.slice().buffer);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.
@@ -214,6 +256,8 @@ function query(msg: Extract<ToWorker, { type: 'query' }>): void {
     let result: unknown;
     if (msg.kind === 'digest') {
       result = s.digestHex();
+    } else if (msg.kind === 'memory') {
+      result = { ...timeline!.memory(), wasmBytes: wasmMemory?.buffer.byteLength ?? 0 };
     } else if (msg.kind === 'drone') {
       const json = s.droneInfoJson(msg.id);
       result = json ? decodeDroneInfo(JSON.parse(json)) : null;
@@ -241,6 +285,9 @@ function handle(msg: ToWorker): void {
     case 'rate':
       pacer.setRate(msg.ticksPerSecond, performance.now());
       break;
+    case 'hidden':
+      hidden = msg.hidden;
+      break;
     case 'input':
       input(msg);
       break;
@@ -255,9 +302,10 @@ function handle(msg: ToWorker): void {
 scope.addEventListener('message', (e) => {
   const msg = e.data;
   // While a seek settles, what depends on where it lands waits, in order: an input, a new start.
-  // A seek with nothing waiting before it takes over, and the rate goes through. A query goes
-  // through, answered once the frame the seek owes, if any, has posted (`whenShown`). It answers for
-  // the tick the engine stands at, on the run the latest frame shows, at or past that frame's tick.
+  // A seek with nothing waiting before it takes over, and the rate and the page's visibility go
+  // through. A query goes through, answered once the frame the seek owes, if any, has posted
+  // (`whenShown`). It answers for the tick the engine stands at, on the run the latest frame shows,
+  // at or past that frame's tick.
   // So an answer is never drawn with a frame older than its tick: the view draws it only with a
   // frame at or after that tick (`answersFor`), and the next preview or the landing frame drops it.
   const waits = timeline?.settling && (msg.type === 'input' || msg.type === 'start' || (msg.type === 'seek' && held.length > 0));

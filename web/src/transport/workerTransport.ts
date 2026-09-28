@@ -1,6 +1,7 @@
 import type { FromWorker, ToWorker } from '../worker/protocol';
 import type { Frame } from './frame';
 import type { LoadStage, OperatorInput, QueryKind, QueryResults, SessionInfo, SimEvent, SimTransport } from './types';
+import type { WorkerOptions } from './workerOptions';
 
 export interface WorkerLike {
   postMessage(msg: ToWorker): void;
@@ -23,16 +24,21 @@ export class WorkerTransport implements SimTransport {
   private frameListeners = new Set<(frame: Frame) => void>();
   private resetListeners = new Set<(events: SimEvent[], tick: number) => void>();
   private errorListeners = new Set<(message: string) => void>();
+  private noticeListeners = new Set<(message: string) => void>();
 
-  constructor(private readonly worker: WorkerLike) {
+  /** `options` go to the worker with each start: by default the look-ahead is on and the device sets the budget. */
+  constructor(
+    private readonly worker: WorkerLike,
+    private readonly options: WorkerOptions = { lookAhead: true, snapshotBudgetBytes: null },
+  ) {
     worker.addEventListener('message', (e) => this.handle(e.data));
     // An uncaught exception or WASM trap in the worker, or a worker script that failed to load.
     worker.addEventListener('error', (e) => this.fail(e.message || 'the simulation worker stopped unexpectedly'));
   }
 
-  static create(): WorkerTransport {
+  static create(options?: WorkerOptions): WorkerTransport {
     const worker = new Worker(new URL('../worker/sim.worker.ts', import.meta.url), { type: 'module' });
-    return new WorkerTransport(worker as unknown as WorkerLike);
+    return new WorkerTransport(worker as unknown as WorkerLike, options);
   }
 
   private request<T>(build: (requestId: number) => ToWorker): Promise<T> {
@@ -90,13 +96,16 @@ export class WorkerTransport implements SimTransport {
         }
         break;
       }
+      case 'notice':
+        for (const cb of this.noticeListeners) cb(msg.message);
+        break;
     }
   }
 
   start(scenarioUrl: string, seed: bigint, onStage?: (stage: LoadStage) => void): Promise<SessionInfo> {
     return this.request((requestId) => {
       if (onStage) this.stageListeners.set(requestId, onStage);
-      return { type: 'start', scenarioUrl, seed, requestId };
+      return { type: 'start', scenarioUrl, seed, requestId, options: this.options };
     });
   }
 
@@ -123,6 +132,18 @@ export class WorkerTransport implements SimTransport {
     return () => {
       this.errorListeners.delete(cb);
     };
+  }
+
+  onNotice(cb: (message: string) => void): () => void {
+    this.noticeListeners.add(cb);
+    return () => {
+      this.noticeListeners.delete(cb);
+    };
+  }
+
+  /** Whether the page is hidden: the worker's look-ahead waits while it is, so a hidden tab takes no core. */
+  setHidden(hidden: boolean): void {
+    this.worker.postMessage({ type: 'hidden', hidden });
   }
 
   query<K extends QueryKind>(kind: K, id: number): Promise<QueryResults[K]> {
