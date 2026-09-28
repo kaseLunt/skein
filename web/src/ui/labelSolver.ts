@@ -1,10 +1,12 @@
 import { LINE_PX } from '../scene/lineWidths';
+import { MAX_MARKS } from '../scene/marks';
 
 /**
  * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
  * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
- * first of nine candidate places that stays on screen and clears every obstacle (the marks and the
- * stage chrome the layer passes in) but its own, and keeps `LABEL_GAP_PX` from every placed label
+ * first of eight candidate places (`SLOTS`: the one it held last frame first, then the others in
+ * order) that stays on screen and clears every obstacle (the marks and the stage chrome the layer
+ * passes in) but its own, and keeps `LABEL_GAP_PX` from every placed label
  * and leader and from the chrome. An alert or more that finds none tries the same places again
  * allowed over symbols, never the chrome (`COVER_PRIORITY`): it covers a symbol rather than hide;
  * any other label that finds none hides. A label placed out in a far slot gets a leader line, and
@@ -12,15 +14,23 @@ import { LINE_PX } from '../scene/lineWidths';
  * so no label placed after it lands on or against it. No two placed labels come within the gap of
  * each other, no leader runs under or against a label or another leader, and no placed label or
  * leader but a covering alert's overlaps an obstacle other than its own, however crowded the
- * screen: every box is indexed wherever it lies. Nine places are not every place, so a label can
- * hide while room remains elsewhere; the layer reports hidden alerts.
+ * screen: every box is indexed wherever it lies. Eight places are not every place (an alert tries
+ * sixteen at most, over its two passes), so a label can hide while room remains elsewhere; the layer
+ * reports hidden alerts.
  *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
 
-/** Most labels and obstacles placed per frame. */
+/** Most labels placed per frame. */
 export const MAX_LABELS = 320;
-export const MAX_OBSTACLES = 1024;
+/** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
+export const MAX_CHROME = 16;
+/**
+ * Most obstacles per frame: every mark the stage can draw (`MAX_MARKS`: the ghosts, the ground
+ * station, the tracks and the drones) and then the chrome, which is stored after the symbols, so a
+ * full stage never pushes the chrome out.
+ */
+export const MAX_OBSTACLES = MAX_MARKS + MAX_CHROME;
 /** Gap between the box a label keeps clear of and the label, px: near slots, and far slots that take a leader. */
 export const NEAR_GAP_PX = 6;
 export const FAR_GAP_PX = 24;

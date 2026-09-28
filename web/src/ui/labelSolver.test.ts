@@ -1,11 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import { LINE_PX } from '../scene/lineWidths';
+import { MAX_MARKS } from '../scene/marks';
 import {
   COVER_PRIORITY,
   FAR_GAP_PX,
   FAR_SLOT,
   LABEL_GAP_PX,
   type LabelBuffers,
+  MAX_CHROME,
   MAX_LABELS,
   MAX_OBSTACLES,
   NEAR_GAP_PX,
@@ -272,6 +274,12 @@ describe('solveLabels', () => {
   test('holds at most MAX_LABELS labels and MAX_OBSTACLES symbols', () => {
     const b = labelBuffers();
     expect([b.ax.length, b.ob.length]).toEqual([MAX_LABELS, MAX_OBSTACLES * 4]);
+  });
+
+  test('has room for every mark the stage can draw and every chrome box, so the chrome is never dropped', () => {
+    expect(MAX_OBSTACLES).toBeGreaterThanOrEqual(MAX_MARKS + MAX_CHROME);
+    // An obstacle's index fits a label's `own`.
+    expect(MAX_OBSTACLES).toBeLessThanOrEqual(2 ** 15);
   });
 });
 

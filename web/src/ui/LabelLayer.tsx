@@ -11,7 +11,7 @@ import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { droneState } from '../transport/frame';
 import { FIGURE_MS } from './useSampled';
 import type { SessionInfo } from '../transport/types';
-import { FAR_SLOT, type LabelBuffers, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
+import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -32,8 +32,6 @@ const PAD_X = 4;
 const PAD_Y = 1;
 /** Most badge buckets along each side of the stage. */
 const MAX_BUCKET_SIDE = 64;
-/** Most stage-chrome boxes (`[data-chrome]`) the labels keep clear of. */
-const MAX_CHROME = 16;
 /**
  * Labels of entities the selection does not relate to lose this much priority, so related labels
  * win space, and are drawn at `DIM` with their symbols (spec §9 rule 6).
