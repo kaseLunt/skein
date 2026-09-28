@@ -1,6 +1,8 @@
 #!/usr/bin/env node
-// WASM engine-tick cost and snapshot size for one scenario, run in Node without rendering (spec
-// §8.2 "Engine tick, WASM"). Build the Node package first (bash tools/parity/parity.sh does).
+// WASM engine-tick cost, and the size and cost of a snapshot at the run's end, for one scenario,
+// run in Node without rendering (spec §8.2 "Engine tick, WASM"; the worker takes a snapshot every
+// 100 ticks and restores one on every seek). Build the Node package first (bash
+// tools/parity/parity.sh does).
 // Usage: node tools/perf/wasm-tick.mjs SCENARIO [SEED]
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -30,5 +32,14 @@ for (let done = 0; done < ticks; done += 100) {
   worstWindowMs = Math.max(worstWindowMs, (performance.now() - t) / n);
 }
 const meanTickMs = (performance.now() - start) / ticks;
-const snapshotBytes = sim.snapshot().length;
-console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, worstWindowMs, snapshotBytes }));
+// The mean of ten snapshots, and of ten restores, of the final state.
+const REPEAT = 10;
+let snapshot = sim.snapshot();
+let t = performance.now();
+for (let i = 0; i < REPEAT; i++) snapshot = sim.snapshot();
+const snapshotMs = (performance.now() - t) / REPEAT;
+t = performance.now();
+for (let i = 0; i < REPEAT; i++) sim.loadSnapshot(snapshot);
+const loadSnapshotMs = (performance.now() - t) / REPEAT;
+const snapshotBytes = snapshot.length;
+console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, worstWindowMs, snapshotBytes, snapshotMs, loadSnapshotMs }));

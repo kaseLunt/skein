@@ -110,6 +110,11 @@ impl CustodyBrain {
         &self.coverage
     }
 
+    /// The coverage grid, for the engine's snapshot encoding (`skein_engine::snapshot`).
+    pub fn coverage_mut(&mut self) -> &mut Coverage {
+        &mut self.coverage
+    }
+
     pub fn claims(&self) -> &ClaimTable {
         &self.claims
     }

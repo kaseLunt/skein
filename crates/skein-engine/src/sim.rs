@@ -5,10 +5,12 @@ use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
 use crate::scenario::{Policy, ScenarioBundle};
 use crate::sensing::{self, SensingInput};
+use crate::snapshot::{self, Grid};
 use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::search::Coverage;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
@@ -46,6 +48,13 @@ impl DroneBrain {
     }
 
     pub fn custody(&self) -> Option<&CustodyBrain> {
+        match self {
+            Self::Patrol(_) => None,
+            Self::Custody(b) => Some(b),
+        }
+    }
+
+    fn custody_mut(&mut self) -> Option<&mut CustodyBrain> {
         match self {
             Self::Patrol(_) => None,
             Self::Custody(b) => Some(b),
@@ -615,10 +624,11 @@ impl Sim {
     }
 }
 
-/// Must change whenever `SimState`'s serialized layout changes (2: M1a's tracking state; 3: M1b's
-/// custody brain, track identity state and decision records; 4: M1c's decision-record choice and
-/// operator intent).
-const SNAPSHOT_FORMAT: u32 = 4;
+/// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
+/// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
+/// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
+/// kept apart, as patches).
+const SNAPSHOT_FORMAT: u32 = 5;
 
 #[derive(Serialize)]
 struct SnapshotRef<'a> {
@@ -626,6 +636,9 @@ struct SnapshotRef<'a> {
     scenario: &'a str,
     drones: u32,
     vehicles: u32,
+    /// The custody drones' coverage grids in drone order (`snapshot::encode`); `state` holds them
+    /// empty.
+    coverage: &'a [Grid],
     state: &'a SimState,
 }
 
@@ -635,6 +648,7 @@ struct SnapshotOwned {
     scenario: String,
     drones: u32,
     vehicles: u32,
+    coverage: Vec<Grid>,
     state: SimState,
 }
 
@@ -666,14 +680,25 @@ impl Sim {
         blake3::Hash::from(self.digest()).to_hex().to_string()
     }
 
+    /// The state, restorable by `load_snapshot`. Unlike the digest's canonical bytes, it keeps the
+    /// coverage grids apart, each after the first as the cells that differ from the one before
+    /// (`snapshot::encode`).
     pub fn snapshot(&self) -> Vec<u8> {
         let sc = &self.bundle.scenario;
+        let mut state = self.state.clone();
+        let grids: Vec<Vec<u32>> = state
+            .drones
+            .iter_mut()
+            .filter_map(|d| d.brain.custody_mut())
+            .map(|b| b.coverage_mut().take_cells())
+            .collect();
         postcard::to_allocvec(&SnapshotRef {
             format: SNAPSHOT_FORMAT,
             scenario: &sc.name,
             drones: sc.fleet.count,
             vehicles: sc.vehicles.count,
-            state: &self.state,
+            coverage: &snapshot::encode(&grids),
+            state: &state,
         })
         .expect("snapshot always serializes")
     }
@@ -704,7 +729,26 @@ impl Sim {
                 sc.vehicles.count
             )));
         }
-        self.state = snap.state;
+        let mut state = snap.state;
+        let mut grids = snapshot::decode(snap.coverage, self.mission.grid.len())
+            .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?
+            .into_iter();
+        for b in state
+            .drones
+            .iter_mut()
+            .filter_map(|d| d.brain.custody_mut())
+        {
+            let cells = grids.next().ok_or_else(|| {
+                SimError::Snapshot("corrupt coverage: fewer grids than custody drones".to_owned())
+            })?;
+            *b.coverage_mut() = Coverage::from_cells(cells);
+        }
+        if grids.next().is_some() {
+            return Err(SimError::Snapshot(
+                "corrupt coverage: more grids than custody drones".to_owned(),
+            ));
+        }
+        self.state = state;
         for inbox in &mut self.inboxes {
             inbox.clear();
         }
@@ -1714,6 +1758,76 @@ mod tests {
             assert_ne!(all.digest(), other.digest());
             assert!(drones_behaved_differently(&all, &other));
         }
+    }
+
+    #[test]
+    fn a_snapshot_keeps_teammates_coverage_as_the_cells_that_differ() {
+        // Teammates share coverage by gossip, so their grids are nearly equal. The digest's
+        // canonical bytes keep every grid whole; the snapshot keeps the first whole and saves at
+        // least four fifths of every other grid's whole size.
+        let mut s = custody_sim(6);
+        for _ in 0..900 {
+            s.step();
+        }
+        let grids: Vec<usize> = s
+            .drones()
+            .iter()
+            .filter_map(|d| d.brain.custody())
+            .map(|b| postcard::to_allocvec(b.coverage()).unwrap().len())
+            .collect();
+        assert!(grids.len() > 1, "a custody world with teammates");
+        let teammates: usize = grids[1..].iter().sum();
+        let canonical = postcard::to_allocvec(&s.state).unwrap().len();
+        let snapshot = s.snapshot().len();
+        assert!(
+            snapshot + teammates * 4 / 5 <= canonical,
+            "snapshot {snapshot} B, canonical state {canonical} B, teammates' grids {teammates} B"
+        );
+    }
+
+    #[test]
+    fn a_snapshot_whose_coverage_does_not_fit_the_world_is_refused() {
+        let s = custody_sim(6);
+        let sc = &s.bundle().scenario;
+        let mut state = s.state.clone();
+        for b in state
+            .drones
+            .iter_mut()
+            .filter_map(|d| d.brain.custody_mut())
+        {
+            b.coverage_mut().take_cells();
+        }
+        let with = |coverage: Vec<Grid>| {
+            postcard::to_allocvec(&SnapshotRef {
+                format: SNAPSHOT_FORMAT,
+                scenario: &sc.name,
+                drones: sc.fleet.count,
+                vehicles: sc.vehicles.count,
+                coverage: &coverage,
+                state: &state,
+            })
+            .unwrap()
+        };
+        let cells = s.mission().grid.len();
+        let refused = |coverage: Vec<Grid>| {
+            custody_sim(6)
+                .load_snapshot(&with(coverage))
+                .unwrap_err()
+                .to_string()
+        };
+        assert!(
+            refused(vec![Grid::Whole(vec![0; cells])]).contains("fewer grids than custody drones")
+        );
+        assert!(
+            refused(vec![Grid::Whole(vec![0; cells]); 7])
+                .contains("more grids than custody drones")
+        );
+        assert!(refused(vec![Grid::Whole(vec![0; 3]); 6]).contains("grid 0 has 3 cells"));
+        assert!(
+            custody_sim(6)
+                .load_snapshot(&with(vec![Grid::Whole(vec![0; cells]); 6]))
+                .is_ok()
+        );
     }
 
     #[test]

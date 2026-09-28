@@ -33,6 +33,17 @@ impl Coverage {
         self.seen.get(cell as usize).map_or(0, |&t| u64::from(t))
     }
 
+    /// A grid holding these last-observed ticks, in cell order: a snapshot's copy (`take_cells`).
+    pub fn from_cells(seen: Vec<u32>) -> Self {
+        Self { seen }
+    }
+
+    /// Move the last-observed ticks out, in cell order, leaving a grid of no cells. For a
+    /// snapshot's copy of the state only: a drone never runs with an empty grid.
+    pub fn take_cells(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.seen)
+    }
+
     /// Merge a teammate's gossip: the cells it observed at `tick`.
     pub fn merge(&mut self, tick: u64, cells: &[u32]) {
         let t = tick32(tick);
