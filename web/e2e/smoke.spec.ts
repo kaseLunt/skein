@@ -717,6 +717,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
 });
 
 test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
+  // The longest end-to-end test: it seeks 3,100 ticks from the start, then plays until each input
+  // applies. About 19 s here; CI runners run the smoke suite about 3.6× slower.
+  test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
