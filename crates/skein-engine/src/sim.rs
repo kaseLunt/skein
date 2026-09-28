@@ -1764,9 +1764,10 @@ mod tests {
     fn a_snapshot_keeps_teammates_coverage_as_the_cells_that_differ() {
         // Teammates share coverage by gossip, so their grids are nearly equal. The digest's
         // canonical bytes keep every grid whole; the snapshot keeps the first whole and saves at
-        // least four fifths of every other grid's whole size.
+        // least four fifths of every other grid's whole size. Gossip runs at 1 Hz, so at tick 905
+        // the grids differ and the patches list cells (at multiples of 100 they are empty here).
         let mut s = custody_sim(6);
-        for _ in 0..900 {
+        for _ in 0..905 {
             s.step();
         }
         let grids: Vec<usize> = s
@@ -1783,6 +1784,30 @@ mod tests {
             snapshot + teammates * 4 / 5 <= canonical,
             "snapshot {snapshot} B, canonical state {canonical} B, teammates' grids {teammates} B"
         );
+    }
+
+    #[test]
+    fn a_snapshot_restores_each_drones_own_coverage() {
+        // At tick 905 teammates' grids differ, so a restore that gives a drone another's grid
+        // changes the state. A later digest need not show it: merging gossip takes the maximum,
+        // so swapped grids converge again.
+        let mut a = custody_sim(6);
+        for _ in 0..905 {
+            a.step();
+        }
+        let grids: Vec<&Coverage> = a
+            .drones()
+            .iter()
+            .filter_map(|d| d.brain.custody())
+            .map(|b| b.coverage())
+            .collect();
+        assert!(
+            grids.windows(2).any(|w| w[0] != w[1]),
+            "teammates' grids differ"
+        );
+        let mut b = custody_sim(6);
+        b.load_snapshot(&a.snapshot()).unwrap();
+        assert!(b.state == a.state, "the restored state is the state");
     }
 
     #[test]
