@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, droneState } from '../transport/frame';
+import type { CustodyView } from '../transport/types';
 import {
   custodyBreakdown,
   custodyFigure,
+  custodyRuleText,
   evaluatorHeld,
   fell,
   fleetCounts,
@@ -15,6 +17,9 @@ import {
 
 /** An operator track with identity (origin, seq); other fields fixed (TRACK_STRIDE 13, one slot). */
 const track = (origin: number, seq: number) => [origin, seq, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1];
+
+/** The evaluator's custody rule as the engine reports it (`viewConfig`): `CUSTODY_RULE` and the 3σ gate. */
+const RULE: CustodyView = { rule: { MaxAge: { max_age_s: 5 } }, gate_sigma: 3 };
 
 describe('the custody figure', () => {
   const tracks = new Float32Array([...track(1, 0), ...track(2, 7), ...track(4, 1)]);
@@ -34,7 +39,7 @@ describe('the custody figure', () => {
   });
 
   test('reads N of the vehicles the exercise declares: amber when short, duplicates never clamped, the evaluator named in Truth', () => {
-    const base = { held: 11, evaluator: 10, unheld: 1, declared: 12 };
+    const base = { held: 11, evaluator: 10, unheld: 1, declared: 12, custody: RULE };
     const short = custodyFigure({ ...base, lens: 'picture' });
     expect(short.text).toBe('11/12 held');
     expect(short.tone).toBe('short');
@@ -44,8 +49,12 @@ describe('the custody figure', () => {
     expect(custodyFigure({ ...base, held: 12, unheld: 0, lens: 'picture' })).toMatchObject({ text: '12/12 held', tone: 'held' });
     // More tracks than vehicles: duplicate tracks, shown as such rather than clamped to 12/12.
     expect(custodyFigure({ ...base, held: 13, lens: 'picture' })).toMatchObject({ text: '13/12 · duplicates', tone: 'held' });
-    // Under View as the HUD stays the operator's instrument.
-    expect(custodyFigure({ ...base, lens: 'view' }).text).toBe('11/12 held');
+    // Under View as the HUD stays the operator's instrument; a click shows the operator picture,
+    // where the unheld track it selects is drawn (M5).
+    const viewed = custodyFigure({ ...base, lens: 'view' });
+    expect(viewed.text).toBe('11/12 held');
+    expect(viewed.title).toContain('click to show the operator picture and select the next unheld track');
+    expect(short.title).toContain('click to select the next unheld track');
     const truth = custodyFigure({ ...base, lens: 'truth' });
     expect(truth.title).not.toContain('click');
     expect(truth).toMatchObject({ text: '10/12 in custody · evaluator', tone: 'truth' });
@@ -54,6 +63,21 @@ describe('the custody figure', () => {
     expect(truth.title).toContain('at most 5 s old');
     expect(truth.title).toContain('associated with that vehicle');
     expect(truth.title).toContain('12 declared in the exercise');
+    // The rule's words come from what the engine reports, not from a copy of it.
+    const tenSeconds = custodyFigure({ ...base, lens: 'truth', custody: { rule: { MaxAge: { max_age_s: 10 } }, gate_sigma: 3 } });
+    expect(tenSeconds.title).toContain('at most 10 s old');
+  });
+
+  test('words the custody rule the engine reports (M10): the gate, the rule and the assignment', () => {
+    expect(custodyRuleText(RULE)).toBe(
+      "an operator track has the vehicle's true position inside its 3σ gate, a contributing measurement at most 5 s old, and is associated with that vehicle",
+    );
+    expect(custodyRuleText({ rule: { MaxSigma: { max_sigma_m: 25 } }, gate_sigma: 3 })).toBe(
+      "an operator track has the vehicle's true position inside its 3σ gate, a position standard deviation of at most 25 m, and is associated with that vehicle",
+    );
+    expect(custodyRuleText({ rule: 'ThreeSigma', gate_sigma: 3 })).toBe(
+      "an operator track has the vehicle's true position inside its 3σ gate and is associated with that vehicle",
+    );
   });
 
   test('when short in the Picture lens, says why: the tracks no drone holds, and at least how many vehicles have no track', () => {
@@ -77,11 +101,12 @@ describe('the custody figure', () => {
     expect(dup.text).not.toContain('untracked');
     expect(dup.title).toContain('13 operator tracks for 12 declared vehicles');
     expect(dup.title).toContain('not known');
-    // Only when short, and only in the Picture lens (Truth shows the evaluator's count).
+    // Only when short, and wherever the figure is the operator's: Picture and View as (M5). Truth
+    // shows the evaluator's count.
     expect(custodyBreakdown({ lens: 'picture', held: 12, unheld: 0, declared: 12 })).toBeNull();
     expect(custodyBreakdown({ lens: 'picture', held: 13, unheld: 0, declared: 12 })).toBeNull();
     expect(custodyBreakdown({ lens: 'truth', held: 10, unheld: 1, declared: 12 })).toBeNull();
-    expect(custodyBreakdown({ lens: 'view', held: 10, unheld: 1, declared: 12 })).toBeNull();
+    expect(custodyBreakdown({ lens: 'view', held: 10, unheld: 1, declared: 12 })).toEqual(both);
   });
 
   test('flashes only when it falls short on one timeline in one lens, not when a seek or a lens switch changes it', () => {

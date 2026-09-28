@@ -1,7 +1,7 @@
 import { findTrack } from '../scene/linkSegments';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
-import type { TrackId } from '../transport/types';
+import type { CustodyView, TrackId } from '../transport/types';
 
 /*
  * The HUD's figures (spec §7.6), computed from one engine frame. Pure, so each definition is
@@ -48,12 +48,21 @@ export function evaluatorHeld(vehicles: Float32Array): number {
 }
 
 /**
- * The evaluator's custody rule in words: spec §6.8, with the age limit of `CUSTODY_RULE`
- * (`skein_engine::evaluator`, `MaxAge { max_age_s: 5.0 }`) and the assignment that pairs a
- * vehicle with one track.
+ * The evaluator's custody rule in words (spec §6.8): the gate, the rule `CUSTODY_RULE` adds to it and
+ * the assignment that pairs a vehicle with one track, from what the engine reports (`viewConfig`),
+ * so the view restates none of it.
  */
-export const CUSTODY_RULE_TEXT =
-  "an operator track has the vehicle's true position inside its 3σ gate, a contributing measurement at most 5 s old, and is associated with that vehicle";
+export function custodyRuleText(c: CustodyView): string {
+  const gate = `an operator track has the vehicle's true position inside its ${c.gate_sigma}σ gate`;
+  const rule = c.rule;
+  const extra =
+    rule === 'ThreeSigma'
+      ? null
+      : 'MaxAge' in rule
+        ? `a contributing measurement at most ${rule.MaxAge.max_age_s} s old`
+        : `a position standard deviation of at most ${rule.MaxSigma.max_sigma_m} m`;
+  return extra === null ? `${gate} and is associated with that vehicle` : `${gate}, ${extra}, and is associated with that vehicle`;
+}
 
 /** How the custody figure is inked: plain at or above the declared vehicles, amber below them, grey as the evaluator's. */
 export type CustodyTone = 'held' | 'short' | 'truth';
@@ -68,21 +77,30 @@ export interface CustodyFigure {
 
 /**
  * The HUD's custody figure (spec §7.6, "11/12 held"). N is the operator tracks held (`heldTracks`),
- * or in Truth the evaluator's count (`evaluatorHeld`), and says so; the Picture and View-as lenses
- * show the operator's figure. V is the vehicle count the scenario declares: exercise metadata, not
- * something the station senses, and the tooltip says so.
+ * or in Truth the evaluator's count (`evaluatorHeld`) under the rule the engine reports (`custody`),
+ * and says so; the Picture and View-as lenses show the operator's figure. V is the vehicle count the
+ * scenario declares: exercise metadata, not something the station senses, and the tooltip says so.
+ * Under View as a click also shows the operator picture (`selectNextUnheld`), where the track is drawn.
  */
-export function custodyFigure(f: { lens: Lens; held: number; evaluator: number; unheld: number; declared: number }): CustodyFigure {
+export function custodyFigure(f: {
+  lens: Lens;
+  held: number;
+  evaluator: number;
+  unheld: number;
+  declared: number;
+  custody: CustodyView;
+}): CustodyFigure {
   const declared = `${f.declared} declared in the exercise (scenario data, not sensed)`;
   if (f.lens === 'truth') {
     return {
       text: `${f.evaluator}/${f.declared} in custody · evaluator`,
       tone: 'truth',
-      title: `The evaluator's count, from truth: vehicles held under the custody rule (${CUSTODY_RULE_TEXT}) · vehicles: ${declared}`,
+      title: `The evaluator's count, from truth: vehicles held under the custody rule (${custodyRuleText(f.custody)}) · vehicles: ${declared}`,
     };
   }
   const duplicates = f.held > f.declared;
-  const click = f.unheld > 0 ? ' · click to select the next unheld track' : '';
+  const action = f.lens === 'view' ? 'show the operator picture and select' : 'select';
+  const click = f.unheld > 0 ? ` · click to ${action} the next unheld track` : '';
   return {
     text: duplicates ? `${f.held}/${f.declared} · duplicates` : `${f.held}/${f.declared} held`,
     tone: f.held < f.declared ? 'short' : 'held',
@@ -102,15 +120,16 @@ export interface CustodyBreakdown {
 }
 
 /**
- * Why the custody figure is short, in the Picture lens (Truth shows the evaluator's count): the
- * operator tracks no drone holds (`unheld`, which a click on the figure cycles through), and the
+ * Why the custody figure is short, wherever it is the operator's: Picture and View as (Truth shows
+ * the evaluator's count). The operator tracks no drone holds (`unheld`, which a click on the figure
+ * cycles through, from View as in the operator picture), and the
  * declared vehicles no operator track stands for (`untracked`). The station cannot tell a
  * duplicate track from a second vehicle, so declared minus tracks is only a floor on the vehicles
  * without a track: the tooltip says "at least", and with as many tracks as vehicles or more no
  * count of untracked vehicles is claimed. Null unless the figure is short.
  */
 export function custodyBreakdown(f: { lens: Lens; held: number; unheld: number; declared: number }): CustodyBreakdown | null {
-  if (f.lens !== 'picture' || f.held >= f.declared) return null;
+  if (f.lens === 'truth' || f.held >= f.declared) return null;
   const tracks = f.held + f.unheld;
   const untracked = f.declared - tracks;
   const text: string[] = [];

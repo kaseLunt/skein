@@ -102,6 +102,23 @@ function useJumps(): RefObject<number> {
 }
 
 /**
+ * A click on the custody figure: select the next unheld operator track, cycling. In Truth the figure
+ * counts vehicles, so nothing is selected. Under View as the figure and its breakdown are the
+ * operator's, but the stage draws one drone's knowledge, where the station's track is not drawn:
+ * the click also switches to the operator picture, so what it selects is on the stage (as drawing a
+ * watch area switches there too).
+ */
+export function selectNextUnheld(): void {
+  const s = useStore.getState();
+  const c = s.curr;
+  if (!c || s.lens === 'truth') return;
+  const t = nextUnheld(unheldTracks(c.tracks, c.links), s.selection);
+  if (!t) return;
+  if (s.lens === 'view') s.setLens('picture');
+  s.select({ kind: 'track', origin: t.origin, seq: t.seq });
+}
+
+/**
  * The HUD (spec §7.6): the exercise, mission clock and playback rate, the custody summary, the
  * fleet by activity and the message rate: the first half of the five-second test, how many vehicles
  * are held. The custody figure is set in the largest type (20 px); amber when short; in the Truth lens
@@ -143,18 +160,11 @@ export function Hud() {
   }, [n, lens, f.tick, jumps, declared]);
 
   if (!session) return null;
-  const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared });
-  // Short in the Picture lens: why, beside the figure, from the same 2 Hz sample.
+  const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared, custody: session.custody });
+  // Short in the operator's figure (Picture, View as): why, beside the figure, from the same sample.
   const breakdown = custodyBreakdown({ lens, held: f.held, unheld: f.unheld, declared });
   // Nothing to select in Truth (the figure counts vehicles) or with every track held.
   const inert = truth || f.unheld === 0;
-  const selectUnheld = () => {
-    const s = useStore.getState();
-    const c = s.curr;
-    if (!c || inert) return;
-    const t = nextUnheld(unheldTracks(c.tracks, c.links), s.selection);
-    if (t) s.select({ kind: 'track', origin: t.origin, seq: t.seq });
-  };
   return (
     <header className="hud">
       <strong className="brand">SKEIN</strong>
@@ -174,7 +184,7 @@ export function Hud() {
           data-testid="custody"
           title={figure.title}
           aria-disabled={inert}
-          onClick={selectUnheld}
+          onClick={selectNextUnheld}
           style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
         >
           <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
