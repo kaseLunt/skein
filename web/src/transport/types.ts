@@ -179,7 +179,7 @@ export interface Vec3 {
 /** Mirrors `skein_engine::sim::DroneInfo`. */
 export interface DroneInfo {
   id: number;
-  /** The tick it answers for: drawn only at that tick (`answersFor`). */
+  /** The tick it answers for: drawn only with a frame at or after it (`answersFor`); cleared on a seek. */
   tick: number;
   pos: Vec3;
   vel: Vec3;

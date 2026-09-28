@@ -361,8 +361,9 @@ impl Sim {
     /// A live input (`apply`, `check_input`) must name a track the operator picture holds now. The
     /// operator picks a track in a frame that trails the engine; if the station renamed or dropped
     /// it since, the station would discard the input while the log showed it applied. The station
-    /// applies it next tick, following that step's own renames. Replay (`schedule`) is not held
-    /// to this: a recorded input's tick can lie ahead of its track's birth.
+    /// applies it next tick, following that step's own renames. A track the station drops in that
+    /// very step still takes the input silently: high priority ends with the track. Replay
+    /// (`schedule`) is not held to this: a recorded input's tick can lie ahead of its track's birth.
     fn in_picture(&self, input: &OperatorInput) -> Result<(), SimError> {
         if let OperatorInput::SetTrackPriority { track, .. } = input
             && !self.operator_picture().iter().any(|t| t.id == *track)
@@ -641,8 +642,8 @@ struct SnapshotOwned {
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DroneInfo {
     pub id: NodeId,
-    /// The tick it answers for: the view draws a query only at that tick (after a seek it waits
-    /// for a fresh one).
+    /// The tick it answers for: the view draws a query only with a frame at or after that tick,
+    /// and drops it on a seek until a fresh one arrives.
     pub tick: u64,
     pub pos: Vec3,
     pub vel: Vec3,
