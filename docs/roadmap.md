@@ -34,8 +34,9 @@ when the previous one is nearly done; this table keeps all of them in view until
   and M1c's scrub misses the 100 ms response budget (see the M1c release note): fix in M1d with
   look-ahead snapshots that are also thinned.
 - Axe contrast checks on the running app (spec §8.1): adding `@axe-core/playwright` (listed in spec
-  §10, not yet installed) is decided in M1d. M1c checks contrast from the palette tokens and on
-  rendered pixels.
+  §10, not yet installed) is an owner decision for M1d (controller ruling, 2026-09-26). M1c checks
+  contrast from the palette tokens; on rendered pixels only the readability auditor's spot
+  measurements checked it.
 - A bundled font: M1d decides after the cold visitor's run whether to self-host Inter.
 - ~~M1b owner decisions~~ — decided at the M1b plan review (2026-09-25):
   - Custody counts a vehicle only while an operator track holds it with a contributing measurement at
@@ -61,11 +62,13 @@ when the previous one is nearly done; this table keeps all of them in view until
     makes activity station knowledge, an engine change.
   - Mission-area outlines stay prominent (3:1 or more against the lit terrain, no fill) in M1c; M1d
     revisits them together with the area fill.
-  - Axe on the running app is an owner decision for M1d.
 - ~~Identity collisions (the M1b named limit)~~ — M2, with the radio mesh and relays (controller
   ruling, 2026-09-26).
 - ~~Transit-aware positioning for tall ridges (the M1b named limit)~~ — M5 or later (controller
   ruling, 2026-09-26).
+- ~~Removing a watch area (final review of M1c)~~ — a named limit in M1c, built in M1d: removal
+  needs a way to select an area and a new input; until then, seeking back and branching is the only
+  way (controller ruling, 2026-09-27).
 
 ## Next plan: M1d Release
 
@@ -88,28 +91,36 @@ Outline, about nine tasks:
    (`wasm-tick.mjs` `snapshotBytes`, and parity).
 3. **The missing §8.2 probes.** `perf.spec.ts` unchanged on a mid-range laptop with integrated
    graphics and on a phone; engine state to screen at 1×; largest contentful paint and layout shift;
-   time to interactive on the laptop. Decide axe on the running app.
+   time to interactive on the laptop, with the two costs the desktop hides (the per-frame copy of
+   the event list, the label layer's text measurement). Decide axe on the running app.
 4. **"About the model" panel.** The §6.9 simplifications, the custody rule and the information
-   boundary, each citing its test, opened from the HUD like the keys overlay.
+   boundary, each citing its test, opened from the HUD like the keys overlay. With it, removing a
+   watch area: selecting an area, and a new input the station applies.
 5. **README.** A GIF captured from a pinned scene, one architecture diagram (engine, worker, frame
    cache, lenses), claims that cite tests or measurements.
-6. **Vercel preview configuration** and a documented local preview command; nothing deploys.
+6. **Vercel preview configuration** and a documented local preview command; nothing deploys. The
+   test hooks (`window.__skein*`) are gated out of production builds before any public URL.
 7. **The cold-visitor run** against the local preview URL, with the five-second test (spec §13);
    every finding fixed or recorded.
 8. **Readability re-audit and the open design items**, after the fixes:
    - the font decision;
    - mission-area prominence together with the area fill;
    - whether the station merges coverage for a Picture-lens tint, or the spec drops it;
-   - badge hysteresis (world-anchored buckets); the branch notice as stage chrome; the five-second
-     scene's overlapping `T12.26` and `T12.28` symbols; the other small review items in the M1c
-     release note.
+   - badge hysteresis (world-anchored buckets) and the drones left unlabelled at the middle tier;
+     the branch notice as stage chrome; the five-second scene's overlapping `T12.26` and `T12.28`
+     symbols; the playback state shown at the end of the run; the refusal notices' wording; the
+     other small review items in the M1c release note.
 9. **The M1 release note and study note**: the §13 exit criteria line by line with their evidence,
    and the budgets on all three machines.
 
-**Carried from M1c to later milestones:** identity collisions, with high priority resolved across
-identities and the custody-link residual (M2); the Picture lens's drone activity from what the
-station received (M2); intent under loss, with a rebroadcast or version gossip and the drones'
-acknowledgement of each version (M2); a per-track NIS history (M1d or M3); the drone query's position
-from the drone's own navigation state (M4); transit-aware positioning (M5 or later).
+**Carried from M1c to later milestones:**
+- M2: identity collisions, with high priority resolved across identities, the one-round lag after a
+  station rename, and the custody-link residual; the Picture lens's drone activity from what the
+  station received; intent under loss, with a rebroadcast or version gossip and the drones'
+  acknowledgement of each version.
+- M1d or M3: a per-track NIS history.
+- M3: validating a snapshot's pending inputs when it is loaded, before share links load sessions.
+- M4: the drone query's position from the drone's own navigation state.
+- M5: transit-aware positioning (or later); the evaluator's in-area weighting for operator areas.
 
 **Owner gates:** the first public URL; the font asset if the cold visitor's run calls for it; axe.

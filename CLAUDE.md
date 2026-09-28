@@ -39,9 +39,9 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `cargo run --release -p skein-cli -- web-fixtures --out web/src/transport/fixtures` — the web contract
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm test && npm run build && npm run smoke`
-- `cd web && npm run build && CAPTURE=1 npx playwright test --grep @capture` — screenshots in `web/captures/m1c/`
-- `cd web && npm run build && READABILITY=1 npx playwright test --grep @readability` — spec §9 reference scenes
-- `cd web && npm run build && PERF=1 npx playwright test --grep @perf --headed` — frame time and interaction response
+- `cd web && npm run wasm && npm run build && CAPTURE=1 npx playwright test --grep @capture` — screenshots in `web/captures/m1c/`
+- `cd web && npm run wasm && npm run build && READABILITY=1 npx playwright test --grep @readability` — spec §9 reference scenes
+- `cd web && npm run wasm && npm run build && PERF=1 npx playwright test --grep @perf --headed` — frame time and interaction response
 - `python tools/terrain/build_tile.py --help` — terrain tiles
 
 ## UI work
