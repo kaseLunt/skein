@@ -32,8 +32,9 @@ const RING_ALPHA = 0.6;
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
-  // The query only at the tick it answers for (`usableInfo`): after a seek the footprint waits for
-  // the query asked again rather than trail the drone's old position.
+  // The query only with a frame at or after the tick it answers for (`usableInfo`, `answersFor`),
+  // and a seek drops it: the footprint waits for the query asked again rather than trail the
+  // drone's old position.
   const info = useStore((s) =>
     s.lens !== 'view' && s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? usableInfo(s.droneInfo, s.curr) : null,
   );
