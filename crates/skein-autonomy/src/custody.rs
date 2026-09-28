@@ -110,9 +110,26 @@ impl CustodyBrain {
         &self.coverage
     }
 
-    /// The coverage grid, for the engine's snapshot encoding (`skein_engine::snapshot`).
-    pub fn coverage_mut(&mut self) -> &mut Coverage {
-        &mut self.coverage
+    /// Move the coverage grid's cells out, in cell order, leaving a grid of no cells. For the
+    /// engine's snapshot, which takes them from a copy of the state (`skein_engine::snapshot`):
+    /// a drone never decides with an empty grid.
+    pub fn take_coverage_cells(&mut self) -> Vec<u32> {
+        self.coverage.take_cells()
+    }
+
+    /// Put back the cells `take_coverage_cells` moved out, for the engine's snapshot restore.
+    /// Refuses, handing `cells` back, unless this brain holds no grid (its cells were taken) and
+    /// `cells` has one entry per cell of `grid`.
+    pub fn restore_coverage_cells(
+        &mut self,
+        grid: &CellGrid,
+        cells: Vec<u32>,
+    ) -> Result<(), Vec<u32>> {
+        if !self.coverage.has_no_cells() || cells.len() != grid.len() {
+            return Err(cells);
+        }
+        self.coverage = Coverage::from_cells(cells);
+        Ok(())
     }
 
     pub fn claims(&self) -> &ClaimTable {

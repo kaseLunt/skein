@@ -10,7 +10,6 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
-use skein_autonomy::search::Coverage;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
@@ -690,7 +689,7 @@ impl Sim {
             .drones
             .iter_mut()
             .filter_map(|d| d.brain.custody_mut())
-            .map(|b| b.coverage_mut().take_cells())
+            .map(CustodyBrain::take_coverage_cells)
             .collect();
         postcard::to_allocvec(&SnapshotRef {
             format: SNAPSHOT_FORMAT,
@@ -733,15 +732,20 @@ impl Sim {
         let mut grids = snapshot::decode(snap.coverage, self.mission.grid.len())
             .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?
             .into_iter();
-        for b in state
-            .drones
-            .iter_mut()
-            .filter_map(|d| d.brain.custody_mut())
-        {
+        for d in &mut state.drones {
+            let id = d.id;
+            let Some(b) = d.brain.custody_mut() else {
+                continue;
+            };
             let cells = grids.next().ok_or_else(|| {
                 SimError::Snapshot("corrupt coverage: fewer grids than custody drones".to_owned())
             })?;
-            *b.coverage_mut() = Coverage::from_cells(cells);
+            b.restore_coverage_cells(&self.mission.grid, cells)
+                .map_err(|_| {
+                    SimError::Snapshot(format!(
+                        "corrupt coverage: drone {id}'s grid is already in the state"
+                    ))
+                })?;
         }
         if grids.next().is_some() {
             return Err(SimError::Snapshot(
@@ -794,6 +798,7 @@ mod tests {
     use super::*;
     use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
+    use skein_autonomy::search::Coverage;
     use skein_model::geom::Vec2;
     use skein_model::msg::{PatrolArea, SlotId};
     use skein_model::params::TrackingParams;
@@ -1820,19 +1825,20 @@ mod tests {
             .iter_mut()
             .filter_map(|d| d.brain.custody_mut())
         {
-            b.coverage_mut().take_cells();
+            b.take_coverage_cells();
         }
-        let with = |coverage: Vec<Grid>| {
+        let with_state = |state: &SimState, coverage: Vec<Grid>| {
             postcard::to_allocvec(&SnapshotRef {
                 format: SNAPSHOT_FORMAT,
                 scenario: &sc.name,
                 drones: sc.fleet.count,
                 vehicles: sc.vehicles.count,
                 coverage: &coverage,
-                state: &state,
+                state,
             })
             .unwrap()
         };
+        let with = |coverage: Vec<Grid>| with_state(&state, coverage);
         let cells = s.mission().grid.len();
         let refused = |coverage: Vec<Grid>| {
             custody_sim(6)
@@ -1848,6 +1854,13 @@ mod tests {
                 .contains("more grids than custody drones")
         );
         assert!(refused(vec![Grid::Whole(vec![0; 3]); 6]).contains("grid 0 has 3 cells"));
+        // A state that still holds the drones' grids is refused: a grid comes back only into a
+        // brain whose cells were taken.
+        let err = custody_sim(6)
+            .load_snapshot(&with_state(&s.state, vec![Grid::Whole(vec![0; cells]); 6]))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("grid is already in the state"), "{err}");
         assert!(
             custody_sim(6)
                 .load_snapshot(&with(vec![Grid::Whole(vec![0; cells]); 6]))
