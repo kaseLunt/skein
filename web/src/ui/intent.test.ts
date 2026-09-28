@@ -1,10 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
-import type { MissionArea, OperatorInput, SimEvent } from '../transport/types';
+import type { MissionArea, OperatorInput, SimEvent, TerrainHeader } from '../transport/types';
 import {
   type Pending,
   appliedAreas,
   areaLabel,
+  drawnVertex,
   lastEventTick,
   pendingForTrack,
   placeable,
@@ -226,6 +227,14 @@ describe('operator intent in the view (spec §7.5)', () => {
       -1, 500, 700, 900,
     ]);
     expect(lastEventTick([], 100)).toBe(-1);
+  });
+
+  test('a vertex clicked off the tile is kept on its edge, to the centimetre (M4)', () => {
+    // Valley Watch's tile: 1,024 posts of 10 m each way, 10,230 m across.
+    const tile = { cols: 1024, rows: 1024, cell_m: 10 } as TerrainHeader;
+    expect(drawnVertex({ e: -250.4, n: 3000.123 }, tile)).toEqual({ e: 0, n: 3000.12 });
+    expect(drawnVertex({ e: 12000, n: 10500.5 }, tile)).toEqual({ e: 10230, n: 10230 });
+    expect(drawnVertex({ e: 500.004, n: 600 }, tile)).toEqual({ e: 500, n: 600 });
   });
 
   test('an outline needs three distinct vertices that enclose some ground', () => {

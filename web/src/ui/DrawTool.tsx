@@ -7,7 +7,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { useStore } from '../state/store';
 import { watchAreaInput } from '../transport/inputs';
 import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
-import { type Pending, appliedAreas, placeable, quantised } from './intent';
+import { type Pending, appliedAreas, drawnVertex, placeable } from './intent';
 
 /** A click this close to the first vertex closes the outline, px. */
 const CLOSE_PX = 10;
@@ -29,7 +29,8 @@ export const drawClicks: { add: ((x: number, y: number) => void) | null; x: numb
 
 /**
  * Draw a priority watch area (spec §7.5). `W`, or the stage's `Watch area` button, switches to the
- * map and starts; each click adds a vertex on the ground under the pointer; Enter, or a click on the
+ * map and starts (refused at the run's last tick); each click adds a vertex on the ground under the
+ * pointer, kept on the tile; Enter, or a click on the
  * first vertex, closes the outline; a popover takes the priority (1 or 2) and a name, and `Place`
  * sends it through the ground station, where it pends until applied (§2). Esc cancels.
  */
@@ -70,9 +71,10 @@ function Drawing({ session }: { session: SessionInfo }) {
           return;
         }
       }
-      // Kept to the centimetre, so the engine echoes the vertex exactly (`quantised`).
+      // Kept on the tile (a click beyond its edge lands on the edge) and to the centimetre, so the
+      // engine echoes the vertex exactly (`drawnVertex`).
       const p = groundAt(view.camera, x, y, view.width, view.height, ground);
-      if (p) setPoints([...points, quantised(p)]);
+      if (p) setPoints([...points, drawnVertex(p, header)]);
     };
     return () => {
       drawClicks.add = null;

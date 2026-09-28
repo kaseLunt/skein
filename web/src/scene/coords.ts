@@ -1,4 +1,4 @@
-import type { TerrainHeader } from '../transport/types';
+import type { TerrainHeader, Vec2 } from '../transport/types';
 
 /** Engine ENU meters → three.js: x = east, y = up, z = −north. */
 export function enuToThree(e: number, n: number, u: number): [number, number, number] {
@@ -33,6 +33,13 @@ export function heightAt(h: TerrainHeader, heights: Uint16Array, e: number, n: n
   const south = sw + (post(h, heights, c0 + 1, r0) - sw) * tx;
   const north = nw + (post(h, heights, c0 + 1, r0 + 1) - nw) * tx;
   return south + (north - south) * ty;
+}
+
+/** Point `p` kept on the tile, each coordinate clamped to its edges (mirrors `Terrain::clamp`). */
+export function clampToTile(h: TerrainHeader, p: Vec2): Vec2 {
+  const w = (h.cols - 1) * h.cell_m;
+  const d = (h.rows - 1) * h.cell_m;
+  return { e: Math.min(Math.max(p.e, 0), w), n: Math.min(Math.max(p.n, 0), d) };
 }
 
 export function tileCenter(h: TerrainHeader, heights: Uint16Array): [number, number, number] {

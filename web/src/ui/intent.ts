@@ -1,7 +1,8 @@
+import { clampToTile } from '../scene/coords';
 import { usableView } from '../scene/viewLens';
 import { followRenames } from '../state/renames';
 import type { Lens, SkeinState } from '../state/store';
-import type { MissionArea, MissionIntent, OperatorInput, SimEvent, Vec2 } from '../transport/types';
+import type { MissionArea, MissionIntent, OperatorInput, SimEvent, TerrainHeader, Vec2 } from '../transport/types';
 
 /*
  * The operator's intent in the view (spec §7.5, §2 principle 2): the inputs the operator sent that
@@ -55,6 +56,16 @@ const VERTEX_PER_M = 100;
  */
 export function quantised(p: Vec2): Vec2 {
   return { e: Math.round(p.e * VERTEX_PER_M) / VERTEX_PER_M, n: Math.round(p.n * VERTEX_PER_M) / VERTEX_PER_M };
+}
+
+/**
+ * A clicked ground point as the draw tool keeps it: on the tile, clamped to its edge (`clampToTile`),
+ * and to the centimetre (`quantised`). Clamped rather than refused: the click still places a vertex,
+ * drawn where it lands, on the tile's edge line, and the area covers only ground the simulation has;
+ * beyond the tile there are no cells, roads or vehicles for it to mean anything.
+ */
+export function drawnVertex(p: Vec2, tile: TerrainHeader): Vec2 {
+  return quantised(clampToTile(tile, p));
 }
 
 /**

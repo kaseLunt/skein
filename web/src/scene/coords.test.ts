@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
 import type { TerrainHeader } from '../transport/types';
-import { downsampleFactor, enuToThree, headingToYaw, heightAt } from './coords';
+import { clampToTile, downsampleFactor, enuToThree, headingToYaw, heightAt } from './coords';
 
 const header: TerrainHeader = {
   format: 'skein-terrain-v1', name: 't', cols: 2, rows: 2, cell_m: 10,
@@ -20,6 +20,13 @@ describe('coords', () => {
       expect(forward.x).toBeCloseTo(x, 9);
       expect(forward.z).toBeCloseTo(z, 9);
     }
+  });
+
+  test('clampToTile keeps a point on the tile, as the engine clamps (Terrain::clamp)', () => {
+    // A 2 × 2 grid of 10 m cells: the tile runs 0 to 10 m each way.
+    expect(clampToTile(header, { e: 5, n: 7 })).toEqual({ e: 5, n: 7 });
+    expect(clampToTile(header, { e: -3, n: 12 })).toEqual({ e: 0, n: 10 });
+    expect(clampToTile(header, { e: 40, n: -0.5 })).toEqual({ e: 10, n: 0 });
   });
 
   test('heightAt interpolates like the engine and clamps', () => {
