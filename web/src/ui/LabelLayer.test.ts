@@ -390,7 +390,7 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
     expect(host.dataset.hiddenHigh).toBe('1');
   });
 
-  test('a dimmed label dims its pill and leader to 40 % with the symbols, its words less (the dim class), written only when that changes (D3)', () => {
+  test('a dimmed label dims its words (the dim class) on a pill that stays whole, and its leader to 40 %, written only when that changes (D3b)', () => {
     const writes = { n: 0 };
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
@@ -406,8 +406,9 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
     expect(dimmed()).toEqual({ el: '', dim: false, line: '' });
     frame(st, one, 'mid', 1, { kind: 'drone', id: 5 });
     writeLabels(st, pool, host, 'mid');
-    // Not the whole label at 40 %, which left its words at 3.4:1: the class dims the pill to 40 % and
-    // the words to DIM_LABEL_TEXT (app.css, readability.test.ts); the leader line dims as a symbol.
+    // Not the whole label at 40 %, which left its words at 3.4:1, nor its pill, which let the map's
+    // lines through: the class dims only the words, to DIM_LABEL_TEXT (app.css, readability.test.ts);
+    // the leader line dims as a symbol.
     expect(dimmed()).toEqual({ el: '', dim: true, line: String(DIM) });
     writes.n = 0;
     frame(st, one, 'mid', 2, { kind: 'drone', id: 5 });

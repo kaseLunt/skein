@@ -4,7 +4,9 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
+import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
+import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
@@ -432,51 +434,85 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(bg, parseHex(tokens.attention))).toBeGreaterThanOrEqual(4.5);
   });
 
-  test('label text reaches 4.5:1 on its pill over any ground the map draws', () => {
-    const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
-    const inks = [parseHex(tokens.text), hex('attention'), hex('intent'), hex('trackFresh'), hex('truth'), hex('selection')];
-    for (const ground of grounds) {
-      const behind = over(pill.c, pill.a, ground);
-      for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
+  /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
+  const ramp = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
+  const AGES = [0, 10, 20, STALE_S];
+
+  /**
+   * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
+   * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
+   * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
+   * track's ellipse fill, outline and velocity leader along the staleness ramp.
+   */
+  const mapGrounds = (): Record<string, Rgb> => {
+    const link = (opacity: number) => over(hex('friendly'), opacity, lit);
+    const grounds: Record<string, Rgb> = {
+      terrainBase: hex('terrainBase'),
+      floor,
+      lit,
+      contourOnLit,
+      areaWeight1: parseHex(areaStyle(1).color),
+      areaWeight2: parseHex(areaStyle(2).color),
+      roadAsDrawn: over(hex('road'), ROAD_STYLE.opacity, lit),
+      roadFull: hex('road'),
+      custodyLink: link(LINK_STYLES.custody.opacity),
+      custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
+      handoverLink: link(LINK_STYLES.handover.opacity),
+    };
+    for (const age of AGES) {
+      grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
+      grounds[`ellipseOutline${age}`] = over(ramp(age), TRACK_STYLES.outline.opacity, lit);
+      grounds[`leader${age}`] = over(ramp(age), TRACK_STYLES.leader.opacity, lit);
     }
+    return grounds;
+  };
+
+  test('label text reaches 4.5:1 on its pill over any ground the map draws, lines included', () => {
+    const inks: Record<string, Rgb> = {
+      text: parseHex(tokens.text),
+      attention: hex('attention'),
+      intent: hex('intent'),
+      truth: hex('truth'),
+      selection: hex('selection'),
+      ...Object.fromEntries(AGES.map((age) => [`ramp${age}`, ramp(age)])),
+    };
+    const short: string[] = [];
+    for (const [g, ground] of Object.entries(mapGrounds())) {
+      const behind = over(pill.c, pill.a, ground);
+      for (const [i, ink] of Object.entries(inks)) {
+        const c = contrast(ink, behind);
+        if (c < 4.5) short.push(`${i} over ${g}: ${c.toFixed(2)}`);
+      }
+    }
+    expect(short).toEqual([]);
   });
 
-  test('a dimmed label stays legible: its words reach 4.5:1 on its dimmed pill over the lit terrain, its pill and symbol at DIM (D3)', () => {
-    const rgba = (value: string) => {
-      const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(value);
-      if (!m) throw new Error(`not rgba(): ${value}`);
-      return { c: { r: +m[1] / 255, g: +m[2] / 255, b: +m[3] / 255 }, a: +m[4] };
-    };
-    // Focus and context (rule 6): the symbols and the label's pill dim to 40 %.
+  test("a dimmed label's pill occludes the map as a full pill does: its dimmed words reach 4.5:1 over the worst line beneath (D3b)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, declarations]) => ({
+      selectors: selector.split(',').map((x) => x.trim()),
+      declarations,
+    }));
+    // Focus and context (rule 6): the symbols dim to 40 %; the label's pill does not dim at all, so no
+    // map line shows through a dimmed label's words.
     expect(DIM).toBe(0.4);
-    const dimPill = rgba(tokens['pill-dim']);
-    expect(dimPill.c).toEqual(pill.c);
-    expect(dimPill.a).toBeCloseTo(pill.a * DIM, 3);
-    // Its words, less: the CSS dims them to the palette's DIM_LABEL_TEXT.
+    expect(tokens['pill-dim'], 'no dimmed pill').toBeUndefined();
+    const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
+    expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
+    // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
+    // line. Alert and age words keep their full ink, and a truth ghost's name never dims.
     expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
-    // A name in the text ink (T30.1, 3 searching), and a plain second line, reach 4.5:1 (rule 7) over
-    // the lit terrain, and over the darker ground below it.
-    const words = (ground: Rgb) => {
-      const under = over(dimPill.c, dimPill.a, ground);
-      return contrast(over(parseHex(tokens.text), DIM_LABEL_TEXT, under), under);
-    };
-    for (const ground of [lit, floor, hex('terrainBase')]) expect(words(ground)).toBeGreaterThanOrEqual(4.5);
-    // Where a 1.5 px contour line crosses the words, 4.2:1 there: a known limit, pinned so it cannot
-    // slip further (the full pill's labels reach 4.5:1 over it, above).
-    expect(words(contourOnLit)).toBeGreaterThanOrEqual(4.2);
-    // Still dimmed: well short of full strength.
     expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
-    const behind = over(dimPill.c, dimPill.a, lit);
-    // Coloured words, an alert or a track's age on the staleness ramp, keep their full ink: at
-    // DIM_LABEL_TEXT they would not reach it.
-    const inks = [hex('attention'), ...[0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age);
-      return parseHex(`#${c.getHexString()}`);
-    })];
-    for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
-    // A truth ghost's name (truth grey) keeps its full ink too, and reaches only 4.17:1 there: a
-    // known limit of the Truth lens's grey, pinned so it cannot slip (the Truth lens is M1.5's).
-    expect(contrast(hex('truth'), behind)).toBeGreaterThanOrEqual(4.15);
+    const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
+    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention):not(.ramp)']);
+    // The dimmed words, on the full pill, over every ground and line the map draws.
+    const short: string[] = [];
+    for (const [g, ground] of Object.entries(mapGrounds())) {
+      const behind = over(pill.c, pill.a, ground);
+      const c = contrast(over(parseHex(tokens.text), DIM_LABEL_TEXT, behind), behind);
+      if (c < 4.5) short.push(`dimmed words over ${g}: ${c.toFixed(2)}`);
+    }
+    expect(short).toEqual([]);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {

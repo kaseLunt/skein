@@ -49,11 +49,11 @@ export const FLEET_SEARCH_ALPHA = 0.6;
 /** Opacity multiplier for entities outside the selection's related set (spec §9 rule 6). */
 export const DIM = 0.4;
 /**
- * A dimmed label's words in the text ink: dimmed with the rest (rule 6), but only so far that they
- * keep 4.5:1 on the label's pill, itself at `DIM`, over the lit terrain (rule 7; the readability audit
- * measured 3.4:1 with the whole label at `DIM`). 0.6 would just reach 4.51:1; 0.65 gives 5.0:1, room
- * for the text's antialiasing. Where a contour line crosses the words, 4.2:1 there
- * (`readability.test.ts`). app.css writes it as `--label-dim-words`, held equal by the test.
+ * A dimmed label's words in the text ink: dimmed with the rest (rule 6), on a pill that does not dim,
+ * so they keep 4.5:1 over every ground and line the map draws beneath it (rule 7;
+ * `readability.test.ts`). With the whole label at `DIM` the readability audit measured 3.4:1, and with
+ * the pill dimmed too, the lines showed through the words (1.6:1 over an area outline). app.css
+ * writes it as `--label-dim-words`, held equal by the test.
  */
 export const DIM_LABEL_TEXT = 0.65;
 /** Contour lines blend into the terrain at this weight. */

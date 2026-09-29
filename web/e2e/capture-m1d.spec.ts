@@ -217,3 +217,19 @@ test('@capture close-out: the jump notice and the hover tip take turns in their 
   await expect(page.getByRole('tooltip')).toBeVisible();
   await page.screenshot({ path: join(OUT, 'close-out-jump-notice-tip.png'), clip: line });
 });
+
+test('@capture close-out: Truth with a drone selected, the context dimmed and every name legible over the lines (D3b)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 05:10, the Truth lens, the first custodian selected: its tracks at full strength, the rest dimmed,
+  // the truth ghosts' names undimmed.
+  await openAt(page, 3100);
+  await page.keyboard.press('2');
+  await page.evaluate(() => {
+    const s = (window as unknown as { __skeinStore: { getState(): { curr: { links: Float32Array } | null; select(x: { kind: 'drone'; id: number }): void } } }).__skeinStore.getState();
+    const drone = s.curr?.links[0];
+    if (drone !== undefined) s.select({ kind: 'drone', id: drone });
+  });
+  await expect(page.getByTestId('activity')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await shot(page, 'close-out-truth-selected');
+});

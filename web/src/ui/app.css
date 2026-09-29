@@ -17,9 +17,12 @@
    * redefines it.
    */
   --control: #aab3bd;
-  --pill: rgba(11, 15, 20, 0.78);
-  /* A dimmed label's pill, the pill at DIM (0.4), and its words' opacity (DIM_LABEL_TEXT, scene/palette.ts). */
-  --pill-dim: rgba(11, 15, 20, 0.312);
+  /*
+   * The pill under text over the map: opaque enough that no line the map draws beneath it takes
+   * any ink below 4.5:1, the truth grey over a fresh ellipse outline the hardest (readability.test.ts).
+   */
+  --pill: rgba(11, 15, 20, 0.85);
+  /* A dimmed label's words' opacity (DIM_LABEL_TEXT, scene/palette.ts). */
   --label-dim-words: 0.65;
   --stage-bottom: #111821;
   /* The stage chrome's rules, the scale bar and the compass ring: whole pixels, at least 2 (see scene/lineWidths.ts). */
@@ -159,11 +162,11 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .label.selected { color: var(--selection); }
 .label.truth { color: var(--truth); }
 /*
- * A label the selection does not relate to (spec §9 rule 6): its pill dims with the symbols, its
- * words in the text ink less, so they keep 4.5:1 over the lit terrain (rule 7). Coloured words, an
- * alert or a track's age, and a truth ghost's name, keep their full ink: dimmed at all, none would.
+ * A label the selection does not relate to (spec §9 rule 6): its symbol dims to 40 %, its words in
+ * the text ink to --label-dim-words, and its pill not at all, so it hides the map beneath as any
+ * label's does and no line shows through the words (rule 7). Alert and age words keep their full ink,
+ * and a truth ghost's name never dims.
  */
-.label.dim { background: var(--pill-dim); }
 .label.dim:not(.truth) .l1, .label.dim .l2:not(.attention):not(.ramp) { opacity: var(--label-dim-words); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
