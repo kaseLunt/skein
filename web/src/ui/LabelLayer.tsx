@@ -72,6 +72,9 @@ export interface LabelState {
   memory: SlotMemory;
   /** Labels of alert priority or more the buffers had no room for this frame. */
   dropped: number;
+  /** The badge buckets this frame, across and down the stage (`BADGE_BUCKET_PX` each). */
+  cols: number;
+  rows: number;
   /** Per badge bucket: the drones it stands for, by activity, and the box around them. */
   custody: Uint16Array;
   search: Uint16Array;
@@ -110,6 +113,8 @@ export function newLabelState(measure: (text: string) => number): LabelState {
     measure,
     memory: new SlotMemory(),
     dropped: 0,
+    cols: 1,
+    rows: 1,
     custody: new Uint16Array(cells),
     search: new Uint16Array(cells),
     idle: new Uint16Array(cells),
@@ -237,6 +242,8 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
   const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
   const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
   const cells = cols * rows;
+  st.cols = cols;
+  st.rows = rows;
   st.custody.fill(0, 0, cells);
   st.search.fill(0, 0, cells);
   st.idle.fill(0, 0, cells);
@@ -610,7 +617,8 @@ function labelled(st: LabelState, id: number): boolean {
 
 /**
  * The drone the badge of bucket `cell` stands for nearest (x, y): a visible drone without a label of
- * its own inside the box around the bucket's drones, or −1.
+ * its own whose anchor lies in that bucket, or −1. The bucket itself, not the box around its drones,
+ * which their symbols widen into the next buckets.
  */
 function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number): number {
   let best = -1;
@@ -619,7 +627,7 @@ function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number
     if (m.kind[k] !== MARK.drone || !m.visible[k]) continue;
     const px = m.x[k];
     const py = m.y[k];
-    if (px < st.bx0[cell] || px > st.bx1[cell] || py < st.by0[cell] || py > st.by1[cell] || labelled(st, m.a[k])) continue;
+    if (bucketOf(py, st.rows) * st.cols + bucketOf(px, st.cols) !== cell || labelled(st, m.a[k])) continue;
     const d = Math.hypot(px - x, py - y);
     if (d < bestD) {
       bestD = d;

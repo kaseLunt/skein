@@ -125,6 +125,23 @@ describe('a click on a label (C5)', () => {
     expect(Math.hypot(612 - bx, 432 - by)).toBeLessThan(Math.min(...searchers.map((s) => Math.hypot(s.x - bx, s.y - by))));
     expect(labelTarget(st, m, bx, by)).toEqual({ kind: 'drone', id: 24 });
   });
+
+  test("a badge picks from its own screen bucket, never a drone of the next one inside the box round its drones", () => {
+    const st = newLabelState(measure);
+    // Three searchers in the 96 px bucket from (480, 384), and a fourth just over its right edge (x 576
+    // starts the next bucket): inside the box round the three, which their symbols widen past the edge.
+    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 566, 450, ACTIVITY_CODE.Search)];
+    const m = scene([...own, drone(30, 577, 405, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'mid', 0);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
+    // Right of the box (548–578 × 380–480), level with its centre.
+    expect([st.b.x[i], st.b.y[i]]).toEqual([584, 421]);
+    // At the badge's top-left corner, drone 30 is the nearest drone of all, but not the badge's.
+    const [cx, cy] = [584, 421];
+    expect(Math.hypot(577 - cx, 405 - cy)).toBeLessThan(Math.min(...own.map((d) => Math.hypot(d.x - cx, d.y - cy))));
+    expect(labelTarget(st, m, cx, cy)).toEqual({ kind: 'drone', id: 22 });
+  });
 });
 
 describe('what a click selects (P8): the symbol under the pointer, then a label, then the nearest symbol', () => {
