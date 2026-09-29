@@ -5,7 +5,7 @@ import { clock } from './clock';
 
 const at = (tick: number, preview = false): Frame => {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview, at: 0 } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview, at: 0, horizon: tick } };
 };
 
 // This pins the mechanism only: every listener reads one sample. C1's real pin is the smoke test

@@ -117,7 +117,7 @@ function poisoned(tick: number, ticksStepped = 1): Frame {
     // A true vehicle, held by 777.1 under the evaluator's rule.
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 777, 1]),
     events: [],
-    stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false, at: 0 },
+    stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false, at: 0, horizon: tick },
   };
 }
 

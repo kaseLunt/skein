@@ -105,6 +105,13 @@ export interface FrameStats {
    * (`performance.timeOrigin + performance.now()`): where the §8.2 probe starts engine state to screen.
    */
   at: number;
+  /**
+   * The latest tick simulated on the worker's timeline when it read this frame (`EventLog.horizon`),
+   * which the view's horizon follows. It can lie past the frame's tick: a seek back keeps it, and
+   * a seek that restored a look-ahead snapshot moves it there, even when a later seek takes that
+   * one over and lands behind it. A branch moves it back, after the worker's reset.
+   */
+  horizon: number;
 }
 
 export interface Frame {

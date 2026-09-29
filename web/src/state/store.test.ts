@@ -17,9 +17,10 @@ const triangle = [
 /** A transport whose `send` is `send`; nothing else is called. */
 const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
 
-function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false): Frame {
+/** A frame at `tick`; `horizon` is the worker's, where its timeline has simulated to (the tick by default). */
+function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false, horizon = tick): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0 } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0, horizon } };
 }
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
@@ -57,16 +58,33 @@ describe('the store', () => {
     expect(useStore.getInitialState().rate).toBe(40);
   });
 
-  test('the horizon is the latest tick simulated: a seek back keeps it, a branch sets it to the branch', () => {
+  test("the horizon is the latest tick simulated, the worker's: a seek back keeps it, a branch sets it to the branch", () => {
     const s = useStore.getState();
     s.receiveFrame(frame(0, [], 0), 0);
     s.receiveFrame(frame(3100), 100);
     expect(useStore.getState().horizon).toBe(3100);
-    s.receiveFrame(frame(1000, [], 0), 200);
+    s.receiveFrame(frame(1000, [], 0, false, 3100), 200);
     expect(useStore.getState().horizon).toBe(3100);
     const kept = [renamed(900, [1, 1], [1, 2])];
     s.resetEvents(kept, 1000);
     expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
+  });
+
+  test("the horizon is the worker's: a seek that promoted look-ahead ticks, taken over back within the frame gate, lands behind it (M-1)", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(1000), 100);
+    // A fast drag forward restores the look-ahead's snapshot at 3,000, whose ticks join the
+    // timeline; its preview is owed, and within 17 ms the drag comes back to 1,500. The owed frame
+    // is the landing at 1,500, with the events promoted up to 3,000 and the worker's horizon.
+    const promoted = { tick: 2950, kind: { TrackConfirmed: { track: t(4, 2) } } };
+    s.receiveFrame(frame(1500, [promoted], 0, false, 3000), 200);
+    // The strip's band reaches every mark it draws.
+    expect(useStore.getState().horizon).toBe(3000);
+    // An input at 1,500 is behind the worker's horizon: it branches, and the notice says so.
+    applyBranch([], 1500);
+    expect(useStore.getState().toast).toBe('Timeline branched at 02:30; the earlier future is discarded');
+    expect(useStore.getState().horizon).toBe(1500);
   });
 
   test('a frame without new events keeps the event list itself, so the event strip does not redraw', () => {

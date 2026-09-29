@@ -282,7 +282,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     for (let k = 1; k <= 30; k++) {
-      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false, at: 0 } }, performance.now());
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false, at: 0, horizon: c.tick + k * 100 } }, performance.now());
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
   });
@@ -295,7 +295,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
-    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0 } }, performance.now());
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
   await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));

@@ -30,7 +30,7 @@ function frame(tracks: number[][], links: number[]): Frame {
     tracks: new Float32Array(tracks.flat()),
     links: new Float32Array(links),
     events: [],
-    stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0 },
+    stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3100 },
   };
 }
 

@@ -50,7 +50,7 @@ export interface SkeinState {
   selection: Selection | null;
   /** The timeline's events from tick 0 to the simulated horizon (spec §7.5). */
   events: SimEvent[];
-  /** The latest tick simulated on this timeline: beyond it nothing is known yet. */
+  /** The latest tick simulated on the timeline, the worker's (`FrameStats.horizon`): beyond it nothing is known yet. */
   horizon: number;
   /** A one-line notice over the stage, shown for `NOTICE_MS`. */
   toast: string | null;
@@ -250,7 +250,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, horizon, selection, pending, seeks, landed, drawing, session } = get();
+    const { curr, currAt, events, selection, pending, seeks, landed, drawing, session } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
@@ -262,7 +262,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
       curr: frame,
       currAt: now,
       events: log,
-      horizon: Math.max(horizon, frame.tick),
+      // The worker's own: a seek that promoted look-ahead ticks can land behind it (M-1).
+      horizon: frame.stats.horizon,
       selection: frame.stats.preview ? selection : follow(selection, log, landed ?? undefined, frame.tick),
       landed: frame.stats.preview ? landed : frame.tick,
       // Its own event arrives after the worker answered its send (the worker answers first), and

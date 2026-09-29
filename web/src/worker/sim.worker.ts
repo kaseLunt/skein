@@ -54,6 +54,8 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
   const at = performance.timeOrigin + performance.now();
   const s = sim!;
   const t = timeline!;
+  // Logged first, so the horizon the frame carries covers every event it sends.
+  const events = t.takeEvents();
   const frame: Frame = {
     tick: t.tick,
     drones: s.drones(),
@@ -61,8 +63,8 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
-    events: t.takeEvents(),
-    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at },
+    events,
+    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
   const buffers = [
