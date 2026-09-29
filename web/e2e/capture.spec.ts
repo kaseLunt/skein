@@ -279,24 +279,42 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     });
     await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall.tick);
     await page.waitForTimeout(800);
-    await page.evaluate(() => {
-      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().setRate(10);
-      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().play();
-    });
-    const pulse = await page
-      .locator('.custody-figure .fell')
-      .waitFor({ timeout: 8000 })
-      .then(() => true, () => false);
-    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().pause());
+    // Paused in the page the moment the pulse starts, so the figure it holds is the one that fell: a
+    // pause sent from here arrived after the figure could rise again, and the pulse, stretched, stood
+    // over "12/12" (a dip shorter than the fall found can pulse first).
+    const pulsed = await page.evaluate(
+      () =>
+        new Promise<string | null>((resolve) => {
+          const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
+          const figure = document.querySelector('[data-testid="custody"]')!;
+          const timer = setTimeout(() => {
+            watch.disconnect();
+            resolve(null);
+          }, 8000);
+          const watch = new MutationObserver(() => {
+            if (!figure.querySelector('.fell')) return;
+            store.getState().pause();
+            watch.disconnect();
+            clearTimeout(timer);
+            resolve(figure.textContent);
+          });
+          watch.observe(figure, { subtree: true, childList: true, attributes: true, characterData: true });
+          store.getState().setRate(10);
+          store.getState().play();
+        }),
+    );
+    const pulse = pulsed !== null;
     if (pulse) {
-      // The figure the pulse shows is the fall's own: the count held at the fall.
-      await expect(page.getByTestId('custody')).toHaveText(`● ${fall.h}/12 held`);
+      // The figure the pulse shows is a fallen one, short of the 12 declared, and stays as it fell.
+      const n = Number(/^● (\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
+      expect(n, `the pulse shows "${pulsed}"`).toBeLessThan(12);
+      await expect(page.getByTestId('custody')).toHaveText(pulsed);
       const look = await page.locator('.custody-figure .fell').evaluate((el) => {
         const cs = getComputedStyle(el);
         return `background ${cs.backgroundColor}, text ${cs.color}, ${cs.animationName} ${cs.animationPlayState}`;
       });
       await page.screenshot({ path: join(OUT, 'valley-watch-hud-fell.png'), clip: hud });
-      console.log(`fall at tick ${fall.tick} to ${fall.h}: "${await page.getByTestId('custody').innerText()}", pulse ${look}`);
+      console.log(`fall found at tick ${fall.tick} to ${fall.h}; pulse on "${await page.getByTestId('custody').innerText()}", ${look}`);
     } else {
       console.log(`fall at tick ${fall.tick}: no pulse seen`);
     }
