@@ -19,8 +19,8 @@ way a busy, technical visitor would.
 ## Visit
 
 1. **Five seconds.** Open the URL, wait for the page to settle, take one screenshot, and write
-   down, before any interaction: what is this, who is it for, what is happening on screen, and
-   whether anything looks wrong or in trouble.
+   down, before any interaction: what is this, who is it for, what is happening on screen, how
+   many of the vehicles are held, and which one, if any, is in trouble.
 2. **Three minutes.** Use the app as a curious visitor would for about thirty actions: click what
    invites clicking, play and scrub the timeline, try the keys the page advertises, select things,
    switch whatever views it offers. Take a screenshot whenever something surprises, confuses or
