@@ -1,5 +1,5 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
-import { PICK_PX } from '../src/scene/marks';
+import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
@@ -148,7 +148,8 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
   await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
   await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
-  await expect(page.getByTestId('message-rate')).toHaveText(/msg\/s·drone$/);
+  // Nothing played since the seek: the rate waits for a simulated second rather than span the jump (C7).
+  await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
   // Truth: the evaluator's count, labelled as such.
   await page.keyboard.press('2');
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
@@ -160,9 +161,23 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     return e!.tick;
   });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t - 30), detection);
+  // Where the stage, the event strip, the slider and the jump line stand, before and after a jump.
+  const boxes = async () => {
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const slider = (await page.getByRole('slider', { name: 'Simulation time' }).boundingBox())!;
+    return { stage: await box('stage'), strip: await box('event-strip'), slider, note: await box('jump-notice') };
+  };
+  const before = await boxes();
   await page.keyboard.press(']');
-  // The jump says what it landed on (C6).
-  await expect(page.getByTestId('toast')).toHaveText(/^\d\d:\d\d · \S/);
+  // The jump says what it landed on (C6), in the timeline's own line: outside the stage, where it can
+  // hide no label, and in space kept for it, so nothing moves when it shows (review Minor 2).
+  const note = page.getByTestId('jump-notice');
+  await expect(note).toHaveText(/^\d\d:\d\d · \S/);
+  await expect(note).toHaveAttribute('role', 'status');
+  const after = await boxes();
+  expect(after.note.y, 'the notice lies below the stage').toBeGreaterThanOrEqual(after.stage.y + after.stage.height);
+  expect(after).toEqual(before);
+  expect(await page.getByTestId('toast').count(), 'no notice over the stage').toBe(0);
   await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
   const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
   expect(next).toBeLessThanOrEqual(detection);
@@ -176,6 +191,11 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.keyboard.press(',');
   await page.keyboard.press(',');
   await expect(speed.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+  // Still nothing played since the jumps: waiting. A simulated second played: the number again (C7).
+  await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
   // At the live edge nothing is simulated beyond: next is disabled and says why.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
   const nextButton = page.getByRole('button', { name: 'Next event' });
@@ -1014,11 +1034,14 @@ test('a click on a label selects what it names, and a press on one still pans th
   const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === document.querySelector('[data-testid="stage"] canvas'), [ox, oy]);
   expect(under, 'the stage canvas is what lies under a label').toBe(true);
   const symbolOf = (id: number) =>
-    page.evaluate((a) => {
-      const m = window.__skeinMarks;
-      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
-      return null;
-    }, id);
+    page.evaluate(
+      ({ a, kind }) => {
+        const m = window.__skeinMarks;
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+        return null;
+      },
+      { a: id, kind: MARK.drone },
+    );
   const from = (await symbolOf(drone))!;
   await page.mouse.move(ox, oy);
   await page.mouse.down();

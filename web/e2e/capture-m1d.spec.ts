@@ -73,10 +73,8 @@ test('@capture the probe running, and its result ready to copy', async ({ page }
 test('@capture first impressions: a label clicked, a jump said, the marks explained, the rate after a seek', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 3100);
-  // A seek back starts the message rate afresh: paused, it says what it waits for (C7).
-  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(3000));
+  // A seek starts the message rate afresh: paused, it says what it waits for (C7).
   await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
-  await page.waitForTimeout(600);
   await shot(page, 'rate-after-seek');
   // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's.
   const label = page.locator(`.label:not([hidden])[data-key^="${KEY.track / KEY_SPAN}"][data-priority="${PRIORITY.held}"]`).first();
@@ -86,9 +84,11 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await page.waitForTimeout(600);
   await shot(page, 'label-click');
   await page.keyboard.press('[');
-  await expect(page.getByTestId('toast')).toBeVisible();
+  // In the timeline's own line, under the slider beside the event buttons, clear of the stage.
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^\d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
+  await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
   await page.keyboard.press('?');
   await expect(page.getByTestId('marks-legend')).toBeVisible();
   await shot(page, 'keys-legend');

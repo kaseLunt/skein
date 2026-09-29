@@ -1,5 +1,5 @@
-import type { CSSProperties } from 'react';
-import { RATES, timelineTick, useStore } from '../state/store';
+import { type CSSProperties, useEffect } from 'react';
+import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
 import { useClockTick } from './clock';
 import { EventStrip } from './EventStrip';
 import { formatClock } from './format';
@@ -11,7 +11,8 @@ import { shallowEqual, useSampled } from './useSampled';
 /**
  * Jump to the next (`+1`) or previous (`−1`) marked event, if any, and say what it is (C6): only
  * what has been simulated is known, so past the horizon there is no next event, and the previous one
- * is more than a second back, so pressing again keeps going back. With none, a notice says so.
+ * is more than a second back, so pressing again keeps going back. With none, the notice says so. It
+ * shows in the timeline's jump line (`JumpNote`), never over the stage.
  */
 export function stepEvent(direction: 1 | -1): void {
   const s = useStore.getState();
@@ -19,10 +20,10 @@ export function stepEvent(direction: 1 | -1): void {
   const hz = s.session?.tickHz ?? 10;
   const to = direction > 0 ? nextEvent(s.events, tick) : prevEvent(s.events, tick, hz);
   if (to === null) {
-    s.showToast(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
+    s.showJump(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
     return;
   }
-  s.showToast(jumpNotice(s.events, to, hz));
+  s.showJump(jumpNotice(s.events, to, hz));
   void s.seek(to);
 }
 
@@ -31,6 +32,28 @@ export function stepRate(direction: 1 | -1): void {
   const s = useStore.getState();
   const i = RATES.indexOf(s.rate as (typeof RATES)[number]);
   s.setRate(RATES[Math.min(RATES.length - 1, Math.max(0, i + direction))]);
+}
+
+/**
+ * What a jump to an event says (C6), for `NOTICE_MS`: a line of the timeline's own, under the slider
+ * beside the event buttons, outside the stage, so it can hide no label (review Minor 2). Its space is
+ * kept whether or not it shows, so nothing moves when it does. A live region, so a screen reader
+ * hears each notice.
+ */
+function JumpNote() {
+  const note = useStore((s) => s.jumpNote);
+  const seq = useStore((s) => s.jumpSeq);
+  const clear = useStore((s) => s.showJump);
+  useEffect(() => {
+    if (!note) return;
+    const id = setTimeout(() => clear(null), NOTICE_MS);
+    return () => clearTimeout(id);
+  }, [note, seq, clear]);
+  return (
+    <div className="jump-note" role="status" data-testid="jump-notice">
+      {note}
+    </div>
+  );
 }
 
 interface Sampled {
@@ -98,6 +121,7 @@ export function Timeline() {
           aria-valuetext={formatClock(tick, session.tickHz)}
           onChange={(e) => void seek(Number(e.target.value))}
         />
+        <JumpNote />
       </div>
       <span className="clock" data-testid="timeline-clock">
         {formatClock(tick, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}

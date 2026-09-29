@@ -1,16 +1,14 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
-import { useStore } from '../state/store';
+import { NOTICE_MS, useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
 import { type Mark, MARK_NAMES } from './timelineMath';
 
-/** How long a notice stays, ms. */
-const TOAST_MS = 4000;
-
 /**
- * A one-line notice over the stage: the timeline branched, an input was refused, no event to step
- * to. Each notice shown, the same words again included, stays its full time.
+ * A one-line notice over the stage: the timeline branched, an input was refused. Each notice shown,
+ * the same words again included, stays its full time (`NOTICE_MS`). What a jump to an event says
+ * shows in the timeline instead (`JumpNote`).
  */
 export function Toast() {
   const toast = useStore((s) => s.toast);
@@ -18,7 +16,7 @@ export function Toast() {
   const clear = useStore((s) => s.showToast);
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => clear(null), TOAST_MS);
+    const id = setTimeout(() => clear(null), NOTICE_MS);
     return () => clearTimeout(id);
   }, [toast, seq, clear]);
   return toast ? (

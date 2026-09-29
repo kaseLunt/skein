@@ -51,11 +51,19 @@ export interface SkeinState {
   events: SimEvent[];
   /** The latest tick simulated on this timeline: beyond it nothing is known yet. */
   horizon: number;
-  /** A one-line notice, shown for a few seconds. */
+  /** A one-line notice over the stage, shown for `NOTICE_MS`. */
   toast: string | null;
   showToast(message: string | null): void;
   /** Counts the notices shown, so the same words shown again restart their time. */
   toastSeq: number;
+  /**
+   * What the last jump to an event said (`stepEvent`, C6): where it landed, or why there was none.
+   * Shown for `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
+   */
+  jumpNote: string | null;
+  showJump(note: string | null): void;
+  /** Counts the jump notices shown, so the same words shown again restart their time. */
+  jumpSeq: number;
   /**
    * Operator inputs sent and not yet applied by the ground station (spec §2: commands show as
    * pending), oldest first. One is added when sent, takes its tick when the worker schedules it,
@@ -155,6 +163,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
   toast: null,
   showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
   toastSeq: 0,
+  jumpNote: null,
+  showJump: (jumpNote) => set({ jumpNote, jumpSeq: get().jumpSeq + 1 }),
+  jumpSeq: 0,
   pending: [],
   pendingSeq: 0,
   sendInput: async (input) => {
@@ -303,6 +314,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
+
+/** How long a notice stays, ms: one over the stage (`toast`) or a jump's in the timeline (`jumpNote`). */
+export const NOTICE_MS = 4000;
 
 /** Where the timeline shows the playhead: a seek's target while it settles, else the frame's tick. */
 export function timelineTick(s: Pick<SkeinState, 'seekTo' | 'curr'>): number {

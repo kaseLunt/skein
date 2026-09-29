@@ -43,9 +43,13 @@ interface Scene {
    * with the panel or the keys list 40, 41, 41 and 66.
    */
   floor: number;
+  /** Where to check, when not the whole page: a notice that stays 4 s is checked within its region, fast. */
+  within?: string;
+  /** An element the check must read, by its test id: the state the scene is for. */
+  reads?: string;
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a selected drone and track, Truth, the keys list', async ({ page }) => {
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list', async ({ page }) => {
   // About 22 s here alone and 39 s beside the probe (the 'after' project runs both at once); CI runs
   // the browser suites about 3.6 times slower, so about 140 s.
   test.setTimeout(240_000);
@@ -53,6 +57,18 @@ test('text contrast meets WCAG AA on the running app: the map, a selected drone 
   const panel = page.getByTestId('panel');
   const scenes: Scene[] = [
     { name: 'map', floor: 11, show: async () => {} },
+    {
+      // What `[` says, in the timeline's jump line: checked within the timeline, so the check ends
+      // well inside the notice's 4 s. The timeline alone reads 7: its clock, the five rates and the notice.
+      name: 'jump notice',
+      floor: 6,
+      within: '.timeline',
+      reads: 'jump-notice',
+      show: async () => {
+        await page.keyboard.press('[');
+        await expect(page.getByTestId('jump-notice')).toHaveText(/^\d\d:\d\d · /);
+      },
+    },
     {
       name: 'drone selected',
       floor: 31,
@@ -101,12 +117,14 @@ test('text contrast meets WCAG AA on the running app: the map, a selected drone 
     },
   ];
   const failures: string[] = [];
-  for (const { name, show, floor } of scenes) {
+  for (const { name, show, floor, within, reads } of scenes) {
     await show();
     // Then the paint that shows it: axe reads the page on screen.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
-    const r = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
+    const axe = new AxeBuilder({ page }).withRules(['color-contrast']);
+    const r = await (within ? axe.include(within) : axe).analyze();
     const checked = r.passes.reduce((n, p) => n + p.nodes.length, 0);
+    if (reads) expect(r.passes.some((p) => p.nodes.some((n) => n.html.includes(`data-testid="${reads}"`))), `${name}: ${reads} checked`).toBe(true);
     const unread = r.incomplete.reduce((n, p) => n + p.nodes.length, 0);
     console.log(JSON.stringify({ scene: name, checked, unread, violations: r.violations.reduce((n, v) => n + v.nodes.length, 0) }));
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.

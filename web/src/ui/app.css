@@ -161,7 +161,12 @@ button, input, select { font: inherit; color: inherit; }
 .event-strip.over-mark { cursor: pointer; }
 .event-strip .simulated { position: absolute; left: calc(var(--thumb) / 2); top: 0; bottom: 0; width: calc((100% - var(--thumb)) * var(--simulated)); border-radius: 1px; background: var(--line); }
 .event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
-.strip-tip { position: absolute; bottom: 16px; transform: translateX(-50%); padding: 2px 6px; border-radius: 2px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
+.strip-tip { position: absolute; top: calc(12px + 2px + var(--thumb) + 2px); transform: translateX(-50%); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+/*
+ * The jump line under the slider (`JumpNote`): its height kept whether or not it shows, so a notice
+ * moves nothing; the event strip's hover tip shows in the same line, at its mark. Neither reaches the stage.
+ */
+.jump-note { height: 16px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .probe { position: fixed; z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; }
 .probe.running { bottom: 72px; left: 50%; transform: translateX(-50%); padding: 6px 12px; }
 .probe.done { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
