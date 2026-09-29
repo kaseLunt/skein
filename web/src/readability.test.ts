@@ -474,6 +474,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       return parseHex(`#${c.getHexString()}`);
     })];
     for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
+    // A truth ghost's name (truth grey) keeps its full ink too, and reaches only 4.17:1 there: a
+    // known limit of the Truth lens's grey, pinned so it cannot slip (the Truth lens is M1.5's).
+    expect(contrast(hex('truth'), behind)).toBeGreaterThanOrEqual(4.15);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
