@@ -1,8 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
-import type { Alternative, DecisionRecord, MissionArea, SlotId } from '../transport/types';
-import { agoText, alternativeText, areaAt, choiceOf, reasonText, searchUrgency, slotName } from './reasonText';
+import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
+import { AT_GOAL_M, agoText, alternativeText, areaAt, choiceOf, reasonText, searchUrgency, slotName, speedText } from './reasonText';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
 
@@ -103,10 +103,33 @@ describe('alternatives: every row shows its factors (D12)', () => {
 });
 
 /** The Rust-generated drone query: a custodian of T12.3 slot 0 whose chosen option is holding it. */
-function record(change: Partial<DecisionRecord>): DecisionRecord {
+function info(): DroneInfo {
   const raw = JSON.parse(readFileSync(new URL('../transport/fixtures/drone-info.json', import.meta.url), 'utf8')) as unknown;
-  return { ...decodeDroneInfo(raw).record, ...change };
+  return decodeDroneInfo(raw);
 }
+
+function record(change: Partial<DecisionRecord>): DecisionRecord {
+  return { ...info().record, ...change };
+}
+
+describe('the speed readout (cold visitor #9)', () => {
+  test('a custodian stopped at its goal hovers at its observation point, and says so', () => {
+    // The fixture's custodian flies at 5 m/s toward its goal, 141 m away.
+    const flying = info();
+    expect(speedText(flying)).toEqual({ text: '5 m/s', title: null });
+    // At its goal (within a metre, as the engine stops) and stopped: the 0 is its true speed.
+    const at = { ...flying, pos: { ...flying.command!.goal, u: flying.pos.u }, vel: { e: 0.2, n: -0.1, u: 0.4 } };
+    const hovering = speedText(at);
+    expect(hovering.text).toBe('0 m/s · hovering at its observation point');
+    expect(hovering.title).toMatch(/^Watches .* from the observation point its latest allocation round chose/);
+    expect(speedText({ ...at, record: { ...at.record, activity: 'Handover' } }).text).toBe('0 m/s · hovering at its observation point');
+    // Stopped short of its goal (turning back through zero), or a searcher stopped: no reason claimed.
+    const short = { ...at, pos: { ...at.pos, e: at.pos.e + AT_GOAL_M + 0.5 } };
+    expect(speedText(short)).toEqual({ text: '0 m/s', title: null });
+    expect(speedText({ ...at, record: { ...at.record, activity: 'Search' } })).toEqual({ text: '0 m/s', title: null });
+    expect(speedText({ ...at, command: null })).toEqual({ text: '0 m/s', title: null });
+  });
+});
 
 const holdOther: Alternative = { Hold: { slot: { track: { origin: 7, seq: 1 }, index: 1 }, priority: 1, visibility: 0.5, travel: 0.6, continuity: 0, score: 0.3 } };
 const searchCell: Alternative = { Search: { cell: 4711, priority: 2, staleness_s: null, travel_cost: 2.5, penalty: 1, score: 0.4 } };

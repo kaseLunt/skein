@@ -18,6 +18,7 @@ interface Store {
     session: object | null;
     pause(): void;
     seek(tick: number): Promise<void>;
+    select(selection: { kind: 'drone'; id: number } | null): void;
   };
 }
 type Win = { __skeinStore: Store };
@@ -92,4 +93,20 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await page.keyboard.press('?');
   await expect(page.getByTestId('marks-legend')).toBeVisible();
   await shot(page, 'keys-legend');
+});
+
+/** Select drone `id` and wait for its panel to answer. */
+async function selectDrone(page: Page, id: number): Promise<void> {
+  await page.evaluate((d) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id: d }), id);
+  await expect(page.getByTestId('activity')).toBeVisible();
+  await page.waitForTimeout(600);
+}
+
+test('@capture close-out: a custodian hovering at its observation point says so (#9)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 03:48: D37 holds T15.0 from its observation point while the vehicle drives on.
+  await openAt(page, 2280);
+  await selectDrone(page, 37);
+  await expect(page.getByTestId('speed')).toHaveText('0 m/s · hovering at its observation point');
+  await shot(page, 'close-out-speed');
 });

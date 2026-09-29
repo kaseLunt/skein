@@ -6,7 +6,7 @@ import type { Activity, Alternative, Claim } from '../transport/types';
 import { formatClock } from './format';
 import { appliedAreas } from './intent';
 import { FIGURE_HZ } from './rates';
-import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName } from './reasonText';
+import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText } from './reasonText';
 import { Sparkline } from './Sparkline';
 import { useSampled } from './useSampled';
 
@@ -65,6 +65,7 @@ export function DronePanel({ id }: { id: number }) {
   const choice = choiceOf(r);
   const where = (cell: number) => areaAt(areas, cellCenter(cell, session.search)) ?? `cell ${cell}`;
   const best = Math.max(1e-9, ...r.alternatives.map(scoreOf));
+  const speed = speedText(info);
   return (
     <>
       <header className="panel-head">
@@ -76,7 +77,9 @@ export function DronePanel({ id }: { id: number }) {
       <p className="facts">
         {r.slot && <span>{slotName(r.slot)}</span>}
         <span>{Math.round(info.agl)} m AGL</span>
-        <span>{Math.round(Math.hypot(info.vel.e, info.vel.n))} m/s</span>
+        <span data-testid="speed" title={speed.title ?? undefined}>
+          {speed.text}
+        </span>
       </p>
       <section>
         <h3>Why?</h3>

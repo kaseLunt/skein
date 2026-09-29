@@ -1,4 +1,4 @@
-import type { Activity, Alternative, DecisionRecord, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
+import type { Activity, Alternative, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
 
 /*
  * The words of the "Why?" panel (spec §6.7, §7.4): each decision-record reason as a sentence, each
@@ -65,6 +65,37 @@ export function reasonText(r: Reason, activity: Activity): string {
 export function agoText(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   return s < 120 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`;
+}
+
+/**
+ * Within this distance of its motion goal a drone is at it, m. The engine brakes to a stop within
+ * half a metre of the goal (`kinematics::STOP_RADIUS_M`) and may settle a little past it: over
+ * Valley Watch's run (seed 1), every custodian printed at 0 m/s lay within 0.85 m of its goal.
+ */
+export const AT_GOAL_M = 1;
+
+/**
+ * The drone's horizontal speed as the panel prints it, in whole m/s, and, for a custodian stopped at
+ * its goal, why (cold visitor #9): a custodian watches its track from the observation point its
+ * latest allocation round chose, and hovers there while the track moves on, until a later round
+ * chooses another. That 0 m/s is the drone's true speed, the frame's and the query's alike, playing
+ * or paused; a custodian that has just taken a slot flies to its point at full speed first.
+ */
+export function speedText(info: Pick<DroneInfo, 'pos' | 'vel' | 'command'> & { record: Pick<DecisionRecord, 'activity'> }): {
+  text: string;
+  title: string | null;
+} {
+  const speed = Math.round(Math.hypot(info.vel.e, info.vel.n));
+  const text = `${speed} m/s`;
+  const goal = info.command?.goal;
+  const custodian = info.record.activity === 'Custody' || info.record.activity === 'Handover';
+  if (speed !== 0 || !custodian || !goal || Math.hypot(info.pos.e - goal.e, info.pos.n - goal.n) > AT_GOAL_M) return { text, title: null };
+  return {
+    text: `${text} · hovering at its observation point`,
+    title:
+      'Watches its track from the observation point its latest allocation round chose along the track’s predicted path, ' +
+      'and hovers there while the track moves on, until a later round (once a second) chooses another',
+  };
 }
 
 /** Whether `p` lies inside `polygon` (even–odd rule, as `MissionArea::contains`). */
