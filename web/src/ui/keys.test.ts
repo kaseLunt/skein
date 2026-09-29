@@ -16,7 +16,7 @@ function frameWith(tick: number, high: boolean): Frame {
   tracks[TRACK.high] = high ? 1 : 0;
   tracks[TRACK.slots] = high ? 2 : 1;
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0 } };
 }
 
 describe('the operator input keys (spec §7.5)', () => {

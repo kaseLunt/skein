@@ -100,6 +100,11 @@ export interface FrameStats {
    * reached as it settles. A seek frame (`ticksStepped` 0) at the exact tick follows.
    */
   preview: boolean;
+  /**
+   * When the worker had this frame's state, ms on the clock the page and the worker share
+   * (`performance.timeOrigin + performance.now()`): where the §8.2 probe starts engine state to screen.
+   */
+  at: number;
 }
 
 export interface Frame {

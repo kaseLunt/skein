@@ -19,7 +19,7 @@ const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ se
 
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false): Frame {
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks: none, links: none, events, stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview, at: 0 } };
 }
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({

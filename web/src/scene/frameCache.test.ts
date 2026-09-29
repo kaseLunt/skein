@@ -19,7 +19,7 @@ function frame(tick: number, layers: Partial<Pick<Frame, 'drones' | 'fleet' | 't
     vehicles: empty,
     links: empty,
     events: [],
-    stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false },
+    stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0 },
     ...layers,
   };
 }

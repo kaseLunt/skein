@@ -106,7 +106,8 @@ declare global {
 test('loads the test world, renders and simulates without errors', async ({ page }) => {
   // 0.99 s at most pinned, so about 2.6 s on CI, and a cold first load: 15 s.
   test.setTimeout(15_000);
-  // Each wait's own limit, which binds first: 10 s, about 4× the 2.6 s (expect's default 5 s is under 2×).
+  // Each wait's own limit: 10 s, about 4× the 2.6 s (expect's default 5 s is under 2×). The test's
+  // 15 s covers the waits together, so after a slow first wait it can bind before a later one's 10 s.
   const within = { timeout: 10_000 };
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -204,7 +205,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     for (let k = 1; k <= 30; k++) {
-      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false } }, performance.now());
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false, at: 0 } }, performance.now());
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
   });
@@ -217,7 +218,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
-    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false } }, performance.now());
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0 } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
   await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));

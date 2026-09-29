@@ -1,4 +1,4 @@
-import { type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -55,4 +55,15 @@ test('@capture a seek past the simulated horizon says where it is while it settl
   await page.getByTestId('settle-status').waitFor();
   await page.waitForTimeout(600);
   await shot(page, 'seek-settling');
+});
+
+test('@capture the probe running, and its result ready to copy', async ({ page }) => {
+  // About 21 s here, most of it the probe's fixed waits (see `probe.spec.ts`); captures run locally.
+  test.setTimeout(180_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light');
+  await expect(page.getByTestId('probe-status')).toBeVisible({ timeout: 90_000 });
+  await shot(page, 'probe-running');
+  await expect(page.getByTestId('probe-result')).toBeVisible({ timeout: 150_000 });
+  await shot(page, 'probe-result');
 });

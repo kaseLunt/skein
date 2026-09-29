@@ -49,6 +49,9 @@ const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
 
 function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void {
+  // When the engine's state is read for this frame, on the clock the page shares: every frame the
+  // worker posts takes it here, a seek's owed frame included, at the moment it posts.
+  const at = performance.timeOrigin + performance.now();
   const s = sim!;
   const t = timeline!;
   const frame: Frame = {
@@ -59,7 +62,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
     events: t.takeEvents(),
-    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview },
+    stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at },
   };
   // wasm-bindgen copies each array into a fresh ArrayBuffer, so transferring is safe.
   const buffers = [
@@ -78,17 +81,17 @@ const out: TimelineOut = {
     for (const requestId of ids) post({ type: 'seeked', requestId });
   },
   reset: (events, tick) => post({ type: 'eventsReset', events, tick }),
-  lookAheadFailed: (reason) => lookAheadOff(reason),
+  lookAheadFailed: (reason) => lookAheadOff('stopped', reason),
 };
 
 /**
- * The look-ahead is off for the session, having failed or not been built: the operator hears what it
- * means for them, and the console why. Not the run's error, and posted once. A genuine engine panic
- * is deterministic, though: playback, or a seek, that reaches the same tick traps there too, so the
- * notice defers that error rather than avoiding it.
+ * The look-ahead is off for the session, having `stopped` (it failed) or `could not be built`: the
+ * operator hears what it means for them, and the console why. Not the run's error, and posted once.
+ * A genuine engine panic is deterministic, though: playback, or a seek, that reaches the same tick
+ * traps there too, so the notice defers that error rather than avoiding it.
  */
-function lookAheadOff(reason: unknown): void {
-  console.warn('The look-ahead stopped:', reason);
+function lookAheadOff(what: 'stopped' | 'could not be built', reason: unknown): void {
+  console.warn(`The look-ahead ${what}:`, reason);
   post({ type: 'notice', message: LOOK_AHEAD_OFF_NOTICE });
 }
 
@@ -199,7 +202,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
       // The look-ahead: the same scenario and seed, so its snapshots are the timeline's own. If it
       // cannot be built, the session goes on without one.
       msg.options.lookAhead ? build : null,
-      lookAheadOff,
+      (e) => lookAheadOff('could not be built', e),
     );
     sim = s;
     ahead = a;

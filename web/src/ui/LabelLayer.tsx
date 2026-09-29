@@ -595,6 +595,13 @@ function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void
   }
 }
 
+/**
+ * What the label layer costs, for the §8.2 probe: each update's time, ms, in order while `times`
+ * has room (`updates` counts them all), and the texts measured in the DOM, each a forced layout, with
+ * their time. The probe resets the counts; nothing else reads them.
+ */
+export const labelCost = { times: new Float32Array(4096), updates: 0, measured: 0, measureMs: 0 };
+
 /** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
 const driver: { update: ((width: number, height: number) => void) | null } = { update: null };
 
@@ -641,8 +648,11 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       let w = widths.get(text);
       if (w === undefined) {
         if (widths.size >= MAX_WIDTHS) widths.clear();
+        const t0 = performance.now();
         ruler.textContent = text;
         w = Math.ceil(ruler.getBoundingClientRect().width);
+        labelCost.measureMs += performance.now() - t0;
+        labelCost.measured++;
         widths.set(text, w);
       }
       return w;
@@ -672,6 +682,8 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       placeLabels(st, width, height);
       writeLabels(st, pool, host, tier);
+      if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
+      labelCost.updates++;
     };
     return () => {
       driver.update = null;
