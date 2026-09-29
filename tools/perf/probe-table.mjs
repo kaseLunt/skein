@@ -57,7 +57,7 @@ const rows = [
   ['Scrub, landed on the tick (median / worst of 5)', (r) => pair(get(r, 'interaction.scrub.landed'))],
   ['Command (median / worst of 5)', (r) => pair(get(r, 'interaction.command'))],
   [
-    'Engine state to screen, 1×, first visible change (p50 / p95; least)',
+    'Engine state to screen, 1×, first paint after the frame arrives (p50 / p95; least)',
     (r) => `${ms(get(r, 'stateToScreen.firstPaint.p50'))} / ${ms(get(r, 'stateToScreen.firstPaint.p95'))}; ${ms(get(r, 'stateToScreen.firstPaint.min'))}`,
   ],
   ['Engine state to screen, 1×, shown whole (p50 / p95)', (r) => `${ms(get(r, 'stateToScreen.wholePaint.p50'))} / ${ms(get(r, 'stateToScreen.wholePaint.p95'))}`],
