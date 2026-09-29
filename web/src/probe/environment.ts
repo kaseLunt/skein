@@ -27,6 +27,19 @@ export function browserFromBrands(brands: readonly Brand[]): Browser | null {
   return pick ? { name: pick.brand, version: pick.version } : null;
 }
 
+/**
+ * The system as the client hints name it: `platform` and its `platformVersion`, with Windows by its
+ * release, which the version encodes (13 and up is Windows 11, 1 to 12 Windows 10).
+ */
+export function systemFromHints(platform: string, version: string): string {
+  if (platform !== 'Windows') return [platform, version].filter(Boolean).join(' ');
+  if (version === '') return 'Windows';
+  const major = Number(version.split('.')[0]);
+  if (major >= 13) return 'Windows 11';
+  if (major >= 1) return 'Windows 10';
+  return `Windows (platform version ${version})`;
+}
+
 /** Browsers in the user agent, in the order to try them: the ones built on Chrome or Safari first. */
 const BROWSERS: [string, RegExp][] = [
   ['Edge', /\bEdg(?:e|A|iOS)?\/([\d.]+)/],
@@ -86,7 +99,7 @@ export async function environment(entryTypes: readonly string[]) {
     try {
       const high = await hints.getHighEntropyValues(['model', 'platformVersion', 'architecture', 'bitness', 'fullVersionList']);
       browser = browserFromBrands(high.fullVersionList ?? hints.brands) ?? browser;
-      os = [hints.platform, high.platformVersion].filter(Boolean).join(' ') || os;
+      os = systemFromHints(hints.platform, high.platformVersion ?? '') || os;
       model = high.model || model;
       architecture = [high.architecture, high.bitness && `${high.bitness}-bit`].filter(Boolean).join(' ') || null;
     } catch {

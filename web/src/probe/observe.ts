@@ -19,8 +19,10 @@ export const early = {
   visibility: { changes: 0, hiddenMs: 0, hiddenSince: null as number | null },
 };
 
+/** The probe the URL asks for (`?probe=1`, `?probe=light`), or null: none, or `?probe=0`, off as `?lookahead=0` is. */
 export function probeRequested(search: string): string | null {
-  return new URLSearchParams(search).get('probe');
+  const mode = new URLSearchParams(search).get('probe');
+  return mode === '0' ? null : mode;
 }
 
 /** How long the page has been hidden since it started, ms, a hidden spell still going on included. */
