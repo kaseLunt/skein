@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
 import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
-import { AT_GOAL_M, agoText, alternativeText, areaAt, choiceOf, reasonText, searchUrgency, slotName, speedText } from './reasonText';
+import { cellCenter } from '../scene/searchGrid';
+import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
 
@@ -175,5 +176,73 @@ describe('the chosen option against the drone now', () => {
       current: false,
       note: 'Changed since that round: it now holds T12.3',
     });
+  });
+});
+
+describe('the WHY list: the choice first, options another drone holds set apart, look-alike rows told apart (cold visitor #3)', () => {
+  const t = (origin: number, seq: number, index = 0): SlotId => ({ track: { origin, seq }, index });
+  const hold = (slot: SlotId, score: number): Alternative => ({ Hold: { slot, priority: 1, visibility: score, travel: 1, continuity: 0, score } });
+  const search = (cell: number, staleness_s: number | null, score: number): Alternative => ({
+    Search: { cell, priority: 2, staleness_s, travel_cost: 1.6, penalty: 0.25, score },
+  });
+  const claim = (holder: number, slot: SlotId) => ({ holder, slot, bid: 1, tick: 0 });
+  // A 100 m grid, 103 columns, as Valley Watch's; the drone stands where D31 stood at 10:54.
+  const grid = { cols: 103, rows: 103, cell_m: 100 };
+  const place = { where: () => 'Junction watch', center: (cell: number) => cellCenter(cell, grid), from: { e: 2620.5, n: 4682.5 } };
+  const rows = (r: DecisionRecord, me: number) => {
+    const { options, held } = whyRows(r, me, choiceOf(r), place);
+    const line = (w: WhyRow) => `${w.chosen ? '▸ ' : ''}${w.what}${w.heldBy === null ? '' : ` · held by D${w.heldBy}`} ${w.score.toFixed(2)}`;
+    return { options: options.map(line), held: held.map(line) };
+  };
+
+  test("D37 at 03:48: its choice on top; the better option D1 holds, apart and marked", () => {
+    const r = record({
+      activity: 'Custody',
+      slot: t(15, 0),
+      alternatives: [hold(t(30, 4), 0.89), hold(t(15, 0), 0.66), { Search: { cell: 1, priority: 1, staleness_s: null, travel_cost: 1.54, penalty: 1, score: 0.65 } }],
+      chosen: 1,
+      claims: [claim(1, t(30, 4)), claim(37, t(15, 0))],
+    });
+    expect(rows(r, 37)).toEqual({
+      options: ['▸ hold T15.0 0.66', 'search · Junction watch 0.65'],
+      held: ['hold T30.4 · held by D1 0.89'],
+    });
+  });
+
+  test('D31 at 10:54: two search rows in one area name their place and staleness; the slot D7 holds stands apart', () => {
+    const r = record({
+      activity: 'Search',
+      slot: null,
+      alternatives: [hold(t(12, 28, 1), 1.27), search(5486, 157.4, 0.1023), search(5384, 147.4, 0.1021)],
+      chosen: 1,
+      claims: [claim(20, t(12, 28)), claim(7, t(12, 28, 1))],
+    });
+    expect(rows(r, 31)).toEqual({
+      options: ['▸ search · Junction watch · 680 m N, 157 s stale 0.10', 'search · Junction watch · 610 m N, 147 s stale 0.10'],
+      held: ['hold T12.28 slot 1 · held by D7 1.27'],
+    });
+  });
+
+  test('a lone search row keeps its plain name; the rest follow best first; a chosen slot another drone now claims stays on top', () => {
+    const r = record({
+      activity: 'Handover',
+      slot: t(12, 3),
+      alternatives: [search(9, null, 0.9), hold(t(12, 3), 0.5), hold(t(4, 4), 0.7)],
+      chosen: 1,
+      claims: [claim(8, t(12, 3))],
+    });
+    expect(rows(r, 5)).toEqual({ options: ['▸ hold T12.3 · held by D8 0.50', 'search · Junction watch 0.90', 'hold T4.4 0.70'], held: [] });
+    // Nothing chosen this round: best first.
+    expect(rows({ ...r, chosen: null }, 5).options[0]).toBe('search · Junction watch 0.90');
+  });
+
+  test('a place is its distance and compass point from the drone', () => {
+    const o = { e: 0, n: 0 };
+    expect([bearingText(o, { e: 0, n: 600 }), bearingText(o, { e: 900, n: 900 }), bearingText(o, { e: -1500, n: 0 }), bearingText(o, { e: 10, n: -2345 })]).toEqual([
+      '600 m N',
+      '1.3 km NE',
+      '1.5 km W',
+      '2.3 km S',
+    ]);
   });
 });

@@ -152,3 +152,19 @@ test('@capture close-out: a drawing under way when the run ends stops and says w
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
   await shot(page, 'close-out-run-ended');
 });
+
+test('@capture close-out: the WHY list puts the choice first and sets apart what another drone holds (#3)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 03:48: D37 chose T15.0; T30.4 scored better, but D1 holds it.
+  await openAt(page, 2280);
+  await selectDrone(page, 37);
+  await expect(page.getByTestId('alternatives').locator('li').first()).toHaveClass(/chosen/);
+  await expect(page.getByTestId('held-options')).toBeVisible();
+  await page.screenshot({ path: join(OUT, 'close-out-why-d37.png'), clip: (await page.getByTestId('panel').boundingBox())! });
+  // 10:54: D31's two search options in Junction watch, told apart by where and how stale.
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(6540));
+  await selectDrone(page, 31);
+  await page.waitForTimeout(600);
+  console.log(await page.getByTestId('alternatives').innerText());
+  await page.screenshot({ path: join(OUT, 'close-out-why-d31.png'), clip: (await page.getByTestId('panel').boundingBox())! });
+});

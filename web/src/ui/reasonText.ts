@@ -1,4 +1,4 @@
-import type { Activity, Alternative, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
+import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
 
 /*
  * The words of the "Why?" panel (spec §6.7, §7.4): each decision-record reason as a sentence, each
@@ -186,4 +186,81 @@ export function choiceOf(record: DecisionRecord): Choice {
   const agrees = held === null ? slot === null : slot !== null && sameSlot(held, slot);
   if (agrees) return { index: chosen, current: true, note: null };
   return { index: chosen, current: false, note: `Changed since that round: it now holds ${slot ? slotName(slot) : 'no slot'}` };
+}
+
+/**
+ * Another drone that holds `alt`'s slot, by the claims the drone knows: an option it can take only
+ * by outbidding that drone beyond the switching margin. Null for a search cell, and for a slot it
+ * holds itself or no drone holds.
+ */
+export function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
+  if (!('Hold' in alt)) return null;
+  const s = alt.Hold.slot;
+  const c = claims.find((k) => k.slot !== null && sameSlot(k.slot, s));
+  return c && c.holder !== me ? c.holder : null;
+}
+
+/** The compass points, clockwise from north. */
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+/**
+ * Where `to` lies from `from`, as an operator reads a place: its distance (to 10 m under a
+ * kilometre, else to a tenth of a kilometre) and its compass point, clockwise from north (`600 m N`,
+ * `1.3 km NE`).
+ */
+export function bearingText(from: Vec2, to: Vec2): string {
+  const de = to.e - from.e;
+  const dn = to.n - from.n;
+  const d = Math.hypot(de, dn);
+  const deg = (Math.atan2(de, dn) * 180) / Math.PI;
+  const point = COMPASS[(Math.round(deg / 45) + 8) % 8];
+  return `${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`} ${point}`;
+}
+
+/** One option of the WHY list, as the panel shows it. */
+export interface WhyRow {
+  /** Its index in the record's `alternatives`. */
+  index: number;
+  what: string;
+  factors: string;
+  score: number;
+  /** The option the drone chose (`choiceOf`). */
+  chosen: boolean;
+  /** Another drone holding its slot (`heldBy`), or null. */
+  heldBy: number | null;
+}
+
+/** How the panel names a search cell: its area, where it lies (ENU m), and where the drone is. */
+export interface CellPlace {
+  where(cell: number): string;
+  center(cell: number): Vec2;
+  from: Vec2;
+}
+
+/**
+ * The WHY list (spec §7.4, cold visitor #3), in the order an operator reads it: the option the drone
+ * chose first, then the rest best first; the options another drone holds (`heldBy`) apart, since the
+ * drone takes one only by outbidding its holder, which it may not, whatever the score. The chosen
+ * option stays on top even when another drone now claims its slot (a drone handing over). Search
+ * rows that would read the same, the same area, name what tells them apart: where the cell lies from
+ * the drone and how stale it is (`search · Junction watch · 680 m N, 157 s stale`).
+ */
+export function whyRows(record: DecisionRecord, me: number, choice: Choice, place: CellPlace): { options: WhyRow[]; held: WhyRow[] } {
+  const all: WhyRow[] = record.alternatives.map((alt, index) => {
+    const text = alternativeText(alt, place.where);
+    return { index, ...text, score: scoreOf(alt), chosen: index === choice.index, heldBy: heldBy(alt, record.claims, me) };
+  });
+  const alike = all.filter((row) => all.filter((r) => r.what === row.what).length > 1);
+  for (const row of alike) {
+    const alt = record.alternatives[row.index];
+    if (!('Search' in alt)) continue;
+    const s = alt.Search;
+    const stale = s.staleness_s === null ? 'never seen' : `${Math.floor(s.staleness_s)} s stale`;
+    row.what = `${row.what} · ${bearingText(place.from, place.center(s.cell))}, ${stale}`;
+  }
+  const rest = all.filter((r) => !r.chosen).sort((a, b) => b.score - a.score);
+  return {
+    options: [...all.filter((r) => r.chosen), ...rest.filter((r) => r.heldBy === null)],
+    held: rest.filter((r) => r.heldBy !== null),
+  };
 }

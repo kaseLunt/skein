@@ -87,6 +87,9 @@ button, input, select { font: inherit; color: inherit; }
 .alternatives li.chosen .bar { background: var(--friendly); }
 .alternatives li.chosen.stale .bar { background: var(--muted); }
 .alternatives .factors { grid-column: 1 / span 2; font-size: 12px; color: var(--muted); }
+/* Options another drone holds, set apart under their caption: indented behind a rule, not dimmed, so they stay legible. */
+.panel .held-caption { margin: 16px 0 0; }
+.alternatives.held { margin-top: 8px; padding-left: 8px; border-left: var(--line-rule) solid var(--line); }
 .panel .note { color: var(--muted); }
 .claims, .history { margin: 8px 0; padding-left: 16px; }
 .sparkline { vertical-align: middle; stroke: var(--text); }
