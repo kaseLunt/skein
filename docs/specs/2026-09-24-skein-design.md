@@ -18,7 +18,11 @@ this one.
 ## 1. Purpose and audience
 
 **Goal.** A flagship portfolio project that makes hiring staff at defense-tech and autonomy
-companies want to interview the author. A separate later push (M7) raises cinematic quality.
+companies want to interview the author. Its main objective is a professional defense C2
+presentation, look, feel and UX at Lattice's bar: M1.5 builds the C2 frame, and M7 is the
+Lattice-class polish pass and the application-ready release. Cinematic work (lighting, atmosphere,
+airframe models) is an optional extra, only at the very end, and there is no trailer (owner
+decisions, 2026-09-28 and 2026-09-29).
 
 **Primary audience.** Engineers and hiring managers for mission-autonomy, C2, multi-agent
 planning, and autonomy integration/test roles. The closest published role is Anduril's
@@ -33,7 +37,7 @@ allocation, attrition handling and simulation-based testing.
 | Stage | Reader | Time | What must work |
 |---|---|---|---|
 | Screen | Recruiter | ~30 s | Resume line with accurate keywords; a live URL |
-| Evaluate | Hiring manager | 2–5 min | Live link and a 45 s video; something visibly smart happens within a minute |
+| Evaluate | Hiring manager | 2–5 min | Live link, and optionally a 45 s video (owner decision, 2026-09-28); something visibly smart happens within a minute |
 | Interview | Engineers | ~1 h | Depth: estimation, fusion, allocation, comms, determinism, verification, failure cases |
 
 **Success.** In 10 seconds a reviewer sees a swarm doing something visibly intelligent in
@@ -78,23 +82,26 @@ Each milestone ships a working local demo with a one-page release note, plus a s
 `docs/study/` that explains its mechanisms for the author's interview preparation. The
 application-ready release, the one put in front of hiring managers, is the finished roadmap
 (M7); earlier releases are working checkpoints. The release presentation (the public URL, the
-README with its GIF and architecture diagram, the "About the model" panel, the font) is built at
-M7, when the system it describes is complete (owner decision, 2026-09-27).
+README with its GIF and architecture diagram, the "About the model" panel) is built at M7, when the
+system it describes is complete (owner decision, 2026-09-27). The font, IBM Plex, arrives with the
+C2 frame in M1.5 (owner decision, 2026-09-29).
 
 | # | Milestone | Headline visible result |
 |---|---|---|
 | M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
 | M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
+| M1.5 | C2 Frame | A professional C2 console that M2 and M3 build their UI into: a full-bleed map on real terrain with the exercise boundary and context terrain, a list rail, a card inspector, an alerts queue, an orders log, a Layers panel that is also the legend, the classification banner and a `T+` clock, track trails, greyscale imagery (owner decisions, 2026-09-29). Spec: `docs/specs/2026-09-29-m1-5-c2-frame-design.md` |
 | M2 | Contested | Autonomy resilience when the network breaks: RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend. Spec: `docs/specs/2026-09-28-m2-contested-design.md` |
 | M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
 | M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
 | M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, 45 s trailer. Application-ready release |
+| M7 | Polish and release | The Lattice-class polish pass (imagery tuning, motion, per-entity history, 3D) and the application-ready release (public URL, README, "About the model" panel, §1 reworded). No trailer (owner decision, 2026-09-28; controller ruling, 2026-09-29) |
 | M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
+| M9 | Cinematic (optional) | Lighting, atmosphere, an airframe model per platform class, effects. Only at the very end, and never at the main objective's expense (owner decision, 2026-09-28) |
 
-M0 and M1 are specified below. The rest are intent; each gets its own spec. M2's is linked in its
-row.
+M0 and M1 are specified below. The rest are intent; each gets its own spec. M1.5's and M2's are
+linked in their rows.
 
 ## 4. Architecture
 
@@ -188,6 +195,7 @@ interface SimTransport {
   send(input: OperatorInput): Promise<number>; // queued for the next tick and recorded; resolves to that tick, rejects if the engine refuses it
   inject(e: ExerciseInput): Promise<number>; // from M2: exercise control, not an operator capability; recorded like send (M2 spec §8)
   onFrame(cb: (frame: Frame) => void): Unsubscribe;
+  onNotice(cb: (message: string) => void): Unsubscribe; // from M1d: a notice that is not fatal, and the session goes on (the worker's look-ahead stopped, say)
   query<K extends QueryKind>(kind: K, id: EntityId): Promise<QueryResult<K>>;
   seek(tick: number): Promise<void>;
   setRate(ticksPerSecond: number): void;
@@ -725,7 +733,7 @@ Exit criteria:
 - Seek restores and re-simulates correctly.
 - Performance baseline recorded against §8.2.
 
-### M1 Custody (first public release)
+### M1 Custody (first release; the first public one is M7's, owner decision 2026-09-27)
 
 Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicles, ≈10 × 10 km,
 20 min), Ridge Handoff, Crossing and Convergence.
@@ -750,9 +758,10 @@ Exit criteria:
   public URL, README with GIF, architecture diagram and "About the model" panel move to M7
   (owner decision, 2026-09-27).
 
-Out of M1: RF and jamming (M2); full command layer (M3); attrition, GPS denial, energy and
-multiple drone types (M4); baselines and Monte Carlo (M5); plain-language tasking (M6);
-cinematic presentation (M7).
+Out of M1: the C2 frame (M1.5); RF and jamming (M2); full command layer (M3); attrition, GPS
+denial, energy and multiple drone types (M4); baselines and Monte Carlo (M5); plain-language
+tasking (M6); the Lattice-class polish pass and the application-ready release (M7); cinematic
+presentation, optional and last (M9) (owner decisions, 2026-09-28 and 2026-09-29).
 
 ## 14. Risks
 
