@@ -337,6 +337,8 @@ export function timelineTick(s: Pick<SkeinState, 'seekTo' | 'curr'>): number {
 export const SETTLE_STATUS_MS = 250;
 /** …and at once while its target is more than this many ticks past the frame drawn. */
 export const SETTLE_STATUS_TICKS = 500;
+/** What joins a seek's target to the tick drawn in its status line (`settleStatus`), where the view splits it. */
+export const SETTLE_AT = ' · at ';
 
 /**
  * The status line of a seek on its way, `Simulating to 20:00 · at 03:20`: its target and the tick
@@ -351,7 +353,7 @@ export function settleStatus(s: Pick<SkeinState, 'seekTo' | 'seekSince' | 'curr'
   if (!curr.stats.preview && curr.tick === seekTo) return null;
   if (now - seekSince < SETTLE_STATUS_MS && seekTo - curr.tick <= SETTLE_STATUS_TICKS) return null;
   const hz = s.session?.tickHz ?? 10;
-  return `Simulating to ${formatClock(seekTo, hz)} · at ${formatClock(curr.tick, hz)}`;
+  return `Simulating to ${formatClock(seekTo, hz)}${SETTLE_AT}${formatClock(curr.tick, hz)}`;
 }
 
 /**

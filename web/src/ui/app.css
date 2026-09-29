@@ -35,6 +35,8 @@
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; color: inherit; accent-color: var(--control); }
+/* Words for assistive technology only, where the screen says it with a mark (the WHY list's ▸). */
+.visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
 .hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); white-space: nowrap; }
 .brand { letter-spacing: 0.18em; font-weight: 600; }

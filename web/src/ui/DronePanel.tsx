@@ -31,6 +31,8 @@ function OptionRow({ row, choice, best }: { row: WhyRow; choice: Choice; best: n
         <span className="mark" aria-hidden="true">
           {row.chosen ? (choice.current ? '▸' : '▹') : ''}
         </span>
+        {/* The mark in words, for assistive technology: the ▸ is hidden from it. */}
+        {row.chosen && <span className="visually-hidden">{choice.current ? 'Chosen: ' : 'Chosen that round: '}</span>}
         {row.what}
         {row.heldBy !== null && <span className="muted"> · held by D{row.heldBy}</span>}
       </span>

@@ -725,6 +725,17 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(n).toBeLessThanOrEqual(3);
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
+  // Assistive technology hears which row is the choice (M-8): the ▸ is hidden from it, so words say so.
+  const heard = await page
+    .getByTestId('alternatives')
+    .locator('li.chosen')
+    .evaluate((li) => {
+      const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      let text = '';
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!n.parentElement?.closest('[aria-hidden="true"]')) text += n.textContent;
+      return text;
+    });
+  expect(heard).toMatch(/^Chosen( that round)?: /);
   await expect(page.getByTestId('activity')).toHaveText(/CUSTODY|HANDOVER/);
   // The NIS says what is healthy: its 95 % bound, shaded under the trace and in the tooltip (#12).
   await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
@@ -1266,11 +1277,15 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
       .map((el) => el.getBoundingClientRect())
       .filter((r) => box && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
     const during = status?.textContent ?? null;
+    const announced = status?.querySelector('[role="status"]')?.textContent ?? null;
     await landing;
     await painted();
-    return { during, overlaps, after: read()?.textContent ?? null, end: s.session!.durationTicks, hz: s.session!.tickHz };
+    return { during, announced, overlaps, after: read()?.textContent ?? null, end: s.session!.durationTicks, hz: s.session!.tickHz };
   });
   expect(seen.during).toMatch(new RegExp(`^Simulating to ${formatClock(seen.end, seen.hz)} · at \\d\\d:\\d\\d$`));
+  // A screen reader hears the target (M-8), politely; the tick drawn, which changes four times a
+  // second, is outside the live region, so it does not chatter.
+  expect(seen.announced).toBe(`Simulating to ${formatClock(seen.end, seen.hz)}`);
   expect(seen.overlaps).toBe(0);
   expect(seen.after).toBeNull();
 });

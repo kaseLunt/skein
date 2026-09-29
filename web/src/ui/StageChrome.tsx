@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { runEnded, useStore } from '../state/store';
+import { SETTLE_AT, runEnded, useStore } from '../state/store';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { useSettleStatus } from './clock';
 
@@ -22,9 +22,14 @@ function formatMeters(m: number): string {
 function SettleStatus() {
   const text = useSettleStatus();
   if (text === null) return null;
+  // Assistive technology hears the target, politely, as it hears a jump notice (`role="status"`).
+  // The tick drawn changes at the clocks' rate, four times a second, so it stays outside the live
+  // region, where it would chatter; it is read with the rest when the operator reaches the line.
+  const at = text.indexOf(SETTLE_AT);
   return (
     <div className="settle-status" data-testid="settle-status" data-chrome>
-      {text}
+      <span role="status">{text.slice(0, at)}</span>
+      {text.slice(at)}
     </div>
   );
 }
