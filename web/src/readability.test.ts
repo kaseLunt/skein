@@ -308,6 +308,49 @@ describe('colour discipline (spec §9 rule 1)', () => {
     expect(offenders, 'colours are tokens in scene/palette.ts and app.css :root').toEqual([]);
   });
 
+  /**
+   * The rules whose friendly blue means friendly: the fleet's custody (the HUD's dot and bar), a
+   * drone's activity chip and chosen option, and View as one of the drones. Nothing else paints with
+   * it, a control least of all: controls take the neutral `--control` (readability audit D2).
+   */
+  const FRIENDLY_SELECTORS = new Set([
+    '.custody-figure .dot',
+    '.fleet-bar .custody',
+    '.fleet-bar .handover',
+    '.chip',
+    '.chip.custody',
+    '.alternatives li.chosen .bar',
+    '.lens-tag.view',
+    '.lens-frame.view',
+  ]);
+
+  test('the friendly blue paints only what means friendly: no control takes it (D2)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , declarations]) => declarations.includes('var(--friendly)'))
+      .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
+    expect(selectors.length).toBeGreaterThan(0);
+    expect(selectors.filter((s) => !FRIENDLY_SELECTORS.has(s)), 'selectors painting with --friendly that do not mean friendly').toEqual([]);
+  });
+
+  test('the control accent is one neutral token, legible on the panel and the page, and apart from the unplayed track', () => {
+    const { tokens } = cssTokens();
+    const control = parseHex(tokens.control);
+    // Neutral: the chroma of the interface's greys, far from the friendly blue's.
+    const sat = (c: Rgb) => {
+      const max = Math.max(c.r, c.g, c.b);
+      const min = Math.min(c.r, c.g, c.b);
+      const l = (max + min) / 2;
+      return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    };
+    expect(sat(control)).toBeLessThan(0.2);
+    expect(sat(parseHex(tokens.friendly))).toBeGreaterThan(0.8);
+    // Text on a control (Place, Set high priority): WCAG AA; the played track against the unplayed: 3:1.
+    expect(contrast(control, parseHex(tokens.panel))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(control, parseHex(tokens.bg))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(control, parseHex(tokens.line))).toBeGreaterThanOrEqual(3);
+  });
+
   test('the CSS tokens agree with the palette', () => {
     const { tokens } = cssTokens();
     const pairs: [string, keyof typeof COLORS][] = [

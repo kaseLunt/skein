@@ -730,6 +730,15 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
   await expect(page.getByTestId('nis')).toHaveAttribute('title', /95 % bound of 5\.99 \(χ², 2 degrees of freedom\)/);
   await expect(page.getByTestId('nis').locator('.spark-band')).toHaveCount(1);
+  // Controls take the neutral control accent, not the friendly blue (rule 1, D2): the checkbox's
+  // accent, which the browser would otherwise paint in its own blue.
+  const control = await page.evaluate(() => {
+    const hex = getComputedStyle(document.documentElement).getPropertyValue('--control').trim();
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+  expect(control).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(await page.getByTestId('show-footprint').evaluate((el) => getComputedStyle(el).accentColor)).toBe(control);
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
@@ -738,6 +747,8 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
   await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}, now · 95 % bound 5.99`);
+  // The track's action button: the control accent too.
+  expect(await page.getByRole('button', { name: /high priority/ }).evaluate((el) => getComputedStyle(el).color)).toBe(control);
 
   // Set the track to high priority (two custody slots): the count is against two.
   await page.evaluate(async (t) => {
