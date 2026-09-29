@@ -4,7 +4,6 @@ import { type SkeinState, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { WorkerMemory } from '../transport/types';
-import { workerOptions } from '../transport/workerOptions';
 import { labelCost } from '../ui/LabelLayer';
 import { environment } from './environment';
 import {
@@ -22,6 +21,7 @@ import {
   latencies,
   layoutShiftIfObserved,
   lookAheadPace,
+  probeOptions,
   summarize,
   throttling,
 } from './measure';
@@ -55,8 +55,6 @@ const QUIET_MS = 5000;
  * long tasks by then, it reports none (null), far past the 3 s budget.
  */
 const LOAD_WAIT_MS = 20_000;
-/** How long the probe waits, each time, for the look-ahead to reach the run's end, ms, unless `?coverWait=<s>` says. */
-const COVER_WAIT_MS = 180_000;
 /** The light probe waits at most this long for the look-ahead to pass the full view's tick before seeking there, ms. */
 const REACH_WAIT_MS = 30_000;
 /** Where the frame and cost figures are taken: this tick, paused, a custodian selected. */
@@ -80,7 +78,7 @@ const DEFINITIONS = {
     'after Lighthouse: from the first frame on, the end of the last long task before 5 s without one, ms from navigation start; null with no such 5 s within 20 s, or where the browser reports no long tasks (environment.entryTypes)',
   cumulativeLayoutShift: "Core Web Vitals' largest session window of layout shifts; null where the browser reports no layout shifts",
   stateToScreen:
-    'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first visible change), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe',
+    'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe',
   frames: 'the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh',
   droppedFrames: `the share of 16× playback's frame intervals above ${DROPPED_RATIO} × the interval at rest (throttle.idleFrameMs): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)`,
   frameWorkMs:
@@ -94,7 +92,7 @@ const DEFINITIONS = {
   coverFromLoad:
     'light probe, MEASURED: from the first frame until the look-ahead had simulated the run to its end, with no seek past its reach (the probe waits for the reach, 30 s at most, and seeks within it); playback’s own ticks count',
   ended: `why each wait for the run's end ended: covered; input (not before the probe's first input); wait (past the wait, 3 min or ?coverWait); or stalled (the reach did not move for ${STALLED_MS / 1000} s: the look-ahead off, or failed)`,
-  pace: `the look-ahead's own ticks per second, from the worker's reach read every ${REACH_EVERY_MS} ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's start (the end less fromTick) at that pace. Null, with the reason, under ${PACE_MIN_INTERVALS} such intervals or ${PACE_MIN_SPAN_MS} ms of them`,
+  pace: `the look-ahead's own ticks per second, from the worker's reach read every ${REACH_EVERY_MS} ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's first reading (the end less fromTick, the reach then) at that pace. Null, with the reason, under ${PACE_MIN_INTERVALS} such intervals or ${PACE_MIN_SPAN_MS} ms of them`,
   throttle: `throttled only when the page was hidden while it was measured, or its frame interval at rest afterwards exceeded ${THROTTLE_RATIO} × its interval at rest before: a slow run is a result, not a throttle`,
 };
 
@@ -108,13 +106,6 @@ const epochNow = () => performance.timeOrigin + performance.now();
 
 async function memory(): Promise<WorkerMemory> {
   return store().transport!.query('memory', 0);
-}
-
-/** Each wait for the look-ahead, ms: `?coverWait=<s>`, 5 to 180 s, else 180 s. */
-function coverWaitMs(search: string): number {
-  const raw = new URLSearchParams(search).get('coverWait');
-  const s = raw === null || raw.trim() === '' ? Number.NaN : Number(raw);
-  return Number.isNaN(s) ? COVER_WAIT_MS : Math.min(COVER_WAIT_MS, Math.max(5000, s * 1000));
 }
 
 async function until(ok: () => boolean, ms = 30_000): Promise<void> {
@@ -224,12 +215,15 @@ async function fullView(tick: number): Promise<void> {
 
 /**
  * Engine state to screen at 1× (spec §8.2): for each tick's frame, from when the worker had the state
- * to the first paint after the frame arrived (the display starts moving toward it: the first visible
- * change) and to the first paint that shows it whole. Whole is the view's own rule (P22): at the
- * start of an animation frame, the one the view draws in, `alphaAt(now, prevAt, currAt)` has reached
- * 1 with the frame still the latest, or a newer frame has arrived and the view starts from it. Read
- * just before the view reads it, `now` is at most a few microseconds earlier than the view's, so a
- * frame the view reaches in that gap counts one animation frame late, never early.
+ * to the first paint after the frame arrived and to the first paint that shows it whole. The first
+ * draws toward the frame: what appears, a symbol or a link, shows there, but motion has moved only
+ * the share of a tick one display frame is (about 3 % at 359 Hz, 17 % at 60 Hz, at 1×), often under
+ * a pixel: for motion it is when the change starts, not when it can be seen. Whole is the view's own
+ * rule (P22): at the start of an animation frame, the one the view draws in, `alphaAt(now, prevAt,
+ * currAt)` has reached 1 with the frame still the latest, or a newer frame has arrived and the view
+ * starts from it. Read just before the view reads it, `now` is at most a few microseconds earlier
+ * than the view's, so a frame the view reaches in that gap counts one animation frame late, never
+ * early.
  */
 async function stateToScreen() {
   const first: number[] = [];
@@ -479,7 +473,9 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
     if (s.curr && s.curr !== p.curr && !Number.isFinite(s.curr.stats.at)) framesWithoutTime++;
   });
   const reach = sampleReach();
-  const waitMs = coverWaitMs(window.location.search);
+  // What the URL asks of the worker and of the probe's waits: the result records both.
+  const options = probeOptions(window.location.search);
+  const waitMs = options.coverWaitMs;
   try {
     // The page as a visitor meets it, before the probe does anything: playing from the start, until
     // 5 s have passed with no long task (time to interactive), or `LOAD_WAIT_MS`. Where the browser
@@ -507,7 +503,7 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       mode,
       buildCommit: BUILD_COMMIT,
       measuredAt: new Date().toISOString(),
-      options: workerOptions(window.location.search),
+      options,
       definitions: DEFINITIONS,
       environment: await environment(early.supported),
       load,

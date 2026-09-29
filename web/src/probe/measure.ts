@@ -1,9 +1,26 @@
 /*
  * The arithmetic of the §8.2 probe (spec §8.2), kept pure so it is tested without a browser: sample
  * summaries, layout shift by Core Web Vitals' session windows, a time to interactive from long
- * tasks, the dropped-frame share, and the throttle check that tells a measured run from one the
- * browser slowed down.
+ * tasks, the dropped-frame share, the throttle check that tells a measured run from one the
+ * browser slowed down, and the options a result records.
  */
+import { type WorkerOptions, workerOptions } from '../transport/workerOptions';
+
+/** How long the probe waits, each time, for the look-ahead to reach the run's end, ms, unless `?coverWait=<s>` says. */
+export const COVER_WAIT_MS = 180_000;
+
+/** What a probe result records of its URL: the worker's options, and each wait for the look-ahead, ms. */
+export interface ProbeOptions extends WorkerOptions {
+  /** Each wait for the look-ahead to cover the run, ms: `?coverWait=<s>`, 5 to 180 s, else 180 s. */
+  coverWaitMs: number;
+}
+
+/** The options the page's URL (`search`, as `location.search`) sets for a probe run, which its result records. */
+export function probeOptions(search: string): ProbeOptions {
+  const raw = new URLSearchParams(search).get('coverWait');
+  const s = raw === null || raw.trim() === '' ? Number.NaN : Number(raw);
+  return { ...workerOptions(search), coverWaitMs: Number.isNaN(s) ? COVER_WAIT_MS : Math.min(COVER_WAIT_MS, Math.max(5000, s * 1000)) };
+}
 
 /** A summary of samples, ms: how many, the median, the 95th percentile, the worst and the mean. */
 export interface Summary {
@@ -170,9 +187,12 @@ export interface Pace {
   intervals: number;
   spanMs: number;
   ticks: number;
-  /** The reach at the window's start. */
+  /**
+   * The reach at the window's first reading (`samples[0]`), which comes up to one reading interval
+   * after the moment the window starts from, such as a seek's landing.
+   */
   fromTick: number | null;
-  /** ESTIMATED: the ticks left at the window's start (the run's end less `fromTick`) at that pace, ms. */
+  /** ESTIMATED: the ticks left at the window's first reading (the run's end less `fromTick`) at that pace, ms. */
   coverEstimateMs: number | null;
   reason: string | null;
 }
@@ -184,9 +204,9 @@ export interface Pace {
  * look-ahead waits, and an input discards what it simulated), none where it is not ahead of the
  * horizon at both ends (catching up behind it after an input, or off, when playback moves the
  * reach), and none ending at the run's `end`, where it stops. The pace is the ticks gained over those
- * intervals by their total time, and the cover estimate the ticks left at the window's start at that
- * pace. With fewer than `PACE_MIN_INTERVALS` intervals, or under `PACE_MIN_SPAN_MS` of them, both are
- * null and `reason` says why: never a made-up number.
+ * intervals by their total time, and the cover estimate the ticks left at the window's first reading
+ * at that pace. With fewer than `PACE_MIN_INTERVALS` intervals, or under `PACE_MIN_SPAN_MS` of them,
+ * both are null and `reason` says why: never a made-up number.
  */
 export function lookAheadPace(samples: readonly ReachSample[], end: number): Pace {
   const none = { ticksPerSecond: null, coverEstimateMs: null };

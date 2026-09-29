@@ -9,6 +9,7 @@ import {
   layoutShiftIfObserved,
   lookAheadPace,
   percentile,
+  probeOptions,
   summarize,
   throttling,
   timeToInteractive,
@@ -113,6 +114,24 @@ describe("the look-ahead's pace, and its estimated cover", () => {
     expect([pace.ticksPerSecond, pace.intervals, pace.ticks, pace.spanMs]).toEqual([400, 5, 500, 1250]);
   });
 
+  test('a seek that begins and ends between two readings is left out too, though neither reading saw it on its way', () => {
+    const samples = [
+      at(0, 1000),
+      at(250, 1100),
+      at(500, 1200),
+      at(750, 1300),
+      at(1000, 1400),
+      // A seek sent after the reading at 1,000 lands before the one at 1,250: neither is busy, but
+      // the disturbances counted went from 0 to 2, and playback's engine moved the reach.
+      at(1250, 6000, { disturbances: 2 }),
+      at(1500, 6100, { disturbances: 2 }),
+    ];
+    const pace = lookAheadPace(samples, END);
+    expect([pace.ticksPerSecond, pace.intervals, pace.ticks, pace.spanMs]).toEqual([400, 5, 500, 1250]);
+    // Two readings alone, disturbances 2 then 4: the interval does not count.
+    expect(lookAheadPace([at(0, 1000, { disturbances: 2 }), at(250, 1100, { disturbances: 4 })], END)).toMatchObject({ intervals: 0, ticks: 0, spanMs: 0 });
+  });
+
   test('an input, and the look-ahead catching up behind the horizon after it, are left out too', () => {
     const samples = [
       at(0, 1000),
@@ -151,6 +170,14 @@ describe("the look-ahead's pace, and its estimated cover", () => {
     const off = [0, 250, 500, 750, 1000, 1250].map((ms, i) => at(ms, 40 * i, { horizon: 40 * i }));
     expect(lookAheadPace(off, END)).toMatchObject({ ticksPerSecond: null, coverEstimateMs: null, reason: 'the look-ahead was never ahead of the horizon: off, or failed' });
     expect(lookAheadPace([], END)).toMatchObject({ ticksPerSecond: null, fromTick: null, reason: 'no samples' });
+  });
+});
+
+describe('the options a result records', () => {
+  test("the worker's, and each wait for the look-ahead in ms: ?coverWait=<s>, 5 to 180 s, else 180 s (M-5)", () => {
+    expect(probeOptions('')).toEqual({ lookAhead: true, snapshotBudgetBytes: null, coverWaitMs: 180_000 });
+    expect(probeOptions('?probe=1&coverWait=30&lookahead=0')).toEqual({ lookAhead: false, snapshotBudgetBytes: null, coverWaitMs: 30_000 });
+    expect([probeOptions('?coverWait=1'), probeOptions('?coverWait=999'), probeOptions('?coverWait=soon')].map((o) => o.coverWaitMs)).toEqual([5000, 180_000, 180_000]);
   });
 });
 

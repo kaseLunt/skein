@@ -22,6 +22,8 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect(r.probe).toBe('m1d-1');
   // The build it measured (P21): the commit the app was built from.
   expect(r.buildCommit).toMatch(/^[0-9a-f]{7,}(-dirty)?$|^unknown$/);
+  // What the URL set: the worker's options and each wait for the look-ahead (M-5).
+  expect(r.options).toEqual({ lookAhead: true, snapshotBudgetBytes: null, coverWaitMs: 30_000 });
   // The browser by name and version, never the user-agent string (OD3).
   expect(r.environment).not.toHaveProperty('userAgent');
   expect(r.environment.browser.name).toMatch(/Chrom/);
