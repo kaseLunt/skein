@@ -7,6 +7,7 @@ import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/stor
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
+import { NIS_95, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { trackHistory } from './trackHistory';
 import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
@@ -157,8 +158,10 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
          * per-track history would need state the ground station does not keep; the drone panel
          * traces its own NIS since it was selected.
          */}
-        <p data-testid="track-nis">
-          {info && t.custodians ? `NIS ${info.record.nis === null ? '—' : info.record.nis.toFixed(1)} at D${info.id}, now` : 'No custodian to ask'}
+        <p data-testid="track-nis" title={info && t.custodians ? nisTitle(info.record.nis) : undefined}>
+          {info && t.custodians
+            ? `NIS ${info.record.nis === null ? '—' : info.record.nis.toFixed(1)} at D${info.id}, now · 95 % bound ${NIS_95.toFixed(2)}`
+            : 'No custodian to ask'}
         </p>
       </section>
       <section>

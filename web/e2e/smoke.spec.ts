@@ -683,6 +683,10 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
   await expect(page.getByTestId('activity')).toHaveText(/CUSTODY|HANDOVER/);
+  // The NIS says what is healthy: its 95 % bound, shaded under the trace and in the tooltip (#12).
+  await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
+  await expect(page.getByTestId('nis')).toHaveAttribute('title', /95 % bound of 5\.99 \(χ², 2 degrees of freedom\)/);
+  await expect(page.getByTestId('nis').locator('.spark-band')).toHaveCount(1);
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
@@ -690,7 +694,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
-  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}`);
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}, now · 95 % bound 5.99`);
 
   // Set the track to high priority (two custody slots): the count is against two.
   await page.evaluate(async (t) => {

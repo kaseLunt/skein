@@ -93,6 +93,8 @@ button, input, select { font: inherit; color: inherit; }
 .panel .note { color: var(--muted); }
 .claims, .history { margin: 8px 0; padding-left: 16px; }
 .sparkline { vertical-align: middle; stroke: var(--text); }
+/* The NIS's 95 % bound under its trace (`nis.ts`): neutral, a reference rather than a state. */
+.sparkline .spark-band { fill: var(--line); stroke: none; }
 .covariance { display: flex; gap: 16px; align-items: center; }
 .covariance p { margin: 0; }
 .ellipse-glyph { flex: none; stroke: var(--text); }

@@ -18,8 +18,9 @@ interface Store {
     session: object | null;
     pause(): void;
     seek(tick: number): Promise<void>;
-    select(selection: { kind: 'drone'; id: number } | null): void;
+    select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     play(): void;
+    setRate(ticksPerSecond: number): void;
     drawing: boolean;
   };
 }
@@ -167,4 +168,25 @@ test('@capture close-out: the WHY list puts the choice first and sets apart what
   await page.waitForTimeout(600);
   console.log(await page.getByTestId('alternatives').innerText());
   await page.screenshot({ path: join(OUT, 'close-out-why-d31.png'), clip: (await page.getByTestId('panel').boundingBox())! });
+});
+
+test('@capture close-out: the NIS shows its 95 % bound, shaded under the trace (#12)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 03:48, D37 holding T15.0: played on at 1× for 8 s, before it hands over at 04:04, so the trace
+  // since the selection fills in.
+  await openAt(page, 2280);
+  await selectDrone(page, 37);
+  await page.evaluate(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.setRate(10);
+    s.play();
+  });
+  await page.waitForTimeout(8000);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
+  await page.waitForTimeout(600);
+  console.log(`D37 ${await page.getByTestId('nis').innerText()} · ${await page.getByTestId('nis').getAttribute('title')}`);
+  await page.screenshot({ path: join(OUT, 'close-out-nis-drone.png'), clip: (await page.getByTestId('panel').boundingBox())! });
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', origin: 15, seq: 0 }));
+  await expect(page.getByTestId('track-nis')).toContainText('95 % bound 5.99');
+  await page.screenshot({ path: join(OUT, 'close-out-nis-track.png'), clip: (await page.getByTestId('panel').boundingBox())! });
 });

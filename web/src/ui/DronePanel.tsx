@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import type { Activity } from '../transport/types';
 import { formatClock } from './format';
 import { appliedAreas } from './intent';
+import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { type Choice, type WhyRow, agoText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
@@ -144,9 +145,12 @@ export function DronePanel({ id }: { id: number }) {
       </section>
       <section>
         <h3>Filter</h3>
-        <p className="nis">
-          NIS {r.nis === null ? '—' : r.nis.toFixed(1)} <Sparkline values={nis} label="NIS since selected" />{' '}
+        <p className="nis" data-testid="nis" title={nisTitle(r.nis)}>
+          NIS {r.nis === null ? '—' : r.nis.toFixed(1)} <Sparkline values={nis} label="NIS since selected" band={NIS_95} />{' '}
           <span className="muted small">since selected</span>
+        </p>
+        <p className="muted small" data-testid="nis-bound">
+          {nisBoundText()}
         </p>
       </section>
       <footer className="panel-foot">
