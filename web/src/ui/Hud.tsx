@@ -135,9 +135,13 @@ export function Hud() {
   const history = useRef<MessageHistory>(newMessageHistory());
   // Starts and seeks, counted as they arrive: the message rate starts afresh after each.
   const jumps = useJumps();
+  // A start or a seek that lands, the frame it lands on read at once, as the clock reads it (`clock`):
+  // after a paused jump the figures and the clock show the same tick together, never the figures of
+  // before the jump until the next sample, which a throttled page can hold back for seconds (#13).
+  const landings = useStore((s) => s.seeks);
   // The counts and the message rate at `FIGURE_HZ`, as the labels' figures: a count that changes
   // faster (a track handed between drones, a rate to one decimal) cannot be read.
-  const f = useSampled(() => readFigures(history.current, jumps.current), FIGURE_HZ, shallowEqual);
+  const f = useSampled(() => readFigures(history.current, jumps.current), FIGURE_HZ, shallowEqual, landings);
   const previous = useRef<FigureSample | null>(null);
   const [pulse, setPulse] = useState({ count: 0, on: false });
   const pulseEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);

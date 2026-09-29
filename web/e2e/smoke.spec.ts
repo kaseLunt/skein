@@ -68,6 +68,8 @@ interface TestStore {
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     horizon: number;
+    /** Start and seek landings (`receiveFrame`). */
+    seeks: number;
     toast: string | null;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
@@ -983,6 +985,40 @@ test('the header and the timeline show one clock, and the slider reads out as th
     document.querySelector('input[aria-label="Simulation time"]')!.getAttribute('aria-valuetext'),
   ]);
   expect(valuetext).toBe(shown);
+});
+
+test('a paused jump shows the fleet of the tick it lands on as the clock moves, not at the next sample (#13)', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(0);
+  });
+  // At tick 0 every drone is idle; ten ticks on, every one patrols.
+  await expect(page.getByTestId('fleet')).toHaveText('0 custody · 0 search');
+  const shown = await page.evaluate(() => {
+    const store = window.__skeinStore;
+    const landed = new Promise<{ fleet: string; clock: string; tick: number }>((resolve) => {
+      const off = store.subscribe((next, prev) => {
+        if (next.seeks === prev.seeks) return;
+        off();
+        // After the landing frame's own task: what the view commits for it, and no 2 Hz sample.
+        setTimeout(() =>
+          resolve({
+            fleet: document.querySelector('[data-testid="fleet"]')!.textContent!,
+            clock: document.querySelector('[data-testid="clock"]')!.textContent!,
+            tick: store.getState().curr!.tick,
+          }),
+        );
+      });
+    });
+    void store.getState().seek(50);
+    return landed;
+  });
+  // The clock and the fleet both read the landing, together: before, the clock moved at once and the
+  // fleet waited for its next sample, which a throttled page can hold back for seconds.
+  expect(shown).toEqual({ fleet: '0 custody · 8 search', clock: formatClock(50, 10), tick: 50 });
 });
 
 test('a click on a label selects what it names, and a press on one still pans the map', async ({ page }) => {
