@@ -100,21 +100,23 @@ declare global {
 // The tests open the app with `lookahead=0`, but for the look-ahead's own and this first one, which
 // loads the app as it ships: the look-ahead keeps the worker busy about 70 % of a core, and CI has two.
 // Those three state their timeouts from their slowest of ten runs here pinned to two cores
-// (`start /affinity 3`, one worker). CI runs about 3.6× slower than this machine, 1.36× of it from
+// (`start /affinity`, one worker). CI runs about 3.6× slower than this machine, 1.36× of it from
 // having two cores (this suite pinned: 185.4 s of tests against 136.6 s), so about 2.65× on top.
 
 test('loads the test world, renders and simulates without errors', async ({ page }) => {
   // 0.99 s at most pinned, so about 2.6 s on CI, and a cold first load: 15 s.
   test.setTimeout(15_000);
+  // Each wait's own limit, which binds first: 10 s, about 4× the 2.6 s (expect's default 5 s is under 2×).
+  const within = { timeout: 10_000 };
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/?scenario=/test-ridges.json&seed=1');
-  await expect(page.locator('.scene canvas')).toBeVisible();
-  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
-  await expect(page.getByTestId('clock')).not.toHaveText('00:00');
+  await expect(page.locator('.scene canvas')).toBeVisible(within);
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20, undefined, within);
+  await expect(page.getByTestId('clock')).not.toHaveText('00:00', within);
   expect(errors).toEqual([]);
 });
 
@@ -1064,33 +1066,49 @@ test('seek and branch equal direct simulation', async ({ context }) => {
   expect(branched.events).toEqual(straight.events);
 });
 
-test('the look-ahead covers the run, and a seek that lands on it equals the same seek in another session', async ({ context }) => {
-  // 3.7 s at most pinned (2.8 s median; 1.4 s unpinned), so about 10 s on CI: 30 s.
-  test.setTimeout(30_000);
+test('after an input, the look-ahead covers the run, and a seek that lands on it equals the same seek in another session', async ({
+  context,
+}) => {
+  // Pinned to two cores, 5.7 s at most when quiet, 9.7 s when busy (1.9 s unpinned): 15 to 26 s on CI.
+  test.setTimeout(45_000);
+  const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  // Where each session sends the input: past where the start pauses, so a seek there makes it the
+  // horizon, and the input does not branch.
+  const from = 10 * SNAPSHOT_INTERVAL;
+  // A session paused at `from` with the input sent there; its page errors from before it loads.
   const open = async (query = '') => {
     const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
     await page.goto(`/?scenario=/test-ridges.json&seed=1${query}`);
     await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-    await page.evaluate(() => window.__skeinStore.getState().pause());
-    return page;
+    const scheduled = await page.evaluate(
+      async ({ from, input }) => {
+        const s = window.__skeinStore.getState();
+        s.pause();
+        await s.seek(from);
+        return s.transport!.send(input);
+      },
+      { from, input },
+    );
+    return { page, errors, scheduled };
   };
   const seekTo = async (tick: number) => {
     const s = window.__skeinStore.getState();
     await s.seek(tick);
     return { digest: await s.transport!.query('digest', 0), events: window.__skeinStore.getState().events };
   };
-  // Paused near the start, the look-ahead simulates the whole run.
+  // The input discards what the look-ahead had simulated; it starts again from the horizon with the
+  // input, and simulates the rest of the run.
   const a = await open();
-  const errors: string[] = [];
-  a.on('pageerror', (e) => errors.push(e.message));
-  a.on('console', (m) => {
-    if (m.type() === 'error') errors.push(m.text());
-  });
-  const { memory, end } = await a.evaluate(async () => {
+  const { memory, end } = await a.page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     const end = s.session!.durationTicks;
     // Within the test's timeout, so a look-ahead that falls short says how far it got.
-    const deadline = performance.now() + 20_000;
+    const deadline = performance.now() + 30_000;
     let m = await s.transport!.query('memory', 0);
     while (m.reach < end && performance.now() < deadline) {
       await new Promise((resolve) => setTimeout(resolve, 100));
@@ -1098,24 +1116,28 @@ test('the look-ahead covers the run, and a seek that lands on it equals the same
     }
     return { memory: m, end };
   });
+  expect(a.scheduled).toBe(from + 1);
   expect(memory.reach).toBe(end);
-  expect(memory.horizon).toBeLessThan(end - SNAPSHOT_INTERVAL);
+  expect(memory.horizon).toBe(from);
   // Every SNAPSHOT_INTERVAL ticks from 0 to the end, within the budget.
   expect(memory.snapshots).toBe(end / SNAPSHOT_INTERVAL + 1);
   expect(memory.snapshotBytes).toBeLessThanOrEqual(memory.budgetBytes);
   expect(memory.wasmBytes).toBeGreaterThan(0);
   // The seek lands on the look-ahead's last snapshot but one, past the horizon. The other session
-  // has no look-ahead: it simulates the same seek from its own snapshots.
+  // has no look-ahead: it simulates the same seek, with the same input, from its own snapshots.
   const target = end - SNAPSHOT_INTERVAL / 2;
-  const ahead = await a.evaluate(seekTo, target);
-  const other = await (await open('&lookahead=0')).evaluate(seekTo, target);
+  const ahead = await a.page.evaluate(seekTo, target);
+  const b = await open('&lookahead=0');
+  const other = await b.page.evaluate(seekTo, target);
+  expect(b.scheduled).toBe(a.scheduled);
   expect(ahead.digest).toMatch(/^[0-9a-f]{64}$/);
   expect(ahead.digest).toBe(other.digest);
   expect(ahead.events).toEqual(other.events);
+  expect(ahead.events.some((e) => e.tick === a.scheduled && 'OperatorInput' in e.kind)).toBe(true);
   expect(Math.max(...ahead.events.map((e) => e.tick))).toBeLessThanOrEqual(target);
   // It never failed: a failure is a notice, not an error of the run.
-  expect(await a.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
-  expect(errors).toEqual([]);
+  expect(await a.page.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect([...a.errors, ...b.errors]).toEqual([]);
 });
 
 test('the look-ahead waits while the page is hidden, and runs once it is shown', async ({ page }) => {
