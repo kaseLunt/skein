@@ -47,7 +47,9 @@ export interface TimelineOut {
   reset(events: SimEvent[], tick: number): void;
   /**
    * The look-ahead failed, with `message`: it is off for the rest of the session, and what it
-   * simulated past the horizon is discarded. Not an error of the run: playback and seeks go on.
+   * simulated past the horizon is discarded. Not the run's error: playback and seeks go on without
+   * it. A genuine engine panic is deterministic, though: playback, or a seek, that reaches the same
+   * tick traps there too, so this defers that error to the tick rather than avoiding it.
    */
   lookAheadFailed(message: string): void;
 }
@@ -68,12 +70,13 @@ export interface TimelineOut {
  * and a seek meanwhile takes it over.
  *
  * Between seeks a second engine, the look-ahead, simulates past the horizon with the logged inputs
- * and adds snapshots there, so a seek ahead of the horizon also starts at most one snapshot interval
- * short of its target. It never runs while a seek settles, and posts no frame. Its events wait in the
- * event log until a seek restores one of its snapshots. An operator input changes that future, so it
- * discards the look-ahead's snapshots and events and the look-ahead starts again from the horizon.
- * Its first error turns it off for the session. Snapshots past the budget are thinned with distance
- * from the playhead (`thinSnapshots`).
+ * and adds snapshots there. So a seek ahead of the horizon, within the look-ahead's reach, also
+ * starts at most one snapshot interval short of its target, while nothing is thinned. It never runs
+ * while a seek settles, and posts no frame. Its events wait in the event log until a seek restores
+ * one of its snapshots. An operator input changes that future, so it discards the look-ahead's
+ * snapshots and events and the look-ahead starts again from the horizon. Its first error turns it
+ * off for the session. Snapshots past the budget are thinned with distance from the playhead
+ * (`thinSnapshots`), and a seek then may start farther back.
  */
 export class Timeline {
   readonly events = new EventLog();
