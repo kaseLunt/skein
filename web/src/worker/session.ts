@@ -138,8 +138,9 @@ export function planSeek(snapshotTicks: Iterable<number>, target: number): numbe
  * How many bytes of snapshots the worker keeps, from the device's memory in GiB
  * (`navigator.deviceMemory`): 8 MiB per GiB, from `MIN_SNAPSHOT_BUDGET` up to the laptop's
  * `DEFAULT_SNAPSHOT_BUDGET`. The device-sized budget applies only where the browser reports its
- * memory: Chromium does, in powers of two up to 8, and only in a secure context (HTTPS or
- * localhost). Everywhere else, a phone opening the app over plain HTTP on the LAN included, the
+ * memory: Chromium does, rounded to a power of two (the desktop's Chromium 153 reported 32,
+ * `docs/perf/m1/desktop.json`; anything from 8 up gives the 64 MiB cap), and only in a secure
+ * context (HTTPS or localhost). Everywhere else, a phone opening the app over plain HTTP on the LAN included, the
  * budget is the 64 MiB default; `?snapshotBudget` sets it by hand (`workerOptions`). A smaller
  * budget keeps a narrower window of dense snapshots around the playhead (`thinSnapshots`).
  */
