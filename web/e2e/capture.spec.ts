@@ -1,4 +1,4 @@
-import { type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -222,7 +222,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   // stretched to a minute while the screenshot is taken.
   const fall = await page.evaluate(
     (k) =>
-      new Promise<number | null>((resolve) => {
+      new Promise<{ tick: number; h: number } | null>((resolve) => {
         const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
         const held = (c: { links: Float32Array; tracks: Float32Array }) => {
           const seen = new Set<number>();
@@ -234,11 +234,11 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
           return seen.size;
         };
         let last = held(store.getState().curr!);
-        const done = (tick: number | null) => {
+        const done = (found: { tick: number; h: number } | null) => {
           off();
           clearTimeout(timer);
           store.getState().pause();
-          resolve(tick);
+          resolve(found);
         };
         // A fall the HUD's 2 Hz sample can see: it lasts at least 1.5 simulated seconds.
         let candidate: { tick: number; h: number } | null = null;
@@ -247,7 +247,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
           if (!c) return;
           const h = held(c);
           if (candidate && h > candidate.h) candidate = null;
-          else if (candidate && c.tick >= candidate.tick + 15) done(candidate.tick);
+          else if (candidate && c.tick >= candidate.tick + 15) done(candidate);
           if (!candidate && h < last && h < 12 && c.tick > 4300) candidate = { tick: c.tick, h };
           last = h;
         });
@@ -259,6 +259,9 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   );
   if (fall !== null) {
     type Timers = { setTimeout: typeof setTimeout; __setTimeout?: typeof setTimeout };
+    // A pulse the search at 16× set off may still run: let it end on its own 600 ms timer before the
+    // timer is stretched, or the capture below could catch that pulse rather than the fall's (D4).
+    await page.locator('.custody-figure .fell').waitFor({ state: 'detached', timeout: 5000 });
     const frozen = await page.addStyleTag({ content: '.custody-figure .fell { animation-play-state: paused !important; }' });
     await page.evaluate(() => {
       const w = window as unknown as Timers;
@@ -267,7 +270,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
       // 600 ms: the HUD's PULSE_MS.
       w.setTimeout = ((fn: () => void, ms?: number) => real(fn, ms === 600 ? 60_000 : ms)) as typeof setTimeout;
     });
-    await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall);
+    await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall.tick);
     await page.waitForTimeout(800);
     await page.evaluate(() => {
       (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().setRate(10);
@@ -279,14 +282,16 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
       .then(() => true, () => false);
     await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().pause());
     if (pulse) {
+      // The figure the pulse shows is the fall's own: the count held at the fall.
+      await expect(page.getByTestId('custody')).toHaveText(`● ${fall.h}/12 held`);
       const look = await page.locator('.custody-figure .fell').evaluate((el) => {
         const cs = getComputedStyle(el);
         return `background ${cs.backgroundColor}, text ${cs.color}, ${cs.animationName} ${cs.animationPlayState}`;
       });
       await page.screenshot({ path: join(OUT, 'valley-watch-hud-fell.png'), clip: hud });
-      console.log(`fall at tick ${fall}: "${await page.getByTestId('custody').innerText()}", pulse ${look}`);
+      console.log(`fall at tick ${fall.tick} to ${fall.h}: "${await page.getByTestId('custody').innerText()}", pulse ${look}`);
     } else {
-      console.log(`fall at tick ${fall}: no pulse seen`);
+      console.log(`fall at tick ${fall.tick}: no pulse seen`);
     }
     await page.evaluate(() => {
       const w = window as unknown as Timers;
