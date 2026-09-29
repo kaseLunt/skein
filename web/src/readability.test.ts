@@ -6,7 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
 import { ROAD_STYLE } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
@@ -439,6 +439,41 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       const behind = over(pill.c, pill.a, ground);
       for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('a dimmed label stays legible: its words reach 4.5:1 on its dimmed pill over the lit terrain, its pill and symbol at DIM (D3)', () => {
+    const rgba = (value: string) => {
+      const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(value);
+      if (!m) throw new Error(`not rgba(): ${value}`);
+      return { c: { r: +m[1] / 255, g: +m[2] / 255, b: +m[3] / 255 }, a: +m[4] };
+    };
+    // Focus and context (rule 6): the symbols and the label's pill dim to 40 %.
+    expect(DIM).toBe(0.4);
+    const dimPill = rgba(tokens['pill-dim']);
+    expect(dimPill.c).toEqual(pill.c);
+    expect(dimPill.a).toBeCloseTo(pill.a * DIM, 3);
+    // Its words, less: the CSS dims them to the palette's DIM_LABEL_TEXT.
+    expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
+    // A name in the text ink (T30.1, 3 searching), and a plain second line, reach 4.5:1 (rule 7) over
+    // the lit terrain, and over the darker ground below it.
+    const words = (ground: Rgb) => {
+      const under = over(dimPill.c, dimPill.a, ground);
+      return contrast(over(parseHex(tokens.text), DIM_LABEL_TEXT, under), under);
+    };
+    for (const ground of [lit, floor, hex('terrainBase')]) expect(words(ground)).toBeGreaterThanOrEqual(4.5);
+    // Where a 1.5 px contour line crosses the words, 4.2:1 there: a known limit, pinned so it cannot
+    // slip further (the full pill's labels reach 4.5:1 over it, above).
+    expect(words(contourOnLit)).toBeGreaterThanOrEqual(4.2);
+    // Still dimmed: well short of full strength.
+    expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
+    const behind = over(dimPill.c, dimPill.a, lit);
+    // Coloured words, an alert or a track's age on the staleness ramp, keep their full ink: at
+    // DIM_LABEL_TEXT they would not reach it.
+    const inks = [hex('attention'), ...[0, 10, 20, STALE_S].map((age) => {
+      const c = trackColorInto(new THREE.Color(), age);
+      return parseHex(`#${c.getHexString()}`);
+    })];
+    for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {

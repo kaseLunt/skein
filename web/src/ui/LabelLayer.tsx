@@ -36,7 +36,8 @@ const PAD_Y = 1;
 const MAX_BUCKET_SIDE = 64;
 /**
  * Labels of entities the selection does not relate to lose this much priority, so related labels
- * win space, and are drawn at `DIM` with their symbols (spec §9 rule 6).
+ * win space, and are drawn dimmed with their symbols (spec §9 rule 6): the pill at `DIM`, the words
+ * at `DIM_LABEL_TEXT`, legible (rule 7).
  */
 const DIMMED_PENALTY = 2;
 /** Text widths kept before the cache starts afresh. */
@@ -515,7 +516,10 @@ function show(st: LabelState, p: Pooled, i: number): void {
   const dim = st.dim[i] === 1;
   if (p.dim !== dim) {
     p.dim = dim;
-    p.el.style.opacity = dim ? String(DIM) : '';
+    // The pill dims to `DIM` with the symbols, the words less (`DIM_LABEL_TEXT`), through the `dim`
+    // class (app.css), so a context label stays legible (spec §9 rules 6 and 7); the leader line
+    // dims as a symbol does.
+    p.el.classList.toggle('dim', dim);
     p.line.style.opacity = dim ? String(DIM) : '';
   }
   if (p.w !== b.w[i]) {
