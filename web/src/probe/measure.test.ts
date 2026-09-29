@@ -1,10 +1,13 @@
 import { describe, expect, test } from 'vitest';
 import {
+  type ReachSample,
+  coverWait,
   cumulativeLayoutShift,
   droppedFrames,
   interactiveIfObserved,
   latencies,
   layoutShiftIfObserved,
+  lookAheadPace,
   percentile,
   summarize,
   throttling,
@@ -80,5 +83,89 @@ describe('the probe arithmetic', () => {
     expect(latencies([])).toEqual({ n: 0, p50: null, p95: null, max: null, mean: null, min: null });
     // Shown before the worker had the state: the page's and the worker's clocks disagree, and no figure stands.
     expect(() => latencies([12, -0.4, 7])).toThrow('-0.4 ms');
+  });
+});
+
+/** A reach sample: the look-ahead at `reach`, the timeline's horizon at 0, nothing on its way, unless `o` says otherwise. */
+const at = (ms: number, reach: number, o: Partial<ReachSample> = {}): ReachSample => ({ at: ms, reach, horizon: 0, disturbances: 0, busy: false, ...o });
+const END = 12_000;
+
+describe("the look-ahead's pace, and its estimated cover", () => {
+  test('ticks per second over the intervals where only the look-ahead moved; the cover estimated from the ticks left', () => {
+    const samples = [0, 250, 500, 750, 1000, 1250].map((ms, i) => at(ms, 1000 + 100 * i));
+    // 11,000 ticks left at 400 ticks a second: 27.5 s.
+    expect(lookAheadPace(samples, END)).toEqual({ ticksPerSecond: 400, intervals: 5, spanMs: 1250, ticks: 500, fromTick: 1000, coverEstimateMs: 27_500, reason: null });
+  });
+
+  test("a seek on its way is not the look-ahead's pace: the intervals it spans are left out", () => {
+    const samples = [
+      at(0, 1000),
+      at(250, 1100),
+      at(500, 1200),
+      // A seek sent: it steps playback's engine far ahead while the look-ahead waits.
+      at(750, 1250, { disturbances: 1, busy: true }),
+      at(1000, 6000, { disturbances: 2 }),
+      at(1250, 6100, { disturbances: 2 }),
+      at(1500, 6200, { disturbances: 2 }),
+      at(1750, 6300, { disturbances: 2 }),
+    ];
+    const pace = lookAheadPace(samples, END);
+    expect([pace.ticksPerSecond, pace.intervals, pace.ticks, pace.spanMs]).toEqual([400, 5, 500, 1250]);
+  });
+
+  test('an input, and the look-ahead catching up behind the horizon after it, are left out too', () => {
+    const samples = [
+      at(0, 1000),
+      at(250, 1100),
+      // An input pending: it discards what the look-ahead simulated.
+      at(500, 1200, { disturbances: 1, busy: true }),
+      // Restarted at the horizon: the reach is the horizon's until the look-ahead passes it.
+      at(750, 1300, { horizon: 1300, disturbances: 2 }),
+      at(1000, 1350, { horizon: 1300, disturbances: 2 }),
+      at(1250, 1450, { horizon: 1300, disturbances: 2 }),
+      at(1500, 1550, { horizon: 1300, disturbances: 2 }),
+      at(1750, 1650, { horizon: 1300, disturbances: 2 }),
+      at(2000, 1750, { horizon: 1300, disturbances: 2 }),
+    ];
+    const pace = lookAheadPace(samples, END);
+    expect([pace.ticksPerSecond, pace.intervals, pace.ticks, pace.spanMs]).toEqual([400, 5, 500, 1250]);
+  });
+
+  test("the interval that reaches the run's end is left out: the look-ahead stops there", () => {
+    const samples = [0, 250, 500, 750, 1000, 1250].map((ms, i) => at(ms, 11_000 + 100 * i));
+    samples.push(at(1500, END));
+    expect(lookAheadPace(samples, END)).toMatchObject({ ticksPerSecond: 400, intervals: 5, coverEstimateMs: 2500 });
+  });
+
+  test('too few clean intervals, or a look-ahead never ahead of the horizon, give null and say why', () => {
+    expect(lookAheadPace([at(0, 1000), at(250, 1100)], END)).toEqual({
+      ticksPerSecond: null,
+      intervals: 1,
+      spanMs: 250,
+      ticks: 100,
+      fromTick: 1000,
+      coverEstimateMs: null,
+      reason: '1 clean interval over 250 ms: at least 4 over 1000 ms needed',
+    });
+    // `?lookahead=0`, or a look-ahead that failed: the reach is the horizon's, moved by playback.
+    const off = [0, 250, 500, 750, 1000, 1250].map((ms, i) => at(ms, 40 * i, { horizon: 40 * i }));
+    expect(lookAheadPace(off, END)).toMatchObject({ ticksPerSecond: null, coverEstimateMs: null, reason: 'the look-ahead was never ahead of the horizon: off, or failed' });
+    expect(lookAheadPace([], END)).toMatchObject({ ticksPerSecond: null, fromTick: null, reason: 'no samples' });
+  });
+});
+
+describe('a wait for the look-ahead to cover the run', () => {
+  test('ends covered at the first sample at the end taken with nothing on its way, since the wait began', () => {
+    const samples = [at(0, END), at(1000, 5000), at(1250, END, { busy: true }), at(1500, END)];
+    expect(coverWait(samples, END, 500, 1600, 10_000)).toEqual({ at: 1500, ended: 'covered' });
+  });
+
+  test('ends stalled when the reach has not moved for 10 s (the look-ahead is off), and at the deadline otherwise', () => {
+    const still = [0, 5000, 10_000, 11_000].map((ms) => at(ms, 3000));
+    expect(coverWait(still, END, 0, 9000, 60_000)).toBeNull();
+    expect(coverWait(still, END, 0, 11_000, 60_000)).toEqual({ at: null, ended: 'stalled' });
+    const moving = [0, 5000, 10_000].map((ms, i) => at(ms, 3000 + i));
+    expect(coverWait(moving, END, 0, 10_000, 10_000)).toEqual({ at: null, ended: 'wait' });
+    expect(coverWait(moving, END, 0, 9999, 10_000)).toBeNull();
   });
 });

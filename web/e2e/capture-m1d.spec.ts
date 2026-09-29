@@ -58,10 +58,10 @@ test('@capture a seek past the simulated horizon says where it is while it settl
 });
 
 test('@capture the probe running, and its result ready to copy', async ({ page }) => {
-  // About 21 s here, most of it the probe's fixed waits (see `probe.spec.ts`); captures run locally.
+  // About 21 s here, most of it the probe's bounded waits (see `probe.spec.ts`); captures run locally.
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light&coverWait=30');
   await expect(page.getByTestId('probe-status')).toBeVisible({ timeout: 90_000 });
   await shot(page, 'probe-running');
   await expect(page.getByTestId('probe-result')).toBeVisible({ timeout: 150_000 });

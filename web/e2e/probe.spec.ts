@@ -7,12 +7,13 @@ import { expect, test } from '@playwright/test';
  * filled, on the small test world so it adds little load beside the other suites.
  */
 test('the §8.2 probe runs in the page and shows its result, ready to copy', async ({ page }) => {
-  // About 21 s here, beside the a11y suite too. Most of it is fixed waits (at least 5 s watching for a
-  // time to interactive, 10 s of playback, 4 s at rest), and where software rendering leaves no quiet
-  // 5 s the load watch takes 20 s: about 40 s of waits, and the rest runs about 3.6 times slower on CI.
+  // About 21 s here, beside the a11y suite too. The probe's waits are bounded: the load watch 20 s at
+  // most after the first frame, and with `coverWait=30` its waits for the look-ahead end by 30 s after
+  // it; then 10 s of playback and 4 s at rest. So about 45 s after the first frame, besides the
+  // CPU-bound steps (about 3.6 times slower on CI): well inside the 150 s wait for the result below.
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light&coverWait=30');
   await expect(page.getByTestId('probe-status')).toBeVisible({ timeout: 90_000 });
   const result = page.getByTestId('probe-result');
   await expect(result).toBeVisible({ timeout: 150_000 });
@@ -37,6 +38,13 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect(r.definitions.frameWorkMs).toBeTruthy();
   // Every frame the worker posted carries when it had the frame's state.
   expect(r.framesWithoutTime).toBe(0);
+  // Every label update counted, and as many timed as the buffer holds.
+  expect(r.playback.costs.labelUpdates).toBeGreaterThanOrEqual(r.playback.costs.labelUpdateMs.n);
+  // The light run seeks within the look-ahead's reach, so its cover from load is measured, unassisted:
+  // the small world's is about 1 s here. Its pace window is that short, so the pace may say why it is null.
+  expect(r.lookahead.coverFromLoad.ended).toBe('covered');
+  expect(r.lookahead.coverFromLoad.ms).toBeGreaterThan(0);
+  expect(r.lookahead.pace.fromLoad.ticksPerSecond === null).toBe(r.lookahead.pace.fromLoad.reason !== null);
   expect(r.memory.snapshots).toBeGreaterThan(0);
   expect(r.memory.snapshotBytes).toBeLessThanOrEqual(r.memory.budgetBytes);
   expect(r.memory.wasmBytes).toBeGreaterThan(0);

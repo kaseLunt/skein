@@ -5,7 +5,7 @@
 // A missing file prints "not measured"; a figure the browser does not report (long tasks and layout
 // shifts in Safari and Firefox) prints "not supported". Figures are truncated (layout shift to four
 // decimals, shares to three, the rest to two), never rounded up. Each result's `definitions` say what
-// its figures mean.
+// its figures mean; a cover marked ESTIMATED is a pace's projection, not a measurement.
 import { existsSync, readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 
@@ -20,7 +20,19 @@ const get = (r, path) => path.split('.').reduce((o, k) => (o == null ? undefined
 /** Whether the browser reported this performance entry type: without it, a figure is not supported, never a perfect score. */
 const has = (r, type) => (get(r, 'environment.entryTypes') ?? []).includes(type);
 const seek = (s) => `${s.from} → ${s.target}: ${ms(s.previewMs)} shown, ${ms(s.ms)} landed${s.simulated ? '' : ' (beyond the simulated ticks)'}`;
-const cover = (x) => (x === undefined ? '—' : x === null ? 'not within the wait' : ms(x));
+/** Why a wait for the run's end ended without it (`ended`). */
+const ENDED = {
+  input: "not before the probe's first input",
+  wait: 'not within the wait',
+  stalled: 'the look-ahead stopped moving (off, or failed)',
+};
+const covered = (c) => (!c ? '—' : c.ms !== null ? ms(c.ms) : `not covered: ${ENDED[c.ended] ?? c.ended}`);
+const pace = (p) =>
+  !p
+    ? '—'
+    : p.ticksPerSecond === null
+      ? `none: ${p.reason}`
+      : `${t(p.ticksPerSecond)} ticks/s over ${p.intervals} intervals (${ms(p.spanMs)}); ESTIMATED cover ${ms(p.coverEstimateMs)} from tick ${p.fromTick}`;
 
 const rows = [
   ['Build commit; probe', (r) => `${r.buildCommit ?? '—'}; ${r.probe} ${r.mode}`],
@@ -31,9 +43,13 @@ const rows = [
   ],
   ['Frame interval at rest, before; after', (r) => `${ms(get(r, 'throttle.idleFrameMs'))}; ${ms(get(r, 'throttle.idleFrameAfterMs'))}`],
   ['Throttled (hidden, or slower at rest afterwards)', (r) => (r.throttle.throttled ? `yes: ${r.throttle.reasons.join('; ')}` : 'no')],
+  ['16× playback from tick', (r) => String(get(r, 'playback.fromTick') ?? 3000)],
   ['Engine tick, WASM, 16× playback (mean / p95)', (r) => `${ms(get(r, 'playback.stepMs.mean'))} / ${ms(get(r, 'playback.stepMs.p95'))}`],
   ['Frame interval, 16× playback (p95 / worst)', (r) => `${ms(get(r, 'playback.frames.p95'))} / ${ms(get(r, 'playback.frames.max'))}`],
-  ['Dropped frames, 16× playback (share over 1.5 × at rest)', (r) => (get(r, 'playback.droppedFrames') == null ? '—' : t(r.playback.droppedFrames, 3))],
+  [
+    'Dropped frames, 16× playback (share over 1.5 × at rest)',
+    (r) => (r.heldToDisplay === false ? '— (not held to the display)' : get(r, 'playback.droppedFrames') == null ? '—' : t(r.playback.droppedFrames, 3)),
+  ],
   ['Main-thread frame work, 16× playback (p95 / worst)', (r) => `${ms(get(r, 'playback.frameWorkMs.p95'))} / ${ms(get(r, 'playback.frameWorkMs.max'))}`],
   ['Select (median / worst of 5)', (r) => pair(get(r, 'interaction.select'))],
   ['Lens switch (median / worst of 5)', (r) => pair(get(r, 'interaction.lens'))],
@@ -66,14 +82,21 @@ const rows = [
     (r) => (has(r, 'layout-shift') ? `${t(get(r, 'load.cumulativeLayoutShift'), 4)}; ${t(r.cumulativeLayoutShiftWholeRun, 4)}` : 'not supported'),
   ],
   ['Seek ahead in the load window (sent after the first frame)', (r) => (r.loadSeek ? `${seek(r.loadSeek)} (at ${ms(r.loadSeek.sentAfterFirstFrameMs)})` : '—')],
-  ['Look-ahead reaches the end, from the first frame', (r) => cover(get(r, 'lookahead.coverFromLoadMs'))],
+  ["Run simulated to its end from the first frame, the probe's seeks included (full probe)", (r) => covered(get(r, 'lookahead.runSimulatedFromLoad'))],
+  ['Look-ahead covers the run from the first frame, measured with no seek past its reach (light probe)', (r) => covered(get(r, 'lookahead.coverFromLoad'))],
+  ['Look-ahead pace from the first frame; ESTIMATED cover from there', (r) => pace(get(r, 'lookahead.pace.fromLoad'))],
   ['Seek ahead right after an input', (r) => (r.seeksAfterInput ?? []).map(seek).join('; ') || '—'],
-  ['Look-ahead reaches the end again, from the last input', (r) => cover(get(r, 'lookahead.coverAfterInputMs'))],
+  ["Run simulated to its end from the last input, the probe's seek after it included (full probe)", (r) => covered(get(r, 'lookahead.runSimulatedAfterInput'))],
+  ["Look-ahead pace once the input's seek landed; ESTIMATED cover from there", (r) => pace(get(r, 'lookahead.pace.afterInput'))],
   ['Seeks once the look-ahead has reached the end', (r) => (r.seeks ?? []).map(seek).join('; ') || '—'],
   ['Worker snapshots at the end (count; bytes of budget)', (r) => (r.memory ? `${r.memory.snapshots}; ${r.memory.snapshotBytes} of ${r.memory.budgetBytes}` : '—')],
   ['Worker WebAssembly memory, both engines, bytes', (r) => (r.memory ? String(r.memory.wasmBytes) : '—')],
   ['Store taking a frame, 16× (p95 / worst)', (r) => `${ms(get(r, 'playback.costs.receiveFrameMs.p95'))} / ${ms(get(r, 'playback.costs.receiveFrameMs.max'))}`],
-  ['Label layer each frame, 16× (p95 / worst)', (r) => `${ms(get(r, 'playback.costs.labelUpdateMs.p95'))} / ${ms(get(r, 'playback.costs.labelUpdateMs.max'))}`],
+  [
+    'Label layer each frame, 16× (p95 / worst; updates timed of all)',
+    (r) =>
+      `${ms(get(r, 'playback.costs.labelUpdateMs.p95'))} / ${ms(get(r, 'playback.costs.labelUpdateMs.max'))}; ${get(r, 'playback.costs.labelUpdateMs.n') ?? '—'} of ${get(r, 'playback.costs.labelUpdates') ?? '—'}`,
+  ],
   ['Label texts measured in the DOM, 16× (count; total)', (r) => `${get(r, 'playback.costs.labelTextsMeasured') ?? '—'}; ${ms(get(r, 'playback.costs.labelMeasureMs'))}`],
 ];
 

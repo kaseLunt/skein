@@ -36,7 +36,7 @@ test('@perf the §8.2 probe on Valley Watch', async ({ page, headless }) => {
   test.skip(headless, 'the perf probe runs headed: headless Chromium renders in software');
   test.setTimeout(480_000);
   const out = await probe(page, '1');
-  write('probe-desktop.json', out);
+  write('probe-desktop.json', { ...out, heldToDisplay: true });
   expect(out).not.toHaveProperty('error');
   expect(out.throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
 });
@@ -50,7 +50,8 @@ test('@perf frame cost on Valley Watch, frames not held to the display', async (
   try {
     const page = await browser.newPage({ baseURL });
     const out = await probe(page, 'light');
-    write('probe-desktop-uncapped.json', out);
+    // Its dropped-frame share means nothing: tagged, the table prints none.
+    write('probe-desktop-uncapped.json', { ...out, heldToDisplay: false });
     expect(out).not.toHaveProperty('error');
     expect(out.throttle.reasons, 'a throttled run: rerun with the window in front').toEqual([]);
   } finally {
