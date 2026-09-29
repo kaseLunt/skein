@@ -4,6 +4,7 @@ import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 
@@ -83,7 +84,8 @@ export interface SkeinState {
   /**
    * Start drawing, or stop. Drawing takes the map, and from View as the operator picture, where the
    * area drawn shows pending (Truth draws the operator's areas too, and stays). Refused with a
-   * notice at the run's last tick (`runEnded`).
+   * notice at the run's last tick (`runEnded`); a drawing under way when a frame reaches it stops,
+   * with the same notice (`receiveFrame`).
    */
   setDrawing(on: boolean): void;
   /** Whether the keyboard shortcuts are listed (`?`). */
@@ -182,14 +184,15 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // A new session dropped it already, and its old transport's refusal is no news.
       if (!get().pending.some((p) => p.id === id)) return;
       set({ pending: get().pending.filter((p) => p.id !== id) });
-      get().showToast(`${inputName(input)} refused: ${e instanceof Error ? e.message : String(e)}`);
+      // The engine's reason in the operator's words: no ticks, no input or field names (#10).
+      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e))}`);
     }
   },
   drawing: false,
   setDrawing: (on) => {
     // At the run's last tick nothing drawn could be applied: refused at once, not after the drawing.
     if (on && runEnded(get())) {
-      get().showToast(refusedAtEnd('Watch area', get()));
+      get().showToast(refusedAtEnd('Watch area'));
       return;
     }
     if (on && get().lens === 'view') get().setLens('picture');
@@ -247,7 +250,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {
-    const { curr, currAt, events, horizon, selection, pending, seeks, landed } = get();
+    const { curr, currAt, events, horizon, selection, pending, seeks, landed, drawing, session } = get();
     // Start and seek frames (no ticks stepped) snap instead of sliding from the old position.
     const snap = !curr || frame.stats.ticksStepped === 0;
     // A frame without new events keeps the list itself: what subscribes to it (the event strip)
@@ -275,6 +278,12 @@ export const useStore = create<SkeinState>()((set, get) => ({
       ...(snap ? { viewResult: null, droneInfo: null, nisSamples: [], nisTick: -1 } : {}),
       ...(snap && !frame.stats.preview ? { seeks: seeks + 1 } : {}),
     });
+    // The run reached its end while a watch area was being drawn: nothing drawn now could be applied,
+    // so the drawing stops at once and says why, rather than after it is named and placed (#10).
+    if (drawing && !frame.stats.preview && session !== null && frame.tick >= session.durationTicks) {
+      set({ drawing: false });
+      get().showToast(refusedAtEnd('Watch area'));
+    }
   },
   resetEvents: (events, tick) =>
     // The branch discards the inputs scheduled after it with the rest of that future; the input
@@ -352,10 +361,9 @@ export function runEnded(s: Pick<SkeinState, 'curr' | 'session'>): boolean {
   return s.curr !== null && s.session !== null && s.curr.tick >= s.session.durationTicks;
 }
 
-/** The notice for an input `what` refused at the run's end, in the clock the view shows. */
-export function refusedAtEnd(what: string, s: Pick<SkeinState, 'session'>): string {
-  const end = formatClock(s.session?.durationTicks ?? 0, s.session?.tickHz ?? 10);
-  return `${what} refused: the run ends at ${end}, so nothing more can be applied`;
+/** The notice for an input `what` refused at the run's end, in the operator's words (#10). */
+export function refusedAtEnd(what: string): string {
+  return `${what} refused: ${RUN_ENDED}`;
 }
 
 /**

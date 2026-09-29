@@ -19,6 +19,8 @@ interface Store {
     pause(): void;
     seek(tick: number): Promise<void>;
     select(selection: { kind: 'drone'; id: number } | null): void;
+    play(): void;
+    drawing: boolean;
   };
 }
 type Win = { __skeinStore: Store };
@@ -135,4 +137,18 @@ test('@capture close-out: P1 is the highest priority, and the WHY arithmetic nam
   const form = (await page.getByRole('form', { name: 'Place the watch area' }).boundingBox())!;
   console.log(`popover ${form.width.toFixed(0)} × ${form.height.toFixed(0)} px; its right edge ${(stage.x + stage.width - form.x - form.width).toFixed(0)} px inside the stage`);
   await shot(page, 'close-out-priority-form');
+});
+
+test('@capture close-out: a drawing under way when the run ends stops and says why, in words (#10)', async ({ page }) => {
+  // About 20 s here: it seeks Valley Watch to a second before the end with no look-ahead.
+  test.setTimeout(180_000);
+  await openAt(page, 11990);
+  await page.keyboard.press('w');
+  await page.mouse.click(700, 300);
+  await page.mouse.click(800, 300);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().play());
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().drawing)).toBe(false);
+  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  await shot(page, 'close-out-run-ended');
 });

@@ -884,7 +884,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(errors).toEqual([]);
 });
 
-test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending", async ({
+test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason in the operator's words and does not stay pending", async ({
   page,
 }) => {
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
@@ -924,7 +924,8 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, line);
   expect(pending).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: AddWatchArea.polygon needs at least 3 vertices, found 2');
+  // The engine's reason in the operator's words: the form's parts, no input or field names (#10).
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the outline needs at least 3 points, found 2');
   // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
   // it, rather than it pending for ever (I2).
   const end = await page.evaluate(async (input) => {
@@ -934,14 +935,15 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return { tick: window.__skeinStore.getState().curr!.tick, pending: window.__skeinStore.getState().pending.length };
   }, trackPriorityInput({ origin: 1, seq: 1 }, true));
   expect(end.pending).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText(
-    `High priority refused: the run ends at tick ${end.tick}; an input for tick ${end.tick + 1} would never be applied`,
-  );
+  // Said as the run having ended, not as ticks (#10).
+  expect(end.tick).toBe(await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks));
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
   // There the view refuses a watch area at once, before anything is drawn, and its button is off.
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
-  await expect(page.getByTestId('toast')).toHaveText(/^Watch area refused: the run ends at \d\d:\d\d, so nothing more can be applied$/);
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area' })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
   const gone = await page.evaluate(async (input) => {
@@ -951,9 +953,7 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, trackPriorityInput({ origin: 999, seq: 999 }, true));
   expect(gone).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText(
-    'High priority refused: invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped',
-  );
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped');
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {

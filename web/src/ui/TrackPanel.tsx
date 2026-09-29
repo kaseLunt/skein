@@ -16,8 +16,8 @@ import { shallowEqual, useSampled } from './useSampled';
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
  * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
  * until it applies it; while one is pending for the track, nothing more is sent (the button says
- * Pending…). Without a selected track, or with one the picture does not hold at this tick, or at the
- * run's last tick, a notice says why nothing was sent.
+ * Pending…). Without a selected track, or with one the picture does not hold at the time shown,
+ * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10).
  */
 export function toggleHighPriority(): void {
   const s = useStore.getState();
@@ -29,11 +29,11 @@ export function toggleHighPriority(): void {
   if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
   const high = trackHigh(curr, selection.origin, selection.seq);
   if (high === null) {
-    s.showToast(`High priority: T${selection.origin}.${selection.seq} is not in the operator picture at this tick`);
+    s.showToast(`High priority refused: T${selection.origin}.${selection.seq} is not in the operator picture at the time shown`);
     return;
   }
   if (runEnded(s)) {
-    s.showToast(refusedAtEnd('High priority', s));
+    s.showToast(refusedAtEnd('High priority'));
     return;
   }
   void sendInput(trackPriorityInput(selection, !high));
@@ -104,7 +104,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
         <header className="panel-head">
           <h2>{name}</h2>
         </header>
-        <p className="muted">Not in the operator picture at this tick.</p>
+        <p className="muted">Not in the operator picture at the time shown.</p>
       </>
     );
   }

@@ -348,7 +348,7 @@ describe('the store', () => {
     expect(useStore.getState().toast).toBeNull();
   });
 
-  test("an input the engine refuses shows the engine's reason and is no longer pending", async () => {
+  test("an input the engine refuses shows the engine's reason, in the operator's words, and is no longer pending", async () => {
     const s = useStore.getState();
     const reason = 'AddWatchArea.polygon needs at least 3 vertices, found 2';
     useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
@@ -356,7 +356,8 @@ describe('the store', () => {
     expect(useStore.getState().pending).toHaveLength(1);
     await sent;
     expect(useStore.getState().pending).toEqual([]);
-    expect(useStore.getState().toast).toBe(`Watch area refused: ${reason}`);
+    // The form's parts, not the input's fields (#10).
+    expect(useStore.getState().toast).toBe('Watch area refused: the outline needs at least 3 points, found 2');
     useStore.setState({ transport: transportWith(() => Promise.reject(new Error('no simulation is loaded'))) });
     await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
     expect(useStore.getState().toast).toBe('High priority refused: no simulation is loaded');
@@ -430,7 +431,21 @@ describe('the store', () => {
     expect(runEnded(useStore.getState())).toBe(true);
     s.setDrawing(true);
     expect(useStore.getState().drawing).toBe(false);
-    expect(useStore.getState().toast).toBe('Watch area refused: the run ends at 20:00, so nothing more can be applied');
+    // In the operator's words: no tick, not even the clock (#10).
+    expect(useStore.getState().toast).toBe('Watch area refused: the run has ended, so nothing more can be applied');
+  });
+
+  test('a drawing under way when the run reaches its end stops at once and says why, not after it is placed (#10)', () => {
+    const s = useStore.getState();
+    useStore.setState({ session: { durationTicks: 12000, tickHz: 10 } as SessionInfo, toast: null });
+    s.receiveFrame(frame(11990), 0);
+    s.setDrawing(true);
+    // Playing on, short of the end: the drawing goes on.
+    s.receiveFrame(frame(11999), 100);
+    expect([useStore.getState().drawing, useStore.getState().toast]).toEqual([true, null]);
+    // The run's last tick: nothing drawn now could be applied.
+    s.receiveFrame(frame(12000), 200);
+    expect([useStore.getState().drawing, useStore.getState().toast]).toEqual([false, 'Watch area refused: the run has ended, so nothing more can be applied']);
   });
 
   test('NIS samples: one per new tick for the queried drone, afresh for another drone or a new selection', () => {

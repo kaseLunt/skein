@@ -69,7 +69,8 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ selection: { kind: 'track', origin: 9, seq: 9 }, toast: null });
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
-    expect(useStore.getState().toast).toBe('High priority: T9.9 is not in the operator picture at this tick');
+    // In the operator's words: the time shown, not a tick (#10).
+    expect(useStore.getState().toast).toBe('High priority refused: T9.9 is not in the operator picture at the time shown');
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
