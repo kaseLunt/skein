@@ -65,10 +65,11 @@ describe('operator intent in the view (spec §7.5)', () => {
     expect(at(600)).toEqual(['scenario:scenario', 'west:applied', 'north:pending']);
   });
 
-  test('an applied area reads its priority, a pending one says it is pending', () => {
-    expect(areaLabel({ area: square('North arm', 2), state: 'applied' })).toBe('North arm · P2');
+  test('an applied area reads its priority as operations rank it, a pending one says it is pending', () => {
+    // Weight 2 outranks weight 1: P1 is the highest (cold visitor #11).
+    expect(areaLabel({ area: square('North arm', 1), state: 'applied' })).toBe('North arm · P2');
     expect(areaLabel({ area: square('Junction west', 1), state: 'pending' })).toBe('Junction west · pending');
-    expect(areaLabel({ area: square('Junction watch', 2), state: 'scenario' })).toBe('Junction watch · P2');
+    expect(areaLabel({ area: square('Junction watch', 2), state: 'scenario' })).toBe('Junction watch · P1');
   });
 
   test('an input stops pending once the event log shows the ground station applied it', () => {

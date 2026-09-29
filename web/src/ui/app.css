@@ -101,7 +101,7 @@ button, input, select { font: inherit; color: inherit; }
 .scalebar { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; pointer-events: none; }
 .scalebar .bar { height: 6px; border: var(--line-rule) solid var(--muted); border-top: none; }
 .segmented { display: inline-flex; border-radius: 4px; overflow: hidden; background: var(--pill); }
-.segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; }

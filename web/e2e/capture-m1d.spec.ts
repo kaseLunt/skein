@@ -110,3 +110,29 @@ test('@capture close-out: a custodian hovering at its observation point says so 
   await expect(page.getByTestId('speed')).toHaveText('0 m/s · hovering at its observation point');
   await shot(page, 'close-out-speed');
 });
+
+test('@capture close-out: P1 is the highest priority, and the WHY arithmetic names the weight (#11)', async ({ page }) => {
+  test.setTimeout(120_000);
+  // 03:48, D37's WHY: its options' weights.
+  await openAt(page, 2280);
+  await selectDrone(page, 37);
+  await shot(page, 'close-out-priority-why');
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select(null));
+  // Drawing by the tile's east edge, near the stage's right: the popover, kept inside the stage,
+  // offers P1 (high) and P2 (normal).
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  await page.keyboard.press('w');
+  for (const [x, y] of [
+    [870, 200],
+    [990, 190],
+    [1005, 290],
+  ]) {
+    await page.mouse.click(x, y);
+  }
+  await page.keyboard.press('Enter');
+  await page.getByLabel('Name').fill('Ridge watch');
+  await page.waitForTimeout(300);
+  const form = (await page.getByRole('form', { name: 'Place the watch area' }).boundingBox())!;
+  console.log(`popover ${form.width.toFixed(0)} × ${form.height.toFixed(0)} px; its right edge ${(stage.x + stage.width - form.x - form.width).toFixed(0)} px inside the stage`);
+  await shot(page, 'close-out-priority-form');
+});

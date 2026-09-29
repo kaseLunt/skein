@@ -452,23 +452,23 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('mission area outlines keep the intent hue and reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
-    for (const priority of [1, 2]) {
-      const c = parseHex(areaStyle(priority).color);
-      expect(contrast(c, lit), `P${priority} on terrainLit`).toBeGreaterThanOrEqual(3);
-      expect(contrast(c, floor), `P${priority} on the valley floor`).toBeGreaterThanOrEqual(3);
-      expect(Math.abs(hue(c) - hue(hex('intent'))), `P${priority} hue`).toBeLessThan(5);
+    for (const weight of [1, 2]) {
+      const c = parseHex(areaStyle(weight).color);
+      expect(contrast(c, lit), `weight ${weight} on terrainLit`).toBeGreaterThanOrEqual(3);
+      expect(contrast(c, floor), `weight ${weight} on the valley floor`).toBeGreaterThanOrEqual(3);
+      expect(Math.abs(hue(c) - hue(hex('intent'))), `weight ${weight} hue`).toBeLessThan(5);
     }
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area P1 <= area P2', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
-    const p1 = on(parseHex(areaStyle(1).color));
-    const p2 = on(parseHex(areaStyle(2).color));
+    const normal = on(parseHex(areaStyle(1).color));
+    const high = on(parseHex(areaStyle(2).color));
     expect(contour).toBeLessThan(road);
-    expect(road).toBeLessThan(p1);
-    expect(p1).toBeLessThanOrEqual(p2);
+    expect(road).toBeLessThan(normal);
+    expect(normal).toBeLessThanOrEqual(high);
   });
 
   test('the map stays below every symbol in luminance', () => {

@@ -8,6 +8,7 @@ import { useStore } from '../state/store';
 import { watchAreaInput } from '../transport/inputs';
 import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
 import { type Pending, appliedAreas, drawnVertex, placeable } from './intent';
+import { AREA_PRIORITIES, DEFAULT_AREA_WEIGHT } from './priority';
 
 /** A click this close to the first vertex closes the outline, px. */
 const CLOSE_PX = 10;
@@ -17,7 +18,7 @@ const VERTEX_PX = 6;
 const POPOVER_OFFSET_PX = 12;
 const POPOVER_MARGIN_PX = 16;
 /** Room kept for the popover inside the stage, px: about its size. */
-const POPOVER_W_PX = 340;
+const POPOVER_W_PX = 420;
 const POPOVER_H_PX = 48;
 
 /**
@@ -31,8 +32,9 @@ export const drawClicks: { add: ((x: number, y: number) => void) | null; x: numb
  * Draw a priority watch area (spec §7.5). `W`, or the stage's `Watch area` button, switches to the
  * map and starts (refused at the run's last tick); each click adds a vertex on the ground under the
  * pointer, kept on the tile; Enter, or a click on the
- * first vertex, closes the outline; a popover takes the priority (1 or 2) and a name, and `Place`
- * sends it through the ground station, where it pends until applied (§2). Esc cancels.
+ * first vertex, closes the outline; a popover takes the priority, P1 (high) or P2 (normal), the
+ * engine's weights 2 and 1 (`priority.ts`), and a name, and `Place` sends it through the ground
+ * station, where it pends until applied (§2). Esc cancels.
  */
 export function DrawTool({ session }: { session: SessionInfo }) {
   const drawing = useStore((s) => s.drawing);
@@ -44,7 +46,8 @@ function Drawing({ session }: { session: SessionInfo }) {
   const setDrawing = useStore((s) => s.setDrawing);
   const [points, setPoints] = useState<Vec2[]>([]);
   const [closed, setClosed] = useState(false);
-  const [priority, setPriority] = useState(2);
+  // The engine's weight for the area: P2 (normal) until the operator raises it (`priority.ts`).
+  const [weight, setWeight] = useState(DEFAULT_AREA_WEIGHT);
   const [name, setName] = useState('');
   const svg = useRef<SVGSVGElement>(null);
   const popover = useRef<HTMLFormElement>(null);
@@ -115,7 +118,8 @@ function Drawing({ session }: { session: SessionInfo }) {
       });
       const form = popover.current;
       if (form && xy.length > 0) {
-        const [left, top] = popoverAt(xy[xy.length - 1]);
+        // Kept inside the stage at the size it has, whatever its words take.
+        const [left, top] = popoverAt(xy[xy.length - 1], form.offsetWidth, form.offsetHeight);
         const [l, t] = [`${left.toFixed(1)}px`, `${top.toFixed(1)}px`];
         if (form.style.left !== l) form.style.left = l;
         if (form.style.top !== t) form.style.top = t;
@@ -133,7 +137,7 @@ function Drawing({ session }: { session: SessionInfo }) {
   const place = (e: FormEvent) => {
     e.preventDefault();
     const { sendInput } = useStore.getState();
-    const input = watchAreaInput(name.trim() || defaultNameNow(), points, priority);
+    const input = watchAreaInput(name.trim() || defaultNameNow(), points, weight);
     setDrawing(false);
     void sendInput(input);
   };
@@ -161,9 +165,9 @@ function Drawing({ session }: { session: SessionInfo }) {
         <form ref={popover} className="draw-popover" style={{ left, top }} onSubmit={place} onKeyDown={cancelOnEsc} aria-label="Place the watch area" data-chrome>
           <span className="muted">Priority</span>
           <div className="segmented" role="group" aria-label="Priority">
-            {[1, 2].map((p) => (
-              <button key={p} type="button" aria-pressed={priority === p} onClick={() => setPriority(p)}>
-                P{p}
+            {AREA_PRIORITIES.map((p) => (
+              <button key={p.label} type="button" aria-pressed={weight === p.weight} onClick={() => setWeight(p.weight)}>
+                {p.label} ({p.name})
               </button>
             ))}
           </div>
@@ -175,10 +179,13 @@ function Drawing({ session }: { session: SessionInfo }) {
   );
 }
 
-/** The popover's corner for a last vertex at `at`, px: to its right, kept inside the stage. */
-function popoverAt(at: [number, number]): [number, number] {
-  const left = Math.max(POPOVER_MARGIN_PX, Math.min(at[0] + POPOVER_OFFSET_PX, view.width - POPOVER_W_PX - POPOVER_MARGIN_PX));
-  const top = Math.max(POPOVER_MARGIN_PX, Math.min(at[1] - POPOVER_H_PX / 2, view.height - POPOVER_H_PX - POPOVER_MARGIN_PX));
+/**
+ * The popover's corner for a last vertex at `at`, px: to its right, kept inside the stage. Its size
+ * is measured once it is laid out (the drawing loop), and about its size before.
+ */
+function popoverAt(at: [number, number], w = POPOVER_W_PX, h = POPOVER_H_PX): [number, number] {
+  const left = Math.max(POPOVER_MARGIN_PX, Math.min(at[0] + POPOVER_OFFSET_PX, view.width - w - POPOVER_MARGIN_PX));
+  const top = Math.max(POPOVER_MARGIN_PX, Math.min(at[1] - h / 2, view.height - h - POPOVER_MARGIN_PX));
   return [left, top];
 }
 

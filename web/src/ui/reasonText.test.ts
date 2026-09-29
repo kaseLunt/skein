@@ -63,7 +63,7 @@ describe('alternatives: every row shows its factors (D12)', () => {
   test('a slot shows its factors, whose product is the score', () => {
     const hold = { slot, priority: 2, visibility: 0.8, travel: 0.9, continuity: 0.05, score: 1.512 };
     const row = alternativeText({ Hold: hold }, () => '');
-    expect(row).toEqual({ what: 'hold T12.3', factors: 'priority 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
+    expect(row).toEqual({ what: 'hold T12.3', factors: 'weight 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
     expect(hold.priority * hold.visibility * hold.travel * (1 + hold.continuity)).toBeCloseTo(hold.score, 12);
   });
 
@@ -80,12 +80,12 @@ describe('alternatives: every row shows its factors (D12)', () => {
     // A cell nobody has observed is as urgent as a cell can be: urgency 1.
     expect(alternativeText({ Search: { cell: 33, priority: 2, staleness_s: null, travel_cost: 1.5, penalty: 0.25, score: 1 / 3 } }, where)).toEqual({
       what: 'search · Junction watch',
-      factors: 'priority 2.0 × urgency 1.00 (never seen) ÷ travel 1.50 × teammate 0.25',
+      factors: 'weight 2.0 × urgency 1.00 (never seen) ÷ travel 1.50 × teammate 0.25',
     });
     // No teammate near: the factor still shows, at 1.
     expect(alternativeText({ Search: { cell: 7, priority: 1, staleness_s: 120.5, travel_cost: 2.5, penalty: 1, score: 0.1 } }, where)).toEqual({
       what: 'search · cell 7',
-      factors: 'priority 1.0 × urgency 0.25 (120 s stale) ÷ travel 2.50 × teammate 1.00',
+      factors: 'weight 1.0 × urgency 0.25 (120 s stale) ÷ travel 2.50 × teammate 1.00',
     });
   });
 
@@ -95,10 +95,10 @@ describe('alternatives: every row shows its factors (D12)', () => {
     const s = { cell: 1, priority: 2, staleness_s: 138, travel_cost: 1.65, penalty: 0.25, score: (urgency * 2) / 1.65 * 0.25 };
     expect(searchUrgency(s)).toBeCloseTo(urgency, 12);
     expect((s.priority * searchUrgency(s)!) / s.travel_cost * s.penalty).toBeCloseTo(s.score, 12);
-    expect(alternativeText({ Search: s }, () => 'x').factors).toBe('priority 2.0 × urgency 0.32 (138 s stale) ÷ travel 1.65 × teammate 0.25');
+    expect(alternativeText({ Search: s }, () => 'x').factors).toBe('weight 2.0 × urgency 0.32 (138 s stale) ÷ travel 1.65 × teammate 0.25');
     // A zero teammate factor leaves nothing to derive the urgency from.
     expect(searchUrgency({ ...s, penalty: 0, score: 0 })).toBeNull();
-    expect(alternativeText({ Search: { ...s, penalty: 0, score: 0 } }, () => 'x').factors).toBe('priority 2.0 × urgency — (138 s stale) ÷ travel 1.65 × teammate 0.00');
+    expect(alternativeText({ Search: { ...s, penalty: 0, score: 0 } }, () => 'x').factors).toBe('weight 2.0 × urgency — (138 s stale) ÷ travel 1.65 × teammate 0.00');
   });
 });
 

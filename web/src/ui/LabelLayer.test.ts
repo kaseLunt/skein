@@ -620,18 +620,18 @@ describe('mission area labels (spec §7.5)', () => {
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
-    const scenario = [{ text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false }];
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    const scenario = [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }];
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
     const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true }];
-    expect(areaFrame(drawn)).toEqual(['Junction watch · P2', 'North arm · pending']);
+    expect(areaFrame(drawn)).toEqual(['Junction watch · P1', 'North arm · pending']);
     // The same list again reuses its label texts: nothing is made per frame.
     const texts = labelsOf(st, 'area').map((l) => l.text);
     areaFrame(drawn);
     expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
     expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
     // Applied: its priority in place of pending. After a seek back before it: gone.
-    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P2', 'North arm · P2']);
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P1', 'North arm · P2']);
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
     // Off the stage: not labelled.
     expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0, pending: false }])).toEqual([]);
   });
@@ -642,7 +642,7 @@ describe('mission area labels (spec §7.5)', () => {
     addAreaLabels(
       st,
       [
-        { text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false },
+        { text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false },
         { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true },
       ],
       mapCamera(),

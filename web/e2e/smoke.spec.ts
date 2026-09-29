@@ -806,12 +806,16 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   // Drawing, a click adds a vertex rather than selecting what is under it.
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
   await page.keyboard.press('Enter');
+  // P1 is the highest priority, as operations rank it (#11); a drawn area is P2 (normal) unless raised.
+  const ranks = page.getByRole('group', { name: 'Priority' }).getByRole('button');
+  await expect(ranks).toHaveText(['P1 (high)', 'P2 (normal)']);
+  await expect(ranks.nth(1)).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Name').fill('Smoke watch');
   await page.getByRole('button', { name: 'Place' }).click();
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
-  // Paused, the input waits at the ground station: dashed, and labelled pending.
+  // Paused, the input waits at the ground station: dashed, and labelled pending. P2 is the engine's weight 1.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(1);
-  expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 2 } });
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 1 } });
   const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
   await expect.poll(async () => (await areas()).dashed).toBe(1);
   expect((await areas()).texts).toContain('Smoke watch · pending');

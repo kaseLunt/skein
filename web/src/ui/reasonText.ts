@@ -136,16 +136,18 @@ export function searchUrgency(s: SearchOption): number | null {
 
 /**
  * One option as a row: what it is, and its factors (D12: every row, not only the chosen one),
- * which multiply to its score. A slot shows `priority × visibility × travel × (1 + continuity)`; a
- * search cell names the mission area it lies in (`where`) and shows its priority, urgency (with the
- * staleness it comes from), travel cost and teammate factor.
+ * which multiply to its score. A slot shows `weight × visibility × travel × (1 + continuity)`; a
+ * search cell names the mission area it lies in (`where`) and shows its weight, urgency (with the
+ * staleness it comes from), travel cost and teammate factor. The weight is the engine's priority
+ * weight, named so rather than "priority": the areas display ranks, where P1 is the highest weight
+ * (`priorityLabel`, cold visitor #11), and "priority 2.0" beside "P1" would read backwards.
  */
 export function alternativeText(alt: Alternative, where: (cell: number) => string): { what: string; factors: string } {
   if ('Hold' in alt) {
     const h = alt.Hold;
     return {
       what: `hold ${slotName(h.slot)}`,
-      factors: `priority ${h.priority.toFixed(1)} × visibility ${h.visibility.toFixed(2)} × travel ${h.travel.toFixed(2)} × (1 + ${h.continuity.toFixed(2)})`,
+      factors: `weight ${h.priority.toFixed(1)} × visibility ${h.visibility.toFixed(2)} × travel ${h.travel.toFixed(2)} × (1 + ${h.continuity.toFixed(2)})`,
     };
   }
   const s = alt.Search;
@@ -153,7 +155,7 @@ export function alternativeText(alt: Alternative, where: (cell: number) => strin
   const urgency = searchUrgency(s);
   return {
     what: `search · ${where(s.cell)}`,
-    factors: `priority ${s.priority.toFixed(1)} × urgency ${urgency === null ? '—' : urgency.toFixed(2)} (${stale}) ÷ travel ${s.travel_cost.toFixed(2)} × teammate ${s.penalty.toFixed(2)}`,
+    factors: `weight ${s.priority.toFixed(1)} × urgency ${urgency === null ? '—' : urgency.toFixed(2)} (${stale}) ÷ travel ${s.travel_cost.toFixed(2)} × teammate ${s.penalty.toFixed(2)}`,
   };
 }
 
