@@ -41,14 +41,18 @@ export function buildEngines<E extends Freeable>(
 
 /**
  * Free the last session's engines before a new start. A look-ahead that failed is kept until then,
- * and freed if it can be: after a trap, a wasm-bindgen object can still be marked as in use and
- * refuse. It is dropped all the same.
+ * and playback's after a trap in playback; each is freed if it can be: after a trap, a wasm-bindgen
+ * object can still be marked as in use and refuse. It is dropped all the same.
  */
 export function freeEngines(sim: Freeable | null, ahead: Freeable | null): void {
   try {
     ahead?.free();
   } catch {
-    // Dropped all the same: nothing refers to it any more.
+    // A failed look-ahead.
   }
-  sim?.free();
+  try {
+    sim?.free();
+  } catch {
+    // Playback's engine after a trap in playback: the new start goes on.
+  }
 }

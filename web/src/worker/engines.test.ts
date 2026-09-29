@@ -100,4 +100,10 @@ describe("freeing the last session's engines", () => {
     expect(() => freeEngines(sim, new Fake('ahead', true))).not.toThrow();
     expect(sim.frees).toBe(1);
   });
+
+  test('a playback engine that refuses to free, after a trap in playback, is dropped all the same: the new start goes on', () => {
+    const ahead = new Fake('ahead');
+    expect(() => freeEngines(new Fake('playback', true), ahead)).not.toThrow();
+    expect(ahead.frees).toBe(1);
+  });
 });
