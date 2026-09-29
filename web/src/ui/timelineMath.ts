@@ -78,14 +78,15 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
 }
 
 /**
- * The notice for a jump to `tick` (previous or next event, C6): the time and the first marked event
- * there, and how many more share the tick.
+ * The notice for a jump to `tick` (previous or next event, C6): `Jumped to`, the time and the first
+ * marked event there, and how many more share the tick. The prefix keeps it from reading as the
+ * strip's hover tip, which names a mark as `05:08 · …` in the same line (readability rule 4).
  */
 export function jumpNotice(events: SimEvent[], tick: number, tickHz: number): string {
   const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
-  if (at.length === 0) return formatClock(tick, tickHz);
+  if (at.length === 0) return `Jumped to ${formatClock(tick, tickHz)}`;
   const more = at.length > 1 ? ` (and ${at.length - 1} more)` : '';
-  return `${formatClock(tick, tickHz)} · ${describe(at[0])}${more}`;
+  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0])}${more}`;
 }
 
 /** One line describing an event for the strip's tooltip. */

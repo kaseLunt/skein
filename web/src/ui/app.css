@@ -172,8 +172,11 @@ button, input, select { font: inherit; color: inherit; }
 /*
  * The jump line under the slider (`JumpNote`): its height kept whether or not it shows, so a notice
  * moves nothing; the event strip's hover tip shows in the same line, at its mark. Neither reaches the stage.
+ * The two never show together (readability rule 4): while a tip shows (`over-mark`), the notice is
+ * hidden, keeping its place, and comes back when the pointer leaves the mark.
  */
 .jump-note { height: 16px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.event-strip.over-mark ~ .jump-note { visibility: hidden; }
 .probe { position: fixed; z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; }
 .probe.running { bottom: 72px; left: 50%; transform: translateX(-50%); padding: 6px 12px; }
 .probe.done { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }

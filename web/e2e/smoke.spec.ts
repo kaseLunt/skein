@@ -6,6 +6,7 @@ import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import { formatClock } from '../src/ui/format';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { THUMB_PX } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 
@@ -176,7 +177,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   // The jump says what it landed on (C6), in the timeline's own line: outside the stage, where it can
   // hide no label, and in space kept for it, so nothing moves when it shows (review Minor 2).
   const note = page.getByTestId('jump-notice');
-  await expect(note).toHaveText(/^\d\d:\d\d · \S/);
+  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · \S/);
   await expect(note).toHaveAttribute('role', 'status');
   const after = await boxes();
   expect(after.note.y, 'the notice lies below the stage').toBeGreaterThanOrEqual(after.stage.y + after.stage.height);
@@ -211,6 +212,48 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('keys')).toHaveCount(0);
   expect(errors).toEqual([]);
+});
+
+test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(1800);
+  });
+  await page.keyboard.press('[');
+  const note = page.getByTestId('jump-notice');
+  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · /);
+  // A mark that lies under the notice's words, where the tip would draw over them.
+  const strip = (await page.getByTestId('event-strip').boundingBox())!;
+  const under = await page.evaluate(
+    ({ thumb }) => {
+      const el = document.querySelector('[data-testid="jump-notice"]')!;
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      const words = range.getBoundingClientRect();
+      const canvas = document.querySelector('[data-testid="event-strip"]')!.getBoundingClientRect();
+      const s = window.__skeinStore.getState();
+      const duration = s.session!.durationTicks;
+      // As `stripX` places a tick, from half a thumb in.
+      const x = (tick: number) => canvas.left + thumb / 2 + Math.min(1, tick / duration) * (canvas.width - thumb);
+      const marked = s.events.filter((e) => 'TrackConfirmed' in e.kind || 'TrackDropped' in e.kind || 'OperatorInput' in e.kind);
+      const e = marked.find((m) => x(m.tick) > words.left + 8 && x(m.tick) < words.right - 8);
+      return e ? x(e.tick) : null;
+    },
+    { thumb: THUMB_PX },
+  );
+  expect(under, 'a mark under the notice').not.toBeNull();
+  await page.mouse.move(under!, strip.y + strip.height / 2);
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  // The tip names the mark as the strip does; the notice, hidden while it shows, keeps its place.
+  await expect(tip).toHaveText(/^\d\d:\d\d · /);
+  await expect(note).toBeHidden();
+  await page.mouse.move(strip.x + strip.width / 2, strip.y - 40);
+  await expect(tip).toHaveCount(0);
+  await expect(note).toBeVisible();
 });
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {

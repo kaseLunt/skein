@@ -89,7 +89,7 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await shot(page, 'label-click');
   await page.keyboard.press('[');
   // In the timeline's own line, under the slider beside the event buttons, clear of the stage.
-  await expect(page.getByTestId('jump-notice')).toHaveText(/^\d\d:\d\d · /);
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
   await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
@@ -199,4 +199,21 @@ test('@capture close-out: View as says what its lighter ground means (#5)', asyn
   await expect(page.getByTestId('coverage-legend')).toBeVisible();
   await page.waitForTimeout(1200);
   await shot(page, 'close-out-view-legend');
+});
+
+test('@capture close-out: the jump notice and the hover tip take turns in their line (rule 4)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1800);
+  await page.keyboard.press('[');
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to /);
+  const line = { x: 0, y: 800, width: 1600, height: 100 };
+  await page.screenshot({ path: join(OUT, 'close-out-jump-notice.png'), clip: line });
+  // Along the strip under the notice's words until a mark's tip shows.
+  const strip = (await page.getByTestId('event-strip').boundingBox())!;
+  for (let x = strip.x + 8; x < strip.x + 300; x += 2) {
+    await page.mouse.move(x, strip.y + strip.height / 2);
+    if (await page.getByRole('tooltip').isVisible()) break;
+  }
+  await expect(page.getByRole('tooltip')).toBeVisible();
+  await page.screenshot({ path: join(OUT, 'close-out-jump-notice-tip.png'), clip: line });
 });
