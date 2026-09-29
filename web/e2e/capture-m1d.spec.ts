@@ -190,3 +190,13 @@ test('@capture close-out: the NIS shows its 95 % bound, shaded under the trace (
   await expect(page.getByTestId('track-nis')).toContainText('95 % bound 5.99');
   await page.screenshot({ path: join(OUT, 'close-out-nis-track.png'), clip: (await page.getByTestId('panel').boundingBox())! });
 });
+
+test('@capture close-out: View as says what its lighter ground means (#5)', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 2280);
+  await selectDrone(page, 37);
+  await page.keyboard.press('3');
+  await expect(page.getByTestId('coverage-legend')).toBeVisible();
+  await page.waitForTimeout(1200);
+  await shot(page, 'close-out-view-legend');
+});

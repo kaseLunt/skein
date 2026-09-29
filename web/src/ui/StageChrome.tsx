@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { runEnded, useStore } from '../state/store';
-import { LensSwitch, lensTag } from './LensSwitch';
+import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { useSettleStatus } from './clock';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
@@ -31,7 +31,8 @@ function SettleStatus() {
 
 /**
  * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
- * frame in its colour for the two lenses that are not the operator picture, and the lens switch; a
+ * frame in its colour for the two lenses that are not the operator picture, under View as a legend
+ * of its coverage shading beneath the tag (`coverageLegend`), and the lens switch; a
  * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective),
  * the `Watch area` button that starts drawing one (spec §7.5), the Map · 3D switch, and a long
  * seek's status at the bottom centre, clear of the rest. The compass and the scale bar follow the
@@ -85,6 +86,11 @@ export function StageChrome() {
       <div className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens} data-chrome>
         {lensTag(lens, viewDrone)}
       </div>
+      {lens === 'view' && (
+        <div className="coverage-legend" data-testid="coverage-legend" data-chrome>
+          {coverageLegend(viewDrone)}
+        </div>
+      )}
       <LensSwitch />
       <div className="compass" role="img" aria-label="North" data-chrome>
         <div ref={north} className="north">

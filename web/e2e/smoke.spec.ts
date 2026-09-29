@@ -724,6 +724,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   });
   const tag = page.getByTestId('lens-tag');
   await expect(tag).toHaveText('OPERATOR PICTURE');
+  // The coverage legend belongs to View as, whose shading it explains (#5).
+  const legend = page.getByTestId('coverage-legend');
+  await expect(legend).toHaveCount(0);
   const kinds = () =>
     page.evaluate(() => {
       const m = window.__skeinMarks;
@@ -746,6 +749,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
   // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
   await expect.poll(async () => (await kinds()).drones).toBe(1);
   await expect.poll(async () => (await kinds()).tracks).toBeGreaterThan(0);
