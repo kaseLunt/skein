@@ -2,6 +2,7 @@ import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport/decode';
 import { type Frame, strideMismatches } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
+import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
 import { loadScenario, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
@@ -24,7 +25,10 @@ const MAX_TICKS_PER_LOOP = 64;
 const LOOKAHEAD_MS = 12;
 
 let sim: WasmSim | null = null;
-/** The look-ahead's engine (`Timeline`), when the page asked for one; dropped once it fails. */
+/**
+ * The look-ahead's engine (`Timeline`), when the page asked for one. One that failed is kept, off,
+ * until the next start frees it (`freeEngines`).
+ */
 let ahead: WasmSim | null = null;
 /** The WebAssembly memory the engines live in. */
 let wasmMemory: WebAssembly.Memory | null = null;
@@ -74,12 +78,19 @@ const out: TimelineOut = {
     for (const requestId of ids) post({ type: 'seeked', requestId });
   },
   reset: (events, tick) => post({ type: 'eventsReset', events, tick }),
-  lookAheadFailed: (reason) => {
-    // After a trap its object may not even free: it is dropped, and goes with the worker.
-    ahead = null;
-    post({ type: 'notice', message: `The look-ahead stopped after an error (${reason}); seeks past the simulated horizon now simulate the whole way` });
-  },
+  lookAheadFailed: (reason) => lookAheadOff(reason),
 };
+
+/**
+ * The look-ahead is off for the session, having failed or not been built: the operator hears what it
+ * means for them, and the console why. Not the run's error, and posted once. A genuine engine panic
+ * is deterministic, though: playback, or a seek, that reaches the same tick traps there too, so the
+ * notice defers that error rather than avoiding it.
+ */
+function lookAheadOff(reason: unknown): void {
+  console.warn('The look-ahead stopped:', reason);
+  post({ type: 'notice', message: LOOK_AHEAD_OFF_NOTICE });
+}
 
 /** A seek settles slice by slice, each a task of its own, so messages in between are read. */
 const pump = new MessageChannel();
@@ -146,7 +157,8 @@ function loop(): void {
       if (stepped > 0) postFrame(ms / stepped, stepped, false);
     }
     // What is left of the loop goes to the look-ahead (`Timeline.work`, with no seek on its way),
-    // unless the page is hidden. Its own errors stay in the timeline: they turn it off, not the run.
+    // unless the page is hidden. Its own errors stay in the timeline: they turn it off, and a
+    // genuine engine panic stops the run only when playback or a seek reaches that tick.
     if (!hidden && performance.now() < began + LOOKAHEAD_MS) t.work(began + LOOKAHEAD_MS);
   } catch (e) {
     // A WASM trap in playback: stop stepping and show the error instead of a frozen scene.
@@ -170,20 +182,25 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     const loaded = await loadScenario(fetch, msg.scenarioUrl, scope.location.href);
     stage('simulation');
     // Nothing may reach the engines once freed, the look-ahead in the loop included.
-    sim?.free();
-    ahead?.free();
+    freeEngines(sim, ahead);
     sim = null;
     ahead = null;
     timeline = null;
-    let s: WasmSim;
-    let a: WasmSim | null = null;
-    try {
-      s = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
-      // The look-ahead: the same scenario and seed, so its snapshots are the timeline's own.
-      if (msg.options.lookAhead) a = new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
-    } catch (e) {
-      throw new Error(withFileUrl(message(e), loaded.urls), { cause: e });
-    }
+    const build = () => new WasmSim(loaded.scenarioJson, loaded.headerJson, loaded.heights, loaded.roadsJson, msg.seed);
+    const { sim: s, ahead: a } = buildEngines(
+      () => {
+        // Playback's engine reads the scenario's files first: its errors name them.
+        try {
+          return build();
+        } catch (e) {
+          throw new Error(withFileUrl(message(e), loaded.urls), { cause: e });
+        }
+      },
+      // The look-ahead: the same scenario and seed, so its snapshots are the timeline's own. If it
+      // cannot be built, the session goes on without one.
+      msg.options.lookAhead ? build : null,
+      lookAheadOff,
+    );
     sim = s;
     ahead = a;
     const duration = Number(s.durationTicks());
