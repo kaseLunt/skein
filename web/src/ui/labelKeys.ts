@@ -1,0 +1,36 @@
+/*
+ * The label layer's numeric keys (`LabelLayer`): a key names one label from frame to frame, for its
+ * remembered slot, and each shown label carries it (`data-key`). Free of React, so the browser tests
+ * import the layout rather than restate it.
+ */
+
+/** Kinds stand this far apart: every identity below a kind stays under it. */
+export const KEY_SPAN = 1e10;
+
+/** A track's identity in its key: its origin times this, plus its seq (a seq stays under it). */
+export const TRACK_ORIGIN = 1e6;
+
+/**
+ * Each kind's first key, the kind in the high digits and the identity below: a track is
+ * origin × `TRACK_ORIGIN` + seq, a drone its id, a badge its screen bucket, an area its index, a
+ * ghost its vehicle's index.
+ */
+export const KEY = {
+  track: 1 * KEY_SPAN,
+  drone: 2 * KEY_SPAN,
+  station: 3 * KEY_SPAN,
+  badge: 4 * KEY_SPAN,
+  area: 5 * KEY_SPAN,
+  ghost: 6 * KEY_SPAN,
+} as const;
+
+/** Whether `key` is a label of `kind`. */
+export function isKey(key: number, kind: keyof typeof KEY): boolean {
+  return key >= KEY[kind] && key < KEY[kind] + KEY_SPAN;
+}
+
+/** The track a track label's key names. */
+export function trackOfKey(key: number): { origin: number; seq: number } {
+  const id = key - KEY.track;
+  return { origin: Math.floor(id / TRACK_ORIGIN), seq: id % TRACK_ORIGIN };
+}

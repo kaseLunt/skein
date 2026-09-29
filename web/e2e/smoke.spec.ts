@@ -1,7 +1,10 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
+import { PICK_PX } from '../src/scene/marks';
+import { EXTENTS } from '../src/scene/symbolGeometry';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import { formatClock } from '../src/ui/format';
+import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -24,7 +27,8 @@ interface TestStore {
       vehicles: Float32Array;
       tracks: Float32Array;
       links: Float32Array;
-      stats: { preview: boolean };
+      fleet: Float32Array;
+      stats: { preview: boolean; ticksStepped: number };
     } | null;
     session: {
       durationTicks: number;
@@ -81,6 +85,7 @@ interface TestMarks {
   x: Float32Array;
   y: Float32Array;
   visible: Uint8Array;
+  cell: Uint8Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -88,6 +93,9 @@ interface TestAreas {
   anchors: { text: string; pending: boolean }[];
   dashed: number;
 }
+
+/** The leading digit of every shown label key of one kind (`KEY`), for a `[data-key^=…]` selector. */
+const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
 
 declare global {
   interface Window {
@@ -153,6 +161,8 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t - 30), detection);
   await page.keyboard.press(']');
+  // The jump says what it landed on (C6).
+  await expect(page.getByTestId('toast')).toHaveText(/^\d\d:\d\d · \S/);
   await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
   const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
   expect(next).toBeLessThanOrEqual(detection);
@@ -918,6 +928,147 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   await expect(page.getByTestId('toast')).toHaveText(
     'High priority refused: invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped',
   );
+});
+
+test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
+  // About 14 s here, most of it 90 display frames of Valley Watch at 16×, drawn in software
+  // headless; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(160);
+    s.play();
+  });
+  // At 16× a quarter second is four simulated seconds: two clocks sampled apart disagree at once.
+  const pairs = await page.evaluate(async () => {
+    const out: [string, string][] = [];
+    for (let i = 0; i < 90; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const hud = document.querySelector('[data-testid="clock"]')!.textContent!;
+      const timeline = document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0];
+      out.push([hud, timeline]);
+    }
+    return out;
+  });
+  expect(new Set(pairs.map(([h]) => h)).size, 'the clock moved').toBeGreaterThan(2);
+  expect(pairs.filter(([h, t]) => h !== t)).toEqual([]);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const slider = page.getByRole('slider', { name: 'Simulation time' });
+  await expect(slider).toHaveAttribute('aria-valuetext', /^\d\d:\d\d$/);
+  // Both read in one pass: a frame that lands after the pause cannot fall between the two reads.
+  const [shown, valuetext] = await page.evaluate(() => [
+    document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0],
+    document.querySelector('input[aria-label="Simulation time"]')!.getAttribute('aria-valuetext'),
+  ]);
+  expect(valuetext).toBe(shown);
+});
+
+test('a click on a label selects what it names, and a press on one still pans the map', async ({ page }) => {
+  // About 17 s here: it seeks Valley Watch 3,100 ticks from the start; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await page.waitForTimeout(700);
+  // A shown track label whose centre lies outside every drawn symbol and farther than the pick radius
+  // from each, so only the label can name what a click there selects: page coordinates, and its key.
+  const label = await page.evaluate(
+    ({ prefix, extents, pickPx }) => {
+      const m = window.__skeinMarks;
+      const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      for (const el of document.querySelectorAll<HTMLElement>(`.label:not([hidden])[data-key^="${prefix}"]`)) {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2 - stage.left, r.top + r.height / 2 - stage.top];
+        let clear = true;
+        for (let i = 0; i < m.count && clear; i++) {
+          if (!m.visible[i]) continue;
+          const e = m.cell[i] * 4;
+          const inside = x >= m.x[i] + extents[e] && x <= m.x[i] + extents[e + 2] && y >= m.y[i] + extents[e + 1] && y <= m.y[i] + extents[e + 3];
+          clear = !inside && Math.hypot(m.x[i] - x, m.y[i] - y) > pickPx;
+        }
+        if (clear) return { key: Number(el.dataset.key), x: stage.left + x, y: stage.top + y };
+      }
+      return null;
+    },
+    { prefix: keyPrefix('track'), extents: Array.from(EXTENTS), pickPx: PICK_PX },
+  );
+  expect(label, 'a track label clear of every symbol').not.toBeNull();
+  const { origin, seq } = trackOfKey(label!.key);
+  await page.mouse.click(label!.x, label!.y);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${origin}.${seq}`);
+  // A drag that starts on a label pans the map: the selection stays and nothing new is picked. The
+  // label takes no pointer events, so the press lands on the map's canvas; were labels to take them,
+  // the click above would fail (a press on a label is no press on the map), and this pan with it.
+  const before = await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection));
+  const other = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`).first();
+  const drone = Number(await other.getAttribute('data-key')) - KEY.drone;
+  const ob = (await other.boundingBox())!;
+  const [ox, oy] = [ob.x + ob.width / 2, ob.y + ob.height / 2];
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === document.querySelector('[data-testid="stage"] canvas'), [ox, oy]);
+  expect(under, 'the stage canvas is what lies under a label').toBe(true);
+  const symbolOf = (id: number) =>
+    page.evaluate((a) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+      return null;
+    }, id);
+  const from = (await symbolOf(drone))!;
+  await page.mouse.move(ox, oy);
+  await page.mouse.down();
+  await page.mouse.move(ox + 80, oy + 40, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection))).toBe(before);
+  // The map moved with the pointer: the drone the label names now stands 80 px right and 40 px down.
+  await expect
+    .poll(async () => {
+      const to = (await symbolOf(drone))!;
+      return Math.max(Math.abs(to.x - from.x - 80), Math.abs(to.y - from.y - 40));
+    })
+    .toBeLessThanOrEqual(3);
+});
+
+test('a frame at a tick reached by playing is the frame a seek to that tick shows', async ({ page }) => {
+  // With the look-ahead, as the app ships: it pins that the look-ahead keeps seek equal to live (C14).
+  await page.goto('/?scenario=/crossing.json&seed=3');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Live: the frames playback posts at 16×, over 3 s.
+  const live = await page.evaluate(async () => {
+    const store = window.__skeinStore;
+    const seen: { tick: number; arrays: string }[] = [];
+    const off = store.subscribe((s, p) => {
+      const c = s.curr;
+      if (!c || c === p.curr || c.stats.ticksStepped === 0) return;
+      seen.push({ tick: c.tick, arrays: JSON.stringify([c.drones, c.vehicles, c.fleet, c.tracks, c.links].map((a) => Array.from(a))) });
+    });
+    store.getState().setRate(160);
+    store.getState().play();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    store.getState().pause();
+    off();
+    return seen;
+  });
+  expect(live.length).toBeGreaterThan(20);
+  // The same ticks by seeking, latest first, so each seek goes back to a snapshot and re-simulates.
+  // Not the last frame played: the engine stands there after the pause, and a seek to it would
+  // compare the engine with itself.
+  for (const want of [live[live.length - 2], live[Math.floor(live.length / 2)], live[5], live[1]]) {
+    const got = await page.evaluate(async (tick) => {
+      const from = window.__skeinStore.getState().curr!.tick;
+      await window.__skeinStore.getState().seek(tick);
+      const c = window.__skeinStore.getState().curr!;
+      return { from, tick: c.tick, arrays: JSON.stringify([c.drones, c.vehicles, c.fleet, c.tracks, c.links].map((a) => Array.from(a))) };
+    }, want.tick);
+    expect(got.from, 'the seek moves the engine').not.toBe(want.tick);
+    expect(got.tick).toBe(want.tick);
+    expect(got.arrays === want.arrays, `the frame at ${want.tick}`).toBe(true);
+  }
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

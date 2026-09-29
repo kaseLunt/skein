@@ -4,21 +4,23 @@ import type { AreaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
-import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
-  KEY,
   type LabelState,
   type Pooled,
   addAreaLabels,
+  clickTarget,
   collectLabels,
   labelSwitches,
+  labelTarget,
   newLabelState,
   placeLabels,
   pooled,
   writeLabels,
 } from './LabelLayer';
+import { KEY, KEY_SPAN } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
 
@@ -66,7 +68,7 @@ function scene(list: Mark[]): Marks {
 function labelsOf(st: LabelState, kind: keyof typeof KEY): { key: number; text: LabelText }[] {
   const out: { key: number; text: LabelText }[] = [];
   for (let i = 0; i < st.b.count; i++) {
-    if (st.keys[i] >= KEY[kind] && st.keys[i] < KEY[kind] + 1e10) out.push({ key: st.keys[i], text: st.texts[i]! });
+    if (st.keys[i] >= KEY[kind] && st.keys[i] < KEY[kind] + KEY_SPAN) out.push({ key: st.keys[i], text: st.texts[i]! });
   }
   return out;
 }
@@ -89,6 +91,91 @@ function frame(
   collectLabels(st, m, tier, f, now, w, h);
   placeLabels(st, w, h);
 }
+
+describe('a click on a label (C5)', () => {
+  test('selects the drone or track it names, and for a badge the drone nearest the click', () => {
+    const st = newLabelState(measure);
+    const searchers = [0, 1, 2, 3, 4].map((k) => drone(k + 20, 500 + 12 * k, 400, ACTIVITY_CODE.Search));
+    const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), track(2, 17, 400, 300, true), ...searchers]);
+    frame(st, m, 'mid', 0);
+    const centre = (kind: keyof typeof KEY) => {
+      const i = Array.from(st.keys.subarray(0, st.b.count)).findIndex((k) => k >= KEY[kind] && k < KEY[kind] + KEY_SPAN);
+      expect(st.b.slot[i], kind).toBeGreaterThanOrEqual(0);
+      return [st.b.x[i] + st.b.w[i] / 2, st.b.y[i] + st.b.h[i] / 2] as const;
+    };
+    expect(labelTarget(st, m, ...centre('drone'))).toEqual({ kind: 'drone', id: 5 });
+    expect(labelTarget(st, m, ...centre('track'))).toEqual({ kind: 'track', origin: 2, seq: 17 });
+    const [bx, by] = centre('badge');
+    const nearest = searchers.reduce((a, b) => (Math.hypot(b.x - bx, b.y - by) < Math.hypot(a.x - bx, a.y - by) ? b : a));
+    expect(labelTarget(st, m, bx, by)).toEqual({ kind: 'drone', id: nearest.a });
+    // Off every label: nothing (the stage then picks the symbol, or clears).
+    expect(labelTarget(st, m, 790, 590)).toBeNull();
+  });
+
+  test('a badge selects one of the drones it stands for, never a labelled drone nearer the click', () => {
+    const st = newLabelState(measure);
+    // Five searchers badged at the middle tier; a custodian, labelled, just below where the badge sits.
+    const searchers = [0, 1, 2, 3, 4].map((k) => drone(k + 20, 500 + 12 * k, 400, ACTIVITY_CODE.Search));
+    const m = scene([...searchers, drone(30, 612, 432, ACTIVITY_CODE.Custody)]);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const [bx, by] = [st.b.x[i] + st.b.w[i] / 2, st.b.y[i] + st.b.h[i] / 2];
+    // The custodian stands nearer the badge's centre than any searcher does.
+    expect(Math.hypot(612 - bx, 432 - by)).toBeLessThan(Math.min(...searchers.map((s) => Math.hypot(s.x - bx, s.y - by))));
+    expect(labelTarget(st, m, bx, by)).toEqual({ kind: 'drone', id: 24 });
+  });
+});
+
+describe('what a click selects (P8): the symbol under the pointer, then a label, then the nearest symbol', () => {
+  test('a symbol an alert label covers is still selected by a click on it', () => {
+    // A handover drone boxed in by searchers edge to edge: its alert label finds no free slot, and
+    // covers symbols rather than hide (`COVER_PRIORITY`).
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY_CODE.Handover)];
+    for (let dx = -120; dx <= 120; dx += 24) {
+      for (let dy = -100; dy <= 100; dy += 20) if (dx !== 0 || dy !== 0) list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY_CODE.Search));
+    }
+    const st = newLabelState(measure);
+    const m = scene(list);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(KEY.drone + 1);
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const [lx0, ly0, lx1, ly1] = [st.b.x[i], st.b.y[i], st.b.x[i] + st.b.w[i], st.b.y[i] + st.b.h[i]];
+    // A searcher the label covers, and a point on both.
+    const e = cellOf('drone-search') * 4;
+    const covered = list.findIndex(
+      (d, k) => k > 0 && d.x + EXTENTS[e] < lx1 && d.x + EXTENTS[e + 2] > lx0 && d.y + EXTENTS[e + 1] < ly1 && d.y + EXTENTS[e + 3] > ly0,
+    );
+    expect(covered).toBeGreaterThan(0);
+    const d = list[covered];
+    const px = (Math.max(lx0, d.x + EXTENTS[e]) + Math.min(lx1, d.x + EXTENTS[e + 2])) / 2;
+    const py = (Math.max(ly0, d.y + EXTENTS[e + 1]) + Math.min(ly1, d.y + EXTENTS[e + 3])) / 2;
+    // The label names the handover drone there, but the symbol drawn under the pointer wins.
+    expect(labelTarget(st, m, px, py)).toEqual({ kind: 'drone', id: 1 });
+    expect(clickTarget(st, m, px, py, 14)).toEqual({ kind: 'drone', id: d.a });
+  });
+
+  test('a label wins over a symbol only within the pick radius, and the radius picks where neither is under the pointer', () => {
+    // D5 is labelled right of its symbol; a lone searcher, unlabelled, stands just below the label.
+    const st = newLabelState(measure);
+    const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(9, 236, 221, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(KEY.drone + 5);
+    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 212 px edge.
+    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([218, 191, 22, 18]);
+    expect(labelsOf(st, 'drone')).toHaveLength(1);
+    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 211 px).
+    expect(clickTarget(st, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 5 });
+    // Inside the searcher's symbol, 3 px below the label: the symbol.
+    expect(clickTarget(st, m, 236, 212, 14)).toEqual({ kind: 'drone', id: 9 });
+    // Off every label and symbol, 14 px right of the searcher: the radius picks it.
+    expect(clickTarget(st, m, 250, 221, 14)).toEqual({ kind: 'drone', id: 9 });
+    // Nothing near: nothing (the click clears the selection).
+    expect(clickTarget(st, m, 600, 500, 14)).toBeNull();
+    // Without the label layer (none mounted), the radius alone.
+    expect(clickTarget(null, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 9 });
+  });
+});
 
 describe('what the label layer keeps clear (D17)', () => {
   test("each symbol's obstacle is its drawn extent, halo included, and the selected one's reaches its ring", () => {

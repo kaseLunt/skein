@@ -1,26 +1,29 @@
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import type { CSSProperties } from 'react';
 import { RATES, timelineTick, useStore } from '../state/store';
+import { useClockTick } from './clock';
 import { EventStrip } from './EventStrip';
 import { formatClock } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
-import { THUMB_PX, nextEvent, noNextEvent, prevEvent } from './timelineMath';
+import { CLOCK_HZ } from './rates';
+import { THUMB_PX, jumpNotice, nextEvent, noNextEvent, prevEvent } from './timelineMath';
 import { shallowEqual, useSampled } from './useSampled';
 
-/** The timeline's clock, slider and event buttons follow the displayed tick this often, Hz (the HUD's rate, spec §9 rule 7). */
-const TIMELINE_HZ = 4;
-
 /**
- * Jump to the next (`+1`) or previous (`−1`) marked event, if any: only what has been simulated is
- * known, so past the horizon there is no next event, and the previous one is more than a second
- * back, so pressing again keeps going back. With none, a notice says so.
+ * Jump to the next (`+1`) or previous (`−1`) marked event, if any, and say what it is (C6): only
+ * what has been simulated is known, so past the horizon there is no next event, and the previous one
+ * is more than a second back, so pressing again keeps going back. With none, a notice says so.
  */
 export function stepEvent(direction: 1 | -1): void {
   const s = useStore.getState();
   const tick = timelineTick(s);
   const hz = s.session?.tickHz ?? 10;
   const to = direction > 0 ? nextEvent(s.events, tick) : prevEvent(s.events, tick, hz);
-  if (to !== null) void s.seek(to);
-  else s.showToast(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
+  if (to === null) {
+    s.showToast(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
+    return;
+  }
+  s.showToast(jumpNotice(s.events, to, hz));
+  void s.seek(to);
 }
 
 /** Change the playback rate one step up or down, between 1× and 16×. */
@@ -31,7 +34,6 @@ export function stepRate(direction: 1 | -1): void {
 }
 
 interface Sampled {
-  tick: number;
   horizon: number;
   hasNext: boolean;
   hasPrev: boolean;
@@ -39,40 +41,32 @@ interface Sampled {
 
 /**
  * The timeline (spec §7.5): play and pause, previous and next event (`[`, `]`), the event strip
- * over the scrubber (seek), the clock and the playback rates from 1× to 16× (`,`, `.`). The clock,
- * the slider and the event buttons are sampled at 4 Hz; while the slider is dragged it follows the
- * pointer, and keeps the dragged tick until the sample catches up with the seek.
+ * over the scrubber (seek), the clock and the playback rates from 1× to 16× (`,`, `.`). The clock
+ * and the slider show the HUD's one clock (`useClockTick`), and the event buttons are sampled at the
+ * same rate. A drag of the slider seeks, and the clock reads a seek's target at once, so the thumb,
+ * this clock and the HUD's follow the pointer together and hold the target until the seek lands. The
+ * slider reads out as that time (C15).
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
+  // A seek's target while it settles, not the snapshot it shows first (`timelineTick`).
+  const tick = useClockTick();
   const t = useSampled(
     (): Sampled => {
       const s = useStore.getState();
-      // A seek's target while it settles, not the snapshot it shows first.
-      const tick = timelineTick(s);
+      const at = timelineTick(s);
       const hz = s.session?.tickHz ?? 10;
-      return { tick, horizon: s.horizon, hasNext: nextEvent(s.events, tick) !== null, hasPrev: prevEvent(s.events, tick, hz) !== null };
+      return { horizon: s.horizon, hasNext: nextEvent(s.events, at) !== null, hasPrev: prevEvent(s.events, at, hz) !== null };
     },
-    TIMELINE_HZ,
+    CLOCK_HZ,
     shallowEqual,
   );
-  const [drag, setDrag] = useState<number | null>(null);
-  const released = useRef(false);
-  useEffect(() => {
-    if (!released.current) return;
-    released.current = false;
-    setDrag(null);
-  }, [t.tick]);
   if (!session) return null;
   const { play, pause, setRate, seek } = useStore.getState();
-  const shown = drag ?? t.tick;
-  const release = () => {
-    if (drag !== null) released.current = true;
-  };
   // The thumb's width, and the played part of the track up to the thumb's centre, for the CSS.
-  const f = Math.min(1, shown / session.durationTicks);
+  const f = Math.min(1, tick / session.durationTicks);
   const scrub = { '--thumb': `${THUMB_PX}px` } as CSSProperties;
   const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
@@ -98,22 +92,15 @@ export function Timeline() {
           type="range"
           min={0}
           max={session.durationTicks}
-          value={shown}
+          value={tick}
           style={played}
           aria-label="Simulation time"
-          onChange={(e) => {
-            const to = Number(e.target.value);
-            released.current = false;
-            setDrag(to);
-            void seek(to);
-          }}
-          onPointerUp={release}
-          onKeyUp={release}
-          onBlur={release}
+          aria-valuetext={formatClock(tick, session.tickHz)}
+          onChange={(e) => void seek(Number(e.target.value))}
         />
       </div>
-      <span className="clock">
-        {formatClock(shown, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}
+      <span className="clock" data-testid="timeline-clock">
+        {formatClock(tick, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}
       </span>
       <div className="segmented" role="group" aria-label="Playback speed">
         {RATES.map((r) => (

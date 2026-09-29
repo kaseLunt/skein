@@ -1,6 +1,6 @@
 import { describe as group, expect, test } from 'vitest';
 import type { SimEvent } from '../transport/types';
-import { describe, eventsToDraw, markOf, nextEvent, noNextEvent, prevEvent, stripX } from './timelineMath';
+import { MARK_NAMES, describe, eventsToDraw, jumpNotice, markOf, nextEvent, noNextEvent, prevEvent, stripX } from './timelineMath';
 
 const events: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 } } } },
@@ -14,6 +14,18 @@ const events: SimEvent[] = [
 group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   test('marks detections, handoffs, drops and operator inputs, and nothing else', () => {
     expect(events.map(markOf)).toEqual(['detection', null, 'handoff', null, 'drop', 'input']);
+  });
+
+  test('a jump says what it landed on: the time and the first marked event there, and how many more (C6)', () => {
+    expect(jumpNotice(events, 400, 10)).toBe('00:40 · D3 → D12 · T3.0');
+    const two: SimEvent[] = [...events, { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 } } } }];
+    expect(jumpNotice(two, 900, 10)).toBe('01:30 · T1.2 dropped (and 1 more)');
+    // A rename at the tick is not a mark: only the time.
+    expect(jumpNotice(events, 700, 10)).toBe('01:10');
+  });
+
+  test('the legend names every mark the strip draws', () => {
+    expect(Object.keys(MARK_NAMES).sort()).toEqual(['detection', 'drop', 'handoff', 'input']);
   });
 
   test('steps to the next and previous marked event', () => {

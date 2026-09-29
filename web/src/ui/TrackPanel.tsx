@@ -7,9 +7,10 @@ import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/stor
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
+import { FIGURE_HZ } from './rates';
 import { trackHistory } from './trackHistory';
 import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
-import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
+import { shallowEqual, useSampled } from './useSampled';
 
 /**
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two

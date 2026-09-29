@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { type Selection, useStore } from '../state/store';
 import { LINK, LINK_STRIDE } from '../transport/frame';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
-import { FIGURE_HZ } from './useSampled';
+import { FIGURE_HZ } from './rates';
 
 
 /**

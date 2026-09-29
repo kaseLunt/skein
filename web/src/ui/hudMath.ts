@@ -238,3 +238,11 @@ export function messageRate(history: MessageSample[], drones: number, tickHz: nu
   if (seconds < 1) return null;
   return (last.messages - first.messages) / seconds / drones;
 }
+
+/**
+ * The message rate as the HUD prints it: per drone-second to a tenth, or, before a simulated second
+ * has played since the start or a seek, that it is waiting for one (a dash read as broken, C7).
+ */
+export function messageRateText(perDrone: number | null): string {
+  return perDrone === null ? 'msg/s·drone after 1 s played' : `${perDrone.toFixed(1)} msg/s·drone`;
+}

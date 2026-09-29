@@ -1,9 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { runEnded, settleStatus, useStore } from '../state/store';
+import { runEnded, useStore } from '../state/store';
 import { LensSwitch, lensTag } from './LensSwitch';
-import { CLOCK_HZ, useSampled } from './useSampled';
+import { useSettleStatus } from './clock';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
@@ -14,13 +14,13 @@ function formatMeters(m: number): string {
 
 /**
  * A long seek's status (`settleStatus`, spec §8.2): `Simulating to 20:00 · at 03:20`, the target and
- * the tick drawn as the scene moves toward it. Read at the clocks' rate (spec §9 rule 7), and at once
- * when a seek starts, is taken over or lands, so it goes with the landing. Neutral text: a seek is no
- * alert (spec §9 rule 1).
+ * the tick drawn as the scene moves toward it. Read in the same sample as the mission clock the HUD
+ * and the timeline show (`clock`), so the three never disagree: at the clocks' rate (spec §9 rule 7),
+ * and at once when a seek starts, is taken over or lands, so it goes with the landing. Neutral text:
+ * a seek is no alert (spec §9 rule 1).
  */
 function SettleStatus() {
-  const seekTo = useStore((s) => s.seekTo);
-  const text = useSampled(() => settleStatus(useStore.getState(), performance.now()), CLOCK_HZ, Object.is, seekTo);
+  const text = useSettleStatus();
   if (text === null) return null;
   return (
     <div className="settle-status" data-testid="settle-status" data-chrome>

@@ -11,6 +11,7 @@ import {
   fleetSummary,
   heldTracks,
   messageRate,
+  messageRateText,
   nextUnheld,
   unheldTracks,
 } from './hudMath';
@@ -179,6 +180,9 @@ describe('the message rate', () => {
     // it, tick 100. (2,000 − 500) messages in 15 s from 50 drones: 2 per drone-second.
     expect(messageRate(history, 50, 10)).toBe(2);
     expect(messageRate(history.slice(0, 1), 50, 10)).toBeNull();
+    // Before a simulated second has played (after a seek), the figure says it is waiting (C7).
+    expect(messageRateText(null)).toBe('msg/s·drone after 1 s played');
+    expect(messageRateText(2)).toBe('2.0 msg/s·drone');
     expect(messageRate([{ tick: 0, messages: 0 }, { tick: 5, messages: 9 }], 50, 10)).toBeNull();
   });
 

@@ -1,7 +1,9 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
 import { useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
+import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
+import { type Mark, MARK_NAMES } from './timelineMath';
 
 /** How long a notice stays, ms. */
 const TOAST_MS = 4000;
@@ -35,7 +37,8 @@ function keyName(key: string): string {
 
 /**
  * The keys list as a modal dialog: focus moves into it when it opens, Tab stays inside it, and
- * focus goes back where it was when it closes (by `?`, Esc or the Close button).
+ * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, a
+ * legend of the timeline's marks in their strip colours (C6).
  */
 function KeysDialog() {
   const dialog = useRef<HTMLDivElement>(null);
@@ -78,6 +81,15 @@ function KeysDialog() {
           </div>
         ))}
       </dl>
+      <h3>Timeline marks</h3>
+      <ul className="marks-legend" data-testid="marks-legend">
+        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => (
+          <li key={m}>
+            <span className="swatch" style={{ background: MARK_INK[m] }} aria-hidden="true" />
+            {MARK_NAMES[m]}
+          </li>
+        ))}
+      </ul>
       <p className="muted">? or Esc closes this list</p>
     </div>
   );

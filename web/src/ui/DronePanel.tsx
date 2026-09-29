@@ -5,9 +5,10 @@ import { useStore } from '../state/store';
 import type { Activity, Alternative, Claim } from '../transport/types';
 import { formatClock } from './format';
 import { appliedAreas } from './intent';
+import { FIGURE_HZ } from './rates';
 import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { FIGURE_HZ, useSampled } from './useSampled';
+import { useSampled } from './useSampled';
 
 const CHIP: Record<Activity, string> = {
   Idle: 'IDLE',

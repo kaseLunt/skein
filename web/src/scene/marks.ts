@@ -1,4 +1,5 @@
 import { MAX_DRONES, MAX_TRACKS, MAX_VEHICLES } from './frameCache';
+import { EXTENTS } from './symbolGeometry';
 
 /** Kinds of drawn symbol that are labelled; drones and tracks can also be picked. */
 export const MARK = { drone: 1, track: 2, station: 3, ghost: 4 } as const;
@@ -40,6 +41,9 @@ export type Marks = ReturnType<typeof newMarks>;
  */
 export const marks: Marks = newMarks();
 
+/** A click selects the symbol within this many px of the pointer (`pick`). */
+export const PICK_PX = 14;
+
 /**
  * The mark nearest to (x, y) within `radius` px among the visible drones and tracks, the symbols
  * that can be selected, or −1. The ground station and truth ghosts are never picked, so they
@@ -52,6 +56,29 @@ export function pick(m: Marks, x: number, y: number, radius: number): number {
     if (!m.visible[i] || (m.kind[i] !== MARK.drone && m.kind[i] !== MARK.track)) continue;
     const dx = m.x[i] - x;
     const dy = m.y[i] - y;
+    const d = dx * dx + dy * dy;
+    if (d <= bestD) {
+      best = i;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/**
+ * The visible drone or track whose symbol, as drawn, covers (x, y): the box its ink covers about its
+ * anchor, halo included (`EXTENTS`), or −1. Of several, the one whose anchor is nearest; ties keep
+ * the later mark, the one drawn on top. A click there means that symbol, whatever lies over it.
+ */
+export function pickUnder(m: Marks, x: number, y: number): number {
+  let best = -1;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < m.count; i++) {
+    if (!m.visible[i] || (m.kind[i] !== MARK.drone && m.kind[i] !== MARK.track)) continue;
+    const e = m.cell[i] * 4;
+    const dx = x - m.x[i];
+    const dy = y - m.y[i];
+    if (dx < EXTENTS[e] || dx > EXTENTS[e + 2] || dy < EXTENTS[e + 1] || dy > EXTENTS[e + 3]) continue;
     const d = dx * dx + dy * dy;
     if (d <= bestD) {
       best = i;

@@ -1,6 +1,7 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
+import { useClockTick } from './clock';
 import { formatClock } from './format';
 import {
   type FigureSample,
@@ -15,11 +16,13 @@ import {
   fleetSummary,
   heldTracks,
   messageRate,
+  messageRateText,
   nextUnheld,
   unheldTracks,
 } from './hudMath';
 import { PauseIcon, PlayIcon } from './icons';
-import { CLOCK_HZ, FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
+import { FIGURE_HZ } from './rates';
+import { shallowEqual, useSampled } from './useSampled';
 
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
@@ -128,7 +131,8 @@ export function Hud() {
   const lens = useStore((s) => s.lens);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
-  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, CLOCK_HZ);
+  // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
+  const tick = useClockTick();
   const history = useRef<MessageSample[]>([]);
   // The counts and the message rate at `FIGURE_HZ`, as the labels' figures: a count that changes
   // faster (a track handed between drones, a rate to one decimal) cannot be read.
@@ -203,7 +207,7 @@ export function Hud() {
           f.perDrone === null ? ': shown once a simulated second has played' : ''
         }`}
       >
-        {f.perDrone === null ? '— msg/s·drone' : `${f.perDrone.toFixed(1)} msg/s·drone`}
+        {messageRateText(f.perDrone)}
       </span>
     </header>
   );

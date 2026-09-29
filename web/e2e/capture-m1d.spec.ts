@@ -2,6 +2,8 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
+import { PRIORITY } from '../src/ui/labels';
 
 /*
  * Screenshots of what M1d changes on screen, for the controller and reviewers (opt-in):
@@ -66,4 +68,28 @@ test('@capture the probe running, and its result ready to copy', async ({ page }
   await shot(page, 'probe-running');
   await expect(page.getByTestId('probe-result')).toBeVisible({ timeout: 150_000 });
   await shot(page, 'probe-result');
+});
+
+test('@capture first impressions: a label clicked, a jump said, the marks explained, the rate after a seek', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 3100);
+  // A seek back starts the message rate afresh: paused, it says what it waits for (C7).
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(3000));
+  await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
+  await page.waitForTimeout(600);
+  await shot(page, 'rate-after-seek');
+  // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's.
+  const label = page.locator(`.label:not([hidden])[data-key^="${KEY.track / KEY_SPAN}"][data-priority="${PRIORITY.held}"]`).first();
+  const box = (await label.boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^track:/);
+  await page.waitForTimeout(600);
+  await shot(page, 'label-click');
+  await page.keyboard.press('[');
+  await expect(page.getByTestId('toast')).toBeVisible();
+  await page.waitForTimeout(400);
+  await shot(page, 'jump-notice');
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('marks-legend')).toBeVisible();
+  await shot(page, 'keys-legend');
 });
