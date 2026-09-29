@@ -86,7 +86,7 @@ in a fixed order, at 10 Hz of simulated time:
   A frame with no ticks stepped (a start or a seek) snaps instead of sliding.
 - **The display frame** ([`displayFrame`](../../web/src/scene/frameCache.ts#L202)) interpolates
   between those two frames with
-  [`alphaAt`](../../web/src/transport/frame.ts#L186), then symbols, links, labels and the DOM
+  [`alphaAt`](../../web/src/transport/frame.ts#L193), then symbols, links, labels and the DOM
   figures read it, as the [M1c note's §2](m1c-operator-view.md#2-one-display-frame-end-to-end)
   tells.
 
@@ -146,10 +146,10 @@ and step. The answer is exact, not approximate. Parity and the seek tests hold i
    within the look-ahead's reach and while nothing is thinned, also starts at most 99 ticks short.
    The same jump took 44.29 ms once the look-ahead had reached the end.
 3. **Memory.** Every snapshot is kept until a budget says otherwise
-   ([`snapshotBudget`](../../web/src/worker/session.ts#L146)). The budget is 64 MiB by default. Where
+   ([`snapshotBudget`](../../web/src/worker/session.ts#L147)). The budget is 64 MiB by default. Where
    the browser reports `navigator.deviceMemory` (Chromium, in a secure context), it is 8 MiB per GiB,
    from 8 to 64 MiB, and `?snapshotBudget=<MiB>` sets it by hand. Past the budget,
-   [`thinSnapshots`](../../web/src/worker/session.ts#L159) thins them with distance from the
+   [`thinSnapshots`](../../web/src/worker/session.ts#L160) thins them with distance from the
    playhead:
    - it keeps every snapshot within a window w of the playhead, every second one out to 2w, every
      fourth to 3w, and so on;
@@ -189,7 +189,10 @@ restarts only when the look-ahead is behind the snapshot it would restart from
 events would then cross workers, and every input would need a generation number, so that each worker
 could discard what the other had already sent. One worker keeps M1c's guarantees in one sequential
 place: the event log, the branch rule and pending inputs. The cost is time. After an input the
-look-ahead needs about 18.6 s (ESTIMATED from its measured pace, §6) to cover the rest of the run.
+look-ahead starts again from the horizon, so how long it needs depends on where the input falls. After
+the probe's input at tick 1,424 it simulated 403.97 ticks a second on the desktop (its measured
+pace, §6). At that pace the rest of the run from 1,424 takes about 26 s (ESTIMATED); the probe's own
+estimate, 18.6 s, runs from tick 4,485, its first reading after its seek.
 Right after the probe's input, a seek 3,016 ticks ahead took 5,193.6 ms (1,424 → 4,440). The
 amended §8.2 judges seeks only on simulated ticks: past them, a seek is bounded by simulation speed
 and shows its progress (OD2).
@@ -220,7 +223,8 @@ its grid whole. The property test checks exactly that, on random grids
 
 **The result.** 245,061 bytes at the end of Valley Watch: 21.99 % of M1c's 1,114,015. Valley Watch
 (M0), whose patrol drones keep no coverage, gained one byte, the empty table's length (109,322).
-Snapshot and restore took 0.7679 ms and 0.5787 ms in Node's WASM (`wasm-tick.mjs`, at `897b3cc`).
+Snapshot and restore took 0.7679 ms and 0.5787 ms in Node's WASM (`wasm-tick.mjs`, at `897b3cc`;
+[the record](../perf/m1/measurements.md)).
 
 **Why the digest was left alone.** [`Sim::digest`](../../crates/skein-engine/src/sim.rs#L682)
 hashes the canonical state, with every grid whole.
@@ -272,7 +276,10 @@ results from different machines can be matched to one build.
   16.7 ms at 60 Hz.
 - **Engine state to screen** runs from `FrameStats.at`, stamped when the worker read the tick's state
   on the clock the page shares (`performance.timeOrigin + performance.now()`). It ends at two paints:
-  - the first paint after the frame arrives (first visible change);
+  - the first paint after the frame arrives, which the budget's "first visible change" is judged
+    by. It draws toward the new state: something that appears, a symbol or a link, shows there, but
+    motion has moved only one display frame's share of the tick (about 3 % at 359 Hz, 17 % at
+    60 Hz), often under a pixel;
   - the first paint that shows the frame whole, once `alphaAt` reaches 1.
 
   A negative sample fails the probe. The desktop gave 2.9 ms p95 and 108.9 ms p95.
@@ -280,22 +287,22 @@ results from different machines can be matched to one build.
   Lighthouse: after the first frame, the end of the last long task before 5 s without one.
   Each reports null, "not supported", where the browser does not report the entries (long tasks
   and layout shifts in Safari and Firefox), never a perfect score
-  ([`interactiveIfObserved`](../../web/src/probe/measure.ts#L122),
-  [`layoutShiftIfObserved`](../../web/src/probe/measure.ts#L93)).
+  ([`interactiveIfObserved`](../../web/src/probe/measure.ts#L139),
+  [`layoutShiftIfObserved`](../../web/src/probe/measure.ts#L110)).
 - **Frames.** Under vertical sync the interval between frames cannot fall below the refresh, so the
   frame verdict of a run held to the display is its dropped-frame share: intervals over 1.5 × the
-  interval at rest ([`droppedFrames`](../../web/src/probe/measure.ts#L137)). The main thread's work
+  interval at rest ([`droppedFrames`](../../web/src/probe/measure.ts#L154)). The main thread's work
   per frame is measured beside it, from the start of the canvas's animation-frame callback to the
   end of its render.
 - **Throttling.** A run counts as throttled only if the page was hidden while it measured, or its
   frame interval at rest afterwards exceeded 1.5 × the interval before
-  ([`throttling`](../../web/src/probe/measure.ts#L261)). A slow playback is a result to report, not a
+  ([`throttling`](../../web/src/probe/measure.ts#L281)). A slow playback is a result to report, not a
   run to discard; otherwise a slow laptop's miss would never be recorded.
 - **The look-ahead's cover.** One full run cannot measure both the seeks spec §8.2 asks about and an
   undisturbed cover time: its seeks step playback's engine while the look-ahead waits. So the probe
   reports three figures, each labelled:
   - its **pace**, in ticks per second, over only the intervals where nothing else moved the reach
-    ([`lookAheadPace`](../../web/src/probe/measure.ts#L191));
+    ([`lookAheadPace`](../../web/src/probe/measure.ts#L211));
   - an **ESTIMATED** cover: the ticks left, divided by the pace;
   - the light probe's **MEASURED** cover, with no seek past the reach.
 
@@ -351,17 +358,17 @@ exists because the opposite happened, or nearly did.
 | Ridge Handoff | 100 of 100; 49 handed over, 49 in time; tall ridge 97 of 100 | `skein handoff` |
 | Valley Watch custody, 20 seeds | 0.828374652777778 (threshold 0.80) | `skein check-custody` |
 | Straight-road NEES | 1.969 over 1,102 samples (95 % bounds 3.835–4.169); maneuvering 8.740 | `straight_road` test |
-| Native tick, Valley Watch | 1,167.20 µs (M1c: 1,267.10) | `skein bench` |
-| WASM tick | 1.2413 ms in Node; 1.72 ms mean in headed Chromium at 16× | `wasm-tick.mjs`; the probe |
-| Snapshot at the end | 245,061 bytes (M1c: 1,114,015) | `wasm-tick.mjs` |
+| Native tick, Valley Watch | 1,167.20 µs (M1c: 1,267.10) | `skein bench` ([record](../perf/m1/measurements.md)) |
+| WASM tick | 1.2413 ms in Node; 1.72 ms mean in headed Chromium at 16× | `wasm-tick.mjs` ([record](../perf/m1/measurements.md)); the probe |
+| Snapshot at the end | 245,061 bytes (M1c: 1,114,015) | `wasm-tick.mjs` ([record](../perf/m1/measurements.md)) |
 | Scrub, first frame; landed | 22 ms; 139.39 ms (medians of 5, desktop) | the probe |
 | Seek ahead once the look-ahead is there | 44.29 ms (4,440 → 10,920) and 17.79 ms (55 → 12,000) | the probe |
 | Seek ahead past the simulated ticks | 15,739 ms in the load window; 5,193.6 ms right after an input | the probe (reported, OD2) |
 | Look-ahead pace; cover | 336.04 ticks/s from load; 403.97 after an input; light probe's measured cover 33,526.6 ms | the probe |
 | A whole session's snapshots | 121, 27,300,109 bytes of a 64 MiB budget | the probe |
-| Engine state to screen, 1×, p95 | first visible change 2.9 ms; shown whole 108.9 ms | the probe |
+| Engine state to screen, 1×, p95 | first paint after the frame arrives 2.9 ms; shown whole 108.9 ms | the probe |
 | Time to interactive; LCP; CLS | 464.69 ms; 332 ms; 0.0011 loading, 0.0322 whole visit | the probe |
-| WASM, gzipped | 216,323 bytes | `gzip -c … \| wc -c` |
+| WASM, gzipped | 216,323 bytes | `gzip -c … \| wc -c` ([record](../perf/m1/measurements.md)) |
 
 ---
 
@@ -374,9 +381,11 @@ exists because the opposite happened, or nearly did.
   - the snapshot patches, as grids diverge.
 
   M2 designs each (the M2 spec).
-- **The look-ahead's cold start.** After every input it starts again from the horizon: about 18.6 s
-  (ESTIMATED) to cover the run on the desktop. Until it reaches a target, a seek there re-simulates
-  from its latest snapshot and shows its progress.
+- **The look-ahead's cold start.** After every input it starts again from the horizon. At the
+  403.97 ticks a second it managed on the desktop after the probe's input, the rest of the run from
+  that input's tick, 1,424, takes about 26 s (ESTIMATED), and a whole run about 30 s. A later input
+  leaves less to cover. Until the look-ahead reaches a target, a seek there re-simulates from its
+  latest snapshot and shows its progress.
 - **Maneuvering NEES** is 8.740: the filter is overconfident through turns and stops. IMM is the
   upgrade (spec §6.10), and no milestone owns it yet.
 - **Identity swaps between close vehicles.** JPDA or MHT is the upgrade (spec §6.10), unscheduled.
@@ -437,10 +446,13 @@ M2's partitions break.
 <details><summary><b>5. Your budget says 100 ms from engine state to screen, and "shown whole" misses it at 1×. Why not fix it?</b></summary>
 
 The view interpolates between the two latest frames, so a frame is shown whole one frame interval
-after it arrives: 100 ms at 1×. The first visible change comes at 2.9 ms p95; "shown whole" at
-108.9 ms p95. Fixing the second means extrapolating past the latest frame, which draws positions the
-engine never produced, a worse lie for a C2 display. So the owner judged the budget by the first visible
-change and kept "shown whole" as a reported figure (OD1), and the spec says so where the budget is.
+after it arrives: 100 ms at 1×. The first paint after the frame arrives comes at 2.9 ms p95, and
+"shown whole" at 108.9 ms p95. That first paint draws toward the new state: something that appears
+shows there, but motion has moved only one display frame's share of the tick. Fixing "shown whole"
+means extrapolating past the latest frame, which draws positions the engine never produced, a worse
+lie for a C2 display. So the owner judged the budget by the first visible change, which the probe
+measures as that first paint, and kept "shown whole" as a reported figure (OD1). The spec says so
+where the budget is.
 </details>
 
 <details><summary><b>6. How do you measure a laptop you cannot run your test harness on?</b></summary>
@@ -564,7 +576,8 @@ multi-hypothesis forecast.
   has received. That needs the station to merge coverage, which M2's coverage anti-entropy provides,
   and M1.5 reserves its place in the Layers panel.
 - **Why P2 outranked P1.** A display bug: the label printed the weight. Since `18ef332` labels follow
-  operations convention, P1 the highest weight, and the engine's weights are unchanged.
+  operations convention, P1 the highest weight, and the engine's weights are unchanged. The draw
+  form starts at P1 (high), the weight 2 that M1c's form sent (`bbf50a6`).
 </details>
 
 <details><summary><b>16. (The visitor's third question.) What happens when the mesh partitions, and what breaks first as you cut the message budget?</b></summary>
