@@ -29,8 +29,12 @@ export const AREA_PRIORITIES: readonly AreaPriority[] = AREA_WEIGHTS.map((weight
   name: RANK_NAMES[i],
 }));
 
-/** A drawn area's weight until the operator raises it: the lowest rank, P2 (normal). */
-export const DEFAULT_AREA_WEIGHT: number = AREA_WEIGHTS[AREA_WEIGHTS.length - 1];
+/**
+ * A drawn area's weight until the operator lowers it: the highest rank, P1 (high), the engine's
+ * weight 2 that the draw form sent at M1c. The input is a *priority* watch area (spec §7.5), and
+ * placing one far from the team should draw drones to it.
+ */
+export const DEFAULT_AREA_WEIGHT: number = AREA_WEIGHTS[0];
 
 /**
  * An area weight's displayed rank: `P1` for the highest weight in use, `P2` for the next. A weight

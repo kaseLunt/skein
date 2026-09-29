@@ -46,7 +46,7 @@ function Drawing({ session }: { session: SessionInfo }) {
   const setDrawing = useStore((s) => s.setDrawing);
   const [points, setPoints] = useState<Vec2[]>([]);
   const [closed, setClosed] = useState(false);
-  // The engine's weight for the area: P2 (normal) until the operator raises it (`priority.ts`).
+  // The engine's weight for the area: P1 (high) until the operator lowers it (`priority.ts`).
   const [weight, setWeight] = useState(DEFAULT_AREA_WEIGHT);
   const [name, setName] = useState('');
   const svg = useRef<SVGSVGElement>(null);

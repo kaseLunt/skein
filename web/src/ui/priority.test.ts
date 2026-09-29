@@ -11,8 +11,9 @@ describe('area priorities read as operations rank them: P1 is the highest weight
     expect([priorityLabel(2), priorityLabel(1)]).toEqual(['P1', 'P2']);
   });
 
-  test('a drawn area is P2 (normal) unless the operator raises it', () => {
-    expect(priorityLabel(DEFAULT_AREA_WEIGHT)).toBe('P2');
+  test("a drawn area is P1 (high), the engine's weight 2 that M1c's form sent, unless the operator lowers it", () => {
+    expect(DEFAULT_AREA_WEIGHT).toBe(2);
+    expect(priorityLabel(DEFAULT_AREA_WEIGHT)).toBe('P1');
   });
 
   test('a weight outside those in use shows as its weight: no rank is invented', () => {
