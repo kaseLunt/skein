@@ -150,8 +150,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
   await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
   await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
-  // Nothing played since the seek: the rate waits for a simulated second rather than span the jump (C7).
-  await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
+  // Nothing played since the seek: the rate waits for a simulated second rather than span the jump
+  // (C7), a dash where its figure goes, and the tooltip says when it is measured (#8).
+  await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
+  await expect(page.getByTestId('message-rate')).toHaveAttribute('title', /^Measured once 1 s has played since the start or the latest seek: /);
   // Truth: the evaluator's count, labelled as such.
   await page.keyboard.press('2');
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
@@ -194,7 +196,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.keyboard.press(',');
   await expect(speed.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
   // Still nothing played since the jumps: waiting. A simulated second played: the number again (C7).
-  await expect(page.getByTestId('message-rate')).toHaveText('msg/s·drone after 1 s played');
+  await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
   await page.evaluate(() => window.__skeinStore.getState().pause());

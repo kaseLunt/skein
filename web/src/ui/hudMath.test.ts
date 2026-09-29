@@ -14,6 +14,7 @@ import {
   heldTracks,
   messageRate,
   messageRateText,
+  messageRateTitle,
   newMessageHistory,
   nextUnheld,
   recordMessages,
@@ -184,9 +185,14 @@ describe('the message rate', () => {
     // it, tick 100. (2,000 − 500) messages in 15 s from 50 drones: 2 per drone-second.
     expect(messageRate(history, 50, 10)).toBe(2);
     expect(messageRate(history.slice(0, 1), 50, 10)).toBeNull();
-    // Before a simulated second has played (after a seek), the figure says it is waiting (C7).
-    expect(messageRateText(null)).toBe('msg/s·drone after 1 s played');
+    // Before a simulated second has played (after a seek), a dash where the figure goes, as a
+    // readout with no value yet, and the tooltip says when it is measured (C7, cold visitor #8).
+    expect(messageRateText(null)).toBe('— msg/s·drone');
     expect(messageRateText(2)).toBe('2.0 msg/s·drone');
+    expect(messageRateTitle(null)).toBe(
+      'Measured once 1 s has played since the start or the latest seek: messages each drone sends per second, over the last 10 simulated seconds played',
+    );
+    expect(messageRateTitle(2)).toBe('Messages each drone sends per second, over the last 10 simulated seconds played since the start or the latest seek');
     expect(messageRate([{ tick: 0, messages: 0 }, { tick: 5, messages: 9 }], 50, 10)).toBeNull();
   });
 
@@ -222,7 +228,7 @@ describe('the message rate across seeks (C7: it invents no number)', () => {
     recordMessages(h, frame(8900, 89_000, true), 2);
     recordMessages(h, frame(9000, 90_000), 3);
     expect(rate(h)).toBeNull();
-    expect(messageRateText(rate(h))).toBe('msg/s·drone after 1 s played');
+    expect(messageRateText(rate(h))).toBe('— msg/s·drone');
     // Half a second played: still waiting. A whole second: the number, over what was played since.
     play(h, 9005, 9005, 3);
     expect(rate(h)).toBeNull();

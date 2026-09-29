@@ -276,9 +276,19 @@ export function messageRate(history: MessageSample[], drones: number, tickHz: nu
 /**
  * The message rate as the HUD prints it: per drone-second to a tenth, or, until a simulated second
  * has played since the start or the latest seek (`recordMessages` starts the samples afresh at each,
- * forward or back), that it is waiting for one: a dash read as broken, and a figure across the jump
- * would be invented (C7).
+ * forward or back), a dash where the figure goes, as an instrument shows a value not measured yet:
+ * a figure across the jump would be invented (C7). The words that stood there instead
+ * ("msg/s·drone after 1 s played") read as a broken string (cold visitor #8); the tooltip says when
+ * it is measured (`messageRateTitle`).
  */
 export function messageRateText(perDrone: number | null): string {
-  return perDrone === null ? 'msg/s·drone after 1 s played' : `${perDrone.toFixed(1)} msg/s·drone`;
+  return `${perDrone === null ? '—' : perDrone.toFixed(1)} msg/s·drone`;
+}
+
+/** The message rate's tooltip: what it counts, and while it waits, first, when it is measured. */
+export function messageRateTitle(perDrone: number | null): string {
+  const what = `messages each drone sends per second, over the last ${RATE_WINDOW_S} simulated seconds played`;
+  return perDrone === null
+    ? `Measured once 1 s has played since the start or the latest seek: ${what}`
+    : `${what[0].toUpperCase()}${what.slice(1)} since the start or the latest seek`;
 }

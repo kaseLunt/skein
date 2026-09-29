@@ -7,7 +7,6 @@ import {
   type FigureSample,
   type FleetCounts,
   type MessageHistory,
-  RATE_WINDOW_S,
   custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
@@ -17,6 +16,7 @@ import {
   heldTracks,
   messageRate,
   messageRateText,
+  messageRateTitle,
   newMessageHistory,
   nextUnheld,
   recordMessages,
@@ -207,9 +207,7 @@ export function Hud() {
       <span
         className="message-rate"
         data-testid="message-rate"
-        title={`Messages each drone sends per second, over the last ${RATE_WINDOW_S} simulated seconds played since the start or the latest seek${
-          f.perDrone === null ? ': shown once one simulated second has played' : ''
-        }`}
+        title={messageRateTitle(f.perDrone)}
       >
         {messageRateText(f.perDrone)}
       </span>
