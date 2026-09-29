@@ -73,10 +73,12 @@ steps:
    instance buffers. The symbol writer also records where each symbol landed on screen (`marks`),
    which picking and labels use.
 4. **Labels.** The label layer turns the marks into label requests and runs the solver (§4).
-5. **DOM figures.** HUD and panel figures are sampled at a fixed rate with
-   [`useSampled`](../../web/src/ui/useSampled.ts#L10): the clock at 4 Hz, and every other figure at
-   [`FIGURE_HZ`](../../web/src/ui/rates.ts#L13) = 2 Hz, the one place that rate is written.
-   React re-renders a few times a second, not every frame.
+5. **DOM figures.** HUD and panel figures are sampled at
+   [`FIGURE_HZ`](../../web/src/ui/rates.ts#L13) = 2 Hz with
+   [`useSampled`](../../web/src/ui/useSampled.ts#L10). The mission clock is one sample at
+   [`CLOCK_HZ`](../../web/src/ui/rates.ts#L20) = 4 Hz ([`clock.ts`](../../web/src/ui/clock.ts)),
+   shown by the HUD, the timeline and a seek's status alike (M1d). `rates.ts` is the one place
+   either rate is written. React re-renders a few times a second, not every frame.
 
 Everything a layer draws comes from the same display frame, so a label, its symbol, its link and the
 pick radius agree on where an entity is.

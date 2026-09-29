@@ -418,7 +418,8 @@ async function interactions() {
     const [v, l] = await shown;
     scrubVisible.push(v - t0);
     scrubLanded.push(l - t0);
-    // Let go of the thumb, as a pointer would: the slider follows the timeline again.
+    // Let go of the thumb, as a pointer would. Nothing waits on the release: the slider shows the one
+    // clock (`clock.ts`), which read the seek's target at once and holds it until the seek lands.
     slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
   }
   const command = await repeat(5, async () => {
