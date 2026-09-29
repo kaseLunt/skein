@@ -86,6 +86,13 @@ test('@capture the operator view', async ({ page }) => {
   await page.keyboard.press('2');
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth.png') });
+  // The Truth lens in 3D perspective: the ghosts and their error lines on the terrain, for an audit
+  // by eye of the ghost in 3D (rule 2; readability audit D5). Back to the map at the same scale.
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth-3d.png') });
+  await page.keyboard.press('m');
+  await page.waitForTimeout(1000);
   // View as the first custodian, selected (its held tracks at full strength), then with nothing selected.
   const viewed = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
