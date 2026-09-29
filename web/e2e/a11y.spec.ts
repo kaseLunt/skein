@@ -33,42 +33,84 @@ async function open(page: Page): Promise<void> {
   });
 }
 
+/** One state to check: how to reach it, waiting until the page shows it, and the least text it must check. */
+interface Scene {
+  name: string;
+  show: () => Promise<void>;
+  /**
+   * Text nodes it must check, about ten under what it checks here, so a scene whose panel or list did
+   * not render cannot pass: the map alone checks 17 or 18 (the HUD and the timeline), and the scenes
+   * with the panel or the keys list 40, 41, 41 and 66.
+   */
+  floor: number;
+}
+
 test('text contrast meets WCAG AA on the running app: the map, a selected drone and track, Truth, the keys list', async ({ page }) => {
   // About 22 s here alone and 39 s beside the probe (the 'after' project runs both at once); CI runs
   // the browser suites about 3.6 times slower, so about 140 s.
   test.setTimeout(240_000);
   await open(page);
-  const scenes: [string, () => Promise<unknown>][] = [
-    ['map', async () => {}],
-    [
-      'drone selected',
-      () =>
-        page.evaluate((drone) => {
+  const panel = page.getByTestId('panel');
+  const scenes: Scene[] = [
+    { name: 'map', floor: 11, show: async () => {} },
+    {
+      name: 'drone selected',
+      floor: 31,
+      show: async () => {
+        const id = await page.evaluate((drone) => {
           const s = (window as unknown as Win).__skeinStore.getState();
-          s.select({ kind: 'drone', id: s.curr!.links[drone] });
-        }, LINK.drone),
-    ],
-    [
-      'track selected',
-      () =>
-        page.evaluate((link) => {
+          const id = s.curr!.links[drone];
+          s.select({ kind: 'drone', id });
+          return id;
+        }, LINK.drone);
+        await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
+        // The panel explains the drone once its query answers.
+        await expect(page.getByTestId('reason')).toBeVisible();
+      },
+    },
+    {
+      name: 'track selected',
+      floor: 31,
+      show: async () => {
+        const key = await page.evaluate((link) => {
           const s = (window as unknown as Win).__skeinStore.getState();
-          s.select({ kind: 'track', origin: s.curr!.links[link.origin], seq: s.curr!.links[link.seq] });
-        }, LINK),
-    ],
-    ['truth', () => page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('truth'))],
-    ['keys list', () => page.keyboard.press('?')],
+          const origin = s.curr!.links[link.origin];
+          const seq = s.curr!.links[link.seq];
+          s.select({ kind: 'track', origin, seq });
+          return `track:${origin}.${seq}`;
+        }, LINK);
+        await expect(panel).toHaveAttribute('data-selected', key);
+        await expect(page.getByTestId('custody-count')).toBeVisible();
+      },
+    },
+    {
+      name: 'truth',
+      floor: 31,
+      show: async () => {
+        await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('truth'));
+        await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+      },
+    },
+    {
+      name: 'keys list',
+      floor: 56,
+      show: async () => {
+        await page.keyboard.press('?');
+        await expect(page.getByTestId('keys')).toBeVisible();
+      },
+    },
   ];
   const failures: string[] = [];
-  for (const [name, set] of scenes) {
-    await set();
-    await page.waitForTimeout(700);
+  for (const { name, show, floor } of scenes) {
+    await show();
+    // Then the paint that shows it: axe reads the page on screen.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
     const r = await new AxeBuilder({ page }).withRules(['color-contrast']).analyze();
     const checked = r.passes.reduce((n, p) => n + p.nodes.length, 0);
     const unread = r.incomplete.reduce((n, p) => n + p.nodes.length, 0);
     console.log(JSON.stringify({ scene: name, checked, unread, violations: r.violations.reduce((n, v) => n + v.nodes.length, 0) }));
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
-    expect(checked, name).toBeGreaterThan(10);
+    expect(checked, name).toBeGreaterThanOrEqual(floor);
     for (const v of r.violations) for (const n of v.nodes) failures.push(`${name}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
   }
   expect(failures).toEqual([]);
