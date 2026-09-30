@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 // Checks regenerated metrics summaries against the committed ones. Every value in an OLD summary must
 // be equal in the NEW one, unless its dotted path starts with a --may-change prefix; new keys are
-// allowed. Only the files in OLD_DIR are compared. It proves a change moved only the figures it names.
+// allowed. Only the files in OLD_DIR are compared, and each must exist in NEW_DIR. It fails when
+// either directory holds no summaries, so an empty comparison cannot pass. It proves a change moved
+// only the figures it names.
 // Usage: node tools/metrics/unchanged.mjs OLD_DIR NEW_DIR [--may-change a,b.c,…]
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -19,8 +21,17 @@ function walk(a, b, path, file) {
     for (const k of Object.keys(a)) walk(a[k], b[k], Array.isArray(a) ? `${path}[${k}]` : path ? `${path}.${k}` : k, file);
   } else if (a !== b) diffs.push(`${file}: ${path}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
 }
-const files = readdirSync(oldDir).filter((f) => f.endsWith('.json'));
-for (const f of files) walk(JSON.parse(readFileSync(join(oldDir, f), 'utf8')), JSON.parse(readFileSync(join(newDir, f), 'utf8')), '', f);
+const summaries = (dir) => readdirSync(dir).filter((f) => f.endsWith('.json'));
+const files = summaries(oldDir);
+const fresh = summaries(newDir);
+if (!files.length || !fresh.length) {
+  console.error(`nothing to compare: ${files.length} summaries in ${oldDir}, ${fresh.length} in ${newDir}`);
+  process.exit(1);
+}
+for (const f of files) {
+  if (!fresh.includes(f)) diffs.push(`${f}: missing from ${newDir}`);
+  else walk(JSON.parse(readFileSync(join(oldDir, f), 'utf8')), JSON.parse(readFileSync(join(newDir, f), 'utf8')), '', f);
+}
 if (diffs.length) {
   console.error(`${diffs.length} figure(s) changed that the change does not name:\n${diffs.slice(0, 40).join('\n')}`);
   process.exit(1);
