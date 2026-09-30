@@ -7,7 +7,7 @@ import { ACTIVITY_CODE } from './transport/frame';
 import { newLabelState } from './ui/LabelLayer';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
-import { timeStateText } from './ui/hudMath';
+import { timeStateText, timeStateWords } from './ui/hudMath';
 import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
 
 /*
@@ -218,6 +218,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       formatClock(3100, 10),
       `${formatClock(3100, 10)} / ${formatSpan(12_000, 10)}`,
       formatClock(599_990, 10),
+      // The time chip's head in replay, a clock too (`REPLAY · head T+07:40`), set in Mono beside the HUD's.
+      timeStateWords({ kind: 'replay', head: 4600 }, 10).head!,
       // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
       droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
       trackLabel(12, 3, 0, true, false).line1,
@@ -226,9 +228,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'D12', 'T12.3', 'V12', 'GS']);
-    // The time chip beside the HUD's clock is set in Sans, but carries a clock (`REPLAY · head T+07:40`): its words draw
-    // in either face, so its figures could be set in Mono as the clocks are.
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T12.3', 'V12', 'GS']);
+    // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
+    // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
     expect(chip).toEqual(['AT HEAD', 'REPLAY · head T+999:59', 'RUN COMPLETE']);
     expect(chip.flatMap((t) => [...outsideFace(t, 'sans'), ...outsideFace(t, 'mono')])).toEqual([]);

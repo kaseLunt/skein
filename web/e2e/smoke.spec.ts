@@ -2025,9 +2025,27 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   const chip = page.getByTestId('time-chip');
   await expect(chip).toHaveText('AT HEAD');
   await expect(page.getByTestId('head-mark')).toHaveCount(0);
-  await page.evaluate(() => window.__skeinStore.getState().seek(1000));
+  /**
+   * After `act` (a seek back to 1,000, or a click on the chip), the chip and the head mark in the first frame whose clock
+   * reads `clock`: one sample of the clock (C1) moves all three together, so they never contradict each other.
+   */
+  const firstFrame = (act: 'back' | 'chip', clock: string) =>
+    page.evaluate(
+      async ({ act, clock }) => {
+        const q = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`);
+        if (act === 'back') void window.__skeinStore.getState().seek(1000);
+        else q('time-chip')!.click();
+        for (let i = 0; i < 600; i++) {
+          await new Promise((resolve) => requestAnimationFrame(resolve));
+          if (q('clock')!.textContent === clock) return { chip: q('time-chip')!.textContent, mark: q('head-mark') !== null };
+        }
+        return null;
+      },
+      { act, clock },
+    );
+  expect(await firstFrame('back', 'T+01:40')).toEqual({ chip: 'REPLAY · head T+05:00', mark: true });
   await expect(chip).toHaveText('REPLAY · head T+05:00');
-  await expect(page.getByTestId('head-mark')).toHaveCount(1);
+  await expect(chip).toHaveAttribute('aria-disabled', 'false');
   // The mark stands where the slider's thumb would for the head, as the event strip places a tick (`stripX`).
   const [slider, mark, duration] = await Promise.all([
     page.getByRole('slider', { name: 'Simulation time' }).boundingBox(),
@@ -2035,9 +2053,18 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
     page.evaluate(() => window.__skeinStore.getState().session!.durationTicks),
   ]);
   expect(Math.abs(mark!.x + mark!.width / 2 - (slider!.x + stripX(3000, duration, slider!.width, THUMB_PX)))).toBeLessThanOrEqual(1);
-  await chip.click();
+  // From the keyboard: Enter goes back to the head, and the chip keeps the focus, one button that now says AT HEAD.
+  await chip.focus();
+  await page.keyboard.press('Enter');
   await expect(chip).toHaveText('AT HEAD');
+  await expect(chip).toBeFocused();
+  await expect(chip).toHaveAttribute('aria-disabled', 'true');
   await expect(page.getByTestId('clock')).toHaveText('T+05:00');
+  await expect(page.getByTestId('head-mark')).toHaveCount(0);
+  // A click: the frame that shows the clock at the head shows the chip AT HEAD and no mark, never REPLAY beside T+05:00.
+  await page.evaluate(() => window.__skeinStore.getState().seek(1000));
+  await expect(chip).toHaveText('REPLAY · head T+05:00');
+  expect(await firstFrame('chip', 'T+05:00')).toEqual({ chip: 'AT HEAD', mark: false });
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
   await expect(chip).toHaveText('RUN COMPLETE');
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();

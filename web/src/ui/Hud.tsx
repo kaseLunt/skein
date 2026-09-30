@@ -1,12 +1,14 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
-import { timelineTick, useStore } from '../state/store';
-import { useClockTick } from './clock';
+import { useStore } from '../state/store';
+import { useClockTick, useTimeState } from './clock';
 import { formatClock } from './format';
 import {
   type FigureSample,
   type FleetCounts,
+  HEAD_AT,
   type MessageHistory,
+  type TimeState,
   custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
@@ -21,14 +23,12 @@ import {
   newMessageHistory,
   nextUnheld,
   recordMessages,
-  sameTimeState,
-  timeState,
-  timeStateText,
+  timeStateWords,
   unheldTracks,
 } from './hudMath';
 import { ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
-import { CLOCK_HZ, FIGURE_HZ } from './rates';
+import { FIGURE_HZ } from './rates';
 import { shallowEqual, useSampled } from './useSampled';
 
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
@@ -124,30 +124,41 @@ export function selectNextUnheld(): void {
   s.select({ kind: 'track', origin: t.origin, seq: t.seq });
 }
 
+/** What the time chip's tooltip says in each state. */
+const CHIP_TITLE: Readonly<Record<TimeState['kind'], string>> = {
+  head: 'At the head: the latest tick played',
+  replay: 'Back to the head, the latest tick played',
+  complete: 'The run is complete: its last tick is played',
+};
+
 /**
  * The time chip (design §4.3, F9): `AT HEAD` while the playhead is at the head, the latest tick played; `REPLAY · head
- * T+07:40` behind it, a click returning there; `RUN COMPLETE` at the end. The playhead and the head are read in one
- * sample at the clock's rate, so the chip never flickers to REPLAY while playback runs at the head.
+ * T+07:40` behind it, a click returning there; `RUN COMPLETE` at the end. Its state is the clock's (`useTimeState`),
+ * read in the same sample as the clock beside it, so the two never contradict each other, and the chip never flickers to
+ * REPLAY while playback runs at the head. One button in every state, `aria-disabled` but behind the head, as the custody
+ * figure is when inert: going back to the head changes its words in place, and the keyboard focus stays on it. The
+ * state is in capitals, tracked; the head's time, a clock, is set in Mono as the clock beside it.
  */
 function TimeChip() {
   const hz = useStore((s) => s.session?.tickHz ?? 10);
-  const landings = useStore((s) => s.seeks);
-  const state = useSampled(
-    () => {
-      const s = useStore.getState();
-      return timeState(timelineTick(s), s.horizon, s.session?.durationTicks ?? Infinity);
-    },
-    CLOCK_HZ,
-    sameTimeState,
-    landings,
-  );
-  const text = timeStateText(state, hz);
-  if (state.kind !== 'replay') return <span className={`time-chip ${state.kind}`} data-testid="time-chip">{text}</span>;
-  const head = state.head;
+  const state = useTimeState();
+  const words = timeStateWords(state, hz);
+  const replay = state.kind === 'replay';
+  const back = () => {
+    if (state.kind === 'replay') void useStore.getState().seek(state.head);
+  };
   return (
-    <button type="button" className="time-chip replay" data-testid="time-chip" title="Back to the head, the latest tick played" onClick={() => void useStore.getState().seek(head)}>
-      {text}
-      <ChevronRightIcon />
+    <button type="button" className={`time-chip ${state.kind}`} data-testid="time-chip" aria-disabled={!replay} title={CHIP_TITLE[state.kind]} onClick={back}>
+      <span>
+        <span className="caps">{words.state}</span>
+        {words.head !== null && (
+          <>
+            {HEAD_AT}
+            <span className="mono">{words.head}</span>
+          </>
+        )}
+      </span>
+      {replay && <ChevronRightIcon />}
     </button>
   );
 }

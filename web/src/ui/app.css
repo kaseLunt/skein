@@ -91,9 +91,11 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /*
  * The mission clock (TR2) with its play state and rate, and the time chip (F9): one group, each on the type ramp. The
  * chip is 12/16 type, 20 px tall with its padding: quiet at the head and at the end, in full ink when it can be clicked.
+ * Only its capitals are tracked; the head's time is in Mono, as the clock beside it.
  */
 .status-strip .mission-time { display: inline-flex; gap: 12px; align-items: center; font-size: 13px; line-height: 18px; }
-.time-chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: none; border-radius: 2px; background: var(--panel-raised); color: var(--muted); font-size: 12px; line-height: 16px; letter-spacing: 0.08em; }
+.time-chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: none; border-radius: 2px; background: var(--panel-raised); color: var(--muted); font-size: 12px; line-height: 16px; cursor: default; }
+.time-chip .caps { letter-spacing: 0.08em; }
 .time-chip.replay { color: var(--text); cursor: pointer; }
 .time-chip.replay:hover { background: var(--line); }
 /* The tool rail (design §3.1): 20 px icons in 40 px buttons, quiet until pressed; its type on the ramp for M1.5c's badges. */
@@ -259,8 +261,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .scrub input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc(2px - var(--thumb) / 2); border-radius: 50%; background: var(--control); }
 .scrub input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--control) var(--played), var(--line) var(--played)); }
 .scrub input[type='range']::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: none; border-radius: 50%; background: var(--control); }
-/* In replay, the head on the slider (build notes §4.1): a 2 px mark where the latest tick played stands. */
-.scrub .head-mark { position: absolute; top: 14px; width: 2px; height: var(--thumb); left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--head) - 1px); background: var(--control); pointer-events: none; }
+/* In replay, the head on the slider (build notes §4.1): a mark, a rule wide (`--line-rule`), where the latest tick played stands. */
+.scrub .head-mark { position: absolute; top: 14px; width: var(--line-rule); height: var(--thumb); left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--head) - var(--line-rule) / 2); background: var(--control); pointer-events: none; }
 /* The event strip: the simulated span as a band, the marks over it. */
 .event-strip { position: relative; height: 12px; }
 .event-strip.over-mark { cursor: pointer; }

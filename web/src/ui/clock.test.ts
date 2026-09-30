@@ -2,6 +2,7 @@ import { expect, test } from 'vitest';
 import { useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
 import { clock } from './clock';
+import type { TimeState } from './hudMath';
 
 const at = (tick: number, preview = false): Frame => {
   const none = new Float32Array(0);
@@ -27,6 +28,27 @@ test('every reader of the clock gets the same sample: where the timeline stands,
   expect(heard).toHaveLength(4);
   offA();
   offB();
+});
+
+test('the time state is read in the same sample: a seek behind the head tells the readers once, the tick and REPLAY together', () => {
+  // At the head (the worker's horizon), paused; the run's length unknown here, so it never ends.
+  useStore.setState({ curr: at(3000), seekTo: null, seekSince: null, horizon: 3000, session: null });
+  const heard: [number, TimeState][] = [];
+  const off = clock.subscribe(() => heard.push([clock.read(), clock.time()]));
+  expect(clock.time()).toEqual({ kind: 'head' });
+  // A seek back starts: the clock, the chip and the head mark all move with it, at once and in one notification.
+  useStore.setState({ seekTo: 1000 });
+  expect(heard).toEqual([[1000, { kind: 'replay', head: 3000 }]]);
+  // The tick moves on, the state does not: the same object, so its readers do not re-render for it.
+  const replay = clock.time();
+  useStore.setState({ seekTo: 1100 });
+  expect(heard).toHaveLength(2);
+  expect(clock.time()).toBe(replay);
+  // Back to the head, as the chip's click seeks: one notification again, the tick and AT HEAD together.
+  useStore.setState({ seekTo: 3000 });
+  expect(heard[2]).toEqual([3000, { kind: 'head' }]);
+  off();
+  useStore.setState({ seekTo: null, horizon: 0 });
 });
 
 test('a seek that starts or lands is read at once, a slider drag included, with its status from the same sample', () => {

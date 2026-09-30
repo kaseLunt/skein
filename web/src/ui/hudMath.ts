@@ -297,12 +297,14 @@ export function messageRateTitle(perDrone: number | null): string {
 /**
  * Where the playhead stands against the run (design §4.3, F9): at the head, behind it, or at the run's end. The head is
  * the latest tick the timeline has simulated (`horizon`: the worker's, never the look-ahead's), which playback reaches
- * as it plays: behind it the run replays what was recorded, and an input there branches.
+ * as it plays: behind it the run replays what was recorded, and an input there branches. The run is complete only once
+ * the head is at its end too: a seek to the end still simulating is at the head, which moves with it, and Draw stays on
+ * until it lands (`runEnded`).
  */
 export type TimeState = { kind: 'head' } | { kind: 'replay'; head: number } | { kind: 'complete' };
 
 export function timeState(tick: number, horizon: number, duration: number): TimeState {
-  if (tick >= duration) return { kind: 'complete' };
+  if (tick >= duration && horizon >= duration) return { kind: 'complete' };
   return tick < horizon ? { kind: 'replay', head: horizon } : { kind: 'head' };
 }
 
@@ -311,9 +313,19 @@ export function sameTimeState(a: TimeState, b: TimeState): boolean {
   return a.kind === b.kind && (a.kind !== 'replay' || (b.kind === 'replay' && a.head === b.head));
 }
 
+/** What joins `REPLAY` to the head's time in the chip. */
+export const HEAD_AT = ' · head ';
+
+/** The chip's words in their parts: the state, in capitals, and in replay the head's time, a clock (`REPLAY`, `T+07:40`). */
+export function timeStateWords(s: TimeState, hz: number): { state: string; head: string | null } {
+  if (s.kind === 'replay') return { state: 'REPLAY', head: formatClock(s.head, hz) };
+  return { state: s.kind === 'complete' ? 'RUN COMPLETE' : 'AT HEAD', head: null };
+}
+
 /** The chip's words: `AT HEAD`, `REPLAY · head T+07:40` or `RUN COMPLETE`. */
 export function timeStateText(s: TimeState, hz: number): string {
-  return s.kind === 'complete' ? 'RUN COMPLETE' : s.kind === 'replay' ? `REPLAY · head ${formatClock(s.head, hz)}` : 'AT HEAD';
+  const w = timeStateWords(s, hz);
+  return w.head === null ? w.state : `${w.state}${HEAD_AT}${w.head}`;
 }
 
 /**

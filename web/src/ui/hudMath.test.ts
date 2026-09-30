@@ -22,6 +22,7 @@ import {
   sameTimeState,
   timeState,
   timeStateText,
+  timeStateWords,
   unheldTracks,
 } from './hudMath';
 
@@ -285,10 +286,17 @@ test('the time chip: at the head, behind it, at the end of the run (design §4.3
   expect([timeState(3000, 3000, 12000), timeState(3200, 3000, 12000)]).toEqual([{ kind: 'head' }, { kind: 'head' }]);
   expect(timeState(1800, 3100, 12000)).toEqual({ kind: 'replay', head: 3100 });
   expect(timeState(12000, 12000, 12000)).toEqual({ kind: 'complete' });
+  // A seek to the end still simulating: the run is not complete until the head is there too (Draw is still on).
+  expect(timeState(12000, 8000, 12000)).toEqual({ kind: 'head' });
   expect([{ kind: 'head' } as const, { kind: 'replay', head: 4600 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10))).toEqual([
     'AT HEAD',
     'REPLAY · head T+07:40',
     'RUN COMPLETE',
+  ]);
+  // In its parts: the state in capitals, tracked; in replay the head's time, a clock, set in Mono as the clock beside it.
+  expect([{ kind: 'head' } as const, { kind: 'replay', head: 4600 } as const].map((s) => timeStateWords(s, 10))).toEqual([
+    { state: 'AT HEAD', head: null },
+    { state: 'REPLAY', head: 'T+07:40' },
   ]);
   // The chip re-renders only when what it shows changes: another head behind is another chip.
   expect([

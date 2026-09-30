@@ -39,9 +39,10 @@ interface Scene {
   name: string;
   show: () => Promise<void>;
   /**
-   * Text nodes it must check, about ten under what it checks here, so a scene whose panel or list did
-   * not render cannot pass: the map alone checks 17 or 18 (the HUD and the timeline), and the scenes
-   * with the panel or the keys list 40, 41, 41 and 66.
+   * Text nodes it must check, well under what it checks here (each scene logs its count), so a scene
+   * whose panel or list did not render cannot pass: the map alone checks the status strip and the
+   * timeline, and the scenes with the panel or the keys list about twice or three times as many. A
+   * floor is a lower bound: new text in the strip or the timeline raises the counts, not the floors.
    */
   floor: number;
   /** Where to check, when not the whole page: a notice is checked within its region, fast. */
