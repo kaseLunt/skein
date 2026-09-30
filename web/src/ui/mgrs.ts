@@ -111,7 +111,9 @@ export function localText(e: number, n: number): string {
 
 /**
  * The cursor readout's words (F12): the ground and its elevation above sea level, or a dash off the map. With no UTM frame
- * (`frame` null) the ground reads in the tile's own metres (`localText`), whatever the format asks.
+ * (`frame` null) the ground reads in the tile's own metres (`localText`), whatever the format asks. Past the lettered
+ * grid (the ring of a tile near its range's edge) the reference is a dash and the elevation still reads, `— · 612 m`,
+ * unlike the bare dash off the map; latitude and longitude still read there (Task 7 review M5).
  */
 export function readoutText(e: number, n: number, heightM: number, frame: UtmFrame | null, format: CoordFormat): string {
   if (Number.isNaN(heightM)) return '—';

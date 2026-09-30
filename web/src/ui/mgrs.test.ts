@@ -34,6 +34,16 @@ describe('grid references (design §4.3 F12, TR2; build notes §5)', () => {
     expect(gridText(0, 0, { epsg: 32611, origin_easting: 0, origin_northing: -5 }, 'mgrs')).toBe('—');
   });
 
+  test('the readout past the lettered grid: a dash for the reference, the elevation still read, and latitude and longitude still given (Task 7 review M5)', () => {
+    // A tile whose east edge stands 1 m short of 900,000 m: its ring runs past the last column.
+    const east = { ...FRAME, origin_easting: 900_000 - 10_230 - 1 };
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'mgrs')).toBe('— · 612 m');
+    // Near 900,000 m in zone 11, the zone's east side: about 112.5° W.
+    expect(readoutText(10_230 + 5_000, 5115, 612.4, east, 'latlon')).toMatch(/^36\.\d{5}° N 112\.\d{5}° W · 612 m$/);
+    // Off the map, the dash alone.
+    expect(readoutText(10_230 + 5_000, 5115, Number.NaN, east, 'mgrs')).toBe('—');
+  });
+
   test("the inverse transverse Mercator matches GDAL's within 1e-8 degrees over the ring", () => {
     const ref = JSON.parse(readFileSync(new URL('./fixtures/utm-reference.json', import.meta.url), 'utf8')) as { epsg: number; points: { e: number; n: number; lat: number; lon: number }[] };
     expect([ref.epsg, ref.points.length]).toEqual([32611, 25]);

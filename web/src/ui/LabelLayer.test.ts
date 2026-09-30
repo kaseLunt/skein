@@ -783,13 +783,23 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
   });
 
   test("yields to an area label: with room for one label there, the area's takes it, whichever is added first", () => {
-    const st = newLabelState(measure);
-    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
-    addAreaLabels(st, [{ text: 'Junction watch · P1', e: 150, n: 750, u: 0, pending: false }], mapCamera(), 800, 600);
-    // A strip 40 px high from the corner's column rightward: one label's row, and only right of the anchor.
-    placeLabels(st, 800, 600, { left: 50, top: 30, right: 800, bottom: 70 });
-    expect([st.b.slot[at(st, KEY.area)], st.b.slot[at(st, KEY.boundary)]]).toEqual([0, -1]);
+    for (const boundaryFirst of [true, false]) {
+      const st = newLabelState(measure);
+      collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+      const area = () => addAreaLabels(st, [{ text: 'Junction watch · P1', e: 150, n: 750, u: 0, pending: false }], mapCamera(), 800, 600);
+      const boundary = () => addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+      // Added first, the boundary label would take the place on a tie (the solver keeps the order of equal priorities).
+      if (boundaryFirst) {
+        boundary();
+        area();
+      } else {
+        area();
+        boundary();
+      }
+      // A strip 40 px high from the corner's column rightward: one label's row, and only right of the anchor.
+      placeLabels(st, 800, 600, { left: 50, top: 30, right: 800, bottom: 70 });
+      expect([st.b.slot[at(st, KEY.area)], st.b.slot[at(st, KEY.boundary)]], boundaryFirst ? 'boundary added first' : 'area added first').toEqual([0, -1]);
+    }
   });
 
   test('ranks below every label the layer adds, one the selection dims too, so it hides first', () => {
