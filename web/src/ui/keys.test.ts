@@ -90,7 +90,7 @@ describe('the event keys say where they land, in the timeline, not over the stag
   test('] jumps to the next event and says what it landed on in the jump line; the stage notice stays clear', () => {
     press(']');
     expect(useStore.getState().seekTo).toBe(400);
-    expect(useStore.getState().jumpNote).toBe('Jumped to 00:40 · D3 → D12 · T3.0');
+    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
     expect(useStore.getState().toast).toBeNull();
   });
 

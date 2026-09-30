@@ -2,7 +2,8 @@ import { type CSSProperties, useEffect } from 'react';
 import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
 import { useClockTick } from './clock';
 import { EventStrip } from './EventStrip';
-import { formatClock } from './format';
+import { formatClock, formatSpan } from './format';
+import { timeState } from './hudMath';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
 import { CLOCK_HZ } from './rates';
 import { THUMB_PX, jumpNotice, nextEvent, noNextEvent, prevEvent } from './timelineMath';
@@ -60,6 +61,11 @@ interface Sampled {
   horizon: number;
   hasNext: boolean;
   hasPrev: boolean;
+  /**
+   * In replay, the head the slider marks (`timeState`), else null: read with the playhead in one sample, as the time
+   * chip reads it, so the mark never stands on the thumb while playback runs at the head.
+   */
+  head: number | null;
 }
 
 /**
@@ -81,7 +87,13 @@ export function Timeline() {
       const s = useStore.getState();
       const at = timelineTick(s);
       const hz = s.session?.tickHz ?? 10;
-      return { horizon: s.horizon, hasNext: nextEvent(s.events, at) !== null, hasPrev: prevEvent(s.events, at, hz) !== null };
+      const state = timeState(at, s.horizon, s.session?.durationTicks ?? Infinity);
+      return {
+        horizon: s.horizon,
+        hasNext: nextEvent(s.events, at) !== null,
+        hasPrev: prevEvent(s.events, at, hz) !== null,
+        head: state.kind === 'replay' ? state.head : null,
+      };
     },
     CLOCK_HZ,
     shallowEqual,
@@ -121,10 +133,13 @@ export function Timeline() {
           aria-valuetext={formatClock(tick, session.tickHz)}
           onChange={(e) => void seek(Number(e.target.value))}
         />
+        {t.head !== null && (
+          <span className="head-mark" data-testid="head-mark" style={{ '--head': Math.min(1, t.head / session.durationTicks).toFixed(4) } as CSSProperties} aria-hidden="true" />
+        )}
         <JumpNote />
       </div>
       <span className="clock mono" data-testid="timeline-clock">
-        {formatClock(tick, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}
+        {formatClock(tick, session.tickHz)} / {formatSpan(session.durationTicks, session.tickHz)}
       </span>
       <div className="segmented" role="group" aria-label="Playback speed">
         {RATES.map((r) => (

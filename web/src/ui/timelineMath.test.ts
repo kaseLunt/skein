@@ -17,12 +17,12 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   });
 
   test('a jump says what it landed on: the time and the first marked event there, and how many more (C6)', () => {
-    // "Jumped to": never read as the strip's hover tip, which names a mark as `00:40 · …` (rule 4).
-    expect(jumpNotice(events, 400, 10)).toBe('Jumped to 00:40 · D3 → D12 · T3.0');
+    // "Jumped to": never read as the strip's hover tip, which names a mark as `T+00:40 · …` (rule 4).
+    expect(jumpNotice(events, 400, 10)).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
     const two: SimEvent[] = [...events, { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 } } } }];
-    expect(jumpNotice(two, 900, 10)).toBe('Jumped to 01:30 · T1.2 dropped (and 1 more)');
+    expect(jumpNotice(two, 900, 10)).toBe('Jumped to T+01:30 · T1.2 dropped (and 1 more)');
     // A rename at the tick is not a mark: only the time.
-    expect(jumpNotice(events, 700, 10)).toBe('Jumped to 01:10');
+    expect(jumpNotice(events, 700, 10)).toBe('Jumped to T+01:10');
   });
 
   test('the legend names every mark the strip draws', () => {

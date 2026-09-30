@@ -83,7 +83,7 @@ describe('the store', () => {
     expect(useStore.getState().horizon).toBe(3000);
     // An input at 1,500 is behind the worker's horizon: it branches, and the notice says so.
     applyBranch([], 1500);
-    expect(useStore.getState().toast).toBe('Timeline branched at 02:30; the earlier future is discarded');
+    expect(useStore.getState().toast).toBe('Timeline branched at T+02:30; the earlier future is discarded');
     expect(useStore.getState().horizon).toBe(1500);
   });
 
@@ -109,7 +109,7 @@ describe('the store', () => {
     // Well before the horizon: 1,000 to 3,000 is gone.
     const kept = [renamed(900, [1, 1], [1, 2])];
     applyBranch(kept, 1000);
-    expect(useStore.getState().toast).toBe('Timeline branched at 01:40; the earlier future is discarded');
+    expect(useStore.getState().toast).toBe('Timeline branched at T+01:40; the earlier future is discarded');
     expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
   });
 
@@ -300,10 +300,10 @@ describe('the store', () => {
     expect(since).toBe(5000);
     expect(status(since)).toBeNull();
     expect(status(since + SETTLE_STATUS_MS - 1)).toBeNull();
-    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 01:40');
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to T+02:30 · at T+01:40');
     // A progress frame on the way: the status follows the frame drawn.
     s.receiveFrame(frame(1300, [], 0, true), 100);
-    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 02:10');
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to T+02:30 · at T+02:10');
     // The exact frame: landed, and the status goes, before the worker's answer and after it.
     s.receiveFrame(frame(1000 + SETTLE_STATUS_TICKS, [], 0), 200);
     expect(status(since + SETTLE_STATUS_MS)).toBeNull();
@@ -316,7 +316,7 @@ describe('the store', () => {
     const far = s.seek(10 * session.durationTicks);
     const start = useStore.getState().seekSince!;
     expect(start).toBe(6000);
-    expect(status(start)).toBe('Simulating to 20:00 · at 02:30');
+    expect(status(start)).toBe('Simulating to T+20:00 · at T+02:30');
     // A later seek takes it over: the settle has run since the first.
     clock.mockReturnValue(6100);
     const again = s.seek(11990);
@@ -324,7 +324,7 @@ describe('the store', () => {
     // A progress frame within reach of the target: the status waits for the time again.
     s.receiveFrame(frame(11990 - SETTLE_STATUS_TICKS, [], 0, true), 300);
     expect(status(start)).toBeNull();
-    expect(status(start + SETTLE_STATUS_MS)).toBe('Simulating to 19:59 · at 19:09');
+    expect(status(start + SETTLE_STATUS_MS)).toBe('Simulating to T+19:59 · at T+19:09');
     s.receiveFrame(frame(11990, [], 0), 400);
     lands[1]();
     lands[2]();

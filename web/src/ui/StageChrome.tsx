@@ -18,7 +18,7 @@ function formatMeters(m: number): string {
 }
 
 /**
- * A long seek's status (`settleStatus`, spec §8.2): `Simulating to 20:00 · at 03:20`, the target and
+ * A long seek's status (`settleStatus`, spec §8.2): `Simulating to T+20:00 · at T+03:20`, the target and
  * the tick drawn as the scene moves toward it. Read in the same sample as the mission clock the HUD
  * and the timeline show (`clock`), so the three never disagree: at the clocks' rate (spec §9 rule 7),
  * and at once when a seek starts, is taken over or lands, so it goes with the landing. Neutral text:

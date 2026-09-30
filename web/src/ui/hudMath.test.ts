@@ -8,6 +8,7 @@ import {
   custodyFigure,
   custodyRuleText,
   evaluatorHeld,
+  exerciseName,
   fell,
   fleetCounts,
   fleetSummary,
@@ -18,6 +19,9 @@ import {
   newMessageHistory,
   nextUnheld,
   recordMessages,
+  sameTimeState,
+  timeState,
+  timeStateText,
   unheldTracks,
 } from './hudMath';
 
@@ -274,4 +278,31 @@ describe('the message rate across seeks (C7: it invents no number)', () => {
     expect(h.samples).toHaveLength(MAX_MESSAGE_SAMPLES);
     expect(h.samples[h.samples.length - 1].tick).toBe(55 + 5 * MAX_MESSAGE_SAMPLES);
   });
+});
+
+test('the time chip: at the head, behind it, at the end of the run (design §4.3, F9)', () => {
+  // A seek ahead of the head, while it settles: the head moves with it.
+  expect([timeState(3000, 3000, 12000), timeState(3200, 3000, 12000)]).toEqual([{ kind: 'head' }, { kind: 'head' }]);
+  expect(timeState(1800, 3100, 12000)).toEqual({ kind: 'replay', head: 3100 });
+  expect(timeState(12000, 12000, 12000)).toEqual({ kind: 'complete' });
+  expect([{ kind: 'head' } as const, { kind: 'replay', head: 4600 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10))).toEqual([
+    'AT HEAD',
+    'REPLAY · head T+07:40',
+    'RUN COMPLETE',
+  ]);
+  // The chip re-renders only when what it shows changes: another head behind is another chip.
+  expect([
+    sameTimeState({ kind: 'head' }, { kind: 'head' }),
+    sameTimeState({ kind: 'replay', head: 3100 }, { kind: 'replay', head: 3100 }),
+    sameTimeState({ kind: 'replay', head: 3100 }, { kind: 'replay', head: 3200 }),
+    sameTimeState({ kind: 'head' }, { kind: 'complete' }),
+  ]).toEqual([true, true, false, false]);
+});
+
+test('the exercise in the strip: scenario and place; below 1500 px the scenario alone, the whole in its tooltip (design §4.3, §3.2)', () => {
+  const full = 'Valley Watch · Valley of Fire, NV';
+  expect(exerciseName('Valley Watch — Valley of Fire, NV', false)).toEqual({ text: full, title: full });
+  expect(exerciseName('Valley Watch — Valley of Fire, NV', true)).toEqual({ text: 'Valley Watch', title: full });
+  // A synthetic world names no place: its tile's `name` is a file slug (`test-ridges`), never shown.
+  expect(exerciseName('Test Ridges', false)).toEqual({ text: 'Test Ridges', title: 'Test Ridges' });
 });

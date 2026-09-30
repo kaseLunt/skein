@@ -5,8 +5,9 @@ import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from './transport/frame';
 import { newLabelState } from './ui/LabelLayer';
-import { formatClock } from './ui/format';
+import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
+import { timeStateText } from './ui/hudMath';
 import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
 
 /*
@@ -213,8 +214,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     // The Mono list is a subset of the Sans list, so the scan above passes a → or a σ in text set in Mono, which
     // Plex Mono's file does not draw. So every text set in Mono is made here, by the code that makes it:
     const shown = [
-      // The HUD's clock, and the timeline's, "elapsed / duration".
-      `${formatClock(3100, 10)} / ${formatClock(12_000, 10)}`,
+      // The HUD's clock, a moment in mission time (`T+`), and the timeline's, "elapsed / duration".
+      formatClock(3100, 10),
+      `${formatClock(3100, 10)} / ${formatSpan(12_000, 10)}`,
       formatClock(599_990, 10),
       // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
       droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
@@ -224,7 +226,12 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['05:10 / 20:00', '999:59', 'D12', 'T12.3', 'V12', 'GS']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'D12', 'T12.3', 'V12', 'GS']);
+    // The time chip beside the HUD's clock is set in Sans, but carries a clock (`REPLAY · head T+07:40`): its words draw
+    // in either face, so its figures could be set in Mono as the clocks are.
+    const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
+    expect(chip).toEqual(['AT HEAD', 'REPLAY · head T+999:59', 'RUN COMPLETE']);
+    expect(chip.flatMap((t) => [...outsideFace(t, 'sans'), ...outsideFace(t, 'mono')])).toEqual([]);
     // Nothing else is set in Mono: a new use of the `mono` class or of `LabelText.mono` adds its text above.
     const setsMono = /className=["'`][^"'`]*\bmono\b|'l1 mono'|\bmono: true\b|\.mono\s*\{/;
     expect(sources().filter((p) => setsMono.test(code(p))).sort()).toEqual([

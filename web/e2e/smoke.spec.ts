@@ -149,7 +149,7 @@ test('loads the test world, renders and simulates without errors', async ({ page
   await page.goto('/?scenario=/test-ridges.json&seed=1');
   await expect(page.locator('.scene canvas')).toBeVisible(within);
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20, undefined, within);
-  await expect(page.getByTestId('clock')).not.toHaveText('00:00', within);
+  await expect(page.getByTestId('clock')).not.toHaveText('T+00:00', within);
   expect(errors).toEqual([]);
 });
 
@@ -202,7 +202,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   // The jump says what it landed on (C6), in the timeline's own line: outside the stage, where it can
   // hide no label, and in space kept for it, so nothing moves when it shows (review Minor 2).
   const note = page.getByTestId('jump-notice');
-  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · \S/);
+  await expect(note).toHaveText(/^Jumped to T\+\d\d:\d\d · \S/);
   const said = (await note.textContent())!;
   await expect(note).toHaveAttribute('role', 'status');
   const after = await boxes();
@@ -257,7 +257,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
   });
   await page.keyboard.press('[');
   const note = page.getByTestId('jump-notice');
-  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · /);
+  await expect(note).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
   const said = (await note.textContent())!;
   // The mark nearest the middle of the notice's words, from the event log, placed as the strip
   // places it: under the words when any mark is, where the tip would draw over them.
@@ -277,7 +277,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
   // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
-  await expect(tip).toHaveText(/^\d\d:\d\d · /);
+  await expect(tip).toHaveText(/^T\+\d\d:\d\d · /);
   await expect(note).toHaveText(said);
   await expect(note).toBeHidden();
   // Off the mark, the tip goes and the notice shows again, its words unchanged.
@@ -361,7 +361,7 @@ test('the branch notice shows only when an input discards simulated ticks; at th
     await s.seek(1000);
     await s.transport!.send(i);
   }, input);
-  await expect(page.getByTestId('toast')).toHaveText('Timeline branched at 01:40; the earlier future is discarded');
+  await expect(page.getByTestId('toast')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded');
   // The whole run simulated: no later event, rather than none simulated yet.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
   await expect(page.getByRole('button', { name: 'Next event' })).toHaveAttribute('title', 'No later event');
@@ -1098,7 +1098,7 @@ test('the header and the timeline show one clock, and the slider reads out as th
   expect(pairs.filter(([h, t]) => h !== t)).toEqual([]);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const slider = page.getByRole('slider', { name: 'Simulation time' });
-  await expect(slider).toHaveAttribute('aria-valuetext', /^\d\d:\d\d$/);
+  await expect(slider).toHaveAttribute('aria-valuetext', /^T\+\d\d:\d\d$/);
   // Both read in one pass: a frame that lands after the pause cannot fall between the two reads.
   const [shown, valuetext] = await page.evaluate(() => [
     document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0],
@@ -1332,7 +1332,9 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
     return { before, during, announced, pill, overlaps, after, quiet, end: s.session!.durationTicks, hz: s.session!.tickHz };
   });
   expect(seen.before).toEqual({ role: 'status', text: '' });
-  expect(seen.during).toMatch(new RegExp(`^Simulating to ${formatClock(seen.end, seen.hz)} · at \\d\\d:\\d\\d$`));
+  // The target and the tick drawn, both in mission time; the `+` of `T+` escaped, as it is no quantifier here.
+  const target = formatClock(seen.end, seen.hz).replace('+', '\\+');
+  expect(seen.during).toMatch(new RegExp(`^Simulating to ${target} · at T\\+\\d\\d:\\d\\d$`));
   // A screen reader hears the target (M-8), politely; the tick drawn, which changes four times a
   // second, is outside the live region, so it does not chatter. The pill it reads from is hidden from
   // assistive technology, so nothing is read twice.
@@ -2005,4 +2007,67 @@ test('opening or closing the card, or a resize, renders the scene no more: the v
   await expect(panel).toBeHidden();
   await expect.poll(async () => (await box()).width).toBe(1318);
   expect(await stage.getAttribute('data-renders')).toBe(renders);
+});
+
+test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the head marked, a click back there; RUN COMPLETE at the end (F9)', async ({ page }) => {
+  // About 3.5 s here at its slowest of three (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI,
+  // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(3_500 * 5.5 * 1.6)));
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3000);
+  });
+  // A synthetic world names no place: the scenario alone, never its tile's file name.
+  await expect(page.locator('.status-strip .exercise')).toHaveText('Test Ridges');
+  const chip = page.getByTestId('time-chip');
+  await expect(chip).toHaveText('AT HEAD');
+  await expect(page.getByTestId('head-mark')).toHaveCount(0);
+  await page.evaluate(() => window.__skeinStore.getState().seek(1000));
+  await expect(chip).toHaveText('REPLAY · head T+05:00');
+  await expect(page.getByTestId('head-mark')).toHaveCount(1);
+  // The mark stands where the slider's thumb would for the head, as the event strip places a tick (`stripX`).
+  const [slider, mark, duration] = await Promise.all([
+    page.getByRole('slider', { name: 'Simulation time' }).boundingBox(),
+    page.getByTestId('head-mark').boundingBox(),
+    page.evaluate(() => window.__skeinStore.getState().session!.durationTicks),
+  ]);
+  expect(Math.abs(mark!.x + mark!.width / 2 - (slider!.x + stripX(3000, duration, slider!.width, THUMB_PX)))).toBeLessThanOrEqual(1);
+  await chip.click();
+  await expect(chip).toHaveText('AT HEAD');
+  await expect(page.getByTestId('clock')).toHaveText('T+05:00');
+  await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
+  await expect(chip).toHaveText('RUN COMPLETE');
+  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+});
+
+test("the laptop's strip: below 1500 px the exercise shortens and the message rate moves into the fleet's tooltip, still read out; the keys button opens the list (design §3.2, §4.3)", async ({ page }) => {
+  // About 6.1 s here at its slowest of three: a Valley Watch load and a resize, each waiting out frames drawn in
+  // software, which run ~5.5× slower on CI, so 6.1 s × 5.5 × 1.6 = 54 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(6_100 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1366, height: 630 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  const strip = page.locator('.status-strip');
+  const exercise = strip.locator('.exercise');
+  const rate = page.getByTestId('message-rate');
+  await expect(exercise).toHaveText('Valley Watch');
+  await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
+  // Out of sight but in the page, so a screen reader still reads it; the fleet bar's tooltip carries it too.
+  await expect(rate).toHaveText(/^(—|\d+\.\d) msg\/s·drone$/);
+  expect((await rate.boundingBox())!.width).toBeLessThanOrEqual(1);
+  await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
+  // Everything fits on the one line: nothing runs past the strip's edge.
+  expect(await strip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  await page.getByRole('button', { name: 'Keys' }).click();
+  await expect(page.getByTestId('keys')).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('keys')).toHaveCount(0);
+  // At 1600 px: the scenario and its place, and the rate in the strip again.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(exercise).toHaveText('Valley Watch · Valley of Fire, NV');
+  await expect.poll(async () => (await rate.boundingBox())!.width).toBeGreaterThan(40);
+  await expect(strip.locator('.fleet')).not.toHaveAttribute('title', /msg\/s·drone/);
 });

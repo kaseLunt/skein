@@ -80,7 +80,7 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
 /**
  * The notice for a jump to `tick` (previous or next event, C6): `Jumped to`, the time and the first
  * marked event there, and how many more share the tick. The prefix keeps it from reading as the
- * strip's hover tip, which names a mark as `05:08 · …` in the same line (readability rule 4).
+ * strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
  */
 export function jumpNotice(events: SimEvent[], tick: number, tickHz: number): string {
   const at = events.filter((e) => e.tick === tick && markOf(e) !== null);

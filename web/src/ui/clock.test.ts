@@ -36,11 +36,11 @@ test('a seek that starts or lands is read at once, a slider drag included, with 
   // A drag of the slider seeks: the clock shows its target at once, not at the next quarter second.
   // Four thousand ticks past the frame drawn, the status says so from the same sample (10 Hz).
   useStore.setState({ seekTo: 5000, seekSince: performance.now() });
-  expect(heard).toEqual([[5000, 'Simulating to 08:20 · at 01:40']]);
+  expect(heard).toEqual([[5000, 'Simulating to T+08:20 · at T+01:40']]);
   // The next sample reads the preview drawn since, with the target unchanged.
   useStore.setState({ curr: at(3000, true) });
   clock.sample();
-  expect(heard[1]).toEqual([5000, 'Simulating to 08:20 · at 05:00']);
+  expect(heard[1]).toEqual([5000, 'Simulating to T+08:20 · at T+05:00']);
   // Landed: the exact frame drawn, and the seek's answer clears it; the status goes with it at once.
   useStore.setState({ curr: at(5000) });
   useStore.setState({ seekTo: null, seekSince: null });

@@ -1,4 +1,4 @@
-import { type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -66,4 +66,14 @@ test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and f
   await page.keyboard.press('p');
   await page.waitForTimeout(1200);
   await shot(page, 'a-truth-3d');
+});
+
+test('@capture a-replay: behind the head, the time chip says so and the slider marks the head', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(1800));
+  await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
+  await expect(page.getByTestId('head-mark')).toHaveCount(1);
+  await page.waitForTimeout(900);
+  await shot(page, 'a-replay');
 });

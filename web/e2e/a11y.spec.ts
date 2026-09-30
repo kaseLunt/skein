@@ -73,7 +73,7 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
       show: async () => {
         release = await holdNotices(page);
         await page.keyboard.press('[');
-        await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
+        await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
       },
       done: () => release(),
     },

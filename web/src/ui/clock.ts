@@ -63,7 +63,7 @@ export function useClockTick(): number {
   return useSyncExternalStore(clock.subscribe, clock.read);
 }
 
-/** A long seek's status, sampled with the clock it names (`Simulating to 20:00 · at 03:20`), or null. */
+/** A long seek's status, sampled with the clock it names (`Simulating to T+20:00 · at T+03:20`), or null. */
 export function useSettleStatus(): string | null {
   return useSyncExternalStore(clock.subscribe, clock.status);
 }

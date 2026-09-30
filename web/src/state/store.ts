@@ -341,7 +341,7 @@ export const SETTLE_STATUS_TICKS = 500;
 export const SETTLE_AT = ' · at ';
 
 /**
- * The status line of a seek on its way, `Simulating to 20:00 · at 03:20`: its target and the tick
+ * The status line of a seek on its way, `Simulating to T+20:00 · at T+03:20`: its target and the tick
  * of the frame drawn (a preview as it settles), in the clock the view shows. Shown once the seek has
  * run `SETTLE_STATUS_MS`, or while its target is more than `SETTLE_STATUS_TICKS` past the frame
  * drawn; null otherwise, and once the exact frame is drawn. `now` is on `seekSince`'s clock.
