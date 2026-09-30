@@ -420,6 +420,33 @@ test('the branch notice shows on the notice line only when an input discards sim
   await expect(page.getByRole('button', { name: 'Next event' })).toHaveAttribute('title', 'No later event');
 });
 
+test('the notice line reads the same words again as a new notice: each in an element of its own in its live region (N-1)', async ({ page }) => {
+  // About 0.2 s here at its slowest of three: a Test Ridges load, a seek to 0 and two key presses; frames drawn in
+  // software run ~5.5× slower on CI, so 0.2 s × 5.5 × 1.6 = 2 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(210 * 5.5 * 1.6)));
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const note = page.getByTestId('jump-notice');
+  await expect(note).toHaveAttribute('role', 'status');
+  await expect(note).toHaveText('');
+  // Held (`holdNotices`), so the first notice is still there when the second comes, on a machine of any pace.
+  const release = await holdNotices(page);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(0);
+  });
+  // At the start, [ twice: the same words, the second time in a new element, which the region announces again.
+  await page.keyboard.press('[');
+  await expect(note).toHaveText('No earlier event');
+  await expect(note.locator('span')).toHaveCount(1);
+  const first = await note.locator('span').elementHandle();
+  await page.keyboard.press('[');
+  await expect.poll(() => first!.evaluate((el) => el.isConnected)).toBe(false);
+  await expect(note.locator('span')).toHaveText('No earlier event');
+  await release();
+});
+
 test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -2215,9 +2242,9 @@ test("the laptop's strip: below 1500 px the exercise shortens and the message ra
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
-  // About 0.9 s here at its slowest of three: a load and a few reads, no seek; frames drawn in software run ~5.5× slower
-  // on CI, so 0.9 s × 5.5 × 1.6 = 8 s, under the 60 s floor.
-  test.setTimeout(Math.max(60_000, Math.ceil(900 * 5.5 * 1.6)));
+  // About 1.7 s here at its slowest of three: a load, a few keys and reads, no seek; frames drawn in software run ~5.5×
+  // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(1_700 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -2225,9 +2252,24 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   const menu = page.getByRole('combobox', { name: 'Playback speed' });
   await menu.selectOption({ label: '8×' });
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().rate)).toBe(80);
-  // A focused menu keeps the keys for its type-ahead: once it lets the focus go, . steps the rate, and the menu shows it.
-  await menu.blur();
+  // A pick leaves the focus on the menu, as a mouse pick does. The menu takes no type-ahead (`data-operator-keys`), so
+  // every operator key keeps its one meaning while it has the focus (F36): . steps the rate, and the menu shows it; 2 and
+  // 1 switch the lens, never the rate; Space plays or pauses.
+  await menu.focus();
+  await expect(menu).toBeFocused();
   await page.keyboard.press('.');
+  await expect(menu).toHaveValue('160');
+  const tag = page.getByTestId('lens-tag');
+  await page.keyboard.press('2');
+  await expect(tag).toHaveAttribute('data-lens', 'truth');
+  expect(await page.evaluate(() => window.__skeinStore.getState().rate)).toBe(160);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveAttribute('data-lens', 'picture');
+  expect(await page.evaluate(() => window.__skeinStore.getState().rate)).toBe(160);
+  const playing = await page.evaluate(() => window.__skeinStore.getState().playing);
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing)).toBe(!playing);
+  await expect(menu).toBeFocused();
   await expect(menu).toHaveValue('160');
   // The band keeps to its one line with the menu (the status strip's fit is the laptop's strip test's).
   expect(await page.locator('.timeline').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);

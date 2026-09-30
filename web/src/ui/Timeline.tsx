@@ -40,7 +40,7 @@ export function stepRate(direction: 1 | -1): void {
  * was none, or that the timeline branched; the strip's hover tip takes the same line (D1). A line of the timeline's own,
  * under the slider beside the event buttons, outside the stage, so it can hide no label (review Minor 2). Its space is
  * kept whether or not it shows, so nothing moves when it does. A live region, always on the page and empty between
- * notices (N-1), so a screen reader hears each notice.
+ * notices (N-1), each notice in an element of its own, so a screen reader hears each one, the same words again included.
  */
 function JumpNote() {
   const note = useStore((s) => s.jumpNote);
@@ -53,7 +53,8 @@ function JumpNote() {
   }, [note, seq, clear]);
   return (
     <div className="jump-note" role="status" data-testid="jump-notice">
-      {note}
+      {/* Keyed by the notice's count, so the same words shown again arrive as new words, and are read again. */}
+      {note && <span key={seq}>{note}</span>}
     </div>
   );
 }
@@ -136,7 +137,14 @@ export function Timeline() {
         {formatClock(tick, session.tickHz)} / {formatSpan(session.durationTicks, session.tickHz)}
       </span>
       {compact ? (
-        <select className="rate-menu" aria-label="Playback speed" title="Slower (,) · faster (.)" value={rate} onChange={(e) => setRate(Number(e.target.value))}>
+        <select
+          className="rate-menu"
+          aria-label="Playback speed"
+          title="Slower (,) · faster (.)"
+          data-operator-keys
+          value={rate}
+          onChange={(e) => setRate(Number(e.target.value))}
+        >
           {RATES.map((r) => (
             <option key={r} value={r}>
               {r / session.tickHz}×

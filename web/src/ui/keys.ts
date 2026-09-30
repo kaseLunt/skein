@@ -62,10 +62,16 @@ export function shortcutFor(key: string, keysOpen: boolean): Shortcut | undefine
 /** Inputs that take no letters: with one focused (the timeline slider after a drag), the shortcuts still work. */
 const NO_TEXT = /^(range|checkbox|radio|button|submit|reset|color|file|image)$/;
 
-/** Whether the keystroke belongs to a field that takes letters (text, or a select's type-ahead) rather than the operator view. */
-function typing(target: EventTarget | null): boolean {
+/**
+ * Whether the keystroke belongs to a field that takes letters (text, or a select's type-ahead) rather than the operator
+ * view. A select marked `data-operator-keys` takes none: the laptop's rates menu (`Timeline`) keeps the focus after a
+ * pick, and its type-ahead would give 1 and 2 a second meaning and swallow every other key (F36). Its arrows still move
+ * through it, and `,` and `.` step it as they step the rate.
+ */
+export function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLSelectElement) return !('operatorKeys' in target.dataset);
   return target instanceof HTMLInputElement && !NO_TEXT.test(target.type);
 }
 

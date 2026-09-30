@@ -373,10 +373,10 @@ export function refusedAtEnd(what: string): string {
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
  * log and the horizon go back to `tick`, and the notice line says the earlier future is discarded
- * (design §4.3: the branch notice is chrome). The
- * worker branches only for an input behind the horizon (`InputLog.beginLiveInput`), so an input at
- * it (after a seek to it, or after playing past the old horizon) sends no reset; the check here
- * stays, so a reset at the horizon would still show nothing.
+ * (design §4.3: the branch notice is chrome). The worker branches only for an input behind the
+ * horizon (`InputLog.beginLiveInput`), so an input at it (after a seek to it, or after playing past
+ * the old horizon) sends no reset; the check here stays, so a reset at the horizon would still show
+ * nothing.
  */
 export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();

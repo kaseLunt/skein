@@ -1,13 +1,13 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, shortcutFor, shortcuts } from './keys';
+import { KEY_PLAN, shortcutFor, shortcuts, typing } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -144,5 +144,28 @@ describe('every key means one thing (design §5, F36)', () => {
   test('with the list closed every M1 key still acts, whatever its case (design §5: every M1 key keeps its action)', () => {
     const m1 = ['m', 'p', 'escape', '1', '2', '3', ' ', '[', ']', ',', '.', 'w', 'h', '?'];
     expect(m1.map((k) => shortcutFor(k === 'escape' ? 'Escape' : k.toUpperCase(), false)?.key)).toEqual(m1);
+  });
+
+  test("a select marked data-operator-keys leaves the operator keys acting: the laptop's rates menu has no type-ahead (F36)", () => {
+    // No DOM here: the element classes `typing` tells apart, stood in for, on Node's own `EventTarget`.
+    class El extends EventTarget {
+      isContentEditable = false;
+      dataset: Record<string, string> = {};
+    }
+    class Select extends El {}
+    class Input extends El {
+      type = 'text';
+    }
+    vi.stubGlobal('HTMLElement', El);
+    vi.stubGlobal('HTMLSelectElement', Select);
+    vi.stubGlobal('HTMLInputElement', Input);
+    vi.stubGlobal('HTMLTextAreaElement', class extends El {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const menu = new Select();
+    menu.dataset.operatorKeys = 'true';
+    const range = Object.assign(new Input(), { type: 'range' });
+    expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
   });
 });

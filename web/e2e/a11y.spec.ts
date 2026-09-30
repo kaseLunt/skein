@@ -47,7 +47,7 @@ interface Scene {
   floor: number;
   /** Where to check, when not the whole page: a notice is checked within its region, fast. */
   within?: string;
-  /** An element the check must read, by its test id: the state the scene is for. */
+  /** An element the check must read, itself or the words in it, by its test id: the state the scene is for. */
   reads?: string;
   /** What leaves the state once it is checked, before the next scene. */
   done?: () => Promise<void>;
@@ -133,7 +133,16 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     const axe = new AxeBuilder({ page }).withRules(['color-contrast']);
     const r = await (within ? axe.include(within) : axe).analyze();
     const checked = r.passes.reduce((n, p) => n + p.nodes.length, 0);
-    if (reads) expect(r.passes.some((p) => p.nodes.some((n) => n.html.includes(`data-testid="${reads}"`))), `${name}: ${reads} checked`).toBe(true);
+    if (reads) {
+      // Axe reports the element that holds the text: the region itself, or the words' own element in it (the notice
+      // line keys each notice's words, so the same words again are read again).
+      const targets = r.passes.flatMap((p) => p.nodes.map((n) => String(n.target[0])));
+      const read = await page.evaluate(
+        ({ targets, reads }) => targets.some((t) => (document.querySelector(t)?.closest(`[data-testid="${reads}"]`) ?? null) !== null),
+        { targets, reads },
+      );
+      expect(read, `${name}: ${reads} checked`).toBe(true);
+    }
     const unread = r.incomplete.reduce((n, p) => n + p.nodes.length, 0);
     console.log(JSON.stringify({ scene: name, checked, unread, violations: r.violations.reduce((n, v) => n + v.nodes.length, 0) }));
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
