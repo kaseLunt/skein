@@ -17,12 +17,14 @@ From the repository root, in this order. Record each command's exit status and i
 2. The unit checks: `cd web && npx vitest run src/readability.test.ts src/scene/symbolGeometry.test.ts src/scene/focus.test.ts src/ui/labels.test.ts src/ui/labelSolver.test.ts`.
 3. The reference scenes: `cd web && READABILITY=1 npx playwright test --grep @readability`. It
    writes `web/captures/readability/`: one PNG per scene (Valley Watch, seed 1, ticks 600, 3100,
-   6000 and 11000, at 1280 × 720, 1600 × 900 and 1920 × 1080, on the default map, the map zoomed
-   3× and in 3D), `one-unheld.png`, `results.json` and `rates.json`.
-4. The task captures: `cd web && CAPTURE=1 npx playwright test --grep @capture` (`web/captures/m1c/`
-   and `web/captures/m1d/`).
+   4200, 6000 and 11000, at 1280 × 720, 1366 × 768, 1366 × 630, 1600 × 900 and 1920 × 1080, on the
+   default map, the map zoomed 3× and in 3D), `one-unheld.png`, `results.json` (labels outside the
+   visible stage or under the furniture, the banner, every text's font) and `rates.json`.
+4. The task captures: `cd web && CAPTURE=1 npx playwright test --grep @capture` (`web/captures/m1c/`,
+   `web/captures/m1d/` and `web/captures/m1-5/`).
 5. Contrast on the running app: `cd web && npx playwright test e2e/a11y.spec.ts --no-deps` (axe's
-   `color-contrast` rule in five states; it logs each state's checked, unread and violating nodes).
+   `color-contrast` rule in eight states, the laptop's layout among them; it logs each state's
+   checked, unread and violating nodes).
 
 ## Judge
 
@@ -35,10 +37,10 @@ check something, say "not checked"; never infer a pass.
 | 1 Colour for meaning | `colour discipline` and `the map stays below every symbol` tests | Hue on anything that carries no meaning; relief drawn in hue; a second staleness ramp |
 | 2 Screen-space symbols | `symbols (spec §9 rule 2)` tests; `friendlyPx` per scene in `results.json` | A symbol that shrinks with distance in 3D, or loses its halo over bright ground |
 | 3 Map by default | none; the `map` scenes are the view the page opens on (`viewMode: 'map'` in `web/src/state/store.ts`) | The page opens on the tactical map; 3D is one key (P) away |
-| 4 No label overlap | `solveLabels` tests; `overlaps` and `hiddenHigh` per scene | Any two labels touching; a selected, high-priority or alert label missing; a displaced label without a leader |
+| 4 No label overlap | `solveLabels` tests; `overlaps`, `hiddenHigh`, `outside` and `underChrome` per scene | Any two labels touching; a selected, high-priority or alert label missing; a displaced label without a leader |
 | 5 Detail follows zoom | `label tiers` tests; `tier` per scene | Individual labels at the far tier; badges when zoomed in |
 | 6 Focus and context | `focus and context` tests | With a selection, related entities bright and the rest dimmed to about 40 % |
-| 7 Type, contrast, rate | `contrast` and `lines and type` tests; `minFontPx`; `rates.json`; axe (`a11y.spec.ts`) | Mixed type families; non-tabular figures that jitter; text under 12 px |
+| 7 Type, contrast, rate | `contrast` and `lines and type` tests; `minFontPx`; every text in IBM Plex (`bannerAndFonts` in `results.json`); `rates.json`; axe (`a11y.spec.ts`) | Mixed type families; non-tabular figures that jitter; text under 12 px |
 | 8 Motion means something | none | Read `web/src/scene` and `web/src/ui` for animations (`transition`, `animation`, pulses, easing): each must be an entity's own motion, a pulse on a state change or alert, or a camera move the operator asked for |
 | 9 Video-safe | `every line is at least 1.5 px` test | Hairlines at any zoom |
 

@@ -19,8 +19,8 @@ Every milestone plan is checked against the sentence and the five moments (owner
 2026-09-28).
 
 Status: **M1 Custody closed. Its exit criteria are met except two: the laptop's §8.2 rows (not
-measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is next, then M2
-Contested.**
+measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is in progress (M1.5a
+done), then M2 Contested.**
 
 Links:
 - [System design](specs/2026-09-24-skein-design.md)
@@ -34,7 +34,8 @@ Links:
 - M1d: [plan](plans/2026-09-27-m1d-release.md) · [M1 release note](releases/m1.md) ·
   [M1 study note](study/m1-custody.md)
 - M1.5: [design](specs/2026-09-29-m1-5-c2-frame-design.md) ·
-  [build notes](specs/2026-09-29-m1-5-c2-frame-build-notes.md)
+  [build notes](specs/2026-09-29-m1-5-c2-frame-build-notes.md) ·
+  M1.5a: [plan](plans/2026-09-29-m1-5a-canvas-and-chrome.md) · [release note](releases/m1-5a.md)
 - M2: [spec](specs/2026-09-28-m2-contested-design.md)
 
 Every milestone ships a working local demo, a one-page release note and a study note that
@@ -45,7 +46,7 @@ when the previous one is nearly done; this table keeps all of them in view until
 |---|---|---|---|---|
 | M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
 | M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Closed 2026-09-29: exit criteria met except the laptop's §8.2 rows (not measured, OD5) and the five-second test (a partial pass). See the [M1 release note](releases/m1.md) | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
-| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | Next: design approved (OD13, 2026-09-29); the plan comes next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
+| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | In progress: M1.5a Canvas and chrome done ([release note](releases/m1-5a.md)); M1.5b next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator orders pend. Its UI builds into the M1.5 frame | — (spec approved; demo-first plan after M1.5, OD7) | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured. M1c: operator intent is a versioned message the station broadcasts whole; position-matched custody links and events. M1.5: the frame's reserved slots for Mesh, Comms and exercise control |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — (after M2) | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule. M1c: engine-validated inputs (`checkInput`), the draw tool, the timeline's branch notice. M1.5: escalation cards and order chips placed in the frame |
 | M4 | Attrition | A realistic unarmed fleet — quadcopters, nano multirotors, hand-launched and catapult-launched fixed-wing, VTOL hybrids and small helicopters (spec §5.3) — with drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — (narrowing to 2–3 airframe classes: decided at M4 planning) | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric; `DroneBrain` enum for per-type policies. M1c: symbol frames built by affiliation; the drone query reports the navigation solution |
@@ -139,8 +140,8 @@ the honest custody figure, "Why?", exact seek, the keyboard and collision-free l
 center.
 
 Four slices (design §8), in the order that changes the first screenshot most:
-1. **M1.5a Canvas and chrome:** the full-bleed map, boundary and context terrain, banner, status strip,
-   tokens, Plex and icons, the laptop layout.
+1. **M1.5a Canvas and chrome** (done, [release note](releases/m1-5a.md)): the full-bleed map, boundary
+   and context terrain, banner, status strip, tokens, Plex and icons, the laptop layout.
 2. **M1.5b Lists and cards:** station track numbers and trail history (the one engine change), the
    list rail, the card, trails, the footprint and event jumps.
 3. **M1.5c Alerts, orders and legend:** the display events, alerts, orders, Layers, slot maps for
