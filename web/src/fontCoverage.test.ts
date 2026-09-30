@@ -3,7 +3,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
+import { ACTIVITY_CODE } from './transport/frame';
+import { newLabelState } from './ui/LabelLayer';
+import { formatClock } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
+import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
 
 /*
  * Font coverage (design §4.2; build notes §6, I-5): every character the view shows as text is one its IBM Plex face draws,
@@ -171,6 +175,11 @@ describe('the Plex faces draw every character their role shows (design §4.2)', 
       }
     }
     expect(missing).toEqual([]);
+    // The reader tells a glyph from none, so the check above cannot pass vacuously: the pointer ▸ is in no
+    // file, and σ is in the Greek split alone.
+    const [latin1, greek] = ['IBMPlexSans-Regular-Latin1.woff2', 'IBMPlexSans-Regular-Greek.woff2'].map((f) => glyphOf(table(woff2(f), 'cmap')));
+    expect([latin1(0x25b8), latin1(0x3c3)]).toEqual([0, 0]);
+    expect(greek(0x3c3)).toBeGreaterThan(0);
   });
 
   test("Plex Sans keeps tabular figures after IBM's split", () => {
@@ -188,14 +197,45 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       return /\.(ts|tsx|css)$/.test(name) && !/\.test\.ts$/.test(name) ? [path] : [];
     });
 
+  /** A source's text without its comments. */
+  const code = (path: string) => readFileSync(join(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+
   test('every non-ASCII character in the source is one Plex Sans draws: every other mark is an icon', () => {
     const found: string[] = [];
     for (const path of sources()) {
-      const text = readFileSync(join(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
-      const odd = outsideFace([...text].filter((c) => c.codePointAt(0)! > 0x7e).join(''), 'sans');
+      const odd = outsideFace([...code(path)].filter((c) => c.codePointAt(0)! > 0x7e).join(''), 'sans');
       if (odd.length > 0) found.push(`${path}: ${odd.map((c) => `${hex(c.codePointAt(0)!)} ${c}`).join(', ')}`);
     }
     expect(found).toEqual([]);
+  });
+
+  test('the text set in Plex Mono draws in Plex Mono: the clocks and the identifiers', () => {
+    // The Mono list is a subset of the Sans list, so the scan above passes a → or a σ in text set in Mono, which
+    // Plex Mono's file does not draw. So every text set in Mono is made here, by the code that makes it:
+    const shown = [
+      // The HUD's clock, and the timeline's, "elapsed / duration".
+      `${formatClock(3100, 10)} / ${formatClock(12_000, 10)}`,
+      formatClock(599_990, 10),
+      // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
+      droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
+      trackLabel(12, 3, 0, true, false).line1,
+      ghostLabel(11).line1,
+      newLabelState(() => 0).station.line1,
+    ];
+    expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
+    // The texts are the ones the view shows.
+    expect(shown).toEqual(['05:10 / 20:00', '999:59', 'D12', 'T12.3', 'V12', 'GS']);
+    // Nothing else is set in Mono: a new use of the `mono` class or of `LabelText.mono` adds its text above.
+    const setsMono = /className=["'`][^"'`]*\bmono\b|'l1 mono'|\bmono: true\b|\.mono\s*\{/;
+    expect(sources().filter((p) => setsMono.test(code(p))).sort()).toEqual([
+      'ui/DronePanel.tsx',
+      'ui/Hud.tsx',
+      'ui/LabelLayer.tsx',
+      'ui/Timeline.tsx',
+      'ui/TrackPanel.tsx',
+      'ui/app.css',
+      'ui/labels.ts',
+    ]);
   });
 
   test('the scenario, area and tile names the chrome shows draw in Plex Sans', () => {

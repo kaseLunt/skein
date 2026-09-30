@@ -889,7 +889,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
 
 test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
   // The longest end-to-end test: it seeks 3,100 ticks from the start, then plays until each input
-  // applies. About 20 s here, with the refused name's checks; CI runners run the smoke suite about 3.6× slower.
+  // applies. About 20 s here, with the refused name's checks; frames drawn in software run ~5.5× slower on CI, and
+  // 20.2 s × 5.5 × 1.6 = 178 s.
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1669,8 +1670,19 @@ test('with the Plex files blocked, the frame falls back to its metric-matched fa
     s.pause();
     await s.seek(3100);
   });
-  // The landed frame's labels, placed in the fallback faces: polled, since each frame waits on the renderer.
-  await expect.poll(() => page.locator('.label:not([hidden])').count()).toBeGreaterThan(0);
+  // The landed frame drawn, and its labels placed in the fallback faces: polled, since each frame waits on the renderer.
+  // A track drawn pins the landed frame, as Valley Watch has none at tick 0. It is the track's mark that is read: at this
+  // size's far tier a held track keeps no label, and the station's label shows from the first frame.
+  await expect
+    .poll(() =>
+      page.evaluate((track) => {
+        const m = window.__skeinMarks;
+        let tracks = 0;
+        for (let k = 0; k < m.count; k++) if (m.kind[k] === track && m.visible[k]) tracks++;
+        return tracks > 0 && document.querySelectorAll('.label:not([hidden])').length > 0;
+      }, MARK.track),
+    )
+    .toBe(true);
   expect(await platformFonts(page, '.brand')).toEqual([expect.stringMatching(/^(Arial|Liberation Sans|Arimo)/)]);
   expect(await platformFonts(page, '[data-testid="clock"]')).toEqual([expect.stringMatching(/^(Courier New|Liberation Mono|Cousine)/)]);
   const facts = await page.evaluate(() => {
