@@ -2658,6 +2658,44 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   expect(shown.ms, `landed figures after ${Math.round(shown.ms)} ms (a frame: ${Math.round(shown.frame)} ms)`).toBeLessThanOrEqual(FIGURE_MS + 2 * shown.frame + 50);
 });
 
+// Task 8b review C1: a card that opens or closes reads the furniture off the figures' 500 ms tick. Read on two clocks, the
+// label layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed.
+test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', async ({ page }) => {
+  // About 13.9 s here at its slowest of three, on one worker: a Valley Watch load until the ring and two still windows.
+  // Frames drawn in software run ~5.5× slower on CI: 13.9 s × 5.5 × 1.6 = 123 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(13_900 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 50);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  // Playing: the drone nearest the stage's middle, clicked where it stands now.
+  const at = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      let best: { x: number; y: number; d: number } | null = null;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== 1 || !m.visible[i]) continue;
+        const d = Math.hypot(m.x[i] - width / 2, m.y[i] - height / 2);
+        if (!best || d < best.d) best = { x: m.x[i], y: m.y[i], d };
+      }
+      return best;
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(at).not.toBeNull();
+  await page.mouse.click(stage.x + at!.x, stage.y + at!.y);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^drone:/);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused after a click while playing').toBeLessThanOrEqual(2);
+  // Paused: another drone selected, then Esc a moment later, within the figures' 500 ms tick: the card closes off it.
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.waitForTimeout(250);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toBeHidden();
+  expect(await framesWhileStill(page, frame), 'frames paused after Esc').toBeLessThanOrEqual(2);
+});
+
 test('a click on a drone while paused draws its selection ring at once (Task 8b)', async ({ page }) => {
   // About 8.6 s here at its slowest of four, on one worker: three still windows and a screenshot per poll. Frames drawn in
   // software run ~5.5× slower on CI: 8.6 s × 5.5 × 1.6 = 76 s.

@@ -22,6 +22,7 @@ import {
   newLabelState,
   placeLabels,
   pooled,
+  readsFurniture,
   writeLabels,
 } from './LabelLayer';
 import { KEY, KEY_SPAN } from './labelKeys';
@@ -316,6 +317,42 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + FIGURE_MS);
     expect(labelFrameDue(1450, 1100, 1450)).toBe(1100 + FIGURE_MS);
     expect(labelFrameDue(1100, 1450, 1450)).toBe(1100 + FIGURE_MS);
+  });
+
+  /**
+   * The label layer's cadence as its driver runs it: each frame reads the furniture when `readsFurniture` says, refreshes
+   * the figures on their 500 ms tick (`collectLabels`), then owes the frame `labelFrameDue` names. Replays `frames` (each
+   * a time and whether the visible stage moved), then only the owed frames, each drawn `latency` ms after it falls due:
+   * the owed frames drawn, 100 at most.
+   */
+  function owedAfter(frames: [number, boolean][], latency: number): number {
+    let [refreshedAt, chromeAt] = [-Infinity, -Infinity];
+    let due: number | null = null;
+    const draw = (now: number, stageMoved: boolean) => {
+      if (readsFurniture(refreshedAt, chromeAt, now, stageMoved)) chromeAt = now;
+      if (now - refreshedAt >= FIGURE_MS) refreshedAt = now;
+      due = labelFrameDue(refreshedAt, chromeAt, now);
+    };
+    for (const [t, moved] of frames) draw(t, moved);
+    let owed = 0;
+    while (due !== null && owed < 100) {
+      owed++;
+      draw(due + latency, false);
+    }
+    return owed;
+  }
+
+  // Task 8b review C1: a stage change reads the furniture at once, off the figures' 500 ms tick. Read apart, the two owed
+  // frames by turns, one reading each, for ever: a paused canvas drew about 4 frames a second.
+  test('the furniture is read whenever the figures are, so a stage change off their tick owes one frame at most, paused or after playing', () => {
+    // Paused: a frame reads both at 0; a card opens (or closes, Esc) 200 ms later.
+    for (const latency of [16, 200, 1100]) expect(owedAfter([[0, false], [200, true]], latency), `paused, ${latency} ms a frame`).toBeLessThanOrEqual(1);
+    // Playing at 60 Hz: a click opens the card at some point of the figures' tick, then the run is paused at 2 s.
+    for (let click = 1000; click < 1500; click += 37) {
+      const frames: [number, boolean][] = [];
+      for (let t = 0; t <= 2000; t += 1000 / 60) frames.push([t, Math.abs(t - click) < 1000 / 120]);
+      for (const latency of [16, 200]) expect(owedAfter(frames, latency), `click at ${click} ms, ${latency} ms a frame`).toBeLessThanOrEqual(1);
+    }
   });
 
   test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {

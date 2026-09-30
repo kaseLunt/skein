@@ -642,6 +642,17 @@ export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number
 }
 
 /**
+ * Whether a label frame at `now` reads the stage furniture again: whenever it refreshes the figures (last at `refreshedAt`,
+ * every `FIGURE_MS`), every `FIGURE_MS` besides (last read at `chromeAt`), and at once when the visible stage moved (a
+ * panel opened or closed, a resize). Read with the figures, the two never keep apart: a stage change read off the
+ * figures' tick is read again at their next one, so the canvas, rendering on demand, owes one frame at most
+ * (`labelFrameDue`), not one to each by turns for as long as it is paused (Task 8b review C1).
+ */
+export function readsFurniture(refreshedAt: number, chromeAt: number, now: number, stageMoved: boolean): boolean {
+  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= FIGURE_MS || stageMoved;
+}
+
+/**
  * Watch the stage furniture (every `[data-chrome]` element in `stage`) for a piece that comes, goes or changes size, and
  * call `changed`: the labels keep clear of the furniture, and the canvas renders on demand, so a piece that changes with
  * no change to the store behind it (the draw popover and its banner, the probe's pill) still gets a frame (Task 8b). Only
@@ -908,7 +919,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         writeLabels(st, pool, host, tier);
         return;
       }
-      if (stage && (now - chromeAt >= FIGURE_MS || chromeEpoch !== stageBounds.epoch)) {
+      if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
         chromeAt = now;
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
