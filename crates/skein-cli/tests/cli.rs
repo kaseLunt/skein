@@ -236,8 +236,9 @@ fn the_ridge_handoff_check_reports_every_seed() {
 fn the_tall_ridge_diagnostic_classifies_every_lost_tick() {
     assert_eq!(ridge_world(150.0).unwrap(), ridge_handoff_bundle());
     assert!(ridge_world(0.0).is_err() && ridge_world(f64::NAN).is_err());
-    // Seeds 5 and 6 on a 350 m ridge include a crossing in which the vehicle is lost.
-    let s = handoff(&Arc::new(ridge_world(350.0).unwrap()), 5, 2);
+    // Seeds 937 and 938 on a 350 m ridge include a crossing in which the vehicle is lost: 937,
+    // the one such seed in 1–1,000 since custodians keep station (OD17a). Seeds 5 and 6 were.
+    let s = handoff(&Arc::new(ridge_world(350.0).unwrap()), 937, 2);
     assert_eq!((s.seeds, s.crossings), (2, 2));
     assert!(s.successes < s.crossings, "{s:?}");
     assert_eq!(

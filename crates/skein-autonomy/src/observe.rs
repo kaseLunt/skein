@@ -135,10 +135,11 @@ impl<'a> Planner<'a> {
     }
 
     /// The best observation point for watching `path`, for a drone at `here`, with its breakdown
-    /// `(point, visibility, travel)`. Candidates: staying where the drone is, and the ring points
-    /// around the forecast position at mid-horizon. A candidate scores `visibility × travel`;
-    /// candidates are tried in order of falling travel factor, so the search stops once travel
-    /// alone cannot beat the best. `None` for an empty path or when nothing scores above `floor`.
+    /// `(point, visibility, travel)`. Candidates: staying where the drone is; keeping station with
+    /// the vehicle; and the ring points around the forecast position at mid-horizon. A candidate
+    /// scores `visibility × travel`; candidates are tried in order of falling travel factor, so the
+    /// search stops once travel alone cannot beat the best, and on a tie the earlier candidate
+    /// wins. `None` for an empty path or when nothing scores above `floor`.
     pub fn best_point(
         &self,
         here: Vec3,
@@ -148,9 +149,22 @@ impl<'a> Planner<'a> {
         if path.is_empty() {
             return None;
         }
-        let rings = self.ring_points(path[path.len() / 2]);
-        let mut candidates: Vec<(f64, ObsPoint)> = Vec::with_capacity(1 + rings.len());
-        candidates.push((1.0, self.stay(here)));
+        let mid = path[path.len() / 2];
+        let rings = self.ring_points(mid);
+        let mut candidates: Vec<(f64, ObsPoint)> = Vec::with_capacity(2 + rings.len());
+        let stay = self.stay(here);
+        candidates.push((1.0, stay));
+        // Keep station (OD17a): the drone's offset from the vehicle, carried forward by the
+        // forecast's mid-horizon displacement, at the stay point's height and no travel cost. A
+        // custodian then moves with its vehicle instead of hovering while its bid decays (the
+        // churn investigation, `docs/perf/m2a/custody-churn-investigation.md`). Every bidder gets
+        // it: a challenger's keep bid means it would follow the vehicle from where it is. On a
+        // stationary path it is the stay point, and the stay point wins the tie.
+        let keep = ObsPoint {
+            at: self.terrain.clamp(here.horiz() + (mid - path[0])),
+            agl: stay.agl,
+        };
+        candidates.push((1.0, keep));
         for point in rings {
             candidates.push((
                 travel(self.custody, (point.at - here.horiz()).norm()),
@@ -233,13 +247,25 @@ mod tests {
     fn the_best_point_for_a_path_beyond_the_wall_is_not_behind_it() {
         let t = walled();
         let (d, c) = (DroneParams::default(), CustodyParams::default());
-        // A vehicle east of the wall heading east; the drone is west of the wall.
-        let path = line(Vec2::new(1700.0, 1500.0), Vec2::new(30.0, 0.0), 11);
+        let p = planner(&d, &c, &t);
         let here = Vec2::new(1400.0, 1500.0).with_up(750.0);
-        let (point, v, tr) = planner(&d, &c, &t).best_point(here, &path, 0.0).unwrap();
+        // A vehicle east of the wall heading east; the drone is west of the wall. Keeping station
+        // (OD17a) carries the drone's offset 150 m east, past the wall, at no travel cost: the
+        // keep point wins, and the drone follows the vehicle over the wall.
+        let east = line(Vec2::new(1700.0, 1500.0), Vec2::new(30.0, 0.0), 11);
+        let (point, v, tr) = p.best_point(here, &east, 0.0).unwrap();
+        assert_eq!(
+            (point.at, point.agl, tr),
+            (Vec2::new(1550.0, 1500.0), 250.0, 1.0)
+        );
+        assert!(v > 0.5, "{v}");
+        // The vehicle heading north along the far side instead: the keep point stays behind the
+        // wall with the drone, blind, so a ring point pays travel to see past it.
+        let north = line(Vec2::new(1700.0, 1400.0), Vec2::new(0.0, 30.0), 11);
+        let (point, v, tr) = p.best_point(here, &north, 0.0).unwrap();
         // On or beyond the wall, never behind it where the drone is.
         assert!(point.at.e >= 1480.0, "{point:?}");
-        assert!(v > 0.5 && tr < 1.0);
+        assert!(v > 0.5 && tr < 1.0, "{v} {tr}");
         assert!(d.observation_agl.contains(&point.agl));
     }
 
@@ -262,6 +288,25 @@ mod tests {
             .unwrap();
         assert_eq!((point.at, point.agl, tr), (here, 200.0, 1.0));
         assert!(v > 0.9);
+    }
+
+    #[test]
+    fn a_custodian_keeps_station_with_a_vehicle_driving_away() {
+        let (d, c) = (DroneParams::default(), CustodyParams::default());
+        let t = Terrain::from_heights("flat", 301, 301, 10.0, vec![500.0; 301 * 301]).unwrap();
+        // The vehicle drives north at 10 m/s from 800 m north of the drone, sampled every 2 s for
+        // 20 s. The keep point carries the drone's offset forward by the mid-horizon displacement,
+        // 100 m, at the drone's own height (250 m above the ground) and no travel cost. From it
+        // the path is 700–900 m away; from the stay point, 800–1,000 m. `pd` falls with range, so
+        // keeping station scores strictly higher at the same travel, 1.0. The nearest ring point,
+        // 700 m south of the mid-horizon position, lies 200 m off at travel 0.71 and scores less.
+        let path = line(Vec2::new(1500.0, 1300.0), Vec2::new(0.0, 20.0), 11);
+        let here = Vec3::new(1500.0, 500.0, 750.0);
+        let (point, _, travel) = planner(&d, &c, &t).best_point(here, &path, 0.0).unwrap();
+        assert_eq!(
+            (point.at, point.agl, travel),
+            (Vec2::new(1500.0, 600.0), 250.0, 1.0)
+        );
     }
 
     #[test]

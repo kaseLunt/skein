@@ -253,7 +253,9 @@ mod tests {
         let b = Arc::new(ridge_handoff_bundle());
         let s = HandoffSummary::of((1..=10).map(|seed| ridge_crossing(&b, seed)));
         assert_eq!(s.successes, 10, "{:?}", s.failures);
-        assert!(s.handoffs >= 3, "only {} handoffs", s.handoffs);
+        // OD17a re-frames handoff as "hand off when you must": a custodian that can follow its
+        // vehicle over the ridge does. Main §8.1 never gated the count.
+        println!("{} of 10 crossings handed off", s.handoffs);
         assert_eq!(s.handoffs_in_time, s.handoffs);
         assert_eq!((s.infeasible_ticks, s.missed_ticks), (0, 0));
     }

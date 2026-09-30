@@ -430,7 +430,10 @@ false alarms.
   margin (default 10%). This prevents oscillation after convergence.
 - **Positioning.** A custodian samples candidate observation points on rings around the
   track's predicted position at the three observation-point altitudes (§5.3) and flies to the
-  best-scoring point (line of sight, range, travel), re-evaluating at 1 Hz.
+  best-scoring point (line of sight, range, travel), re-evaluating at 1 Hz. The candidates also
+  include keeping station: the drone's offset from its vehicle carried forward by the predicted
+  path's mid-horizon displacement (§6.6), at no travel cost, so a custodian moves with its
+  vehicle (OD17a).
 - **From M2.**
   - Claims carry the claimed track's position and resolve by gated association (M2 spec §5.2).
   - Relay tasks join the auction, with a `Relay` activity. The station's chain planner generates
@@ -446,8 +449,10 @@ public road graph at the track's estimated speed, continuing straight-most throu
 Predicted visibility is the fraction of points sampled every 2 s along that path over the next
 20 s that have line of sight from the bidder's candidate observation point. As a
 vehicle approaches a ridge, the current custodian's score falls and a drone positioned beyond
-the ridge outbids it before line of sight is lost. Handoff is make-before-break: the previous
-custodian keeps the slot until the new custodian reports a confirmed contributing detection.
+the ridge outbids it before line of sight is lost. A custodian that can follow its vehicle over
+the ridge keeps it: handoff happens when it must (OD17a; Ridge Handoff still gates custody in
+view). Handoff is make-before-break: the previous custodian keeps the slot until the new
+custodian reports a confirmed contributing detection.
 
 ### 6.7 Decision records
 

@@ -1450,10 +1450,14 @@ mod tests {
     #[test]
     fn a_lone_custodian_never_hands_off() {
         // Crossing with every drone but one removed: nobody exists to hand a slot to or from, so
-        // the log must never report one, however many slots the lone drone wins.
+        // the log must never report one, however many slots the lone drone wins. Seed 2: since
+        // custodians keep station (OD17a), seed 1 reaches, at tick 2900, a rename that
+        // `tally_events` refuses and this test is not about. The station starts T1.43 from a
+        // report and merges it into T1.5 in the same step, so the timeline renames an identity
+        // the operator never saw. Seeds 7 and 18 did so before (M2a Task 2's report).
         let mut bundle = crate::testworld::crossing_bundle();
         bundle.scenario.fleet.count = 1;
-        let mut s = Sim::new(Arc::new(bundle), 1);
+        let mut s = Sim::new(Arc::new(bundle), 2);
         let (kinds, handoffs) = tally_events(&mut s, 3000);
         assert!(kinds[3] > 0, "the lone drone never won a slot: {kinds:?}");
         assert_eq!(handoffs, 0);
@@ -1462,16 +1466,18 @@ mod tests {
     #[test]
     fn display_events_regenerate_identically_after_a_restore() {
         // The patrol world (track events) and the custody world (Crossing: custody events and
-        // handoffs, which read the drones' records and the operator picture).
+        // handoffs, which read the drones' records and the operator picture). Crossing seed 3 is
+        // the first with a handoff after the restore since custodians keep station (OD17a); seed 1
+        // hands off only before it.
         let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
-        for (world, make) in worlds.into_iter().enumerate() {
-            let mut a = make(1);
+        for (world, (make, seed)) in worlds.into_iter().zip([1, 3]).enumerate() {
+            let mut a = make(seed);
             for _ in 0..600 {
                 a.step();
             }
             a.drain_events();
             let snap = a.snapshot();
-            let mut b = make(1);
+            let mut b = make(seed);
             b.load_snapshot(&snap).unwrap();
             let (mut ea, mut eb) = (Vec::new(), Vec::new());
             for _ in 0..2400 {
@@ -1608,11 +1614,12 @@ mod tests {
             }
         }
         let (old, new) = found.expect("the picture renames a track the operator could see");
-        // Crossing seed 1: the review's probe case.
+        // Crossing seed 1: the review's probe case. Since custodians keep station (OD17a), the
+        // same rename comes at tick 215, not 158.
         assert_eq!(
             (s.tick(), old, new),
             (
-                158,
+                215,
                 TrackId { origin: 5, seq: 44 },
                 TrackId { origin: 5, seq: 1 }
             )
@@ -1651,7 +1658,7 @@ mod tests {
         assert!(replay.operator_picture().is_empty());
         assert_eq!(
             replay.schedule(ScheduledInput {
-                tick: 159,
+                tick: 216,
                 input: OperatorInput::SetTrackPriority {
                     track: old,
                     high: true
@@ -2054,13 +2061,15 @@ mod tests {
 
     #[test]
     fn churn_is_counted_from_the_timelines_custody_events() {
-        // Crossing seed 141: T4.0 flips at ticks 166 and 408 (a chain) while T4.2 changes hands
-        // between its first two transfers, so a key other than the operator track each event
-        // names changes the counts. Replaying the events, keyed as they name it, must give the
-        // evaluator's count exactly.
-        let mut s = custody_sim(141);
+        // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
+        // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
+        // chains 0 against 13, 2 and 1, so a key other than the operator track each event names
+        // changes the counts. Replaying the events, keyed as they name it, must give the
+        // evaluator's count exactly. Since custodians keep station (OD17a), no Crossing seed in
+        // 1–300 flips and chains, even at full length.
+        let mut s = Sim::new(committed("valley-watch"), 13);
         let mut replay = Churn::default();
-        for _ in 0..3000 {
+        for _ in 0..1000 {
             s.step();
             for e in s.drain_events() {
                 if let EventKind::Custody {
@@ -2083,25 +2092,28 @@ mod tests {
         let c = s.evaluation().churn;
         assert_eq!(c, replay.summary(held, DT));
         assert_eq!(c.transfers, s.metrics().custody_transfers);
-        // If a behavior change removes these, pick a seed that still flips and chains.
+        // If a behavior change removes these, pick a seed that still flips and chains, and whose
+        // counts a constant key changes.
         assert!(c.flips > 0 && c.chains > 0, "{c:?}");
         assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
 
     #[test]
     fn a_snapshot_carries_the_churn_memory_a_later_chain_reads() {
-        // Crossing seed 141: T4.0 flips at tick 166 and completes a chain at 408. A snapshot at
-        // tick 200 falls between them, so the restored run counts the chain only if the snapshot
-        // carried the churn memory.
-        let mut a = custody_sim(141);
-        for _ in 0..200 {
+        // Valley Watch seed 13: T30.2 flips at tick 540 and completes a chain at 799, the run's
+        // only chain in its first 1,000 ticks. A snapshot at tick 600 falls between them, so the
+        // restored run counts the chain only if the snapshot carried the churn memory. (Crossing
+        // seed 141 no longer flips since custodians keep station, OD17a.)
+        let bundle = committed("valley-watch");
+        let mut a = Sim::new(Arc::clone(&bundle), 13);
+        for _ in 0..600 {
             a.step();
         }
         assert!(a.state.evaluator.churn_memory() > 0);
-        let mut b = custody_sim(141);
+        let mut b = Sim::new(bundle, 13);
         b.load_snapshot(&a.snapshot()).unwrap();
         assert_eq!(b.digest_hex(), a.digest_hex());
-        assert_eq!(digests(&mut b, 800), digests(&mut a, 800));
+        assert_eq!(digests(&mut b, 250), digests(&mut a, 250));
         let c = a.evaluation().churn;
         assert_eq!(b.evaluation().churn, c);
         assert!(c.chains > 0, "{c:?}");
