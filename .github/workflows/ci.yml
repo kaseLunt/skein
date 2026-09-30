@@ -78,9 +78,11 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       # The smoke tests, split test by test (`--fully-parallel`: without it a shard takes whole files, and they are one
-      # file), each runner running its part on its one worker. Only the `chromium` project is sharded: the `after`
-      # project depends on it, and a shard holding an `after` test would run the whole of `chromium` first.
-      - run: npm run smoke -- --project=chromium --fully-parallel --shard=${{ matrix.shard }}/2
+      # file), each runner running its part one test at a time (`--workers=1`: frames drawn in software, side by side,
+      # push a Valley Watch seek past its timeout, and a 4-vCPU runner would default to two workers). Only the `chromium`
+      # project is sharded: the `after` project depends on it, and a shard holding an `after` test would run the whole of
+      # `chromium` first.
+      - run: npm run smoke -- --project=chromium --fully-parallel --shard=${{ matrix.shard }}/2 --workers=1
       # Then the axe and probe specs, after the smoke tests on the same runner, as the `after` project runs them locally.
-      - run: npm run smoke -- --project=after --no-deps
+      - run: npm run smoke -- --project=after --no-deps --workers=1
         if: matrix.shard == 2
