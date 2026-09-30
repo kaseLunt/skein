@@ -26,7 +26,37 @@ interface Store {
     select(s: { kind: 'drone'; id: number } | null): void;
   };
 }
-type Win = { __skeinStore: Store };
+type Win = { __skeinStore: Store; __skeinView: { mode: string; moving: boolean }; __skeinRender: { frames: number } };
+
+/**
+ * The canvas still: two readings of the frames it has drawn, 600 ms apart (the labels' 500 ms read and a frame), agree. It
+ * draws on demand (Task 8b), so it stops once the view, the labels and the furniture they read have settled. Polled, not
+ * slept on (Task 3 review M4): a machine of any pace.
+ */
+async function still(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const r = (window as unknown as Win).__skeinRender;
+          const before = r.frames;
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          return r.frames === before;
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+}
+
+/** 3D, landed: the scale bar measures at the focus, the camera's switch has ended, and the canvas is still. */
+async function in3d(page: Page): Promise<void> {
+  await expect(page.getByTestId('scale-label')).toHaveText(/ at focus$/);
+  await page.waitForFunction(() => {
+    const v = (window as unknown as Win).__skeinView;
+    return v.mode === '3d' && !v.moving;
+  });
+  await still(page);
+}
 
 /** Valley Watch, seed 1, at `width × height`, paused on `tick`, drawn. */
 async function openAt(page: Page, width: number, height: number, tick: number): Promise<void> {
@@ -38,7 +68,8 @@ async function openAt(page: Page, width: number, height: number, tick: number): 
     s.pause();
     await s.seek(t);
   }, tick);
-  await page.waitForTimeout(900);
+  // Landed; then still, which outlasts the strip's 2 Hz figures too.
+  await still(page);
 }
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -46,14 +77,17 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 }
 
-/** The first custodian at this frame, selected: the card opens (its own design is M1.5b's). */
+/** The first custodian at this frame, selected: the card opens (its own design is M1.5b's), explained, the canvas still. */
 async function selectCustodian(page: Page): Promise<void> {
-  await page.evaluate(() => {
+  const drone = await page.evaluate(() => {
     const s = (window as unknown as Win).__skeinStore.getState();
-    const drone = s.curr?.links[0];
-    if (drone !== undefined) s.select({ kind: 'drone', id: drone });
+    const d = s.curr!.links[0];
+    s.select({ kind: 'drone', id: d });
+    return d;
   });
-  await page.waitForTimeout(1200);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${drone}`);
+  await expect(page.getByTestId('reason')).toBeVisible();
+  await still(page);
 }
 
 test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 900', async ({ page }) => {
@@ -76,7 +110,7 @@ test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and f
   await openAt(page, 1600, 900, 3100);
   await page.keyboard.press('2');
   await page.keyboard.press('p');
-  await page.waitForTimeout(1200);
+  await in3d(page);
   await shot(page, 'a-truth-3d');
 });
 
@@ -94,7 +128,7 @@ test('@capture a-replay: behind the head, the time chip says so, the slider mark
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().seekTo === null);
   await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
   await expect(page.getByTestId('head-mark')).toHaveCount(1);
-  await page.waitForTimeout(900);
+  await still(page);
   await shot(page, 'a-replay');
 });
 
@@ -139,8 +173,9 @@ test('@capture a-boundary-truth: the boundary against the truth grey and the con
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
   // Polled, not slept on (pre-flight H7): the scale bar follows the frame drawn at the new zoom.
   await expect.poll(mpp).toBeLessThan(before / 2);
-  // Nothing damps the zoom, so it has landed; the labels re-read the figures and the chrome on their 500 ms tick.
-  await page.waitForTimeout(700);
+  // Nothing damps the zoom, so it has landed; the labels re-read the figures and the chrome on their 500 ms tick, then the
+  // canvas stops.
+  await still(page);
   await expect(label).toHaveCount(1);
   await shot(page, 'a-boundary-truth');
 });
@@ -150,6 +185,6 @@ test('@capture a-3d-context: 3D at the fit, the exercise area among the terrain 
   await openAt(page, 1600, 900, 3100);
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().context !== null);
   await page.keyboard.press('p');
-  await page.waitForTimeout(1200);
+  await in3d(page);
   await shot(page, 'a-3d-context');
 });

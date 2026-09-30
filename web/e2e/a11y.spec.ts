@@ -53,10 +53,11 @@ interface Scene {
   done?: () => Promise<void>;
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list', async ({ page }) => {
-  // About 21 s here alone and 39 s beside the probe (the 'after' project runs both at once when it
-  // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5×
-  // slower (`smoke.spec.ts`), so about 120 s.
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
+  // About 17 s here alone with its eight scenes (M1.5a, the canvas drawn on demand), more beside the
+  // probe (the 'after' project runs both at once when it has two workers); CI, one worker, runs a test
+  // that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 17.1 s × 5.5 × 1.6 =
+  // 151 s, inside the 240 s kept here.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -122,6 +123,36 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
       show: async () => {
         await page.keyboard.press('?');
         await expect(page.getByTestId('keys')).toBeVisible();
+      },
+    },
+    {
+      // Behind the head: the time chip reads REPLAY (design §4.3, F9), checked within the strip.
+      name: 'replay chip',
+      floor: 5,
+      within: '.status-strip',
+      reads: 'time-chip',
+      show: async () => {
+        await page.keyboard.press('?');
+        await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(1800));
+        await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+/);
+      },
+    },
+    {
+      // The laptop's layout (design §3.2): a custodian's card in the list slot, the short strip, the rates as one menu.
+      name: 'laptop, card in the list slot',
+      // It checked 42 when added (M1.5a): the floor is ten under, as a new scene's is.
+      floor: 32,
+      show: async () => {
+        await page.setViewportSize({ width: 1366, height: 768 });
+        const id = await page.evaluate((drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          const d = s.curr!.links[drone];
+          s.select({ kind: 'drone', id: d });
+          return d;
+        }, LINK.drone);
+        await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
+        await expect(panel).toHaveAttribute('data-slot', 'slot');
+        await expect(page.getByTestId('reason')).toBeVisible();
       },
     },
   ];
