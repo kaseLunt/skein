@@ -2603,9 +2603,9 @@ test('a wheel draws until the map settles, then nothing; all the way out, turned
 });
 
 test('after a paused seek lands, the labels show its figures within FIGURE_MS and a frame or two (Task 8b)', async ({ page }) => {
-  // About 1.9 s here at its slowest of four (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI, so
-  // 1.9 s × 5.5 × 1.6 = 17 s, under the 60 s floor.
-  test.setTimeout(Math.max(60_000, Math.ceil(1_900 * 5.5 * 1.6)));
+  // About 2.4 s here at its slowest of four (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI, so
+  // 2.4 s × 5.5 × 1.6 = 22 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(2_400 * 5.5 * 1.6)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const labels = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((e) => [e.dataset.key!, e.textContent!])));
@@ -2627,34 +2627,41 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   const at200 = await settledAt(200);
   const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);
   expect(key, 'a label that keeps its key and changes its words between the two ticks').toBeDefined();
-  // A frame asked for reads the figures (the last read was long ago); the seek back lands within the next 500 ms, so its
-  // figures wait for the next read: a frame the canvas must ask for itself, with nothing moving.
+  // A whole 500 ms tick after the last read, a frame asked for reads the figures again; the seek back lands within the next
+  // tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving. The landing's
+  // own frame still shows the old words, which pins that premise (Task 8b review M3).
   const shown = await page.evaluate(
-    async ({ key, want }) => {
+    async ({ key, want, figureMs }) => {
       const store = window.__skeinStore;
-      const f0 = window.__skeinRender.frames;
+      const render = window.__skeinRender;
+      const text = () => document.querySelector(`.label:not([hidden])[data-key="${key}"]`)?.textContent;
+      const drawnAfter = async (frames: number) => {
+        while (render.frames <= frames) await new Promise((resolve) => setTimeout(resolve, 2));
+      };
+      await new Promise((resolve) => setTimeout(resolve, figureMs + 50));
+      const f0 = render.frames;
       const t0 = performance.now();
-      window.__skeinRender.request();
-      while (window.__skeinRender.frames === f0) await new Promise((resolve) => setTimeout(resolve, 2));
+      render.request();
+      await drawnAfter(f0);
       const frame = performance.now() - t0;
-      const landed = new Promise<number>((resolve) => {
+      const landed = new Promise<{ at: number; frames: number }>((resolve) => {
         const off = store.subscribe((next, prev) => {
           if (next.seeks === prev.seeks) return;
           off();
-          resolve(performance.now());
+          resolve({ at: performance.now(), frames: render.frames });
         });
       });
       void store.getState().seek(100);
-      const at = await landed;
-      const text = () => document.querySelector(`.label:not([hidden])[data-key="${key}"]`)?.textContent;
+      const { at, frames } = await landed;
+      await drawnAfter(frames);
+      const early = { text: text(), ms: performance.now() - at };
       while (text() !== want && performance.now() - at < 30_000) await new Promise((resolve) => setTimeout(resolve, 2));
-      return { ms: performance.now() - at, frame, text: text() };
+      return { ms: performance.now() - at, frame, early, text: text() };
     },
-    { key: key!, want: at100[key!] },
+    { key: key!, want: at100[key!], figureMs: FIGURE_MS },
   );
+  expect(shown.early.text, `the landing's own frame, ${Math.round(shown.early.ms)} ms after it, keeps the words read before it`).toBe(at200[key!]);
   expect(shown.text).toBe(at100[key!]);
-  // Due at the read after the one just made, so at most FIGURE_MS after the landing, drawn a frame later (two, if the
-  // landing's own frame is still being drawn then).
   expect(shown.ms, `landed figures after ${Math.round(shown.ms)} ms (a frame: ${Math.round(shown.frame)} ms)`).toBeLessThanOrEqual(FIGURE_MS + 2 * shown.frame + 50);
 });
 

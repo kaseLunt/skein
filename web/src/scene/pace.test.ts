@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { type SkeinState, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
@@ -87,6 +88,32 @@ describe('which store changes redraw the canvas', () => {
     const classed = new Set<string>([...DRAWN, ...QUIET_KEYS]);
     expect(values.filter((k) => !classed.has(k))).toEqual([]);
     expect(DRAWN.filter((k) => QUIET_KEYS.has(k))).toEqual([]);
+  });
+
+  // Task 8b review M4: a key the initial state leaves out (an optional one) escapes the check above; this reads the
+  // interface itself. Its methods are the actions, which never draw; its properties are the values.
+  test("every value SkeinState declares is classed too, an optional one included (store.ts's interface, read as source)", () => {
+    const source = readFileSync(new URL('../state/store.ts', import.meta.url), 'utf8');
+    const body = source.slice(source.indexOf('export interface SkeinState {'), source.indexOf('\n}\n', source.indexOf('export interface SkeinState {')));
+    const declared = [...body.matchAll(/^ {2}(\w+)\??:/gm)].map((m) => m[1]);
+    expect(declared.length).toBeGreaterThan(20);
+    const classed = new Set<string>([...DRAWN, ...QUIET_KEYS]);
+    expect(declared.filter((k) => !classed.has(k))).toEqual([]);
+  });
+
+  // Task 8b review M4: a quiet key is quiet only while nothing the canvas draws reads it. The scene's code and the label
+  // layer's, comments and strings aside, name none of them: a layer that starts reading one must class it drawn first.
+  test('no quiet key is read by the scene or the label layer', () => {
+    const files = readdirSync(new URL('.', import.meta.url))
+      .filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts') && f !== 'pace.ts')
+      .map((f) => new URL(f, import.meta.url));
+    files.push(new URL('../ui/LabelLayer.tsx', import.meta.url));
+    const quiet = new RegExp(`\\b(${[...QUIET_KEYS].join('|')})\\b`, 'g');
+    // Comments and string literals, each matched from where it starts, so an apostrophe in a comment starts no string.
+    const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+    const reads = files.flatMap((f) => [...readFileSync(f, 'utf8').replace(noise, ' ').matchAll(quiet)].map((m) => `${f.pathname.split('/').pop()}: ${m[1]}`));
+    expect(files.length).toBeGreaterThan(30);
+    expect(reads).toEqual([]);
   });
 
   test('a change to what the canvas or its labels draw redraws it; the rest does not', () => {
