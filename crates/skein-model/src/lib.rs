@@ -6,6 +6,7 @@ pub mod linalg;
 pub mod mission;
 pub mod msg;
 pub mod params;
+pub mod radio;
 pub mod rng;
 pub mod roads;
 pub mod sensor;
