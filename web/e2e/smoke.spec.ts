@@ -2629,21 +2629,33 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   expect(key, 'a label that keeps its key and changes its words between the two ticks').toBeDefined();
   // A whole 500 ms tick after the last read, a frame asked for reads the figures again; the seek back lands within the next
   // tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving. The landing's
-  // own frame still shows the old words, which pins that premise (Task 8b review M3).
+  // own frame still shows the old words, which pins that premise (Task 8b review M3), where the runner draws that frame
+  // within the tick. Times are taken in the page, from a task just after each frame's work (its labels placed).
   const shown = await page.evaluate(
     async ({ key, want, figureMs }) => {
       const store = window.__skeinStore;
       const render = window.__skeinRender;
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
       const text = () => document.querySelector(`.label:not([hidden])[data-key="${key}"]`)?.textContent;
+      /** When the canvas has drawn past `frames`. */
       const drawnAfter = async (frames: number) => {
-        while (render.frames <= frames) await new Promise((resolve) => setTimeout(resolve, 2));
+        while (render.frames <= frames) await sleep(2);
+        return performance.now();
       };
-      await new Promise((resolve) => setTimeout(resolve, figureMs + 50));
-      const f0 = render.frames;
-      const t0 = performance.now();
+      // Quiet for a whole tick, no frame drawn (an owed one included), so the next frame reads the figures.
+      for (let quiet = -1; quiet !== render.frames; ) {
+        quiet = render.frames;
+        await sleep(figureMs + 50);
+      }
+      // Two frames asked for back to back: the first reads the figures; the second waits for the first to be drawn, so the
+      // time between them is this runner's frame, drawing included (a frame asked for after a rest is only the wait for the
+      // next animation frame).
+      let f = render.frames;
       render.request();
-      await drawnAfter(f0);
-      const frame = performance.now() - t0;
+      const read = await drawnAfter(f);
+      f = render.frames;
+      render.request();
+      const frame = (await drawnAfter(f)) - read;
       const landed = new Promise<{ at: number; frames: number }>((resolve) => {
         const off = store.subscribe((next, prev) => {
           if (next.seeks === prev.seeks) return;
@@ -2653,16 +2665,29 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
       });
       void store.getState().seek(100);
       const { at, frames } = await landed;
-      await drawnAfter(frames);
-      const early = { text: text(), ms: performance.now() - at };
-      while (text() !== want && performance.now() - at < 30_000) await new Promise((resolve) => setTimeout(resolve, 2));
-      return { ms: performance.now() - at, frame, early, text: text() };
+      const landing = await drawnAfter(frames);
+      const early = text();
+      while (text() !== want && performance.now() - at < 30_000) await sleep(2);
+      return { ms: performance.now() - at, frame, gap: landing - read, early, text: text() };
     },
     { key: key!, want: at100[key!], figureMs: FIGURE_MS },
   );
-  expect(shown.early.text, `the landing's own frame, ${Math.round(shown.early.ms)} ms after it, keeps the words read before it`).toBe(at200[key!]);
+  // On any runner, the landed words show.
   expect(shown.text).toBe(at100[key!]);
-  expect(shown.ms, `landed figures after ${Math.round(shown.ms)} ms (a frame: ${Math.round(shown.frame)} ms)`).toBeLessThanOrEqual(FIGURE_MS + 2 * shown.frame + 50);
+  test.info().annotations.push({ type: 'timing', description: `read to the landing's frame ${Math.round(shown.gap)} ms; a frame ${Math.round(shown.frame)} ms; landed words after ${Math.round(shown.ms)} ms` });
+  // The premise and the bound, where the landing's frame came well inside the tick after the read (50 ms spare for the
+  // times taken just after each frame). A runner slower than that draws the landing's frame on or past the next read, so
+  // that frame reads the figures itself: noted, and the owed frame left to the unit replay (LabelLayer.test.ts, C1).
+  const spare = 50;
+  if (shown.gap < FIGURE_MS - spare) {
+    expect(shown.early, `the landing's own frame, ${Math.round(shown.gap)} ms after the read, keeps the words read before it`).toBe(at200[key!]);
+    expect(shown.ms, `landed figures after ${Math.round(shown.ms)} ms (a frame: ${Math.round(shown.frame)} ms)`).toBeLessThanOrEqual(FIGURE_MS + 2 * shown.frame + 50);
+  } else {
+    test.info().annotations.push({
+      type: 'note',
+      description: `the landing's frame came ${Math.round(shown.gap)} ms after the figures' read (a frame: ${Math.round(shown.frame)} ms), not within FIGURE_MS less ${spare} ms: it could read them itself, so only the landed words are checked`,
+    });
+  }
 });
 
 // Task 8b review C1: a card that opens or closes reads the furniture off the figures' 500 ms tick. Read on two clocks, the
@@ -2675,23 +2700,28 @@ test('play, click a drone (the card opens), pause: the canvas settles and draws 
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 50);
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  // Playing: the drone nearest the stage's middle, clicked where it stands now.
-  const at = await page.evaluate(
-    ({ width, height }) => {
-      const m = window.__skeinMarks;
-      let best: { x: number; y: number; d: number } | null = null;
-      for (let i = 0; i < m.count; i++) {
-        if (m.kind[i] !== 1 || !m.visible[i]) continue;
-        const d = Math.hypot(m.x[i] - width / 2, m.y[i] - height / 2);
-        if (!best || d < best.d) best = { x: m.x[i], y: m.y[i], d };
-      }
-      return best;
-    },
-    { width: stage.width, height: stage.height },
-  );
-  expect(at).not.toBeNull();
-  await page.mouse.click(stage.x + at!.x, stage.y + at!.y);
-  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^drone:/);
+  // Playing, at 1× so the drones barely move between the marks read and the frame that picks (a runner at about a second a
+  // frame): the drone nearest the stage's middle, clicked where it stands now, again until a drone is picked (Task 8b
+  // review N2).
+  await page.evaluate(() => window.__skeinStore.getState().setRate(10));
+  await expect(async () => {
+    const at = await page.evaluate(
+      ({ width, height }) => {
+        const m = window.__skeinMarks;
+        let best: { x: number; y: number; d: number } | null = null;
+        for (let i = 0; i < m.count; i++) {
+          if (m.kind[i] !== 1 || !m.visible[i]) continue;
+          const d = Math.hypot(m.x[i] - width / 2, m.y[i] - height / 2);
+          if (!best || d < best.d) best = { x: m.x[i], y: m.y[i], d };
+        }
+        return best;
+      },
+      { width: stage.width, height: stage.height },
+    );
+    expect(at).not.toBeNull();
+    await page.mouse.click(stage.x + at!.x, stage.y + at!.y);
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^drone:/, { timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused after a click while playing').toBeLessThanOrEqual(2);

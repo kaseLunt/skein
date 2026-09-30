@@ -103,6 +103,8 @@ describe('which store changes redraw the canvas', () => {
 
   // Task 8b review M4: a quiet key is quiet only while nothing the canvas draws reads it. The scene's code and the label
   // layer's, comments and strings aside, name none of them: a layer that starts reading one must class it drawn first.
+  // Its limits (Task 8b review N3): a read inside a template's `${…}` is stripped with the string, and the canvas's helpers
+  // outside `scene/` (`ui/intent.ts`, `ui/labels.ts`, `ui/labelSolver.ts`, `state/queryRule.ts`) are not scanned.
   test('no quiet key is read by the scene or the label layer', () => {
     const files = readdirSync(new URL('.', import.meta.url))
       .filter((f) => /\.tsx?$/.test(f) && !f.endsWith('.test.ts') && f !== 'pace.ts')
