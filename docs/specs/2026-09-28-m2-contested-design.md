@@ -881,7 +881,9 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 
 The order is **break, then heal**. Partitions (M2a) already cause the identity and intent failures,
 so M2b fixes them before jamming would bury them, and relays come last. Each sub-milestone ships a
-local demo, a release note and a study note modeled on `docs/study/m1a-sense-and-track.md`.
+local demo, a release note and a study note modeled on `docs/study/m1a-sense-and-track.md`. The
+owner re-ordered the slices demo-first on 2026-09-29/30. *Slice order, demo-first* (below, before
+M2a) gives the order that binds.
 
 **Standing gates** at every sub-milestone: the ideal Valley Watch gate (≥ 0.80); parity; the WASM
 tick (§12); `cargo test`, clippy, `check_boundary.py`, the web tests, smoke, the metrics check and the
@@ -904,6 +906,127 @@ its own launch center, radius and policy.
 | `cut-off.json` | Radio; a link cut isolating a group for 120 s; a scripted order during the cut |
 | `valley-watch-contested.json` | The headline: a valley jammer on from 5:00 to 15:00, at a site and power chosen from `bench-links` so that a group partitions but not the whole tile; a committed input log carries the demo's identity-free order (an `AddWatchArea`) |
 | `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe |
+
+### Slice order, demo-first (owner decisions OD7, OD14, 2026-09-29/30)
+
+This subsection re-orders M2. It supersedes the "break, then heal" order above and the letters of
+the four sub-milestone sections below. Those sections stay the source for scope, exit criteria and
+gates, and the list below says where each part now lands. Nothing else in this spec changes.
+- **OD7, demo-first.** The visible contested story comes first:
+  - terrain-blocked links;
+  - drones going silent and ageing, and the `Mesh 46/50 · k groups out` readout;
+  - a jammer placed live, and a drone climbing to relay;
+  - intent landing when the mesh heals.
+
+  The multi-hop relay-chain planner (D8's heavy part) is the last slice, and whether to build it is
+  decided when it is reached. A central-controller-with-fallback arm joins the evidence, to answer
+  "why decentralized?".
+- **OD14, the engine now.** Each slice has two parts:
+  - an **engine part**, which needs no new UI and can start at once, beside M1.5's UI work;
+  - a **UI part**, which builds into the M1.5 frame's slots (M1.5 design §6). It waits for M1.5b (the
+    list rail, the card, station track numbers and trails) and M1.5c (alerts, the orders log, the
+    Layers panel, and the slot maps with M2's reserved silent, deaf, relay and climbed slots).
+
+**M2a Radio.**
+- *Engine, starting now* (plan `docs/plans/2026-09-30-m2a-radio-engine.md`):
+  - `bench-links` for cost and coverage (the jammer probe moves to M2b, where its results are used);
+  - `skein-model::radio`, the link cache, scripted link cuts and the mast;
+  - `RadioChannel`: components, delivery trees, packet error, `(from, seq)` and sorted inboxes;
+  - heartbeats with `activity`, `held` and `heard_station`; the station's 1 Hz heartbeat, and its
+    contact knowledge (heard, silent, the display groups);
+  - first, the custody-churn metrics the roadmap asks for, and the keep-station custodian planner
+    (OD17a), so every M2 baseline is measured on the new custody behavior;
+  - picture age, mesh contact and custody over time;
+  - Valley Watch (radio), and Cut Off as the break only (its scripted order pends until M2c);
+  - the frame and WASM contract for the UI part.
+- *UI, after M1.5c:* silent drones in the slot map (the no-contact badge, the ramp, `last 0:42`); the
+  Drones list's *Out of contact* group and the card's "as last heard" banner; `Mesh` in the status
+  strip; the group outlines; the Comms layer in Truth; activity and custody links in Picture from
+  heartbeats, retiring M1c departure 5; the poison tests and the silence alert. Its engine front is
+  fleet groups (D23) and Far Valleys, designed from the engine part's coverage maps (§17, item 1,
+  which no longer holds up the engine plan), with D2's mast headline.
+- *Headlines:* for the engine, "a cut group falls silent at the station within 5 s and is heard
+  again within 5 s of the heal", with the release note's measured figures; for the UI, D2's.
+
+**M2b Jamming** (was M2c).
+- *Engine, after M2a's engine part* (it may overlap M1.5c–d):
+  - the barrage jammer and SINR per receiver;
+  - directed links, two-way routing and one-way receptions;
+  - exercise inputs (`PlaceJammer`, `LiftJammer`) in the input log, and the WASM `inject`;
+  - radio observations (the boundary change), jam classification and deafness;
+  - the measured region and the jammer probe;
+  - Valley Watch (contested).
+
+  The capacity budget (§4.4), with its shed-order test and delivery by class, joins M2b if its plan
+  stays within 14 tasks. Otherwise it moves to M2e (D11's rule, re-based).
+- *UI, after M1.5c:* the exercise panel (`X`) and its lane; the degraded modifier and the card's
+  RADIO section; the measured region; the Comms layer in Picture; the Truth lens's jammer ghost and
+  footprint.
+- *Headline:* "Place a jammer live: links fail, drones fall silent, and the team outlines the region."
+
+**M2c Heal** (was M2b's delivery half, and M2d's climb).
+- *Engine:*
+  - the version rule, intent anti-entropy with the re-send backoff (D17), the 10 s re-broadcast and
+    receipt;
+  - coverage slices;
+  - the stranded-side climb (§7.4), with §7.3's release checks for climbed drones: one at a time,
+    and the climber's own link;
+  - Stranded, with fleet groups.
+- *UI:* `RECEIVED n/m → DONE` in the orders log; the climbed chevron; the "back in contact" and
+  "order done" alerts.
+- *Headline:* "A cut-off drone climbs to relay, and the order lands when the mesh heals."
+
+**M2d Identity, and why decentralized** (was M2b's identity half; the comparison is new).
+- *Engine:*
+  - position-carrying claims, high-priority references, originator authority, the report age gate
+    and the enforced fixture guard. The M1 identity baseline still lands first, as a commit on the M1
+    release code;
+  - the central-with-fallback arm (below);
+  - the five-beat behavior test, with the climb as beat 4's help;
+  - the evidence figure, and the M2 release and study notes.
+- *UI:* nothing new; the readability re-audit and the cold visitor's five-second test.
+- *Headline:* "After the heal one vehicle keeps one custodian, and under partition the decentralized
+  team holds more vehicles than a central controller with fallback", with the measured difference.
+
+**M2e Relay chains** (was M2d's relay-task half; last, and decided when reached).
+- *Engine:* relay tasks, the chain planner with standing plans, bridges and relay release; the id
+  and non-oscillation tests; the capacity budget, if M2b did not take it.
+- *UI:* the relay `R` badge, and WHY's relay option.
+- *Headline:* the old M2d headline.
+
+**The comparison arm** (OD7; about two tasks, in M2d). The station allocates custody centrally. At
+each 1 Hz round it assigns drones to slots over its own picture and its fleet's heartbeat positions,
+with the drones' scoring and an optimal assignment (Kuhn 1955), and broadcasts the assignment. A
+drone follows the newest assignment it has heard. Once it has not heard the station for 10 s (D27),
+it falls back to the decentralized custody brain with its last intent, and it follows again when an
+assignment reaches it. The arm is a `DroneBrain` variant, never the default, and is run on the same
+scenarios and seeds as the decentralized arms.
+
+**The evidence, re-homed** (§13's rows keep their definitions).
+- **M2a** reports picture age, mesh contact (mast up and down) and mast coverage, and custody over
+  time on Cut Off, ideal against radio. It gates Cut Off's silence and recovery. The churn metrics
+  join the reports, with keep-station's before and after, and Ridge Handoff stays gated at ≥ 95 %.
+- **M2b** gates the measured region. It reports delivery by class and jam classification.
+- **M2c** gates intent delivery (Cut Off, seeds 1–34), and time to reconnect on the climb arm
+  (Stranded, seeds 1–100: no help against climb).
+- **M2d** gates the identity reduction and heal convergence. It measures custody under contest in
+  five paired arms on Valley Watch (contested), seeds 1–20:
+  - ideal, radio, and radio + jammer;
+  - radio + jammer + climb, the gated arm, set from its first baseline;
+  - central with fallback on radio + jammer.
+
+  It reports the paired deltas, decentralized minus central among them, and draws the evidence
+  figure with the climb arm.
+- **M2e** gates the group and task ids and non-oscillation. It re-sets the reconnect gate on climb +
+  relay tasks, and adds relay tasks to the gated custody arm.
+- **Everywhere:** the standing gates above.
+
+**Coordination with M1.5.** Engine branches and M1.5's branches both change digests and
+`SNAPSHOT_FORMAT`. M1.5b takes the format from 5 to 6 and `TRACK_STRIDE` from 13 to 14, and M2a's
+engine part also takes the format to 6. The later-merged branch rebases, bumps the format once more,
+and regenerates the committed summaries, asserting every other figure unchanged. An engine part
+never edits `web/`. Its new frame layers join `frameStrides()` and the web's `STRIDES` in its UI
+part.
 
 ### M2a Radio
 
