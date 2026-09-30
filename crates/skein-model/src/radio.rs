@@ -300,7 +300,8 @@ mod tests {
             (r.station_antenna_m, r.p_edge, r.ramp_db, r.contact_s),
             (2.0, 0.10, 6.0, 5.0)
         );
-        // bench-links' levers (§3.5), as Task 4 locked them.
+        // bench-links' levers (§3.5), at the spec's defaults. Task 4 may retune them, and then it
+        // updates this test and the defaults together.
         assert_eq!(
             (r.profile_step_m, r.refresh_s, r.cull_margin_db),
             (10.0, 1.0, 2.0)
@@ -394,6 +395,116 @@ mod tests {
         assert!(
             link_loss_db(&t, a, b, &r) > r.drone_budget_db(),
             "it breaks a drone link"
+        );
+    }
+
+    #[test]
+    fn a_ridge_20_m_above_a_climbing_ray_1_km_from_its_low_end_costs_21_9_db() {
+        // A station-like geometry: the ray climbs from 100 m to 2,100 m over 5 km, so it is at 500 m
+        // at e = 1,000 (d1 = 1 km, d2 = 4 km), where one column stands 20 m above it with the bulge.
+        // By hand: ν = 20 · √(2 · 5000 / (λ · 1000 · 4000)) = 2.829406, J = 21.919782 dB. ν takes the
+        // horizontal distances and the ray's height at the sample, not the slant or either end's.
+        let cols = 501;
+        let mut h = vec![0.0; cols * 3];
+        for row in 0..3 {
+            h[row * cols + 100] = 520.0 - earth_bulge_m(1000.0, 4000.0);
+        }
+        let t = Terrain::from_heights("ridge", cols as u32, 3, 10.0, h).unwrap();
+        let r = RadioParams::default();
+        let (a, b) = (Vec3::new(0.0, 10.0, 100.0), Vec3::new(5000.0, 10.0, 2100.0));
+        let j = link_loss_db(&t, a, b, &r) - fspl_db((b - a).norm(), MHZ);
+        assert!((j - 21.919782).abs() < 1e-5, "J = {j}");
+        // The path's inline signed ν is fresnel_nu's.
+        let nu = fresnel_nu(20.0, 1000.0, 4000.0, r.lambda_m());
+        assert!(
+            (knife_edge_db(nu) - j).abs() < 1e-9,
+            "J(ν) = {}, path J = {j}",
+            knife_edge_db(nu)
+        );
+    }
+
+    #[test]
+    fn sinr_is_directed_and_drones_link_within_the_120_db_budget() {
+        let r = RadioParams::default();
+        // Over 120 dB: drone → station 27 + 2 − 120 + 6 + 102 = 17; station → drone 33 + 6 − 120 + 2 + 102
+        // = 23; drone → drone 27 + 2 − 120 + 2 + 102 = 13.
+        assert_eq!(
+            (
+                r.sinr_db(1, 0, 120.0),
+                r.sinr_db(0, 1, 120.0),
+                r.sinr_db(1, 2, 120.0)
+            ),
+            (17.0, 23.0, 13.0)
+        );
+        // Free space is 119.9 dB at 1 km · 10^((119.9 − 100.0442) / 20) = 9,835.3 m, and 120.1 dB at
+        // 10,064.4 m. Level at 300 m over flat ground, the knife-edge adds nothing.
+        let t = flat(40_000.0);
+        let a = Vec3::new(1000.0, 1000.0, 300.0);
+        for (d, l, linked) in [(9_835.3, 119.9, true), (10_064.4, 120.1, false)] {
+            assert!(
+                (fspl_db(d, MHZ) - l).abs() < 0.001,
+                "{d} m: {} dB",
+                fspl_db(d, MHZ)
+            );
+            assert_eq!(
+                drones_linked(&t, a, a + Vec3::new(d, 0.0, 0.0), &r),
+                linked,
+                "{d} m"
+            );
+        }
+    }
+
+    #[test]
+    fn a_one_column_ridge_is_seen_at_a_10_m_step_and_missed_at_20_m() {
+        // A level ray at 100 m over 4,995 m, and a ridge 130 m high in the odd column 251 (e = 2,510).
+        // - At 10 m, ceil(499.5) = 500 samples 9.99 m apart; sample 251 is at 2,507.49 m, in column 251:
+        //   d1 = 2,507.49, d2 = 2,487.51, h = 30 + bulge 0.367137 = 30.367137 m, ν = 3.438586,
+        //   J = 23.580422 dB.
+        // - At 20 m, ceil(249.75) = 250 samples 19.98 m apart fall at 2,497.50 and 2,517.48 m, in
+        //   columns 250 and 252, so the ridge is missed. (floor's 249 samples would hit it at 2,507.53.)
+        let cols = 501;
+        let mut h = vec![0.0; cols * 3];
+        for row in 0..3 {
+            h[row * cols + 251] = 130.0;
+        }
+        let t = Terrain::from_heights("ridge", cols as u32, 3, 10.0, h).unwrap();
+        let (a, b) = (Vec3::new(0.0, 10.0, 100.0), Vec3::new(4995.0, 10.0, 100.0));
+        let fspl = fspl_db(4995.0, MHZ);
+        let j = path_loss_db(&t, a, b, MHZ, Profile::Nearest { step_m: 10.0 }) - fspl;
+        assert!((j - 23.580422).abs() < 1e-5, "J = {j}");
+        assert_eq!(
+            path_loss_db(&t, a, b, MHZ, Profile::Nearest { step_m: 20.0 }),
+            fspl
+        );
+        assert_eq!(
+            link_loss_db(&t, a, b, &RadioParams::default()),
+            fspl + j,
+            "the model's step is 10 m"
+        );
+    }
+
+    #[test]
+    fn the_bilinear_profile_interpolates_where_the_nearest_takes_the_sample() {
+        // A level ray at 100 m from e = 2.5 to 5,002.5, so the 10 m samples fall a quarter cell past
+        // each column; column 100 is 160 m high. At e = 1,002.5 (d1 = 1 km, d2 = 4 km, bulge
+        // 0.235442 m):
+        // - nearest takes column 100: h = 160 + 0.235442 − 100 = 60.235442, ν = 8.521526, J = 31.458873;
+        // - bilinear takes 160 · 0.75 = 120: h = 20.235442, ν = 2.862714, J = 22.018778.
+        // At e = 992.5 bilinear gives 160 · 0.25 = 40, below the ray, and nearest takes column 99 (0 m).
+        let cols = 501;
+        let mut h = vec![0.0; cols * 3];
+        for row in 0..3 {
+            h[row * cols + 100] = 160.0;
+        }
+        let t = Terrain::from_heights("ridge", cols as u32, 3, 10.0, h).unwrap();
+        let (a, b) = (Vec3::new(2.5, 10.0, 100.0), Vec3::new(5002.5, 10.0, 100.0));
+        let fspl = fspl_db(5000.0, MHZ);
+        let near = path_loss_db(&t, a, b, MHZ, Profile::Nearest { step_m: 10.0 }) - fspl;
+        let bilinear = path_loss_db(&t, a, b, MHZ, Profile::Bilinear { step_m: 10.0 }) - fspl;
+        assert!((near - 31.458873).abs() < 1e-5, "nearest J = {near}");
+        assert!(
+            (bilinear - 22.018778).abs() < 1e-5,
+            "bilinear J = {bilinear}"
         );
     }
 

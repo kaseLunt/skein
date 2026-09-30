@@ -442,6 +442,11 @@ mod tests {
             "a half rounds up, as f64::round does here"
         );
         assert_eq!(t.nearest_height(Vec2::new(-5.0, -5.0)), 0.0);
+        assert_eq!(
+            t.nearest_height(Vec2::new(24.0, 6.0)),
+            12.0,
+            "east picks the column, north the row"
+        );
     }
 
     proptest! {
