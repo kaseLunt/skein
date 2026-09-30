@@ -701,6 +701,47 @@ export function LabelDriver() {
   return null;
 }
 
+/** The labels' text widths, measured in the DOM once per text and face (`labelWidths`). */
+export interface LabelWidths {
+  /** A text's width in label type, whole px: in Plex Mono for an identifier, in Sans otherwise. */
+  measure: (text: string, mono: boolean) => number;
+  /** Forget every width, so each is measured again: a face has loaded (build notes §6). */
+  clear: () => void;
+  /** The widths kept, by the text itself, one map per face. */
+  sans: Map<string, number>;
+  mono: Map<string, number>;
+}
+
+/**
+ * Text widths in the labels' own faces, each measured once in its face's probe (`ruler`, `rulerMono`)
+ * and kept by the text itself, one map per face: a width already kept costs one lookup, and every
+ * label is measured in every frame, so the lookup builds no key (the per-frame path allocates nothing).
+ */
+export function labelWidths(ruler: HTMLElement, rulerMono: HTMLElement): LabelWidths {
+  const sans = new Map<string, number>();
+  const mono = new Map<string, number>();
+  const measure = (text: string, isMono: boolean): number => {
+    const cache = isMono ? mono : sans;
+    let w = cache.get(text);
+    if (w === undefined) {
+      if (cache.size >= MAX_WIDTHS) cache.clear();
+      const t0 = performance.now();
+      const r = isMono ? rulerMono : ruler;
+      r.textContent = text;
+      w = Math.ceil(r.getBoundingClientRect().width);
+      labelCost.measureMs += performance.now() - t0;
+      labelCost.measured++;
+      cache.set(text, w);
+    }
+    return w;
+  };
+  const clear = () => {
+    sans.clear();
+    mono.clear();
+  };
+  return { measure, clear, sans, mono };
+}
+
 /**
  * The label layer (spec §9 rules 4, 5 and 7): a fixed pool of DOM labels over the stage, placed
  * every frame by `solveLabels` clear of one another, of every visible mark but their own and of the
@@ -736,28 +777,13 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       svg.append(line);
       pool.push(pooled(el, l1, l2, line));
     }
-    const widths = new Map<string, number>();
     // Widths in the labels' own faces, measured again once a face loads: a width taken in the
     // metric-matched fallback never outlives it (build notes §6).
-    const measure = (text: string, mono: boolean): number => {
-      const key = mono ? `\u0001${text}` : text;
-      let w = widths.get(key);
-      if (w === undefined) {
-        if (widths.size >= MAX_WIDTHS) widths.clear();
-        const t0 = performance.now();
-        const r = mono ? rulerMono : ruler;
-        r.textContent = text;
-        w = Math.ceil(r.getBoundingClientRect().width);
-        labelCost.measureMs += performance.now() - t0;
-        labelCost.measured++;
-        widths.set(key, w);
-      }
-      return w;
-    };
-    const remeasure = () => widths.clear();
+    const widths = labelWidths(ruler, rulerMono);
+    const remeasure = widths.clear;
     document.fonts.addEventListener('loadingdone', remeasure);
     void document.fonts.ready.then(remeasure);
-    const st = newLabelState(measure);
+    const st = newLabelState(widths.measure);
     labelHits.st = st;
     const stage = host.parentElement;
     let chromeAt = -Infinity;

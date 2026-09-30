@@ -15,6 +15,7 @@ import {
   collectLabels,
   labelSwitches,
   labelTarget,
+  labelWidths,
   newLabelState,
   placeLabels,
   pooled,
@@ -26,6 +27,18 @@ import { type LabelText, PRIORITY, type Tier } from './labels';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
+
+/** A stand-in for a probe span, `px` wide per character, counting each read of its box (a forced layout in the DOM). */
+function probeSpan(reads: { n: number }, px: number): HTMLElement {
+  const span = {
+    textContent: '',
+    getBoundingClientRect: () => {
+      reads.n++;
+      return { width: px * span.textContent.length };
+    },
+  };
+  return span as unknown as HTMLElement;
+}
 
 interface Mark {
   kind: number;
@@ -338,6 +351,26 @@ describe('tiers', () => {
     const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
     frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]), 'near', 0);
     expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T2.17 mono', 'unheld sans']));
+  });
+
+  test('a width is measured once per text and face, kept by the text itself: the same frame again builds no key and measures nothing', () => {
+    const reads = { n: 0 };
+    // Mono 10 px a character, Sans 7, so each width shows the probe it came from.
+    const widths = labelWidths(probeSpan(reads, 7), probeSpan(reads, 10));
+    const st = newLabelState(widths.measure);
+    const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
+    const m = scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]);
+    frame(st, m, 'near', 0);
+    // One map per face, keyed by the label's own text: a lookup concatenates nothing.
+    expect(Object.fromEntries(widths.mono)).toEqual({ GS: 20, D3: 20, 'T2.17': 50 });
+    expect(Object.fromEntries(widths.sans)).toEqual({ '180 m': 35, unheld: 42 });
+    expect(reads.n).toBe(5);
+    frame(st, m, 'near', 1);
+    expect([reads.n, widths.mono.size, widths.sans.size]).toEqual([5, 3, 2]);
+    // A face loads (`loadingdone`): every width is measured again, in it.
+    widths.clear();
+    frame(st, m, 'near', 2);
+    expect(reads.n).toBe(10);
   });
 });
 
