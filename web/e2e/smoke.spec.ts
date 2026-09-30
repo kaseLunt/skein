@@ -2351,13 +2351,16 @@ test('on a test world with no place on the earth the readout gives the tile’s 
     // Polled with the page's errors, so a readout that throws each frame fails here with its error in view.
     await expect
       .poll(async () => ({ errors: [...errors], text: await readout.textContent() }))
-      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ N \d+ · \d+ m$/) });
-    const [, e, n] = /^E (\d+) N (\d+)/.exec((await readout.textContent())!)!;
+      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ m N \d+ m · \d+ m$/) });
+    const [, e, n] = /^E (\d+) m N (\d+) m/.exec((await readout.textContent())!)!;
     // On the map the fit frames, 2,540 m a side.
     expect([Number(e) >= 0 && Number(e) <= side, Number(n) >= 0 && Number(n) <= side]).toEqual([true, true]);
   }
   // No other form to switch to, so no button.
   await expect(readout).toHaveAttribute('data-grid', 'local');
+  // Its title says what the figures are, and claims nothing of the tile: a real one with a frame the view does not read,
+  // a southern zone's, reads the same way (Task 6 review M3).
+  await expect(readout).toHaveAttribute('title', /^Metres east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
   expect(await readout.evaluate((el) => el.tagName)).toBe('SPAN');
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');

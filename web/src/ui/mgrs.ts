@@ -17,6 +17,11 @@ const DEG = 180 / Math.PI;
 
 /** The northern UTM zones' EPSG codes: 32601 (zone 1) to 32660 (zone 60). */
 const [UTM_NORTH_FIRST, UTM_NORTH_LAST] = [32601, 32660];
+/**
+ * The lettered grid, m: MGRS's eight 100 km columns span eastings from 100,000 up to 900,000, and the northern zones run
+ * from the equator to 84° N, a northing of about 9,329,000.
+ */
+const [EASTING_MIN, EASTING_END, NORTHING_END] = [100_000, 900_000, 9_330_000];
 
 /** The zone of a northern UTM EPSG code (326zz). */
 export function utmZone(epsg: number): number {
@@ -27,7 +32,7 @@ export function utmZone(epsg: number): number {
 /**
  * A tile's UTM frame, or null when it has none (pre-flight H4). The tile file is read as JSON and never checked, and the
  * synthetic test worlds carry a provenance of their own (`{ generator }`), so the frame is taken only when its EPSG code
- * is a northern UTM zone and both origins are finite numbers.
+ * is a northern UTM zone and both origins are numbers that put the whole tile on the lettered grid.
  */
 export function utmFrameOf(header: TerrainHeader): UtmFrame | null {
   const p: unknown = header.provenance;
@@ -36,6 +41,10 @@ export function utmFrameOf(header: TerrainHeader): UtmFrame | null {
   if (typeof epsg !== 'number' || !Number.isInteger(epsg) || epsg < UTM_NORTH_FIRST || epsg > UTM_NORTH_LAST) return null;
   if (typeof origin_easting !== 'number' || !Number.isFinite(origin_easting)) return null;
   if (typeof origin_northing !== 'number' || !Number.isFinite(origin_northing)) return null;
+  // The whole tile on the lettered grid (Task 6 review M2): a frame outside it would print letters that are not there.
+  const [w, d] = [(header.cols - 1) * header.cell_m, (header.rows - 1) * header.cell_m];
+  if (!(origin_easting >= EASTING_MIN && origin_easting + w < EASTING_END)) return null;
+  if (!(origin_northing >= 0 && origin_northing + d < NORTHING_END)) return null;
   return { epsg, origin_easting, origin_northing };
 }
 
@@ -63,12 +72,17 @@ const BANDS = 'CDEFGHJKLMNPQRSTUVWX';
 const COLUMNS = ['ABCDEFGH', 'JKLMNPQR', 'STUVWXYZ'];
 const ROWS = 'ABCDEFGHJKLMNPQRSTUV';
 
-/** MGRS to 10 m, `11S QA 2231 3450`, from a UTM position in `zone` at latitude `lat`: digits truncated, never rounded. */
+/**
+ * MGRS to 10 m, `11S QA 2231 3450`, from a UTM position in `zone` at latitude `lat`: digits truncated, never rounded. A
+ * dash for a position off the lettered grid (west or east of its columns, south of the equator), where a letter would
+ * not be there (Task 6 review M2): past the ring of a tile near its range's edge, say.
+ */
 export function mgrs(easting: number, northing: number, zone: number, lat: number): string {
   const band = BANDS[Math.min(BANDS.length - 1, Math.max(0, Math.floor((lat + 80) / 8)))];
-  const column = COLUMNS[(zone - 1) % 3][Math.floor(easting / 100000) - 1];
+  const column = COLUMNS[(zone - 1) % 3]?.[Math.floor(easting / 100000) - 1];
   // Odd zones letter their rows from A at the equator; even zones from F.
-  const row = ROWS[(Math.floor(northing / 100000) + (zone % 2 === 0 ? 5 : 0)) % 20];
+  const row = northing >= 0 ? ROWS[(Math.floor(northing / 100000) + (zone % 2 === 0 ? 5 : 0)) % 20] : undefined;
+  if (band === undefined || column === undefined || row === undefined) return '—';
   const digits = (v: number) => String(Math.floor(v / 10) % 10000).padStart(4, '0');
   return `${zone}${band} ${column}${row} ${digits(easting)} ${digits(northing)}`;
 }
@@ -87,11 +101,12 @@ export function gridText(e: number, n: number, frame: UtmFrame, format: CoordFor
 }
 
 /**
- * A ground point on a tile with no place on the earth (a synthetic test world, pre-flight H4): whole metres east and north
- * of its south-west corner, truncated as the grid's digits are, `E 1270 N 645`.
+ * A ground point on a tile with no UTM frame the view reads (a synthetic test world, pre-flight H4; or a southern zone's):
+ * whole metres east and north of its south-west corner, truncated as the grid's digits are, each with its unit so it
+ * cannot be read as a grid reference cut short (Task 6 review M7), `E 1270 m N 645 m`.
  */
 export function localText(e: number, n: number): string {
-  return `E ${Math.floor(e)} N ${Math.floor(n)}`;
+  return `E ${Math.floor(e)} m N ${Math.floor(n)} m`;
 }
 
 /**

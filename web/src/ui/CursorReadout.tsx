@@ -13,7 +13,7 @@ const OFF_MAP = '—';
 const TITLES = {
   mgrs: 'Grid reference (MGRS, to 10 m) and elevation above sea level under the pointer · click for latitude and longitude',
   latlon: 'Latitude and longitude, degrees, and elevation above sea level under the pointer · click for the grid reference',
-  local: 'Metres east and north of the map’s south-west corner, and elevation above sea level, under the pointer · a test world, with no place on the earth',
+  local: 'Metres east and north of the map’s south-west corner, and elevation above sea level, under the pointer · no earth grid is available for this map',
 };
 
 /**
@@ -23,8 +23,9 @@ const TITLES = {
  * finds the ground under the pointer and writes the DOM, when the words change (pre-flight L7). So it changes only as the
  * operator moves the pointer or the camera: no figure that jitters (spec §9 rule 7).
  *
- * A synthetic test world has no UTM frame (`utmFrameOf`, pre-flight H4): there it reads the tile's own metres east and
- * north of its south-west corner, `E 1270 N 645 · 612 m`, and is no button, having no other form to switch to.
+ * A tile with no UTM frame the view reads (`utmFrameOf`: a synthetic test world, pre-flight H4, or a southern zone's) reads
+ * in its own metres east and north of its south-west corner, `E 1270 m N 645 m · 612 m`, and is no button, having no other
+ * form to switch to. Its title claims nothing of the tile beyond that (Task 6 review M3).
  */
 export function CursorReadout({ session }: { session: SessionInfo }) {
   const format = useStore((s) => s.coordFormat);
