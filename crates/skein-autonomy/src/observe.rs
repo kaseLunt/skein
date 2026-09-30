@@ -154,12 +154,12 @@ impl<'a> Planner<'a> {
         let mut candidates: Vec<(f64, ObsPoint)> = Vec::with_capacity(2 + rings.len());
         let stay = self.stay(here);
         candidates.push((1.0, stay));
-        // Keep station (OD17a): the drone's offset from the vehicle, carried forward by the
-        // forecast's mid-horizon displacement, at the stay point's height and no travel cost. A
-        // custodian then moves with its vehicle instead of hovering while its bid decays (the
-        // churn investigation, `docs/perf/m2a/custody-churn-investigation.md`). Every bidder gets
-        // it: a challenger's keep bid means it would follow the vehicle from where it is. On a
-        // stationary path it is the stay point, and the stay point wins the tie.
+        // Keep station (OD17a): the drone's offset from the forecast's start point (the track
+        // snapped to its road), carried to its mid-horizon point, at the stay point's height and
+        // no travel cost. A custodian then moves with its vehicle instead of hovering while its
+        // bid decays (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`).
+        // Every bidder gets it: a challenger's keep bid means it would follow the vehicle from
+        // where it is. On a stationary path it is the stay point, and the stay point wins the tie.
         let keep = ObsPoint {
             at: self.terrain.clamp(here.horiz() + (mid - path[0])),
             agl: stay.agl,
@@ -296,16 +296,17 @@ mod tests {
         let t = Terrain::from_heights("flat", 301, 301, 10.0, vec![500.0; 301 * 301]).unwrap();
         // The vehicle drives north at 10 m/s from 800 m north of the drone, sampled every 2 s for
         // 20 s. The keep point carries the drone's offset forward by the mid-horizon displacement,
-        // 100 m, at the drone's own height (250 m above the ground) and no travel cost. From it
-        // the path is 700–900 m away; from the stay point, 800–1,000 m. `pd` falls with range, so
-        // keeping station scores strictly higher at the same travel, 1.0. The nearest ring point,
-        // 700 m south of the mid-horizon position, lies 200 m off at travel 0.71 and scores less.
+        // 100 m, at the drone's own height (280 m above the ground, none of the observation
+        // altitudes) and no travel cost. From it the path is 700–900 m away; from the stay point,
+        // 800–1,000 m. `pd` falls with range, so keeping station scores strictly higher at the
+        // same travel, 1.0. The nearest ring point, 700 m south of the mid-horizon position, lies
+        // 200 m off at travel 0.71 and scores less.
         let path = line(Vec2::new(1500.0, 1300.0), Vec2::new(0.0, 20.0), 11);
-        let here = Vec3::new(1500.0, 500.0, 750.0);
+        let here = Vec3::new(1500.0, 500.0, 780.0);
         let (point, _, travel) = planner(&d, &c, &t).best_point(here, &path, 0.0).unwrap();
         assert_eq!(
             (point.at, point.agl, travel),
-            (Vec2::new(1500.0, 600.0), 250.0, 1.0)
+            (Vec2::new(1500.0, 600.0), 280.0, 1.0)
         );
     }
 
