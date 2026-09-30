@@ -19,6 +19,8 @@ interface Store {
     session: object | null;
     curr: { links: Float32Array } | null;
     seekTo: number | null;
+    /** The display-only context ring, once loaded (design §4.4 TR6). */
+    context: object | null;
     pause(): void;
     seek(tick: number): Promise<void>;
     select(s: { kind: 'drone'; id: number } | null): void;
@@ -143,3 +145,11 @@ test('@capture a-boundary-truth: the boundary against the truth grey and the con
   await shot(page, 'a-boundary-truth');
 });
 
+test('@capture a-3d-context: 3D at the fit, the exercise area among the terrain round it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().context !== null);
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1200);
+  await shot(page, 'a-3d-context');
+});

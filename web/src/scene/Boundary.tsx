@@ -1,8 +1,9 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { boundarySegments } from './boundaryLines';
-import { heightAt } from './coords';
+import { boundaryGround } from './contextRing';
 import { LINE_PX } from './lineWidths';
 import { COLORS } from './palette';
 import { type WideLineStyle, disposeWideLines, followView, showWideLines, staticWideLines } from './wideLines';
@@ -14,12 +15,18 @@ import { type WideLineStyle, disposeWideLines, followView, showWideLines, static
  */
 export const BOUNDARY_STYLE: WideLineStyle = { color: COLORS.boundary, widthPx: LINE_PX.boundary, opacity: 1, renderOrder: 2, depthTest: true };
 
-/** The exercise boundary and its corner ticks, draped on the ground. Built and uploaded once. */
+/**
+ * The exercise boundary and its corner ticks, draped on the ground. Built and uploaded once, and again when the context ring
+ * loads (`boundaryGround`): then the ticks lie on the ring's mesh, laid on the same lattice (`ringLattice`), at the ring's
+ * heights, and in 3D the loop rides the ring's own edge where that stands above the tile's (CD7).
+ */
 export function Boundary({ session }: { session: SessionInfo }) {
+  const ctx = useStore((s) => s.context);
   const lines = useMemo(() => {
     const { header, heights } = session.terrain;
-    return staticWideLines(boundarySegments(header, (e, n) => heightAt(header, heights, e, n)), BOUNDARY_STYLE);
-  }, [session]);
+    const { ground, lattice } = boundaryGround(header, heights, ctx);
+    return staticWideLines(boundarySegments(header, ground, lattice), BOUNDARY_STYLE);
+  }, [session, ctx]);
   useEffect(() => () => disposeWideLines(lines), [lines]);
   useFrame((state) => {
     followView(lines, state.camera);

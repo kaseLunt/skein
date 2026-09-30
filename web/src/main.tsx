@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { App } from './App';
 import { startEarlyObservers } from './probe/observe';
 import { areaLabels } from './scene/Areas';
+import { view } from './scene/CameraRig';
 import { marks } from './scene/marks';
 import { useStore } from './state/store';
 import { labelSwitches } from './ui/LabelLayer';
@@ -18,6 +19,8 @@ import './ui/app.css';
 (window as unknown as { __skeinAreas: typeof areaLabels }).__skeinAreas = areaLabels;
 (window as unknown as { __skeinLabelSwitches: typeof labelSwitches }).__skeinLabelSwitches = labelSwitches;
 (window as unknown as { __skeinStage: typeof stageBounds }).__skeinStage = stageBounds;
+// And what the camera shows: the canvas's footprint on the map, kept inside the context ring (design §4.4 TR6).
+(window as unknown as { __skeinView: typeof view }).__skeinView = view;
 
 // With `?probe`, record paints, layout shifts, long tasks and visibility from the first moment (the §8.2 probe).
 startEarlyObservers(window.location.search);

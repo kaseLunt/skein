@@ -82,6 +82,8 @@ interface TestStore {
     jumpNote: string | null;
     rate: number;
     viewMode: 'map' | '3d';
+    /** The display-only context ring, once loaded (design §4.4 TR6). */
+    context: object | null;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -128,6 +130,8 @@ declare global {
     __skeinMarks: TestMarks;
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
+    /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
+    __skeinView: { footprint: Float64Array; width: number; azimuth: number };
   }
 }
 
@@ -1889,6 +1893,12 @@ test('the map under the docked card: a click in it keeps the selection, a drag a
   await page.mouse.wheel(0, -600);
   await frames(3);
   expect(await mpp()).toBe(before);
+  // The positive control of the wheel's check: the same wheel over the map, in the visible stage, zooms. About the drone,
+  // which so stays where it is drawn. Zoomed in, the drag below has room: the map never shows past the context ring (R5),
+  // so at the fit a pan stops about 220 px from where it starts.
+  await page.mouse.move(stage.x + target.x, stage.y + target.y);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(mpp).toBeLessThan(before);
   // A drag from the map into the card: the map pans with the pointer, and nothing new is selected.
   const from = await droneAt(page, target.id);
   await page.mouse.move(card.x - 200, stage.y + stage.height / 2);
@@ -1897,10 +1907,6 @@ test('the map under the docked card: a click in it keeps the selection, a drag a
   await page.mouse.up();
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(selected);
   await expect.poll(async () => (await droneAt(page, target.id)).x - from.x).toBeGreaterThan(250);
-  // The positive control of the wheel's check: the same wheel over the map, in the visible stage, zooms.
-  await page.mouse.move(stage.x + 400, stage.y + stage.height / 2);
-  await page.mouse.wheel(0, -600);
-  await expect.poll(mpp).toBeLessThan(before);
   // A click on open ground in the visible stage clears the selection, and the card goes.
   const open = await openGround(page);
   expect(open).not.toBeNull();
@@ -1962,6 +1968,13 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   };
   const stage = await box('stage');
   expect(await bounds()).toMatchObject({ left: 0, top: 0, right: 1552, bottom: 744 });
+  // One step in from the fit, about the fleet at the tile's centre, so the drags have room: the map never shows past the
+  // context ring (R5), and at the fit a pan stops some 140 px (at 1366 × 768) to 220 px (at 1600 × 900) from its start.
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const fit = await mpp();
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(mpp).toBeLessThan(fit);
   await page.evaluate(() => {
     const m = window.__skeinMarks;
     for (let i = 0; i < m.count; i++) if (m.kind[i] === 1) return window.__skeinStore.getState().select({ kind: 'drone', id: m.a[i] });
@@ -2381,4 +2394,60 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
   expect(await platformFonts(page, selector)).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
+});
+
+test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5)', async ({ page }) => {
+  // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
+  // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
+  // in software run ~5.5× slower on CI, so 16.9 s × 5.5 × 1.6 = 149 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(16_900 * 5.5 * 1.6)));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null);
+  const timing = await page.evaluate(() => {
+    const fetched = performance.getEntriesByType('resource').filter((r) => r.name.endsWith('/context.u16'));
+    return { first: performance.getEntriesByName('skein-first-frame')[0]?.startTime ?? NaN, count: fetched.length, start: fetched[0]?.startTime ?? NaN };
+  });
+  expect(timing.count).toBe(1);
+  expect(timing.start).toBeGreaterThanOrEqual(timing.first);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(stage.x + stage.width / 2, stage.y + stage.height / 2);
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
+  // The ring's outermost samples, ENU m: `ringSquare` of the Valley of Fire tile (contextRing.test.ts). The footprint holds
+  // the canvas's four corners on the ground at its lowest level, then at its highest.
+  const outside = () =>
+    page.evaluate(() => {
+      const f = window.__skeinView.footprint;
+      return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
+    });
+  /** The footprint's span east, m: the ring's 30,680 m at the farthest zoom-out, north up. */
+  const span = () => page.evaluate(() => Math.round(window.__skeinView.footprint[2] - window.__skeinView.footprint[0]));
+  // Polled, not slept on (pre-flight H7): the footprint follows the frame drawn at the new zoom. All the way out, the
+  // canvas's longer side spans the ring, and no corner lies past it.
+  await expect.poll(span).toBe(30680);
+  expect(await outside()).toEqual([]);
+  // Over the ring, beyond the exercise area, the readout gives the ring's ground (Task 6 review, amended into Task 8):
+  // west of the tile, which spans the middle 517 px of the canvas here.
+  await page.mouse.move(stage.x + 200, stage.y + stage.height / 2 + 100);
+  await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  // A larger window: the canvas widens (the rail stays 48 px), and the limit follows it.
+  await page.setViewportSize({ width: 1920, height: 1080 });
+  await expect.poll(() => page.evaluate(() => window.__skeinView.width)).toBe(1872);
+  await expect.poll(span).toBe(30680);
+  expect(await outside()).toEqual([]);
+  // Turned and tilted by a right-drag: the corners' box grows, so the map zooms in and moves until it fits again.
+  const big = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(big.x + big.width / 2, big.y + big.height / 2);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(big.x + big.width / 2 + 160, big.y + big.height / 2 - 120, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth))).toBeGreaterThan(0.1);
+  await expect.poll(outside).toEqual([]);
+  // Turned, its east span is no longer the canvas's side along a grid line: the footprint moved with the view.
+  expect(await span()).not.toBe(30680);
+  expect(errors).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
@@ -13,5 +13,13 @@ describe('asset budgets (design §7)', () => {
     console.log(`fonts: ${bytes} B`);
     expect(bytes).toBeGreaterThan(0);
     expect(bytes).toBeLessThanOrEqual(250_000);
+  });
+
+  test('the context ring takes at most 1.2 MB, and tile.json never names it', () => {
+    const tile = join(SRC, '../../scenarios/tiles/valley-of-fire');
+    const bytes = statSync(join(tile, 'context.u16')).size;
+    console.log(`context: ${bytes} B`);
+    expect([bytes, bytes <= 1_200_000]).toEqual([768 * 768 * 2, true]);
+    expect(readFileSync(join(tile, 'tile.json'), 'utf8')).not.toMatch(/context/);
   });
 });

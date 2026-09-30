@@ -1,5 +1,6 @@
 import { Canvas } from '@react-three/fiber';
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
+import { startParams } from '../startParams';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
@@ -9,6 +10,8 @@ import { Areas } from './Areas';
 import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
+import { ContextTerrain } from './ContextTerrain';
+import { loadContext } from './contextRing';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
@@ -42,6 +45,32 @@ import { TruthLens } from './TruthLens';
  */
 export const Scene = memo(function Scene({ session }: { session: SessionInfo }) {
   const [clicks] = useState(() => new ClickTracker());
+  // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame). The store is
+  // watched only until then (pre-flight L8).
+  useEffect(() => {
+    let live = true;
+    let off = () => {};
+    const load = () => {
+      off();
+      const tileUrl = new URL(session.scenario.terrain, new URL(startParams().scenario, window.location.href)).href;
+      requestAnimationFrame(() =>
+        setTimeout(() =>
+          loadContext(tileUrl, session.terrain.header)
+            .then((c) => live && useStore.getState().setContext(c))
+            .catch((e: unknown) => console.warn(`context terrain not loaded: ${e instanceof Error ? e.message : String(e)}`)),
+        ),
+      );
+    };
+    if (useStore.getState().curr) load();
+    else
+      off = useStore.subscribe((s) => {
+        if (s.curr) load();
+      });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [session]);
   const stage = useRef<HTMLElement>(null);
   const renders = useRef(0);
   // After every render: counted outside the render itself.
@@ -105,6 +134,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       >
         <FrameDriver session={session} />
         <CameraRig session={session} />
+        <ContextTerrain session={session} />
         <Terrain session={session} />
         <Roads session={session} />
         <Areas session={session} />

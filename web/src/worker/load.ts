@@ -27,11 +27,15 @@ export type FetchLike = (url: string) => Promise<{
   arrayBuffer(): Promise<ArrayBuffer>;
 }>;
 
+/** Whether a response is the app's own page: Vite's servers (and many static hosts) answer a missing path with index.html. */
+export function isAppPage(headers?: { get(name: string): string | null }): boolean {
+  return headers?.get('content-type')?.toLowerCase().startsWith('text/html') === true;
+}
+
 async function get(fetchFn: FetchLike, url: string, what: string) {
   const response = await fetchFn(url);
   if (!response.ok) throw new Error(`could not load ${what} (${url}): HTTP ${response.status}`);
-  // Vite's servers (and many static hosts) answer a missing path with the app's index.html.
-  if (response.headers?.get('content-type')?.toLowerCase().startsWith('text/html')) {
+  if (isAppPage(response.headers)) {
     throw new Error(`could not load ${what} (${url}): not found (server returned an HTML page)`);
   }
   return response;

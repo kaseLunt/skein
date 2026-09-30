@@ -1,13 +1,14 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { view } from '../scene/CameraRig';
-import { heightAt, onTile } from '../scene/coords';
+import { groundHeight } from '../scene/contextRing';
+import { heightAt } from '../scene/coords';
 import { groundAt } from '../scene/groundPick';
 import { newStamp, pointer, restamp } from '../scene/pointer';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { readoutText, utmFrameOf } from './mgrs';
 
-/** The readout off the map: over a panel, the rail or the timeline, or past the tile's edge. */
+/** The readout off the map: over a panel, the rail or the timeline, or past the context ring (past the tile's edge without one). */
 const OFF_MAP = '—';
 
 const TITLES = {
@@ -18,10 +19,11 @@ const TITLES = {
 
 /**
  * The cursor readout (design §4.3, F12; TR2): the ground under the pointer as MGRS to 10 m, or as latitude and longitude
- * after a click, with its elevation above sea level, `11S QA 2231 3450 · 612 m`; off the map, a dash. It checks each
- * display frame whether the pointer or the view has moved (`restamp`, a few comparisons, nothing allocated), and only then
- * finds the ground under the pointer and writes the DOM, when the words change (pre-flight L7). So it changes only as the
- * operator moves the pointer or the camera: no figure that jitters (spec §9 rule 7).
+ * after a click, with its elevation above sea level, `11S QA 2231 3450 · 612 m`: over the context ring too, from the ring's
+ * heights, and past the context ring a dash. It checks each display frame whether the pointer or the view has moved
+ * (`restamp`, a few comparisons, nothing allocated), and only then finds the ground under the pointer and writes the DOM,
+ * when the words change (pre-flight L7). So it changes only as the operator moves the pointer or the camera: no figure
+ * that jitters (spec §9 rule 7).
  *
  * A tile with no UTM frame the view reads (`utmFrameOf`: a synthetic test world, pre-flight H4, or a southern zone's) reads
  * in its own metres east and north of its south-west corner, `E 1270 m N 645 m · 612 m`, and is no button, having no other
@@ -29,12 +31,18 @@ const TITLES = {
  */
 export function CursorReadout({ session }: { session: SessionInfo }) {
   const format = useStore((s) => s.coordFormat);
+  const ctx = useStore((s) => s.context);
   const toggle = useStore((s) => s.toggleCoordFormat);
   const out = useRef<HTMLSpanElement>(null);
   const frame = useMemo(() => utmFrameOf(session.terrain.header), [session]);
   useEffect(() => {
     const { header, heights } = session.terrain;
-    const ground = (e: number, n: number) => heightAt(header, heights, e, n);
+    // The pick follows the ring's heights over the ring, so a 3D pick lands where the ring is drawn; past it, the tile's
+    // edge carried on, so the ray still meets a level.
+    const ground = (e: number, n: number) => {
+      const h = groundHeight(header, heights, ctx, e, n);
+      return Number.isNaN(h) ? heightAt(header, heights, e, n) : h;
+    };
     const stamp = newStamp();
     let raf = 0;
     let shown = '';
@@ -50,11 +58,12 @@ export function CursorReadout({ session }: { session: SessionInfo }) {
       }
       if (!restamp(stamp, pointer, camera, view.width, view.height)) return;
       const g = pointer.on ? groundAt(camera, pointer.x, pointer.y, view.width, view.height, ground) : null;
-      show(g ? readoutText(g.e, g.n, onTile(header, g.e, g.n) ? heightAt(header, heights, g.e, g.n) : Number.NaN, frame, format) : OFF_MAP);
+      show(g ? readoutText(g.e, g.n, groundHeight(header, heights, ctx, g.e, g.n), frame, format) : OFF_MAP);
     };
     tick();
     return () => cancelAnimationFrame(raf);
-  }, [session, frame, format]);
+    // The ring arriving restarts it, so its heights show without the pointer moving.
+  }, [session, frame, format, ctx]);
   if (!frame) {
     return (
       <span className="cursor-readout mono" data-testid="cursor-readout" data-grid="local" title={TITLES.local}>

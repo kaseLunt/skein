@@ -1,4 +1,5 @@
 import { create } from 'zustand';
+import type { ContextTerrain } from '../scene/contextRing';
 import type { Frame } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
@@ -111,6 +112,9 @@ export interface SkeinState {
   /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
   coordFormat: CoordFormat;
   toggleCoordFormat(): void;
+  /** The display-only context ring, loaded after the first frame (design §4.4 TR6); null for a tile with none. */
+  context: ContextTerrain | null;
+  setContext(context: ContextTerrain | null): void;
   lens: Lens;
   /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
   viewDrone: number | null;
@@ -229,6 +233,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
   coordFormat: 'mgrs',
   toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
+  context: null,
+  setContext: (context) => set({ context }),
   lens: 'picture',
   viewDrone: null,
   viewResult: null,
@@ -298,7 +304,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null }),
+    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

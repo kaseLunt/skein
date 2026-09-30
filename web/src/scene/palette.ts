@@ -60,6 +60,8 @@ export const DIM = 0.4;
 export const DIM_LABEL_TEXT = 0.65;
 /** Contour lines blend into the terrain at this weight. */
 export const CONTOUR_ALPHA = 0.22;
+/** The context ring beyond the exercise area is drawn at this share of the tile's luminance, same shade (design §4.4 F13): half. */
+export const CONTEXT_LUMINANCE = 0.5;
 /** Symbol halos are the background at this opacity. */
 export const HALO_ALPHA = 0.85;
 /** A track's 2σ ellipse is filled with the track's colour at this opacity (`Tracks`). */

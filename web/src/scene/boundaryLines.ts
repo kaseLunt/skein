@@ -71,7 +71,9 @@ function tickOnMesh(a: Vec2, b: Vec2, ground: (e: number, n: number) => number, 
  * chord between its ends' posts, which the ground between can rise through (Task 7 review I-1). Built once, so the pieces
  * cost nothing a frame. Where the ground rises just inside the edge above even a post-to-post line, the map draws the line
  * in paint order, so it keeps its 2 px, and 3D hides it behind that nearer ground, as it would a line lying on the ground
- * (`followView`, CD7): neither needs the line lifted past `LIFT_M`, so it never floats. Each tick starts at its corner's
+ * (`followView`, CD7): neither needs the line lifted past `LIFT_M`, so it never floats. Only the context ring's own edge,
+ * where it spans a dip in the tile's, stands in front of it in 3D: `boundaryGround` then gives the higher of the two, and
+ * the line rides the ring's lip there, as it would lie on it. Each tick starts at its corner's
  * own height, where the loop turns. It runs on along a line of the mesh beyond the tile, so given that mesh's `lattice`
  * (the context ring's) it lies on the mesh itself (`tickOnMesh`): draped in even pieces on the ground's finer heights, it
  * would pass through the coarser mesh in 3D (pre-flight L13). Without one, while there is no ring, each tick drapes in

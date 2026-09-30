@@ -8,10 +8,10 @@ import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
-import { type Rgb, contrast, over, parseHex } from './ui/contrast';
+import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
 /*
@@ -592,6 +592,17 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
     for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
     expect(LINE_PX.boundary).toBe(2);
+  });
+
+  test("the context ring reads as ground at half the tile's luminance, and the boundary reads against it (F13, F15)", () => {
+    const ring = (name: 'terrainLit' | 'terrainBase'): Rgb => {
+      const c = new THREE.Color(COLORS[name]).multiplyScalar(CONTEXT_LUMINANCE).convertLinearToSRGB();
+      return { r: c.r, g: c.g, b: c.b };
+    };
+    expect(CONTEXT_LUMINANCE).toBe(0.5);
+    expect(luminance(ring('terrainLit')) / luminance(lit)).toBeCloseTo(0.5, 2);
+    expect(luminance(ring('terrainLit'))).toBeGreaterThan(luminance(bg));
+    for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
   test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {

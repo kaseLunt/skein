@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
+import { startParams } from './startParams';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
@@ -13,13 +14,6 @@ import { Timeline } from './ui/Timeline';
 import { ToolRail } from './ui/ToolRail';
 import { useShortcuts } from './ui/keys';
 import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
-
-export const DEFAULT_SCENARIO = '/valley-watch.json';
-
-function startParams(): { scenario: string; seed: bigint } {
-  const q = new URLSearchParams(window.location.search);
-  return { scenario: q.get('scenario') ?? DEFAULT_SCENARIO, seed: BigInt(q.get('seed') ?? '1') };
-}
 
 export function App() {
   const session = useStore((s) => s.session);
@@ -40,9 +34,15 @@ export function App() {
     let active = true;
     // `?lookahead=0` and `?snapshotBudget=<MiB>`, for tests and devices (`workerOptions`).
     const transport = WorkerTransport.create(workerOptions(window.location.search));
+    // The first frame is marked: the context ring waits for it, and the smoke test times the ring's fetch against it.
+    let firstFrame = true;
     const offFrame = transport.onFrame((f) => {
       useStore.getState().receiveFrame(f, performance.now());
       noteFirstFrame();
+      if (firstFrame) {
+        firstFrame = false;
+        performance.mark('skein-first-frame');
+      }
     });
     const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
