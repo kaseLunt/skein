@@ -342,6 +342,14 @@ def reference_points(tile: dict) -> list[dict]:
     return [{"e": e, "n": n, "lat": lat, "lon": lon} for (e, n), lat, lon in zip(points, lats, lons)]
 
 
+def reference_versions() -> dict:
+    """The libraries that computed the reference points (Task 6 review M8): another PROJ can move their last digits, and
+    the fixture then says why."""
+    import rasterio
+
+    return {"rasterio": rasterio.__version__, "gdal": rasterio.__gdal_version__, "proj": rasterio.__proj_version__}
+
+
 def context_frame(tile: dict) -> dict:
     """The context ring's frame (M1.5 design §4.4, TR6): 768 cells of 40 m, three tiles wide, centred on the tile."""
     prov, side = tile["provenance"], tile["cols"] * tile["cell_m"]
@@ -460,7 +468,7 @@ def main(argv: list[str]) -> int:
             parser.error("--reference-points needs --out FILE")
         tile = json.loads(args.reference_points.read_text(encoding="utf-8"))
         doc = {"epsg": tile["provenance"]["epsg"], "source": "rasterio.warp.transform (GDAL), tools/terrain/build_tile.py --reference-points",
-               "points": reference_points(tile)}
+               "versions": reference_versions(), "points": reference_points(tile)}
         # LF on any platform: the fixture is committed as generated.
         args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
         return 0

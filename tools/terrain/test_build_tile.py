@@ -84,6 +84,11 @@ class ReferencePointsTest(unittest.TestCase):
             self.assertAlmostEqual(p["lat"], 36.43, delta=0.2)
             self.assertAlmostEqual(p["lon"], -114.52, delta=0.2)
 
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_the_fixture_names_the_libraries_that_computed_it(self):
+        # Task 6 review M8: another PROJ can move the last digits, so the fixture records the versions.
+        self.assertEqual(sorted(bt.reference_versions()), ["gdal", "proj", "rasterio"])
+
 
 class ContextFrameTest(unittest.TestCase):
     def test_three_tiles_wide_centred_on_the_tile_in_40_m_cells(self):

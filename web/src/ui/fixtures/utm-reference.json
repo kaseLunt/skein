@@ -1,6 +1,11 @@
 {
   "epsg": 32611,
   "source": "rasterio.warp.transform (GDAL), tools/terrain/build_tile.py --reference-points",
+  "versions": {
+    "rasterio": "1.5.1",
+    "gdal": "3.12.4",
+    "proj": "9.8.1"
+  },
   "points": [
     {
       "e": -10225.0,
