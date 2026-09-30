@@ -19,6 +19,10 @@ pub const EARTH_RADIUS_M: f64 = 6_371_000.0;
 pub const NU_MIN: f64 = -0.78;
 /// The speed of light, m/µs, so λ = C / f_MHz in metres.
 const C_M_PER_US: f64 = 299.792_458;
+/// The finest profile step a scenario may set, m. The committed tiles are sampled every 10 or 20 m,
+/// so a finer step adds no terrain, while a pair's samples grow as 1/step: at 1 m a 40 km pair takes
+/// 40,000, but at 1e-9 m a 5 km pair saturates the count at `u32::MAX`, which is a hang.
+const MIN_PROFILE_STEP_M: f64 = 1.0;
 
 /// Every node's radio (§3.3): representative figures, not a vendor's. A scenario's `radio` section
 /// overrides any field.
@@ -81,13 +85,18 @@ impl RadioParams {
         let positive = [
             ("freq_mhz", self.freq_mhz),
             ("ramp_db", self.ramp_db),
-            ("profile_step_m", self.profile_step_m),
             ("refresh_s", self.refresh_s),
             ("station_antenna_m", self.station_antenna_m),
             ("contact_s", self.contact_s),
         ];
         if let Some((name, v)) = positive.iter().find(|(_, v)| !(v.is_finite() && *v > 0.0)) {
             return Err(format!("radio.{name} must be positive, found {v}"));
+        }
+        if !(self.profile_step_m.is_finite() && self.profile_step_m >= MIN_PROFILE_STEP_M) {
+            return Err(format!(
+                "radio.profile_step_m must be at least {MIN_PROFILE_STEP_M} m, found {}",
+                self.profile_step_m
+            ));
         }
         let at_least_0 = [
             ("hysteresis_db", self.hysteresis_db),
@@ -221,6 +230,10 @@ pub fn path_loss_db(terrain: &Terrain, a: Vec3, b: Vec3, freq_mhz: f64, profile:
     let (start, dh) = (a.horiz(), b.horiz() - a.horiz());
     let d = dh.norm();
     let (Profile::Nearest { step_m } | Profile::Bilinear { step_m }) = profile;
+    debug_assert!(
+        step_m > 0.0,
+        "a profile step must be positive, found {step_m}"
+    );
     let steps = (d / step_m).ceil();
     if steps < 2.0 {
         return fspl;
@@ -538,16 +551,65 @@ mod tests {
 
     #[test]
     fn params_are_validated_by_name() {
-        let bad = |edit: fn(&mut RadioParams)| {
+        type Edit = fn(&mut RadioParams);
+        let check = |edit: Edit| {
             let mut r = RadioParams::default();
             edit(&mut r);
-            r.validate().unwrap_err()
+            r.validate().err()
         };
-        assert!(bad(|r| r.p_edge = 1.5).contains("radio.p_edge"));
-        assert!(bad(|r| r.ramp_db = 0.0).contains("radio.ramp_db"));
-        assert!(bad(|r| r.profile_step_m = 0.0).contains("radio.profile_step_m"));
-        assert!(bad(|r| r.freq_mhz = f64::NAN).contains("radio.freq_mhz"));
-        assert!(bad(|r| r.hysteresis_db = -1.0).contains("radio.hysteresis_db"));
+        // Each of the 9 bounded fields just past its bound, then each finite-only field.
+        let bad: [(&str, Edit); 18] = [
+            ("radio.freq_mhz", |r| r.freq_mhz = f64::NAN),
+            ("radio.ramp_db", |r| r.ramp_db = 0.0),
+            ("radio.refresh_s", |r| r.refresh_s = 0.0),
+            ("radio.station_antenna_m", |r| r.station_antenna_m = -1.0),
+            ("radio.contact_s", |r| r.contact_s = f64::INFINITY),
+            ("radio.profile_step_m", |r| r.profile_step_m = 0.999),
+            ("radio.profile_step_m", |r| r.profile_step_m = 1e-9),
+            ("radio.hysteresis_db", |r| r.hysteresis_db = -1.0),
+            ("radio.cull_margin_db", |r| r.cull_margin_db = -0.5),
+            ("radio.p_edge", |r| r.p_edge = 1.5),
+            ("radio.p_edge", |r| r.p_edge = -0.1),
+            ("radio.noise_floor_dbm", |r| r.noise_floor_dbm = f64::NAN),
+            ("radio.snr_min_db", |r| r.snr_min_db = f64::INFINITY),
+            ("radio.fade_margin_db", |r| r.fade_margin_db = f64::NAN),
+            ("radio.drone_tx_dbm", |r| r.drone_tx_dbm = f64::NEG_INFINITY),
+            ("radio.drone_gain_dbi", |r| r.drone_gain_dbi = f64::NAN),
+            ("radio.station_tx_dbm", |r| r.station_tx_dbm = f64::NAN),
+            ("radio.station_gain_dbi", |r| {
+                r.station_gain_dbi = f64::INFINITY
+            }),
+        ];
+        for (name, edit) in bad {
+            let e =
+                check(edit).unwrap_or_else(|| panic!("{name}: an out-of-bound value was accepted"));
+            assert!(e.contains(name), "{name}: {e}");
+        }
+        // The bounds themselves pass, as do Task 4's levers: a 20 m step, a 2 s refresh, a 0 dB margin.
+        let good: [Edit; 4] = [
+            |r| r.profile_step_m = 1.0,
+            |r| (r.profile_step_m, r.refresh_s, r.cull_margin_db) = (20.0, 2.0, 0.0),
+            |r| (r.hysteresis_db, r.p_edge) = (0.0, 0.0),
+            |r| r.p_edge = 1.0,
+        ];
+        for edit in good {
+            assert_eq!(check(edit), None);
+        }
         assert!(RadioParams::default().validate().is_ok() && RadioParams::default().is_default());
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "a profile step must be positive")]
+    fn a_debug_build_refuses_a_step_that_is_not_positive() {
+        // Negative, not zero: without the assert this returns free space at once rather than hanging.
+        let (a, b) = (Vec3::new(0.0, 0.0, 10.0), Vec3::new(500.0, 0.0, 10.0));
+        path_loss_db(
+            &flat(1000.0),
+            a,
+            b,
+            MHZ,
+            Profile::Bilinear { step_m: -10.0 },
+        );
     }
 }
