@@ -1,6 +1,7 @@
 import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
 import { LINK } from '../src/transport/frame';
+import { holdNotices } from './notices';
 
 /*
  * Axe's colour-contrast rule on the running app (spec §8.1 "Accessibility"; WCAG 2.1 AA, 1.4.3):
@@ -43,31 +44,38 @@ interface Scene {
    * with the panel or the keys list 40, 41, 41 and 66.
    */
   floor: number;
-  /** Where to check, when not the whole page: a notice that stays 4 s is checked within its region, fast. */
+  /** Where to check, when not the whole page: a notice is checked within its region, fast. */
   within?: string;
   /** An element the check must read, by its test id: the state the scene is for. */
   reads?: string;
+  /** What leaves the state once it is checked, before the next scene. */
+  done?: () => Promise<void>;
 }
 
 test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list', async ({ page }) => {
-  // About 22 s here alone and 39 s beside the probe (the 'after' project runs both at once); CI runs
-  // the browser suites about 3.6 times slower, so about 140 s.
+  // About 21 s here alone and 39 s beside the probe (the 'after' project runs both at once when it
+  // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5×
+  // slower (`smoke.spec.ts`), so about 120 s.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
+  let release = async () => {};
   const scenes: Scene[] = [
     { name: 'map', floor: 11, show: async () => {} },
     {
-      // What `[` says, in the timeline's jump line: checked within the timeline, so the check ends
-      // well inside the notice's 4 s. The timeline alone reads 7: its clock, the five rates and the notice.
+      // What `[` says, in the timeline's jump line, checked within the timeline. The notice clears
+      // itself after 4 s, which CI's steps to the check can outlast: held (`holdNotices`) until the
+      // check is done, then let go. The timeline alone reads 7: its clock, the five rates and the notice.
       name: 'jump notice',
       floor: 6,
       within: '.timeline',
       reads: 'jump-notice',
       show: async () => {
+        release = await holdNotices(page);
         await page.keyboard.press('[');
         await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
       },
+      done: () => release(),
     },
     {
       name: 'drone selected',
@@ -117,7 +125,7 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     },
   ];
   const failures: string[] = [];
-  for (const { name, show, floor, within, reads } of scenes) {
+  for (const { name, show, floor, within, reads, done } of scenes) {
     await show();
     // Then the paint that shows it: axe reads the page on screen.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
@@ -130,6 +138,7 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
     expect(checked, name).toBeGreaterThanOrEqual(floor);
     for (const v of r.violations) for (const n of v.nodes) failures.push(`${name}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    await done?.();
   }
   expect(failures).toEqual([]);
 });
