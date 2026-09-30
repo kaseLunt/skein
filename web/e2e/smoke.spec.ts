@@ -3,10 +3,11 @@ import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
+import type { SimEvent } from '../src/transport/types';
 import { formatClock } from '../src/ui/format';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
-import { THUMB_PX } from '../src/ui/timelineMath';
+import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 
@@ -21,6 +22,7 @@ interface TestDroneInfo {
 
 interface TestStore {
   subscribe(cb: (state: ReturnType<TestStore['getState']>, prev: ReturnType<TestStore['getState']>) => void): () => void;
+  setState(partial: Partial<ReturnType<TestStore['getState']>>): void;
   getState(): {
     curr: {
       tick: number;
@@ -72,6 +74,8 @@ interface TestStore {
     /** Start and seek landings (`receiveFrame`). */
     seeks: number;
     toast: string | null;
+    /** Sets the jump line's notice; `null` clears it. */
+    showJump(note: string | null): void;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -217,6 +221,16 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // A notice clears itself after NOTICE_MS (4 s), which CI's round trips below can outlast (each
+  // waits out a frame drawn in software): the store keeps it, so the test sees the tip hide it.
+  await page.evaluate(() => {
+    const show = window.__skeinStore.getState().showJump;
+    window.__skeinStore.setState({
+      showJump: (note) => {
+        if (note !== null) show(note);
+      },
+    });
+  });
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
@@ -225,35 +239,33 @@ test("the strip's hover tip and the jump notice never show together in their sha
   await page.keyboard.press('[');
   const note = page.getByTestId('jump-notice');
   await expect(note).toHaveText(/^Jumped to \d\d:\d\d · /);
-  // A mark that lies under the notice's words, where the tip would draw over them.
+  const said = (await note.textContent())!;
+  // The mark nearest the middle of the notice's words, from the event log, placed as the strip
+  // places it: under the words when any mark is, where the tip would draw over them.
   const strip = (await page.getByTestId('event-strip').boundingBox())!;
-  const under = await page.evaluate(
-    ({ thumb }) => {
-      const el = document.querySelector('[data-testid="jump-notice"]')!;
-      const range = document.createRange();
-      range.selectNodeContents(el);
-      const words = range.getBoundingClientRect();
-      const canvas = document.querySelector('[data-testid="event-strip"]')!.getBoundingClientRect();
-      const s = window.__skeinStore.getState();
-      const duration = s.session!.durationTicks;
-      // As `stripX` places a tick, from half a thumb in.
-      const x = (tick: number) => canvas.left + thumb / 2 + Math.min(1, tick / duration) * (canvas.width - thumb);
-      const marked = s.events.filter((e) => 'TrackConfirmed' in e.kind || 'TrackDropped' in e.kind || 'OperatorInput' in e.kind);
-      const e = marked.find((m) => x(m.tick) > words.left + 8 && x(m.tick) < words.right - 8);
-      return e ? x(e.tick) : null;
-    },
-    { thumb: THUMB_PX },
-  );
-  expect(under, 'a mark under the notice').not.toBeNull();
-  await page.mouse.move(under!, strip.y + strip.height / 2);
+  const seen = await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('[data-testid="jump-notice"]')!);
+    const words = range.getBoundingClientRect();
+    const s = window.__skeinStore.getState();
+    return { left: words.left, right: words.right, events: s.events, duration: s.session!.durationTicks };
+  });
+  const middle = (seen.left + seen.right) / 2;
+  const xs = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX));
+  expect(xs.length, 'marks on the strip').toBeGreaterThan(0);
+  const x = xs.reduce((best, m) => (Math.abs(m - middle) < Math.abs(best - middle) ? m : best));
+  await page.mouse.move(x, strip.y + strip.height / 2);
   const tip = page.getByRole('tooltip');
   await expect(tip).toBeVisible();
-  // The tip names the mark as the strip does; the notice, hidden while it shows, keeps its place.
+  // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
   await expect(tip).toHaveText(/^\d\d:\d\d · /);
+  await expect(note).toHaveText(said);
   await expect(note).toBeHidden();
+  // Off the mark, the tip goes and the notice shows again, its words unchanged.
   await page.mouse.move(strip.x + strip.width / 2, strip.y - 40);
   await expect(tip).toHaveCount(0);
   await expect(note).toBeVisible();
+  await expect(note).toHaveText(said);
 });
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
