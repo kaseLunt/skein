@@ -69,6 +69,18 @@ const rows = [
       }`,
   ],
   [
+    'Context ring at load: arrived; built; the long task that held it; long tasks in the second after; time to interactive at or after it',
+    (r) => {
+      const c = get(r, 'load.contextRing');
+      if (c === undefined) return '—';
+      if (c === null) return 'not arrived within the load watch';
+      const tasks = !c.longTasksObserved
+        ? 'not supported'
+        : `${c.taskMs === null ? 'under 50 ms (no long task)' : ms(c.taskMs)}; ${c.laterTasksMs.length ? c.laterTasksMs.map(ms).join(', ') : 'none'}`;
+      return `${ms(c.arrivedMs)}; ${ms(c.buildMs)}; ${tasks}; ${c.interactiveAfter === null ? '—' : c.interactiveAfter ? 'yes' : 'no'}`;
+    },
+  ],
+  [
     'Largest contentful paint (element)',
     (r) =>
       !has(r, 'largest-contentful-paint')

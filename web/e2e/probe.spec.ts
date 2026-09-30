@@ -11,15 +11,21 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   // most after the first frame, and with `coverWait=30` its waits for the look-ahead end by 30 s after
   // it; then 10 s of playback and 4 s at rest. So about 45 s after the first frame, besides the
   // CPU-bound steps (about 3.6 times slower on CI): well inside the 150 s wait for the result below.
+  // Exempt from the suite's CI rule (local × 5.5 × 1.6, which gives 185 s; Task 8 review M6): most of
+  // its time is those waits, bounded by the wall clock, not frames drawn in software, and Test Ridges
+  // has no context ring to draw.
   test.setTimeout(180_000);
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/test-ridges.json&seed=1&probe=light&coverWait=30');
   await expect(page.getByTestId('probe-status')).toBeVisible({ timeout: 90_000 });
+  // Its stages are announced from a live region always on the page, not the pill, which mounts with its words (N-1).
+  await expect(page.getByTestId('probe-status')).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.getByTestId('probe-announce')).toHaveText(/^Probe running: /);
   const result = page.getByTestId('probe-result');
   await expect(result).toBeVisible({ timeout: 150_000 });
   const r = JSON.parse(await result.inputValue());
   expect(r).not.toHaveProperty('error');
-  expect(r.probe).toBe('m1d-1');
+  expect(r.probe).toBe('m1-5a-1');
   // The build it measured (P21): the commit the app was built from.
   expect(r.buildCommit).toMatch(/^[0-9a-f]{7,}(-dirty)?$|^unknown$/);
   // What the URL set: the worker's options and each wait for the look-ahead (M-5).
@@ -30,6 +36,9 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect(r.load.firstFramePaintMs).toBeGreaterThan(0);
   // Software rendering makes every frame a long task, so headless there may be no quiet 5 s (null).
   expect(r.load).toHaveProperty('timeToInteractiveMs');
+  // Test Ridges has no context ring: none arrives to set beside time to interactive.
+  expect(r.load.contextRing).toBeNull();
+  expect(r.definitions.contextRing).toBeTruthy();
   expect(r.playback.frames.count).toBeGreaterThan(0);
   expect(r.playback.stepMs.n).toBeGreaterThan(0);
   expect(r.playback.costs.receiveFrameMs.n).toBe(r.playback.stepMs.n);
@@ -54,6 +63,7 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect(r.throttle.idleFrameAfterMs).toBeGreaterThan(0);
   expect(r.throttle).toHaveProperty('hiddenMs');
   await expect(page.getByTestId('probe-status')).toHaveCount(0);
+  await expect(page.getByTestId('probe-announce')).toHaveText('Probe finished: its result is selected, ready to copy.');
   // The result is selected, so a copy takes all of it even where the clipboard API is missing.
   const selected = await result.evaluate((el: HTMLTextAreaElement) => el.selectionEnd - el.selectionStart === el.value.length);
   expect(selected).toBe(true);

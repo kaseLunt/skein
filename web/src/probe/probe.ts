@@ -1,4 +1,5 @@
 import { addAfterEffect, addEffect } from '@react-three/fiber';
+import { RING_BUILD } from '../scene/contextRing';
 import { MARK, marks } from '../scene/marks';
 import { type SkeinState, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
@@ -22,6 +23,7 @@ import {
   layoutShiftIfObserved,
   lookAheadPace,
   probeOptions,
+  ringLoad,
   summarize,
   throttling,
 } from './measure';
@@ -39,7 +41,7 @@ import { early, hiddenMs } from './observe';
  * look-ahead's own. `?coverWait=<s>` bounds each wait for the look-ahead (5–180 s; 180 by default).
  */
 
-export const PROBE_VERSION = 'm1d-1';
+export const PROBE_VERSION = 'm1-5a-1';
 /** The commit the app was built from (`vite.config.ts`), in every result (P21). */
 export const BUILD_COMMIT = __BUILD_COMMIT__;
 /** Playback and the 1× run each last this long, ms. */
@@ -77,6 +79,8 @@ const DEFINITIONS = {
   timeToInteractiveMs:
     'after Lighthouse: from the first frame on, the end of the last long task before 5 s without one, ms from navigation start; null with no such 5 s within 20 s, or where the browser reports no long tasks (environment.entryTypes)',
   cumulativeLayoutShift: "Core Web Vitals' largest session window of layout shifts; null where the browser reports no layout shifts",
+  contextRing:
+    'the context ring (design §4.4) arriving after the first frame, set beside time to interactive: arrivedMs, when its build began, ms from navigation start; buildMs, its mesh, normals and material built on the main thread (the performance measure skein-ring-build); taskMs, the long task that held the build, with what else ran in it (the boundary on the ring, the zoom limits), null when that task stayed under 50 ms; laterTasksMs, the long tasks that began within 1 s after it (the first frame that draws the ring compiles its shader and uploads its buffers); interactiveAfter, whether time to interactive fell at or after its arrival, so that a long task from the ring on set it. Null when the ring had not arrived by the end of the load watch; the task figures empty where the browser reports no long tasks (longTasksObserved)',
   stateToScreen:
     'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe. The canvas renders on demand and stops once the view reads the newest frame whole, a few microseconds after the probe reads it: at a pause, a last frame whole in that gap is never drawn again, so its sample is dropped, not counted late (at most one a pause, negligible)',
   frames: 'the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh',
@@ -470,6 +474,12 @@ async function seeks(targets: number[]) {
 
 export type ProbeResult = Record<string, unknown>;
 
+/** The context ring's arrival, if it has arrived (`RING_BUILD`), with the long tasks round it, beside time to interactive. */
+function ringArrival(tti: number | null) {
+  const [build] = performance.getEntriesByName(RING_BUILD, 'measure');
+  return ringLoad(build ? { start: build.startTime, duration: build.duration } : null, early.supported, early.longTasks, tti);
+}
+
 /** Run the probe, all of it or (`light`) loading, playback and memory; `step` hears each stage as it starts. */
 export async function runProbe(mode: string, step: (name: string) => void): Promise<ProbeResult> {
   const full = mode !== 'light';
@@ -503,6 +513,7 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
       cumulativeLayoutShift: layoutShiftIfObserved(early.supported, early.shifts),
       longTasks: longTasks ? early.longTasks.length : null,
       watchedMs: performance.now() - ready,
+      contextRing: ringArrival(tti),
     };
     const out: ProbeResult = {
       probe: PROBE_VERSION,

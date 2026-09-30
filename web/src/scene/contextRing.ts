@@ -23,6 +23,8 @@ export const SKIRT_M = 120;
  * roads, and under the exercise boundary over its seam and ticks (CD7).
  */
 export const RING_RENDER_ORDER = -1;
+/** The performance measure (`performance.measure`) of the ring's build as it arrives, which the §8.2 probe reads. */
+export const RING_BUILD = 'skein-ring-build';
 
 /** The ring's header, `context.json` (`tools/terrain/build_tile.py --context`). */
 export interface ContextHeader {
