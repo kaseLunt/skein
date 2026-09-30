@@ -25,11 +25,13 @@ The UI comes later, into the M1.5 frame, in the M2a UI part (spec §14, *Slice o
 - **Custody first** (Tasks 1, 2).
   - Task 1 counts churn in the evaluator, keyed by operator track: flips, chains, sub-second and
     same-tick wins, rapid transfers, and transfers per held vehicle-minute.
-  - Task 2 gives the observation planner a keep-station candidate: the drone's offset from its
-    vehicle, carried forward at the vehicle's pace. The churn investigation, committed in Task 1,
-    measured this on a scratch copy: transfers −70 %, the tall ridge from 953 to 999 of 1,000, and
-    custody fraction within ±0.005. Ridge Handoff's handoffs fall from 504 to 2, re-framed as "hand
-    off when you must", and its ≥ 95 % in-view gate still holds.
+  - Task 2 gives the observation planner a keep-station candidate: the drone's offset from the
+    forecast's start point (the track snapped to its road), carried to the forecast's mid-horizon
+    point, flown at `max_speed` as measured, with no speed matching (CD-M2a-1). The churn
+    investigation, committed in Task 1, measured this on a scratch copy: transfers −70 %, the tall
+    ridge from 953 to 999 of 1,000, and custody fraction within ±0.005. Ridge Handoff's counted
+    handoffs fall from 504 to 2 (both duplicate custody, Task 2's fix round), re-framed as "hand off
+    when you must", and its ≥ 95 % in-view gate still holds.
 - **The model** (Tasks 3, 4). `skein-model::radio` holds §3.2's link budget as pure functions:
   - free space over the slant distance, plus one knife-edge (ITU-R P.526) at the largest ν;
   - ν on a nearest-sample profile with earth bulge.
@@ -127,8 +129,9 @@ via wasm-pack, and Node 22 for the WASM scripts. **No new dependency.** The SVG 
   - Tasks 3, 4, 7–9, 12 and 14 pass `summaries.sh --check` with nothing regenerated. Tasks 13 and 15
     add files and leave the committed ones byte-equal.
 - **The ideal custody gate.**
-  - Task 2 moves Valley Watch's 20-seed custody by design. Its output,
-    `target/custody-before.json`, is the baseline from then on.
+  - Task 2 moves Valley Watch's 20-seed custody by design. Its output, committed unchanged as
+    `docs/perf/m2a/custody-keep.json`, is the baseline from then on. Each later check regenerates
+    the new side into `target/custody-after.json`.
   - Task 1 (before and after it) and Tasks 5, 6, 10 and 11, and the close-out (after them), compare
     `.mean` and every `.seeds[].custody_fraction` with `node tools/metrics/same-custody.mjs`.
   - The threshold stays 0.80.
@@ -267,7 +270,7 @@ The seven failures most likely to hurt, and the tests that pin each:
 | File | Responsibility | Task |
 |---|---|---|
 | `crates/skein-engine/src/evaluator.rs` | Churn per operator track; mesh contact, Age of Information, custody per 10 s | 1, 11 |
-| `crates/skein-autonomy/src/{observe,custody}.rs`, `crates/skein-engine/src/handoff.rs` | Keep-station and its pace; the ridge test's re-framing | 2 |
+| `crates/skein-autonomy/src/observe.rs`, `crates/skein-engine/src/handoff.rs` | Keep-station; the ridge test's re-framing | 2 |
 | `crates/skein-model/src/radio.rs` (new), `lib.rs`, `terrain.rs` | `RadioParams`, the link budget, `nearest_height` | 3 |
 | `crates/skein-engine/src/links.rs` (new) | `bench_round`; the link cache | 4, 8 |
 | `crates/skein-cli/src/{lib,main}.rs`, `tests/cli.rs` | Churn in `check-custody`; `bench-links`, arms, `check-contact`, `custody-series` | 1, 4, 13–15 |
@@ -518,18 +521,20 @@ git commit -m "feat(engine): custody churn per operator track: flips, chains, su
 
 ### Task 2: Custodians keep station with their vehicle (OD17a)
 
-**Files:**
+**Files** (as built. CD-M2a-1 dropped `ObsPoint.pace` and speed matching, so `custody.rs` and the
+snapshot format are unchanged):
 - Modify:
-  - `crates/skein-autonomy/src/{observe,custody}.rs`;
-  - `crates/skein-engine/src/handoff.rs`, and any engine test that Step 4 re-points;
-  - `crates/skein-engine/src/sim.rs` (the format comment);
+  - `crates/skein-autonomy/src/observe.rs`;
+  - `crates/skein-engine/src/handoff.rs`, and every test that Step 4 re-points (`sim.rs`,
+    `crates/skein-cli/tests/cli.rs`);
   - `docs/specs/2026-09-24-skein-design.md` (§6.5, §6.6);
   - `docs/metrics/*.json`, regenerated.
-- Create: `docs/perf/m2a/keep-station.json`.
+- Create: `docs/perf/m2a/keep-station.json` and `docs/perf/m2a/custody-keep.json`.
 
 **Interfaces.**
 - Consumes: Task 1's churn metrics and tools.
-- Produces: `ObsPoint.pace: Option<f64>` and the keep-station candidate in `Planner::best_point`.
+- Produces: the keep-station candidate in `Planner::best_point`, and the ideal gate's baseline,
+  `docs/perf/m2a/custody-keep.json`.
 
 - [ ] **Step 1: Record what the gates read before**
 
@@ -551,49 +556,41 @@ The churn and custody before are `docs/perf/m2a/churn-m1.json`, from Task 1.
         let (d, c) = (DroneParams::default(), CustodyParams::default());
         let t = Terrain::from_heights("flat", 301, 301, 10.0, vec![500.0; 301 * 301]).unwrap();
         // The vehicle drives north at 10 m/s from 800 m north of the drone, sampled every 2 s for 20 s.
+        // The drone flies 280 m above the ground, none of the observation altitudes.
         let path = line(Vec2::new(1500.0, 1300.0), Vec2::new(0.0, 20.0), 11);
-        let (point, _, travel) = planner(&d, &c, &t).best_point(Vec3::new(1500.0, 500.0, 750.0), &path, 0.0).unwrap();
-        assert_eq!((point.at, point.pace, travel), (Vec2::new(1500.0, 600.0), Some(10.0), 1.0));
+        let (point, _, travel) = planner(&d, &c, &t).best_point(Vec3::new(1500.0, 500.0, 780.0), &path, 0.0).unwrap();
+        assert_eq!((point.at, point.agl, travel), (Vec2::new(1500.0, 600.0), 280.0, 1.0));
     }
 ```
 From the keep point, the path is 700–900 m away; from the stay point it is 800–1,000 m. `pd` falls
 with range, so keeping station scores strictly higher, at the same travel, 1.0. The nearest ring
-point lies 550 m off, so its travel is at most 0.48.
+point, 700 m south of the mid-horizon position, lies 200 m off at travel 0.71 and scores less.
 
-Run: `cargo test -p skein-autonomy -- a_custodian_keeps_station`. Expected: a compile error, since
-there is no `pace` yet.
+Run: `cargo test -p skein-autonomy -- a_custodian_keeps_station`. Expected: it fails, finding the
+stay point `(1500, 500)` where the keep point `(1500, 600)` is asserted.
 
-- [ ] **Step 3: Implement** (the investigation's candidate, §5 and §6.4, with its speed matching)
+- [ ] **Step 3: Implement** (the investigation's measured candidate, §5, exactly: CD-M2a-1)
 
-`ObsPoint` gains a field:
+In `best_point`, replace the candidate list's start with:
 ```rust
-    /// The speed to fly at, m/s, for a point that moves with the vehicle (keep-station, OD17a).
-    /// `None` for a fixed point, which is flown to at `max_speed`.
-    pub pace: Option<f64>,
-```
-`stay()` and `ring_points()` set `pace: None`. In `best_point`, replace the candidate list's start
-with:
-```rust
-        let stay = self.stay(here);
+        let mid = path[path.len() / 2];
+        let rings = self.ring_points(mid);
         let mut candidates: Vec<(f64, ObsPoint)> = Vec::with_capacity(2 + rings.len());
+        let stay = self.stay(here);
         candidates.push((1.0, stay));
-        // Keep station (OD17a): hold the drone's offset from the vehicle, carried forward by the
-        // forecast's mid-horizon displacement, at the vehicle's pace and no travel cost. A custodian
-        // moves with its vehicle instead of hovering while its bid decays (the churn investigation,
-        // §2). `path` is sampled every `custody.sample_s`, as the forecast is.
-        let mid = path.len() / 2;
-        if mid > 0 {
-            let moved = path[mid] - path[0];
-            let pace = (moved.norm() / (mid as f64 * self.custody.sample_s)).min(self.drone.max_speed);
-            candidates.push((1.0, ObsPoint { at: self.terrain.clamp(here.horiz() + moved), agl: stay.agl, pace: Some(pace) }));
-        }
+        // Keep station (OD17a): the drone's offset from the forecast's start point (the track
+        // snapped to its road), carried to the forecast's mid-horizon point, at the stay point's
+        // height and no travel cost.
+        let keep = ObsPoint {
+            at: self.terrain.clamp(here.horiz() + (mid - path[0])),
+            agl: stay.agl,
+        };
+        candidates.push((1.0, keep));
 ```
 Every bidder gets the candidate, as in the measured scratch. A challenger's keep bid means it would
-follow the vehicle from where it is. In `custody.rs`'s `motion`, the custody and handover command
-flies at the point's pace:
-`speed: point.pace.unwrap_or(p.max_speed)`. The goal is re-set every round about 10 s ahead, so the
-drone moves with the vehicle instead of overtaking it. Extend `SNAPSHOT_FORMAT`'s comment (the new
-`ObsPoint` field).
+follow the vehicle from where it is. `custody.rs` is unchanged: the custody and handover command
+flies at `max_speed`, as measured. On a stationary path the keep point is the stay point, and the
+stay point wins the tie. Speed matching may come later as a separately measured refinement.
 
 - [ ] **Step 4: Run the suite, and re-point what the re-framing retires**
 
@@ -613,6 +610,11 @@ Run `cargo test --workspace`. Then:
   If one now fails, move it to the first Crossing seed in 1..=20 that still shows the property, and
   say so in a comment. If none does, run it on `committed("valley-watch")` for as many ticks as it
   needs. Never drop the assertion.
+- **§6.6's handover, end to end.** No Ridge Handoff seed in 1–1,000 passes custody on after this
+  task; the two its summary counts are duplicate custody. So
+  `sim.rs::a_custodian_about_to_lose_sight_hands_over_before_it_does` (Crossing seed 6) exercises
+  it: an outbid custodian whose own forecast predicts losing sight hands over, make-before-break
+  (fix round 1).
 - **`observe.rs` planner tests.** If one fails only because the keep point now wins on a moving path,
   assert the keep point, saying why. On a stationary path, keep and stay coincide.
 
@@ -639,10 +641,12 @@ fs.writeFileSync("docs/perf/m2a/keep-station.json", JSON.stringify({
 - the tall ridge at 1,000 seeds has fewer successes after than before;
 - transfers fall by less than 50 %.
 
-The scratch measured −70 % without speed matching. This task adds speed matching, so the controller
-decides if its numbers differ.
+The scratch measured −70 % without speed matching, and this task builds the same candidate
+(CD-M2a-1), so its numbers match the scratch's.
 
-`target/custody-before.json` is the ideal gate's baseline for the rest of the plan.
+Commit `target/custody-before.json` unchanged as `docs/perf/m2a/custody-keep.json`: the ideal gate's
+baseline for the rest of the plan. `node tools/metrics/same-custody.mjs
+docs/perf/m2a/custody-keep.json target/custody-before.json` reads it.
 
 - [ ] **Step 6: Regenerate, and state what moves**
 
@@ -665,23 +669,23 @@ bash tools/parity/parity.sh
 
 In `docs/specs/2026-09-24-skein-design.md`:
 - §6.5's **Positioning** bullet gains "The candidates also include keeping station: the drone's
-  offset from its vehicle carried forward at the vehicle's pace, at no travel cost, so a custodian
-  moves with its vehicle (OD17a)."
-- §6.6 gains the sentence "A custodian that can follow its vehicle over the ridge keeps it: handoff
-  happens when it must (OD17a; Ridge Handoff still gates custody in view)."
+  offset from the predicted path's start point (the track snapped to its road, §6.6), carried to
+  the path's mid-horizon point, at no travel cost, so a custodian moves with its vehicle (OD17a)."
+- §6.6 gains the sentence "A custodian that can follow its vehicle over the ridge, holding its
+  offset from the predicted path's start point (§6.5), keeps it: handoff happens when it must
+  (OD17a; Ridge Handoff still gates custody in view)."
 
 ```bash
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && python tools/check_boundary.py
-git add crates/skein-autonomy/src/observe.rs crates/skein-autonomy/src/custody.rs crates/skein-engine/src/handoff.rs crates/skein-engine/src/sim.rs \
+git add crates/skein-autonomy/src/observe.rs crates/skein-engine/src/handoff.rs crates/skein-engine/src/sim.rs crates/skein-cli/tests/cli.rs \
   docs/specs/2026-09-24-skein-design.md docs/perf/m2a/keep-station.json docs/metrics/*.json
-git commit -m "feat(autonomy): custodians keep station with their vehicle, at its pace (OD17a)"
+git commit -m "feat(autonomy): custodians keep station with their vehicle (OD17a)"
 ```
-Also stage every engine test file that Step 4 re-pointed.
+Fix round 1 adds `docs/perf/m2a/custody-keep.json` and the end-to-end handover test.
 
 - [ ] **Step 8: The gate review.** A fresh `autonomy-reviewer`, given
   `docs/perf/m2a/keep-station.json` and the investigation. It checks:
-  - the candidate against the investigation;
-  - the pace;
+  - the candidate against the investigation, and its `max_speed` command (CD-M2a-1);
   - that no re-pointed test lost its assertion;
   - that the mechanism tests are untouched;
   - the gates.
@@ -1426,7 +1430,7 @@ node tools/metrics/unchanged.mjs target/metrics-before docs/metrics --may-change
   final_digest,metrics.bytes_sent,metrics.bytes_by_node,load.station.bytes_per_s,load.drone_mean.bytes_per_s,load.drone_max,load.busiest_drone
 cargo build --release -p skein-cli
 ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80 > target/custody-after.json
-node tools/metrics/same-custody.mjs target/custody-before.json target/custody-after.json
+node tools/metrics/same-custody.mjs docs/perf/m2a/custody-keep.json target/custody-after.json
 ```
 The inbox sort only moves node 0's messages to the front of the drones' inboxes. Every inbox consumer
 is order-free across node 0 and the drones:
@@ -1637,7 +1641,7 @@ node tools/metrics/unchanged.mjs target/metrics-before docs/metrics --may-change
   final_digest,metrics.messages_sent,metrics.messages_delivered,metrics.bytes_sent,metrics.sent_by_node,metrics.bytes_by_node,load
 cargo build --release -p skein-cli
 ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80 > target/custody-after.json
-node tools/metrics/same-custody.mjs target/custody-before.json target/custody-after.json
+node tools/metrics/same-custody.mjs docs/perf/m2a/custody-keep.json target/custody-after.json
 bash tools/parity/parity.sh
 ```
 Drones ignore the station's heartbeat (`custody.rs:183–206`, `patrol.rs:59–71`), so no behavior
@@ -2657,7 +2661,7 @@ bash tools/metrics/summaries.sh
 node tools/metrics/unchanged.mjs target/metrics-before docs/metrics --may-change final_digest
 cargo build --release -p skein-cli
 ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80 > target/custody-after.json
-node tools/metrics/same-custody.mjs target/custody-before.json target/custody-after.json
+node tools/metrics/same-custody.mjs docs/perf/m2a/custody-keep.json target/custody-after.json
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && python tools/check_boundary.py
 git add crates/skein-model/src/view.rs crates/skein-autonomy/src/station.rs crates/skein-autonomy/tests/contact.rs crates/skein-autonomy/tests/common/mod.rs \
   crates/skein-autonomy/tests/brains.rs crates/skein-autonomy/tests/intent.rs crates/skein-engine/src/sim.rs docs/metrics/*.json
@@ -2844,7 +2848,7 @@ bash tools/metrics/summaries.sh
 node tools/metrics/unchanged.mjs target/metrics-before docs/metrics --may-change final_digest
 cargo build --release -p skein-cli
 ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80 > target/custody-after.json
-node tools/metrics/same-custody.mjs target/custody-before.json target/custody-after.json
+node tools/metrics/same-custody.mjs docs/perf/m2a/custody-keep.json target/custody-after.json
 bash tools/parity/parity.sh
 cargo fmt --all && cargo clippy --workspace --all-targets -- -D warnings && python tools/check_boundary.py
 git add crates/skein-engine/src/evaluator.rs crates/skein-engine/src/sim.rs docs/metrics/*.json
@@ -3543,7 +3547,7 @@ bash tools/parity/parity.sh && bash tools/metrics/summaries.sh --check
 S=./target/release/skein
 $S handoff --scenario scenarios/ridge-handoff.json --seeds 100
 $S check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80 > target/custody-after.json
-node tools/metrics/same-custody.mjs target/custody-before.json target/custody-after.json
+node tools/metrics/same-custody.mjs docs/perf/m2a/custody-keep.json target/custody-after.json
 $S check-contact --scenario scenarios/cut-off.json --seeds 20
 cd web && npm ci && npm run wasm && npm test && npm run build && npm run smoke; cd ..
 ```
@@ -3602,7 +3606,7 @@ stop a process you did not start.
    - the ideal channel stays.
 2. **Custody first:**
    - why custodians hovered, and how their bids decayed through the 1.155 band;
-   - keep-station and its pace;
+   - keep-station, flown at `max_speed` (speed matching left for a measured refinement);
    - the churn metrics;
    - "hand off when you must";
    - why stickier bids were rejected.
@@ -3699,7 +3703,6 @@ the tick gate and the contact gate.
 
 **Type consistency.** The names hold across tasks:
 - `Churn` and `ChurnSummary`;
-- `ObsPoint.pace`;
 - `RadioParams`, `LinkCache`, `RadioChannel`, `Air` and `ChannelStats`;
 - `Contact`, `silent_groups` and `StationDroneInfo`;
 - the three strides, `Arm` and `CustodySeries`.
