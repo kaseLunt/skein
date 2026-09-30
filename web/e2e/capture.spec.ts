@@ -353,10 +353,11 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   // Held (`holdNotices`): the notice clears itself after 4 s, which a screenshot on a slow machine can outlast.
   await holdNotices(page);
   await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
-  await page.getByTestId('toast').waitFor();
+  // On the timeline's notice line since M1.5a (design §4.3: the branch notice is chrome); the file keeps its M1 name.
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Timeline branched at /);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, 'valley-watch-branch-toast.png') });
-  console.log(`toast: "${await page.getByTestId('toast').innerText()}"`);
+  console.log(`branch notice: "${await page.getByTestId('jump-notice').innerText()}"`);
 });
 
 test('@capture the selection panel: a track of two slots counted against them, the footprint up close and in 3D', async ({ page }) => {

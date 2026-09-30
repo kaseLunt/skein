@@ -2,6 +2,7 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { holdNotices } from './notices';
 
 /*
  * M1.5a's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
@@ -12,7 +13,14 @@ import { fileURLToPath } from 'node:url';
 const OUT = fileURLToPath(new URL('../captures/m1-5/', import.meta.url));
 
 interface Store {
-  getState(): { session: object | null; curr: { links: Float32Array } | null; pause(): void; seek(tick: number): Promise<void>; select(s: { kind: 'drone'; id: number } | null): void };
+  getState(): {
+    session: object | null;
+    curr: { links: Float32Array } | null;
+    seekTo: number | null;
+    pause(): void;
+    seek(tick: number): Promise<void>;
+    select(s: { kind: 'drone'; id: number } | null): void;
+  };
 }
 type Win = { __skeinStore: Store };
 
@@ -68,10 +76,18 @@ test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and f
   await shot(page, 'a-truth-3d');
 });
 
-test('@capture a-replay: behind the head, the time chip says so and the slider marks the head', async ({ page }) => {
+test('@capture a-replay: behind the head, the time chip says so, the slider marks the head, the notice line says where a jump landed', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(1800));
+  await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
+  // A jump to the next event, still behind the head: its notice on the notice line under the slider (design §4.3), held
+  // (`holdNotices`) past the screenshot. A seek from the store says nothing (pre-flight L4).
+  await holdNotices(page);
+  await page.keyboard.press(']');
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
+  // Landed, on a machine of any pace: no seek's status in the picture.
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().seekTo === null);
   await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
   await expect(page.getByTestId('head-mark')).toHaveCount(1);
   await page.waitForTimeout(900);

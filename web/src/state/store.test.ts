@@ -48,7 +48,7 @@ describe('the store', () => {
   beforeEach(() => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
-    useStore.setState({ horizon: 0, toast: null, keysOpen: false });
+    useStore.setState({ horizon: 0, toast: null, jumpNote: null, keysOpen: false });
     useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
     useStore.setState({ landed: null, seekTo: null, seekSince: null });
   });
@@ -81,9 +81,9 @@ describe('the store', () => {
     s.receiveFrame(frame(1500, [promoted], 0, false, 3000), 200);
     // The strip's band reaches every mark it draws.
     expect(useStore.getState().horizon).toBe(3000);
-    // An input at 1,500 is behind the worker's horizon: it branches, and the notice says so.
+    // An input at 1,500 is behind the worker's horizon: it branches, and the notice line says so.
     applyBranch([], 1500);
-    expect(useStore.getState().toast).toBe('Timeline branched at T+02:30; the earlier future is discarded');
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+02:30; the earlier future is discarded');
     expect(useStore.getState().horizon).toBe(1500);
   });
 
@@ -105,11 +105,12 @@ describe('the store', () => {
     s.receiveFrame(frame(3000), 100);
     // An input at the horizon after a seek: the worker resets the log, but nothing was discarded.
     applyBranch([], 3000);
-    expect([useStore.getState().toast, useStore.getState().horizon]).toEqual([null, 3000]);
-    // Well before the horizon: 1,000 to 3,000 is gone.
+    expect([useStore.getState().jumpNote, useStore.getState().horizon]).toEqual([null, 3000]);
+    // Well before the horizon: 1,000 to 3,000 is gone. The notice line says so (design §4.3), not a notice over the stage.
     const kept = [renamed(900, [1, 1], [1, 2])];
     applyBranch(kept, 1000);
-    expect(useStore.getState().toast).toBe('Timeline branched at T+01:40; the earlier future is discarded');
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded');
+    expect(useStore.getState().toast).toBeNull();
     expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
   });
 
@@ -123,8 +124,8 @@ describe('the store', () => {
 
   test('a notice shows until cleared; the keys list opens and closes', () => {
     const s = useStore.getState();
-    s.showToast('Timeline branched at 05:10; the earlier future is discarded');
-    expect(useStore.getState().toast).toBe('Timeline branched at 05:10; the earlier future is discarded');
+    s.showToast('View as needs a selected drone: select one first');
+    expect(useStore.getState().toast).toBe('View as needs a selected drone: select one first');
     s.showToast(null);
     expect(useStore.getState().toast).toBeNull();
     s.setKeysOpen(true);

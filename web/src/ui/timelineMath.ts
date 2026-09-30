@@ -54,6 +54,11 @@ export function noNextEvent(horizon: number, duration: number): string {
  */
 export const THUMB_PX = 16;
 
+/** Where the strip's hover tip starts, px: centred on its mark, held inside the strip, so it never reaches under the event buttons (design §4.3; the M1 re-audit). */
+export function tipLeft(markX: number, tipW: number, stripW: number): number {
+  return Math.round(Math.min(Math.max(markX - tipW / 2, 0), Math.max(0, stripW - tipW)));
+}
+
 /**
  * Where tick `tick` of `duration` sits along a strip `width` px wide over a slider whose thumb is
  * `thumb` px wide: the thumb's centre travels from half a thumb to `width` less half a thumb, so the

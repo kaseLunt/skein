@@ -1,10 +1,13 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { shortcuts } from './keys';
+import { KEY_PLAN, shortcutFor, shortcuts } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -108,5 +111,38 @@ describe('the event keys say where they land, in the timeline, not over the stag
     const first = useStore.getState().jumpSeq;
     press('[');
     expect(useStore.getState().jumpSeq).toBe(first + 1);
+  });
+});
+
+describe('every key means one thing (design §5, F36)', () => {
+  test('each key is bound once, and none is one a later slice or milestone has claimed', () => {
+    const keys = shortcuts().map((s) => s.key);
+    expect(keys.length).toBe(new Set(keys).size);
+    expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
+    for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+  });
+
+  test("every key a control's title names is bound", () => {
+    const src = fileURLToPath(new URL('..', import.meta.url));
+    const named = new Set<string>();
+    for (const dir of ['ui', 'scene']) {
+      for (const file of readdirSync(join(src, dir)).filter((f) => f.endsWith('.tsx'))) {
+        // A key named at the end of a title, `(W)'`, or before its next part, `(,) · …`: never a call's `(e) =>`.
+        for (const [, k] of readFileSync(join(src, dir, file), 'utf8').matchAll(/\((Space|Esc|[^\s()])\)(?=['"]| · )/g)) named.add(k === 'Space' ? ' ' : k === 'Esc' ? 'escape' : k.toLowerCase());
+      }
+    }
+    expect(named.size).toBeGreaterThan(8);
+    const bound = new Set(shortcuts().map((s) => s.key));
+    expect([...named].filter((k) => !bound.has(k))).toEqual([]);
+  });
+
+  test('with the keys list open only ? and Esc act: it is a modal dialog', () => {
+    expect([shortcutFor('m', true), shortcutFor(' ', true)]).toEqual([undefined, undefined]);
+    expect([shortcutFor('?', true)?.key, shortcutFor('Escape', true)?.key, shortcutFor('M', false)?.key]).toEqual(['?', 'escape', 'm']);
+  });
+
+  test('with the list closed every M1 key still acts, whatever its case (design §5: every M1 key keeps its action)', () => {
+    const m1 = ['m', 'p', 'escape', '1', '2', '3', ' ', '[', ']', ',', '.', 'w', 'h', '?'];
+    expect(m1.map((k) => shortcutFor(k === 'escape' ? 'Escape' : k.toUpperCase(), false)?.key)).toEqual(m1);
   });
 });

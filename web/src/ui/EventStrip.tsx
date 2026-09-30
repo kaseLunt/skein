@@ -1,11 +1,11 @@
-import { type CSSProperties, type MouseEvent, memo, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type MouseEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { LINE_PX } from '../scene/lineWidths';
 import { COLORS } from '../scene/palette';
 import { useStore } from '../state/store';
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { FIGURE_HZ } from './rates';
-import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX } from './timelineMath';
+import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX, tipLeft } from './timelineMath';
 import { useSampled } from './useSampled';
 
 /** The strip's height and each mark's, CSS px. */
@@ -121,6 +121,12 @@ export function EventStrip() {
   const duration = useStore((s) => s.session?.durationTicks ?? 1);
   const tickHz = useStore((s) => s.session?.tickHz ?? 10);
   const [tip, setTip] = useState<{ x: number; text: string; tick: number } | null>(null);
+  const tipEl = useRef<HTMLSpanElement>(null);
+  // Centred on its mark and held inside the strip: never under the event buttons.
+  useLayoutEffect(() => {
+    const el = tipEl.current;
+    if (el && tip && el.parentElement) el.style.left = `${tipLeft(tip.x, el.offsetWidth, el.parentElement.clientWidth)}px`;
+  }, [tip]);
 
   const hit = (e: MouseEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -146,7 +152,7 @@ export function EventStrip() {
       <Simulated duration={duration} />
       <Marks duration={duration} />
       {tip && (
-        <span className="strip-tip" role="tooltip" style={{ left: tip.x }}>
+        <span ref={tipEl} className="strip-tip" role="tooltip">
           {tip.text}
         </span>
       )}

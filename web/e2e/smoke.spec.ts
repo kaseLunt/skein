@@ -8,7 +8,7 @@ import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
-import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
+import { THUMB_PX, markOf, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 import { bannerCovered, droneAt, furnitureProblems, labelsOutside, openGround } from './frame';
@@ -24,6 +24,7 @@ interface TestDroneInfo {
 }
 
 interface TestStore {
+  setState(partial: Partial<ReturnType<TestStore['getState']>>): void;
   subscribe(cb: (state: ReturnType<TestStore['getState']>, prev: ReturnType<TestStore['getState']>) => void): () => void;
   getState(): {
     curr: {
@@ -77,6 +78,9 @@ interface TestStore {
     seeks: number;
     toast: string | null;
     showToast(text: string | null): void;
+    jumpNote: string | null;
+    rate: number;
+    viewMode: 'map' | '3d';
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -154,14 +158,18 @@ test('loads the test world, renders and simulates without errors', async ({ page
 });
 
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
-  // About 24 s here: it seeks Valley Watch 3,100 ticks, then steps the timeline through frames drawn
-  // in software; the first eleven tests ran 4.4× slower on CI (run 36648384394), so about 105 s.
+  // About 24 s here (22.4 to 24.8 s over three runs at 1500 × 720, as at 1280 × 720 before): it seeks Valley Watch
+  // 3,100 ticks, then steps the timeline through frames drawn in software; the first eleven tests ran 4.4× slower on CI
+  // (run 36648384394), so about 105 s, and 136 s at the 5.5× frame-bound tests show, 76 % of the 180 s.
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
+  // The rates as buttons (design §3.2), at the narrowest size that is not the laptop's: its canvas 18 % larger than at the
+  // default 1280 × 720, not the 66 % of 1600 × 900 (pre-flight M3).
+  await page.setViewportSize({ width: 1500, height: 720 });
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -243,7 +251,9 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 });
 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
-  // About 8 s here, most of it frames drawn in software: at the 5.5× CI showed for such a test, 44 s.
+  // About 9.2 s here with the tip checked at both ends of the strip, 4 s of it the seek to 1,800 (which the machine's
+  // load can stretch several times over), the rest frames drawn in software: at the 5.5× CI showed for such a test and a
+  // 1.6 margin, 81 s, so 90 s.
   test.setTimeout(90_000);
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -273,18 +283,57 @@ test("the strip's hover tip and the jump notice never show together in their sha
   const xs = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX));
   expect(xs.length, 'marks on the strip').toBeGreaterThan(0);
   const x = xs.reduce((best, m) => (Math.abs(m - middle) < Math.abs(best - middle) ? m : best));
-  await page.mouse.move(x, strip.y + strip.height / 2);
   const tip = page.getByRole('tooltip');
-  await expect(tip).toBeVisible();
+  /**
+   * Hovers the mark at `markX` and reads the tip: where it stands on the strip, px from its left, and the timeline's
+   * other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so only standing on
+   * the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
+   */
+  const tipAt = async (markX: number) => {
+    await page.mouse.move(markX, strip.y + strip.height / 2);
+    await expect(tip).toBeVisible();
+    return page.evaluate(() => {
+      const t = document.querySelector('[role="tooltip"]')!.getBoundingClientRect();
+      const s = document.querySelector('.event-strip')!.getBoundingClientRect();
+      const meets = [...document.querySelectorAll<HTMLElement>('.timeline button, .timeline select, .timeline .clock')]
+        .filter((el) => {
+          const b = el.getBoundingClientRect();
+          return t.left < b.right && t.right > b.left && t.top < b.bottom && t.bottom > b.top;
+        })
+        .map((el) => el.getAttribute('aria-label') ?? el.textContent);
+      return { left: t.left - s.left, right: t.right - s.left, width: t.width, strip: s.width, meets };
+    });
+  };
+  const middleTip = await tipAt(x);
   // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
   await expect(tip).toHaveText(/^T\+\d\d:\d\d · /);
   await expect(note).toHaveText(said);
   await expect(note).toBeHidden();
+  // Centred on its mark (the one nearest the pointer, within `HOVER_PX`), unless that would take it off the strip.
+  expect(Math.abs(middleTip.left - tipLeft(x - strip.x, middleTip.width, strip.width))).toBeLessThanOrEqual(5);
+  expect(middleTip.meets).toEqual([]);
   // Off the mark, the tip goes and the notice shows again, its words unchanged.
   await page.mouse.move(strip.x + strip.width / 2, strip.y - 40);
   await expect(tip).toHaveCount(0);
   await expect(note).toBeVisible();
   await expect(note).toHaveText(said);
+  // The leftmost mark: the tip is held in at the strip's left end, clear of the event buttons.
+  const first = await tipAt(Math.min(...xs));
+  expect(first.meets).toEqual([]);
+  expect(Math.abs(first.left)).toBeLessThanOrEqual(1);
+  // The rightmost: the log reaches only T+03:00 here, so a mark of the run's last tick is added to it. The tip is held in
+  // at the strip's right end, clear of the clock and the rates.
+  await page.mouse.move(strip.x + strip.width / 2, strip.y - 40);
+  await expect(tip).toHaveCount(0);
+  await page.evaluate(() => {
+    const s = window.__skeinStore;
+    const end = s.getState().session!.durationTicks;
+    s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } }] });
+  });
+  const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX));
+  await expect(tip).toHaveText(/ · T99\.99 confirmed$/);
+  expect(last.meets).toEqual([]);
+  expect(Math.abs(last.right - last.strip)).toBeLessThanOrEqual(1);
 });
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
@@ -332,9 +381,12 @@ test('the event strip neither re-renders nor redraws its marks on frames without
   await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
 });
 
-test('the branch notice shows only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
+test('the branch notice shows on the notice line only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Held from the load (`holdNotices`): a notice clears itself after 4 s, so a check that none shows counts one shown at
+  // any time since, and the branch notice still shows when the check reads it, on a machine of any pace.
+  const release = await holdNotices(page);
   const input = watchAreaInput(
     'Test box',
     [
@@ -352,8 +404,7 @@ test('the branch notice shows only when an input discards simulated ticks; at th
     await s.seek(3000);
     await s.transport!.send(i);
   }, input);
-  // Read once, not retried: a notice would clear itself after 4 s.
-  expect(await page.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect(await page.evaluate(() => window.__skeinStore.getState().jumpNote)).toBeNull();
   expect(await page.getByTestId('toast').count()).toBe(0);
   // Back to 1,000: an input there discards what was simulated from 1,000 to 3,000.
   await page.evaluate(async (i) => {
@@ -361,7 +412,9 @@ test('the branch notice shows only when an input discards simulated ticks; at th
     await s.seek(1000);
     await s.transport!.send(i);
   }, input);
-  await expect(page.getByTestId('toast')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded');
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded');
+  expect(await page.getByTestId('toast').count(), 'the branch notice is chrome, not a notice over the stage').toBe(0);
+  await release();
   // The whole run simulated: no later event, rather than none simulated yet.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
   await expect(page.getByRole('button', { name: 'Next event' })).toHaveAttribute('title', 'No later event');
@@ -376,6 +429,10 @@ test('the keys list is a modal dialog: focus moves in and stays, a close button,
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog).toBeFocused();
+  // While it is open only ? and Esc act (F36): P leaves the view as it is. A key runs in its keydown, so a read after the
+  // press sees what it did.
+  await page.keyboard.press('p');
+  expect(await page.evaluate(() => window.__skeinStore.getState().viewMode)).toBe('map');
   const close = dialog.getByRole('button', { name: 'Close' });
   await page.keyboard.press('Tab');
   await expect(close).toBeFocused();
@@ -384,6 +441,9 @@ test('the keys list is a modal dialog: focus moves in and stays, a close button,
   await close.click();
   await expect(dialog).toHaveCount(0);
   await expect(map).toBeFocused();
+  // Closed, P acts again.
+  await page.keyboard.press('p');
+  expect(await page.evaluate(() => window.__skeinStore.getState().viewMode)).toBe('3d');
 });
 
 test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles that move', async ({ page }) => {
@@ -1901,7 +1961,7 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
 
 test("the lens bar stands at the visible stage's top left, beside the card; 1, 2 and 3 still switch; the furniture never overlaps (F11)", async ({ page }) => {
   // About 9.7 s here: a load, a selection, three lens switches and a notice, each waiting out frames drawn in software,
-  // which run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 86 s.
+  // which run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 85.4 s.
   test.setTimeout(Math.max(60_000, Math.ceil(9_700 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
@@ -1973,6 +2033,61 @@ test("a neutral notice stands at the visible stage's top centre, in the raised n
   await page.keyboard.press('w');
   const banner = (await page.locator('.draw-banner').boundingBox())!;
   expect((await toast.boundingBox())!.y).toBeGreaterThanOrEqual(banner.y + banner.height + 4);
+  await release();
+});
+
+test('a neutral notice keeps to one line up to the visible stage less 32 px, then wraps; it steps below a piece that comes while it shows (F45)', async ({ page }) => {
+  // About 9.3 s here at its slowest of three (7 s when the machine is quiet): a Valley Watch load until its links, a
+  // selection and three notices, each waiting out frames drawn in software, which run ~5.5× slower on CI, so
+  // 9.3 s × 5.5 × 1.6 = 81.8 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(9_300 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
+  // Held (`holdNotices`) past the reads below, which CI's pace can make longer than the notice's 4 s.
+  const release = await holdNotices(page);
+  // The laptop with the card open: the narrowest visible stage, 998 px.
+  await page.evaluate((drone) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    s.select({ kind: 'drone', id: s.curr!.links[drone] });
+  }, LINK.drone);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
+  const visible = page.getByTestId('visible-stage');
+  await expect.poll(async () => (await visible.boundingBox())!.width).toBe(998);
+  const toast = page.getByTestId('toast');
+  // One line: the ramp's 18 px, and the pill's 8 px above and below.
+  const oneLine = 18 + 2 * 8;
+  // A long refusal in the engine's words: wider than half the visible stage, where the pill once wrapped, yet one line.
+  await page.evaluate(() =>
+    window.__skeinStore.getState().showToast('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped'),
+  );
+  await expect(toast).toBeVisible();
+  const long = (await toast.boundingBox())!;
+  expect(long.width).toBeGreaterThan(998 / 2);
+  expect(long.height).toBe(oneLine);
+  expect(await furnitureProblems(page)).toEqual([]);
+  // Longer than the visible stage less 32 px: it wraps there, and still stands clear of the furniture.
+  await page.evaluate(() => window.__skeinStore.getState().showToast(`${'A notice longer than the visible stage, '.repeat(4)}ending here`));
+  await expect(toast).toHaveText(/ending here$/);
+  const wrapped = (await toast.boundingBox())!;
+  expect(Math.abs(wrapped.width - (998 - 32))).toBeLessThanOrEqual(0.5);
+  expect(wrapped.height).toBeGreaterThan(oneLine);
+  expect(await furnitureProblems(page)).toEqual([]);
+  // A piece of the furniture that comes while the notice shows, as the draw popover does, where the notice stands: the
+  // notice steps below it.
+  await page.evaluate(() => {
+    const host = document.querySelector<HTMLElement>('[data-testid="visible-stage"]')!;
+    const notice = document.querySelector('[data-testid="toast"]')!.getBoundingClientRect();
+    const piece = document.createElement('div');
+    piece.dataset.chrome = '';
+    piece.dataset.testid = 'late-piece';
+    piece.style.cssText = `position: absolute; left: 45%; width: 10%; top: ${notice.top - host.getBoundingClientRect().top}px; height: 24px`;
+    host.appendChild(piece);
+  });
+  const piece = (await page.getByTestId('late-piece').boundingBox())!;
+  await expect.poll(async () => (await toast.boundingBox())!.y).toBe(piece.y + piece.height + 12);
+  expect(await furnitureProblems(page)).toEqual([]);
   await release();
 });
 
@@ -2097,4 +2212,27 @@ test("the laptop's strip: below 1500 px the exercise shortens and the message ra
   await expect(exercise).toHaveText('Valley Watch · Valley of Fire, NV');
   await expect.poll(async () => (await rate.boundingBox())!.width).toBeGreaterThan(40);
   await expect(strip.locator('.fleet')).not.toHaveAttribute('title', /msg\/s·drone/);
+});
+
+test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
+  // About 0.9 s here at its slowest of three: a load and a few reads, no seek; frames drawn in software run ~5.5× slower
+  // on CI, so 0.9 s × 5.5 × 1.6 = 8 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(900 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await expect(page.getByRole('group', { name: 'Playback speed' })).toHaveCount(0);
+  const menu = page.getByRole('combobox', { name: 'Playback speed' });
+  await menu.selectOption({ label: '8×' });
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().rate)).toBe(80);
+  // A focused menu keeps the keys for its type-ahead: once it lets the focus go, . steps the rate, and the menu shows it.
+  await menu.blur();
+  await page.keyboard.press('.');
+  await expect(menu).toHaveValue('160');
+  // The band keeps to its one line with the menu (the status strip's fit is the laptop's strip test's).
+  expect(await page.locator('.timeline').evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // Wider again, the rates are buttons again, the rate kept.
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(page.getByRole('group', { name: 'Playback speed' }).getByRole('button', { name: '16×' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(menu).toHaveCount(0);
 });

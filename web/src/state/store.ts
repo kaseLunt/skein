@@ -58,8 +58,9 @@ export interface SkeinState {
   /** Counts the notices shown, so the same words shown again restart their time. */
   toastSeq: number;
   /**
-   * What the last jump to an event said (`stepEvent`, C6): where it landed, or why there was none.
-   * Shown for `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
+   * The notice line's words (design §4.3): what the last jump to an event said (`stepEvent`, C6),
+   * where it landed or why there was none, or that the timeline branched (`applyBranch`). Shown for
+   * `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
    */
   jumpNote: string | null;
   showJump(note: string | null): void;
@@ -325,7 +326,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
 
-/** How long a notice stays, ms: one over the stage (`toast`) or a jump's in the timeline (`jumpNote`). */
+/** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */
 export const NOTICE_MS = 4000;
 
 /** Where the timeline shows the playhead: a seek's target while it settles, else the frame's tick. */
@@ -371,7 +372,8 @@ export function refusedAtEnd(what: string): string {
 
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
- * log and the horizon go back to `tick`, and a notice says the earlier future is discarded. The
+ * log and the horizon go back to `tick`, and the notice line says the earlier future is discarded
+ * (design §4.3: the branch notice is chrome). The
  * worker branches only for an input behind the horizon (`InputLog.beginLiveInput`), so an input at
  * it (after a seek to it, or after playing past the old horizon) sends no reset; the check here
  * stays, so a reset at the horizon would still show nothing.
@@ -380,5 +382,5 @@ export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();
   const discarded = tick < s.horizon;
   s.resetEvents(events, tick);
-  if (discarded) s.showToast(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
 }

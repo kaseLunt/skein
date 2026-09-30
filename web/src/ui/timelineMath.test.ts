@@ -1,6 +1,6 @@
 import { describe as group, expect, test } from 'vitest';
 import type { SimEvent } from '../transport/types';
-import { MARK_NAMES, describe, eventsToDraw, jumpNotice, markOf, nextEvent, noNextEvent, prevEvent, stripX } from './timelineMath';
+import { MARK_NAMES, describe, eventsToDraw, jumpNotice, markOf, nextEvent, noNextEvent, prevEvent, stripX, tipLeft } from './timelineMath';
 
 const events: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 } } } },
@@ -97,4 +97,8 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     const rewritten = [...first.slice(0, 2), events[4], events[5]];
     expect(eventsToDraw({ events: first, width: 800 }, rewritten, 800)).toEqual({ clear: true, from: 0 });
   });
+});
+
+test("the strip's hover tip stays on the strip: centred on its mark, held in at the ends (design §4.3)", () => {
+  expect([tipLeft(300, 120, 800), tipLeft(20, 120, 800), tipLeft(790, 120, 800), tipLeft(50, 900, 800)]).toEqual([240, 0, 680, 0]);
 });

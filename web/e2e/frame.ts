@@ -3,8 +3,8 @@ import type { Page } from '@playwright/test';
 /*
  * The C2 frame's browser checks (design §3), one copy for every suite that needs them (pre-flight L9): labels inside the
  * visible stage and clear of its furniture, the furniture inside it and never over itself, the classification banner
- * never covered, and where to click on the map, a drone's mark or open ground. They read the page through the app's test hooks: `__skeinStage`, the visible stage in the
- * canvas's pixels, and `__skeinMarks`, where each symbol is drawn.
+ * never covered, and where to click on the map, a drone's mark or open ground. They read the page through the app's
+ * test hooks: `__skeinStage`, the visible stage in the canvas's pixels, and `__skeinMarks`, where each symbol is drawn.
  */
 
 type FrameWin = {

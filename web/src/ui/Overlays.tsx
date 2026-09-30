@@ -11,8 +11,9 @@ const NOTICE_STEP_PX = 12;
 
 /**
  * Stands the notice `pill` clear of the stage furniture (`clearOfFurniture`): where the stylesheet puts it, else below
- * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture (the
- * legend View as adds comes with a wider lens bar, which is watched). Returns what stops following it.
+ * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture, and
+ * a piece can come or go (the draw popover, View as's legend): each piece's size is watched, and the stage for pieces
+ * that come or go. Returns what stops following it.
  */
 function keepClear(pill: HTMLElement): () => void {
   const host = pill.parentElement!;
@@ -27,11 +28,28 @@ function keepClear(pill: HTMLElement): () => void {
     const top = clearOfFurniture(r, pieces, NOTICE_STEP_PX);
     if (top !== r.top) pill.style.top = `${top - host.getBoundingClientRect().top}px`;
   };
+  const sizes = new ResizeObserver(place);
+  const watch = () => {
+    sizes.disconnect();
+    sizes.observe(host);
+    for (const el of others()) sizes.observe(el);
+  };
+  // A piece that comes or goes while it shows (the draw popover, a seek's status): watched from then on, and the notice
+  // placed again. Only element changes are looked at, so the label layer's and the scale bar's words cost a glance each.
+  const chrome = (nodes: NodeList) =>
+    [...nodes].some((n) => n instanceof HTMLElement && (n.hasAttribute('data-chrome') || n.querySelector('[data-chrome]') !== null));
+  const pieces = new MutationObserver((records) => {
+    if (!records.some((r) => chrome(r.addedNodes) || chrome(r.removedNodes))) return;
+    watch();
+    place();
+  });
   place();
-  const observer = new ResizeObserver(place);
-  observer.observe(host);
-  for (const el of others()) observer.observe(el);
-  return () => observer.disconnect();
+  watch();
+  pieces.observe(stage, { childList: true, subtree: true });
+  return () => {
+    sizes.disconnect();
+    pieces.disconnect();
+  };
 }
 
 /**
