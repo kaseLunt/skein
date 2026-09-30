@@ -117,6 +117,9 @@ declare global {
 // Those three state their timeouts from their slowest of ten runs here pinned to two cores
 // (`start /affinity`, one worker). CI runs about 3.6× slower than this machine, 1.36× of it from
 // having two cores (this suite pinned: 185.4 s of tests against 136.6 s), so about 2.65× on top.
+// A test that mostly clicks and queries a paused scene runs slower still there: each input and query
+// waits out a frame, which headless Chromium draws in software (SwiftShader), about 140 ms here. The
+// symbol-click test ran 5.5× slower in CI run 36644280534: 11 s here, and its 60 s ran out at its last check.
 
 test('loads the test world, renders and simulates without errors', async ({ page }) => {
   // 0.99 s at most pinned, so about 2.6 s on CI, and a cold first load: 15 s.
@@ -219,6 +222,8 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 });
 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
+  // About 8 s here, most of it frames drawn in software: at the 5.5× CI showed for such a test, 44 s.
+  test.setTimeout(90_000);
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // A notice clears itself after NOTICE_MS (4 s), which CI's round trips below can outlast (each
@@ -524,6 +529,8 @@ test('the event log, the drone view and operator inputs work through the worker'
 });
 
 test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
+  // About 11.5 s here, nearly all frames drawn in software, one per input and query: CI ran it 5.5× slower.
+  test.setTimeout(120_000);
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -710,6 +717,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
 });
 
 test('the panel explains a selected custodian and inspects the track it holds', async ({ page }) => {
+  // About 15 s here: it seeks Valley Watch 3,100 ticks, then reads a drone's panel and its track's; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -785,6 +794,8 @@ test('the panel explains a selected custodian and inspects the track it holds', 
 });
 
 test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
+  // About 14 s here: it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
