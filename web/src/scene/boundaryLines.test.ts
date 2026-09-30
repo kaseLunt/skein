@@ -63,17 +63,23 @@ describe('the exercise boundary (design §4.4 F15)', () => {
     const { header, heights } = valley();
     const ground = (e: number, n: number) => heightAt(header, heights, e, n);
     const loop = boundarySegments(header, ground).subarray(0, 4 * 1023 * 6);
-    // The tile's mesh as the stage draws it (`Terrain`): every `step`th post, in two triangles a cell.
+    // The tile's mesh as the stage draws it (`Terrain`: about every `downsampleFactor`th post), in two triangles a cell.
+    // Its grid lines are read from the mesh itself, so an uneven last cell (pre-flight H5) is drawn as it is.
     const pos = buildTerrainGeometry({ terrain: { header, heights } } as SessionInfo).getAttribute('position');
-    const step = downsampleFactor(header.cols, header.rows);
-    const side = Math.floor((header.cols - 1) / step) + 1;
-    const span = (side - 1) * step * header.cell_m;
+    expect(downsampleFactor(header.cols, header.rows)).toBe(2);
+    let side = 0;
+    while (side < pos.count && pos.getZ(side) === pos.getZ(0)) side++;
+    const xs = Array.from({ length: side }, (_, c) => pos.getX(c));
     const at = (c: number, r: number) => pos.getY(r * side + c);
+    /** The grid cell holding v along one axis, and v's place across it. */
+    const cellOf = (v: number): [number, number] => {
+      let c = 0;
+      while (c < side - 2 && xs[c + 1] < v) c++;
+      return [c, (v - xs[c]) / (xs[c + 1] - xs[c])];
+    };
     const mesh = (e: number, n: number) => {
-      if (!(e >= 0 && e <= span && n >= 0 && n <= span)) return Number.NaN;
-      const cellM = step * header.cell_m;
-      const [c, r] = [Math.min(Math.floor(e / cellM), side - 2), Math.min(Math.floor(n / cellM), side - 2)];
-      const [u, v] = [e / cellM - c, n / cellM - r];
+      if (!(e >= 0 && e <= xs[side - 1] && n >= 0 && n <= xs[side - 1])) return Number.NaN;
+      const [[c, u], [r, v]] = [cellOf(e), cellOf(n)];
       // Triangles (a, b, d) and (b, e, d), as `buildTerrainGeometry` indexes them.
       if (u + v <= 1) return at(c, r) + (at(c + 1, r) - at(c, r)) * u + (at(c, r + 1) - at(c, r)) * v;
       return at(c + 1, r + 1) + (at(c, r + 1) - at(c + 1, r + 1)) * (1 - u) + (at(c + 1, r) - at(c + 1, r + 1)) * (1 - v);
