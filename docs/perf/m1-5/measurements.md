@@ -19,10 +19,27 @@ digests, fractions, bytes.
 **How the output was run and shown.**
 - Git Bash at the repository root unless a command says `cd web`, one command at a time.
 - Long outputs are trimmed to the lines the note uses, and each trim says so.
-- The Rust and tool gates (Step 2) ran at 14:50–14:55 on `23a3eb1` with Task 10's web and tool
-  edits in the working tree, before they were committed. No Rust file changes between `23a3eb1` and
-  `984e54e` (none on the whole branch), so those results stand for `984e54e`. The web gates ran again
-  at `984e54e`.
+- **Which tree each run used.** `984e54e` was committed at 15:26.
+  - The probe, the bundle's sizes, the second axe run and the web gates at 15:43 ran on `984e54e`:
+    its clean build, or its checkout.
+  - The earlier runs used the working tree just before that commit:
+    - the Rust and tool gates at 14:50;
+    - the first axe run at 14:55;
+    - the smoke suite at 14:56;
+    - the captures at 15:03;
+    - `@readability` at 15:11;
+    - the first WASM tick at 14:54.
+  - That tree's `web/src`, `tools/` and every spec file equal `984e54e`'s, with three exceptions:
+    - one timing comment in `readability.spec.ts`, "About 30 s here", which became "About 19 s here"
+      at 15:25;
+    - for the Rust and tool gates and the first axe run, the axe laptop scene's floor, 31, which
+      became 32 at 14:56, before the smoke suite;
+    - the build those runs served embedded `23a3eb1-dirty` as its build commit, where `984e54e`'s
+      embeds `984e54e`.
+  - `ci.yml` took its final form at 15:03, before the captures; no browser run reads it.
+  - `CLAUDE.md`, the readability auditor and the roadmap carried the edits committed later in
+    `b80cfe8`; no run reads them.
+  - No Rust file changed on the branch, so the Rust results stand for `984e54e`.
 
 ## The interference guard (the desktop's timed runs)
 
@@ -245,7 +262,7 @@ decimal units (pre-flight L10). The base, M1d's, was 351,673 + 3,059 = 354,732 (
 
 ### The smoke suite on one worker, 14:56:50–15:02:24
 `cd web && PLAYWRIGHT_JSON_OUTPUT_NAME=… npx playwright test --workers=1 --reporter=list,json`, at
-`23a3eb1` with Task 10's edits (the axe laptop scene's floor and two comments changed after it):
+the working tree just before `984e54e` (above: only the `readability.spec.ts` comment differed):
 ```
 Running 57 tests using 1 worker
 …
@@ -278,7 +295,7 @@ probe spec, `--workers=1`), it passed in 17.2 s: its last two scenes read `"chec
 canvas); the checked counts do not.
 
 ### The readability suite: `READABILITY=1 npx playwright test --grep @readability --workers=1`, 15:11–15:24
-At `23a3eb1` with Task 10's edits (the same checks; one comment changed after). Its four JSON lines,
+On the working tree just before `984e54e` (only its own timing comment differed). Its four JSON lines,
 trimmed where marked:
 ```
 {"summary":{"scenes":75,"overlaps":0,"outside":0,"underChrome":0,"minGapPx":2,"closePairs":0,"hiddenHigh":0,"smallestFontPx":12,"fewestFriendlyPx":47,"fewestLabels":6},"pinned":{"tick":4200,"track":"T12.28","custody":"10/12 held","breakdown":"1 unheld · 1 untracked", …},"decoder":{"node":"b97e04f9","browser":"b97e04f9"}}
@@ -297,6 +314,8 @@ fewest friendly-coloured pixels round a drone, by viewport: 47 (1280 × 720), 56
 (1366 × 630), 56 (1600 × 900) and 48 (1920 × 1080), against a floor of 40.
 
 ### The captures: `CAPTURE=1 npx playwright test --grep @capture --workers=1`, 15:03–15:11
+On the working tree just before `984e54e`: its code, specs and build equal `984e54e`'s but for the
+`readability.spec.ts` comment and the embedded build commit (above).
 ```
 Running 27 tests using 1 worker
 …
@@ -339,7 +358,54 @@ Both have `throttle.throttled: false` and `buildCommit` `984e54e`. The table,
 `node tools/perf/probe-table.mjs docs/perf/m1-5/a-desktop.json docs/perf/m1-5/a-desktop-uncapped.json`,
 is in the release note.
 
-### The zoom-out ratio at 1600 × 900 (R5)
-The farthest zoom-out over the fit: `(30680 / 1552) / (10230 / 664)` = 1.2830869385575072 (Python).
-`contextRing.test.ts` pins all five sizes, rounded to two places: 1.28 (1600 × 900), 1.21 (1366 ×
-768), 1 (1366 × 630, where the fit is clamped), 1.18 (1280 × 720) and 1.35 (1920 × 1080).
+### R5 at the fit: the zoom-out, the fit's clamp and the pan (pre-flight M7)
+The camera never shows the canvas past the context ring (R5). The inputs:
+- **The canvas,** from the `frameLayout` tests (`layout.test.ts`): 1552 × 744 at 1600 × 900,
+  1318 × 612 at 1366 × 768, and 1318 × 490 at 1366 × 630. By the same frame, 1232 × 564 at
+  1280 × 720 and 1872 × 924 at 1920 × 1080.
+- **The fit** (`fitPose`, `cameraMath.ts`): the 10,230 m tile over the smaller of two spans:
+  - the canvas less 48 px across (`FIT_INSET`, 24 px each side);
+  - the canvas less 80 px down (56 px for the lens bar's row, 24 px at the bottom).
+- **The ring** (`ringSquare`; `contextRing.test.ts` pins it at −10,225 to 20,455 m on both axes):
+  30,680 m across, 15,340 m each side of the tile's centre.
+- **The farthest zoom-out** (`ringMaxMpp`): 30,680 m over the canvas's longer side.
+- **The clamp and the pan:** the fit's metres per px are the smaller of the two, the clamp. The canvas
+  is centred east–west on the tile, so the pan each way east–west is (15,340 − half the canvas × the
+  fit's m/px) m.
+
+The arithmetic, in Python:
+```
+1600 x 900: canvas 1552 x 744; fit asks 10230/664 = 15.406626506024097; the ring allows 30680/1552 = 19.7680412371134; zoom-out 1.2830869385575072; pan each way at the fit 3384.4578313253005 m = 219.67546432062557 px
+1366 x 768: canvas 1318 x 612; fit asks 10230/532 = 19.229323308270676; the ring allows 30680/1318 = 23.277693474962064; zoom-out 1.2105310780723186; pan each way at the fit 2667.875939849624 m = 138.73998044965788 px
+1366 x 630: canvas 1318 x 490; fit asks 10230/410 = 24.951219512195124; the ring allows 30680/1318 = 23.277693474962064; zoom-out 1.0; pan each way at the fit 0.0 m = 0.0 px
+1280 x 720: canvas 1232 x 564; fit asks 10230/484 = 21.136363636363637; the ring allows 30680/1232 = 24.9025974025974; zoom-out 1.1781874039938556; pan each way at the fit 2320.0 m = 109.76344086021506 px
+1920 x 1080: canvas 1872 x 924; fit asks 10230/844 = 12.12085308056872; the ring allows 30680/1872 = 16.38888888888889; zoom-out 1.352123384381449; pan each way at the fit 3994.8815165876786 m = 329.58748778103626 px
+```
+Truncated, as the note gives them:
+- **The zoom-out:** 1.28 (1600 × 900), 1.21 (1366 × 768), 1 (1366 × 630), 1.17 (1280 × 720) and
+  1.35 (1920 × 1080). `contextRing.test.ts` pins the same five rounded to two places, so 1280 × 720
+  reads 1.18 there.
+- **The clamp at 1366 × 630:** the fit asks 24.95 m per px and gets 23.27.
+- **The pan east–west at the fit:** 219 px at 1600 × 900, 138 px at 1366 × 768 and 0 px at
+  1366 × 630.
+  - The two Task 2 smoke tests the clamp touched are commented with it (`smoke.spec.ts`, "the map
+    under the docked card" and "a resize across 1500 px and 720 px").
+  - North–south the canvas has more room, and zooming in widens the pan everywhere.
+
+### The ring's edges in 3D (`contextRing.test.ts`)
+`cd web && npx vitest run src/scene/contextRing.test.ts --reporter=verbose --silent=false`, 2026-09-30.
+Two of its logged lines, each under its test's name:
+```
+stdout | src/scene/contextRing.test.ts > the context ring (design §4.4 TR6, F13) > on Valley of Fire the ring's edge and the tile's drawn edge part by far less than a skirt: each skirt closes the gap its edge leaves
+the ring's edge and the tile's drawn edge part by up to 52.1 m
+
+stdout | src/scene/contextRing.test.ts > the context ring (design §4.4 TR6, F13) > in 3D the ring's lip never hides the boundary: at every post the loop rides LIFT_M over the higher of the tile's ground and the ring's own edge (CD7)
+the loop rides the ring's lip at 4312 of 8184 post ends, by 1.1 m (median), 6.9 m (p95), 20.2 m at most
+```
+
+### The assets' sizes
+```
+$ ls -l scenarios/tiles/valley-of-fire/height.u16 scenarios/tiles/valley-of-fire/context.u16
+-rw-r--r-- 1 kasel 197611 1179648 Sep 30 10:02 scenarios/tiles/valley-of-fire/context.u16
+-rw-r--r-- 1 kasel 197611 2097152 Sep 24 14:18 scenarios/tiles/valley-of-fire/height.u16
+```
