@@ -9,11 +9,13 @@ import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
+import { FIGURE_MS } from '../src/ui/rates';
 import { THUMB_PX, markOf, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 import { bannerCovered, droneAt, furnitureProblems, labelsOutside, openGround } from './frame';
 import { holdNotices } from './notices';
+import { decodePng } from './png';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -89,6 +91,7 @@ interface TestStore {
     setRate(ticksPerSecond: number): void;
     play(): void;
     pause(): void;
+    toggleFootprint(): void;
   };
 }
 
@@ -132,6 +135,8 @@ declare global {
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
     __skeinView: { footprint: Float64Array; width: number; azimuth: number };
+    /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
+    __skeinRender: { frames: number; request(): void };
   }
 }
 
@@ -2489,4 +2494,246 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   // Turned, its east span is no longer the canvas's side along a grid line: the footprint moved with the view.
   expect(await span()).not.toBe(30680);
   expect(errors).toEqual([]);
+});
+
+// Rendering on demand (Task 8b, controller ruling CD1): the canvas draws a frame only when what it shows changes, and frame
+// after frame only while something moves (`scene/pace.ts`). `window.__skeinRender.frames` counts the frames it draws.
+
+/** A wait for what a frame drawn in software shows: about a second a frame on CI, and a shader compiled for a new mesh. */
+const FRAME_WAIT = { timeout: 20_000 };
+
+/** The frames the canvas has drawn so far. */
+const framesDrawn = (page: Page) => page.evaluate(() => window.__skeinRender.frames);
+
+/** One frame's time here, ms: a frame asked for, timed until it is drawn. */
+function frameMs(page: Page): Promise<number> {
+  return page.evaluate(async () => {
+    const f0 = window.__skeinRender.frames;
+    const t0 = performance.now();
+    window.__skeinRender.request();
+    while (window.__skeinRender.frames === f0) await new Promise((resolve) => setTimeout(resolve, 2));
+    return performance.now() - t0;
+  });
+}
+
+/**
+ * The frames drawn over a still window, once the canvas has had time to settle: the last span's interpolation and the
+ * labels' owed frame at their next 500 ms read (`FIGURE_MS`), a few frames each. The window is 1 s, or four frames where a
+ * frame takes longer: on CI a frame drawn in software takes about a second, where a 1 s window would pass a canvas drawing
+ * continuously.
+ */
+async function framesWhileStill(page: Page, frame: number): Promise<number> {
+  await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
+  const before = await framesDrawn(page);
+  await page.waitForTimeout(Math.max(1000, 4 * frame));
+  return (await framesDrawn(page)) - before;
+}
+
+/** How many of a PNG's pixels are near white (each channel at least 235), and its mean channel value. */
+function pixels(png: Buffer): { white: number; mean: number } {
+  const { data } = decodePng(png);
+  let white = 0;
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) {
+    if (data[i] >= 235 && data[i + 1] >= 235 && data[i + 2] >= 235) white++;
+    sum += data[i] + data[i + 1] + data[i + 2];
+  }
+  return { white, mean: sum / ((data.length / 4) * 3) };
+}
+
+test('paused and still, the canvas draws at most 2 frames a second, a drone selected too; playing, it draws frame after frame (Task 8b, CD1)', async ({ page }) => {
+  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, and three still windows
+  // (their waits scale with the frame's time). Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
+  // The positive control: playing, the counter counts frame after frame.
+  const playing = await framesDrawn(page);
+  await expect.poll(async () => (await framesDrawn(page)) - playing, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  // A drone selected: its query and its footprint answer twice a second, for the same tick, and draw nothing new.
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.waitForFunction(() => window.__skeinStore.getState().droneInfo?.id === 1);
+  expect(await framesWhileStill(page, frame), 'frames paused, a drone selected').toBeLessThanOrEqual(2);
+  // Nothing selected and still again, then played: the store's change alone starts it drawing frame after frame.
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  expect(await framesWhileStill(page, frame), 'frames paused, the selection cleared').toBeLessThanOrEqual(2);
+  const paused = await framesDrawn(page);
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect.poll(async () => (await framesDrawn(page)) - paused, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
+});
+
+test('a wheel draws until the map settles, then nothing; all the way out, turned and tilted, the ring clamp settles inside the ring (Task 8b; Task 8 review M2)', async ({ page }) => {
+  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, thirteen wheel steps, a
+  // right-drag and three still windows. Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  await page.mouse.move(cx, cy);
+  const mpp = () => page.getByTestId('scale-bar').getAttribute('data-mpp');
+  const [was, before] = [await mpp(), await framesDrawn(page)];
+  await page.mouse.wheel(0, -400);
+  // The wheel draws: the map zooms in, and the scale bar follows the frame drawn.
+  await expect.poll(async () => (await framesDrawn(page)) - before, FRAME_WAIT).toBeGreaterThan(0);
+  await expect.poll(mpp, FRAME_WAIT).not.toBe(was);
+  expect(await framesWhileStill(page, frame), 'frames once the wheel stops').toBeLessThanOrEqual(2);
+  // All the way out, then turned and tilted by a right-drag: the clamp fits the canvas inside the ring in the frames the
+  // moves draw, leaving nothing for a frame that would never come, and then the canvas draws nothing.
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(cx + 160, cy - 120, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth)), FRAME_WAIT).toBeGreaterThan(0.1);
+  expect(await framesWhileStill(page, frame), 'frames once the clamp settles').toBeLessThanOrEqual(2);
+  // The ring's outermost samples, ENU m (`ringSquare` of the Valley of Fire tile), against the footprint at both levels.
+  const outside = await page.evaluate(() => {
+    const f = window.__skeinView.footprint;
+    return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
+  });
+  expect(outside).toEqual([]);
+});
+
+test('after a paused seek lands, the labels show its figures within FIGURE_MS and a frame or two (Task 8b)', async ({ page }) => {
+  // About 1.9 s here at its slowest of four (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI, so
+  // 1.9 s × 5.5 × 1.6 = 17 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(1_900 * 5.5 * 1.6)));
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const labels = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((e) => [e.dataset.key!, e.textContent!])));
+  /** Seek, paused, and read the labels once the figures are read again: in a frame asked for past the next 500 ms read. */
+  const settledAt = async (tick: number) => {
+    await page.evaluate(async (t) => {
+      const s = window.__skeinStore.getState();
+      s.pause();
+      await s.seek(t);
+    }, tick);
+    await page.waitForTimeout(FIGURE_MS + 100);
+    const f = await framesDrawn(page);
+    await page.evaluate(() => window.__skeinRender.request());
+    await expect.poll(() => framesDrawn(page), FRAME_WAIT).toBeGreaterThan(f);
+    return labels();
+  };
+  // At tick 100 the badge by the ground station reads 5 searching; at 200, under the same key, 3 searching (measured).
+  const at100 = await settledAt(100);
+  const at200 = await settledAt(200);
+  const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);
+  expect(key, 'a label that keeps its key and changes its words between the two ticks').toBeDefined();
+  // A frame asked for reads the figures (the last read was long ago); the seek back lands within the next 500 ms, so its
+  // figures wait for the next read: a frame the canvas must ask for itself, with nothing moving.
+  const shown = await page.evaluate(
+    async ({ key, want }) => {
+      const store = window.__skeinStore;
+      const f0 = window.__skeinRender.frames;
+      const t0 = performance.now();
+      window.__skeinRender.request();
+      while (window.__skeinRender.frames === f0) await new Promise((resolve) => setTimeout(resolve, 2));
+      const frame = performance.now() - t0;
+      const landed = new Promise<number>((resolve) => {
+        const off = store.subscribe((next, prev) => {
+          if (next.seeks === prev.seeks) return;
+          off();
+          resolve(performance.now());
+        });
+      });
+      void store.getState().seek(100);
+      const at = await landed;
+      const text = () => document.querySelector(`.label:not([hidden])[data-key="${key}"]`)?.textContent;
+      while (text() !== want && performance.now() - at < 30_000) await new Promise((resolve) => setTimeout(resolve, 2));
+      return { ms: performance.now() - at, frame, text: text() };
+    },
+    { key: key!, want: at100[key!] },
+  );
+  expect(shown.text).toBe(at100[key!]);
+  // Due at the read after the one just made, so at most FIGURE_MS after the landing, drawn a frame later (two, if the
+  // landing's own frame is still being drawn then).
+  expect(shown.ms, `landed figures after ${Math.round(shown.ms)} ms (a frame: ${Math.round(shown.frame)} ms)`).toBeLessThanOrEqual(FIGURE_MS + 2 * shown.frame + 50);
+});
+
+test('a click on a drone while paused draws its selection ring at once (Task 8b)', async ({ page }) => {
+  // About 8.6 s here at its slowest of four, on one worker: three still windows and a screenshot per poll. Frames drawn in
+  // software run ~5.5× slower on CI: 8.6 s × 5.5 × 1.6 = 76 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(8_600 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(200);
+    // No footprint: it would draw a frame of its own once the selected drone's query lands, and the ring must not wait.
+    s.toggleFootprint();
+  });
+  // The canvas's own pixels: the labels (the selected one in the ring's white) hidden.
+  await page.addStyleTag({ content: '.labels { visibility: hidden !important; }' });
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  // Two drones 120 px clear of the stage's edges and of the card's 320 px at its right, where the card opens, far apart.
+  const [a, b] = await page.evaluate(
+    ({ width, height }) => {
+      const m = window.__skeinMarks;
+      const clear: { x: number; y: number }[] = [];
+      for (let i = 0; i < m.count; i++) {
+        const [x, y] = [m.x[i], m.y[i]];
+        if (m.kind[i] === 1 && m.visible[i] && x >= 120 && x <= width - 440 && y >= 120 && y <= height - 120) clear.push({ x, y });
+      }
+      const far = clear.reduce((best, p) => (Math.hypot(p.x - clear[0].x, p.y - clear[0].y) > Math.hypot(best.x - clear[0].x, best.y - clear[0].y) ? p : best), clear[0]);
+      return [clear[0], far];
+    },
+    { width: stage.width, height: stage.height },
+  );
+  expect(Math.hypot(a.x - b.x, a.y - b.y), 'two drones apart, so one ring never reaches the other').toBeGreaterThan(80);
+  const ringAt = async (at: { x: number; y: number }) =>
+    pixels(await page.screenshot({ clip: { x: stage.x + at.x - 24, y: stage.y + at.y - 24, width: 48, height: 48 } })).white;
+  // The first click opens the card, and the visible stage with it; the second only moves the selection, a change to the
+  // store alone. Each draws its ring: a 13 px circle, 2 px wide, in white, about 150 px of it clear of the symbol.
+  for (const target of [a, b]) {
+    const before = await ringAt(target);
+    await page.mouse.click(stage.x + target.x, stage.y + target.y);
+    const id = await page.evaluate(() => window.__skeinStore.getState().selection?.id);
+    expect(id).toBeDefined();
+    const selected = await droneAt(page, id!);
+    await expect.poll(() => ringAt(selected), FRAME_WAIT).toBeGreaterThan(before + 40);
+    expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
+  }
+});
+
+test('the context ring, arriving while paused, is drawn when it lands (Task 8b)', async ({ page }) => {
+  // About 8.6 s here at its slowest of four, on one worker: a Valley Watch load, the ring's build, and two still windows.
+  // Frames drawn in software run ~5.5× slower on CI: 8.6 s × 5.5 × 1.6 = 76 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(8_600 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // The ring's heights are held until the view is paused and still.
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route('**/context.u16', async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  expect(await page.evaluate(() => window.__skeinStore.getState().context)).toBeNull();
+  // West of the exercise area, clear of the furniture: the stage's own ground until the ring is drawn there.
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const ground = async () => pixels(await page.screenshot({ clip: { x: stage.x + 100, y: stage.y + stage.height / 2 - 40, width: 80, height: 80 } })).mean;
+  const bare = await ground();
+  const before = await framesDrawn(page);
+  release();
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null);
+  // The ring at half luminance, lighter than the stage's ground.
+  await expect.poll(ground, FRAME_WAIT).toBeGreaterThan(bare + 8);
+  expect(await framesDrawn(page)).toBeGreaterThan(before);
+  expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });

@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import { useShallow } from 'zustand/shallow';
 import { useStore } from '../state/store';
@@ -93,6 +93,7 @@ function signatureOf(list: ShownArea[]): string {
 export function Areas({ session }: { session: SessionInfo }) {
   const sources = useStore(useShallow(areaSources));
   const scenario = session.scenario.areas;
+  const invalidate = useThree((s) => s.invalidate);
   const list = useMemo(() => stageAreas(scenario ?? [], sources), [scenario, sources]);
   // Rebuilt when what is drawn changes (the signature), not whenever the list is recomputed.
   const signature = signatureOf(list);
@@ -103,6 +104,8 @@ export function Areas({ session }: { session: SessionInfo }) {
   useEffect(() => {
     areaLabels.anchors = drawn.anchors;
     areaLabels.dashed = drawn.lines.filter((w) => w.material.dashed).length;
+    // The labels read the anchors in a frame: the canvas renders on demand (Task 8b).
+    invalidate();
     return () => {
       drawn.lines.forEach(disposeWideLines);
       if (areaLabels.anchors === drawn.anchors) {
@@ -110,7 +113,7 @@ export function Areas({ session }: { session: SessionInfo }) {
         areaLabels.dashed = 0;
       }
     };
-  }, [drawn]);
+  }, [drawn, invalidate]);
   useFrame((state) => {
     const lines = drawn.lines;
     for (let i = 0; i < lines.length; i++) {

@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { requestFrame } from '../scene/demand';
 
 /**
  * The frame's fixed sizes, px (design §3.1, §3.2): the one place they are written. `.app` takes them as custom properties
@@ -69,9 +70,11 @@ export function frameVars(l: FrameLayout): Record<string, string> {
  */
 export const stageBounds = { left: 0, top: 0, right: 0, bottom: 0, epoch: 0 };
 
+/** Publish a new visible stage; the canvas, which renders on demand, draws a frame for it (its labels move into it). */
 export function publishStage(v: StageRect): void {
   if (v.left === stageBounds.left && v.top === stageBounds.top && v.right === stageBounds.right && v.bottom === stageBounds.bottom) return;
   Object.assign(stageBounds, { left: v.left, top: v.top, right: v.right, bottom: v.bottom, epoch: stageBounds.epoch + 1 });
+  requestFrame();
 }
 
 /**

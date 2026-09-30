@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
+import { requestFrame } from '../scene/demand';
 import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
@@ -628,6 +629,50 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
   }
 }
 
+/**
+ * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed and
+ * the furniture read at most every `FIGURE_MS` (last at `refreshedAt` and `chromeAt`), so a frame that did not read one of
+ * them leaves it for a frame at or after its next read. The canvas renders on demand (Task 8b) and may draw no such frame
+ * of its own: a paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both
+ * owes nothing.
+ */
+export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number): number | null {
+  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + FIGURE_MS : Infinity);
+  return due === Infinity ? null : due;
+}
+
+/**
+ * Watch the stage furniture (every `[data-chrome]` element in `stage`) for a piece that comes, goes or changes size, and
+ * call `changed`: the labels keep clear of the furniture, and the canvas renders on demand, so a piece that changes with
+ * no change to the store behind it (the draw popover and its banner, the probe's pill) still gets a frame (Task 8b). Only
+ * element changes are looked at, so the labels' own words cost a glance each. Returns what stops watching.
+ */
+function watchFurniture(stage: HTMLElement, changed: () => void): () => void {
+  const sizes = new ResizeObserver(changed);
+  const observe = () => {
+    sizes.disconnect();
+    for (const el of stage.querySelectorAll('[data-chrome]')) sizes.observe(el);
+  };
+  const chrome = (nodes: NodeList) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n instanceof HTMLElement && (n.hasAttribute('data-chrome') || n.querySelector('[data-chrome]') !== null)) return true;
+    }
+    return false;
+  };
+  const pieces = new MutationObserver((records) => {
+    if (!records.some((r) => chrome(r.addedNodes) || chrome(r.removedNodes))) return;
+    observe();
+    changed();
+  });
+  observe();
+  pieces.observe(stage, { childList: true, subtree: true });
+  return () => {
+    sizes.disconnect();
+    pieces.disconnect();
+  };
+}
+
 /** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
 function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void {
   const origin = host.getBoundingClientRect();
@@ -813,9 +858,13 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       pool.push(pooled(el, l1, l2, line));
     }
     // Widths in the labels' own faces, measured again once a face loads: a width taken in the
-    // metric-matched fallback never outlives it (build notes §6).
+    // metric-matched fallback never outlives it (build notes §6). The canvas renders on demand, so
+    // the labels are placed again in a frame asked for (Task 8b).
     const widths = labelWidths(ruler, rulerMono);
-    const remeasure = widths.clear;
+    const remeasure = () => {
+      widths.clear();
+      requestFrame();
+    };
     document.fonts.addEventListener('loadingdone', remeasure);
     void document.fonts.ready.then(remeasure);
     const st = newLabelState(widths.measure);
@@ -832,6 +881,19 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
+    // The frame the layer is owed (`labelFrameDue`), asked for when it falls due: one timer, moved only to an earlier time.
+    let owed: ReturnType<typeof setTimeout> | undefined;
+    let owedAt = Infinity;
+    const owe = (due: number | null, now: number) => {
+      if (due === null || due >= owedAt) return;
+      clearTimeout(owed);
+      owedAt = due;
+      owed = setTimeout(() => {
+        owedAt = Infinity;
+        requestFrame();
+      }, Math.ceil(due - now));
+    };
+    const unwatch = stage ? watchFurniture(stage, requestFrame) : () => {};
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
@@ -856,11 +918,16 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
+      owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;
     };
+    // The canvas may have drawn its first frames before the layer mounted: place the labels now.
+    requestFrame();
     return () => {
       document.fonts.removeEventListener('loadingdone', remeasure);
+      clearTimeout(owed);
+      unwatch();
       driver.update = null;
       if (labelHits.st === st) labelHits.st = null;
       for (const p of pool) {

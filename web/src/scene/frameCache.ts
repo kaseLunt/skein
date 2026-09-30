@@ -31,6 +31,11 @@ export function newFrameCache() {
   return {
     /** Rendered frames since the start: a layer can tell whether it already saw this one. */
     version: 0,
+    /**
+     * The time the display frame was made for (`performance.now()`, ms): its interpolation's (`alphaAt`). The render
+     * pacer draws again until the newest engine frame shows whole at it (`keepRendering`).
+     */
+    at: 0,
     tick: 0,
     /**
      * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
@@ -230,7 +235,9 @@ const viewCache: ViewLayers = viewLayers();
 export function FrameDriver({ session }: { session: SessionInfo }) {
   useFrame(() => {
     const s = useStore.getState();
-    displayFrame(frameCache, focus, viewCache, s, alphaAt(performance.now(), s.prevAt, s.currAt), session);
+    const now = performance.now();
+    frameCache.at = now;
+    displayFrame(frameCache, focus, viewCache, s, alphaAt(now, s.prevAt, s.currAt), session);
   }, -2);
   return null;
 }

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { FRAME, type FrameLayout, clearOfFurniture, frameLayout, frameVars } from './layout';
+import { render } from '../scene/demand';
+import { FRAME, type FrameLayout, clearOfFurniture, frameLayout, frameVars, publishStage, stageBounds } from './layout';
 
 const width = (l: FrameLayout) => l.visible.right - l.visible.left;
 
@@ -97,6 +98,27 @@ describe('the frame layout (design §3)', () => {
     expect(clearOfFurniture(notice, [legend, bar, modeSwitch], 12)).toBe(88);
     // A piece that only touches it is clear, as is one wholly above or beside it.
     expect(clearOfFurniture(notice, [{ ...bar, right: 261 }, { ...modeSwitch, left: 737 }, { left: 300, top: 0, right: 400, bottom: 16 }], 12)).toBe(16);
+  });
+
+  // The camera's first fit and the labels read the visible stage outside React, so a change asks the canvas, which renders
+  // on demand, for a frame (Task 8b): a card that opens moves the labels into what the stage leaves them.
+  test('publishing a new visible stage asks the canvas for a frame and counts an epoch; the same stage again asks nothing', () => {
+    const before = render.request;
+    let asked = 0;
+    render.request = () => asked++;
+    try {
+      // A stage no other test publishes, so this is a change.
+      const stage = { left: 0, top: 0, right: 1231, bottom: 743 };
+      const epoch = stageBounds.epoch;
+      publishStage(stage);
+      expect([stageBounds.epoch, asked]).toEqual([epoch + 1, 1]);
+      publishStage({ ...stage });
+      expect([stageBounds.epoch, asked]).toEqual([epoch + 1, 1]);
+      publishStage({ ...stage, right: 1552 });
+      expect([stageBounds.epoch, asked]).toEqual([epoch + 2, 2]);
+    } finally {
+      render.request = before;
+    }
   });
 
   // Checked against the stylesheet, not the model alone: the canvas's size on screen is the grid's, so a stage placed

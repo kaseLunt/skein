@@ -1,0 +1,118 @@
+import { describe, expect, test } from 'vitest';
+import { type SkeinState, useStore } from '../state/store';
+import type { Frame } from '../transport/frame';
+import type { DroneInfo, DroneViewResult, SessionInfo } from '../transport/types';
+import { render, requestFrame } from './demand';
+import { QUIET_KEYS, drawnChange, keepRendering } from './pace';
+
+const session = { durationTicks: 12_000 } as SessionInfo;
+const at = (tick: number) => ({ tick }) as Frame;
+/** Paused and still: the newest frame arrived 100 ms after the one before, 1 s ago. */
+const still = { playing: false, seekTo: null, prevAt: 900, currAt: 1000, curr: at(300), session };
+
+describe('rendering on demand: when the canvas keeps drawing frame after frame (Task 8b, CD1)', () => {
+  test('never paused and still, once the newest frame shows whole', () => {
+    expect(keepRendering(still, false, 2000)).toBe(false);
+    // Whole exactly one span after it arrived: alphaAt reaches 1.
+    expect(keepRendering(still, false, 1100)).toBe(false);
+    // A start or seek frame snaps (no span): nothing to interpolate.
+    expect(keepRendering({ ...still, prevAt: 1000 }, false, 1000)).toBe(false);
+  });
+
+  test('while it plays, while a seek settles, while the camera switches modes, and until the newest frame shows whole', () => {
+    expect(keepRendering({ ...still, playing: true }, false, 2000)).toBe(true);
+    expect(keepRendering({ ...still, seekTo: 4000 }, false, 2000)).toBe(true);
+    expect(keepRendering(still, true, 2000)).toBe(true);
+    // Paused a moment ago: the last span's interpolation still runs (the probe's state-to-screen reads through it).
+    expect(keepRendering(still, false, 1050)).toBe(true);
+    expect(keepRendering(still, false, 1099.9)).toBe(true);
+  });
+
+  test("not at the run's end, where playing moves nothing: only the last frame's interpolation runs out", () => {
+    const ended = { ...still, playing: true, curr: at(12_000) };
+    expect(keepRendering(ended, false, 2000)).toBe(false);
+    expect(keepRendering(ended, false, 1050)).toBe(true);
+    // A seek back from the end settles, and plays on from where it lands.
+    expect(keepRendering({ ...ended, seekTo: 100 }, false, 2000)).toBe(true);
+    expect(keepRendering({ ...ended, curr: at(100) }, false, 2000)).toBe(true);
+  });
+
+  test('a frame asked for before the canvas is mounted asks nothing; once mounted, the canvas draws one', () => {
+    const before = render.request;
+    let asked = 0;
+    try {
+      requestFrame();
+      render.request = () => asked++;
+      requestFrame();
+      expect(asked).toBe(1);
+    } finally {
+      render.request = before;
+    }
+  });
+});
+
+/** Every value the store holds, each key classed by the test: drawn (a change redraws the canvas) or quiet. */
+const DRAWN: (keyof SkeinState)[] = [
+  'session',
+  'prev',
+  'curr',
+  'prevAt',
+  'currAt',
+  'playing',
+  'seekTo',
+  'selection',
+  'events',
+  'pending',
+  'toast',
+  'toastSeq',
+  'drawing',
+  'viewMode',
+  'showFootprint',
+  'context',
+  'lens',
+  'viewDrone',
+  'droneInfo',
+  'viewResult',
+];
+
+const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;
+const view = (id: number, tick: number) => ({ view: { id, tick }, coverage: new Uint16Array(4) }) as unknown as DroneViewResult;
+
+describe('which store changes redraw the canvas', () => {
+  const base = useStore.getState();
+  const changed = (patch: Partial<SkeinState>) => drawnChange({ ...base, ...patch }, base);
+
+  test('every value in the store is classed, drawn or quiet: a new one must be classed here before it can ship', () => {
+    const values = Object.keys(base).filter((k) => typeof base[k as keyof SkeinState] !== 'function');
+    const classed = new Set<string>([...DRAWN, ...QUIET_KEYS]);
+    expect(values.filter((k) => !classed.has(k))).toEqual([]);
+    expect(DRAWN.filter((k) => QUIET_KEYS.has(k))).toEqual([]);
+  });
+
+  test('a change to what the canvas or its labels draw redraws it; the rest does not', () => {
+    const fresh: Record<string, unknown> = { prevAt: 1, currAt: 2, playing: true, seekTo: 5, toastSeq: 9, drawing: true, viewMode: '3d', showFootprint: false, viewDrone: 3 };
+    for (const k of DRAWN) {
+      if (k === 'droneInfo' || k === 'viewResult') continue;
+      const value = k in fresh ? fresh[k] : { changed: k };
+      expect(changed({ [k]: value } as Partial<SkeinState>), k).toBe(true);
+    }
+    const quiet: Record<string, unknown> = { rate: 160, horizon: 99, jumpNote: 'Jumped', jumpSeq: 4, pendingSeq: 7, keysOpen: true, nisSamples: [1], nisTick: 5, coordFormat: 'latlon', seeks: 3, landed: 12, seekSince: 50, error: 'x', transport: {} };
+    for (const k of QUIET_KEYS) expect(changed({ [k]: k in quiet ? quiet[k] : { changed: k } } as Partial<SkeinState>), k).toBe(false);
+    // A test that swaps an action (the notices held, the probe timing the store) draws nothing new.
+    expect(changed({ showToast: () => {} })).toBe(false);
+    expect(drawnChange(base, base)).toBe(false);
+  });
+
+  test("a drone's query answered again for the same tick, as the 2 Hz pollers do while paused, draws nothing new; a new tick or drone does", () => {
+    const a = { ...base, droneInfo: info(4, 300), viewResult: view(4, 300) };
+    expect(drawnChange({ ...a, droneInfo: info(4, 300) }, a)).toBe(false);
+    expect(drawnChange({ ...a, viewResult: view(4, 300) }, a)).toBe(false);
+    expect(drawnChange({ ...a, droneInfo: info(4, 301) }, a)).toBe(true);
+    expect(drawnChange({ ...a, droneInfo: info(5, 300) }, a)).toBe(true);
+    expect(drawnChange({ ...a, droneInfo: null }, a)).toBe(true);
+    expect(drawnChange({ ...a, viewResult: view(4, 301) }, a)).toBe(true);
+    expect(drawnChange({ ...a, viewResult: view(6, 300) }, a)).toBe(true);
+    expect(drawnChange({ ...a, viewResult: null }, a)).toBe(true);
+    expect(drawnChange(a, { ...a, viewResult: null })).toBe(true);
+  });
+});

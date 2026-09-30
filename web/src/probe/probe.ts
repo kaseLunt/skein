@@ -80,7 +80,7 @@ const DEFINITIONS = {
   stateToScreen:
     'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe',
   frames: 'the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh',
-  droppedFrames: `the share of 16× playback's frame intervals above ${DROPPED_RATIO} × the interval at rest (throttle.idleFrameMs): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)`,
+  droppedFrames: `the share of 16× playback's frame intervals above ${DROPPED_RATIO} × the interval at rest (throttle.idleFrameMs: the page's animation frames paused and still, where the canvas, rendering on demand, draws nothing, so the display's refresh under vsync): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)`,
   frameWorkMs:
     "the main thread's work in each animation frame during 16× playback, ms: from the start of the canvas's animation-frame callback to the end of its frame (every useFrame callback and the render call)",
   labelUpdateMs: `the label layer's update in each frame of 16× playback, ms: up to ${LABEL_TIMES} updates timed (n), and labelUpdates counts them all`,
@@ -116,7 +116,13 @@ async function until(ok: () => boolean, ms = 30_000): Promise<void> {
   }
 }
 
-/** The median interval between animation frames over `ms`, with the simulation paused. */
+/**
+ * The median interval between animation frames over `ms`, with the simulation paused: the page's own animation frames,
+ * not the canvas's. The canvas renders on demand (Task 8b), so paused and still it draws nothing: under vsync this is the
+ * display's refresh even where a frame of the scene would take longer, and with the frame-rate limit off, the browser's
+ * idle beat rather than the scene's frame cost. The pause's own few frames (the last span, the labels' owed read) fall
+ * outside the median.
+ */
 async function idleFrameMs(ms = IDLE_MS): Promise<number> {
   store().pause();
   const deltas = await frameIntervals(ms);

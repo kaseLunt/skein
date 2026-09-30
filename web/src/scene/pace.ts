@@ -1,0 +1,70 @@
+import { type SkeinState, runEnded } from '../state/store';
+import { alphaAt } from '../transport/frame';
+
+/*
+ * When the canvas draws (Task 8b, CD1): at once for a change the store makes to what it shows (`drawnChange`), and frame
+ * after frame while anything moves (`keepRendering`). The render pacer applies both (`RenderPacer`).
+ */
+
+/** What decides whether the canvas keeps drawing: the store's playback, its seek and its two newest frames. */
+export type PaceState = Pick<SkeinState, 'playing' | 'seekTo' | 'prevAt' | 'currAt' | 'curr' | 'session'>;
+
+/**
+ * Whether the canvas draws another frame after one drawn for the time `now` (`performance.now()`, the display frame's):
+ * while the run plays (short of its end, where it moves nothing), while a seek settles (its previews arrive, and its
+ * status is chrome the labels keep clear of), while the camera switches modes (`moving`), and until the newest frame
+ * shows whole (`alphaAt` reaches 1). So interpolation runs through the last span after a pause, where the §8.2 probe
+ * reads engine state to screen.
+ */
+export function keepRendering(s: PaceState, moving: boolean, now: number): boolean {
+  return (s.playing && !runEnded(s)) || s.seekTo !== null || moving || alphaAt(now, s.prevAt, s.currAt) < 1;
+}
+
+/**
+ * The store's values the canvas and its labels never draw: the panels', the timeline's and the readout's, the pollers'
+ * triggers, and what goes with a frame that is drawn anyway (`seeks`, `landed`). A change to one of these alone asks for
+ * no frame. Every other value is drawn, a new one included, until it is classed here (`pace.test.ts` classes each).
+ */
+export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinState>([
+  'transport',
+  'error',
+  'rate',
+  'horizon',
+  'jumpNote',
+  'jumpSeq',
+  'pendingSeq',
+  'keysOpen',
+  'nisSamples',
+  'nisTick',
+  'coordFormat',
+  'seeks',
+  'landed',
+  'seekSince',
+]);
+
+/**
+ * Whether a drone query's answer `a` shows what `b` shows: the same object, or both for the same drone and tick. The
+ * paused 2 Hz pollers answer again and again for the tick shown, and the engine is deterministic: a paused tick's state
+ * never changes (an input applies to a later tick, and a seek drops the answer first).
+ */
+export function sameAnswer(a: { id: number; tick: number } | null | undefined, b: { id: number; tick: number } | null | undefined): boolean {
+  return a === b || (a != null && b != null && a.id === b.id && a.tick === b.tick);
+}
+
+/**
+ * Whether the store's change from `prev` to `next` changes what the canvas or its labels show, so it draws a frame. A
+ * swapped action (a test holding the notices, the probe timing the store) changes nothing drawn, nor does a drone query
+ * answered again for the same drone and tick (`sameAnswer`), as the selection's and View as's pollers answer twice a second
+ * while paused. Allocates nothing.
+ */
+export function drawnChange(next: SkeinState, prev: SkeinState): boolean {
+  for (const k in next) {
+    const key = k as keyof SkeinState;
+    const value = next[key];
+    if (value === prev[key] || typeof value === 'function' || QUIET_KEYS.has(key)) continue;
+    if (key === 'droneInfo' && sameAnswer(next.droneInfo, prev.droneInfo)) continue;
+    if (key === 'viewResult' && sameAnswer(next.viewResult?.view, prev.viewResult?.view)) continue;
+    return true;
+  }
+  return false;
+}

@@ -15,6 +15,7 @@ import {
   addBoundaryLabel,
   clickTarget,
   collectLabels,
+  labelFrameDue,
   labelSwitches,
   labelTarget,
   labelWidths,
@@ -26,6 +27,7 @@ import {
 import { KEY, KEY_SPAN } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
+import { FIGURE_MS } from './rates';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
@@ -292,6 +294,28 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(refreshes.length).toBeGreaterThanOrEqual(6);
     for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(500);
     for (const t of changes) expect(refreshes).toContain(t);
+  });
+
+  // Rendering on demand (Task 8b): a frame that did not refresh the figures, or read the furniture, leaves them for a frame
+  // that may never come. The layer asks for one when they are next due, and none once a frame refreshed both.
+  test('a frame that left the figures or the furniture unread asks for one more when they fall due; one that read both asks for none', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
+    frame(st, scene(six), 'mid', 1000);
+    // Read at 1000 ms, figures and furniture alike: nothing is owed.
+    expect(labelFrameDue(st.refreshedAt, 1000, 1000)).toBeNull();
+    // A seek lands 200 ms later: its figures wait for the 500 ms tick, so a frame is owed then.
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1200);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 searching');
+    expect(labelFrameDue(st.refreshedAt, 1000, 1200)).toBe(1000 + FIGURE_MS);
+    // That frame shows the landed figures, and owes nothing.
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1000 + FIGURE_MS);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 searching');
+    expect(labelFrameDue(st.refreshedAt, 1000 + FIGURE_MS, 1000 + FIGURE_MS)).toBeNull();
+    // The furniture read earlier than the figures: the frame is owed when the first of the two falls due.
+    expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + FIGURE_MS);
+    expect(labelFrameDue(1450, 1100, 1450)).toBe(1100 + FIGURE_MS);
+    expect(labelFrameDue(1100, 1450, 1450)).toBe(1100 + FIGURE_MS);
   });
 
   test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {

@@ -16,6 +16,7 @@ import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
 import { pointer } from './pointer';
+import { RenderPacer } from './RenderPacer';
 import { Roads } from './Roads';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
@@ -125,6 +126,9 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     >
       <Canvas
         className="scene"
+        // On demand (Task 8b, CD1): a frame when what it shows changes, frame after frame only while something moves
+        // (`RenderPacer`). Paused and still, it draws nothing.
+        frameloop="demand"
         dpr={[1, 2]}
         // Transparent, over the stage's background.
         gl={{ antialias: true, alpha: true }}
@@ -133,6 +137,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       >
         <FrameDriver session={session} />
         <CameraRig session={session} />
+        <RenderPacer />
         <ContextTerrain session={session} />
         <Terrain session={session} />
         <Roads session={session} />

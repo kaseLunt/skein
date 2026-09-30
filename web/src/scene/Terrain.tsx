@@ -1,4 +1,4 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { SessionInfo } from '../transport/types';
@@ -70,6 +70,7 @@ export function Terrain({ session }: { session: SessionInfo }) {
   }, [session]);
   /** The coverage grid the texture holds now, so it is rewritten only for a new one. */
   const shown = useRef<Uint16Array | null>(null);
+  const invalidate = useThree((s) => s.invalidate);
   useEffect(() => {
     const u = material.uniforms;
     const { cols, rows, cell_m } = session.search;
@@ -78,8 +79,9 @@ export function Terrain({ session }: { session: SessionInfo }) {
     u.uCellM.value = cell_m;
     u.uCoverageOn.value = 0;
     shown.current = null;
+    invalidate();
     return () => coverage.texture.dispose();
-  }, [coverage, material, session]);
+  }, [coverage, material, session, invalidate]);
 
   useFrame(() => {
     const ages = frameCache.coverage;
