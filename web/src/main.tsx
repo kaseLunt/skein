@@ -1,6 +1,7 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App';
+import { startEarlyObservers } from './probe/observe';
 import { areaLabels } from './scene/Areas';
 import { marks } from './scene/marks';
 import { useStore } from './state/store';
@@ -14,6 +15,9 @@ import './ui/app.css';
 (window as unknown as { __skeinMarks: typeof marks }).__skeinMarks = marks;
 (window as unknown as { __skeinAreas: typeof areaLabels }).__skeinAreas = areaLabels;
 (window as unknown as { __skeinLabelSwitches: typeof labelSwitches }).__skeinLabelSwitches = labelSwitches;
+
+// With `?probe`, record paints, layout shifts, long tasks and visibility from the first moment (the §8.2 probe).
+startEarlyObservers(window.location.search);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

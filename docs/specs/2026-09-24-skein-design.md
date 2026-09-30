@@ -18,7 +18,11 @@ this one.
 ## 1. Purpose and audience
 
 **Goal.** A flagship portfolio project that makes hiring staff at defense-tech and autonomy
-companies want to interview the author. A separate later push (M7) raises cinematic quality.
+companies want to interview the author. Its main objective is a professional defense C2
+presentation, look, feel and UX at Lattice's bar: M1.5 builds the C2 frame, and M7 is the
+Lattice-class polish pass and the application-ready release. Cinematic work (lighting, atmosphere,
+airframe models) is an optional extra, only at the very end, and there is no trailer (owner
+decisions, 2026-09-28 and 2026-09-29).
 
 **Primary audience.** Engineers and hiring managers for mission-autonomy, C2, multi-agent
 planning, and autonomy integration/test roles. The closest published role is Anduril's
@@ -33,7 +37,7 @@ allocation, attrition handling and simulation-based testing.
 | Stage | Reader | Time | What must work |
 |---|---|---|---|
 | Screen | Recruiter | ~30 s | Resume line with accurate keywords; a live URL |
-| Evaluate | Hiring manager | 2–5 min | Live link and a 45 s video; something visibly smart happens within a minute |
+| Evaluate | Hiring manager | 2–5 min | Live link, and optionally a 45 s video (owner decision, 2026-09-28); something visibly smart happens within a minute |
 | Interview | Engineers | ~1 h | Depth: estimation, fusion, allocation, comms, determinism, verification, failure cases |
 
 **Success.** In 10 seconds a reviewer sees a swarm doing something visibly intelligent in
@@ -53,7 +57,8 @@ honest. In an interview the author can go deep on every mechanism, including whe
 3. **Knowledge versus truth.** Every participant, including the operator's ground station,
    acts only on what it has received. The UI distinguishes the operator picture, a selected
    drone's local view and evaluator truth.
-4. **Every increment is visible.** Each milestone ships a hosted, working demo. Each change
+4. **Every increment is visible.** Each milestone ships a working demo, run locally; hosting starts
+   with the application-ready release (M7, owner decision 2026-09-27). Each change
    alters what the demo shows or what its measurements say. Process and evidence stay
    proportionate to that.
 5. **Honest, not hedged.** Claims in the README are backed by a test or benchmark in the
@@ -67,28 +72,36 @@ honest. In an interview the author can go deep on every mechanism, including whe
 Skein models sensing, tracking, communications, coordination and human supervision. The
 mission ends with information delivered to a human operator. There is no weapon, targeting-for-
 engagement, effector or damage model. Ground vehicles have *unknown* affiliation. Operator tasks
-are limited to sensing, movement, relay, priorities and permissions.
+are limited to sensing, movement, relay, priorities and permissions. Jammers are environmental and
+adversary comms effects: Skein measures where comms are degraded, never estimates an emitter's
+position, and does no counter-jamming (owner decision, 2026-09-28; M2 spec §6.6).
 
 ## 3. Milestones
 
-Each milestone ships to the same URL with a one-page release note, plus a study note in
+Each milestone ships a working local demo with a one-page release note, plus a study note in
 `docs/study/` that explains its mechanisms for the author's interview preparation. The
 application-ready release, the one put in front of hiring managers, is the finished roadmap
-(M7); earlier releases are working checkpoints.
+(M7); earlier releases are working checkpoints. The release presentation (the public URL, the
+README with its GIF and architecture diagram, the "About the model" panel) is built at M7, when the
+system it describes is complete (owner decision, 2026-09-27). The font, IBM Plex, arrives with the
+C2 frame in M1.5 (owner decision, 2026-09-29).
 
 | # | Milestone | Headline visible result |
 |---|---|---|
 | M0 | Foundations (internal) | Engine skeleton, real terrain, native/WASM parity in CI, drones and vehicles rendered from the engine, performance baseline |
 | M1 | Custody | Drones search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth |
-| M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend |
+| M1.5 | C2 Frame | A professional C2 console that M2 and M3 build their UI into: a full-bleed map on real terrain with the exercise boundary and context terrain, a list rail, a card inspector, an alerts queue, an orders log, a Layers panel that is also the legend, the classification banner and a `T+` clock, track trails, greyscale imagery (owner decisions, 2026-09-29). Spec: `docs/specs/2026-09-29-m1-5-c2-frame-design.md` |
+| M2 | Contested | Autonomy resilience when the network breaks: RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator commands pend. Spec: `docs/specs/2026-09-28-m2-contested-design.md` |
 | M3 | Command | Full operator layer: drawn intent, autonomy dial, escalations with "why?", guided 45 s opening, shareable sessions |
 | M4 | Attrition | Heterogeneous unarmed fleet (§5.3 platform classes); drone loss, GPS-denied zones with navigation drift, scouts vs relays, energy and return, allocation repair |
 | M5 | Evidence | Native Monte Carlo harness, credible baselines (central with fallback, independent), disruption sweep with crossover, fleet-mix comparison, replay verification, tamper demonstration |
 | M6 | Voice | Plain-language tasking: LLM produces a typed task proposal, the operator confirms, autonomy executes |
-| M7 | Cinematic | Dedicated visual push: lighting, atmosphere, an airframe model per platform class, effects, 45 s trailer. Application-ready release |
+| M7 | Polish and release | The Lattice-class polish pass (imagery tuning, motion, per-entity history, 3D) and the application-ready release (public URL, README, "About the model" panel, §1 reworded). No trailer (owner decision, 2026-09-28; controller ruling, 2026-09-29) |
 | M8 | Optional | Wildfire scenario on the same engine; native server mode with multiple operators; Lattice-style entity/task export |
+| M9 | Cinematic (optional) | Lighting, atmosphere, an airframe model per platform class, effects. Only at the very end, and never at the main objective's expense (owner decision, 2026-09-28) |
 
-M0 and M1 are specified below. The rest are intent; each gets its own spec.
+M0 and M1 are specified below. The rest are intent; each gets its own spec. M1.5's and M2's are
+linked in their rows.
 
 ## 4. Architecture
 
@@ -97,7 +110,7 @@ M0 and M1 are specified below. The rest are intent; each gets its own spec.
 ```
 skein/
 ├─ crates/
-│  ├─ skein-model/      shared vocabulary: geometry, observations, messages, LocalView, Intents, Terrain (read-only)
+│  ├─ skein-model/      shared vocabulary: geometry, observations, messages, LocalView, Intents, Terrain (read-only), radio link budget (M2)
 │  ├─ skein-autonomy/   drone and ground-station decision logic; depends ONLY on skein-model
 │  ├─ skein-engine/     world truth, physics, sensing, channel, scheduler, evaluator
 │  ├─ skein-wasm/       thin wasm-bindgen facade over skein-engine
@@ -129,12 +142,17 @@ pub trait Autonomy {
 - `self` holds the agent's own memory: tracks, coverage map, claims, beliefs.
 - `LocalView` exposes only: own kinematic state (from M4, the navigation *estimate*), the
   current tick, observations produced by its own sensor this tick, messages delivered to it
-  this tick, the public map (terrain and road graph), public mission data (areas,
-  ground-station location) and its own type parameters.
+  this tick (from M2 each carries `(from, seq)`, a transport header), the public map (terrain and
+  road graph), public mission data (areas, ground-station location) and its own type parameters,
+  including, from M2c, its radio parameters. From M2c it also exposes its own radio observations:
+  its measured noise-plus-interference level once a second, with measurement noise, and its radio's
+  neighbor table, meaning every neighbor whose directed link to it was up while that neighbor
+  transmitted, with received power and last-heard tick (M2 spec §6.4, §10).
 - `Intents` carries motion targets, messages to send and a compact `DecisionRecord` for "why?".
 
 The ground station implements the same pattern with its own `LocalView` (received messages and
-operator inputs) and produces the operator picture.
+operator inputs; from M2a its radio parameters and own antenna height; from M2c its own radio
+observations) and produces the operator picture.
 
 ### 4.3 Runtime and data flow
 
@@ -164,8 +182,8 @@ UI thread (60 fps)                      Web Worker
 
 | Layer | Content | Source |
 |---|---|---|
-| Truth | Drone and vehicle true poses | World state; shown only in the Truth lens |
-| Operator picture | Ground-station tracks: state, covariance, age, ID; coverage staleness | Ground-station autonomy output |
+| Truth | Drone and vehicle true poses; from M2, true links, jammers and their true footprints | World state; shown only in the Truth lens |
+| Operator picture | Ground-station tracks: state, covariance, age, ID; coverage staleness; from M2, the fleet from heartbeats (contact, activity, out-of-contact groups), station-known links and the measured interference region (M2 spec §9) | Ground-station autonomy output |
 | Selected drone | Its tracks, coverage, claims, decision record | Fetched on demand through `query` |
 | Events | Detections, track confirm/drop, claims, handoffs, operator inputs | Engine event stream |
 
@@ -175,7 +193,9 @@ UI thread (60 fps)                      Web Worker
 interface SimTransport {
   start(scenarioId: string, seed: bigint): Promise<SessionInfo>;
   send(input: OperatorInput): Promise<number>; // queued for the next tick and recorded; resolves to that tick, rejects if the engine refuses it
+  inject(e: ExerciseInput): Promise<number>; // from M2: exercise control, not an operator capability; recorded like send (M2 spec §8)
   onFrame(cb: (frame: Frame) => void): Unsubscribe;
+  onNotice(cb: (message: string) => void): Unsubscribe; // from M1d: a notice that is not fatal, and the session goes on (the worker's look-ahead stopped, say)
   query<K extends QueryKind>(kind: K, id: EntityId): Promise<QueryResult<K>>;
   seek(tick: number): Promise<void>;
   setRate(ticksPerSecond: number): void;
@@ -187,12 +207,19 @@ M1 implements `WorkerTransport`. M8's server mode is a second implementation; no
 **Seek and replay.** The worker keeps an engine snapshot every 100 ticks (10 s of simulation).
 Seeking restores the nearest earlier snapshot and re-simulates forward, which is exact because
 the engine is deterministic. A session is fully described by scenario ID, seed, engine version
-and the operator input log; that fits in a share URL (M3).
+and the input log (operator and exercise inputs); that fits in a share URL (M3).
 
 **Channels.** All inter-agent and agent–ground-station information travels as messages through
 a `Channel`. M1 uses `IdealChannel`: every message is delivered to every node at the next tick.
-M2 replaces it with an RF channel (terrain blocking, range, jamming, capacity) without changing
-autonomy code.
+M2 adds `RadioChannel` beside it (M2 spec §3–§4):
+- free-space loss plus one dominant knife-edge on the public terrain;
+- SINR per receiver, with barrage jammers;
+- delivery within one tick to the sender's two-way component, plus direct one-way receptions;
+- per-packet error on a Channel stream;
+- one airtime budget per component.
+
+Swapping the channel needs no autonomy change. M2's autonomy changes (anti-entropy, identity,
+relays) exist because partitions happen.
 
 ## 5. Simulation core
 
@@ -200,13 +227,16 @@ autonomy code.
 
 A fixed 10 Hz tick (dt = 0.1 s) on an integer `u64` tick counter. Slower subsystems run on tick
 multiples (allocation rounds at 1 Hz; coverage gossip at 1 Hz; custodian track reports at
-2 Hz). Every tick executes in this order:
+2 Hz; M2 adds the cadences in M2 spec §3.6). Every tick executes in this order:
 
-1. Apply operator inputs scheduled for this tick.
+1. Apply operator inputs scheduled for this tick; from M2, also exercise inputs and scripted
+   contested events.
 2. Advance the world: vehicles move along roads; drones integrate the last commanded motion.
 3. Sensing: compute detections per drone (range, field of regard, terrain line of sight,
    detection probability, measurement noise) into that drone's observations.
-4. Channel: deliver messages sent during the previous tick.
+4. Channel: deliver messages sent during the previous tick. From M2: refresh links, form
+   components, admit and deliver the previous tick's messages, and produce radio observations
+   (M2 spec §3.4).
 5. Autonomy: every drone's `decide()` runs against the same frozen state.
 6. Apply all intents together: set motion targets; enqueue messages.
 7. Ground station: runs its autonomy (fusion) on what it received → operator picture.
@@ -258,7 +288,7 @@ public figures; the M4 spec sets per-class defaults and fleet compositions per s
 | VTOL fixed-wing hybrid | 1–3 | Quantum-Systems Vector class (Group 1–2) up to V-BAT (Group 3) | Hovers or cruises fast, with a transition cost; hours (small) to over half a day (large) of endurance; launches and recovers anywhere | Search and custody at range; GPS-denied operation | M4 |
 | Small unmanned helicopter | 2 | Ghost class | Hovers; heavier sensor with longer range; about an hour or more | Overwatch custody from farther away | M4 |
 | Catapult-launched long-endurance fixed-wing | 2–3 | ScanEagle (Group 2); RQ-21 Blackjack, Aerosonde class (Group 3) | Half a day or more aloft; higher altitude; larger sensor and radio range; needs launch and recovery sites; few per team | High overwatch and communications relay | M4 |
-| Tethered multirotor mast | 1–2 | Tethered-UAS class | Fixed above the ground station at about 100 m; unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
+| Tethered multirotor mast | 1–2 | Tethered-UAS class | Fixed above the ground station at 90 m (Elistair Orion HL), modeled as the station's antenna height, not a node (M2 spec §3.3); unlimited endurance; no mobility | Fixed radio relay extending the ground station's reach | M2 |
 
 Modeling consequences, specified in M4: kinematic families (hovering point mass as today;
 fixed-wing with minimum speed and turn radius, where custody positioning becomes orbit selection;
@@ -288,6 +318,9 @@ terrain height. Vehicles do not react to observation in M1.
 - Randomness is counter-based: each draw is a pure hash of
   `(seed, stream, entity, tick, index)`. Adding a draw in one subsystem never shifts another,
   and different policies (M5) face the same underlying world.
+- From M2, `Stream::Channel` and `Stream::RadioMeasure` join the streams; every message carries
+  `(from, seq)`; inboxes are ordered by `(sent_tick, from, seq)`; and graph searches (BFS, DFS) visit
+  nodes in ascending id (M2 spec §11).
 - Clippy `disallowed_methods` / `disallowed_types` enforce the forbidden APIs.
 - `Sim::digest()` hashes the canonical serialized state with BLAKE3. CI compares native and
   WASM digest streams tick-by-tick over complete scenarios; any mismatch fails CI.
@@ -298,6 +331,14 @@ A scenario file declares: terrain tile, road graph, ground-station position, fle
 count, launch area), vehicles (count, start roads, speed profiles), mission areas and
 priorities, duration, and an optional scripted operator (guided opening and autoplay).
 Parameters in §5.3 and §6 are scenario-overridable defaults.
+
+From M2 a scenario may also declare:
+- the channel and a `radio` section, a mast, jammers with on/off windows, and link cuts;
+- fleet groups: each a count with its own launch area and policy, with ids in group order and
+  groups named by 0-based index.
+
+A scenario may also commit an input log whose entries carry either `input` or `exercise` (M2 spec
+§3, §6.1, §8, §14).
 
 ### 5.6 Terrain and roads
 
@@ -358,12 +399,16 @@ false alarms.
 - The ground station runs the same association and fusion code on received reports. Its output
   is the operator picture. Each operator track carries its age since the last contributing
   measurement.
+- From M2: a report whose measurement is more than 2 s old is dropped (defence in depth), and a
+  collided identity yields to its originator (M2 spec §5.4).
 
 ### 6.4 Search
 
 - Each drone keeps a coverage grid (100 m cells) of the last tick each cell was observed.
 - Coverage is shared at 1 Hz as `(cell, tick)` pairs; merge takes the maximum. The merge is
-  idempotent and order-independent, so duplicates and delays are harmless.
+  idempotent and order-independent, so duplicates and delays are harmless. From M2 each drone also
+  sends a rotating anti-entropy slice of 1/60 of its grid a second, so partitions heal (M2 spec
+  §4.3).
 - A searching drone selects a target cell by `staleness × area priority ÷ travel cost`, with a
   penalty for cells near teammates' announced search targets. It re-selects on arrival or when
   a significantly better cell appears.
@@ -386,6 +431,12 @@ false alarms.
 - **Positioning.** A custodian samples candidate observation points on rings around the
   track's predicted position at the three observation-point altitudes (§5.3) and flies to the
   best-scoring point (line of sight, range, travel), re-evaluating at 1 Hz.
+- **From M2.**
+  - Claims carry the claimed track's position and resolve by gated association (M2 spec §5.2).
+  - Relay tasks join the auction, with a `Relay` activity. The station's chain planner generates
+    them, with standing plans and triggered one-at-a-time release.
+  - Stranded drones climb, lowest value first.
+  - Bridges get a continuity bonus (M2 spec §7).
 
 ### 6.6 Anticipatory handoff
 
@@ -403,7 +454,8 @@ custodian keeps the slot until the new custodian reports a confirmed contributin
 Every `decide()` writes a `DecisionRecord`: current activity, the top three alternatives with
 score breakdowns (priority, visibility, travel, continuity, penalties), the claims it knows
 about, the most recent reason for change (for example "outbid by D07", "line of sight
-predicted lost in 14 s", "lease expired"), and current NIS for held tracks.
+predicted lost in 14 s", "lease expired"), and current NIS for held tracks. From M2 records gain
+the relay option and the reasons `RelayWon`, `Climbed` and `Bridge` (M2 spec §7.1).
 
 ### 6.8 Evaluator (engine only)
 
@@ -417,11 +469,13 @@ Computed from truth and ground-station state; unreachable from `skein-autonomy`.
 | NEES | Per track, against truth; reported against chi-square bounds |
 | Operator-picture error / age | Position error and age distribution of operator tracks |
 | Message load | Messages and bytes per node per second |
+| Identity and communication (M2) | Duplicate-custody episodes over 30 s (an identity metric, moved into the evaluator), intent delivery, time to reconnect, picture age, and the other communication metrics of M2 spec §13 |
 
 ### 6.9 M1 simplifications (published in "About the model")
 
 Ideal channel; no false alarms; perfect own navigation; abstract sensor without imagery;
-vehicles do not react to observation; unlimited endurance; one drone type.
+vehicles do not react to observation; unlimited endurance; one drone type. From M2 the ideal
+channel gives way to the radio channel, whose simplifications M2 spec §3.6 lists.
 
 ### 6.10 Known stronger alternatives and upgrade triggers
 
@@ -432,6 +486,8 @@ vehicles do not react to observation; unlimited endurance; one drone type.
 | Fusion | Covariance Intersection | Channel filters (tree networks only) | Not planned; CI suits arbitrary meshes |
 | Allocation | CBBA-style auction | Central optimal assignment (Hungarian) | Not a replacement; becomes the M5 central baseline and upper bound |
 | Search | Staleness map | Road-aware probability map | Reacquisition after lost tracks is slow |
+| Propagation (M2) | Single knife-edge + free space + earth bulge | P.526 delta-Bullington, or Deygout over three edges | Partitions hinge on multi-ridge paths, and `bench-links` allows the cost (M2 spec §3.6) |
+| Relay placement (M2) | Minimum-relay widest-path BFS on a coarse corridor lattice | Burdakov et al.'s full planner; λ2 connectivity control | Chains over 3 relays, or several stranded groups at once (M2 spec §3.6) |
 
 Each upgrade retains its predecessor for comparison.
 
@@ -472,21 +528,33 @@ The exercise name comes from the terrain tile selected in M0.
   sensor footprint on the terrain.
 - Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age maps to one
   staleness ramp used everywhere: fresh under 5 s, fading to amber by 30 s, removed when the
-  ground station drops the track.
+  ground station drops the track. From M2 the same ramp ages drones by heartbeat age; drones are
+  never removed.
 - Custody links connect custodians to tracks; during make-before-break both links show.
+- From M2 (M2 spec §9):
+  - Drone symbols: silent drones fade on the ramp with a `last 0:42` label and a no-contact modifier,
+    and dashed stays handover. A degraded modifier marks deaf or jammed drones, and relay and climbed
+    modifiers mark helpers.
+  - Custody links are drawn only while the drone is heard.
+  - Out-of-contact group outlines, the hatched "Interference (measured)" outline and the Comms layer
+    (on `C`) join the map.
 
 ### 7.3 Lenses
 
-- **Operator picture** (default): what the ground station has.
+- **Operator picture** (default): what the ground station has. From M2 the selected drone's
+  footprint and panel, which come from the drone's own record, show there only while the station
+  hears that drone (M2 spec §9, §10).
 - **Truth**: hollow ghost markers at true vehicle positions and an error line from each
-  associated track; visibly styled as the evaluator's view.
+  associated track; visibly styled as the evaluator's view. From M2 it adds true links, the jammer
+  ghost and its true footprint at 250 m AGL.
 - **View as Dnn**: the scene re-renders from one drone's knowledge: its tracks, its coverage
-  grid and the claims it knows.
+  grid and the claims it knows; from M2c, also its own neighbor table.
 
 ### 7.4 Selection and inspection
 
 - Drone: activity, altitude, current slot, "Why?" (top three options with score bars and the
-  last reason for change).
+  last reason for change). From M2 a selected drone that is not heard shows its footprint at the
+  station's position for it and a panel frozen at its last heartbeat (M2 spec §9).
 - Track: contributing drones, covariance, age, NIS history, custody history.
 - Focus and context: selection highlights related entities and dims the rest to ~40%.
 
@@ -496,9 +564,17 @@ Play/pause, rates 1×–16×, scrubbing via seek, event ticks (detections, hando
 "next event". M1 operator inputs: draw a priority watch area; set a track to high priority
 (two custody slots). Both pass through the ground station as recorded `OperatorInput`s.
 
+From M2:
+- Intent reaches the drones by anti-entropy (M2 spec §4.2).
+- An input's pending readout becomes `Applied at station → Received by N of M → done`, with a hover
+  listing the drones not yet confirmed.
+- Exercise inputs (M2 spec §8) mark the timeline. The exercise-control panel opens on `X` and is not
+  an operator control.
+
 ### 7.6 HUD
 
-Mission clock, fleet status by activity, custody summary ("11/12 held"), message rate.
+Mission clock, fleet status by activity, custody summary ("11/12 held"), message rate. From M2,
+`Mesh N/M · k groups out`.
 
 ## 8. Quality
 
@@ -507,8 +583,8 @@ Mission clock, fleet status by activity, custody summary ("11/12 held"), message
 | Layer | Examples |
 |---|---|
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
-| Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis |
-| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline |
+| Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis. From M2, heal convergence and relay non-oscillation (M2 spec §13) |
+| Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
 | Web unit (vitest) | Frame decoding, transport, label placement, lens state |
@@ -538,16 +614,16 @@ M1c on.
 
 | Budget | Target |
 |---|---|
-| Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core) |
+| Engine tick, Valley Watch (50 drones, 12 vehicles), WASM | ≤ 3 ms (16× playback under half a core). From M2, measured on Valley Watch (contested) with the jammer on (M2 spec §12) |
 | Render frame time, p95, desktop and laptop | ≤ 16.7 ms |
 | Interaction response (select, lens switch, scrub, command), desktop and laptop | Visible response ≤ 100 ms; interaction to next paint ≤ 200 ms |
-| Engine state to screen, 1× playback | ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network) |
+| Engine state to screen, 1× playback | First visible change ≤ 100 ms (Lattice's "sub-second" end to end, with room for the simulated network). The frame is shown whole one tick later by design, because the view interpolates between the two latest frames (§4.3); that figure is reported (owner decision, 2026-09-28) |
 | Time to interactive, desktop and laptop | ≤ 3 s |
 | Largest contentful paint; cumulative layout shift | ≤ 2.5 s; ≤ 0.1 |
-| Phone | The picture renders and the guided opening plays; full operator interaction targets desktop and laptop |
+| Phone | Best-effort: the picture renders and the guided opening plays. Measured and reported, never gated. No design choice is made for the phone's sake: it gets reduced fidelity through device-sized settings (resolution, look-ahead window), never a smaller system (owner decision, 2026-09-27). Full operator interaction targets desktop and laptop |
 | WASM size, gzipped | ≤ 1.5 MB |
 | Terrain tile | ≤ 5 MB |
-| Seek to any tick | ≤ 500 ms |
+| Seek to any simulated tick | ≤ 500 ms, with a visible preview ≤ 100 ms. Seeking beyond the simulated horizon is bounded by simulation speed and shows its progress; the time for the look-ahead to cover the run is measured and reported per machine (owner decision, 2026-09-28) |
 | Scale probe (headless, 200 and 500 drones) | Reported, not gated |
 
 ### 8.3 CI
@@ -580,9 +656,10 @@ claims cite a test or benchmark.
    pulse on a state change or alert.
 9. Video-safe: lines ≥ 1.5 px, no hairlines.
 
-Validation: automated contrast, overlap and symbol-size checks; the five-second test at each
-milestone (from one screenshot, a newcomer can say how many vehicles are held and which one is
-in trouble); the `readability-auditor` agent (§11).
+Validation: automated contrast, overlap and symbol-size checks, and from M2 a check that no two
+drone states share a stroke or modifier; the five-second test at each milestone (from one
+screenshot, a newcomer can say how many vehicles are held and which one is in trouble, and from M2
+which drones are out of contact); the `readability-auditor` agent (§11).
 
 ## 10. Dependencies
 
@@ -605,8 +682,8 @@ beyond this list requires owner approval.
 ## 11. Development workflow
 
 - **Loop.** Per milestone: short spec → implementation plan → small pull requests to `main`,
-  each passing CI and each changing something testable → hosted preview → release note and
-  study note.
+  each passing CI and each changing something testable → local preview → release note and
+  study note. The hosted preview starts at M7.
 - **Status.** `docs/roadmap.md`, one screen: milestone table and current focus.
 - **Project instructions.** A lean `CLAUDE.md` (under 60 lines) carrying the content boundary,
   determinism rules, crate boundary, readability rules and evidence policy.
@@ -630,14 +707,16 @@ owner's own repositories.
 |---|---|
 | `anduril/v2/engine/src/estimator.rs` | Constant-velocity Kalman filter, NIS/NEES handling |
 | `anduril/v2/engine/src/geometry.rs`, `motion.rs` | Line-of-sight queries; determinism doctrine (IEEE-exact core, vendored transcendentals) |
-| `anduril/v2/engine/src/channel.rs` | RF link budget and jamming (M2) |
+| `anduril/v2/engine/src/channel.rs` | Counter-based per-message draws and drop-reason codes (M2). Its attenuation model of jamming is not reused, since jamming adds interference at the receiver |
 | Legacy V1 `autonomy/src/coordination/engagement_cbba.rs` | CBBA structure, re-targeted from engagement to sensing custody |
-| Legacy V1 `autonomy/src/coordination/gossip.rs` | Gossip patterns (M2) |
 | `swarm-observatory/src/ui/Scene.tsx` | Instanced rendering, zero-allocation frame loop, frame-rate-independent camera easing |
 | Observatory tamper demonstration | M5 tamper moment |
 | Certus civilian campaign design | Counter-based randomness keyed to world coordinates; retaining losses; fair baselines |
 
-`certus-civilian`, `swarm-observatory` and `anduril` remain unchanged as references.
+`certus-civilian`, `swarm-observatory` and `anduril` remain unchanged as references. The legacy V1
+`autonomy/src/coordination/gossip.rs` this table once listed for M2's gossip patterns is not on
+disk. It was searched for in `anduril`, `anduril-v9`, `anduril-observatory`, `certus-civilian`,
+`swarm-observatory` and their histories, and M2 does not need it.
 
 ## 13. M0 and M1 scope and exit criteria
 
@@ -654,7 +733,7 @@ Exit criteria:
 - Seek restores and re-simulates correctly.
 - Performance baseline recorded against §8.2.
 
-### M1 Custody (first public release)
+### M1 Custody (first release; the first public one is M7's, owner decision 2026-09-27)
 
 Scope: §6, §7 and §9, with scenarios Valley Watch (demo: 50 drones, 12 vehicles, ≈10 × 10 km,
 20 min), Ridge Handoff, Crossing and Convergence.
@@ -673,21 +752,23 @@ Exit criteria:
   generated from its own model. Failures at turns are recorded as the IMM upgrade case.
 - Determinism: parity and exact seek/replay pass.
 - All §8.2 budgets met.
-- Readability: automated checks pass; the `cold-visitor` passes the five-second test; findings
-  are fixed or recorded in the release note.
-- Released: Vercel preview, owner approval, public URL; README with GIF, one architecture
-  diagram and the "About the model" panel.
+- Readability: automated checks pass; the `cold-visitor`, run against a local preview, passes
+  the five-second test; findings are fixed or recorded in the release note.
+- Released as a working local demo with its release note and study note. The Vercel preview,
+  public URL, README with GIF, architecture diagram and "About the model" panel move to M7
+  (owner decision, 2026-09-27).
 
-Out of M1: RF and jamming (M2); full command layer (M3); attrition, GPS denial, energy and
-multiple drone types (M4); baselines and Monte Carlo (M5); plain-language tasking (M6);
-cinematic presentation (M7).
+Out of M1: the C2 frame (M1.5); RF and jamming (M2); full command layer (M3); attrition, GPS
+denial, energy and multiple drone types (M4); baselines and Monte Carlo (M5); plain-language
+tasking (M6); the Lattice-class polish pass and the application-ready release (M7); cinematic
+presentation, optional and last (M9) (owner decisions, 2026-09-28 and 2026-09-29).
 
 ## 14. Risks
 
 | Risk | Mitigation |
 |---|---|
 | Process outgrows product again | Visible-progress rule; one-screen roadmap; evidence policy (§8.4) |
-| Browser CPU ceiling, especially M2 pairwise links with terrain tests | Spatial hashing and range culling; comms at reduced rate; scale probe in M0 |
+| Browser CPU ceiling, especially M2 pairwise links with terrain tests | A link cache in state with a staggered 1 Hz refresh and range culling; `bench-links` before the model is locked (M2 spec §3.4–§3.5); scale probe in M0 |
 | A dependency or API breaks native/WASM determinism | Parity gate on every PR; clippy bans |
 | Tracking or fusion errors visible to domain experts | `autonomy-reviewer`, cross-model review, NEES/NIS evaluation, literature-referenced tests |
 | Clutter at 50+ entities | Aggregation by zoom, label priority, readability tests |
@@ -696,6 +777,7 @@ cinematic presentation (M7).
 ## 15. Decisions deferred to later specs
 
 - The exact terrain tile (M0 shortlist; owner selects).
-- M2 RF parameters, jammer model and partition visualization.
+- ~~M2 RF parameters, jammer model and partition visualization.~~ Decided in the M2 spec,
+  `docs/specs/2026-09-28-m2-contested-design.md` (owner decisions, 2026-09-27 and 2026-09-28).
 - M6 language-model provider, key handling and hosting of any proxy.
 - Timing of making the repository public (owner decision at M1 release).

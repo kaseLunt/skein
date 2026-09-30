@@ -30,18 +30,18 @@ class FakeWorker implements WorkerLike {
   }
 }
 
-test('coalesces seeks to the most recent target', async () => {
+test('sends every seek at once, and each resolves when the worker says it landed', async () => {
   const w = new FakeWorker();
   const t = new WorkerTransport(w);
-  const first = t.seek(100);
-  const second = t.seek(200);
-  const third = t.seek(300);
-  expect(w.seeks().map((m) => m.tick)).toEqual([100]);
-  w.emit({ type: 'seeked', requestId: w.seeks()[0].requestId });
-  await first;
-  expect(w.seeks().map((m) => m.tick)).toEqual([100, 300]);
-  w.emit({ type: 'seeked', requestId: w.seeks()[1].requestId });
-  await Promise.all([second, third]);
+  let landed = 0;
+  const seeks = [t.seek(100), t.seek(200), t.seek(300)].map((p) => p.then(() => landed++));
+  // The worker settles on the last and answers for all three (`Timeline.seek`).
+  expect(w.seeks().map((m) => m.tick)).toEqual([100, 200, 300]);
+  await Promise.resolve();
+  expect(landed).toBe(0);
+  for (const m of w.seeks()) w.emit({ type: 'seeked', requestId: m.requestId });
+  await Promise.all(seeks);
+  expect(landed).toBe(3);
 });
 
 test('rejects a request when the worker reports its error', async () => {
@@ -118,4 +118,35 @@ test('forwards the worker error event to error listeners', () => {
   // A module that fails to load raises an error event without a message.
   w.crash();
   expect(errors).toEqual(['Uncaught RuntimeError: unreachable', 'the simulation worker stopped unexpectedly']);
+});
+
+test('delivers a notice, such as a look-ahead that stopped, to notice listeners and never as an error', () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w);
+  const notices: string[] = [];
+  const errors: string[] = [];
+  const off = t.onNotice((m) => notices.push(m));
+  t.onError((m) => errors.push(m));
+  w.emit({ type: 'notice', message: 'the look-ahead stopped' });
+  off();
+  w.emit({ type: 'notice', message: 'again' });
+  expect(notices).toEqual(['the look-ahead stopped']);
+  expect(errors).toEqual([]);
+});
+
+test("sends each start with the page's options for the worker, and tells the worker when the page is hidden", () => {
+  const w = new FakeWorker();
+  const t = new WorkerTransport(w, { lookAhead: false, snapshotBudgetBytes: 16 * 2 ** 20 });
+  void t.start('/valley-watch.json', 1n);
+  t.setHidden(true);
+  t.setHidden(false);
+  expect(w.sent[0]).toMatchObject({ type: 'start', options: { lookAhead: false, snapshotBudgetBytes: 16 * 2 ** 20 } });
+  expect(w.sent.slice(1)).toEqual([
+    { type: 'hidden', hidden: true },
+    { type: 'hidden', hidden: false },
+  ]);
+  // Without options, the look-ahead is on and the device sets the budget.
+  const d = new FakeWorker();
+  void new WorkerTransport(d).start('/valley-watch.json', 1n);
+  expect(d.sent[0]).toMatchObject({ options: { lookAhead: true, snapshotBudgetBytes: null } });
 });

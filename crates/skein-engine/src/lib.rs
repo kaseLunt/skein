@@ -9,6 +9,7 @@ pub mod query;
 pub mod scenario;
 pub mod sensing;
 pub mod sim;
+pub mod snapshot;
 pub mod testworld;
 pub mod vehicles;
 

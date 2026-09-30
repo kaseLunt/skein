@@ -4,8 +4,9 @@ import { COLORS } from '../scene/palette';
 import { useStore } from '../state/store';
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
+import { FIGURE_HZ } from './rates';
 import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX } from './timelineMath';
-import { FIGURE_HZ, useSampled } from './useSampled';
+import { useSampled } from './useSampled';
 
 /** The strip's height and each mark's, CSS px. */
 const HEIGHT_PX = 12;
@@ -13,8 +14,8 @@ const MARK_H_PX = 8;
 /** A hover names the nearest mark within this many px. */
 const HOVER_PX = 4;
 
-/** Each mark's colour: its meaning in the palette. */
-const INK: Record<Mark, string> = {
+/** Each mark's colour: its meaning in the palette (the keys list's legend shows them too). */
+export const MARK_INK: Readonly<Record<Mark, string>> = {
   detection: COLORS.trackFresh,
   handoff: COLORS.friendly,
   drop: COLORS.alert,
@@ -72,7 +73,7 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
     for (let i = plan.from; i < events.length; i++) {
       const mark = markOf(events[i]);
       if (!mark) continue;
-      ctx.fillStyle = INK[mark];
+      ctx.fillStyle = MARK_INK[mark];
       ctx.fillRect(Math.round(stripX(events[i].tick, duration, width, thumb) - w / 2), top, w, h);
     }
     drawn.current = { events, width };

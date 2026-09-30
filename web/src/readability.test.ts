@@ -4,9 +4,11 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
+import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
+import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, over, parseHex } from './ui/contrast';
@@ -308,6 +310,49 @@ describe('colour discipline (spec §9 rule 1)', () => {
     expect(offenders, 'colours are tokens in scene/palette.ts and app.css :root').toEqual([]);
   });
 
+  /**
+   * The rules whose friendly blue means friendly: the fleet's custody (the HUD's dot and bar), a
+   * drone's activity chip and chosen option, and View as one of the drones. Nothing else paints with
+   * it, a control least of all: controls take the neutral `--control` (readability audit D2).
+   */
+  const FRIENDLY_SELECTORS = new Set([
+    '.custody-figure .dot',
+    '.fleet-bar .custody',
+    '.fleet-bar .handover',
+    '.chip',
+    '.chip.custody',
+    '.alternatives li.chosen .bar',
+    '.lens-tag.view',
+    '.lens-frame.view',
+  ]);
+
+  test('the friendly blue paints only what means friendly: no control takes it (D2)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, , declarations]) => declarations.includes('var(--friendly)'))
+      .flatMap(([, selector]) => selector.split(',').map((s) => s.trim()));
+    expect(selectors.length).toBeGreaterThan(0);
+    expect(selectors.filter((s) => !FRIENDLY_SELECTORS.has(s)), 'selectors painting with --friendly that do not mean friendly').toEqual([]);
+  });
+
+  test('the control accent is one neutral token, legible on the panel and the page, and apart from the unplayed track', () => {
+    const { tokens } = cssTokens();
+    const control = parseHex(tokens.control);
+    // Neutral: the chroma of the interface's greys, far from the friendly blue's.
+    const sat = (c: Rgb) => {
+      const max = Math.max(c.r, c.g, c.b);
+      const min = Math.min(c.r, c.g, c.b);
+      const l = (max + min) / 2;
+      return max === min ? 0 : (max - min) / (1 - Math.abs(2 * l - 1));
+    };
+    expect(sat(control)).toBeLessThan(0.2);
+    expect(sat(parseHex(tokens.friendly))).toBeGreaterThan(0.8);
+    // Text on a control (Place, Set high priority): WCAG AA; the played track against the unplayed: 3:1.
+    expect(contrast(control, parseHex(tokens.panel))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(control, parseHex(tokens.bg))).toBeGreaterThanOrEqual(4.5);
+    expect(contrast(control, parseHex(tokens.line))).toBeGreaterThanOrEqual(3);
+  });
+
   test('the CSS tokens agree with the palette', () => {
     const { tokens } = cssTokens();
     const pairs: [string, keyof typeof COLORS][] = [
@@ -389,13 +434,85 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(bg, parseHex(tokens.attention))).toBeGreaterThanOrEqual(4.5);
   });
 
-  test('label text reaches 4.5:1 on its pill over any ground the map draws', () => {
-    const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
-    const inks = [parseHex(tokens.text), hex('attention'), hex('intent'), hex('trackFresh'), hex('truth'), hex('selection')];
-    for (const ground of grounds) {
-      const behind = over(pill.c, pill.a, ground);
-      for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
+  /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
+  const ramp = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
+  const AGES = [0, 10, 20, STALE_S];
+
+  /**
+   * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
+   * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
+   * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
+   * track's ellipse fill, outline and velocity leader along the staleness ramp.
+   */
+  const mapGrounds = (): Record<string, Rgb> => {
+    const link = (opacity: number) => over(hex('friendly'), opacity, lit);
+    const grounds: Record<string, Rgb> = {
+      terrainBase: hex('terrainBase'),
+      floor,
+      lit,
+      contourOnLit,
+      areaWeight1: parseHex(areaStyle(1).color),
+      areaWeight2: parseHex(areaStyle(2).color),
+      roadAsDrawn: over(hex('road'), ROAD_STYLE.opacity, lit),
+      roadFull: hex('road'),
+      custodyLink: link(LINK_STYLES.custody.opacity),
+      custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
+      handoverLink: link(LINK_STYLES.handover.opacity),
+    };
+    for (const age of AGES) {
+      grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
+      grounds[`ellipseOutline${age}`] = over(ramp(age), TRACK_STYLES.outline.opacity, lit);
+      grounds[`leader${age}`] = over(ramp(age), TRACK_STYLES.leader.opacity, lit);
     }
+    return grounds;
+  };
+
+  test('label text reaches 4.5:1 on its pill over any ground the map draws, lines included', () => {
+    const inks: Record<string, Rgb> = {
+      text: parseHex(tokens.text),
+      attention: hex('attention'),
+      intent: hex('intent'),
+      truth: hex('truth'),
+      selection: hex('selection'),
+      ...Object.fromEntries(AGES.map((age) => [`ramp${age}`, ramp(age)])),
+    };
+    const short: string[] = [];
+    for (const [g, ground] of Object.entries(mapGrounds())) {
+      const behind = over(pill.c, pill.a, ground);
+      for (const [i, ink] of Object.entries(inks)) {
+        const c = contrast(ink, behind);
+        if (c < 4.5) short.push(`${i} over ${g}: ${c.toFixed(2)}`);
+      }
+    }
+    expect(short).toEqual([]);
+  });
+
+  test("a dimmed label's pill occludes the map as a full pill does: its dimmed words reach 4.5:1 over the worst line beneath (D3b)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, declarations]) => ({
+      selectors: selector.split(',').map((x) => x.trim()),
+      declarations,
+    }));
+    // Focus and context (rule 6): the symbols dim to 40 %; the label's pill does not dim at all, so no
+    // map line shows through a dimmed label's words.
+    expect(DIM).toBe(0.4);
+    expect(tokens['pill-dim'], 'no dimmed pill').toBeUndefined();
+    const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
+    expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
+    // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
+    // line. Alert and age words keep their full ink, and a truth ghost's name never dims.
+    expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
+    expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
+    const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
+    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention):not(.ramp)']);
+    // The dimmed words, on the full pill, over every ground and line the map draws.
+    const short: string[] = [];
+    for (const [g, ground] of Object.entries(mapGrounds())) {
+      const behind = over(pill.c, pill.a, ground);
+      const c = contrast(over(parseHex(tokens.text), DIM_LABEL_TEXT, behind), behind);
+      if (c < 4.5) short.push(`dimmed words over ${g}: ${c.toFixed(2)}`);
+    }
+    expect(short).toEqual([]);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
@@ -452,23 +569,23 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('mission area outlines keep the intent hue and reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
-    for (const priority of [1, 2]) {
-      const c = parseHex(areaStyle(priority).color);
-      expect(contrast(c, lit), `P${priority} on terrainLit`).toBeGreaterThanOrEqual(3);
-      expect(contrast(c, floor), `P${priority} on the valley floor`).toBeGreaterThanOrEqual(3);
-      expect(Math.abs(hue(c) - hue(hex('intent'))), `P${priority} hue`).toBeLessThan(5);
+    for (const weight of [1, 2]) {
+      const c = parseHex(areaStyle(weight).color);
+      expect(contrast(c, lit), `weight ${weight} on terrainLit`).toBeGreaterThanOrEqual(3);
+      expect(contrast(c, floor), `weight ${weight} on the valley floor`).toBeGreaterThanOrEqual(3);
+      expect(Math.abs(hue(c) - hue(hex('intent'))), `weight ${weight} hue`).toBeLessThan(5);
     }
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area P1 <= area P2', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
-    const p1 = on(parseHex(areaStyle(1).color));
-    const p2 = on(parseHex(areaStyle(2).color));
+    const normal = on(parseHex(areaStyle(1).color));
+    const high = on(parseHex(areaStyle(2).color));
     expect(contour).toBeLessThan(road);
-    expect(road).toBeLessThan(p1);
-    expect(p1).toBeLessThanOrEqual(p2);
+    expect(road).toBeLessThan(normal);
+    expect(normal).toBeLessThanOrEqual(high);
   });
 
   test('the map stays below every symbol in luminance', () => {
@@ -603,8 +720,8 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
   });
 });
 
-/** The one file that writes the figures' refresh rate (spec §9 rule 7). */
-const CADENCE = 'ui/useSampled.ts';
+/** The one file that writes the figures' refresh rate (spec §9 rule 7), and the clock's. */
+const CADENCE = 'ui/rates.ts';
 
 /** The top-level arguments of each call of `name(` in `text`, as source strings. */
 function callArgs(text: string, name: string): string[][] {
@@ -641,10 +758,11 @@ describe('figure cadence (spec §9 rule 7)', () => {
       // A sampled figure's rate is a name, never a number.
       for (const args of callArgs(text, 'useSampled')) if (/^[\d.]+$/.test(args[1] ?? '')) found.push(`${path}: useSampled(…, ${args[1]})`);
       if (path === CADENCE) continue;
-      // Nor is a 2 Hz rate, or its 500 ms refresh interval, defined anywhere but the one place.
-      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*2|REFRESH_MS\s*=\s*500)\s*;/g)) found.push(`${path}: ${m[0]}`);
+      // Nor is a 2 Hz rate, its 500 ms refresh interval, or the clock's 4 Hz, defined anywhere but the one place.
+      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*[24]|REFRESH_MS\s*=\s*500)\s*;/g)) found.push(`${path}: ${m[0]}`);
     }
     expect(found).toEqual([]);
     expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 2;/);
+    expect(read(CADENCE)).toMatch(/export const CLOCK_HZ = 4;/);
   });
 });

@@ -1,8 +1,9 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { runEnded, useStore } from '../state/store';
-import { LensSwitch, lensTag } from './LensSwitch';
+import { SETTLE_AT, runEnded, useStore } from '../state/store';
+import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
+import { useSettleStatus } from './clock';
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
@@ -12,13 +13,37 @@ function formatMeters(m: number): string {
 }
 
 /**
+ * A long seek's status (`settleStatus`, spec §8.2): `Simulating to 20:00 · at 03:20`, the target and
+ * the tick drawn as the scene moves toward it. Read in the same sample as the mission clock the HUD
+ * and the timeline show (`clock`), so the three never disagree: at the clocks' rate (spec §9 rule 7),
+ * and at once when a seek starts, is taken over or lands, so it goes with the landing. Neutral text:
+ * a seek is no alert (spec §9 rule 1).
+ */
+function SettleStatus() {
+  const text = useSettleStatus();
+  if (text === null) return null;
+  // Assistive technology hears the target, politely, as it hears a jump notice (`role="status"`).
+  // The tick drawn changes at the clocks' rate, four times a second, so it stays outside the live
+  // region, where it would chatter; it is read with the rest when the operator reaches the line.
+  const at = text.indexOf(SETTLE_AT);
+  return (
+    <div className="settle-status" data-testid="settle-status" data-chrome>
+      <span role="status">{text.slice(0, at)}</span>
+      {text.slice(at)}
+    </div>
+  );
+}
+
+/**
  * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
- * frame in its colour for the two lenses that are not the operator picture, and the lens switch; a
+ * frame in its colour for the two lenses that are not the operator picture, under View as a legend
+ * of its coverage shading beneath the tag (`coverageLegend`), and the lens switch; a
  * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective),
- * the `Watch area` button that starts drawing one (spec §7.5) and the Map · 3D switch. The compass
- * and the scale bar follow the camera by writing to the DOM directly, only when a value changed,
- * never through React. Each piece is marked `data-chrome`: the label layer keeps its labels out from
- * under it (the frame, round the stage's edge, is not).
+ * the `Watch area` button that starts drawing one (spec §7.5), the Map · 3D switch, and a long
+ * seek's status at the bottom centre, clear of the rest. The compass and the scale bar follow the
+ * camera by writing to the DOM directly, only when a value changed, never through React. Each piece
+ * is marked `data-chrome`: the label layer keeps its labels out from under it (the frame, round the
+ * stage's edge, is not).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -66,6 +91,11 @@ export function StageChrome() {
       <div className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens} data-chrome>
         {lensTag(lens, viewDrone)}
       </div>
+      {lens === 'view' && (
+        <div className="coverage-legend" data-testid="coverage-legend" data-chrome>
+          {coverageLegend(viewDrone)}
+        </div>
+      )}
       <LensSwitch />
       <div className="compass" role="img" aria-label="North" data-chrome>
         <div ref={north} className="north">
@@ -95,6 +125,7 @@ export function StageChrome() {
           3D
         </button>
       </div>
+      <SettleStatus />
     </>
   );
 }

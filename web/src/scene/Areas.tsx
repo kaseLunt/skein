@@ -28,10 +28,11 @@ const INTENT_MIX = { low: 0.65, high: 0.85 };
 export const PENDING_DASH_PX = { on: 8, gap: 6 } as const;
 
 /**
- * A priority-2 area differs from a priority-1 area by chroma, not hue (design direction §4):
- * thicker, and a stronger mix of the intent colour. Joined from short pieces, the outline is drawn
- * at full opacity in the premixed colour, so overlapping segment caps cannot bead; it draws after
- * the roads and before the custody links. A pending area is the same line, dashed.
+ * A weight-2 area (displayed P1, `priority.ts`) differs from a weight-1 area (P2) by chroma, not
+ * hue (design direction §4): thicker, and a stronger mix of the intent colour. Joined from short
+ * pieces, the outline is drawn at full opacity in the premixed colour, so overlapping segment caps
+ * cannot bead; it draws after the roads and before the custody links. A pending area is the same
+ * line, dashed.
  */
 export function areaStyle(priority: number, pending = false): WideLineStyle {
   const high = priority >= 2;

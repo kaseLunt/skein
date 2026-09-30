@@ -1,0 +1,582 @@
+import { addAfterEffect, addEffect } from '@react-three/fiber';
+import { MARK, marks } from '../scene/marks';
+import { type SkeinState, useStore } from '../state/store';
+import { type Frame, LINK, alphaAt } from '../transport/frame';
+import { clampTick } from '../transport/ticks';
+import type { WorkerMemory } from '../transport/types';
+import { labelCost } from '../ui/LabelLayer';
+import { environment } from './environment';
+import {
+  type CoverEnd,
+  DROPPED_RATIO,
+  PACE_MIN_INTERVALS,
+  PACE_MIN_SPAN_MS,
+  type ReachSample,
+  STALLED_MS,
+  THROTTLE_RATIO,
+  type Summary,
+  coverWait,
+  droppedFrames,
+  interactiveIfObserved,
+  latencies,
+  layoutShiftIfObserved,
+  lookAheadPace,
+  probeOptions,
+  summarize,
+  throttling,
+} from './measure';
+import { early, hiddenMs } from './observe';
+
+/*
+ * The §8.2 probe (spec §8.2), run in the page so it runs the same on any machine: open the app with
+ * `?probe=1` and it measures itself, then shows the result as JSON to copy. The desktop runs it
+ * through Playwright (`web/e2e/perf.spec.ts`); the laptop and the phone run it from a LAN preview
+ * (the plan's owner checklist). It drives the app as a visitor would, with events dispatched in the
+ * page: Valley Watch, seed 1, the default map and a custodian selected. `?probe=light` measures
+ * loading, playback, the look-ahead's cover from load and the worker's snapshots only: the phone's
+ * run (reported, never gated), and the desktop's in a browser whose frames are not held to the
+ * display's refresh. Its one seek stays within the look-ahead's reach, so its cover from load is the
+ * look-ahead's own. `?coverWait=<s>` bounds each wait for the look-ahead (5–180 s; 180 by default).
+ */
+
+export const PROBE_VERSION = 'm1d-1';
+/** The commit the app was built from (`vite.config.ts`), in every result (P21). */
+export const BUILD_COMMIT = __BUILD_COMMIT__;
+/** Playback and the 1× run each last this long, ms. */
+const PLAY_MS = 10_000;
+/** The page's frame interval at rest is measured over this long, ms. */
+const IDLE_MS = 2000;
+/** How long an interaction may take to show before the probe gives up on it, ms. */
+const GIVE_UP_MS = 10_000;
+/** Time to interactive's quiet window, ms: 5 s without a long task. */
+const QUIET_MS = 5000;
+/**
+ * How long after the first frame the probe watches for time to interactive, ms: with no 5 s free of
+ * long tasks by then, it reports none (null), far past the 3 s budget.
+ */
+const LOAD_WAIT_MS = 20_000;
+/** The light probe waits at most this long for the look-ahead to pass the full view's tick before seeking there, ms. */
+const REACH_WAIT_MS = 30_000;
+/** Where the frame and cost figures are taken: this tick, paused, a custodian selected. */
+const VIEW_TICK = 3000;
+/** How often the probe reads the worker's reach, ms. */
+const REACH_EVERY_MS = 250;
+/**
+ * Room for every label update of a 10 s run, timed while the probe plays at 16×: up to 6,500 a
+ * second (a run not held to the display made about 2,900 a second on the desktop).
+ */
+const LABEL_TIMES = 65_536;
+/** Where the load window's seek, and the first seek once the run is covered, go: this share of the run. */
+const FAR = 0.91;
+/** Scrub targets, 50 to 99 ticks past a snapshot interval, as in M1c's probe. */
+const SCRUB_TARGETS = [1050, 2199, 1777, 2950, 1399];
+
+/** What each figure means, in the result itself, so a result read alone reads right (P10). */
+const DEFINITIONS = {
+  firstFramePaintMs: 'navigation start to the first paint after the first engine frame arrived, ms',
+  timeToInteractiveMs:
+    'after Lighthouse: from the first frame on, the end of the last long task before 5 s without one, ms from navigation start; null with no such 5 s within 20 s, or where the browser reports no long tasks (environment.entryTypes)',
+  cumulativeLayoutShift: "Core Web Vitals' largest session window of layout shifts; null where the browser reports no layout shifts",
+  stateToScreen:
+    'from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe',
+  frames: 'the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh',
+  droppedFrames: `the share of 16× playback's frame intervals above ${DROPPED_RATIO} × the interval at rest (throttle.idleFrameMs): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)`,
+  frameWorkMs:
+    "the main thread's work in each animation frame during 16× playback, ms: from the start of the canvas's animation-frame callback to the end of its frame (every useFrame callback and the render call)",
+  labelUpdateMs: `the label layer's update in each frame of 16× playback, ms: up to ${LABEL_TIMES} updates timed (n), and labelUpdates counts them all`,
+  seeks:
+    'from the seek to the paint after its first frame (previewMs: its preview, or its landing where a snapshot is the target) and to the paint after its landing frame (ms); simulated: the target lay within the ticks simulated when it was sent (the look-ahead’s reach), the only seeks spec §8.2 judges',
+  loadSeek: `one seek to ${FAR} × the run once the load watch ends (5 s after the first frame on a page without long tasks, later on one with some), playing, before the look-ahead has covered the run`,
+  runSimulated:
+    'full probe: from the first frame (runSimulatedFromLoad) and from the last command’s input, which discards what the look-ahead simulated (runSimulatedAfterInput), until the run was simulated to its end, THE PROBE’S SEEKS INCLUDED: the load seek and the seek after the input step playback’s engine far ahead while the look-ahead waits, so these are not the look-ahead’s cover (see pace)',
+  coverFromLoad:
+    'light probe, MEASURED: from the first frame until the look-ahead had simulated the run to its end, with no seek past its reach (the probe waits for the reach, 30 s at most, and seeks within it); playback’s own ticks count',
+  ended: `why each wait for the run's end ended: covered; input (not before the probe's first input); wait (past the wait, 3 min or ?coverWait); or stalled (the reach did not move for ${STALLED_MS / 1000} s: the look-ahead off, or failed)`,
+  pace: `the look-ahead's own ticks per second, from the worker's reach read every ${REACH_EVERY_MS} ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's first reading (the end less fromTick, the reach then) at that pace. Null, with the reason, under ${PACE_MIN_INTERVALS} such intervals or ${PACE_MIN_SPAN_MS} ms of them`,
+  throttle: `throttled only when the page was hidden while it was measured, or its frame interval at rest afterwards exceeded ${THROTTLE_RATIO} × its interval at rest before: a slow run is a result, not a throttle`,
+};
+
+const store = () => useStore.getState();
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** The next paint after now: the first task after the next animation frame. */
+const painted = () => new Promise<number>((resolve) => requestAnimationFrame(() => setTimeout(() => resolve(performance.now()))));
+/** From an animation-frame callback, the paint that follows it: the first task after the frame, on the clock the worker shares. */
+const paintAfterThisFrame = () => new Promise<number>((resolve) => setTimeout(() => resolve(epochNow())));
+const epochNow = () => performance.timeOrigin + performance.now();
+
+async function memory(): Promise<WorkerMemory> {
+  return store().transport!.query('memory', 0);
+}
+
+async function until(ok: () => boolean, ms = 30_000): Promise<void> {
+  const end = performance.now() + ms;
+  while (!ok()) {
+    if (performance.now() > end) throw new Error('timed out');
+    await sleep(50);
+  }
+}
+
+/** The median interval between animation frames over `ms`, with the simulation paused. */
+async function idleFrameMs(ms = IDLE_MS): Promise<number> {
+  store().pause();
+  const deltas = await frameIntervals(ms);
+  return summarize(deltas).p50 ?? 0;
+}
+
+function frameIntervals(ms: number): Promise<number[]> {
+  return new Promise((resolve) => {
+    const deltas: number[] = [];
+    let last = performance.now();
+    const end = last + ms;
+    const frame = (now: number) => {
+      deltas.push(now - last);
+      last = now;
+      if (now < end) requestAnimationFrame(frame);
+      else resolve(deltas);
+    };
+    requestAnimationFrame(frame);
+  });
+}
+
+/** Whether a seek is on its way (the store has its target) or an input pending: either moves the reach, not the look-ahead. */
+const busyOf = (s: SkeinState) => s.seekTo !== null || s.pending.length > 0;
+
+/**
+ * The worker's reach, read every `REACH_EVERY_MS` from the probe's start to its end, with whether a
+ * seek or an input was on its way (`ReachSample`), and when each input was sent: the look-ahead's
+ * cover and its pace come from these.
+ */
+function sampleReach() {
+  const samples: ReachSample[] = [];
+  const inputs: number[] = [];
+  let disturbances = 0;
+  const off = useStore.subscribe((s, p) => {
+    if (busyOf(s) !== busyOf(p)) disturbances++;
+    if (s.pending.length > p.pending.length) inputs.push(performance.now());
+  });
+  let stopped = false;
+  void (async () => {
+    while (!stopped) {
+      const before = disturbances;
+      const busy = busyOf(store());
+      try {
+        const m = await memory();
+        // Anything that began or ended while the question was out marks the reading.
+        samples.push({ at: performance.now(), reach: m.reach, horizon: m.horizon, disturbances: before, busy: busy || disturbances !== before || busyOf(store()) });
+      } catch {
+        return;
+      }
+      await sleep(REACH_EVERY_MS);
+    }
+  })();
+  return {
+    samples,
+    inputs,
+    stop: () => {
+      stopped = true;
+      off();
+    },
+  };
+}
+type Reach = ReturnType<typeof sampleReach>;
+
+/** The samples read from `from` to `to`, ms on the page's clock: a window of the look-ahead's pace. */
+const between = (r: Reach, from: number, to: number) => r.samples.filter((s) => s.at >= from && s.at <= to);
+
+/** Wait, from now, until the run is covered, `deadline` passes or the reach stalls (`coverWait`). */
+async function waitForCover(r: Reach, since: number, deadline: number): Promise<{ at: number | null; ended: CoverEnd }> {
+  const end = store().session!.durationTicks;
+  for (;;) {
+    const state = coverWait(r.samples, end, since, performance.now(), deadline);
+    if (state) return state;
+    await sleep(100);
+  }
+}
+
+/** Wait until the reach is at least `tick`, `deadline` passes or the reach stalls; the reach then. */
+async function reachAtLeast(r: Reach, tick: number, deadline: number): Promise<number> {
+  const since = performance.now();
+  while (coverWait(r.samples, tick, since, performance.now(), deadline) === null) await sleep(100);
+  return (await memory()).reach;
+}
+
+/**
+ * Pause at `tick` and select a custodian: the full view the frame and cost figures are taken with
+ * (a scenario without custody has none to select).
+ */
+async function fullView(tick: number): Promise<void> {
+  const s = store();
+  s.pause();
+  await s.seek(tick);
+  const links = store().curr!.links;
+  if (links.length > 0) store().select({ kind: 'drone', id: links[LINK.drone] });
+  await sleep(500);
+}
+
+/**
+ * Engine state to screen at 1× (spec §8.2): for each tick's frame, from when the worker had the state
+ * to the first paint after the frame arrived and to the first paint that shows it whole. The first
+ * draws toward the frame: what appears, a symbol or a link, shows there, but motion has moved only
+ * the share of a tick one display frame is (about 3 % at 359 Hz, 17 % at 60 Hz, at 1×), often under
+ * a pixel: for motion it is when the change starts, not when it can be seen. Whole is the view's own
+ * rule (P22): at the start of an animation frame, the one the view draws in, `alphaAt(now, prevAt,
+ * currAt)` has reached 1 with the frame still the latest, or a newer frame has arrived and the view
+ * starts from it. Read just before the view reads it, `now` is at most a few microseconds earlier
+ * than the view's, so a frame the view reaches in that gap counts one animation frame late, never
+ * early.
+ */
+async function stateToScreen() {
+  const first: number[] = [];
+  const whole: number[] = [];
+  const pending: Promise<void>[] = [];
+  type Arrived = { at: number; frame: Frame };
+  let unpainted: Arrived[] = [];
+  let partial: Arrived[] = [];
+  const offArrive = useStore.subscribe((s, p) => {
+    const f = s.curr;
+    if (!f || f === p.curr || f.stats.ticksStepped === 0) return;
+    const a = { at: f.stats.at, frame: f };
+    unpainted.push(a);
+    partial.push(a);
+  });
+  const offFrame = addEffect(() => {
+    const s = store();
+    const now = performance.now();
+    for (const a of unpainted) pending.push(paintAfterThisFrame().then((t) => void first.push(t - a.at)));
+    unpainted = [];
+    partial = partial.filter((a) => {
+      const shownWhole = s.curr !== a.frame || alphaAt(now, s.prevAt, s.currAt) >= 1;
+      if (shownWhole) pending.push(paintAfterThisFrame().then((t) => void whole.push(t - a.at)));
+      return !shownWhole;
+    });
+  });
+  const s = store();
+  s.setRate(10);
+  s.play();
+  await sleep(PLAY_MS);
+  s.pause();
+  offArrive();
+  // The last frames reach their whole paint an interpolation span later.
+  await sleep(300);
+  offFrame();
+  await Promise.all(pending);
+  // P27: the least sample, and none negative.
+  return { firstPaint: latencies(first), wholePaint: latencies(whole) };
+}
+
+/**
+ * 16× playback with the full view: frame intervals and the dropped-frame share against `restMs`, the
+ * main thread's work per animation frame, the worker's step time, and the two costs the desktop
+ * hides.
+ */
+async function playback(restMs: number) {
+  const s = store();
+  const receive = s.receiveFrame;
+  const receiveMs: number[] = [];
+  useStore.setState({
+    receiveFrame: (frame, now) => {
+      const t = performance.now();
+      receive(frame, now);
+      receiveMs.push(performance.now() - t);
+    },
+  });
+  const timesBefore = labelCost.times;
+  labelCost.times = new Float32Array(LABEL_TIMES);
+  labelCost.updates = 0;
+  labelCost.measured = 0;
+  labelCost.measureMs = 0;
+  const stepMs: number[] = [];
+  const off = useStore.subscribe((n, p) => {
+    if (n.curr && n.curr !== p.curr && n.curr.stats.ticksStepped > 0) stepMs.push(n.curr.stats.stepMs);
+  });
+  // The canvas's frame, from the start of its animation-frame callback to the end of its frame.
+  const work: number[] = [];
+  let began: number | null = null;
+  const offBegin = addEffect(() => void (began = performance.now()));
+  const offEnd = addAfterEffect(() => {
+    if (began !== null) work.push(performance.now() - began);
+    began = null;
+  });
+  s.setRate(160);
+  s.play();
+  const deltas = await frameIntervals(PLAY_MS);
+  s.pause();
+  offBegin();
+  offEnd();
+  off();
+  useStore.setState({ receiveFrame: receive });
+  const labels = Array.from(labelCost.times.subarray(0, Math.min(labelCost.updates, labelCost.times.length)));
+  labelCost.times = timesBefore;
+  return {
+    frames: { ...summarize(deltas), count: deltas.length },
+    droppedFrames: droppedFrames(deltas, restMs),
+    frameWorkMs: summarize(work),
+    stepMs: summarize(stepMs),
+    reachedTick: store().curr!.tick,
+    costs: {
+      /** The store taking in a frame, event-list copy included. */
+      receiveFrameMs: summarize(receiveMs),
+      events: store().events.length,
+      /** The label layer's update each frame, DOM text measurement included. */
+      labelUpdateMs: summarize(labels),
+      labelUpdates: labelCost.updates,
+      labelTextsMeasured: labelCost.measured,
+      labelMeasureMs: labelCost.measureMs,
+    },
+  };
+}
+
+/**
+ * From dispatching an event to the first paint after `read` (of the watched element) changes, ms on
+ * the page's clock.
+ */
+async function responseMs(watch: Element, read: () => string | null, dispatch: () => void): Promise<number> {
+  const before = read();
+  const changed = new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      obs.disconnect();
+      reject(new Error(`no change within ${GIVE_UP_MS} ms`));
+    }, GIVE_UP_MS);
+    const obs = new MutationObserver(() => {
+      if (read() === before) return;
+      obs.disconnect();
+      clearTimeout(timer);
+      resolve();
+    });
+    obs.observe(watch, { subtree: true, childList: true, characterData: true, attributes: true });
+  });
+  const t0 = performance.now();
+  dispatch();
+  await changed;
+  return (await painted()) - t0;
+}
+
+async function repeat(n: number, once: () => Promise<number>): Promise<{ samples: number[] } & Summary> {
+  const samples: number[] = [];
+  for (let i = 0; i < n; i++) samples.push(await once());
+  return { ...summarize(samples), samples };
+}
+
+const key = (k: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
+const highPriority = () => document.querySelector<HTMLButtonElement>('[data-testid="high-priority"]');
+
+/** Select, lens switch, scrub and command, five each (spec §8.2: visible within 100 ms, next paint within 200 ms). */
+async function interactions() {
+  const panel = document.querySelector('[data-testid="panel"]')!;
+  const canvas = document.querySelector<HTMLCanvasElement>('[data-testid="stage"] canvas')!;
+  const select = await repeat(5, async () => {
+    store().select(null);
+    await painted();
+    // The most isolated drone the pointer reaches on the canvas.
+    const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+    let best: { x: number; y: number; gap: number } | null = null;
+    for (let i = 0; i < marks.count; i++) {
+      if (marks.kind[i] !== MARK.drone || !marks.visible[i]) continue;
+      const x = stage.left + marks.x[i];
+      const y = stage.top + marks.y[i];
+      if (document.elementFromPoint(x, y) !== canvas) continue;
+      let gap = Infinity;
+      for (let j = 0; j < marks.count; j++) if (j !== i && marks.visible[j]) gap = Math.min(gap, Math.hypot(marks.x[j] - marks.x[i], marks.y[j] - marks.y[i]));
+      if (!best || gap > best.gap) best = { x, y, gap };
+    }
+    if (!best) throw new Error('no drone on the canvas to select');
+    const at = best;
+    const press = (type: string) => canvas.dispatchEvent(new PointerEvent(type, { bubbles: true, clientX: at.x, clientY: at.y, button: 0, pointerId: 1, isPrimary: true }));
+    return responseMs(panel, () => panel.getAttribute('data-selected'), () => {
+      press('pointerdown');
+      press('pointerup');
+    });
+  });
+  const tag = document.querySelector('[data-testid="lens-tag"]')!;
+  const lens = await repeat(5, () => responseMs(tag, () => tag.textContent, () => key(tag.getAttribute('data-lens') === 'picture' ? '2' : '1')));
+  key('1');
+  const scrubVisible: number[] = [];
+  const scrubLanded: number[] = [];
+  const slider = document.querySelector<HTMLInputElement>('input[type="range"]')!;
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
+  for (const target of SCRUB_TARGETS) {
+    const shown = new Promise<[number, number]>((resolve) => {
+      let visible: Promise<number> | null = null;
+      const off = useStore.subscribe((s, p) => {
+        if (!s.curr || s.curr === p.curr) return;
+        visible ??= painted();
+        if (s.curr.tick === target && !s.curr.stats.preview) {
+          off();
+          void Promise.all([visible, painted()]).then(resolve);
+        }
+      });
+    });
+    const t0 = performance.now();
+    setter.call(slider, String(target));
+    slider.dispatchEvent(new Event('input', { bubbles: true }));
+    const [v, l] = await shown;
+    scrubVisible.push(v - t0);
+    scrubLanded.push(l - t0);
+    // Let go of the thumb, as a pointer would. Nothing waits on the release: the slider shows the one
+    // clock (`clock.ts`), which read the seek's target at once and holds it until the seek lands.
+    slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }));
+  }
+  const command = await repeat(5, async () => {
+    const l = store().curr!.links;
+    store().select({ kind: 'track', origin: l[LINK.origin], seq: l[LINK.seq] });
+    await until(() => highPriority()?.disabled === false);
+    const b = highPriority()!;
+    const ms = await responseMs(b, () => b.textContent, () => key('h'));
+    // The button waits while the input is pending: play until the station has applied it.
+    store().play();
+    await until(() => highPriority()?.disabled === false);
+    store().pause();
+    return ms;
+  });
+  return { select, lens, scrub: { visible: { ...summarize(scrubVisible), samples: scrubVisible }, landed: { ...summarize(scrubLanded), samples: scrubLanded } }, command };
+}
+
+/**
+ * One seek to `target`, timed from the call to the paint after its first frame (a preview, or the
+ * landing) and to the paint after its landing frame; `simulated` when the target lay within the
+ * ticks simulated when it was sent (spec §8.2 judges only those).
+ */
+async function seekOnce(target: number) {
+  const reachWhenSent = (await memory()).reach;
+  const from = store().curr!.tick;
+  let first: Promise<number> | null = null;
+  // A seek's frames step no ticks (playback's do); the first of them is its first visible change.
+  const off = useStore.subscribe((s, p) => {
+    if (s.curr && s.curr !== p.curr && s.curr.stats.ticksStepped === 0) first ??= painted();
+  });
+  const t0 = performance.now();
+  try {
+    await store().seek(target);
+    const landed = await painted();
+    const shown = await (first ?? Promise.resolve(landed));
+    const to = clampTick(target, store().session!.durationTicks);
+    return { from, target, simulated: to <= reachWhenSent, reachWhenSent, previewMs: shown - t0, ms: landed - t0 };
+  } finally {
+    off();
+  }
+}
+
+async function seeks(targets: number[]) {
+  const out: Awaited<ReturnType<typeof seekOnce>>[] = [];
+  for (const target of targets) out.push(await seekOnce(target));
+  return out;
+}
+
+export type ProbeResult = Record<string, unknown>;
+
+/** Run the probe, all of it or (`light`) loading, playback and memory; `step` hears each stage as it starts. */
+export async function runProbe(mode: string, step: (name: string) => void): Promise<ProbeResult> {
+  const full = mode !== 'light';
+  // Every frame the worker posts, a seek's owed frames included, carries when it had its state.
+  let framesWithoutTime = 0;
+  const offTimes = useStore.subscribe((s, p) => {
+    if (s.curr && s.curr !== p.curr && !Number.isFinite(s.curr.stats.at)) framesWithoutTime++;
+  });
+  const reach = sampleReach();
+  // What the URL asks of the worker and of the probe's waits: the result records both.
+  const options = probeOptions(window.location.search);
+  const waitMs = options.coverWaitMs;
+  try {
+    // The page as a visitor meets it, before the probe does anything: playing from the start, until
+    // 5 s have passed with no long task (time to interactive), or `LOAD_WAIT_MS`. Where the browser
+    // reports no long tasks, the watch lasts the quiet window and time to interactive is null.
+    step('loading');
+    await until(() => early.firstFramePaintMs !== null, 60_000);
+    const ready = early.firstFramePaintMs!;
+    const longTasks = early.supported.includes('longtask');
+    let tti = interactiveIfObserved(early.supported, ready, early.longTasks, performance.now());
+    const watching = () => performance.now() < ready + LOAD_WAIT_MS && (longTasks ? tti === null : performance.now() < ready + QUIET_MS);
+    while (watching()) {
+      await sleep(250);
+      tti = interactiveIfObserved(early.supported, ready, early.longTasks, performance.now());
+    }
+    const load = {
+      firstFramePaintMs: ready,
+      timeToInteractiveMs: tti,
+      largestContentfulPaint: early.lcp,
+      cumulativeLayoutShift: layoutShiftIfObserved(early.supported, early.shifts),
+      longTasks: longTasks ? early.longTasks.length : null,
+      watchedMs: performance.now() - ready,
+    };
+    const out: ProbeResult = {
+      probe: PROBE_VERSION,
+      mode,
+      buildCommit: BUILD_COMMIT,
+      measuredAt: new Date().toISOString(),
+      options,
+      definitions: DEFINITIONS,
+      environment: await environment(early.supported),
+      load,
+    };
+    const duration = store().session!.durationTicks;
+    // The look-ahead's pace from load is read until the probe's first seek past its reach: the load seek.
+    let loadWindowEnd = Number.POSITIVE_INFINITY;
+    if (full) {
+      // A seek far ahead in the load window, playing as a visitor would, before the look-ahead has
+      // covered the run (OD2): bounded by simulation speed, and reported whether simulated or not.
+      step('a seek ahead after loading');
+      loadWindowEnd = performance.now();
+      out.loadSeek = { sentAfterFirstFrameMs: loadWindowEnd - ready, ...(await seekOnce(Math.floor(duration * FAR))) };
+    }
+    step('the page at rest');
+    const idleMs = await idleFrameMs();
+    if (full) {
+      step('engine state to screen at 1×');
+      await fullView(VIEW_TICK);
+      out.stateToScreen = await stateToScreen();
+    }
+    let viewTick = VIEW_TICK;
+    if (!full) {
+      // The light run's one seek stays within the reach, so its cover from load is the look-ahead's own.
+      step('the look-ahead passing the full view');
+      viewTick = Math.min(VIEW_TICK, await reachAtLeast(reach, VIEW_TICK, Math.min(performance.now() + REACH_WAIT_MS, ready + waitMs)));
+    }
+    step('16× playback');
+    await fullView(viewTick);
+    out.playback = { fromTick: viewTick, ...(await playback(idleMs)) };
+    if (full) {
+      step('interactions');
+      out.interaction = await interactions();
+      if (reach.inputs.length === 0) throw new Error('the commands sent no input');
+      const firstInputAt = reach.inputs[0];
+      const lastInputAt = reach.inputs[reach.inputs.length - 1];
+      // The commands just changed the future: a seek ahead now finds no look-ahead yet.
+      step('a seek ahead right after an input');
+      out.seeksAfterInput = await seeks([Math.floor(duration * 0.37)]);
+      const landedAt = performance.now();
+      step('the look-ahead after an input');
+      const after = await waitForCover(reach, landedAt, lastInputAt + waitMs);
+      const afterEnded = performance.now();
+      step('seeks');
+      out.seeks = await seeks([Math.floor(duration * FAR), 55, duration, Math.floor(duration * 0.5)]);
+      // The run first simulated to its end before the probe's first input, which discards the look-ahead's.
+      const fromLoad = reach.samples.find((x) => x.at >= ready && x.at < firstInputAt && !x.busy && x.reach >= duration);
+      out.lookahead = {
+        runSimulatedFromLoad: { ms: fromLoad ? fromLoad.at - ready : null, ended: fromLoad ? 'covered' : 'input' },
+        runSimulatedAfterInput: { ms: after.at === null ? null : after.at - lastInputAt, ended: after.ended },
+        pace: {
+          fromLoad: lookAheadPace(between(reach, ready, loadWindowEnd), duration),
+          afterInput: lookAheadPace(between(reach, landedAt, after.at ?? afterEnded), duration),
+        },
+      };
+    } else {
+      step('the look-ahead');
+      const cover = await waitForCover(reach, ready, ready + waitMs);
+      out.lookahead = {
+        coverFromLoad: { ms: cover.at === null ? null : cover.at - ready, ended: cover.ended },
+        pace: { fromLoad: lookAheadPace(between(reach, ready, cover.at ?? performance.now()), duration) },
+      };
+    }
+    out.memory = await memory();
+    out.framesWithoutTime = framesWithoutTime;
+    step('the page at rest again');
+    const idleAfterMs = await idleFrameMs();
+    // Layout shift over the whole visit, the probe's own actions included.
+    out.cumulativeLayoutShiftWholeRun = layoutShiftIfObserved(early.supported, early.shifts);
+    out.throttle = throttling(idleMs, idleAfterMs, early.visibility.changes, hiddenMs());
+    return out;
+  } finally {
+    offTimes();
+    reach.stop();
+  }
+}

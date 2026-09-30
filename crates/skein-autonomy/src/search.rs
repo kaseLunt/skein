@@ -33,6 +33,24 @@ impl Coverage {
         self.seen.get(cell as usize).map_or(0, |&t| u64::from(t))
     }
 
+    /// A grid holding these last-observed ticks, in cell order: a snapshot's copy (`take_cells`).
+    /// Only `CustodyBrain::restore_coverage_cells` calls it, after checking the length.
+    pub(crate) fn from_cells(seen: Vec<u32>) -> Self {
+        Self { seen }
+    }
+
+    /// Move the last-observed ticks out, in cell order, leaving a grid of no cells. For a
+    /// snapshot's copy of the state only (`CustodyBrain::take_coverage_cells`): a drone never
+    /// runs with an empty grid.
+    pub(crate) fn take_cells(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.seen)
+    }
+
+    /// Whether the grid has no cells, as `take_cells` leaves it.
+    pub(crate) fn has_no_cells(&self) -> bool {
+        self.seen.is_empty()
+    }
+
     /// Merge a teammate's gossip: the cells it observed at `tick`.
     pub fn merge(&mut self, tick: u64, cells: &[u32]) {
         let t = tick32(tick);

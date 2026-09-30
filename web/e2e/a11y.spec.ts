@@ -1,0 +1,144 @@
+import AxeBuilder from '@axe-core/playwright';
+import { type Page, expect, test } from '@playwright/test';
+import { LINK } from '../src/transport/frame';
+import { holdNotices } from './notices';
+
+/*
+ * Axe's colour-contrast rule on the running app (spec §8.1 "Accessibility"; WCAG 2.1 AA, 1.4.3):
+ * the text the browser renders, in the states a visitor meets. Text over the map canvas, whose
+ * background axe cannot read, comes back "incomplete" and is counted, not judged; the label pills and
+ * the stage chrome are checked against the lit terrain on the tokens (`readability.test.ts`).
+ */
+
+interface Store {
+  getState(): {
+    session: object | null;
+    curr: { links: Float32Array } | null;
+    pause(): void;
+    seek(tick: number): Promise<void>;
+    select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
+    setLens(lens: 'picture' | 'truth'): void;
+  };
+}
+type Win = { __skeinStore: Store };
+
+async function open(page: Page): Promise<void> {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // No look-ahead: these scenes do not need it, and it would take a core from the suite (CI has two).
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(4200);
+  });
+}
+
+/** One state to check: how to reach it, waiting until the page shows it, and the least text it must check. */
+interface Scene {
+  name: string;
+  show: () => Promise<void>;
+  /**
+   * Text nodes it must check, about ten under what it checks here, so a scene whose panel or list did
+   * not render cannot pass: the map alone checks 17 or 18 (the HUD and the timeline), and the scenes
+   * with the panel or the keys list 40, 41, 41 and 66.
+   */
+  floor: number;
+  /** Where to check, when not the whole page: a notice is checked within its region, fast. */
+  within?: string;
+  /** An element the check must read, by its test id: the state the scene is for. */
+  reads?: string;
+  /** What leaves the state once it is checked, before the next scene. */
+  done?: () => Promise<void>;
+}
+
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list', async ({ page }) => {
+  // About 21 s here alone and 39 s beside the probe (the 'after' project runs both at once when it
+  // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5×
+  // slower (`smoke.spec.ts`), so about 120 s.
+  test.setTimeout(240_000);
+  await open(page);
+  const panel = page.getByTestId('panel');
+  let release = async () => {};
+  const scenes: Scene[] = [
+    { name: 'map', floor: 11, show: async () => {} },
+    {
+      // What `[` says, in the timeline's jump line, checked within the timeline. The notice clears
+      // itself after 4 s, which CI's steps to the check can outlast: held (`holdNotices`) until the
+      // check is done, then let go. The timeline alone reads 7: its clock, the five rates and the notice.
+      name: 'jump notice',
+      floor: 6,
+      within: '.timeline',
+      reads: 'jump-notice',
+      show: async () => {
+        release = await holdNotices(page);
+        await page.keyboard.press('[');
+        await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
+      },
+      done: () => release(),
+    },
+    {
+      name: 'drone selected',
+      floor: 31,
+      show: async () => {
+        const id = await page.evaluate((drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          const id = s.curr!.links[drone];
+          s.select({ kind: 'drone', id });
+          return id;
+        }, LINK.drone);
+        await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
+        // The panel explains the drone once its query answers.
+        await expect(page.getByTestId('reason')).toBeVisible();
+      },
+    },
+    {
+      name: 'track selected',
+      floor: 31,
+      show: async () => {
+        const key = await page.evaluate((link) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          const origin = s.curr!.links[link.origin];
+          const seq = s.curr!.links[link.seq];
+          s.select({ kind: 'track', origin, seq });
+          return `track:${origin}.${seq}`;
+        }, LINK);
+        await expect(panel).toHaveAttribute('data-selected', key);
+        await expect(page.getByTestId('custody-count')).toBeVisible();
+      },
+    },
+    {
+      name: 'truth',
+      floor: 31,
+      show: async () => {
+        await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('truth'));
+        await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+      },
+    },
+    {
+      name: 'keys list',
+      floor: 56,
+      show: async () => {
+        await page.keyboard.press('?');
+        await expect(page.getByTestId('keys')).toBeVisible();
+      },
+    },
+  ];
+  const failures: string[] = [];
+  for (const { name, show, floor, within, reads, done } of scenes) {
+    await show();
+    // Then the paint that shows it: axe reads the page on screen.
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
+    const axe = new AxeBuilder({ page }).withRules(['color-contrast']);
+    const r = await (within ? axe.include(within) : axe).analyze();
+    const checked = r.passes.reduce((n, p) => n + p.nodes.length, 0);
+    if (reads) expect(r.passes.some((p) => p.nodes.some((n) => n.html.includes(`data-testid="${reads}"`))), `${name}: ${reads} checked`).toBe(true);
+    const unread = r.incomplete.reduce((n, p) => n + p.nodes.length, 0);
+    console.log(JSON.stringify({ scene: name, checked, unread, violations: r.violations.reduce((n, v) => n + v.nodes.length, 0) }));
+    // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
+    expect(checked, name).toBeGreaterThanOrEqual(floor);
+    for (const v of r.violations) for (const n of v.nodes) failures.push(`${name}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    await done?.();
+  }
+  expect(failures).toEqual([]);
+});

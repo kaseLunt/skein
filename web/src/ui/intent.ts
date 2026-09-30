@@ -3,6 +3,7 @@ import { usableView } from '../scene/viewLens';
 import { followRenames } from '../state/renames';
 import type { Lens, SkeinState } from '../state/store';
 import type { MissionArea, MissionIntent, OperatorInput, SimEvent, TerrainHeader, Vec2 } from '../transport/types';
+import { priorityLabel } from './priority';
 
 /*
  * The operator's intent in the view (spec §7.5, §2 principle 2): the inputs the operator sent that
@@ -209,9 +210,12 @@ export function stageAreas(scenario: MissionArea[], s: AreaSources): ShownArea[]
   return out;
 }
 
-/** An area's label: its name and priority, or that it is pending (`North arm · P2`, `Junction west · pending`). */
+/**
+ * An area's label: its name and priority as operations rank it (`priorityLabel`: weight 2 is P1),
+ * or that it is pending (`Junction watch · P1`, `Junction west · pending`).
+ */
 export function areaLabel(shown: ShownArea): string {
-  return shown.state === 'pending' ? `${shown.area.name} · pending` : `${shown.area.name} · P${shown.area.priority}`;
+  return shown.state === 'pending' ? `${shown.area.name} · pending` : `${shown.area.name} · ${priorityLabel(shown.area.priority)}`;
 }
 
 /**

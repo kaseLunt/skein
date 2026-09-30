@@ -1,3 +1,5 @@
+import { FRESH_S } from '../scene/palette';
+import { COVERAGE_FADE_S } from '../scene/terrainMaterial';
 import { type Lens, useStore } from '../state/store';
 import type { QueryResults } from '../transport/types';
 import { seekWatch, usePolledQuery } from './useSelectionQuery';
@@ -17,6 +19,17 @@ const setViewResult: (result: QueryResults['view'] | null) => void = (result) =>
  */
 function useViewQuery(): void {
   usePolledQuery('view', viewedDrone, setViewResult, seekWatch);
+}
+
+/**
+ * The View-as legend (cold visitor #5): what the lighter ground under View as means, in the wash's
+ * own terms (`coverageFreshness`): each search cell is lightened by how recently the viewed drone
+ * knows it was observed, by itself or by a teammate that told it, in full under `FRESH_S` and
+ * fading to nothing at `COVERAGE_FADE_S`; a cell it has no fresher news of is left as it is.
+ */
+export function coverageLegend(drone: number | null): string {
+  const fade = COVERAGE_FADE_S % 60 === 0 ? `${COVERAGE_FADE_S / 60} min` : `${COVERAGE_FADE_S} s`;
+  return `Lighter ground: cells D${drone} knows were observed, lightest within ${FRESH_S} s, fading out by ${fade}`;
 }
 
 /** The lens tag's words: the viewer always knows which lens is on. */

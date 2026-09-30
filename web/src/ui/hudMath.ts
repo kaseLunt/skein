@@ -219,6 +219,40 @@ export interface MessageSample {
   messages: number;
 }
 
+/** Samples kept for the message rate: 200 at 2 Hz is 100 s of wall time, beyond its 10 s window at 1×. */
+export const MAX_MESSAGE_SAMPLES = 200;
+
+/** The message rate's samples, and the count of starts and seeks they follow (`recordMessages`). */
+export interface MessageHistory {
+  samples: MessageSample[];
+  jumps: number;
+}
+
+export function newMessageHistory(): MessageHistory {
+  return { samples: [], jumps: 0 };
+}
+
+/**
+ * Record a frame's cumulative message count for the rate, one sample per new tick, so the rate spans
+ * only ticks played since the latest start or seek and invents no number across a jump (C7):
+ * - a start or seek since the last record (`jumps`, the count of frames that stepped no ticks, has
+ *   changed) starts the samples afresh, forward or back;
+ * - a seek's preview (the snapshot it starts from, or the tick it has reached as it settles) is never
+ *   recorded: nothing was played to reach it.
+ * At most `MAX_MESSAGE_SAMPLES` are kept.
+ */
+export function recordMessages(h: MessageHistory, frame: { tick: number; stats: { droneMessages: number; preview: boolean } }, jumps: number): void {
+  if (jumps !== h.jumps) {
+    h.samples.length = 0;
+    h.jumps = jumps;
+  }
+  if (frame.stats.preview) return;
+  const last = h.samples[h.samples.length - 1];
+  if (last && frame.tick <= last.tick) return;
+  h.samples.push({ tick: frame.tick, messages: frame.stats.droneMessages });
+  if (h.samples.length > MAX_MESSAGE_SAMPLES) h.samples.splice(0, h.samples.length - MAX_MESSAGE_SAMPLES);
+}
+
 /**
  * Messages per drone per second (spec §7.6) over the last `RATE_WINDOW_S` of `history` (samples
  * in tick order), or `null` before two samples a second apart exist. The baseline is the latest
@@ -237,4 +271,24 @@ export function messageRate(history: MessageSample[], drones: number, tickHz: nu
   const seconds = (last.tick - first.tick) / tickHz;
   if (seconds < 1) return null;
   return (last.messages - first.messages) / seconds / drones;
+}
+
+/**
+ * The message rate as the HUD prints it: per drone-second to a tenth, or, until a simulated second
+ * has played since the start or the latest seek (`recordMessages` starts the samples afresh at each,
+ * forward or back), a dash where the figure goes, as an instrument shows a value not measured yet:
+ * a figure across the jump would be invented (C7). The words that stood there instead
+ * ("msg/s·drone after 1 s played") read as a broken string (cold visitor #8); the tooltip says when
+ * it is measured (`messageRateTitle`).
+ */
+export function messageRateText(perDrone: number | null): string {
+  return `${perDrone === null ? '—' : perDrone.toFixed(1)} msg/s·drone`;
+}
+
+/** The message rate's tooltip: what it counts, and while it waits, first, when it is measured. */
+export function messageRateTitle(perDrone: number | null): string {
+  const what = `messages each drone sends per second, over the last ${RATE_WINDOW_S} simulated seconds played`;
+  return perDrone === null
+    ? `Measured once 1 s has played since the start or the latest seek: ${what}`
+    : `${what[0].toUpperCase()}${what.slice(1)} since the start or the latest seek`;
 }

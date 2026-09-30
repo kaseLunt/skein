@@ -1,14 +1,14 @@
 import { type KeyboardEvent, useEffect, useRef } from 'react';
-import { useStore } from '../state/store';
+import { NOTICE_MS, useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
+import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
-
-/** How long a notice stays, ms. */
-const TOAST_MS = 4000;
+import { type Mark, MARK_NAMES } from './timelineMath';
 
 /**
- * A one-line notice over the stage: the timeline branched, an input was refused, no event to step
- * to. Each notice shown, the same words again included, stays its full time.
+ * A one-line notice over the stage: the timeline branched, an input was refused. Each notice shown,
+ * the same words again included, stays its full time (`NOTICE_MS`). What a jump to an event says
+ * shows in the timeline instead (`JumpNote`).
  */
 export function Toast() {
   const toast = useStore((s) => s.toast);
@@ -16,7 +16,7 @@ export function Toast() {
   const clear = useStore((s) => s.showToast);
   useEffect(() => {
     if (!toast) return;
-    const id = setTimeout(() => clear(null), TOAST_MS);
+    const id = setTimeout(() => clear(null), NOTICE_MS);
     return () => clearTimeout(id);
   }, [toast, seq, clear]);
   return toast ? (
@@ -35,7 +35,8 @@ function keyName(key: string): string {
 
 /**
  * The keys list as a modal dialog: focus moves into it when it opens, Tab stays inside it, and
- * focus goes back where it was when it closes (by `?`, Esc or the Close button).
+ * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, a
+ * legend of the timeline's marks in their strip colours (C6).
  */
 function KeysDialog() {
   const dialog = useRef<HTMLDivElement>(null);
@@ -78,6 +79,15 @@ function KeysDialog() {
           </div>
         ))}
       </dl>
+      <h3>Timeline marks</h3>
+      <ul className="marks-legend" data-testid="marks-legend">
+        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => (
+          <li key={m}>
+            <span className="swatch" style={{ background: MARK_INK[m] }} aria-hidden="true" />
+            {MARK_NAMES[m]}
+          </li>
+        ))}
+      </ul>
       <p className="muted">? or Esc closes this list</p>
     </div>
   );

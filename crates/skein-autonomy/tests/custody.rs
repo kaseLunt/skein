@@ -611,3 +611,29 @@ fn a_claim_arriving_with_the_renaming_report_still_shows_its_holder() {
     }
     assert!(matches!(r.brain.duty(), Duty::Search { .. }));
 }
+
+#[test]
+fn coverage_cells_go_back_only_into_an_emptied_brain_and_only_one_per_grid_cell() {
+    let w = world();
+    let grid = &w.mission.grid;
+    let n = grid.len();
+    let mut brain = CustodyBrain::new(grid);
+    // A brain that still holds its grid refuses cells and hands them back.
+    assert_eq!(
+        brain.restore_coverage_cells(grid, vec![7; n]),
+        Err(vec![7; n])
+    );
+    let mut cells = brain.take_coverage_cells();
+    assert_eq!(cells, vec![0; n]);
+    // Emptied, it still refuses one cell too few or too many.
+    for wrong in [n - 1, n + 1] {
+        assert_eq!(
+            brain.restore_coverage_cells(grid, vec![7; wrong]),
+            Err(vec![7; wrong])
+        );
+    }
+    cells[3] = 42;
+    assert_eq!(brain.restore_coverage_cells(grid, cells.clone()), Ok(()));
+    assert_eq!(brain.coverage().seen(3), 42);
+    assert_eq!(brain.take_coverage_cells(), cells);
+}

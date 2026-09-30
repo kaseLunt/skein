@@ -253,11 +253,29 @@ export interface SimEvent {
   kind: SimEventKind;
 }
 
+/** Where the worker's timeline stands and what its snapshots hold (the `memory` query). */
+export interface WorkerMemory {
+  /** The engine's tick. */
+  tick: number;
+  /** The latest tick simulated on the timeline. */
+  horizon: number;
+  /** The latest tick the look-ahead has simulated, or the horizon if it is behind it. */
+  reach: number;
+  snapshots: number;
+  snapshotBytes: number;
+  /** What the snapshots may take before they are thinned (`snapshotBudget`), bytes. */
+  budgetBytes: number;
+  /** The WebAssembly memory both engines (playhead and look-ahead) live in, bytes. */
+  wasmBytes: number;
+}
+
 export interface QueryResults {
   drone: DroneInfo | null;
   view: DroneViewResult | null;
   /** Debug: hex state digest at the current tick (the query's `id` is ignored). */
   digest: string;
+  /** Debug and the §8.2 probe: the worker's timeline and snapshot memory (`id` is ignored). */
+  memory: WorkerMemory;
 }
 
 export type QueryKind = keyof QueryResults;
@@ -278,6 +296,8 @@ export interface SimTransport {
   /** The whole event log, sent when a branch at `tick` discarded the events after it. */
   onEventsReset(cb: (events: SimEvent[], tick: number) => void): () => void;
   onError(cb: (message: string) => void): () => void;
+  /** A notice that is not fatal: the session goes on (the worker's look-ahead stopped, say). */
+  onNotice(cb: (message: string) => void): () => void;
   query<K extends QueryKind>(kind: K, id: number): Promise<QueryResults[K]>;
   seek(tick: number): Promise<void>;
   setRate(ticksPerSecond: number): void;

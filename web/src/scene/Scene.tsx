@@ -3,7 +3,7 @@ import { type PointerEvent, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
-import { LabelDriver, LabelLayer } from '../ui/LabelLayer';
+import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
 import { CameraRig } from './CameraRig';
@@ -11,7 +11,7 @@ import { ClickTracker } from './clicks';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
-import { MARK, marks, pick } from './marks';
+import { PICK_PX, marks } from './marks';
 import { Roads } from './Roads';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
@@ -20,12 +20,11 @@ import { TileEdge } from './TileEdge';
 import { Tracks } from './Tracks';
 import { TruthLens } from './TruthLens';
 
-/** A click selects the symbol within this many px of the pointer. */
-const PICK_PX = 14;
-
 /**
  * The stage: the tactical map on real terrain, and its instruments. A click (not a drag) on a
- * drone or track selects it; a click on empty ground clears the selection. Only presses on the
+ * drone or track, or on its label (a badge's: the nearest drone it stands for), selects it, the
+ * symbol drawn under the pointer first (`clickTarget`); a click on empty ground clears the
+ * selection. Labels take no pointer events, so a press on one pans the map. Only presses on the
  * map count: a press on the stage chrome (the Map · 3D and lens switches) leaves the selection
  * alone. While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens (spec
  * §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's coverage
@@ -49,10 +48,7 @@ export function Scene({ session }: { session: SessionInfo }) {
       drawClicks.add?.(x, y);
       return;
     }
-    const i = pick(marks, x, y, PICK_PX);
-    if (i < 0) select(null);
-    else if (marks.kind[i] === MARK.drone) select({ kind: 'drone', id: marks.a[i] });
-    else if (marks.kind[i] === MARK.track) select({ kind: 'track', origin: marks.a[i], seq: marks.b[i] });
+    select(clickTarget(labelHits.st, marks, x, y, PICK_PX));
   };
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -65,7 +61,7 @@ export function Scene({ session }: { session: SessionInfo }) {
       drawClicks.x = x;
       drawClicks.y = y;
     }
-    e.target.style.cursor = drawing ? 'crosshair' : pick(marks, x, y, PICK_PX) >= 0 ? 'pointer' : '';
+    e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
   };
   return (
     <div

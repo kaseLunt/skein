@@ -1,4 +1,4 @@
-import type { Activity, Alternative, DecisionRecord, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
+import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
 
 /*
  * The words of the "Why?" panel (spec §6.7, §7.4): each decision-record reason as a sentence, each
@@ -67,6 +67,37 @@ export function agoText(seconds: number): string {
   return s < 120 ? `${s} s ago` : `${Math.floor(s / 60)} min ago`;
 }
 
+/**
+ * Within this distance of its motion goal a drone is at it, m. The engine brakes to a stop within
+ * half a metre of the goal (`kinematics::STOP_RADIUS_M`) and may settle a little past it: over
+ * Valley Watch's run (seed 1), every custodian printed at 0 m/s lay within 0.85 m of its goal.
+ */
+export const AT_GOAL_M = 1;
+
+/**
+ * The drone's horizontal speed as the panel prints it, in whole m/s, and, for a custodian stopped at
+ * its goal, why (cold visitor #9): a custodian watches its track from the observation point its
+ * latest allocation round chose, and hovers there while the track moves on, until a later round
+ * chooses another. That 0 m/s is the drone's true speed, the frame's and the query's alike, playing
+ * or paused; a custodian that has just taken a slot flies to its point at full speed first.
+ */
+export function speedText(info: Pick<DroneInfo, 'pos' | 'vel' | 'command'> & { record: Pick<DecisionRecord, 'activity'> }): {
+  text: string;
+  title: string | null;
+} {
+  const speed = Math.round(Math.hypot(info.vel.e, info.vel.n));
+  const text = `${speed} m/s`;
+  const goal = info.command?.goal;
+  const custodian = info.record.activity === 'Custody' || info.record.activity === 'Handover';
+  if (speed !== 0 || !custodian || !goal || Math.hypot(info.pos.e - goal.e, info.pos.n - goal.n) > AT_GOAL_M) return { text, title: null };
+  return {
+    text: `${text} · hovering at its observation point`,
+    title:
+      'Watches its track from the observation point its latest allocation round chose along the track’s predicted path, ' +
+      'and hovers there while the track moves on, until a later round (once a second) chooses another',
+  };
+}
+
 /** Whether `p` lies inside `polygon` (even–odd rule, as `MissionArea::contains`). */
 export function contains(polygon: Vec2[], p: Vec2): boolean {
   let inside = false;
@@ -105,16 +136,18 @@ export function searchUrgency(s: SearchOption): number | null {
 
 /**
  * One option as a row: what it is, and its factors (D12: every row, not only the chosen one),
- * which multiply to its score. A slot shows `priority × visibility × travel × (1 + continuity)`; a
- * search cell names the mission area it lies in (`where`) and shows its priority, urgency (with the
- * staleness it comes from), travel cost and teammate factor.
+ * which multiply to its score. A slot shows `weight × visibility × travel × (1 + continuity)`; a
+ * search cell names the mission area it lies in (`where`) and shows its weight, urgency (with the
+ * staleness it comes from), travel cost and teammate factor. The weight is the engine's priority
+ * weight, named so rather than "priority": the areas display ranks, where P1 is the highest weight
+ * (`priorityLabel`, cold visitor #11), and "priority 2.0" beside "P1" would read backwards.
  */
 export function alternativeText(alt: Alternative, where: (cell: number) => string): { what: string; factors: string } {
   if ('Hold' in alt) {
     const h = alt.Hold;
     return {
       what: `hold ${slotName(h.slot)}`,
-      factors: `priority ${h.priority.toFixed(1)} × visibility ${h.visibility.toFixed(2)} × travel ${h.travel.toFixed(2)} × (1 + ${h.continuity.toFixed(2)})`,
+      factors: `weight ${h.priority.toFixed(1)} × visibility ${h.visibility.toFixed(2)} × travel ${h.travel.toFixed(2)} × (1 + ${h.continuity.toFixed(2)})`,
     };
   }
   const s = alt.Search;
@@ -122,7 +155,7 @@ export function alternativeText(alt: Alternative, where: (cell: number) => strin
   const urgency = searchUrgency(s);
   return {
     what: `search · ${where(s.cell)}`,
-    factors: `priority ${s.priority.toFixed(1)} × urgency ${urgency === null ? '—' : urgency.toFixed(2)} (${stale}) ÷ travel ${s.travel_cost.toFixed(2)} × teammate ${s.penalty.toFixed(2)}`,
+    factors: `weight ${s.priority.toFixed(1)} × urgency ${urgency === null ? '—' : urgency.toFixed(2)} (${stale}) ÷ travel ${s.travel_cost.toFixed(2)} × teammate ${s.penalty.toFixed(2)}`,
   };
 }
 
@@ -153,4 +186,81 @@ export function choiceOf(record: DecisionRecord): Choice {
   const agrees = held === null ? slot === null : slot !== null && sameSlot(held, slot);
   if (agrees) return { index: chosen, current: true, note: null };
   return { index: chosen, current: false, note: `Changed since that round: it now holds ${slot ? slotName(slot) : 'no slot'}` };
+}
+
+/**
+ * Another drone that holds `alt`'s slot, by the claims the drone knows: an option it can take only
+ * by outbidding that drone beyond the switching margin. Null for a search cell, and for a slot it
+ * holds itself or no drone holds.
+ */
+export function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
+  if (!('Hold' in alt)) return null;
+  const s = alt.Hold.slot;
+  const c = claims.find((k) => k.slot !== null && sameSlot(k.slot, s));
+  return c && c.holder !== me ? c.holder : null;
+}
+
+/** The compass points, clockwise from north. */
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'] as const;
+
+/**
+ * Where `to` lies from `from`, as an operator reads a place: its distance (to 10 m under a
+ * kilometre, else to a tenth of a kilometre) and its compass point, clockwise from north (`600 m N`,
+ * `1.3 km NE`).
+ */
+export function bearingText(from: Vec2, to: Vec2): string {
+  const de = to.e - from.e;
+  const dn = to.n - from.n;
+  const d = Math.hypot(de, dn);
+  const deg = (Math.atan2(de, dn) * 180) / Math.PI;
+  const point = COMPASS[(Math.round(deg / 45) + 8) % 8];
+  return `${d < 1000 ? `${Math.round(d / 10) * 10} m` : `${(d / 1000).toFixed(1)} km`} ${point}`;
+}
+
+/** One option of the WHY list, as the panel shows it. */
+export interface WhyRow {
+  /** Its index in the record's `alternatives`. */
+  index: number;
+  what: string;
+  factors: string;
+  score: number;
+  /** The option the drone chose (`choiceOf`). */
+  chosen: boolean;
+  /** Another drone holding its slot (`heldBy`), or null. */
+  heldBy: number | null;
+}
+
+/** How the panel names a search cell: its area, where it lies (ENU m), and where the drone is. */
+export interface CellPlace {
+  where(cell: number): string;
+  center(cell: number): Vec2;
+  from: Vec2;
+}
+
+/**
+ * The WHY list (spec §7.4, cold visitor #3), in the order an operator reads it: the option the drone
+ * chose first, then the rest best first; the options another drone holds (`heldBy`) apart, since the
+ * drone takes one only by outbidding its holder, which it may not, whatever the score. The chosen
+ * option stays on top even when another drone now claims its slot (a drone handing over). Search
+ * rows that would read the same, the same area, name what tells them apart: where the cell lies from
+ * the drone and how stale it is (`search · Junction watch · 680 m N, 157 s stale`).
+ */
+export function whyRows(record: DecisionRecord, me: number, choice: Choice, place: CellPlace): { options: WhyRow[]; held: WhyRow[] } {
+  const all: WhyRow[] = record.alternatives.map((alt, index) => {
+    const text = alternativeText(alt, place.where);
+    return { index, ...text, score: scoreOf(alt), chosen: index === choice.index, heldBy: heldBy(alt, record.claims, me) };
+  });
+  const alike = all.filter((row) => all.filter((r) => r.what === row.what).length > 1);
+  for (const row of alike) {
+    const alt = record.alternatives[row.index];
+    if (!('Search' in alt)) continue;
+    const s = alt.Search;
+    const stale = s.staleness_s === null ? 'never seen' : `${Math.floor(s.staleness_s)} s stale`;
+    row.what = `${row.what} · ${bearingText(place.from, place.center(s.cell))}, ${stale}`;
+  }
+  const rest = all.filter((r) => !r.chosen).sort((a, b) => b.score - a.score);
+  return {
+    options: [...all.filter((r) => r.chosen), ...rest.filter((r) => r.heldBy === null)],
+    held: rest.filter((r) => r.heldBy !== null),
+  };
 }

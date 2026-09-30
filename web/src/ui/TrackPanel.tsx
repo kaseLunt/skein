@@ -7,16 +7,18 @@ import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/stor
 import { trackPriorityInput } from '../transport/inputs';
 import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
+import { NIS_95, nisTitle } from './nis';
+import { FIGURE_HZ } from './rates';
 import { trackHistory } from './trackHistory';
 import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
-import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
+import { shallowEqual, useSampled } from './useSampled';
 
 /**
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
  * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
  * until it applies it; while one is pending for the track, nothing more is sent (the button says
- * Pending…). Without a selected track, or with one the picture does not hold at this tick, or at the
- * run's last tick, a notice says why nothing was sent.
+ * Pending…). Without a selected track, or with one the picture does not hold at the time shown,
+ * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10).
  */
 export function toggleHighPriority(): void {
   const s = useStore.getState();
@@ -28,11 +30,11 @@ export function toggleHighPriority(): void {
   if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
   const high = trackHigh(curr, selection.origin, selection.seq);
   if (high === null) {
-    s.showToast(`High priority: T${selection.origin}.${selection.seq} is not in the operator picture at this tick`);
+    s.showToast(`High priority refused: T${selection.origin}.${selection.seq} is not in the operator picture at the time shown`);
     return;
   }
   if (runEnded(s)) {
-    s.showToast(refusedAtEnd('High priority', s));
+    s.showToast(refusedAtEnd('High priority'));
     return;
   }
   void sendInput(trackPriorityInput(selection, !high));
@@ -103,7 +105,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
         <header className="panel-head">
           <h2>{name}</h2>
         </header>
-        <p className="muted">Not in the operator picture at this tick.</p>
+        <p className="muted">Not in the operator picture at the time shown.</p>
       </>
     );
   }
@@ -156,8 +158,10 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
          * per-track history would need state the ground station does not keep; the drone panel
          * traces its own NIS since it was selected.
          */}
-        <p data-testid="track-nis">
-          {info && t.custodians ? `NIS ${info.record.nis === null ? '—' : info.record.nis.toFixed(1)} at D${info.id}, now` : 'No custodian to ask'}
+        <p data-testid="track-nis" title={info && t.custodians ? nisTitle(info.record.nis) : undefined}>
+          {info && t.custodians
+            ? `NIS ${info.record.nis === null ? '—' : info.record.nis.toFixed(1)} at D${info.id}, now · 95 % bound ${NIS_95.toFixed(2)}`
+            : 'No custodian to ask'}
         </p>
       </section>
       <section>

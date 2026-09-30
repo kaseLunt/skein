@@ -95,6 +95,23 @@ export interface FrameStats {
   ticksStepped: number;
   /** Messages the drones have sent since the start, for the message rate. */
   droneMessages: number;
+  /**
+   * A frame of a seek on its way: the snapshot it starts from, shown at once, or the tick it has
+   * reached as it settles. A seek frame (`ticksStepped` 0) at the exact tick follows.
+   */
+  preview: boolean;
+  /**
+   * When the worker had this frame's state, ms on the clock the page and the worker share
+   * (`performance.timeOrigin + performance.now()`): where the §8.2 probe starts engine state to screen.
+   */
+  at: number;
+  /**
+   * The latest tick simulated on the worker's timeline when it read this frame (`EventLog.horizon`),
+   * which the view's horizon follows. It can lie past the frame's tick: a seek back keeps it, and
+   * a seek that restored a look-ahead snapshot moves it there, even when a later seek takes that
+   * one over and lands behind it. A branch moves it back, after the worker's reset.
+   */
+  horizon: number;
 }
 
 export interface Frame {

@@ -5,12 +5,13 @@ import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { LINE_PX } from '../scene/lineWidths';
-import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks } from '../scene/marks';
+import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
 import { DIM, trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import type { Selection } from '../state/store';
 import { droneState } from '../transport/frame';
-import { FIGURE_MS } from './useSampled';
 import type { SessionInfo } from '../transport/types';
+import { KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
@@ -25,6 +26,7 @@ import {
   tierOf,
   trackLabel,
 } from './labels';
+import { FIGURE_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
 const LINE_H = 16;
@@ -34,19 +36,14 @@ const PAD_Y = 1;
 const MAX_BUCKET_SIDE = 64;
 /**
  * Labels of entities the selection does not relate to lose this much priority, so related labels
- * win space, and are drawn at `DIM` with their symbols (spec §9 rule 6).
+ * win space, and are drawn dimmed with their symbols (spec §9 rule 6): the words at `DIM_LABEL_TEXT`
+ * on a pill that does not dim, legible over any line beneath (rule 7).
  */
 const DIMMED_PENALTY = 2;
 /** Text widths kept before the cache starts afresh. */
 const MAX_WIDTHS = 4096;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
-/**
- * Numeric label keys: the kind in the high digits, the identity below (a track is
- * origin × 1e6 + seq, a badge its screen bucket, an area its index, a ghost its vehicle's index).
- * A key names one label from frame to frame, for its remembered slot.
- */
-export const KEY = { track: 1e10, drone: 2e10, station: 3e10, badge: 4e10, area: 5e10, ghost: 6e10 } as const;
 /**
  * Text cache keys add what else a text depends on, so a new tier or a selection shows at once while
  * figures keep to their tick: the tier a text was made for, and whether the drone is selected.
@@ -76,6 +73,9 @@ export interface LabelState {
   memory: SlotMemory;
   /** Labels of alert priority or more the buffers had no room for this frame. */
   dropped: number;
+  /** The badge buckets this frame, across and down the stage (`BADGE_BUCKET_PX` each). */
+  cols: number;
+  rows: number;
   /** Per badge bucket: the drones it stands for, by activity, and the box around them. */
   custody: Uint16Array;
   search: Uint16Array;
@@ -114,6 +114,8 @@ export function newLabelState(measure: (text: string) => number): LabelState {
     measure,
     memory: new SlotMemory(),
     dropped: 0,
+    cols: 1,
+    rows: 1,
     custody: new Uint16Array(cells),
     search: new Uint16Array(cells),
     idle: new Uint16Array(cells),
@@ -241,6 +243,8 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
   const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
   const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
   const cells = cols * rows;
+  st.cols = cols;
+  st.rows = rows;
   st.custody.fill(0, 0, cells);
   st.search.fill(0, 0, cells);
   st.idle.fill(0, 0, cells);
@@ -263,7 +267,7 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
     const own = addObstacle(b, x, y, m.cell[k], selected);
     if (kind === MARK.track) {
       const seq = m.b[k];
-      const key = KEY.track + a * 1e6 + seq;
+      const key = KEY.track + a * TRACK_ORIGIN + seq;
       let text = st.cache.get(key);
       if (!text) {
         const flags = m.state[k];
@@ -512,7 +516,10 @@ function show(st: LabelState, p: Pooled, i: number): void {
   const dim = st.dim[i] === 1;
   if (p.dim !== dim) {
     p.dim = dim;
-    p.el.style.opacity = dim ? String(DIM) : '';
+    // The words dim to `DIM_LABEL_TEXT` through the `dim` class (app.css), on a pill that does not
+    // dim, so a context label stays legible over any line beneath (spec §9 rules 6 and 7); the leader
+    // line dims as a symbol does.
+    p.el.classList.toggle('dim', dim);
     p.line.style.opacity = dim ? String(DIM) : '';
   }
   if (p.w !== b.w[i]) {
@@ -595,6 +602,88 @@ function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void
   }
 }
 
+/**
+ * What the label layer costs, for the §8.2 probe: each update's time, ms, in order while `times`
+ * has room (`updates` counts them all), and the texts measured in the DOM, each a forced layout, with
+ * their time. The probe resets the counts; nothing else reads them.
+ */
+export const labelCost = { times: new Float32Array(4096), updates: 0, measured: 0, measureMs: 0 };
+
+/** The mounted layer's state, for a click on a label (`clickTarget`); null while none is mounted. */
+export const labelHits: { st: LabelState | null } = { st: null };
+
+/** Whether a drone has a label of its own this frame (a drone without one is left to a badge). */
+function labelled(st: LabelState, id: number): boolean {
+  const key = KEY.drone + id;
+  for (let i = 0; i < st.b.count; i++) if (st.keys[i] === key) return true;
+  return false;
+}
+
+/**
+ * The drone the badge of bucket `cell` stands for nearest (x, y): a visible drone without a label of
+ * its own whose anchor lies in that bucket, or −1. The bucket itself, not the box around its drones,
+ * which their symbols widen into the next buckets.
+ */
+function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number): number {
+  let best = -1;
+  let bestD = Number.POSITIVE_INFINITY;
+  for (let k = 0; k < m.count; k++) {
+    if (m.kind[k] !== MARK.drone || !m.visible[k]) continue;
+    const px = m.x[k];
+    const py = m.y[k];
+    if (bucketOf(py, st.rows) * st.cols + bucketOf(px, st.cols) !== cell || labelled(st, m.a[k])) continue;
+    const d = Math.hypot(px - x, py - y);
+    if (d < bestD) {
+      bestD = d;
+      best = k;
+    }
+  }
+  return best;
+}
+
+/**
+ * What a click at (x, y), stage px, on a shown label selects (C5): the drone or track it names; for a
+ * count badge, the drone it stands for nearest the click. Null off every label, and on the labels of
+ * areas, the ground station and truth ghosts, which name nothing to select. Labels take no pointer
+ * events, so a press on one still pans the map; the stage asks this on a click (`clickTarget`).
+ */
+export function labelTarget(st: LabelState, m: Marks, x: number, y: number): Selection | null {
+  const b = st.b;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0 || x < b.x[i] || x > b.x[i] + b.w[i] || y < b.y[i] || y > b.y[i] + b.h[i]) continue;
+    const key = st.keys[i];
+    if (isKey(key, 'track')) return { kind: 'track', ...trackOfKey(key) };
+    if (isKey(key, 'drone')) return { kind: 'drone', id: key - KEY.drone };
+    if (isKey(key, 'badge')) {
+      const k = badgeDrone(st, m, key - KEY.badge, x, y);
+      return k < 0 ? null : { kind: 'drone', id: m.a[k] };
+    }
+    return null;
+  }
+  return null;
+}
+
+/** The selection a picked mark `i` (a drone or a track) stands for. */
+function selectionOf(m: Marks, i: number): Selection {
+  return m.kind[i] === MARK.drone ? { kind: 'drone', id: m.a[i] } : { kind: 'track', origin: m.a[i], seq: m.b[i] };
+}
+
+/**
+ * What a click at (x, y), stage px, selects, in this order (P8): the drone or track whose symbol is
+ * drawn under the pointer (`pickUnder`), so a label never takes a click meant for a symbol it covers
+ * (an alert's label may cover symbols, `COVER_PRIORITY`); then what a label under the pointer names
+ * (`labelTarget`, with the layer's state `st`, null while none is mounted); then the drone or track
+ * within `radius` px (`pick`). Null for none: the click clears the selection.
+ */
+export function clickTarget(st: LabelState | null, m: Marks, x: number, y: number, radius: number): Selection | null {
+  const under = pickUnder(m, x, y);
+  if (under >= 0) return selectionOf(m, under);
+  const named = st ? labelTarget(st, m, x, y) : null;
+  if (named) return named;
+  const near = pick(m, x, y, radius);
+  return near >= 0 ? selectionOf(m, near) : null;
+}
+
 /** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
 const driver: { update: ((width: number, height: number) => void) | null } = { update: null };
 
@@ -613,7 +702,8 @@ export function LabelDriver() {
  * badged; near, every drone is labelled with its altitude, as the selected drone is at every tier.
  * Positions are written straight to the DOM, and only what changed; figures change at most twice a
  * second, whether the simulation runs or the timeline is dragged. Widths are
- * measured once per text, in the labels' own type.
+ * measured once per text, in the labels' own type. The labels take no pointer events: the stage asks
+ * the mounted layer's state (`labelHits`) what a click on one selects (`clickTarget`).
  */
 export function LabelLayer({ session }: { session: SessionInfo }) {
   const root = useRef<HTMLDivElement>(null);
@@ -641,13 +731,17 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       let w = widths.get(text);
       if (w === undefined) {
         if (widths.size >= MAX_WIDTHS) widths.clear();
+        const t0 = performance.now();
         ruler.textContent = text;
         w = Math.ceil(ruler.getBoundingClientRect().width);
+        labelCost.measureMs += performance.now() - t0;
+        labelCost.measured++;
         widths.set(text, w);
       }
       return w;
     };
     const st = newLabelState(measure);
+    labelHits.st = st;
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     driver.update = (width, height) => {
@@ -672,9 +766,12 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       placeLabels(st, width, height);
       writeLabels(st, pool, host, tier);
+      if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
+      labelCost.updates++;
     };
     return () => {
       driver.update = null;
+      if (labelHits.st === st) labelHits.st = null;
       for (const p of pool) {
         p.el.remove();
         p.line.remove();

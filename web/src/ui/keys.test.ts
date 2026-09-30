@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
-import type { OperatorInput, SimTransport } from '../transport/types';
+import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { shortcuts } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
@@ -16,7 +16,7 @@ function frameWith(tick: number, high: boolean): Frame {
   tracks[TRACK.high] = high ? 1 : 0;
   tracks[TRACK.slots] = high ? 2 : 1;
   const none = new Float32Array(0);
-  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } };
+  return { tick, drones: none, vehicles: none, fleet: none, tracks, links: none, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
 }
 
 describe('the operator input keys (spec §7.5)', () => {
@@ -69,11 +69,44 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ selection: { kind: 'track', origin: 9, seq: 9 }, toast: null });
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
-    expect(useStore.getState().toast).toBe('High priority: T9.9 is not in the operator picture at this tick');
+    // In the operator's words: the time shown, not a tick (#10).
+    expect(useStore.getState().toast).toBe('High priority refused: T9.9 is not in the operator picture at the time shown');
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
     press('3');
     expect([useStore.getState().lens, useStore.getState().toast]).toEqual(['picture', 'View as needs a selected drone: select one first']);
+  });
+});
+
+describe('the event keys say where they land, in the timeline, not over the stage (C6)', () => {
+  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3 } } }];
+  beforeEach(() => {
+    const session = { tickHz: 10, durationTicks: 12_000 } as unknown as SessionInfo;
+    useStore.setState({ session, transport: null, curr: frameWith(100, false), seekTo: null, seekSince: null, events, horizon: 1000, toast: null, jumpNote: null });
+  });
+  afterEach(() => useStore.setState({ session: null, seekTo: null, seekSince: null }));
+
+  test('] jumps to the next event and says what it landed on in the jump line; the stage notice stays clear', () => {
+    press(']');
+    expect(useStore.getState().seekTo).toBe(400);
+    expect(useStore.getState().jumpNote).toBe('Jumped to 00:40 · D3 → D12 · T3.0');
+    expect(useStore.getState().toast).toBeNull();
+  });
+
+  test('with no event to jump to, the same line says why', () => {
+    press('[');
+    expect(useStore.getState().jumpNote).toBe('No earlier event');
+    useStore.setState({ curr: frameWith(900, false) });
+    press(']');
+    expect(useStore.getState().jumpNote).toBe('No event simulated yet');
+    expect(useStore.getState().toast).toBeNull();
+  });
+
+  test('the same words again count as a new notice (its time restarts)', () => {
+    press('[');
+    const first = useStore.getState().jumpSeq;
+    press('[');
+    expect(useStore.getState().jumpSeq).toBe(first + 1);
   });
 });

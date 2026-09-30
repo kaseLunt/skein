@@ -2,12 +2,14 @@ import { useMemo } from 'react';
 import { cellCenter } from '../scene/searchGrid';
 import { usableInfo } from '../state/queryRule';
 import { useStore } from '../state/store';
-import type { Activity, Alternative, Claim } from '../transport/types';
+import type { Activity } from '../transport/types';
 import { formatClock } from './format';
 import { appliedAreas } from './intent';
-import { agoText, alternativeText, areaAt, choiceOf, reasonText, scoreOf, slotName } from './reasonText';
+import { NIS_95, nisBoundText, nisTitle } from './nis';
+import { FIGURE_HZ } from './rates';
+import { type Choice, type WhyRow, agoText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
-import { FIGURE_HZ, useSampled } from './useSampled';
+import { useSampled } from './useSampled';
 
 const CHIP: Record<Activity, string> = {
   Idle: 'IDLE',
@@ -20,21 +22,33 @@ const CHIP: Record<Activity, string> = {
 /** The widest score bar, px: the best option's. */
 const BAR_PX = 120;
 
-/** Who else holds an option's slot, by the claims the drone knows: why a better score may not be taken. */
-function heldBy(alt: Alternative, claims: Claim[], me: number): number | null {
-  if (!('Hold' in alt)) return null;
-  const s = alt.Hold.slot;
-  const c = claims.find(
-    (k) => k.slot && k.slot.track.origin === s.track.origin && k.slot.track.seq === s.track.seq && k.slot.index === s.index,
+/** One option of the WHY list: what it is, its score and bar, its factors; the chosen one marked. */
+function OptionRow({ row, choice, best }: { row: WhyRow; choice: Choice; best: number }) {
+  const cls = row.chosen ? (choice.current ? 'chosen' : 'chosen stale') : '';
+  return (
+    <li className={cls}>
+      <span className="what">
+        <span className="mark" aria-hidden="true">
+          {row.chosen ? (choice.current ? '▸' : '▹') : ''}
+        </span>
+        {/* The mark in words, for assistive technology: the ▸ is hidden from it. */}
+        {row.chosen && <span className="visually-hidden">{choice.current ? 'Chosen: ' : 'Chosen that round: '}</span>}
+        {row.what}
+        {row.heldBy !== null && <span className="muted"> · held by D{row.heldBy}</span>}
+      </span>
+      <span className="score">{row.score.toFixed(2)}</span>
+      <span className="bar" style={{ width: `${Math.max(2, Math.round((BAR_PX * row.score) / best))}px` }} />
+      <span className="factors">{row.factors}</span>
+    </li>
   );
-  return c && c.holder !== me ? c.holder : null;
 }
 
 /**
  * A drone's decision record (spec §6.7, §7.4): its activity, current slot, height above ground and
  * speed; "Why?": the reason for its last change and how long ago, then the options it weighed at
- * its latest allocation round, best first, each with its factors (D12), the one it carries out
- * marked (the row at `chosen`, not the top one); the claims it knows; and its filter's NIS since
+ * its latest allocation round, each with its factors (D12): the one it carries out first and marked,
+ * then the rest best first, and apart those another drone holds (`whyRows`, cold visitor #3); the
+ * claims it knows; and its filter's NIS since
  * the selection. The activity is the drone's own record, drone state rather than station
  * knowledge (plan departure 5). Figures change at the query's 2 Hz.
  */
@@ -64,6 +78,9 @@ export function DronePanel({ id }: { id: number }) {
   const choice = choiceOf(r);
   const where = (cell: number) => areaAt(areas, cellCenter(cell, session.search)) ?? `cell ${cell}`;
   const best = Math.max(1e-9, ...r.alternatives.map(scoreOf));
+  const speed = speedText(info);
+  const place = { where, center: (cell: number) => cellCenter(cell, session.search), from: { e: info.pos.e, n: info.pos.n } };
+  const { options, held } = whyRows(r, id, choice, place);
   return (
     <>
       <header className="panel-head">
@@ -75,7 +92,9 @@ export function DronePanel({ id }: { id: number }) {
       <p className="facts">
         {r.slot && <span>{slotName(r.slot)}</span>}
         <span>{Math.round(info.agl)} m AGL</span>
-        <span>{Math.round(Math.hypot(info.vel.e, info.vel.n))} m/s</span>
+        <span data-testid="speed" title={speed.title ?? undefined}>
+          {speed.text}
+        </span>
       </p>
       <section>
         <h3>Why?</h3>
@@ -85,30 +104,26 @@ export function DronePanel({ id }: { id: number }) {
             · {agoText((tick - r.last_change_tick) / session.tickHz)} ({formatClock(r.last_change_tick, session.tickHz)})
           </span>
         </p>
-        <p className="muted small">Options weighed at its latest allocation round (once a second), best first</p>
-        <ol className="alternatives" data-testid="alternatives">
-          {r.alternatives.map((alt, i) => {
-            const score = scoreOf(alt);
-            const text = alternativeText(alt, where);
-            const chosen = i === choice.index;
-            const holder = heldBy(alt, r.claims, id);
-            const cls = chosen ? (choice.current ? 'chosen' : 'chosen stale') : '';
-            return (
-              <li key={i} className={cls}>
-                <span className="what">
-                  <span className="mark" aria-hidden="true">
-                    {chosen ? (choice.current ? '▸' : '▹') : ''}
-                  </span>
-                  {text.what}
-                  {holder !== null && <span className="muted"> · D{holder} holds it</span>}
-                </span>
-                <span className="score">{score.toFixed(2)}</span>
-                <span className="bar" style={{ width: `${Math.max(2, Math.round((BAR_PX * score) / best))}px` }} />
-                <span className="factors">{text.factors}</span>
-              </li>
-            );
-          })}
-        </ol>
+        <p className="muted small">Options weighed at its latest allocation round (once a second): its choice, then the rest best first</p>
+        <div data-testid="alternatives">
+          <ol className="alternatives">
+            {options.map((row) => (
+              <OptionRow key={row.index} row={row} choice={choice} best={best} />
+            ))}
+          </ol>
+          {held.length > 0 && (
+            <>
+              <p className="muted small held-caption" data-testid="held-options">
+                Held by another drone: taken only by outbidding it
+              </p>
+              <ol className="alternatives held">
+                {held.map((row) => (
+                  <OptionRow key={row.index} row={row} choice={choice} best={best} />
+                ))}
+              </ol>
+            </>
+          )}
+        </div>
         {choice.note && (
           <p className="note" data-testid="choice-note">
             {choice.note}
@@ -132,9 +147,12 @@ export function DronePanel({ id }: { id: number }) {
       </section>
       <section>
         <h3>Filter</h3>
-        <p className="nis">
-          NIS {r.nis === null ? '—' : r.nis.toFixed(1)} <Sparkline values={nis} label="NIS since selected" />{' '}
+        <p className="nis" data-testid="nis" title={nisTitle(r.nis)}>
+          NIS {r.nis === null ? '—' : r.nis.toFixed(1)} <Sparkline values={nis} label="NIS since selected" band={NIS_95} />{' '}
           <span className="muted small">since selected</span>
+        </p>
+        <p className="muted small" data-testid="nis-bound">
+          {nisBoundText()}
         </p>
       </section>
       <footer className="panel-foot">

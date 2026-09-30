@@ -2,6 +2,8 @@ import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, droneState } from '../transport/frame';
 import type { CustodyView } from '../transport/types';
 import {
+  MAX_MESSAGE_SAMPLES,
+  type MessageHistory,
   custodyBreakdown,
   custodyFigure,
   custodyRuleText,
@@ -11,7 +13,11 @@ import {
   fleetSummary,
   heldTracks,
   messageRate,
+  messageRateText,
+  messageRateTitle,
+  newMessageHistory,
   nextUnheld,
+  recordMessages,
   unheldTracks,
 } from './hudMath';
 
@@ -179,6 +185,14 @@ describe('the message rate', () => {
     // it, tick 100. (2,000 − 500) messages in 15 s from 50 drones: 2 per drone-second.
     expect(messageRate(history, 50, 10)).toBe(2);
     expect(messageRate(history.slice(0, 1), 50, 10)).toBeNull();
+    // Before a simulated second has played (after a seek), a dash where the figure goes, as a
+    // readout with no value yet, and the tooltip says when it is measured (C7, cold visitor #8).
+    expect(messageRateText(null)).toBe('— msg/s·drone');
+    expect(messageRateText(2)).toBe('2.0 msg/s·drone');
+    expect(messageRateTitle(null)).toBe(
+      'Measured once 1 s has played since the start or the latest seek: messages each drone sends per second, over the last 10 simulated seconds played',
+    );
+    expect(messageRateTitle(2)).toBe('Messages each drone sends per second, over the last 10 simulated seconds played since the start or the latest seek');
     expect(messageRate([{ tick: 0, messages: 0 }, { tick: 5, messages: 9 }], 50, 10)).toBeNull();
   });
 
@@ -192,5 +206,72 @@ describe('the message rate', () => {
     ];
     // (925 − 400) messages in 10.5 s from 50 drones: 1 per drone-second.
     expect(messageRate(sparse, 50, 10)).toBe(1);
+  });
+});
+
+describe('the message rate across seeks (C7: it invents no number)', () => {
+  /** A frame's tick and cumulative message count; a preview is a seek's frame on its way. */
+  const frame = (tick: number, messages: number, preview = false) => ({ tick, stats: { droneMessages: messages, preview } });
+  /** 50 drones at 10 Hz: the rate the HUD prints from the samples. */
+  const rate = (h: MessageHistory) => messageRate(h.samples, 50, 10);
+  /** Play from `from` to `to`, sampled every 5 ticks, 10 messages a tick (2 per drone-second), after `jumps` starts and seeks. */
+  const play = (h: MessageHistory, from: number, to: number, jumps: number) => {
+    for (let t = from; t <= to; t += 5) recordMessages(h, frame(t, 10 * t), jumps);
+  };
+
+  test('a forward seek starts it afresh: it waits for a played second, then shows the number again', () => {
+    const h = newMessageHistory();
+    // The start frame is the first jump.
+    play(h, 0, 300, 1);
+    expect(rate(h)).toBe(2);
+    // A seek from 00:30 to 15:00: its preview (the snapshot at 8,900), then its landing, each a jump.
+    recordMessages(h, frame(8900, 89_000, true), 2);
+    recordMessages(h, frame(9000, 90_000), 3);
+    expect(rate(h)).toBeNull();
+    expect(messageRateText(rate(h))).toBe('— msg/s·drone');
+    // Half a second played: still waiting. A whole second: the number, over what was played since.
+    play(h, 9005, 9005, 3);
+    expect(rate(h)).toBeNull();
+    play(h, 9010, 9010, 3);
+    expect(rate(h)).toBe(2);
+    expect(h.samples.map((x) => x.tick)).toEqual([9000, 9005, 9010]);
+  });
+
+  test('a seek back starts it afresh, whether or not the sampler saw the preview', () => {
+    const h = newMessageHistory();
+    play(h, 0, 600, 1);
+    // Seen: the preview at the snapshot 5,500 ticks back, then the landing.
+    recordMessages(h, frame(0, 0, true), 2);
+    recordMessages(h, frame(56, 560), 3);
+    expect(rate(h)).toBeNull();
+    // Missed: only the landing of the next seek back is sampled, two jumps on.
+    play(h, 60, 200, 3);
+    expect(rate(h)).toBe(2);
+    recordMessages(h, frame(20, 200), 5);
+    expect(rate(h)).toBeNull();
+    expect(h.samples).toEqual([{ tick: 20, messages: 200 }]);
+  });
+
+  test('a preview is never recorded: nothing was played to reach it', () => {
+    const h = newMessageHistory();
+    play(h, 0, 100, 1);
+    // The snapshot the seek starts from, and its progress as it settles: previews, each a jump.
+    recordMessages(h, frame(4000, 40_000, true), 2);
+    recordMessages(h, frame(4200, 42_000, true), 3);
+    recordMessages(h, frame(4400, 44_000, true), 4);
+    expect(h.samples).toEqual([]);
+    expect(rate(h)).toBeNull();
+    recordMessages(h, frame(4500, 45_000), 5);
+    expect(h.samples).toEqual([{ tick: 4500, messages: 45_000 }]);
+  });
+
+  test('keeps one sample per new tick, at most MAX_MESSAGE_SAMPLES', () => {
+    const h = newMessageHistory();
+    // A paused session sampled again and again adds nothing.
+    for (let k = 0; k < 3; k++) recordMessages(h, frame(50, 500), 1);
+    expect(h.samples).toHaveLength(1);
+    play(h, 55, 55 + 5 * MAX_MESSAGE_SAMPLES, 1);
+    expect(h.samples).toHaveLength(MAX_MESSAGE_SAMPLES);
+    expect(h.samples[h.samples.length - 1].tick).toBe(55 + 5 * MAX_MESSAGE_SAMPLES);
   });
 });

@@ -73,10 +73,12 @@ steps:
    instance buffers. The symbol writer also records where each symbol landed on screen (`marks`),
    which picking and labels use.
 4. **Labels.** The label layer turns the marks into label requests and runs the solver (§4).
-5. **DOM figures.** HUD and panel figures are sampled at a fixed rate with
-   [`useSampled`](../../web/src/ui/useSampled.ts#L20): the clock at 4 Hz, and every other figure at
-   [`FIGURE_HZ`](../../web/src/ui/useSampled.ts#L9) = 2 Hz, the one place that rate is written.
-   React re-renders a few times a second, not every frame.
+5. **DOM figures.** HUD and panel figures are sampled at
+   [`FIGURE_HZ`](../../web/src/ui/rates.ts#L13) = 2 Hz with
+   [`useSampled`](../../web/src/ui/useSampled.ts#L10). The mission clock is one sample at
+   [`CLOCK_HZ`](../../web/src/ui/rates.ts#L20) = 4 Hz ([`clock.ts`](../../web/src/ui/clock.ts)),
+   shown by the HUD, the timeline and a seek's status alike (M1d). `rates.ts` is the one place
+   either rate is written. React re-renders a few times a second, not every frame.
 
 Everything a layer draws comes from the same display frame, so a label, its symbol, its link and the
 pick radius agree on where an entity is.
@@ -218,7 +220,7 @@ exception (`unheld`, `stale 17 s`, `HIGH`). Detail follows zoom by metres per pi
   tier.
 
 Figures change at most twice a second, badges included, because the text is recomputed every
-[`FIGURE_MS`](../../web/src/ui/useSampled.ts#L11) = 500 ms.
+[`FIGURE_MS`](../../web/src/ui/rates.ts#L15) = 500 ms.
 
 **What the checks caught.** The first hidden-alert scan (seed 1, every 100 ticks) found alerts
 hidden at a few ticks, several of them handover drones in the launch crowd around the ground
@@ -570,7 +572,7 @@ browser on real hardware; headless Chromium renders in software.
 | Label gap, cover priority | 2 px; 6 | `labelSolver.ts` |
 | Label tiers | far > 16 m/px; middle 5–16; near ≤ 5 | `labels.ts` |
 | Label priorities | selected 10, high 8, alert 6, pending area 5, held 4, area/station 3, search 2, ghost 1 | `labels.ts` |
-| Figure rates | HUD clock 4 Hz; every other figure 2 Hz (`FIGURE_HZ`) | `Hud.tsx`, `useSampled.ts` |
+| Figure rates | HUD clock 4 Hz; every other figure 2 Hz (`FIGURE_HZ`) | `clock.ts`, `rates.ts` |
 | Focus dimming | 40 %, in one frame (no fade) | `palette.ts`, `focus.ts` |
 | Coverage wash | 0.025; full within 5 s, none by 120 s | `terrainMaterial.ts` |
 | Reference scenes; overlaps; pairs under 2 px; hidden alerts | 45; 0; 0; 0 | `@readability` |

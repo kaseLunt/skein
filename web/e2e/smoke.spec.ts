@@ -1,7 +1,16 @@
 import { type BrowserContext, expect, test } from '@playwright/test';
+import { MARK, PICK_PX } from '../src/scene/marks';
+import { EXTENTS } from '../src/scene/symbolGeometry';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
+import type { SimEvent } from '../src/transport/types';
+import { formatClock } from '../src/ui/format';
+import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
+import { SNAPSHOT_INTERVAL } from '../src/worker/session';
+import { LOOP_MS } from '../src/worker/timeline';
+import { holdNotices } from './notices';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -13,6 +22,7 @@ interface TestDroneInfo {
 }
 
 interface TestStore {
+  subscribe(cb: (state: ReturnType<TestStore['getState']>, prev: ReturnType<TestStore['getState']>) => void): () => void;
   getState(): {
     curr: {
       tick: number;
@@ -20,9 +30,12 @@ interface TestStore {
       vehicles: Float32Array;
       tracks: Float32Array;
       links: Float32Array;
+      fleet: Float32Array;
+      stats: { preview: boolean; ticksStepped: number };
     } | null;
     session: {
       durationTicks: number;
+      tickHz: number;
       drones: number;
       vehicles: number;
       scenario: { name: string };
@@ -31,6 +44,10 @@ interface TestStore {
     transport: {
       send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
       query(kind: 'digest', id: number): Promise<string>;
+      query(
+        kind: 'memory',
+        id: number,
+      ): Promise<{ tick: number; horizon: number; reach: number; snapshots: number; snapshotBytes: number; budgetBytes: number; wasmBytes: number }>;
       query(kind: 'drone', id: number): Promise<TestDroneInfo | null>;
       query(
         kind: 'view',
@@ -54,6 +71,8 @@ interface TestStore {
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     horizon: number;
+    /** Start and seek landings (`receiveFrame`). */
+    seeks: number;
     toast: string | null;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
@@ -71,6 +90,7 @@ interface TestMarks {
   x: Float32Array;
   y: Float32Array;
   visible: Uint8Array;
+  cell: Uint8Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -78,6 +98,9 @@ interface TestAreas {
   anchors: { text: string; pending: boolean }[];
   dashed: number;
 }
+
+/** The leading digit of every shown label key of one kind (`KEY`), for a `[data-key^=…]` selector. */
+const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
 
 declare global {
   interface Window {
@@ -87,26 +110,43 @@ declare global {
   }
 }
 
+// The tests open the app with `lookahead=0`, but for the look-ahead's own and this first one, which
+// loads the app as it ships: the look-ahead keeps the worker busy about 70 % of a core, and CI has two.
+// Those three state their timeouts from their slowest of ten runs here pinned to two cores
+// (`start /affinity`, one worker). CI runs about 3.6× slower than this machine, 1.36× of it from
+// having two cores (this suite pinned: 185.4 s of tests against 136.6 s), so about 2.65× on top.
+// A test that mostly clicks and queries a paused scene runs slower still there: each input and query
+// waits out a frame, which headless Chromium draws in software (SwiftShader), about 140 ms here. The
+// symbol-click test ran 5.5× slower in CI run 36644280534: 11 s here, and its 60 s ran out at its last check.
+
 test('loads the test world, renders and simulates without errors', async ({ page }) => {
+  // 0.99 s at most pinned, so about 2.6 s on CI, and a cold first load: 15 s.
+  test.setTimeout(15_000);
+  // Each wait's own limit: 10 s, about 4× the 2.6 s (expect's default 5 s is under 2×). The test's
+  // 15 s covers the waits together, so after a slow first wait it can bind before a later one's 10 s.
+  const within = { timeout: 10_000 };
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.goto('/?scenario=/test-ridges.json&seed=1');
-  await expect(page.locator('.scene canvas')).toBeVisible();
-  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20);
-  await expect(page.getByTestId('clock')).not.toHaveText('00:00');
+  await expect(page.locator('.scene canvas')).toBeVisible(within);
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 20, undefined, within);
+  await expect(page.getByTestId('clock')).not.toHaveText('00:00', within);
   expect(errors).toEqual([]);
 });
 
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
+  // About 24 s here: it seeks Valley Watch 3,100 ticks, then steps the timeline through frames drawn
+  // in software; the first eleven tests ran 4.4× slower on CI (run 36648384394), so about 105 s.
+  test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -117,7 +157,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
   await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
   await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
-  await expect(page.getByTestId('message-rate')).toHaveText(/msg\/s·drone$/);
+  // Nothing played since the seek: the rate waits for a simulated second rather than span the jump
+  // (C7), a dash where its figure goes, and the tooltip says when it is measured (#8).
+  await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
+  await expect(page.getByTestId('message-rate')).toHaveAttribute('title', /^Measured once 1 s has played since the start or the latest seek: /);
   // Truth: the evaluator's count, labelled as such.
   await page.keyboard.press('2');
   await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
@@ -129,7 +172,29 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     return e!.tick;
   });
   await page.evaluate((t) => window.__skeinStore.getState().seek(t - 30), detection);
+  // Where the stage, the event strip, the slider and the jump line stand, before and after a jump.
+  const boxes = async () => {
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const slider = (await page.getByRole('slider', { name: 'Simulation time' }).boundingBox())!;
+    return { stage: await box('stage'), strip: await box('event-strip'), slider, note: await box('jump-notice') };
+  };
+  const before = await boxes();
+  // Held (`holdNotices`), so the boxes after are measured with the notice showing, and a notice the
+  // jump put over the stage would still be there to count, on a machine of any pace.
+  const release = await holdNotices(page);
   await page.keyboard.press(']');
+  // The jump says what it landed on (C6), in the timeline's own line: outside the stage, where it can
+  // hide no label, and in space kept for it, so nothing moves when it shows (review Minor 2).
+  const note = page.getByTestId('jump-notice');
+  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · \S/);
+  const said = (await note.textContent())!;
+  await expect(note).toHaveAttribute('role', 'status');
+  const after = await boxes();
+  await expect(note).toHaveText(said);
+  expect(after.note.y, 'the notice lies below the stage').toBeGreaterThanOrEqual(after.stage.y + after.stage.height);
+  expect(after).toEqual(before);
+  expect(await page.getByTestId('toast').count(), 'no notice over the stage').toBe(0);
+  await release();
   await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
   const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
   expect(next).toBeLessThanOrEqual(detection);
@@ -143,6 +208,11 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.keyboard.press(',');
   await page.keyboard.press(',');
   await expect(speed.getByRole('button', { name: '2×' })).toHaveAttribute('aria-pressed', 'true');
+  // Still nothing played since the jumps: waiting. A simulated second played: the number again (C7).
+  await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
   // At the live edge nothing is simulated beyond: next is disabled and says why.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
   const nextButton = page.getByRole('button', { name: 'Next event' });
@@ -156,8 +226,55 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   expect(errors).toEqual([]);
 });
 
+test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
+  // About 8 s here, most of it frames drawn in software: at the 5.5× CI showed for such a test, 44 s.
+  test.setTimeout(90_000);
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // A notice clears itself after 4 s, which CI's round trips below can outlast (each waits out a
+  // frame drawn in software): held, so the test sees the tip hide it.
+  await holdNotices(page);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(1800);
+  });
+  await page.keyboard.press('[');
+  const note = page.getByTestId('jump-notice');
+  await expect(note).toHaveText(/^Jumped to \d\d:\d\d · /);
+  const said = (await note.textContent())!;
+  // The mark nearest the middle of the notice's words, from the event log, placed as the strip
+  // places it: under the words when any mark is, where the tip would draw over them.
+  const strip = (await page.getByTestId('event-strip').boundingBox())!;
+  const seen = await page.evaluate(() => {
+    const range = document.createRange();
+    range.selectNodeContents(document.querySelector('[data-testid="jump-notice"]')!);
+    const words = range.getBoundingClientRect();
+    const s = window.__skeinStore.getState();
+    return { left: words.left, right: words.right, events: s.events, duration: s.session!.durationTicks };
+  });
+  const middle = (seen.left + seen.right) / 2;
+  const xs = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX));
+  expect(xs.length, 'marks on the strip').toBeGreaterThan(0);
+  const x = xs.reduce((best, m) => (Math.abs(m - middle) < Math.abs(best - middle) ? m : best));
+  await page.mouse.move(x, strip.y + strip.height / 2);
+  const tip = page.getByRole('tooltip');
+  await expect(tip).toBeVisible();
+  // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
+  await expect(tip).toHaveText(/^\d\d:\d\d · /);
+  await expect(note).toHaveText(said);
+  await expect(note).toBeHidden();
+  // Off the mark, the tip goes and the notice shows again, its words unchanged.
+  await page.mouse.move(strip.x + strip.width / 2, strip.y - 40);
+  await expect(tip).toHaveCount(0);
+  await expect(note).toBeVisible();
+  await expect(note).toHaveText(said);
+});
+
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
-  await page.goto('/');
+  // About 16 s here: it seeks Valley Watch 3,100 ticks and waits out the strip; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -180,7 +297,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     for (let k = 1; k <= 30; k++) {
-      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0 } }, performance.now());
+      s.receiveFrame({ ...c, tick: c.tick + k * 100, events: [], stats: { stepMs: 0, ticksStepped: 100, droneMessages: 0, preview: false, at: 0, horizon: c.tick + k * 100 } }, performance.now());
       await new Promise((resolve) => requestAnimationFrame(resolve));
     }
   });
@@ -193,14 +310,14 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
-    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0 } }, performance.now());
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
   await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
 });
 
 test('the branch notice shows only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const input = watchAreaInput(
     'Test box',
@@ -235,7 +352,7 @@ test('the branch notice shows only when an input discards simulated ticks; at th
 });
 
 test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const map = page.getByRole('button', { name: 'Map', exact: true });
   await map.focus();
@@ -259,7 +376,7 @@ test('runs the default scenario, Valley Watch, with 50 drones and 12 vehicles th
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await expect(page.locator('.scene canvas')).toBeVisible();
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   const sample = () =>
@@ -305,7 +422,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 100);
   const seen = await page.evaluate(() => {
     const s = window.__skeinStore.getState();
@@ -325,7 +442,7 @@ test('Valley Watch draws custody links and explains a custodian', async ({ page 
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   // A headless run (skein run, seed 1) has its first custodian within the first two seconds.
   const linked = await page.waitForFunction(
     () => {
@@ -362,7 +479,7 @@ test('the event log, the drone view and operator inputs work through the worker'
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   // A headless run (skein run, seed 1) puts its first track in the operator picture at 0.3 s.
   await page.waitForFunction(() => window.__skeinStore.getState().events.some((e) => 'TrackConfirmed' in e.kind));
   const result = await page.evaluate(async () => {
@@ -410,7 +527,9 @@ test('the event log, the drone view and operator inputs work through the worker'
 });
 
 test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
-  await page.goto('/');
+  // About 11.5 s here, nearly all frames drawn in software, one per input and query: CI ran it 5.5× slower.
+  test.setTimeout(120_000);
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // Every drone has sent a heartbeat by 3 s, so all 50 are drawn where the ground station sees them.
@@ -501,9 +620,11 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
 test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
   page,
 }) => {
+  // About 25 s here: it seeks Valley Watch through three scenes in two lenses; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const at = async (tick: number) => {
     await page.evaluate(async (t) => {
@@ -594,12 +715,14 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
 });
 
 test('the panel explains a selected custodian and inspects the track it holds', async ({ page }) => {
+  // About 15 s here: it seeks Valley Watch 3,100 ticks, then reads a drone's panel and its track's; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const link = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -621,7 +744,31 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(n).toBeLessThanOrEqual(3);
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
+  // Assistive technology hears which row is the choice (M-8): the ▸ is hidden from it, so words say so.
+  const heard = await page
+    .getByTestId('alternatives')
+    .locator('li.chosen')
+    .evaluate((li) => {
+      const walk = document.createTreeWalker(li, NodeFilter.SHOW_TEXT);
+      let text = '';
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) if (!n.parentElement?.closest('[aria-hidden="true"]')) text += n.textContent;
+      return text;
+    });
+  expect(heard).toMatch(/^Chosen( that round)?: /);
   await expect(page.getByTestId('activity')).toHaveText(/CUSTODY|HANDOVER/);
+  // The NIS says what is healthy: its 95 % bound, shaded under the trace and in the tooltip (#12).
+  await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
+  await expect(page.getByTestId('nis')).toHaveAttribute('title', /95 % bound of 5\.99 \(χ², 2 degrees of freedom\)/);
+  await expect(page.getByTestId('nis').locator('.spark-band')).toHaveCount(1);
+  // Controls take the neutral control accent, not the friendly blue (rule 1, D2): the checkbox's
+  // accent, which the browser would otherwise paint in its own blue.
+  const control = await page.evaluate(() => {
+    const hex = getComputedStyle(document.documentElement).getPropertyValue('--control').trim();
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    return `rgb(${r}, ${g}, ${b})`;
+  });
+  expect(control).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
+  expect(await page.getByTestId('show-footprint').evaluate((el) => getComputedStyle(el).accentColor)).toBe(control);
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
@@ -629,7 +776,9 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
-  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}`);
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}, now · 95 % bound 5.99`);
+  // The track's action button: the control accent too.
+  expect(await page.getByRole('button', { name: /high priority/ }).evaluate((el) => getComputedStyle(el).color)).toBe(control);
 
   // Set the track to high priority (two custody slots): the count is against two.
   await page.evaluate(async (t) => {
@@ -643,12 +792,14 @@ test('the panel explains a selected custodian and inspects the track it holds', 
 });
 
 test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
+  // About 14 s here: it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const drone = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -659,6 +810,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   });
   const tag = page.getByTestId('lens-tag');
   await expect(tag).toHaveText('OPERATOR PICTURE');
+  // The coverage legend belongs to View as, whose shading it explains (#5).
+  const legend = page.getByTestId('coverage-legend');
+  await expect(legend).toHaveCount(0);
   const kinds = () =>
     page.evaluate(() => {
       const m = window.__skeinMarks;
@@ -674,13 +828,17 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // One ghost per true vehicle.
   await expect.poll(async () => (await kinds()).ghosts).toBe(12);
-  // View as needs a selected drone: without one the key changes nothing, and a notice says why.
+  // View as needs a selected drone: without one the key changes nothing, and a notice says why, held
+  // (`holdNotices`) past the checks between, which CI's pace can make longer than its 4 s.
+  const release = await holdNotices(page);
   await page.keyboard.press('3');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
+  await release();
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
   // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
   await expect.poll(async () => (await kinds()).drones).toBe(1);
   await expect.poll(async () => (await kinds()).tracks).toBeGreaterThan(0);
@@ -726,7 +884,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
     if (m.type() === 'error') errors.push(m.text());
   });
   await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/');
+  await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -747,10 +905,14 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   // Drawing, a click adds a vertex rather than selecting what is under it.
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
   await page.keyboard.press('Enter');
+  // P1 is the highest priority, as operations rank it (#11); a drawn area is P1 (high) unless lowered.
+  const ranks = page.getByRole('group', { name: 'Priority' }).getByRole('button');
+  await expect(ranks).toHaveText(['P1 (high)', 'P2 (normal)']);
+  await expect(ranks.nth(0)).toHaveAttribute('aria-pressed', 'true');
   await page.getByLabel('Name').fill('Smoke watch');
   await page.getByRole('button', { name: 'Place' }).click();
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
-  // Paused, the input waits at the ground station: dashed, and labelled pending.
+  // Paused, the input waits at the ground station: dashed, and labelled pending. P1 is the engine's weight 2.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(1);
   expect(await page.evaluate(() => window.__skeinStore.getState().pending[0].input)).toMatchObject({ AddWatchArea: { name: 'Smoke watch', priority: 2 } });
   const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
@@ -779,7 +941,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(logged?.AddWatchArea?.name).toBe('Smoke watch');
   expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
   await expect.poll(async () => (await areas()).dashed).toBe(0);
-  expect((await areas()).texts).toContain('Smoke watch · P2');
+  expect((await areas()).texts).toContain('Smoke watch · P1');
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
     .toContain('Smoke watch');
@@ -821,10 +983,10 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(errors).toEqual([]);
 });
 
-test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason and does not stay pending", async ({
+test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason in the operator's words and does not stay pending", async ({
   page,
 }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // In the view: two distinct vertices (a third click on the second) do not close into an area.
@@ -861,9 +1023,12 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, line);
   expect(pending).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: AddWatchArea.polygon needs at least 3 vertices, found 2');
+  // The engine's reason in the operator's words: the form's parts, no input or field names (#10).
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the outline needs at least 3 points, found 2');
   // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
-  // it, rather than it pending for ever (I2).
+  // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
+  // checks between it and its own, which CI's pace can make longer than its 4 s.
+  await holdNotices(page);
   const end = await page.evaluate(async (input) => {
     const s = window.__skeinStore.getState();
     await s.seek(s.session!.durationTicks);
@@ -871,14 +1036,15 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return { tick: window.__skeinStore.getState().curr!.tick, pending: window.__skeinStore.getState().pending.length };
   }, trackPriorityInput({ origin: 1, seq: 1 }, true));
   expect(end.pending).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText(
-    `High priority refused: the run ends at tick ${end.tick}; an input for tick ${end.tick + 1} would never be applied`,
-  );
+  // Said as the run having ended, not as ticks (#10).
+  expect(end.tick).toBe(await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks));
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
   // There the view refuses a watch area at once, before anything is drawn, and its button is off.
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
-  await expect(page.getByTestId('toast')).toHaveText(/^Watch area refused: the run ends at \d\d:\d\d, so nothing more can be applied$/);
+  await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area' })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
   const gone = await page.evaluate(async (input) => {
@@ -888,13 +1054,189 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, trackPriorityInput({ origin: 999, seq: 999 }, true));
   expect(gone).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText(
-    'High priority refused: invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped',
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped');
+});
+
+test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
+  // About 14 s here, most of it 90 display frames of Valley Watch at 16×, drawn in software
+  // headless; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(160);
+    s.play();
+  });
+  // At 16× a quarter second is four simulated seconds: two clocks sampled apart disagree at once.
+  const pairs = await page.evaluate(async () => {
+    const out: [string, string][] = [];
+    for (let i = 0; i < 90; i++) {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      const hud = document.querySelector('[data-testid="clock"]')!.textContent!;
+      const timeline = document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0];
+      out.push([hud, timeline]);
+    }
+    return out;
+  });
+  expect(new Set(pairs.map(([h]) => h)).size, 'the clock moved').toBeGreaterThan(2);
+  expect(pairs.filter(([h, t]) => h !== t)).toEqual([]);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const slider = page.getByRole('slider', { name: 'Simulation time' });
+  await expect(slider).toHaveAttribute('aria-valuetext', /^\d\d:\d\d$/);
+  // Both read in one pass: a frame that lands after the pause cannot fall between the two reads.
+  const [shown, valuetext] = await page.evaluate(() => [
+    document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0],
+    document.querySelector('input[aria-label="Simulation time"]')!.getAttribute('aria-valuetext'),
+  ]);
+  expect(valuetext).toBe(shown);
+});
+
+test('a paused jump shows the fleet of the tick it lands on as the clock moves, not at the next sample (#13)', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(0);
+  });
+  // At tick 0 every drone is idle; ten ticks on, every one patrols.
+  await expect(page.getByTestId('fleet')).toHaveText('0 custody · 0 search');
+  const shown = await page.evaluate(() => {
+    const store = window.__skeinStore;
+    const landed = new Promise<{ fleet: string; clock: string; tick: number }>((resolve) => {
+      const off = store.subscribe((next, prev) => {
+        if (next.seeks === prev.seeks) return;
+        off();
+        // After the landing frame's own task: what the view commits for it, and no 2 Hz sample.
+        setTimeout(() =>
+          resolve({
+            fleet: document.querySelector('[data-testid="fleet"]')!.textContent!,
+            clock: document.querySelector('[data-testid="clock"]')!.textContent!,
+            tick: store.getState().curr!.tick,
+          }),
+        );
+      });
+    });
+    void store.getState().seek(50);
+    return landed;
+  });
+  // The clock and the fleet both read the landing, together: before, the clock moved at once and the
+  // fleet waited for its next sample, which a throttled page can hold back for seconds.
+  expect(shown).toEqual({ fleet: '0 custody · 8 search', clock: formatClock(50, 10), tick: 50 });
+});
+
+test('a click on a label selects what it names, and a press on one still pans the map', async ({ page }) => {
+  // About 17 s here: it seeks Valley Watch 3,100 ticks from the start; CI runs about 3.6× slower.
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await page.waitForTimeout(700);
+  // A shown track label whose centre lies outside every drawn symbol and farther than the pick radius
+  // from each, so only the label can name what a click there selects: page coordinates, and its key.
+  const label = await page.evaluate(
+    ({ prefix, extents, pickPx }) => {
+      const m = window.__skeinMarks;
+      const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      for (const el of document.querySelectorAll<HTMLElement>(`.label:not([hidden])[data-key^="${prefix}"]`)) {
+        const r = el.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2 - stage.left, r.top + r.height / 2 - stage.top];
+        let clear = true;
+        for (let i = 0; i < m.count && clear; i++) {
+          if (!m.visible[i]) continue;
+          const e = m.cell[i] * 4;
+          const inside = x >= m.x[i] + extents[e] && x <= m.x[i] + extents[e + 2] && y >= m.y[i] + extents[e + 1] && y <= m.y[i] + extents[e + 3];
+          clear = !inside && Math.hypot(m.x[i] - x, m.y[i] - y) > pickPx;
+        }
+        if (clear) return { key: Number(el.dataset.key), x: stage.left + x, y: stage.top + y };
+      }
+      return null;
+    },
+    { prefix: keyPrefix('track'), extents: Array.from(EXTENTS), pickPx: PICK_PX },
   );
+  expect(label, 'a track label clear of every symbol').not.toBeNull();
+  const { origin, seq } = trackOfKey(label!.key);
+  await page.mouse.click(label!.x, label!.y);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${origin}.${seq}`);
+  // A drag that starts on a label pans the map: the selection stays and nothing new is picked. The
+  // label takes no pointer events, so the press lands on the map's canvas; were labels to take them,
+  // the click above would fail (a press on a label is no press on the map), and this pan with it.
+  const before = await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection));
+  const other = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`).first();
+  const drone = Number(await other.getAttribute('data-key')) - KEY.drone;
+  const ob = (await other.boundingBox())!;
+  const [ox, oy] = [ob.x + ob.width / 2, ob.y + ob.height / 2];
+  const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === document.querySelector('[data-testid="stage"] canvas'), [ox, oy]);
+  expect(under, 'the stage canvas is what lies under a label').toBe(true);
+  const symbolOf = (id: number) =>
+    page.evaluate(
+      ({ a, kind }) => {
+        const m = window.__skeinMarks;
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === a) return { x: m.x[i], y: m.y[i] };
+        return null;
+      },
+      { a: id, kind: MARK.drone },
+    );
+  const from = (await symbolOf(drone))!;
+  await page.mouse.move(ox, oy);
+  await page.mouse.down();
+  await page.mouse.move(ox + 80, oy + 40, { steps: 5 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection))).toBe(before);
+  // The map moved with the pointer: the drone the label names now stands 80 px right and 40 px down.
+  await expect
+    .poll(async () => {
+      const to = (await symbolOf(drone))!;
+      return Math.max(Math.abs(to.x - from.x - 80), Math.abs(to.y - from.y - 40));
+    })
+    .toBeLessThanOrEqual(3);
+});
+
+test('a frame at a tick reached by playing is the frame a seek to that tick shows', async ({ page }) => {
+  // With the look-ahead, as the app ships: it pins that the look-ahead keeps seek equal to live (C14).
+  await page.goto('/?scenario=/crossing.json&seed=3');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Live: the frames playback posts at 16×, over 3 s.
+  const live = await page.evaluate(async () => {
+    const store = window.__skeinStore;
+    const seen: { tick: number; arrays: string }[] = [];
+    const off = store.subscribe((s, p) => {
+      const c = s.curr;
+      if (!c || c === p.curr || c.stats.ticksStepped === 0) return;
+      seen.push({ tick: c.tick, arrays: JSON.stringify([c.drones, c.vehicles, c.fleet, c.tracks, c.links].map((a) => Array.from(a))) });
+    });
+    store.getState().setRate(160);
+    store.getState().play();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    store.getState().pause();
+    off();
+    return seen;
+  });
+  expect(live.length).toBeGreaterThan(20);
+  // The same ticks by seeking, latest first, so each seek goes back to a snapshot and re-simulates.
+  // Not the last frame played: the engine stands there after the pause, and a seek to it would
+  // compare the engine with itself.
+  for (const want of [live[live.length - 2], live[Math.floor(live.length / 2)], live[5], live[1]]) {
+    const got = await page.evaluate(async (tick) => {
+      const from = window.__skeinStore.getState().curr!.tick;
+      await window.__skeinStore.getState().seek(tick);
+      const c = window.__skeinStore.getState().curr!;
+      return { from, tick: c.tick, arrays: JSON.stringify([c.drones, c.vehicles, c.fleet, c.tracks, c.links].map((a) => Array.from(a))) };
+    }, want.tick);
+    expect(got.from, 'the seek moves the engine').not.toBe(want.tick);
+    expect(got.tick).toBe(want.tick);
+    expect(got.arrays === want.arrays, `the frame at ${want.tick}`).toBe(true);
+  }
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const ticks = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -910,8 +1252,72 @@ test('seeking lands exactly on the requested tick and past the end clamps', asyn
   expect(ticks).toEqual([1234, 10, 6000, 6000]);
 });
 
+test('a seek shows the snapshot it starts from at once, then lands on the exact tick', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const target = 1777;
+  const shown = await page.evaluate(
+    async ({ to, gate }) => {
+      const store = window.__skeinStore;
+      const s = store.getState();
+      s.pause();
+      await s.seek(3000);
+      // Past the frame gate after that landing, so the next seek's preview posts at once.
+      await new Promise((resolve) => setTimeout(resolve, 3 * gate));
+      const frames: [number, boolean][] = [];
+      const off = store.subscribe((st, prev) => {
+        if (st.curr && st.curr !== prev.curr) frames.push([st.curr.tick, st.curr.stats.preview]);
+      });
+      await s.seek(to);
+      off();
+      return frames;
+    },
+    { to: target, gate: LOOP_MS },
+  );
+  // The snapshot first, the exact tick last. On a loaded machine the settle can outlast
+  // PROGRESS_MS, and its progress shows between them: previews only, each further on.
+  const snapshot = Math.floor(target / SNAPSHOT_INTERVAL) * SNAPSHOT_INTERVAL;
+  expect(shown[0]).toEqual([snapshot, true]);
+  expect(shown[shown.length - 1]).toEqual([target, false]);
+  const between = shown.slice(1, -1);
+  expect(between.every(([, preview]) => preview)).toBe(true);
+  expect(between.map(([tick]) => tick)).toEqual([...between.map(([tick]) => tick)].sort((a, b) => a - b));
+  expect(between.every(([tick]) => tick > snapshot && tick < target)).toBe(true);
+});
+
+test('a seek far past the frame drawn says where it is, clear of the other chrome, until it lands', async ({ page }) => {
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const seen = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const read = () => document.querySelector<HTMLElement>('[data-testid="settle-status"]');
+    const painted = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // To the run's end from its start: the whole run to simulate.
+    const landing = s.seek(s.session!.durationTicks);
+    await painted();
+    const status = read();
+    const box = status?.getBoundingClientRect();
+    const overlaps = Array.from(document.querySelectorAll<HTMLElement>('[data-chrome]'))
+      .filter((el) => el !== status)
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => box && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
+    const during = status?.textContent ?? null;
+    const announced = status?.querySelector('[role="status"]')?.textContent ?? null;
+    await landing;
+    await painted();
+    return { during, announced, overlaps, after: read()?.textContent ?? null, end: s.session!.durationTicks, hz: s.session!.tickHz };
+  });
+  expect(seen.during).toMatch(new RegExp(`^Simulating to ${formatClock(seen.end, seen.hz)} · at \\d\\d:\\d\\d$`));
+  // A screen reader hears the target (M-8), politely; the tick drawn, which changes four times a
+  // second, is outside the live region, so it does not chatter.
+  expect(seen.announced).toBe(`Simulating to ${formatClock(seen.end, seen.hz)}`);
+  expect(seen.overlaps).toBe(0);
+  expect(seen.after).toBeNull();
+});
+
 test('rapid seeks settle on the last target', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const tick = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -937,7 +1343,7 @@ interface Run {
  */
 async function runSteps(context: BrowserContext, steps: Step[]): Promise<Run> {
   const page = await context.newPage();
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const run = await page.evaluate(async (list) => {
     const s = window.__skeinStore.getState();
@@ -980,6 +1386,119 @@ test('seek and branch equal direct simulation', async ({ context }) => {
   expect(branched.events).toEqual(straight.events);
 });
 
+test('after an input, the look-ahead covers the run, and a seek that lands on it equals the same seek in another session', async ({
+  context,
+}) => {
+  // Pinned to two cores, 5.7 s at most when quiet, 9.7 s when busy (1.9 s unpinned): 15 to 26 s on CI.
+  test.setTimeout(45_000);
+  const input: PatrolInput = { SetPatrolArea: { center: { e: 1800, n: 1800 }, radius: 500 } };
+  // Where each session sends the input: past where the start pauses, so a seek there makes it the
+  // horizon, and the input does not branch.
+  const from = 10 * SNAPSHOT_INTERVAL;
+  // A session paused at `from` with the input sent there; its page errors from before it loads.
+  const open = async (query = '') => {
+    const page = await context.newPage();
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text());
+    });
+    await page.goto(`/?scenario=/test-ridges.json&seed=1${query}`);
+    await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+    // A notice the look-ahead's failure shows is held, so the check at the end still finds it.
+    await holdNotices(page);
+    const scheduled = await page.evaluate(
+      async ({ from, input }) => {
+        const s = window.__skeinStore.getState();
+        s.pause();
+        await s.seek(from);
+        return s.transport!.send(input);
+      },
+      { from, input },
+    );
+    return { page, errors, scheduled };
+  };
+  const seekTo = async (tick: number) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(tick);
+    return { digest: await s.transport!.query('digest', 0), events: window.__skeinStore.getState().events };
+  };
+  // The input discards what the look-ahead had simulated; it starts again from the horizon with the
+  // input, and simulates the rest of the run.
+  const a = await open();
+  const { memory, end } = await a.page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    const end = s.session!.durationTicks;
+    // Within the test's timeout, so a look-ahead that falls short says how far it got.
+    const deadline = performance.now() + 30_000;
+    let m = await s.transport!.query('memory', 0);
+    while (m.reach < end && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      m = await s.transport!.query('memory', 0);
+    }
+    return { memory: m, end };
+  });
+  expect(a.scheduled).toBe(from + 1);
+  expect(memory.reach).toBe(end);
+  expect(memory.horizon).toBe(from);
+  // Every SNAPSHOT_INTERVAL ticks from 0 to the end, within the budget.
+  expect(memory.snapshots).toBe(end / SNAPSHOT_INTERVAL + 1);
+  expect(memory.snapshotBytes).toBeLessThanOrEqual(memory.budgetBytes);
+  expect(memory.wasmBytes).toBeGreaterThan(0);
+  // The seek lands on the look-ahead's last snapshot but one, past the horizon. The other session
+  // has no look-ahead: it simulates the same seek, with the same input, from its own snapshots.
+  const target = end - SNAPSHOT_INTERVAL / 2;
+  const ahead = await a.page.evaluate(seekTo, target);
+  const b = await open('&lookahead=0');
+  const other = await b.page.evaluate(seekTo, target);
+  expect(b.scheduled).toBe(a.scheduled);
+  expect(ahead.digest).toMatch(/^[0-9a-f]{64}$/);
+  expect(ahead.digest).toBe(other.digest);
+  expect(ahead.events).toEqual(other.events);
+  expect(ahead.events.some((e) => e.tick === a.scheduled && 'OperatorInput' in e.kind)).toBe(true);
+  expect(Math.max(...ahead.events.map((e) => e.tick))).toBeLessThanOrEqual(target);
+  // It never failed: a failure is a notice, not an error of the run.
+  expect(await a.page.evaluate(() => window.__skeinStore.getState().toast)).toBeNull();
+  expect([...a.errors, ...b.errors]).toEqual([]);
+});
+
+test('the look-ahead waits while the page is hidden, and runs once it is shown', async ({ page }) => {
+  // 1.5 s at most pinned, 1 s of it a fixed wait, so under 4 s on CI: 15 s.
+  test.setTimeout(15_000);
+  // Hidden from the start, as a page opened in a background tab.
+  await page.addInitScript(() => {
+    let hidden = true;
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') });
+    (window as unknown as { __show: () => void }).__show = () => {
+      hidden = false;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const seen = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    const memory = () => s.transport!.query('memory', 0);
+    const first = await memory();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const later = await memory();
+    (window as unknown as { __show: () => void }).__show();
+    const deadline = performance.now() + 10_000;
+    let shown = await memory();
+    while (shown.reach <= later.horizon && performance.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      shown = await memory();
+    }
+    return { first, later, shown };
+  });
+  // Hidden, it simulates nothing past the horizon; shown, it goes on past it.
+  expect(seen.first.reach).toBe(seen.first.horizon);
+  expect(seen.later.reach).toBe(seen.later.horizon);
+  expect(seen.shown.reach).toBeGreaterThan(seen.later.horizon);
+});
+
 test('an input at the horizon after a seek keeps an input still pending for the next tick', async ({ context }) => {
   // Paused at 3,000, the horizon, with X sent for 3,001; a seek to 3,000 itself, then Y: no branch,
   // so both apply at 3,001, as they would without the seek.
@@ -994,7 +1513,7 @@ test('an input at the horizon after a seek keeps an input still pending for the 
 });
 
 test('an input the engine refuses after a seek back keeps the logged future', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const result = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -1023,7 +1542,7 @@ test('an input the engine refuses after a seek back keeps the logged future', as
 });
 
 test('playback continues after reaching the end and seeking back', async ({ page }) => {
-  await page.goto('/?scenario=/test-ridges.json&seed=1');
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
@@ -1047,7 +1566,7 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   const bar = page.getByTestId('scale-bar');
   const label = page.getByTestId('scale-label');
   const mpp = async () => Number(await bar.getAttribute('data-mpp'));
@@ -1072,7 +1591,7 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
 });
 
 test('shows a readable error for a missing scenario', async ({ page }) => {
-  await page.goto('/?scenario=/does-not-exist.json');
+  await page.goto('/?scenario=/does-not-exist.json&lookahead=0');
   const alert = page.getByRole('alert');
   await expect(alert).toContainText('Could not start the simulation');
   await expect(alert).toContainText('does-not-exist.json');

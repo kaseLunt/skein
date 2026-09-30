@@ -1,4 +1,4 @@
-import { type Page, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -6,6 +6,7 @@ import { MARK } from '../src/scene/marks';
 import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
+import { holdNotices } from './notices';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -47,7 +48,8 @@ interface CaptureMarks {
 /** Open Valley Watch (seed 1) at `width × height`, paused on `tick`, with the scene rendered. */
 export async function openAt(page: Page, tick: number, width = 1600, height = 900): Promise<void> {
   await page.setViewportSize({ width, height });
-  await page.goto('/?seed=1');
+  // No look-ahead: these scenes do not need it, and it would take a core.
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().session !== null);
   await page.evaluate(async (t) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
@@ -85,6 +87,13 @@ test('@capture the operator view', async ({ page }) => {
   await page.keyboard.press('2');
   await page.waitForTimeout(600);
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth.png') });
+  // The Truth lens in 3D perspective: the ghosts and their error lines on the terrain, for an audit
+  // by eye of the ghost in 3D (rule 2; readability audit D5). Back to the map at the same scale.
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1000);
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-truth-3d.png') });
+  await page.keyboard.press('m');
+  await page.waitForTimeout(1000);
   // View as the first custodian, selected (its held tracks at full strength), then with nothing selected.
   const viewed = await page.evaluate((k) => {
     const s = (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState();
@@ -158,19 +167,24 @@ interface HudStore {
 test('@capture the HUD, the timeline and its marks, the keys, a notice and the loading screen', async ({ page }) => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
-  // The loading screen, the first thing a visitor sees: the terrain heights are held back so it stays up.
+  // The loading screen, the first thing a visitor sees: the terrain heights are held back until it
+  // is taken, so it stays up however long the steps to the screenshot take (a fixed 3 s, on a slow
+  // machine, could let it go first).
   await page.setViewportSize({ width: 1600, height: 900 });
+  let letGo = () => {};
+  const taken = new Promise<void>((resolve) => (letGo = resolve));
   const hold = async (route: import('@playwright/test').Route) => {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await taken;
     // The page may have moved on by then (the next navigation cancels the request).
     await route.continue().catch(() => undefined);
   };
   await page.context().route('**/height.u16', hold);
-  await page.goto('/?seed=1');
+  await page.goto('/?seed=1&lookahead=0');
   await page.getByTestId('loading').waitFor();
   await page.waitForTimeout(1000);
   console.log(`loading: "${await page.getByTestId('loading').innerText()}"`);
   await page.screenshot({ path: join(OUT, 'loading.png') });
+  letGo();
   await page.context().unroute('**/height.u16', hold);
 
   await openAt(page, 3100);
@@ -221,7 +235,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   // stretched to a minute while the screenshot is taken.
   const fall = await page.evaluate(
     (k) =>
-      new Promise<number | null>((resolve) => {
+      new Promise<{ tick: number; h: number } | null>((resolve) => {
         const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
         const held = (c: { links: Float32Array; tracks: Float32Array }) => {
           const seen = new Set<number>();
@@ -233,11 +247,11 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
           return seen.size;
         };
         let last = held(store.getState().curr!);
-        const done = (tick: number | null) => {
+        const done = (found: { tick: number; h: number } | null) => {
           off();
           clearTimeout(timer);
           store.getState().pause();
-          resolve(tick);
+          resolve(found);
         };
         // A fall the HUD's 2 Hz sample can see: it lasts at least 1.5 simulated seconds.
         let candidate: { tick: number; h: number } | null = null;
@@ -246,7 +260,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
           if (!c) return;
           const h = held(c);
           if (candidate && h > candidate.h) candidate = null;
-          else if (candidate && c.tick >= candidate.tick + 15) done(candidate.tick);
+          else if (candidate && c.tick >= candidate.tick + 15) done(candidate);
           if (!candidate && h < last && h < 12 && c.tick > 4300) candidate = { tick: c.tick, h };
           last = h;
         });
@@ -258,6 +272,9 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   );
   if (fall !== null) {
     type Timers = { setTimeout: typeof setTimeout; __setTimeout?: typeof setTimeout };
+    // A pulse the search at 16× set off may still run: let it end on its own 600 ms timer before the
+    // timer is stretched, or the capture below could catch that pulse rather than the fall's (D4).
+    await page.locator('.custody-figure .fell').waitFor({ state: 'detached', timeout: 5000 });
     const frozen = await page.addStyleTag({ content: '.custody-figure .fell { animation-play-state: paused !important; }' });
     await page.evaluate(() => {
       const w = window as unknown as Timers;
@@ -266,26 +283,46 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
       // 600 ms: the HUD's PULSE_MS.
       w.setTimeout = ((fn: () => void, ms?: number) => real(fn, ms === 600 ? 60_000 : ms)) as typeof setTimeout;
     });
-    await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall);
+    await page.evaluate((t) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(t - 15), fall.tick);
     await page.waitForTimeout(800);
-    await page.evaluate(() => {
-      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().setRate(10);
-      (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().play();
-    });
-    const pulse = await page
-      .locator('.custody-figure .fell')
-      .waitFor({ timeout: 8000 })
-      .then(() => true, () => false);
-    await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().pause());
+    // Paused in the page the moment the pulse starts, so the figure it holds is the one that fell: a
+    // pause sent from here arrived after the figure could rise again, and the pulse, stretched, stood
+    // over "12/12" (a dip shorter than the fall found can pulse first).
+    const pulsed = await page.evaluate(
+      () =>
+        new Promise<string | null>((resolve) => {
+          const store = (window as unknown as { __skeinStore: HudStore }).__skeinStore;
+          const figure = document.querySelector('[data-testid="custody"]')!;
+          const timer = setTimeout(() => {
+            watch.disconnect();
+            resolve(null);
+          }, 8000);
+          const watch = new MutationObserver(() => {
+            if (!figure.querySelector('.fell')) return;
+            store.getState().pause();
+            watch.disconnect();
+            clearTimeout(timer);
+            resolve(figure.textContent);
+          });
+          watch.observe(figure, { subtree: true, childList: true, attributes: true, characterData: true });
+          store.getState().setRate(10);
+          store.getState().play();
+        }),
+    );
+    const pulse = pulsed !== null;
     if (pulse) {
+      // The figure the pulse shows is a fallen one, short of the 12 declared, and stays as it fell.
+      const n = Number(/^● (\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
+      expect(n, `the pulse shows "${pulsed}"`).toBeLessThan(12);
+      await expect(page.getByTestId('custody')).toHaveText(pulsed);
       const look = await page.locator('.custody-figure .fell').evaluate((el) => {
         const cs = getComputedStyle(el);
         return `background ${cs.backgroundColor}, text ${cs.color}, ${cs.animationName} ${cs.animationPlayState}`;
       });
       await page.screenshot({ path: join(OUT, 'valley-watch-hud-fell.png'), clip: hud });
-      console.log(`fall at tick ${fall}: "${await page.getByTestId('custody').innerText()}", pulse ${look}`);
+      console.log(`fall found at tick ${fall.tick} to ${fall.h}; pulse on "${await page.getByTestId('custody').innerText()}", ${look}`);
     } else {
-      console.log(`fall at tick ${fall}: no pulse seen`);
+      console.log(`fall at tick ${fall.tick}: no pulse seen`);
     }
     await page.evaluate(() => {
       const w = window as unknown as Timers;
@@ -313,6 +350,8 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     return { origin: l[k.LINK.origin], seq: l[k.LINK.seq] };
   }, K);
   const input = trackPriorityInput(track, true);
+  // Held (`holdNotices`): the notice clears itself after 4 s, which a screenshot on a slow machine can outlast.
+  await holdNotices(page);
   await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
   await page.getByTestId('toast').waitFor();
   await page.waitForTimeout(300);

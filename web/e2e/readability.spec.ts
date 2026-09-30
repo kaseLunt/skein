@@ -5,10 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { MARK } from '../src/scene/marks';
 import { COLORS } from '../src/scene/palette';
 import { LINK } from '../src/transport/frame';
-import { KEY } from '../src/ui/LabelLayer';
 import { parseHex } from '../src/ui/contrast';
 import { unheldTracks } from '../src/ui/hudMath';
+import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
 import { decodePng } from './png';
 
 /*
@@ -61,10 +62,8 @@ const MIN_FRIENDLY_PX = 40;
 /** A pixel is friendly-coloured within this RGB distance (8-bit channels) of the friendly token. */
 const FRIENDLY_DISTANCE = 70;
 const FRIENDLY = parseHex(COLORS.friendly);
-/** The rate test's window of 16× playback, ms, and the rates (spec §9 rule 7; Task 14): the clocks 4 Hz, every other figure 2 Hz. */
+/** The rate test's window of 16× playback, ms; the rates are the app's own (spec §9 rule 7): the clocks `CLOCK_HZ`, every other figure `FIGURE_HZ`. */
 const RATE_WINDOW_MS = 5000;
-const CLOCK_HZ = 4;
-const FIGURE_HZ = 2;
 
 interface Store {
   getState(): {
@@ -120,7 +119,8 @@ function record(entries: Record<string, unknown>): void {
 /** Open Valley Watch, seed 1, at `width × height`, framed by default and paused. */
 async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
-  await page.goto('/?seed=1');
+  // No look-ahead: these scenes do not need it, and it would take a core.
+  await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
 }

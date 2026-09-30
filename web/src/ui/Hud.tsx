@@ -1,12 +1,12 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
+import { useClockTick } from './clock';
 import { formatClock } from './format';
 import {
   type FigureSample,
   type FleetCounts,
-  type MessageSample,
-  RATE_WINDOW_S,
+  type MessageHistory,
   custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
@@ -15,22 +15,23 @@ import {
   fleetSummary,
   heldTracks,
   messageRate,
+  messageRateText,
+  messageRateTitle,
+  newMessageHistory,
   nextUnheld,
+  recordMessages,
   unheldTracks,
 } from './hudMath';
 import { PauseIcon, PlayIcon } from './icons';
-import { FIGURE_HZ, shallowEqual, useSampled } from './useSampled';
+import { FIGURE_HZ } from './rates';
+import { shallowEqual, useSampled } from './useSampled';
 
-/** The mission clock updates four times a second, the HUD's limit (spec §9 rule 7). */
-const CLOCK_HZ = 4;
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
 /** The one pulse when the custody figure falls, ms (spec §9 rule 8): the CSS animation takes it as `--pulse`. */
 const PULSE_MS = 600;
 /** The fleet bar's searching drones: friendly, lighter, and 3:1 against the panel (`readability.test.ts`). */
 const SEARCH_INK = premixed('friendly', FLEET_SEARCH_ALPHA, 'panel');
-/** Samples kept for the message rate: 200 at 2 Hz is 100 s of wall time, beyond its 10 s window at 1×. */
-const MAX_SAMPLES = 200;
 
 interface HudFigures extends FleetCounts {
   tick: number;
@@ -47,16 +48,14 @@ const NO_FIGURES: HudFigures = { tick: 0, held: 0, unheld: 0, evaluator: 0, perD
  * Read the HUD's figures from the latest engine frame. These are the operator's instruments, so they
  * read `curr` (the engine frame, the same in every lens) rather than the display frame, which under View
  * as holds one drone's knowledge. `history` gathers the drones' cumulative message count, one sample
- * per new tick; a seek back starts it afresh.
+ * per new tick played; a start or seek (`jumps` counts them) starts it afresh, and a seek's preview is
+ * never recorded (`recordMessages`), so the rate invents no number across a jump (C7).
  */
-function readFigures(history: MessageSample[]): HudFigures {
+function readFigures(history: MessageHistory, jumps: number): HudFigures {
   const { curr: c, session } = useStore.getState();
   if (!c || !session) return NO_FIGURES;
-  const last = history[history.length - 1];
-  if (last && c.tick < last.tick) history.length = 0;
-  if (history.length === 0 || c.tick > history[history.length - 1].tick) history.push({ tick: c.tick, messages: c.stats.droneMessages });
-  if (history.length > MAX_SAMPLES) history.splice(0, history.length - MAX_SAMPLES);
-  const rate = messageRate(history, session.drones, session.tickHz);
+  recordMessages(history, c, jumps);
+  const rate = messageRate(history.samples, session.drones, session.tickHz);
   return {
     tick: c.tick,
     // The custody links and the drones' activity codes are drone state (plan departure 5).
@@ -86,8 +85,9 @@ function FleetBar({ counts, total }: { counts: FleetCounts; total: number }) {
 }
 
 /**
- * Count starts and seeks (frames with no ticks stepped) as they arrive, outside React: a figure that
- * changes across one is not a state change the operator should be alerted to.
+ * Count starts and seeks (frames with no ticks stepped, a seek's previews included) as they arrive,
+ * outside React: a figure that changes across one is not a state change the operator should be
+ * alerted to, and the message rate starts afresh after one.
  */
 function useJumps(): RefObject<number> {
   const jumps = useRef(0);
@@ -130,12 +130,18 @@ export function Hud() {
   const lens = useStore((s) => s.lens);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
-  const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, CLOCK_HZ);
-  const history = useRef<MessageSample[]>([]);
+  // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
+  const tick = useClockTick();
+  const history = useRef<MessageHistory>(newMessageHistory());
+  // Starts and seeks, counted as they arrive: the message rate starts afresh after each.
+  const jumps = useJumps();
+  // A start or a seek that lands, the frame it lands on read at once, as the clock reads it (`clock`):
+  // after a paused jump the figures and the clock show the same tick together, never the figures of
+  // before the jump until the next sample, which a throttled page can hold back for seconds (#13).
+  const landings = useStore((s) => s.seeks);
   // The counts and the message rate at `FIGURE_HZ`, as the labels' figures: a count that changes
   // faster (a track handed between drones, a rate to one decimal) cannot be read.
-  const f = useSampled(() => readFigures(history.current), FIGURE_HZ, shallowEqual);
-  const jumps = useJumps();
+  const f = useSampled(() => readFigures(history.current, jumps.current), FIGURE_HZ, shallowEqual, landings);
   const previous = useRef<FigureSample | null>(null);
   const [pulse, setPulse] = useState({ count: 0, on: false });
   const pulseEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
@@ -201,11 +207,9 @@ export function Hud() {
       <span
         className="message-rate"
         data-testid="message-rate"
-        title={`Messages each drone sends per second, over the last ${RATE_WINDOW_S} simulated seconds${
-          f.perDrone === null ? ': shown once a simulated second has played' : ''
-        }`}
+        title={messageRateTitle(f.perDrone)}
       >
-        {f.perDrone === null ? '— msg/s·drone' : `${f.perDrone.toFixed(1)} msg/s·drone`}
+        {messageRateText(f.perDrone)}
       </span>
     </header>
   );

@@ -1,0 +1,564 @@
+# Skein — M1.5 C2 Frame: build notes
+
+Status: companion to the design spec, round 2 · 2026-09-29. Uncommitted until the owner approves the
+[design spec](2026-09-29-m1-5-c2-frame-design.md) ("design §n"). These notes carry what the plan needs
+and the owner does not: the engine and frame contract, data sources, the alert event rules, coordinate
+and asset details, measurement methods, tests, slice exit criteria, risks and the amendment texts.
+Where they state a choice, it is the design spec's F-number. **(est.)** marks an estimate; every other
+figure names its source.
+
+## 1. What the plan builds on
+
+M1d's close-out (Task 6c-1, design §1.1) ships M1d's F1–F8, D1, D2, D3 and D5 on this branch
+(`9176433` … `25e6679`). The plan starts from the branch head after 6c-1
+and Task 6c, and never re-implements those fixes. In particular:
+- `reasonText.ts` `speedText` (`AT_GOAL_M = 1`) is the drone card's speed fact.
+- `ui/priority.ts` is the one mapping of area weights to P1/P2.
+- `ui/nis.ts` holds the 5.99 bound.
+- `refusal.ts` holds the refusal wording.
+- `--control` in `app.css` is the control accent, with `readability.test.ts`'s `FRIENDLY_SELECTORS`
+  test.
+- D3's dimmed-label rule (`DIM_LABEL_TEXT` = 0.65, `--pill-dim`) stands; its pinned 4.17:1 limit for a
+  dimmed ghost's name closes in M1.5c, because a ghost's name no longer dims (design §4.5).
+
+## 2. The engine and frame contract (TR3; F38, F39)
+
+### 2.1 Station bookkeeping
+
+`StationBrain` (`skein-autonomy`) gains four records. No decision reads any of them.
+
+| Record | Rule |
+|---|---|
+| Track numbers | A counter from 1, and a number for each track in the operator picture. Tracks entering the picture in one tick take numbers in identity order. A rename carries its number; a merge keeps the smaller (older) number and retires the other; a drop retires its number. Numbers are never reused. Shown as `T` and at least three digits (`T007`, `T039`, `T1204`) |
+| Number by identity | The map from `TrackId` to number, updated from `picture_renames()` each step |
+| Last measured position | Keyed by number, like the trail. For each track, its estimated position (e, n) and tick at the end of the step in which its `meas_tick` last advanced: 16 B plus the tick. A rename carries it; a merge keeps the more recent of the two records under the kept number. This is what a drop reports (§3.1), not the coasted estimate, which after 30 s without a measurement can lie 240–600 m further on |
+| Trail history | Keyed **by number**, so the kept number keeps its own history through a merge, and a merge-retired number's history is discarded. Up to 60 samples of the estimated position (e, n), taken at the end of the station step on every tick where `tick % 10 == 0`, stored as `f32` (a conversion only), with the newest sample's tick. A drop discards it. The view breaks the kept number's line at the merge tick (from `TrackRenamed`'s `retired`), so no segment joins the old samples to the merged track's new position |
+
+**The alternative (F39).** The same records could live beside the `Evaluator`, as presentation state
+in `SimState` (`skein-engine`), fed from `picture()` and `picture_renames()`. That keeps
+`StationBrain` decision-only and narrows the `autonomy-reviewer`'s scope. The writer prefers
+`StationBrain`, because the crate boundary then guarantees that only station knowledge can reach them.
+Both are deterministic and inside the boundary; the plan confirms one.
+
+### 2.2 State, digest and snapshots
+
+- **In the digest.** The records live in `SimState`, so the digest, snapshots, seek and parity cover
+  them. `SNAPSHOT_FORMAT` steps from 5 to 6.
+- **The committed summaries.** Each `docs/metrics` summary's `final_digest` changes once. A Rust test
+  asserts that every other value in them is unchanged.
+- **Size.** About 516 B per track (480 B of samples, 16 B of last position, and the number and ticks).
+  At 16 tracks that is about 8.3 KB (est.; M1.5b measures the station's track count on Valley Watch).
+  That is about 3.7 % of the mean Valley Watch snapshot: 225,621 B, from 121 snapshots totaling
+  27,300,109 B at `897b3cc` (`docs/perf/m1/desktop.json`). Over a full run it is about 1 MB, against
+  M1d's 64 MiB budget.
+
+### 2.3 The frame
+
+| Change | Layout | Size |
+|---|---|---|
+| Track layer | `TRACK_STRIDE` 13 → 14: `number` appended (exact in f32) | 4 B per track per frame |
+| New `trail` layer | Stride 121: `number, e0, n0, …, e59, n59`, newest first, NaN where there is no sample; rows in the track layer's order | 484 B per track; about 7.7 KB per send at 16 tracks (est.) |
+| `Frame.trailTick` | The newest sample's tick | — |
+| `Frame.trailRows` | The row count sent; −1 when the layer was not sent this frame | — |
+
+**When the trail layer travels.**
+- It is sent whole on a frame whose `trailTick` differs from the last one posted.
+- It is also sent on every start, seek and branch frame (`ticksStepped` 0, previews included), and the
+  view applies it on every such snap frame.
+- Otherwise `trailRows` is −1 and the view keeps its copy. `trailRows` 0 with a new `trailTick` means
+  the picture really is empty.
+
+That makes at most one send per simulated second: sixteen a second at 16×, about 124 KB/s of
+transferred buffers (est.). `frameStrides` gains `trail`, and the stride check and the web fixtures
+cover it.
+
+**Trails survive seeks.** A seek restores a snapshot that holds the history. A smoke test compares a
+trail at a tick reached by playing with the trail reached by a seek.
+
+**Order of work.** This change lands first in M1.5b, as its own reviewed step, before any list or card
+work. The `autonomy-reviewer` and a cross-model review check it (main §11).
+
+## 3. Display events and the alert derivation (M1.5c; F25–F29, F40, F44)
+
+### 3.1 Engine: transition events
+
+The engine adds events that are presentation only: outside the state and the digest (main §4.3).
+- Each compares this tick with the previous one only. After a restore, the "before" state is recomputed
+  from the restored state, so the events are the same as a straight run's. A Rust test compares the
+  events in (S, T] from a straight run with those from a run restored at S.
+- Every event that names an operator track carries its `number`.
+
+| Event | Emitted when | Carries |
+|---|---|---|
+| `CustodyShort` | A track's count of distinct custody-link drones falls below its slot count, or a track enters the picture below it | `track`, `number`, `held`, `slots` (1, or 2 from HIGH or a P1 area) |
+| `CustodyMet` | That count reaches the slot count again | `track`, `number` |
+| `TrackStale` | The track's age reaches 10 s | `track`, `number` |
+| `TrackFresh` | A measurement brings it back under 10 s | `track`, `number` |
+| `TrackDropped` (extended) | As today | Adds `number`, `last_measured` (§2.1, with its tick t_m) and `neighbor`: the nearest other operator track that lay within 100 m (`LINK_MATCH_M`) of the dropped track **at t_m**, with the distance (the duplicate rule, below) |
+| `TrackRenamed` (extended) | As today | Adds `number` (the survivor's) and `retired` (the number a merge retires, if any) |
+| `Custody` (extended) | As today | Adds `number`, or none when the drone's track links to no operator track. Then the jump notice and the lane's tooltip name the drone's own identity in the `D12·#26` form, never a `T` name |
+
+The new events are neither timeline marks nor `[`/`]` jump targets.
+
+**The duplicate rule (I-A; F26).** Both tracks are compared at the same moment, the dropped track's
+last measurement t_m:
+- The dropped track's position is its last measured position.
+- The other track's position is its trail sample at the last whole second at or before t_m. That is at
+  most 1 s earlier (under 20 m at 20 m/s), and the trail history exists for exactly this: t_m is at
+  most 30 s before the drop, and the history holds 60 s.
+- Only if the other track has no such sample (it is younger than t_m) are both compared at the drop
+  tick, the dropped track's coasted estimate against the other's current estimate.
+- The tolerance is 100 m, the custody links' own match radius. The `×` stays at the last measured
+  position either way.
+
+### 3.2 Web: the derivation
+
+**Inputs.** Alerts are a pure function of three things: the event log up to the **landed** tick, the
+frame at that tick, and the view configuration. A seek's preview frames are never an input, so nothing
+flickers while a seek settles.
+
+**The entries.** Each is keyed by station number, which a rename keeps. A number's *end* is a drop, or
+a merge that retires it.
+
+| Entry | Opens | Resolves | Closes |
+|---|---|---|---|
+| Unheld (attention) | 10 s after a `CustodyShort` with `held` 0, unless a `CustodyMet` or the number's end comes first | At `CustodyMet` | At the number's end |
+| Short (attention) | The same, with `held` ≥ 1 and `slots` 2. The card's amber "1 of 2" therefore always has an entry once it has lasted 10 s | At `CustodyMet` | At the number's end |
+| Stale (attention) | At `TrackStale` | At `TrackFresh` | At the number's end |
+| Clearance (attention) | At `ClearanceGuard` | — (a one-off; acknowledged or aged into *Earlier* after 60 s) | — |
+| Lost (alert) | At a `TrackDropped` whose `neighbor` is empty | — | On acknowledgment |
+| Likely duplicate (info) | At a `TrackDropped` with a `neighbor` | — | — |
+| Run complete (info) | At the run's last tick | — | — |
+
+**Acknowledgments** are view state, keyed by (onset tick, cause, number).
+- They survive seeks.
+- When a branch discards the event log after tick b, any acknowledgment whose onset is after b is
+  cleared: a new future can reproduce the same key for a different event.
+
+**Toasts.**
+- A red toast fires only when playback, running forward, crosses a lost entry's onset tick.
+- A seek, a seek's preview, a branch or a restore never toasts.
+- Drops whose onsets lie within 5 s of each other share one toast.
+
+**The track's attention mark** (F44) shows while the track has an open unheld, short or stale entry,
+and also at once when it is unheld, as in M1.
+
+### 3.3 The alert count (reported at M1.5c)
+
+A vitest file (vitest is approved; no loader or dependency) runs the WASM Node build over Valley Watch
+seeds 1–20 at full length, which takes minutes. So it runs only under `ALERTS=1`, as the perf and
+readability suites run under `PERF=1` and `READABILITY=1`, never in the default `npm test`. It
+applies the web's derivation module and reports:
+- the entries per level;
+- the red toasts;
+- the drops downgraded to "likely duplicate" that the evaluator shows were real losses: the dropped
+  track was associated with a vehicle that no other track held within the following 30 s.
+
+F25 and F26 are revisited before M1.5c closes if seed 1 shows either of these:
+- more than one red toast in any two minutes, or more than two attention entries a minute on average;
+- more than one in five of all seeds' downgraded drops was a real loss.
+
+## 4. What each piece reads
+
+| Piece | Reads | Today | Change |
+|---|---|---|---|
+| Clock, time chip | The frame's tick; the timeline's horizon (the head) and the run's length | Exists | Web only |
+| Custody figure, fleet, message rate | Track, link and drone layers; frame stats | Exists (M1d F1, F5) | None |
+| Cursor readout, coordinates | The tile's heights; `tile.json` `provenance` (EPSG, origin) | The web does not read `provenance` yet | Web reads it |
+| Context terrain, imagery | `context.json`, `context.u16`; four drapes | New assets | `build_tile.py`; main thread only |
+| Tracks panel, labels | The track layer and links; station numbers | No numbers | Frame (§2.3) |
+| Drones panel | Drone layer (activity), fleet layer (heartbeat age), links | Exists; activity is drone state until M2a (M1c departure 5) | Web only |
+| Areas panel | Scenario areas; `OperatorInput` events; drone positions | Exists | Web only |
+| Drone card | The `drone` query; the fleet layer; M1d's `speedText`, WHY and NIS code | Exists | Restyled |
+| Track card | The track layer (position, velocity, covariance for the COVARIANCE section); `Custody` and `TrackRenamed` events; the custodian's NIS through the `drone` query, with `ui/nis.ts`'s 5.99 bound | Exists (M1d F7 in both panels) | Numbers and origin from the frame |
+| Trails | The station's history | Missing | Engine and frame (§2) |
+| Alerts | The event log and the landed frame | Events missing | Engine (§3.1); web (§3.2) |
+| Orders | The input log, `send` results, `OperatorInput` events, the `high` flag | Exists | Web only |
+| Layers, legend | The symbol atlas and line styles | Exists | Web only |
+| Footprint outline | The `drone` query's footprint cells | Exists | Web only (marching squares, then two Chaikin passes) |
+| Event-jump highlight | `Custody` and track events | Exists | Web only |
+
+**The summary sentences** fill fixed templates from the decision record, the track layer and the event
+log, and nothing else. Each template has a unit test on recorded fixtures.
+
+**The origin fact.** It reads `origin D12 · #26`, from the identity (origin, seq).
+- View-as labels use the compact `D12·#26`.
+- Search accepts `T12.26`, `12.26` and `D12 #26`, and matches them to the station number.
+
+### 4.1 Interface details carried from round 1
+
+These are plan-level details the design spec no longer spells out. The plan keeps each of them.
+
+| Where | Detail |
+|---|---|
+| Timeline | In replay, a 2 px mark on the slider shows the head. The keys list names the lanes, top to bottom |
+| Lists | The selected row scrolls into view when the selection changes on the map |
+| Panels | A 40 px header (the uppercase 12 px title and count, actions at right), an optional 32 px search, the body, and a sticky footer for actions |
+| Type | Line heights of 16, 18, 20 and 24 px for the 12, 13, 15 and 20 px sizes |
+| Alerts | Two sections, *Active* (newest first) and *Earlier*. A row: severity icon · `T+05:10` · the name · the message · Go to · acknowledge. A condition that returns within 30 s reopens its entry and counts it (`×3`). The messages: "lost: no measurement for 30 s; last measured at 11S QA …"; "unheld for 0:12"; "held by 1 of 2 for 0:10"; "not measured for 10 s"; "terrain clearance guard intervened"; "dropped: likely duplicate of T039, 40 m away" |
+| Red toast | `role="alert"`; it closes after 8 s, on Go to, or on acknowledgment |
+| Lost mark | A click opens a small card: the last measured position and its time, the last custodian, and the drop's time |
+| Orders | Orders after the playhead appear muted, marked "ahead". A branch discards the orders after it and says so in the notice line. Go to a watch area frames the area |
+| Chips | `CUSTODY` filled friendly; `SEARCH` and `HANDOVER` outlined friendly; `HIGH` outlined in text ink; `UNHELD`, `SHORT 1 OF 2` and `STALE` outlined attention; `REFUSED` outlined attention; order states neutral (`--panel-raised`); M2's `OUT OF CONTACT`, `DEGRADED` and `RELAY` neutral |
+| Cursor readout | Over the context ring it reads the ring's heights; off the map it reads `—` |
+| Trails | Each trail is joined to the track's current interpolated position; its opacity falls from 1.0 to 0.15 with sample age |
+
+## 5. Coordinates
+
+**MGRS**, with no library.
+- The ENU frame is the UTM grid offset by the tile's origin (`build_tile.py` crops in EPSG:32611). So
+  `easting = 717195 + e` and `northing = 4029385 + n`.
+- Zone 11 is 100 km set 5: its columns run J–R, so easting 7xx,xxx is Q. Odd sets start their rows at
+  A, so northing 40xx,xxx is A. The latitude band is S (32°–40° N).
+- Digits are truncated, not rounded. The ground station at (5115, 5115) reads `11S QA 2231 3450`.
+- The whole context ring lies in zone 11 and the square QA: its east edge is near 114.35° W, west of
+  zone 12's boundary at 114° W.
+
+**Latitude and longitude** come from the inverse transverse Mercator series (about 60 lines). It is
+tested against reference points that `build_tile.py` writes with `rasterio.warp.transform` (GDAL): no
+new dependency.
+
+**Grid convergence** is (λ − λ₀)·sin φ = 2.48° × sin 36.43° ≈ 1.47°. The readouts say "grid".
+
+## 6. Assets
+
+**Fonts (OD11; F8).**
+- **The files.** WOFF2 from IBM's Plex release, under `web/public/fonts/` with the OFL text. They are
+  the Latin-1 split of each face, plus the symbol and Greek splits that the code-point list needs,
+  declared with `unicode-range`.
+- **Preloading.** Three faces are preloaded: Sans 400 (body), Sans 600 (the wordmark and the custody
+  figure) and Mono 400 (the clock and IDs).
+- **No layout shift.** Metric-matched fallback faces (`size-adjust`, `ascent-override`,
+  `descent-override`; no dependency) keep the swap from moving anything. The label layer measures text
+  after `document.fonts.ready`, and measures again when a face loads.
+- **The coverage test (I-5)**, a vitest in Node:
+  - It decompresses each committed WOFF2 with `node:zlib`'s Brotli, reads the table directory, and
+    parses `cmap` (formats 4 and 12). WOFF2 does not transform `cmap`.
+  - It checks **each face** against its own role's list, never the union: the Sans faces against the
+    Sans list (Latin-1, plus — – − … → σ χ ≥ ’), and the Mono faces against the Mono list (the
+    characters of identifiers, clocks, coordinates and the timeline readout: ASCII, · × ° and −).
+  - It scans every place the UI puts text: string and template literals, JSX text, and CSS
+    `content:` values in `web/src/**` (excluding comments and tests). Each non-ASCII character must be
+    in the list of the face that renders it.
+  - Operator-typed text: the draw form's area name accepts only the Sans list's characters, and
+    refuses any other inline, with the reason. So no text the UI shows ever falls back to a system
+    font.
+  - It asserts that Plex Sans's `GSUB` still carries `tnum` after IBM's split, since the tabular
+    figures depend on it.
+- **At runtime,** a Playwright check calls CDP's `CSS.getPlatformFontsForNode` on every text node in
+  the reference scenes, and expects only the Plex families.
+
+**Context terrain (TR6; F13).**
+
+| Aspect | Value |
+|---|---|
+| Asset | A 30.72 km square centered on the tile: 768 × 768 `u16` heights at 40 m (1,179,648 B). `context.u16` with a `context.json` header, beside `tile.json` (which never names it), built by `build_tile.py --context` from the 3DEP service |
+| Why this extent | At the fit zoom, the visible stage at 1600 × 900 with the panels closed spans about 21.4 km (1,552 px at about 13.8 m/px, est.), so the ring allows 30.72 / 21.4 ≈ 1.43× of zoom-out; at 1920 × 1080, about 1.48×. Zoom-out stops at the ring's edge. On viewports wider than about 2.8:1 the fit itself would be wider than the ring, so the fit is clamped to the ring's extent too |
+| Why 40 m | About 3 px per cell at the fit zoom; dimmed, contour-free context needs nothing finer |
+| Why ≤ 1.2 MB | About 0.3 s at 30 Mbit/s, after the first frame; the default cold load stays near 4.0 MB (§8) |
+| Drawing | One mesh of at most 150,000 vertices, shaded per pixel from the 40 m heights, with the exercise area cut out. The seam takes the tile's own edge heights, so 40 m cells never crack or step against 10 m cells; a skirt backs it in 3D. It fades to the background over its outer 2 km in 3D |
+| Measurement | The file's size; its fetch in resource timing against the first frame; frame work with the ring on and off; captures at fit and at the farthest zoom-out, at 1600 × 900 and 1920 × 1080 |
+
+**Imagery (OD12; F14).**
+- **Fetching.** `build_tile.py --imagery` fetches USDA NAIP 2022 from the USGS `USGSNAIPPlus`
+  ImageServer, in tiles with retry (a 2,000 px request returned 502 in the gap study's probe).
+- **Conversion.** Rec. 709 luma of the RGB bands, a gamma of 1.5, then a remap into
+  [`terrainBase`, `terrainLit`] (so nothing goes darker than Relief).
+- **Output.** Four 2048 × 2048 single-band JPEGs at 2.5 m per pixel, written with `rasterio` (GDAL's
+  JPEG driver). The tool searches for the JPEG quality that meets about 1.5 MB, never over 1.6 MB, and
+  records the quality in `tile.json`.
+- **In the browser.** Uploaded as R8 textures: about 22 MB of GPU memory with mipmaps.
+- **The gray test.** A vitest reads each JPEG's frame header and asserts one component.
+
+## 7. Determinism and the boundaries
+
+**Determinism.**
+- The station records are an integer counter and copies. `tick % 10` is integer arithmetic; float `%`
+  stays banned.
+- The maps are `BTreeMap`s. The f64 → f32 conversion rounds identically on both targets.
+- Parity runs every scenario at full length with snapshot resume, and is never loosened.
+
+**The information boundary.**
+- Numbers, last positions and trails come only from `picture()` and `picture_renames()`: station
+  knowledge.
+- The unheld and short conditions read the custody-link layer, which in M1 is drone state (M1c
+  departure 5), as the held count already does. When M2a rebuilds the links from heartbeats, the
+  alerts follow with no change.
+- The Truth group and the ghost styling read truth, and only in the Truth lens.
+- The M1c poison tests extend: under Picture, poisoning the vehicle truth layer changes no trail, alert
+  or list row.
+
+**The content boundary.**
+- Sensing, tracking and supervision views only.
+- Vehicles stay of unknown affiliation.
+- "Lost" means a track the station dropped.
+- There is no crosshair, reticle or target box: the Fly-to icon is a navigation arrow.
+- Imagery at 2.5 m shows no identifiable vehicle or person.
+
+## 8. Budgets: how they are measured
+
+| Budget | Measured by |
+|---|---|
+| Frame p95 and long animation frames (desktop) | `perf.spec.ts`, with the probe gaining a Long Animation Frames count during 16× playback, with the panels open, a track selected and trails on, in Relief and in Imagery |
+| Label and panel updates (desktop) | The probe's `labelUpdateMs`, and a new `panelUpdateMs` around the panels' rate-limited updates |
+| Interaction | The probe's `interaction`, with new kinds: list select, alert Go to, panel switch, basemap switch (the first Imagery load reported apart) |
+| TTI, LCP, CLS | The probe, with fonts preloaded and the context after the first frame |
+| Fonts, context, imagery | `ls -l`, and resource timing |
+| Main bundle | `gzip -c dist/assets/index-*`. The base is 351,673 B of JS and 3,059 B of CSS (the review's measurement of today's dist); the ceiling is the base + 50 KB |
+| WASM | `gzip -c`; 216,323 B at M1d (Task 6a) |
+| Engine tick; snapshots | `wasm-tick.mjs`: the mean tick, and `snapshotBytes` |
+| Laptop | The owner's checklist run at M1.5a and M1.5d, if the owner chooses to run it; otherwise "not measured", as under OD5. Never gated. The layout is gated through emulated captures at 1366 × 768 and 1366 × 630 |
+
+**The default cold load (est.),** about 4.0 MB in all:
+
+| Item | Bytes |
+|---|---|
+| WASM, gzipped | 216,323 |
+| JS and CSS, gzipped | 354,732 |
+| Worker | 8,505 |
+| Tile | 2,097,152 |
+| Roads | 17,822 |
+| Context | 1,179,648 |
+| Fonts | about 120,000 |
+
+## 9. Tests and evidence
+
+**The readability suite** gains:
+1. **The slot maps** for drones, tracks and ghosts. No slot value is owned by two conditions. No symbol
+   owns the dashed stroke; only previews and pending geometry are dashed. Rendered sprites differ inside
+   the slot that tells each pair of conditions apart. M2's conditions are reserved.
+2. **The banner** at both edges: the exact text, `#007a33`, 20 px, never covered (`elementFromPoint`),
+   with its tooltip.
+3. **Font coverage** (§6): the cmap unit test and the CDP runtime check.
+4. **Label bounds.** Every label lies inside the visible stage and clear of the furniture and the
+   off-screen chevrons. Zero overlaps. In Truth, over the whole run, every untracked ghost is labeled
+   or counted in the lens bar (extending the existing hidden-alerts test, with the cover fallback).
+5. **Contrast.**
+   - `contrast.test.ts` over the new tokens.
+   - D2's `FRIENDLY_SELECTORS` test, extended to the new selectors.
+   - D3's dimmed-text check, with its pinned ghost-name limit raised from 4.17:1 to ≥ 4.5:1.
+   - axe in the new states: the list, a card with its factors open, Alerts, Orders, Layers, the replay
+     chip, Imagery, and the 1366 layout.
+6. **The imagery header** (§6).
+7. **Reference scenes** at 1366 × 768 and 1366 × 630, and in Imagery.
+8. **An honest legend.** Each swatch comes from its map element's code.
+9. **Density.** In the reference scenes, a card has at least three `[data-fact]` elements per 100 px of
+   its height.
+
+**Smoke tests.**
+- **Lists:** a row selects, and centers the entity within 400 ms; searching `T12.26` finds its number;
+  hover doesn't select.
+- **The card:** the chosen option first; Show factors opens and closes.
+- **Alerts:**
+  - a seek to a recorded drop tick shows the red entry and the lost mark, with no toast;
+  - playing across a drop raises one toast;
+  - acknowledging dims the entry and lowers the badge;
+  - a seek before the drop hides it, and a seek after shows it acknowledged;
+  - a branch before it clears the acknowledgment.
+- **Orders:** `SENT` → `AT STATION`; M1d's refusal wording; `ENDED`.
+- **Layers and basemaps:** toggles; `B` fetches the imagery once; the context loads after the first
+  frame.
+- **The time chip:** REPLAY, back to the head, and RUN COMPLETE.
+- **The cursor:** hovering the ground station reads `11S QA 2231 3450`.
+- **Trails:** equal after a seek and after playing.
+- **Keys:** every new key does what it says.
+- **The laptop:** below 1500 px, the card takes the list slot, and ↑/↓ step through entities.
+
+**Rust tests:**
+- numbers: never reused; a merge keeps the smaller; the kept number keeps its history;
+- the history: 60 whole-second samples; a drop removes it;
+- the last measured position updates only with a measurement;
+- the events are restore-invariant;
+- the summaries are unchanged except `final_digest`;
+- parity with resume, and `check_boundary.py`.
+
+**Web unit tests:**
+- MGRS, and lat/long;
+- the summary templates;
+- the alert derivation over synthetic logs: thresholds, merging, resolution, landed-tick only, preview
+  frames ignored, branch clears, no toast on a seek;
+- the orders reducer;
+- marching squares and Chaikin;
+- decoding the trail layer.
+
+**The five-second test's answers** are recorded before the visit. The controller reads them from the
+seed-1 run at T+01:00 and T+05:10 (the frame, and the Needs-attention derivation) into the M1.5d plan.
+
+**The design review** is a fresh general-purpose agent at M1.5d.
+- It gets design Appendix A, the M1.5 capture list and design §4.13.
+- It may view the private Lattice images in the session scratchpad, but never copies them or cites them
+  as repository files.
+- It scores every trait met, partial or missing, with a capture path for each verdict.
+
+**At the close,** M1.5 records:
+- a release note per slice (`docs/releases/m1-5a.md` to `m1-5d.md`);
+- one study note, `docs/study/m1-5-c2-frame.md`, covering:
+  - transverse Mercator and MGRS;
+  - marching squares and Chaikin;
+  - alert derivation as a pure function of the log;
+  - label placement under insets and obstacles;
+  - luminance and contrast math;
+  - font subsetting and layout shift;
+
+  with interview questions and answers;
+- the review agents' prompts, pointed at `web/captures/m1-5/`.
+
+## 10. Slice exit criteria
+
+Every slice must pass the standing gates:
+- Valley Watch custody ≥ 0.80;
+- parity;
+- the WASM tick;
+- `cargo test`, clippy and `check_boundary.py`;
+- the web tests and smoke;
+- the metrics check;
+- the automated readability checks.
+
+**M1.5a, Canvas and chrome.**
+- The banner, font-coverage, label-bounds and coordinate tests pass.
+- The fonts and the context are within budget.
+- TTI, LCP and CLS are within budget on the desktop.
+- The 1366 × 768 and 1366 × 630 captures show the layout rules held.
+- The captures in design §8 exist, including `a-truth-3d` (after M1d's D5) and `a-boundary-truth` (the
+  boundary against `--truth` and the contours).
+
+**M1.5b, Lists and cards.** The engine step lands first, with:
+- the §9 Rust tests;
+- parity and resume;
+- the summaries unchanged except `final_digest`;
+- an `autonomy-reviewer` pass.
+
+Then smoke passes for the lists, the card, trails after a seek, event jumps and the laptop's list-card
+turn-taking.
+
+**M1.5c, Alerts, orders and legend.**
+- The display events are restore-invariant.
+- The derivation, orders and slot-map tests pass.
+- Smoke passes for alerts, orders and layers.
+- The alert count (§3.3) is reported, and F25 and F26 are revisited if the thresholds trip.
+
+**M1.5d, Imagery and close.**
+- The imagery header test passes, and the imagery is within budget and fetched only on a switch.
+- The Imagery reference scenes pass.
+- The §8 budgets are met, or recorded under OD5.
+- The five-second test, the audit and the design review pass (design §1).
+
+## 11. Risks and honest limits
+
+| Risk | Mitigation |
+|---|---|
+| The frame drifts into open-ended polish | Gaps 1–8 only; fixed capture lists; M7 owns polish (TR7) |
+| It reads as a Lattice copy, or a generic dashboard | Design §4.13; the design review; Skein's own palette, type and words |
+| Alert fatigue, or a real loss downgraded | The alert count and its revisit rules (§3.3); red for drops only |
+| Imagery looks busy | Remapped into Relief's range; Relief is the default; the audit on Imagery scenes. It can stay off |
+| A NAIP or 3DEP service fails | Tiled fetches with retry; the assets are committed |
+| Fonts fall back, shift layout, or change label widths | The cmap test; preloading; metric-matched fallbacks; CLS gated |
+| The engine change breaks determinism | Bookkeeping only; the behavior-unchanged test; parity with resume; reviewers |
+| M2b's identity rework breaks the numbers | The M2 §11 amendment; M2b's tests keep the numbering rules |
+| The laptop is unmeasured | Emulated layout gates; the owner's optional run (OD5) |
+
+**Honest limits.**
+- **Departure 5 is inherited.** M1's links and drone activity are drone state, so the held count, the
+  unheld alerts and the Drones panel inherit it until M2a.
+- **"Likely duplicate" is a station heuristic.** The evaluator's figures in Truth remain the arbiter,
+  and §3.3 counts its misses.
+- **The lost mark is not where the symbol vanished.** It sits at the last measured position, while the
+  track's symbol coasted on before the drop. The label gives the time of the last measurement.
+- **A number follows a station track, not a vehicle.** When the station splits one track into two, the
+  new one gets a new number. A merge shows as a break in the kept number's trail.
+- **Declared vehicles are exercise metadata.** Their count is worded "at least n", as in M1.
+- **Bearings are grid bearings,** within about 1.5° of true north.
+- **The context ring is scenery.** Nothing moves there.
+- **The imagery is a 2022 grayscale still** at 2.5 m.
+- **The banner is a convention of the genre,** not a claim of status; its tooltip says so.
+- **M1.5 adds no autonomy.**
+
+## 12. Amendment texts (applied after the owner approves)
+
+M1d's Task 6c lands main §1, §3 (the M1.5 row, M7 and M8), L755, and the roadmap's M1.5, M7 and M8
+rows with its north star (its mandate). These texts do not repeat them. Everything below is the M1.5
+plan's docs task, applied after the owner approves.
+
+**The main spec.**
+1. **§4.3, frame layers.** The Operator picture gains "station track numbers, and each track's last
+   60 s at 1 Hz (M1.5 notes §2)". Events gain "transition events for alerts, and a dropped track's last
+   measured position (M1.5 notes §3)".
+2. **§5.6** adds: "Display-only context terrain and imagery sit beside the tile; the engine never reads
+   them."
+3. **§7.1** keeps its diagram as M1's, and adds: "From M1.5 the screen is the C2 frame (M1.5 design
+   §3)." The "staleness heat map (subtle tint)" line becomes "search coverage by age: M2".
+4. **§7.2.**
+   - "A frame's stroke keeps its 2525 meaning: solid is present, dashed is planned or proposed. No
+     symbol is dashed; drones, tracks and Truth ghosts use the slot maps of M1.5 design §4.5."
+   - The M2 bullet's "dashed stays handover" becomes "handover is the north-west role modifier".
+   - Add trails, the lost mark, the boundary, context terrain, the two basemaps, and the footprint
+     outline.
+5. **§7.3 to §7.6:** the lens bar, and lenses drive the lists; the card; lanes, the time chip, the
+   orders chips and jumps; §7.6 becomes "Status strip".
+6. **§8.1:** the slot-map, banner, font-coverage, label-bounds, imagery-header and restore-invariance
+   checks. **§8.2:** the rows of design §7, and the 1366 × 768 layout gated by emulated captures.
+7. **§9.**
+   - Rule 1 adds: "Imagery is luminance only; the banner's green is a marking, not a state; controls
+     use the neutral `--control`."
+   - Rule 7: "One type family, IBM Plex: Sans, with Mono for identifiers, clocks and coordinates;
+     non-letter marks are icons, not text."
+   - Rule 8 adds: "and an operator-requested camera move of at most 400 ms".
+   - Validation: the slot maps for every symbol from M1.5, and the five-second test gains "where the
+     swarm is".
+8. **§10.** The data line adds USDA NAIP imagery (public domain) and IBM Plex (OFL, self-hosted
+   files).
+9. **§2, principle 6,** adds: "A professional C2 presentation at Lattice's bar is the main goal (OD8)."
+
+**The roadmap and `CLAUDE.md`** (outside 6c's mandate):
+1. "M1d or M7: the station's coverage tint" becomes M2 (the controller's ruling).
+2. The font is decided (OD11), no longer "at M7".
+3. The M3 items that F9 brings forward (the end-of-run playback state) are marked as moved to M1.5.
+4. `CLAUDE.md` gains the M1.5 capture command, at M1.5a once captures exist.
+
+**The M2 spec.**
+1. **D15, and §9's drone-contact row:** "Handover is the north-west role modifier (M1.5 TR1); dashed
+   marks no symbol."
+2. **D25, and §9's Comms and Truth rows**, refined by the controller's ruling on F41:
+   - three independent cues: the pattern shows weakness (dotted, else solid), a chevron shows a one-way
+     link, and the width shows a bridge (3 px, else 1.5 px); a weak one-way link is dotted with its
+     chevron;
+   - Picture draws station-known links in `--link` (6.3:1 on lit terrain), and Truth draws true links
+     in `--truth` (3.3:1), never both at once.
+3. **§9's placements,** as design §6 gives them, plus:
+   - the M2 alert rows of design §4.9;
+   - a Search coverage (age) row, fed by the station's merged coverage grid once a simulated second
+     (10,609 `u16` cells: 21,218 B per send).
+4. **§8, presentation:** the white-cell panel floats at the visible stage's bottom left, with its
+   hatched frame, its lens-bar tag, its own log and the Exercise lane. It never appears in Alerts or
+   Orders.
+5. **§4.2** and the pending readout become the chips `AT STATION → RECEIVED N/M → DONE`.
+6. **§10's poison tests** extend to trails, alerts and list rows.
+7. **§11.**
+   - "5 after M1d" becomes "6 after M1.5".
+   - The station's state gains the numbers, the last measured positions and the trail history.
+   - M2b's identity changes keep the numbers: a merge keeps the older one, with its history.
+8. **§12:** the budgets are as met at M1.5.
+9. **§14:** M2a, M2c and M2d each move their conditions from reserved to live in the slot-map test.
+10. **§17, item 7:** `C` and `X` stay reserved.
+
+## 13. Sources
+
+- **Symbology:** MIL-STD-2525D: solid is present, dashed is planned or anticipated
+  (http://www.mapsymbs.com/MilStd2525D.pdf).
+- **Grids:** NGA.SIG.0012, *Universal Grids and Grid Reference Systems*†.
+- **Markings and status:**
+  - Astro UXDS, Classification & Control Markings, https://www.astrouxds.com/components/classification-markings/
+  - Astro UXDS, the Status System, https://www.astrouxds.com/patterns/status-system/
+- **Fonts:** IBM Plex under the OFL, https://github.com/IBM/plex†.
+- **Imagery and elevation:** the USGS `USGSNAIPPlus` and 3DEP Elevation ImageServers (public domain).
+- **APIs and patterns:** the Long Animation Frames API†; CDP's `CSS.getPlatformFontsForNode`†; the WOFF2
+  format†; the WAI-ARIA tabs pattern†.
+- **Repository and branch:**
+  - `docs/perf/m1/desktop.json` (`897b3cc`);
+  - M1d Task 6a (WASM, 216,323 B);
+  - `scenarios/tiles/valley-of-fire/tile.json`;
+  - `docs/metrics/valley-watch.json` (`clearance_interventions: 0`);
+  - M1d's commits `9176433`–`25e6679`;
+  - the independent review of this spec, whose measurement of the dist is used in §8.
+
+† Details are from memory or search; the link was not opened.

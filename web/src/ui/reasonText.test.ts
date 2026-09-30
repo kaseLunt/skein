@@ -1,8 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
-import type { Alternative, DecisionRecord, MissionArea, SlotId } from '../transport/types';
-import { agoText, alternativeText, areaAt, choiceOf, reasonText, searchUrgency, slotName } from './reasonText';
+import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
+import { cellCenter } from '../scene/searchGrid';
+import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
 
@@ -63,7 +64,7 @@ describe('alternatives: every row shows its factors (D12)', () => {
   test('a slot shows its factors, whose product is the score', () => {
     const hold = { slot, priority: 2, visibility: 0.8, travel: 0.9, continuity: 0.05, score: 1.512 };
     const row = alternativeText({ Hold: hold }, () => '');
-    expect(row).toEqual({ what: 'hold T12.3', factors: 'priority 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
+    expect(row).toEqual({ what: 'hold T12.3', factors: 'weight 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
     expect(hold.priority * hold.visibility * hold.travel * (1 + hold.continuity)).toBeCloseTo(hold.score, 12);
   });
 
@@ -80,12 +81,12 @@ describe('alternatives: every row shows its factors (D12)', () => {
     // A cell nobody has observed is as urgent as a cell can be: urgency 1.
     expect(alternativeText({ Search: { cell: 33, priority: 2, staleness_s: null, travel_cost: 1.5, penalty: 0.25, score: 1 / 3 } }, where)).toEqual({
       what: 'search · Junction watch',
-      factors: 'priority 2.0 × urgency 1.00 (never seen) ÷ travel 1.50 × teammate 0.25',
+      factors: 'weight 2.0 × urgency 1.00 (never seen) ÷ travel 1.50 × teammate 0.25',
     });
     // No teammate near: the factor still shows, at 1.
     expect(alternativeText({ Search: { cell: 7, priority: 1, staleness_s: 120.5, travel_cost: 2.5, penalty: 1, score: 0.1 } }, where)).toEqual({
       what: 'search · cell 7',
-      factors: 'priority 1.0 × urgency 0.25 (120 s stale) ÷ travel 2.50 × teammate 1.00',
+      factors: 'weight 1.0 × urgency 0.25 (120 s stale) ÷ travel 2.50 × teammate 1.00',
     });
   });
 
@@ -95,18 +96,41 @@ describe('alternatives: every row shows its factors (D12)', () => {
     const s = { cell: 1, priority: 2, staleness_s: 138, travel_cost: 1.65, penalty: 0.25, score: (urgency * 2) / 1.65 * 0.25 };
     expect(searchUrgency(s)).toBeCloseTo(urgency, 12);
     expect((s.priority * searchUrgency(s)!) / s.travel_cost * s.penalty).toBeCloseTo(s.score, 12);
-    expect(alternativeText({ Search: s }, () => 'x').factors).toBe('priority 2.0 × urgency 0.32 (138 s stale) ÷ travel 1.65 × teammate 0.25');
+    expect(alternativeText({ Search: s }, () => 'x').factors).toBe('weight 2.0 × urgency 0.32 (138 s stale) ÷ travel 1.65 × teammate 0.25');
     // A zero teammate factor leaves nothing to derive the urgency from.
     expect(searchUrgency({ ...s, penalty: 0, score: 0 })).toBeNull();
-    expect(alternativeText({ Search: { ...s, penalty: 0, score: 0 } }, () => 'x').factors).toBe('priority 2.0 × urgency — (138 s stale) ÷ travel 1.65 × teammate 0.00');
+    expect(alternativeText({ Search: { ...s, penalty: 0, score: 0 } }, () => 'x').factors).toBe('weight 2.0 × urgency — (138 s stale) ÷ travel 1.65 × teammate 0.00');
   });
 });
 
 /** The Rust-generated drone query: a custodian of T12.3 slot 0 whose chosen option is holding it. */
-function record(change: Partial<DecisionRecord>): DecisionRecord {
+function info(): DroneInfo {
   const raw = JSON.parse(readFileSync(new URL('../transport/fixtures/drone-info.json', import.meta.url), 'utf8')) as unknown;
-  return { ...decodeDroneInfo(raw).record, ...change };
+  return decodeDroneInfo(raw);
 }
+
+function record(change: Partial<DecisionRecord>): DecisionRecord {
+  return { ...info().record, ...change };
+}
+
+describe('the speed readout (cold visitor #9)', () => {
+  test('a custodian stopped at its goal hovers at its observation point, and says so', () => {
+    // The fixture's custodian flies at 5 m/s toward its goal, 141 m away.
+    const flying = info();
+    expect(speedText(flying)).toEqual({ text: '5 m/s', title: null });
+    // At its goal (within a metre, as the engine stops) and stopped: the 0 is its true speed.
+    const at = { ...flying, pos: { ...flying.command!.goal, u: flying.pos.u }, vel: { e: 0.2, n: -0.1, u: 0.4 } };
+    const hovering = speedText(at);
+    expect(hovering.text).toBe('0 m/s · hovering at its observation point');
+    expect(hovering.title).toMatch(/^Watches .* from the observation point its latest allocation round chose/);
+    expect(speedText({ ...at, record: { ...at.record, activity: 'Handover' } }).text).toBe('0 m/s · hovering at its observation point');
+    // Stopped short of its goal (turning back through zero), or a searcher stopped: no reason claimed.
+    const short = { ...at, pos: { ...at.pos, e: at.pos.e + AT_GOAL_M + 0.5 } };
+    expect(speedText(short)).toEqual({ text: '0 m/s', title: null });
+    expect(speedText({ ...at, record: { ...at.record, activity: 'Search' } })).toEqual({ text: '0 m/s', title: null });
+    expect(speedText({ ...at, command: null })).toEqual({ text: '0 m/s', title: null });
+  });
+});
 
 const holdOther: Alternative = { Hold: { slot: { track: { origin: 7, seq: 1 }, index: 1 }, priority: 1, visibility: 0.5, travel: 0.6, continuity: 0, score: 0.3 } };
 const searchCell: Alternative = { Search: { cell: 4711, priority: 2, staleness_s: null, travel_cost: 2.5, penalty: 1, score: 0.4 } };
@@ -152,5 +176,73 @@ describe('the chosen option against the drone now', () => {
       current: false,
       note: 'Changed since that round: it now holds T12.3',
     });
+  });
+});
+
+describe('the WHY list: the choice first, options another drone holds set apart, look-alike rows told apart (cold visitor #3)', () => {
+  const t = (origin: number, seq: number, index = 0): SlotId => ({ track: { origin, seq }, index });
+  const hold = (slot: SlotId, score: number): Alternative => ({ Hold: { slot, priority: 1, visibility: score, travel: 1, continuity: 0, score } });
+  const search = (cell: number, staleness_s: number | null, score: number): Alternative => ({
+    Search: { cell, priority: 2, staleness_s, travel_cost: 1.6, penalty: 0.25, score },
+  });
+  const claim = (holder: number, slot: SlotId) => ({ holder, slot, bid: 1, tick: 0 });
+  // A 100 m grid, 103 columns, as Valley Watch's; the drone stands where D31 stood at 10:54.
+  const grid = { cols: 103, rows: 103, cell_m: 100 };
+  const place = { where: () => 'Junction watch', center: (cell: number) => cellCenter(cell, grid), from: { e: 2620.5, n: 4682.5 } };
+  const rows = (r: DecisionRecord, me: number) => {
+    const { options, held } = whyRows(r, me, choiceOf(r), place);
+    const line = (w: WhyRow) => `${w.chosen ? '▸ ' : ''}${w.what}${w.heldBy === null ? '' : ` · held by D${w.heldBy}`} ${w.score.toFixed(2)}`;
+    return { options: options.map(line), held: held.map(line) };
+  };
+
+  test("D37 at 03:48: its choice on top; the better option D1 holds, apart and marked", () => {
+    const r = record({
+      activity: 'Custody',
+      slot: t(15, 0),
+      alternatives: [hold(t(30, 4), 0.89), hold(t(15, 0), 0.66), { Search: { cell: 1, priority: 1, staleness_s: null, travel_cost: 1.54, penalty: 1, score: 0.65 } }],
+      chosen: 1,
+      claims: [claim(1, t(30, 4)), claim(37, t(15, 0))],
+    });
+    expect(rows(r, 37)).toEqual({
+      options: ['▸ hold T15.0 0.66', 'search · Junction watch 0.65'],
+      held: ['hold T30.4 · held by D1 0.89'],
+    });
+  });
+
+  test('D31 at 10:54: two search rows in one area name their place and staleness; the slot D7 holds stands apart', () => {
+    const r = record({
+      activity: 'Search',
+      slot: null,
+      alternatives: [hold(t(12, 28, 1), 1.27), search(5486, 157.4, 0.1023), search(5384, 147.4, 0.1021)],
+      chosen: 1,
+      claims: [claim(20, t(12, 28)), claim(7, t(12, 28, 1))],
+    });
+    expect(rows(r, 31)).toEqual({
+      options: ['▸ search · Junction watch · 680 m N, 157 s stale 0.10', 'search · Junction watch · 610 m N, 147 s stale 0.10'],
+      held: ['hold T12.28 slot 1 · held by D7 1.27'],
+    });
+  });
+
+  test('a lone search row keeps its plain name; the rest follow best first; a chosen slot another drone now claims stays on top', () => {
+    const r = record({
+      activity: 'Handover',
+      slot: t(12, 3),
+      alternatives: [search(9, null, 0.9), hold(t(12, 3), 0.5), hold(t(4, 4), 0.7)],
+      chosen: 1,
+      claims: [claim(8, t(12, 3))],
+    });
+    expect(rows(r, 5)).toEqual({ options: ['▸ hold T12.3 · held by D8 0.50', 'search · Junction watch 0.90', 'hold T4.4 0.70'], held: [] });
+    // Nothing chosen this round: best first.
+    expect(rows({ ...r, chosen: null }, 5).options[0]).toBe('search · Junction watch 0.90');
+  });
+
+  test('a place is its distance and compass point from the drone', () => {
+    const o = { e: 0, n: 0 };
+    expect([bearingText(o, { e: 0, n: 600 }), bearingText(o, { e: 900, n: 900 }), bearingText(o, { e: -1500, n: 0 }), bearingText(o, { e: 10, n: -2345 })]).toEqual([
+      '600 m N',
+      '1.3 km NE',
+      '1.5 km W',
+      '2.3 km S',
+    ]);
   });
 });

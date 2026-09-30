@@ -4,21 +4,23 @@ import type { AreaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
-import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
-  KEY,
   type LabelState,
   type Pooled,
   addAreaLabels,
+  clickTarget,
   collectLabels,
   labelSwitches,
+  labelTarget,
   newLabelState,
   placeLabels,
   pooled,
   writeLabels,
 } from './LabelLayer';
+import { KEY, KEY_SPAN } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
 
@@ -66,7 +68,7 @@ function scene(list: Mark[]): Marks {
 function labelsOf(st: LabelState, kind: keyof typeof KEY): { key: number; text: LabelText }[] {
   const out: { key: number; text: LabelText }[] = [];
   for (let i = 0; i < st.b.count; i++) {
-    if (st.keys[i] >= KEY[kind] && st.keys[i] < KEY[kind] + 1e10) out.push({ key: st.keys[i], text: st.texts[i]! });
+    if (st.keys[i] >= KEY[kind] && st.keys[i] < KEY[kind] + KEY_SPAN) out.push({ key: st.keys[i], text: st.texts[i]! });
   }
   return out;
 }
@@ -89,6 +91,108 @@ function frame(
   collectLabels(st, m, tier, f, now, w, h);
   placeLabels(st, w, h);
 }
+
+describe('a click on a label (C5)', () => {
+  test('selects the drone or track it names, and for a badge the drone nearest the click', () => {
+    const st = newLabelState(measure);
+    const searchers = [0, 1, 2, 3, 4].map((k) => drone(k + 20, 500 + 12 * k, 400, ACTIVITY_CODE.Search));
+    const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), track(2, 17, 400, 300, true), ...searchers]);
+    frame(st, m, 'mid', 0);
+    const centre = (kind: keyof typeof KEY) => {
+      const i = Array.from(st.keys.subarray(0, st.b.count)).findIndex((k) => k >= KEY[kind] && k < KEY[kind] + KEY_SPAN);
+      expect(st.b.slot[i], kind).toBeGreaterThanOrEqual(0);
+      return [st.b.x[i] + st.b.w[i] / 2, st.b.y[i] + st.b.h[i] / 2] as const;
+    };
+    expect(labelTarget(st, m, ...centre('drone'))).toEqual({ kind: 'drone', id: 5 });
+    expect(labelTarget(st, m, ...centre('track'))).toEqual({ kind: 'track', origin: 2, seq: 17 });
+    const [bx, by] = centre('badge');
+    const nearest = searchers.reduce((a, b) => (Math.hypot(b.x - bx, b.y - by) < Math.hypot(a.x - bx, a.y - by) ? b : a));
+    expect(labelTarget(st, m, bx, by)).toEqual({ kind: 'drone', id: nearest.a });
+    // Off every label: nothing (the stage then picks the symbol, or clears).
+    expect(labelTarget(st, m, 790, 590)).toBeNull();
+  });
+
+  test('a badge selects one of the drones it stands for, never a labelled drone nearer the click', () => {
+    const st = newLabelState(measure);
+    // Five searchers badged at the middle tier; a custodian, labelled, just below where the badge sits.
+    const searchers = [0, 1, 2, 3, 4].map((k) => drone(k + 20, 500 + 12 * k, 400, ACTIVITY_CODE.Search));
+    const m = scene([...searchers, drone(30, 612, 432, ACTIVITY_CODE.Custody)]);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const [bx, by] = [st.b.x[i] + st.b.w[i] / 2, st.b.y[i] + st.b.h[i] / 2];
+    // The custodian stands nearer the badge's centre than any searcher does.
+    expect(Math.hypot(612 - bx, 432 - by)).toBeLessThan(Math.min(...searchers.map((s) => Math.hypot(s.x - bx, s.y - by))));
+    expect(labelTarget(st, m, bx, by)).toEqual({ kind: 'drone', id: 24 });
+  });
+
+  test("a badge picks from its own screen bucket, never a drone of the next one inside the box round its drones", () => {
+    const st = newLabelState(measure);
+    // Three searchers in the 96 px bucket from (480, 384), and a fourth just over its right edge (x 576
+    // starts the next bucket): inside the box round the three, which their symbols widen past the edge.
+    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 566, 450, ACTIVITY_CODE.Search)];
+    const m = scene([...own, drone(30, 577, 405, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'mid', 0);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
+    // Right of the box (548–578 × 380–480), level with its centre.
+    expect([st.b.x[i], st.b.y[i]]).toEqual([584, 421]);
+    // At the badge's top-left corner, drone 30 is the nearest drone of all, but not the badge's.
+    const [cx, cy] = [584, 421];
+    expect(Math.hypot(577 - cx, 405 - cy)).toBeLessThan(Math.min(...own.map((d) => Math.hypot(d.x - cx, d.y - cy))));
+    expect(labelTarget(st, m, cx, cy)).toEqual({ kind: 'drone', id: 22 });
+  });
+});
+
+describe('what a click selects (P8): the symbol under the pointer, then a label, then the nearest symbol', () => {
+  test('a symbol an alert label covers is still selected by a click on it', () => {
+    // A handover drone boxed in by searchers edge to edge: its alert label finds no free slot, and
+    // covers symbols rather than hide (`COVER_PRIORITY`).
+    const list: Mark[] = [drone(1, 400, 300, ACTIVITY_CODE.Handover)];
+    for (let dx = -120; dx <= 120; dx += 24) {
+      for (let dy = -100; dy <= 100; dy += 20) if (dx !== 0 || dy !== 0) list.push(drone(100 + list.length, 400 + dx, 300 + dy, ACTIVITY_CODE.Search));
+    }
+    const st = newLabelState(measure);
+    const m = scene(list);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(KEY.drone + 1);
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const [lx0, ly0, lx1, ly1] = [st.b.x[i], st.b.y[i], st.b.x[i] + st.b.w[i], st.b.y[i] + st.b.h[i]];
+    // A searcher the label covers, and a point on both.
+    const e = cellOf('drone-search') * 4;
+    const covered = list.findIndex(
+      (d, k) => k > 0 && d.x + EXTENTS[e] < lx1 && d.x + EXTENTS[e + 2] > lx0 && d.y + EXTENTS[e + 1] < ly1 && d.y + EXTENTS[e + 3] > ly0,
+    );
+    expect(covered).toBeGreaterThan(0);
+    const d = list[covered];
+    const px = (Math.max(lx0, d.x + EXTENTS[e]) + Math.min(lx1, d.x + EXTENTS[e + 2])) / 2;
+    const py = (Math.max(ly0, d.y + EXTENTS[e + 1]) + Math.min(ly1, d.y + EXTENTS[e + 3])) / 2;
+    // The label names the handover drone there, but the symbol drawn under the pointer wins.
+    expect(labelTarget(st, m, px, py)).toEqual({ kind: 'drone', id: 1 });
+    expect(clickTarget(st, m, px, py, 14)).toEqual({ kind: 'drone', id: d.a });
+  });
+
+  test('a label wins over a symbol only within the pick radius, and the radius picks where neither is under the pointer', () => {
+    // D5 is labelled right of its symbol; a lone searcher, unlabelled, stands just below the label.
+    const st = newLabelState(measure);
+    const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(9, 236, 221, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'mid', 0);
+    const i = st.keys.indexOf(KEY.drone + 5);
+    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 212 px edge.
+    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([218, 191, 22, 18]);
+    expect(labelsOf(st, 'drone')).toHaveLength(1);
+    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 211 px).
+    expect(clickTarget(st, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 5 });
+    // Inside the searcher's symbol, 3 px below the label: the symbol.
+    expect(clickTarget(st, m, 236, 212, 14)).toEqual({ kind: 'drone', id: 9 });
+    // Off every label and symbol, 14 px right of the searcher: the radius picks it.
+    expect(clickTarget(st, m, 250, 221, 14)).toEqual({ kind: 'drone', id: 9 });
+    // Nothing near: nothing (the click clears the selection).
+    expect(clickTarget(st, m, 600, 500, 14)).toBeNull();
+    // Without the label layer (none mounted), the radius alone.
+    expect(clickTarget(null, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 9 });
+  });
+});
 
 describe('what the label layer keeps clear (D17)', () => {
   test("each symbol's obstacle is its drawn extent, halo included, and the selected one's reaches its ring", () => {
@@ -286,25 +390,33 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
     expect(host.dataset.hiddenHigh).toBe('1');
   });
 
-  test('a dimmed label is drawn at 40 %, written only when that changes', () => {
+  test('a dimmed label dims its words (the dim class) on a pill that stays whole, and its leader to 40 %, written only when that changes (D3b)', () => {
     const writes = { n: 0 };
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
     const st = newLabelState(measure);
     const one = scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]);
+    const dimmed = () => ({
+      el: pool[0].el.style.opacity ?? '',
+      dim: (pool[0].el as unknown as { classes: Record<string, boolean> }).classes.dim ?? false,
+      line: pool[0].line.style.opacity ?? '',
+    });
     frame(st, one, 'mid', 0);
     writeLabels(st, pool, host, 'mid');
-    expect(pool[0].el.style.opacity ?? '').toBe('');
+    expect(dimmed()).toEqual({ el: '', dim: false, line: '' });
     frame(st, one, 'mid', 1, { kind: 'drone', id: 5 });
     writeLabels(st, pool, host, 'mid');
-    expect(pool[0].el.style.opacity).toBe(String(DIM));
+    // Not the whole label at 40 %, which left its words at 3.4:1, nor its pill, which let the map's
+    // lines through: the class dims only the words, to DIM_LABEL_TEXT (app.css, readability.test.ts);
+    // the leader line dims as a symbol.
+    expect(dimmed()).toEqual({ el: '', dim: true, line: String(DIM) });
     writes.n = 0;
     frame(st, one, 'mid', 2, { kind: 'drone', id: 5 });
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBe(0);
     frame(st, one, 'mid', 3);
     writeLabels(st, pool, host, 'mid');
-    expect(pool[0].el.style.opacity).toBe('');
+    expect(dimmed()).toEqual({ el: '', dim: false, line: '' });
   });
 });
 
@@ -516,18 +628,18 @@ describe('mission area labels (spec §7.5)', () => {
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
-    const scenario = [{ text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false }];
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    const scenario = [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }];
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
     const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true }];
-    expect(areaFrame(drawn)).toEqual(['Junction watch · P2', 'North arm · pending']);
+    expect(areaFrame(drawn)).toEqual(['Junction watch · P1', 'North arm · pending']);
     // The same list again reuses its label texts: nothing is made per frame.
     const texts = labelsOf(st, 'area').map((l) => l.text);
     areaFrame(drawn);
     expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
     expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
     // Applied: its priority in place of pending. After a seek back before it: gone.
-    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P2', 'North arm · P2']);
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P2']);
+    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P1', 'North arm · P2']);
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
     // Off the stage: not labelled.
     expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0, pending: false }])).toEqual([]);
   });
@@ -538,7 +650,7 @@ describe('mission area labels (spec §7.5)', () => {
     addAreaLabels(
       st,
       [
-        { text: 'Junction watch · P2', e: 500, n: 500, u: 0, pending: false },
+        { text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false },
         { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true },
       ],
       mapCamera(),
