@@ -830,6 +830,7 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evaluator::Churn;
     use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
     use skein_autonomy::search::Coverage;
@@ -2053,19 +2054,37 @@ mod tests {
 
     #[test]
     fn churn_is_counted_from_the_timelines_custody_events() {
-        let mut s = custody_sim(1);
-        let mut events = 0;
+        // Crossing seed 141: T4.0 flips at ticks 166 and 408 (a chain) while T4.2 changes hands
+        // between its first two transfers, so a key other than the operator track each event
+        // names changes the counts. Replaying the events, keyed as they name it, must give the
+        // evaluator's count exactly.
+        let mut s = custody_sim(141);
+        let mut replay = Churn::default();
         for _ in 0..3000 {
             s.step();
-            events += s
-                .drain_events()
-                .iter()
-                .filter(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
-                .count() as u64;
+            for e in s.drain_events() {
+                if let EventKind::Custody {
+                    drone,
+                    track,
+                    from: Some(from),
+                } = e.kind
+                {
+                    replay.transfer(e.tick, track, from, drone);
+                }
+            }
         }
+        let held = s
+            .state
+            .evaluator
+            .vehicles()
+            .iter()
+            .map(|v| v.held_ticks)
+            .sum();
         let c = s.evaluation().churn;
-        assert_eq!(c.transfers, events);
+        assert_eq!(c, replay.summary(held, DT));
         assert_eq!(c.transfers, s.metrics().custody_transfers);
+        // If a behavior change removes these, pick a seed that still flips and chains.
+        assert!(c.flips > 0 && c.chains > 0, "{c:?}");
         assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
 }

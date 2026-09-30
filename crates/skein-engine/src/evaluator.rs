@@ -80,16 +80,21 @@ pub const CROWDED_M: f64 = 100.0;
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
 
-/// Churn windows (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`). A flip
-/// reverses its track's previous transfer within 30 s; a rapid transfer follows it within 60 s; a
-/// sub-second one within 1 s.
+/// Churn windows (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`), over
+/// `gap`, the ticks since the same track's previous transfer:
+/// - a flip reverses that transfer within 30 s, inclusive: `gap <= FLIP_TICKS`;
+/// - a rapid transfer follows it within 60 s, exclusive: `gap < RAPID_TICKS`;
+/// - a sub-second one follows it within 1 s, exclusive, and not in the same tick:
+///   `0 < gap < SUB_SECOND_TICKS`. A same-tick one has `gap == 0`.
 pub const FLIP_TICKS: u64 = 300;
 pub const RAPID_TICKS: u64 = 600;
 pub const SUB_SECOND_TICKS: u64 = 10;
 
 /// Custody transfers, counted per operator track: the track a win's custody link names, as the
-/// timeline's custody events name it. Never by the winner's own slot identity, which diverges across
-/// nodes.
+/// timeline's custody events name it, not the winner's own slot identity, which diverges across
+/// nodes. When the winner's track links to no operator track, the event names, and the count is
+/// keyed by, the winner's slot identity instead (`Sim::display_events`). That was measured at 1 of
+/// 3,921 transfers on Valley Watch, seeds 1–20.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Churn {
     /// Per track: its last transfer's tick, from and to, and how many alternating transfers end there.
@@ -849,5 +854,51 @@ mod tests {
             (7, 4, 1, 1, 2, 1)
         );
         assert_eq!(s.per_held_vehicle_minute, Some(0.7));
+    }
+
+    #[test]
+    fn churn_keeps_each_tracks_history_apart() {
+        // Two tracks' transfers interleave. Each flip is found against its own track's previous
+        // transfer: one key for both tracks would find no flip, and one more rapid transfer.
+        let (t1, t2) = (id(1, 0), id(2, 0));
+        let mut c = Churn::default();
+        for (tick, track, from, to) in [
+            (100, t1, 3, 4),
+            (150, t2, 5, 6),
+            (200, t1, 4, 3),
+            (250, t2, 6, 5),
+        ] {
+            c.transfer(tick, track, from, to);
+        }
+        let s = c.summary(0, DT);
+        assert_eq!((s.transfers, s.rapid, s.flips), (4, 2, 2));
+        assert_eq!(s.per_held_vehicle_minute, None);
+    }
+
+    #[test]
+    fn churn_windows_hold_a_flip_at_300_ticks_but_not_301_and_exclude_their_other_bounds() {
+        // One track per boundary: transferred at tick 1000, then again `gap` ticks later, back to
+        // its first holder (`back`) or on to a third drone.
+        let cases = [
+            (1, SUB_SECOND_TICKS - 1, false),
+            (2, SUB_SECOND_TICKS, false),
+            (3, FLIP_TICKS, true),
+            (4, FLIP_TICKS + 1, true),
+            (5, RAPID_TICKS - 1, false),
+            (6, RAPID_TICKS, false),
+        ];
+        let mut c = Churn::default();
+        for &(t, _, _) in &cases {
+            c.transfer(1000, id(t, 0), 3, 4);
+        }
+        for &(t, gap, back) in &cases {
+            c.transfer(1000 + gap, id(t, 0), 4, if back { 3 } else { 5 });
+        }
+        let s = c.summary(0, DT);
+        // Sub-second: 9 ticks, not 10. Flip: 300 ticks, not 301. Rapid: every gap but 600.
+        assert_eq!(
+            (s.sub_second, s.flips, s.rapid, s.same_tick, s.chains),
+            (1, 1, 5, 0, 0)
+        );
     }
 }
