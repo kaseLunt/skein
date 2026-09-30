@@ -15,7 +15,7 @@ use skein_autonomy::Track;
 use skein_autonomy::track::assign::assign;
 use skein_model::geom::Vec2;
 use skein_model::linalg;
-use skein_model::msg::TrackId;
+use skein_model::msg::{NodeId, TrackId};
 use skein_model::stats::mean_bounds_95;
 use std::collections::BTreeMap;
 
@@ -79,6 +79,78 @@ pub const CROWDED_M: f64 = 100.0;
 /// Upper edges of the age (s) and position-error (m) histogram bins; a last bin holds the rest.
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
+
+/// Churn windows (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`). A flip
+/// reverses its track's previous transfer within 30 s; a rapid transfer follows it within 60 s; a
+/// sub-second one within 1 s.
+pub const FLIP_TICKS: u64 = 300;
+pub const RAPID_TICKS: u64 = 600;
+pub const SUB_SECOND_TICKS: u64 = 10;
+
+/// Custody transfers, counted per operator track: the track a win's custody link names, as the
+/// timeline's custody events name it. Never by the winner's own slot identity, which diverges across
+/// nodes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Churn {
+    /// Per track: its last transfer's tick, from and to, and how many alternating transfers end there.
+    last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)>,
+    transfers: u64,
+    rapid: u64,
+    sub_second: u64,
+    same_tick: u64,
+    flips: u64,
+    chains: u64,
+}
+
+impl Churn {
+    /// Account one transfer of `track` from `from` to `to` at `tick`.
+    pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+        self.transfers += 1;
+        let mut run = 1;
+        if let Some(&(at, a, b, prev)) = self.last.get(&track) {
+            let gap = tick - at;
+            self.same_tick += u64::from(gap == 0);
+            self.sub_second += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+            self.rapid += u64::from(gap < RAPID_TICKS);
+            if gap <= FLIP_TICKS && a == to && b == from {
+                (self.flips, run) = (self.flips + 1, prev + 1);
+                self.chains += u64::from(run == 3);
+            }
+        }
+        self.last.insert(track, (tick, from, to, run));
+    }
+
+    /// The counts, with transfers per held vehicle-minute over `held_ticks` vehicle-ticks.
+    pub fn summary(&self, held_ticks: u64, dt: f64) -> ChurnSummary {
+        let minutes = held_ticks as f64 * dt / 60.0;
+        ChurnSummary {
+            transfers: self.transfers,
+            per_held_vehicle_minute: (minutes > 0.0).then(|| self.transfers as f64 / minutes),
+            rapid: self.rapid,
+            sub_second: self.sub_second,
+            same_tick: self.same_tick,
+            flips: self.flips,
+            chains: self.chains,
+        }
+    }
+}
+
+/// Custody churn as `skein run` reports it. It counts:
+/// - flips, a → b → a within 30 s;
+/// - chains of three or more alternating transfers;
+/// - transfers within 1 s (a cascade), and in the same tick (a double win, counted twice in
+///   `transfers`);
+/// - `rapid`, within 60 s.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChurnSummary {
+    pub transfers: u64,
+    pub per_held_vehicle_minute: Option<f64>,
+    pub rapid: u64,
+    pub sub_second: u64,
+    pub same_tick: u64,
+    pub flips: u64,
+    pub chains: u64,
+}
 
 /// One vehicle's true ground position and velocity, and whether it is inside a mission area.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -159,6 +231,7 @@ pub struct Evaluator {
     nees_maneuver: NeesAccumulator,
     error: Histogram,
     age: Histogram,
+    churn: Churn,
 }
 
 impl Default for CustodyRule {
@@ -204,6 +277,11 @@ impl Evaluator {
 
     pub fn vehicles(&self) -> &[VehicleRecord] {
         &self.vehicles
+    }
+
+    /// Account a custody transfer the timeline shows (`EventKind::Custody` with a displaced holder).
+    pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+        self.churn.transfer(tick, track, from, to);
     }
 
     /// Account one tick. `picture` is the operator picture in identity order, as the ground
@@ -361,6 +439,9 @@ impl Evaluator {
             nees_maneuvering: NeesSummary::of(&self.nees_maneuver),
             position_error_m: HistogramSummary::of(&self.error, &ERROR_EDGES_M),
             track_age_s: HistogramSummary::of(&self.age, &AGE_EDGES_S),
+            churn: self
+                .churn
+                .summary(self.vehicles.iter().map(|v| v.held_ticks).sum(), dt),
             vehicles,
         }
     }
@@ -472,6 +553,7 @@ pub struct Evaluation {
     pub position_error_m: HistogramSummary,
     /// Age of every operator track since its last contributing measurement, s.
     pub track_age_s: HistogramSummary,
+    pub churn: ChurnSummary,
     pub vehicles: Vec<VehicleSummary>,
 }
 
@@ -737,5 +819,35 @@ mod tests {
         assert_eq!((s.vehicles[2].swaps, s.vehicles[2].crowded_swaps), (1, 0));
         assert_eq!((s.vehicles[3].swaps, s.vehicles[3].crowded_swaps), (1, 0));
         assert_eq!((s.swaps, s.crowded_swaps), (4, 2));
+    }
+
+    #[test]
+    fn churn_counts_flips_chains_and_fast_transfers_per_track() {
+        let (t1, t2) = (TrackId { origin: 1, seq: 0 }, TrackId { origin: 2, seq: 0 });
+        let mut c = Churn::default();
+        for (tick, track, from, to) in [
+            (100, t1, 3, 4),
+            (200, t1, 4, 3),
+            (250, t1, 3, 4),
+            (255, t1, 4, 5),
+            (255, t1, 4, 6),
+            (1000, t2, 7, 8),
+            (1700, t1, 6, 4),
+        ] {
+            c.transfer(tick, track, from, to);
+        }
+        let s = c.summary(6000, DT);
+        assert_eq!(
+            (
+                s.transfers,
+                s.rapid,
+                s.sub_second,
+                s.same_tick,
+                s.flips,
+                s.chains
+            ),
+            (7, 4, 1, 1, 2, 1)
+        );
+        assert_eq!(s.per_held_vehicle_minute, Some(0.7));
     }
 }

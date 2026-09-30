@@ -264,3 +264,16 @@ fn the_custody_check_averages_seeds_in_order_against_the_threshold() {
     assert!(c.passed);
     assert!(!check_custody(&bundle, 3, 1.01).passed);
 }
+
+#[test]
+fn check_custody_reports_churn_per_seed() {
+    let mut b = crossing_bundle();
+    b.scenario.duration_s = 120.0;
+    let c = check_custody(&Arc::new(b), 2, 0.0);
+    assert!(
+        c.seeds
+            .iter()
+            .all(|s| s.churn.rapid <= s.churn.transfers && s.churn.flips <= s.churn.transfers)
+    );
+    assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
+}

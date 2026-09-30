@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "ebc30bc6493ca0549fb226904355d4e4755497bac395bf6f987bb4a16ebf10e0",
+  "final_digest": "36c574ce09a7c259193f2a885bb779acd505ea1d554c5a7535a2d5259a4b224f",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -165,6 +165,15 @@
         0,
         0
       ]
+    },
+    "churn": {
+      "transfers": 0,
+      "per_held_vehicle_minute": 0.0,
+      "rapid": 0,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 0,
+      "chains": 0
     },
     "vehicles": [
       {

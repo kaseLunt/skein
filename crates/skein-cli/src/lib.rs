@@ -5,7 +5,7 @@ pub mod fixtures;
 
 use serde::Serialize;
 use skein_engine::DT;
-use skein_engine::evaluator::{CUSTODY_RULE, CustodyRule, Evaluation};
+use skein_engine::evaluator::{CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
@@ -271,6 +271,7 @@ pub fn ridge_world(height_m: f64) -> Result<ScenarioBundle, CliError> {
 pub struct SeedCustody {
     pub seed: u64,
     pub custody_fraction: f64,
+    pub churn: ChurnSummary,
 }
 
 /// The mean custody fraction over seeds `1..=seeds`, run to each scenario's full duration, under
@@ -293,9 +294,11 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
         for _ in 0..ticks {
             sim.step();
         }
+        let evaluation = sim.evaluation();
         SeedCustody {
             seed,
-            custody_fraction: sim.evaluation().custody_fraction,
+            custody_fraction: evaluation.custody_fraction,
+            churn: evaluation.churn,
         }
     });
     let mean = seeds.iter().map(|s| s.custody_fraction).sum::<f64>() / seeds.len().max(1) as f64;

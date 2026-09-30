@@ -577,7 +577,8 @@ impl Sim {
     }
 
     /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
-    /// the station step and the drones' custody wins. Presentation only, like frames.
+    /// the station step and the drones' custody wins. Presentation only, like frames. Custody
+    /// transfers also feed the evaluator's churn count, which nothing reads back.
     fn display_events(&mut self, t: u64) {
         let picture = self.state.station.picture();
         let renames = self.state.station.picture_renames();
@@ -619,6 +620,16 @@ impl Sim {
                 from,
             });
         }
+        for e in &out {
+            if let EventKind::Custody {
+                drone,
+                track,
+                from: Some(from),
+            } = e.kind
+            {
+                self.state.evaluator.transfer(t, track, from, drone);
+            }
+        }
         self.events.extend(out);
     }
 }
@@ -626,8 +637,9 @@ impl Sim {
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
-/// kept apart, as patches).
-const SNAPSHOT_FORMAT: u32 = 5;
+/// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats,
+/// the link cache, station contact and evaluator series).
+const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -2032,8 +2044,28 @@ mod tests {
         .unwrap();
         let err = custody_sim(6).load_snapshot(&old).unwrap_err().to_string();
         assert!(
-            err.contains("snapshot format 4 is not supported (expected 5)"),
+            err.contains(&format!(
+                "snapshot format 4 is not supported (expected {SNAPSHOT_FORMAT})"
+            )),
             "{err}"
         );
+    }
+
+    #[test]
+    fn churn_is_counted_from_the_timelines_custody_events() {
+        let mut s = custody_sim(1);
+        let mut events = 0;
+        for _ in 0..3000 {
+            s.step();
+            events += s
+                .drain_events()
+                .iter()
+                .filter(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
+                .count() as u64;
+        }
+        let c = s.evaluation().churn;
+        assert_eq!(c.transfers, events);
+        assert_eq!(c.transfers, s.metrics().custody_transfers);
+        assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
 }

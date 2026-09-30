@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "f64487ed6e0c3e11d1630c2e736006bd16b62a4a09c8c20786e0f8bd977cf126",
+  "final_digest": "d165c3b5ac064a481ce4fd5505e2c18a61da911fc1219f5b7c0e65946c23c986",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -175,6 +175,15 @@
         126,
         1
       ]
+    },
+    "churn": {
+      "transfers": 0,
+      "per_held_vehicle_minute": 0.0,
+      "rapid": 0,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 0,
+      "chains": 0
     },
     "vehicles": [
       {

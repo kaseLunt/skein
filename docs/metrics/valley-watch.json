@@ -2,7 +2,7 @@
   "scenario": "Valley Watch — Valley of Fire, NV",
   "seed": 1,
   "ticks": 12000,
-  "final_digest": "9d58d00cd67087ad3ade97cd68966071647afe5c227893e4b8cafbde18371d01",
+  "final_digest": "745133fde3b5f6ea1b3a5eaeab55d6e2158d94fb038f33694628f20736fc17b4",
   "drones": 50,
   "vehicles": 12,
   "metrics": {
@@ -259,6 +259,15 @@
         0,
         0
       ]
+    },
+    "churn": {
+      "transfers": 262,
+      "per_held_vehicle_minute": 1.2597567034763515,
+      "rapid": 176,
+      "sub_second": 33,
+      "same_tick": 16,
+      "flips": 20,
+      "chains": 3
     },
     "vehicles": [
       {
