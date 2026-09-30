@@ -6,6 +6,7 @@ import { MARK } from '../src/scene/marks';
 import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
+import { holdNotices } from './notices';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -166,10 +167,14 @@ interface HudStore {
 test('@capture the HUD, the timeline and its marks, the keys, a notice and the loading screen', async ({ page }) => {
   test.setTimeout(240_000);
   mkdirSync(OUT, { recursive: true });
-  // The loading screen, the first thing a visitor sees: the terrain heights are held back so it stays up.
+  // The loading screen, the first thing a visitor sees: the terrain heights are held back until it
+  // is taken, so it stays up however long the steps to the screenshot take (a fixed 3 s, on a slow
+  // machine, could let it go first).
   await page.setViewportSize({ width: 1600, height: 900 });
+  let letGo = () => {};
+  const taken = new Promise<void>((resolve) => (letGo = resolve));
   const hold = async (route: import('@playwright/test').Route) => {
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    await taken;
     // The page may have moved on by then (the next navigation cancels the request).
     await route.continue().catch(() => undefined);
   };
@@ -179,6 +184,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   await page.waitForTimeout(1000);
   console.log(`loading: "${await page.getByTestId('loading').innerText()}"`);
   await page.screenshot({ path: join(OUT, 'loading.png') });
+  letGo();
   await page.context().unroute('**/height.u16', hold);
 
   await openAt(page, 3100);
@@ -344,6 +350,8 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     return { origin: l[k.LINK.origin], seq: l[k.LINK.seq] };
   }, K);
   const input = trackPriorityInput(track, true);
+  // Held (`holdNotices`): the notice clears itself after 4 s, which a screenshot on a slow machine can outlast.
+  await holdNotices(page);
   await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
   await page.getByTestId('toast').waitFor();
   await page.waitForTimeout(300);

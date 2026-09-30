@@ -10,6 +10,7 @@ import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
+import { holdNotices } from './notices';
 
 type Vec2 = { e: number; n: number };
 type PatrolInput = { SetPatrolArea: { center: Vec2; radius: number } };
@@ -22,7 +23,6 @@ interface TestDroneInfo {
 
 interface TestStore {
   subscribe(cb: (state: ReturnType<TestStore['getState']>, prev: ReturnType<TestStore['getState']>) => void): () => void;
-  setState(partial: Partial<ReturnType<TestStore['getState']>>): void;
   getState(): {
     curr: {
       tick: number;
@@ -74,8 +74,6 @@ interface TestStore {
     /** Start and seek landings (`receiveFrame`). */
     seeks: number;
     toast: string | null;
-    /** Sets the jump line's notice; `null` clears it. */
-    showJump(note: string | null): void;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -180,16 +178,22 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     return { stage: await box('stage'), strip: await box('event-strip'), slider, note: await box('jump-notice') };
   };
   const before = await boxes();
+  // Held (`holdNotices`), so the boxes after are measured with the notice showing, and a notice the
+  // jump put over the stage would still be there to count, on a machine of any pace.
+  const release = await holdNotices(page);
   await page.keyboard.press(']');
   // The jump says what it landed on (C6), in the timeline's own line: outside the stage, where it can
   // hide no label, and in space kept for it, so nothing moves when it shows (review Minor 2).
   const note = page.getByTestId('jump-notice');
   await expect(note).toHaveText(/^Jumped to \d\d:\d\d · \S/);
+  const said = (await note.textContent())!;
   await expect(note).toHaveAttribute('role', 'status');
   const after = await boxes();
+  await expect(note).toHaveText(said);
   expect(after.note.y, 'the notice lies below the stage').toBeGreaterThanOrEqual(after.stage.y + after.stage.height);
   expect(after).toEqual(before);
   expect(await page.getByTestId('toast').count(), 'no notice over the stage').toBe(0);
+  await release();
   await page.waitForFunction((t) => (window.__skeinStore.getState().curr?.tick ?? 0) > t - 30, detection);
   const next = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
   expect(next).toBeLessThanOrEqual(detection);
@@ -226,16 +230,9 @@ test("the strip's hover tip and the jump notice never show together in their sha
   test.setTimeout(90_000);
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  // A notice clears itself after NOTICE_MS (4 s), which CI's round trips below can outlast (each
-  // waits out a frame drawn in software): the store keeps it, so the test sees the tip hide it.
-  await page.evaluate(() => {
-    const show = window.__skeinStore.getState().showJump;
-    window.__skeinStore.setState({
-      showJump: (note) => {
-        if (note !== null) show(note);
-      },
-    });
-  });
+  // A notice clears itself after 4 s, which CI's round trips below can outlast (each waits out a
+  // frame drawn in software): held, so the test sees the tip hide it.
+  await holdNotices(page);
   await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
@@ -830,10 +827,13 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // One ghost per true vehicle.
   await expect.poll(async () => (await kinds()).ghosts).toBe(12);
-  // View as needs a selected drone: without one the key changes nothing, and a notice says why.
+  // View as needs a selected drone: without one the key changes nothing, and a notice says why, held
+  // (`holdNotices`) past the checks between, which CI's pace can make longer than its 4 s.
+  const release = await holdNotices(page);
   await page.keyboard.press('3');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
+  await release();
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
@@ -1025,7 +1025,9 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   // The engine's reason in the operator's words: the form's parts, no input or field names (#10).
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the outline needs at least 3 points, found 2');
   // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
-  // it, rather than it pending for ever (I2).
+  // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
+  // checks between it and its own, which CI's pace can make longer than its 4 s.
+  await holdNotices(page);
   const end = await page.evaluate(async (input) => {
     const s = window.__skeinStore.getState();
     await s.seek(s.session!.durationTicks);
@@ -1402,6 +1404,8 @@ test('after an input, the look-ahead covers the run, and a seek that lands on it
     });
     await page.goto(`/?scenario=/test-ridges.json&seed=1${query}`);
     await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+    // A notice the look-ahead's failure shows is held, so the check at the end still finds it.
+    await holdNotices(page);
     const scheduled = await page.evaluate(
       async ({ from, input }) => {
         const s = window.__skeinStore.getState();

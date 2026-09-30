@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { PRIORITY } from '../src/ui/labels';
+import { holdNotices } from './notices';
 
 /*
  * Screenshots of what M1d changes on screen, for the controller and reviewers (opt-in):
@@ -87,12 +88,16 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^track:/);
   await page.waitForTimeout(600);
   await shot(page, 'label-click');
+  // The notice clears itself after 4 s, which the two screenshots can outlast on a slow machine: held
+  // (`holdNotices`) until they are taken, then let go before the keys list.
+  const release = await holdNotices(page);
   await page.keyboard.press('[');
   // In the timeline's own line, under the slider beside the event buttons, clear of the stage.
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
   await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
+  await release();
   await page.keyboard.press('?');
   await expect(page.getByTestId('marks-legend')).toBeVisible();
   await shot(page, 'keys-legend');
@@ -144,6 +149,8 @@ test('@capture close-out: a drawing under way when the run ends stops and says w
   // About 20 s here: it seeks Valley Watch to a second before the end with no look-ahead.
   test.setTimeout(180_000);
   await openAt(page, 11990);
+  // Held (`holdNotices`): the notice clears itself after 4 s, which the steps to the screenshot can outlast on a slow machine.
+  await holdNotices(page);
   await page.keyboard.press('w');
   await page.mouse.click(700, 300);
   await page.mouse.click(800, 300);
@@ -204,6 +211,9 @@ test('@capture close-out: View as says what its lighter ground means (#5)', asyn
 test('@capture close-out: the jump notice and the hover tip take turns in their line (rule 4)', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1800);
+  // Held (`holdNotices`): the notice clears itself after 4 s, which the screenshot and the walk to a
+  // mark can outlast on a slow machine; the tip then hides it, as it does any notice.
+  await holdNotices(page);
   await page.keyboard.press('[');
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to /);
   const line = { x: 0, y: 800, width: 1600, height: 100 };
