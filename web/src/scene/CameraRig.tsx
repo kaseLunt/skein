@@ -31,7 +31,7 @@ import {
   standardLens,
 } from './cameraMath';
 import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls } from './controls';
-import { type Square, contextRange, footprintInto, ringClamp, ringMaxMpp, ringSquare } from './contextRing';
+import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 
 /** Map → 3D is an arrival; 3D → map a soft return (design direction §8). */
@@ -56,9 +56,6 @@ export const view = {
    */
   footprint: new Float64Array(16),
 };
-/** `view.footprint`'s two levels, as views made once. */
-const FOOT_LOW = view.footprint.subarray(0, 8);
-const FOOT_HIGH = view.footprint.subarray(8, 16);
 
 function reducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
@@ -310,25 +307,9 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     }
     if (!tr.running) settleControls(rig.shown === 'map' ? map : orbit);
     if (!tr.running && rig.shown === 'map' && rig.ring) {
-      // The canvas never shows past the context ring (R5): zoom in about the canvas's centre, then move back, as far as it
-      // must, for the ground under its corners at the lowest and the highest level it reaches (a tilted map sees them apart).
-      ortho.updateMatrixWorld();
-      const fp = view.footprint;
-      footprintInto(ortho, rig.low, FOOT_LOW);
-      footprintInto(ortho, rig.high, FOOT_HIGH);
-      // About the canvas's centre on the ground: the middle of the corners' diagonal.
-      const c = ringClamp(fp, (fp[0] + fp[4]) / 2, (fp[1] + fp[5]) / 2, rig.ring, rig.clamp);
-      if (c.scale > 1 || c.de !== 0 || c.dn !== 0) {
-        ortho.zoom *= c.scale;
-        ortho.updateProjectionMatrix();
-        map.target.x += c.de;
-        map.target.z -= c.dn;
-        ortho.position.x += c.de;
-        ortho.position.z -= c.dn;
-        ortho.updateMatrixWorld();
-        footprintInto(ortho, rig.low, FOOT_LOW);
-        footprintInto(ortho, rig.high, FOOT_HIGH);
-      }
+      // The canvas never shows past the context ring (R5): zoom in, then move back, as far as it must, for the ground under
+      // its corners at the lowest and the highest level it reaches (a tilted map sees them apart), fitted in this frame.
+      clampToRing(ortho, map.target, rig.ring, rig.low, rig.high, view.footprint, rig.clamp);
     }
     const onMap = rig.shown === 'map' && !tr.running;
     const camera = onMap ? ortho : persp;

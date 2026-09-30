@@ -1,15 +1,17 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, test, vi } from 'vitest';
+import * as THREE from 'three';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { frameLayout } from '../ui/layout';
 import { buildTerrainGeometry } from './Terrain';
 import { LIFT_M, boundarySegments } from './boundaryLines';
-import { MAP_HEIGHT_M, TOP_DOWN, fitPose, frameStage, newPose, placeMap, stageCameras } from './cameraMath';
+import { MAP_HEIGHT_M, MAP_MAX_TILT, TOP_DOWN, fitPose, frameStage, newPose, placeMap, stageCameras } from './cameraMath';
 import {
   type ContextTerrain,
   MAX_RING_VERTICES,
   SKIRT_M,
   boundaryGround,
+  clampToRing,
   contextNormals,
   contextProblem,
   footprintInto,
@@ -29,6 +31,26 @@ const TILE_HEIGHTS = Uint16Array.from({ length: 1024 * 1024 }, (_, i) => i % 102
 const RING = ringSquare(TILE);
 /** The ring's grid vertices: every crossing of its 386 lines each way, but the 128 × 128 strictly inside the tile. */
 const GRID = 386 * 386 - 128 * 128;
+
+/** The map camera on a `width × height` canvas at `mpp` m per px over (e, n) at `u`, tilted `polar` and turned `azimuth`. */
+function mapCamera(e: number, n: number, u: number, polar: number, azimuth: number, mpp: number, width: number, height: number): THREE.OrthographicCamera {
+  const { ortho, persp } = stageCameras();
+  frameStage(ortho, persp, width, height);
+  const pose = newPose();
+  Object.assign(pose, { target: [e, u, -n], distance: MAP_HEIGHT_M, polar, azimuth });
+  placeMap(ortho, pose, mpp);
+  ortho.updateMatrixWorld();
+  return ortho;
+}
+
+/** How far the farthest point of `fp` (e, n pairs) lies past the ring, m; 0 inside. */
+function pastRing(fp: ArrayLike<number>): number {
+  let most = 0;
+  for (let k = 0; k + 1 < fp.length; k += 2) {
+    most = Math.max(most, RING.e0 - fp[k], fp[k] - RING.e1, RING.n0 - fp[k + 1], fp[k + 1] - RING.n1);
+  }
+  return most;
+}
 
 function context(cols = 768, fill = 3000): ContextTerrain {
   return {
@@ -255,20 +277,67 @@ describe('the context ring (design §4.4 TR6, F13)', () => {
     expect(ringMaxMpp(RING, 1552, 744)).toBeCloseTo(30680 / 1552, 9);
     const out = { scale: 0, de: 0, dn: 0 };
     // A footprint 40 km wide about the tile's centre: zoom in by 40,000 / 30,680, and nothing to move.
-    ringClamp(Float64Array.of(-14885, -9000, 25115, -9000, 25115, 19230, -14885, 19230), 5115, 5115, RING, out);
+    ringClamp(Float64Array.of(-14885, -9000, 25115, -9000, 25115, 19230, -14885, 19230), RING, out);
     expect([out.scale, out.de, out.dn].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([Math.round((40000 / 30680) * 1e6) / 1e6, 0, 0]);
-    ringClamp(Float64Array.of(0, 0, 10000, 0, 10000, 5000, 0, 5000), 5000, 2500, RING, out);
+    ringClamp(Float64Array.of(0, 0, 10000, 0, 10000, 5000, 0, 5000), RING, out);
     expect(out).toEqual({ scale: 1, de: 0, dn: 0 });
     // 1 km past the east edge: back by 1 km.
-    ringClamp(Float64Array.of(11455, 0, 21455, 0, 21455, 5000, 11455, 5000), 16455, 2500, RING, out);
+    ringClamp(Float64Array.of(11455, 0, 21455, 0, 21455, 5000, 11455, 5000), RING, out);
     expect(out).toEqual({ scale: 1, de: -1000, dn: 0 });
   });
 
   test('keeps every footprint it is given inside: on a tilted map, the canvas at the ground’s lowest and highest levels', () => {
     const out = { scale: 0, de: 0, dn: 0 };
     // Inside at one level, 500 m past the north edge at the other: back by 500 m.
-    ringClamp(Float64Array.of(0, 0, 10000, 0, 10000, 5000, 0, 5000, 0, 15455, 10000, 15455, 10000, 20955, 0, 20955), 5000, 10000, RING, out);
+    ringClamp(Float64Array.of(0, 0, 10000, 0, 10000, 5000, 0, 5000, 0, 15455, 10000, 15455, 10000, 20955, 0, 20955), RING, out);
     expect(out).toEqual({ scale: 1, de: 0, dn: -500 });
+  });
+
+  test('one clamp fits a tilted, turned map at both levels: each level zooms about its own centre (Task 8 review M2)', () => {
+    // At the farthest zoom-out, turned 0.6 rad and tilted 30°, well east of the centre, over ground from 300 to 1,500 m:
+    // on a tilted map the two levels' centres stand 693 m apart, so zooming in moves their corners about different points.
+    const ortho = mapCamera(11115, 7115, 800, MAP_MAX_TILT, 0.6, ringMaxMpp(RING, 1552, 744), 1552, 744);
+    const fp = new Float64Array(16);
+    const levels = () => {
+      ortho.updateMatrixWorld();
+      footprintInto(ortho, 300, fp.subarray(0, 8));
+      footprintInto(ortho, 1500, fp.subarray(8, 16));
+    };
+    levels();
+    expect(pastRing(fp), 'it starts well past the ring').toBeGreaterThan(1000);
+    // As the camera rig applies it: zoom in by the scale, then move camera and target alike.
+    const c = ringClamp(fp, RING, { scale: 0, de: 0, dn: 0 });
+    expect(c.scale).toBeGreaterThan(1.1);
+    ortho.zoom *= c.scale;
+    ortho.updateProjectionMatrix();
+    ortho.position.x += c.de;
+    ortho.position.z -= c.dn;
+    levels();
+    expect(pastRing(fp), 'm past the ring after one clamp').toBeLessThan(1e-6);
+  });
+
+  test("the camera rig's clamp moves camera and target alike until the canvas fits, in the one frame, and says so; a second moves nothing", () => {
+    const ortho = mapCamera(11115, 7115, 800, MAP_MAX_TILT, 0.6, ringMaxMpp(RING, 1552, 744), 1552, 744);
+    const target = new THREE.Vector3(11115, 800, -7115);
+    const offset = ortho.position.clone().sub(target);
+    const [fp, out] = [new Float64Array(16), { scale: 0, de: 0, dn: 0 }];
+    expect(clampToRing(ortho, target, RING, 300, 1500, fp, out)).toBe(true);
+    // What it leaves in `fp` is the footprint the camera now shows, at both levels, inside the ring.
+    const after = new Float64Array(16);
+    footprintInto(ortho, 300, after, 0);
+    footprintInto(ortho, 1500, after, 8);
+    expect(Array.from(fp)).toEqual(Array.from(after));
+    expect(pastRing(fp)).toBeLessThan(1e-6);
+    expect(ortho.position.clone().sub(target).distanceTo(offset)).toBeLessThan(1e-9);
+    // Converged: nothing is left for a later frame, which rendering on demand might never draw.
+    const zoom = ortho.zoom;
+    expect(clampToRing(ortho, target, RING, 300, 1500, fp, out)).toBe(false);
+    expect(ortho.zoom).toBe(zoom);
+    // Well inside, north up: nothing moves.
+    const inside = mapCamera(5115, 5115, 800, TOP_DOWN, 0, 10, 1552, 744);
+    const x = inside.position.x;
+    expect(clampToRing(inside, new THREE.Vector3(5115, 800, -5115), RING, 300, 1500, fp, out)).toBe(false);
+    expect(inside.position.x).toBe(x);
   });
 
   test("the canvas's footprint on the map is the ground its four corners show", () => {

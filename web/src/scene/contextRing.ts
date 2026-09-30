@@ -284,41 +284,113 @@ export function ringMaxMpp(ring: Square, width: number, height: number): number 
 const [near, far] = [new THREE.Vector3(), new THREE.Vector3()];
 
 /**
- * The ground under the canvas's four corners at the level `level`, m, into `out` (e0, n0, …, e3, n3: bottom left, bottom
- * right, top right, top left): the canvas's footprint on the map, whose orthographic camera, straight down or tilted, looks
- * along parallel rays. `camera`'s matrices must be current. Allocates nothing.
+ * The ground under the canvas's four corners at the level `level`, m, into `out` from `at` (e0, n0, …, e3, n3: bottom
+ * left, bottom right, top right, top left): the canvas's footprint on the map, whose orthographic camera, straight down or
+ * tilted, looks along parallel rays. `camera`'s matrices must be current. Allocates nothing.
  */
-export function footprintInto(camera: THREE.Camera, level: number, out: Float64Array): Float64Array {
+export function footprintInto(camera: THREE.Camera, level: number, out: Float64Array, at = 0): Float64Array {
   for (let k = 0; k < 4; k++) {
-    const [x, y] = [k === 1 || k === 2 ? 1 : -1, k >= 2 ? 1 : -1];
+    const x = k === 1 || k === 2 ? 1 : -1;
+    const y = k >= 2 ? 1 : -1;
     near.set(x, y, -1).unproject(camera);
     far.set(x, y, 1).unproject(camera);
     const t = (level - near.y) / (far.y - near.y);
-    out[k * 2] = near.x + (far.x - near.x) * t;
-    out[k * 2 + 1] = -(near.z + (far.z - near.z) * t);
+    out[at + k * 2] = near.x + (far.x - near.x) * t;
+    out[at + k * 2 + 1] = -(near.z + (far.z - near.z) * t);
   }
   return out;
 }
 
-/**
- * How to keep the canvas inside the ring (R5), into `out`: `scale` ≥ 1 zooms in about (`centreE`, `centreN`), the ground
- * drawn at the canvas's centre, until every point of `fp` (e, n pairs: the footprint, at one level or several) fits, then
- * (de, dn), m, moves the view so that they lie inside. Allocates nothing.
- */
-export function ringClamp(fp: ArrayLike<number>, centreE: number, centreN: number, ring: Square, out: { scale: number; de: number; dn: number }): { scale: number; de: number; dn: number } {
-  let [e0, e1, n0, n1] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (let k = 0; k + 1 < fp.length; k += 2) {
-    e0 = Math.min(e0, fp[k]);
-    e1 = Math.max(e1, fp[k]);
-    n0 = Math.min(n0, fp[k + 1]);
-    n1 = Math.max(n1, fp[k + 1]);
-  }
-  const need = Math.max((e1 - e0) / (ring.e1 - ring.e0), (n1 - n0) / (ring.n1 - ring.n0));
-  const scale = need > 1 + 1e-9 ? need : 1;
-  const [s0, s1] = [centreE + (e0 - centreE) / scale, centreE + (e1 - centreE) / scale];
-  const [t0, t1] = [centreN + (n0 - centreN) / scale, centreN + (n1 - centreN) / scale];
-  out.scale = scale;
-  out.de = s0 < ring.e0 ? ring.e0 - s0 : s1 > ring.e1 ? ring.e1 - s1 : 0;
-  out.dn = t0 < ring.n0 ? ring.n0 - t0 : t1 > ring.n1 ? ring.n1 - t1 : 0;
+/** Level `level`'s footprint in `fp` (`footprintInto`'s corners, 8 values a level) along `axis` (0 east, 1 north): its centre, the middle of its diagonal, where the camera's axis meets that level, and its extent. */
+function levelSpan(fp: ArrayLike<number>, level: number, axis: number, out: { centre: number; lo: number; hi: number }): { centre: number; lo: number; hi: number } {
+  const o = level * 8 + axis;
+  out.centre = (fp[o] + fp[o + 4]) / 2;
+  out.lo = Math.min(fp[o], fp[o + 2], fp[o + 4], fp[o + 6]);
+  out.hi = Math.max(fp[o], fp[o + 2], fp[o + 4], fp[o + 6]);
   return out;
+}
+
+const [spanA, spanB] = [{ centre: 0, lo: 0, hi: 0 }, { centre: 0, lo: 0, hi: 0 }];
+
+/**
+ * How to keep the canvas inside the ring (R5), into `out`, for its footprint `fp` at one level or several (`footprintInto`'s
+ * four corners, 8 values a level): `scale` ≥ 1 zooms in until every level fits, then (de, dn), m, moves the view so that
+ * they lie inside. An orthographic zoom shrinks each level's corners about that level's own centre, where the camera's
+ * axis meets it; on a tilted map those stand apart, so a level's far side and another's near side span their centres'
+ * distance plus their reaches shrunk by the scale, and the scale is the least that fits every such pair in the ring's side
+ * (Task 8 review M2). So one clamp fits exactly. Allocates nothing.
+ */
+export function ringClamp(fp: ArrayLike<number>, ring: Square, out: { scale: number; de: number; dn: number }): { scale: number; de: number; dn: number } {
+  const levels = fp.length >> 3;
+  let need = 1;
+  for (let axis = 0; axis < 2; axis++) {
+    const side = axis === 0 ? ring.e1 - ring.e0 : ring.n1 - ring.n0;
+    for (let a = 0; a < levels; a++) {
+      const far = levelSpan(fp, a, axis, spanA);
+      for (let b = 0; b < levels; b++) {
+        const near = levelSpan(fp, b, axis, spanB);
+        const reach = far.hi - far.centre + (near.centre - near.lo);
+        const room = side - (far.centre - near.centre);
+        // Centres farther apart than the ring's side no zoom can bring in: the move alone does what it can.
+        if (reach > 0 && room > 0) need = Math.max(need, reach / room);
+      }
+    }
+  }
+  const scale = need > 1 + 1e-9 ? need : 1;
+  out.scale = scale;
+  for (let axis = 0; axis < 2; axis++) {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let l = 0; l < levels; l++) {
+      const s = levelSpan(fp, l, axis, spanA);
+      lo = Math.min(lo, s.centre + (s.lo - s.centre) / scale);
+      hi = Math.max(hi, s.centre + (s.hi - s.centre) / scale);
+    }
+    const r0 = axis === 0 ? ring.e0 : ring.n0;
+    const r1 = axis === 0 ? ring.e1 : ring.n1;
+    const d = lo < r0 ? r0 - lo : hi > r1 ? r1 - hi : 0;
+    if (axis === 0) out.de = d;
+    else out.dn = d;
+  }
+  return out;
+}
+
+/** A move the clamp leaves undone, m: far under a pixel at the closest zoom (0.5 m per px), and above rounding. */
+export const CLAMP_EPS_M = 1e-6;
+/** How many times the clamp looks again at its own move in one frame, at most: it fits after one (`ringClamp`). */
+const CLAMP_PASSES = 3;
+
+/**
+ * Keep the map's canvas inside the ring (R5), tilted or turned: zoom the map camera `ortho` in, and move it and its controls'
+ * `target` alike, as far as they must (`ringClamp`), for the ground under the canvas's corners at the lowest and the highest
+ * level it reaches (`low`, `high`). Then look again in the same frame until it fits, so nothing is left for a later frame,
+ * which rendering on demand may never draw (Task 8 review M2). Leaves the footprint the camera shows at both levels in
+ * `fp` (`footprintInto`: 16 values, `low` first) and its matrices current. Returns whether it moved the camera, so the
+ * caller can ask for another frame. Allocates nothing.
+ */
+export function clampToRing(
+  ortho: THREE.OrthographicCamera,
+  target: THREE.Vector3,
+  ring: Square,
+  low: number,
+  high: number,
+  fp: Float64Array,
+  out: { scale: number; de: number; dn: number },
+): boolean {
+  let moved = false;
+  for (let pass = 0; ; pass++) {
+    ortho.updateMatrixWorld();
+    footprintInto(ortho, low, fp, 0);
+    footprintInto(ortho, high, fp, 8);
+    const c = ringClamp(fp, ring, out);
+    const fits = c.scale === 1 && Math.abs(c.de) <= CLAMP_EPS_M && Math.abs(c.dn) <= CLAMP_EPS_M;
+    if (fits || pass === CLAMP_PASSES) return moved;
+    ortho.zoom *= c.scale;
+    ortho.updateProjectionMatrix();
+    target.x += c.de;
+    target.z -= c.dn;
+    ortho.position.x += c.de;
+    ortho.position.z -= c.dn;
+    moved = true;
+  }
 }
