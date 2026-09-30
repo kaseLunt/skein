@@ -8,6 +8,10 @@ Writes <out>/<id>/tile.json, height.u16, roads.json, preview.png and stats.json.
 
     python tools/terrain/build_tile.py --id red-rock --name "Red Rock, NV" --lat 36.14 --lon -115.47 --out build/tiles
     python tools/terrain/build_tile.py --candidates tools/terrain/candidates.json --out build/tiles
+
+Writes GDAL's latitude and longitude of points over a tile's context ring, which web/src/ui/mgrs.ts is tested against:
+
+    python tools/terrain/build_tile.py --reference-points scenarios/tiles/valley-of-fire/tile.json --out web/src/ui/fixtures/utm-reference.json
 """
 from __future__ import annotations
 
@@ -34,6 +38,8 @@ ROAD_COLORS = {"primary": (255, 214, 102), "secondary": (240, 190, 90), "local":
 MIN_COMPONENT_M = 1000.0
 SNAP_M = 1.0
 USER_AGENT = "skein-terrain-pipeline/0.1"
+CONTEXT_CELL_M = 40.0
+CONTEXT_SIZE = 768  # 30.72 km of 40 m cells: three tiles wide (M1.5 design §4.4, TR6)
 
 
 def utm_epsg(lat: float, lon: float) -> tuple[int, int]:
@@ -303,6 +309,24 @@ def stats(heights: np.ndarray, graph: dict) -> dict:
     }
 
 
+def ring_half_m(tile: dict) -> float:
+    """Half the context ring's side between its outermost samples, m: 1.5 tiles less half a ring cell."""
+    return 1.5 * tile["cols"] * tile["cell_m"] - CONTEXT_CELL_M / 2.0
+
+
+def reference_points(tile: dict) -> list[dict]:
+    """ENU points over the context ring with GDAL's latitude and longitude: web/src/ui/mgrs.ts is tested against them."""
+    from rasterio.warp import transform
+
+    prov = tile["provenance"]
+    half, centre = ring_half_m(tile), (tile["cols"] - 1) * tile["cell_m"] / 2.0
+    steps = (-1.0, -0.5, 0.0, 0.5, 1.0)
+    points = [(centre + de * half, centre + dn * half) for de in steps for dn in steps]
+    lons, lats = transform(f"EPSG:{prov['epsg']}", "EPSG:4326",
+                           [prov["origin_easting"] + e for e, _ in points], [prov["origin_northing"] + n for _, n in points])
+    return [{"e": e, "n": n, "lat": lat, "lon": lon} for (e, n), lat, lon in zip(points, lats, lons)]
+
+
 def build(tile_id: str, name: str, lat: float, lon: float, out_dir: Path) -> dict:
     frame = tile_frame(lat, lon)
     heights = fetch_dem(frame)
@@ -362,13 +386,26 @@ def write_summary(out_dir: Path, results: list[dict]) -> Path:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--candidates", type=Path)
     parser.add_argument("--id")
     parser.add_argument("--name")
     parser.add_argument("--lat", type=float)
     parser.add_argument("--lon", type=float)
+    parser.add_argument("--reference-points", type=Path, metavar="TILE_JSON",
+                        help="write GDAL's latitude and longitude of points over the tile's context ring to --out (a JSON file)")
     args = parser.parse_args(argv)
+    if args.reference_points:
+        if args.out is None:
+            parser.error("--reference-points needs --out FILE")
+        tile = json.loads(args.reference_points.read_text(encoding="utf-8"))
+        doc = {"epsg": tile["provenance"]["epsg"], "source": "rasterio.warp.transform (GDAL), tools/terrain/build_tile.py --reference-points",
+               "points": reference_points(tile)}
+        # LF on any platform: the fixture is committed as generated.
+        args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+        return 0
+    if args.out is None:
+        parser.error("give --out")
     if args.candidates:
         entries = json.loads(args.candidates.read_text(encoding="utf-8"))
     elif args.id and args.lat is not None and args.lon is not None:

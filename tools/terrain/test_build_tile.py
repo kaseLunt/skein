@@ -1,4 +1,5 @@
 """Offline tests for the tile pipeline (no network)."""
+import importlib.util
 import math
 import unittest
 
@@ -64,6 +65,24 @@ class HillshadeTest(unittest.TestCase):
         self.assertEqual(shade.shape, (32, 32))
         self.assertEqual(shade.dtype, np.uint8)
         self.assertGreater(int(shade.max()), int(shade.min()))
+
+
+VALLEY = {"cols": 1024, "rows": 1024, "cell_m": 10.0, "provenance": {"epsg": 32611, "origin_easting": 717195.0, "origin_northing": 4029385.0}}
+HAS_RASTERIO = importlib.util.find_spec("rasterio") is not None
+
+
+class ReferencePointsTest(unittest.TestCase):
+    def test_the_ring_spans_three_tiles_between_its_outermost_samples(self):
+        self.assertEqual(bt.ring_half_m(VALLEY), 15340.0)
+
+    # GDAL's transform, through rasterio: the tile builder's own dependency, absent where only these offline tests run.
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_points_cover_the_ring_and_lie_near_the_tile(self):
+        points = bt.reference_points(VALLEY)
+        self.assertEqual((len(points), min(p["e"] for p in points), max(p["n"] for p in points)), (25, -10225.0, 20455.0))
+        for p in points:
+            self.assertAlmostEqual(p["lat"], 36.43, delta=0.2)
+            self.assertAlmostEqual(p["lon"], -114.52, delta=0.2)
 
 
 if __name__ == "__main__":
