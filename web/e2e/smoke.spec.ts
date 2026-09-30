@@ -163,10 +163,11 @@ test('loads the test world, renders and simulates without errors', async ({ page
 });
 
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
-  // About 24 s here (22.4 to 24.8 s over three runs at 1500 × 720, as at 1280 × 720 before): it seeks Valley Watch
-  // 3,100 ticks, then steps the timeline through frames drawn in software; the first eleven tests ran 4.4× slower on CI
-  // (run 36648384394), so about 105 s, and 136 s at the 5.5× frame-bound tests show, 76 % of the 180 s.
-  test.setTimeout(180_000);
+  // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
+  // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
+  // in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -256,10 +257,11 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 });
 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
-  // About 9.2 s here with the tip checked at both ends of the strip, 4 s of it the seek to 1,800 (which the machine's
-  // load can stretch several times over), the rest frames drawn in software: at the 5.5× CI showed for such a test and a
-  // 1.6 margin, 81 s, so 90 s.
-  test.setTimeout(90_000);
+  // About 11.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): the tip checked at both ends of the strip after a seek to 1,800. The larger canvas and the
+  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 11.4 s
+  // × 5.5 × 1.6 = 101 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(11_400 * 5.5 * 1.6)));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // A notice clears itself after 4 s, which CI's round trips below can outlast (each waits out a
@@ -342,8 +344,11 @@ test("the strip's hover tip and the jump notice never show together in their sha
 });
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
-  // About 16 s here: it seeks Valley Watch 3,100 ticks and waits out the strip; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 18.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. The larger canvas and the
+  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 18.4 s
+  // × 5.5 × 1.6 = 162 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(18_400 * 5.5 * 1.6)));
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -635,8 +640,11 @@ test('the event log, the drone view and operator inputs work through the worker'
 });
 
 test('symbols are drawn for the fleet and the picture, and a click selects a drone', async ({ page }) => {
-  // About 11.5 s here, nearly all frames drawn in software, one per input and query: CI ran it 5.5× slower.
-  test.setTimeout(120_000);
+  // About 15.8 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): nearly all of it frames drawn in software, one per input and query. The larger canvas and
+  // the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so
+  // 15.8 s × 5.5 × 1.6 = 140 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(15_800 * 5.5 * 1.6)));
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -716,8 +724,11 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
 test('in the reference scenes no two labels overlap or touch, every alert keeps its label, and the selected drone shows its altitude', async ({
   page,
 }) => {
-  // About 25 s here: it seeks Valley Watch through three scenes in two lenses; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 25.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch through three scenes in two lenses. The larger canvas and the context
+  // ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 25.1 s × 5.5 ×
+  // 1.6 = 221 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(25_100 * 5.5 * 1.6)));
   // 1600 × 900: the default framing shows the middle tier (13.6 m per px).
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
@@ -811,8 +822,11 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
 });
 
 test('the panel explains a selected custodian and inspects the track it holds', async ({ page }) => {
-  // About 15 s here: it seeks Valley Watch 3,100 ticks, then reads a drone's panel and its track's; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 16.5 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks, then reads a drone's card and its track's. The larger
+  // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
+  // on CI, so 16.5 s × 5.5 × 1.6 = 146 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(16_500 * 5.5 * 1.6)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -888,8 +902,11 @@ test('the panel explains a selected custodian and inspects the track it holds', 
 });
 
 test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
-  // About 14 s here: it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 16.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses. The larger canvas
+  // and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI,
+  // so 16.1 s × 5.5 × 1.6 = 142 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(16_100 * 5.5 * 1.6)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -971,10 +988,12 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
 });
 
 test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
-  // The longest end-to-end test: it seeks 3,100 ticks from the start, then plays until each input
-  // applies. About 20 s here, with the refused name's checks; frames drawn in software run ~5.5× slower on CI, and
-  // 20.2 s × 5.5 × 1.6 = 178 s.
-  test.setTimeout(180_000);
+  // About 27.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): the longest end-to-end test, it seeks 3,100 ticks, then plays until each input applies
+  // (25.9 s at most in Task 8's runs, 27.7 s in Task 1's: the larger). The larger canvas and the context ring make
+  // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 27.7 s × 5.5 × 1.6 = 244
+  // s.
+  test.setTimeout(Math.max(60_000, Math.ceil(27_700 * 5.5 * 1.6)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1165,9 +1184,11 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
-  // About 14 s here, most of it 90 display frames of Valley Watch at 16×, drawn in software
-  // headless; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 19.6 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): most of it 90 display frames of Valley Watch at 16×. The larger canvas and the context ring
+  // make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 19.6 s × 5.5 × 1.6
+  // = 173 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(19_600 * 5.5 * 1.6)));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => {
@@ -1234,8 +1255,11 @@ test('a paused jump shows the fleet of the tick it lands on as the clock moves, 
 });
 
 test('a click on a label selects what it names, and a press on one still pans the map', async ({ page }) => {
-  // About 17 s here: it seeks Valley Watch 3,100 ticks from the start; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 16.0 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks from the start. The larger canvas and the context ring
+  // make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 16.0 s × 5.5 × 1.6
+  // = 141 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(16_000 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -1800,9 +1824,11 @@ test('with the Plex files blocked, the frame falls back to its metric-matched fa
 });
 
 test('the classification banner at both edges: its words and green, 20 px, over everything, with its tooltip (OD10)', async ({ page }) => {
-  // About 5.5 s here alone (2.8 s in the suite); frames drawn in software run ~5.5× slower on CI, so 5.5 s × 5.5 × 1.6 =
-  // 48 s, under the 60 s floor.
-  test.setTimeout(60_000);
+  // About 8.6 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite timing,
+  // pre-flight M4): a load and the banner read with the keys list open and with a notice. The larger canvas and the
+  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 8.6 s
+  // × 5.5 × 1.6 = 76 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(8_600 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1366, height: 630 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -1849,9 +1875,11 @@ test('the classification banner at both edges: its words and green, 20 px, over 
 });
 
 test('the map under the docked card: a click in it keeps the selection, a drag across it pans and selects nothing, the wheel over it leaves the zoom', async ({ page }) => {
-  // About 12.4 s here, most of it frames drawn in software, one per input and query; they run ~5.5× slower on CI, so
-  // 12.4 s × 5.5 × 1.6 = 110 s.
-  test.setTimeout(110_000);
+  // About 14.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): most of it frames drawn in software, one per input and query. The larger canvas and the
+  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 14.7 s
+  // × 5.5 × 1.6 = 130 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(14_700 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
@@ -1916,9 +1944,11 @@ test('the map under the docked card: a click in it keeps the selection, a drag a
 });
 
 test('a resize across 1500 px and 720 px moves the card and the timeline; a panel never resizes the canvas; labels stay inside the visible stage', async ({ page }) => {
-  // About 15.8 s here: a seek of 600 ticks, then two drags and polls on frames drawn in software, which run ~5.5× slower
-  // on CI, so 15.8 s × 5.5 × 1.6 = 140 s.
-  test.setTimeout(140_000);
+  // About 22.0 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): a seek of 600 ticks, a zoom, then two drags and polls. The larger canvas and the context
+  // ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 22.0 s × 5.5 ×
+  // 1.6 = 194 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(22_000 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -2001,9 +2031,11 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
 });
 
 test("the lens bar stands at the visible stage's top left, beside the card; 1, 2 and 3 still switch; the furniture never overlaps (F11)", async ({ page }) => {
-  // About 9.7 s here: a load, a selection, three lens switches and a notice, each waiting out frames drawn in software,
-  // which run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 85.4 s.
-  test.setTimeout(Math.max(60_000, Math.ceil(9_700 * 5.5 * 1.6)));
+  // About 14.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): a load, a selection, three lens switches and a notice. The larger canvas and the context
+  // ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 14.1 s × 5.5 ×
+  // 1.6 = 125 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(14_100 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
@@ -2044,9 +2076,11 @@ test("the lens bar stands at the visible stage's top left, beside the card; 1, 2
 });
 
 test("a neutral notice stands at the visible stage's top centre, in the raised neutral, under a drawing's banner (F45)", async ({ page }) => {
-  // About 6.2 s here; frames drawn in software run ~5.5× slower on CI, so 6.2 s × 5.5 × 1.6 = 55 s, under the 60 s
-  // floor.
-  test.setTimeout(Math.max(60_000, Math.ceil(6_200 * 5.5 * 1.6)));
+  // About 8.6 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite timing,
+  // pre-flight M4): a load and a notice read before and while drawing. The larger canvas and the context ring make
+  // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 8.6 s × 5.5 × 1.6 = 76
+  // s.
+  test.setTimeout(Math.max(60_000, Math.ceil(8_600 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
@@ -2078,10 +2112,11 @@ test("a neutral notice stands at the visible stage's top centre, in the raised n
 });
 
 test('a neutral notice keeps to one line up to the visible stage less 32 px, then wraps; it steps below a piece that comes while it shows (F45)', async ({ page }) => {
-  // About 9.3 s here at its slowest of three (7 s when the machine is quiet): a Valley Watch load until its links, a
-  // selection and three notices, each waiting out frames drawn in software, which run ~5.5× slower on CI, so
-  // 9.3 s × 5.5 × 1.6 = 81.8 s.
-  test.setTimeout(Math.max(60_000, Math.ceil(9_300 * 5.5 * 1.6)));
+  // About 10.2 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): a load until its links, a selection and three notices. The larger canvas and the context
+  // ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 10.2 s × 5.5 ×
+  // 1.6 = 90 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(10_200 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
@@ -2133,8 +2168,10 @@ test('a neutral notice keeps to one line up to the visible stage less 32 px, the
 });
 
 test('opening or closing the card, or a resize, renders the scene no more: the visible stage follows the frame through its custom properties', async ({ page }) => {
-  // About 6.9 s here; frames drawn in software run ~5.5× slower on CI, so 6.9 s × 5.5 × 1.6 = 61 s.
-  test.setTimeout(Math.max(60_000, Math.ceil(6_900 * 5.5 * 1.6)));
+  // About 9.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite timing,
+  // pre-flight M4): a load, the card opened and closed, and a resize. The larger canvas and the context ring make every
+  // Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 86 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(9_700 * 5.5 * 1.6)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
@@ -2294,9 +2331,11 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
 });
 
 test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12)', async ({ page }) => {
-  // About 7.4 s here at its slowest of three (one worker): a load, eight wheel steps and a few pointer moves on a paused
-  // Valley Watch; frames drawn in software run ~5.5× slower on CI, so 7.4 s × 5.5 × 1.6 = 65 s.
-  test.setTimeout(Math.max(60_000, Math.ceil(7_400 * 5.5 * 1.6)));
+  // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
+  // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
+  // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
+  // on CI, so 13.7 s × 5.5 × 1.6 = 121 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(13_700 * 5.5 * 1.6)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
