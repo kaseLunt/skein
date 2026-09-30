@@ -7,6 +7,7 @@ import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from 
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
 import { holdNotices } from './notices';
+import { magnify } from './png';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -661,26 +662,6 @@ async function labelStats(page: Page) {
       texts: shown.map((el) => Array.from(el.children, (c) => c.textContent).filter(Boolean).join(' / ')),
     };
   });
-}
-
-/** A PNG `scale` times the size, each pixel a block, no smoothing. */
-async function magnify(page: Page, png: Buffer, scale: number): Promise<Buffer> {
-  const big = await page.evaluate(
-    async ({ data, k }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${data}`;
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width * k;
-      canvas.height = img.height * k;
-      const ctx = canvas.getContext('2d')!;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/png').split(',')[1];
-    },
-    { data: png.toString('base64'), k: scale },
-  );
-  return Buffer.from(big, 'base64');
 }
 
 /** Crop around the first shown leader line and its label, at 1× and magnified 4×; false when none shows. */

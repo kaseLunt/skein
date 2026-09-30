@@ -1,3 +1,4 @@
+import type { Page } from '@playwright/test';
 import { inflateSync } from 'node:zlib';
 
 /** An 8-bit RGBA image. */
@@ -65,4 +66,27 @@ export function decodePng(png: Buffer): Rgba {
     prev.set(cur);
   }
   return { width, height, data: out };
+}
+
+/**
+ * A PNG `scale` times the size, each pixel a block, no smoothing, so small type can be inspected: drawn by the page's own
+ * canvas, so no image library is needed. The capture specs share it (pre-flight L9).
+ */
+export async function magnify(page: Page, png: Buffer, scale: number): Promise<Buffer> {
+  const big = await page.evaluate(
+    async ({ data, k }) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = img.width * k;
+      canvas.height = img.height * k;
+      const ctx = canvas.getContext('2d')!;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png').split(',')[1];
+    },
+    { data: png.toString('base64'), k: scale },
+  );
+  return Buffer.from(big, 'base64');
 }
