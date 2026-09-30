@@ -7,6 +7,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { useStore } from '../state/store';
 import { watchAreaInput } from '../transport/inputs';
 import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
+import { nameProblem } from './glyphs';
 import { type Pending, appliedAreas, drawnVertex, placeable } from './intent';
 import { AREA_PRIORITIES, DEFAULT_AREA_WEIGHT } from './priority';
 
@@ -136,6 +137,7 @@ function Drawing({ session }: { session: SessionInfo }) {
 
   const place = (e: FormEvent) => {
     e.preventDefault();
+    if (nameProblem(name) !== null) return;
     const { sendInput } = useStore.getState();
     const input = watchAreaInput(name.trim() || defaultNameNow(), points, weight);
     setDrawing(false);
@@ -145,6 +147,7 @@ function Drawing({ session }: { session: SessionInfo }) {
     if (e.key === 'Escape') setDrawing(false);
   };
 
+  const problem = nameProblem(name);
   const last = points[points.length - 1];
   const [left, top] = last ? popoverAt(onStage(last)) : [0, 0];
   return (
@@ -171,8 +174,22 @@ function Drawing({ session }: { session: SessionInfo }) {
               </button>
             ))}
           </div>
-          <input aria-label="Name" placeholder={defaultNameNow()} value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-          <button type="submit">Place</button>
+          <input
+            aria-label="Name"
+            placeholder={defaultNameNow()}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+            aria-invalid={problem !== null}
+            aria-describedby="name-problem"
+            autoFocus
+          />
+          {/* Always mounted, empty until the name is refused, so a screen reader announces the reason when it arrives. */}
+          <span id="name-problem" className="field-problem" role="status" data-testid="name-problem">
+            {problem}
+          </span>
+          <button type="submit" disabled={problem !== null}>
+            Place
+          </button>
         </form>
       )}
     </div>

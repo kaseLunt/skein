@@ -6,6 +6,7 @@ import type { Activity } from '../transport/types';
 import { formatClock } from './format';
 import { appliedAreas } from './intent';
 import { NIS_95, nisBoundText, nisTitle } from './nis';
+import { ChosenEarlierIcon, ChosenIcon } from './icons';
 import { FIGURE_HZ } from './rates';
 import { type Choice, type WhyRow, agoText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
@@ -29,9 +30,9 @@ function OptionRow({ row, choice, best }: { row: WhyRow; choice: Choice; best: n
     <li className={cls}>
       <span className="what">
         <span className="mark" aria-hidden="true">
-          {row.chosen ? (choice.current ? '▸' : '▹') : ''}
+          {row.chosen ? choice.current ? <ChosenIcon /> : <ChosenEarlierIcon /> : null}
         </span>
-        {/* The mark in words, for assistive technology: the ▸ is hidden from it. */}
+        {/* The mark in words, for assistive technology: the icon is hidden from it. */}
         {row.chosen && <span className="visually-hidden">{choice.current ? 'Chosen: ' : 'Chosen that round: '}</span>}
         {row.what}
         {row.heldBy !== null && <span className="muted"> · held by D{row.heldBy}</span>}
@@ -69,7 +70,7 @@ export function DronePanel({ id }: { id: number }) {
   if (!info) {
     return (
       <header className="panel-head">
-        <h2>D{id}</h2>
+        <h2 className="mono">D{id}</h2>
         <span className="muted">asking…</span>
       </header>
     );
@@ -84,7 +85,7 @@ export function DronePanel({ id }: { id: number }) {
   return (
     <>
       <header className="panel-head">
-        <h2>D{id}</h2>
+        <h2 className="mono">D{id}</h2>
         <span className={`chip ${r.activity.toLowerCase()}`} data-testid="activity">
           {CHIP[r.activity]}
         </span>

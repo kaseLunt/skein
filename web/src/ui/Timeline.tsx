@@ -123,7 +123,7 @@ export function Timeline() {
         />
         <JumpNote />
       </div>
-      <span className="clock" data-testid="timeline-clock">
+      <span className="clock mono" data-testid="timeline-clock">
         {formatClock(tick, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}
       </span>
       <div className="segmented" role="group" aria-label="Playback speed">

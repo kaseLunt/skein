@@ -13,17 +13,17 @@ describe('label tiers (spec §9 rule 5)', () => {
 
   test('searching drones become badges at the middle tier, every drone at the far tier', () => {
     expect(droneLabel(12, ACTIVITY_CODE.Search, 250, 'mid')).toBeNull();
-    expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'mid')).toEqual({ line1: 'D12', line2: '', tone: 'plain', priority: PRIORITY.held });
+    expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'mid')).toEqual({ line1: 'D12', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
     expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'far')).toBeNull();
     // Near: everything labelled, with the altitude above ground.
     expect(droneLabel(7, ACTIVITY_CODE.Search, 249.6, 'near')?.line2).toBe('250 m');
-    expect(droneLabel(7, ACTIVITY_CODE.Handover, 150, 'mid')).toEqual({ line1: 'D7', line2: 'handover', tone: 'plain', priority: PRIORITY.alert });
+    expect(droneLabel(7, ACTIVITY_CODE.Handover, 150, 'mid')).toEqual({ line1: 'D7', mono: true, line2: 'handover', tone: 'plain', priority: PRIORITY.alert });
   });
 
   test('every drone label at the near tier carries its altitude, a handover too', () => {
-    expect(droneLabel(3, ACTIVITY_CODE.Custody, 182, 'near')).toEqual({ line1: 'D3', line2: '180 m', tone: 'plain', priority: PRIORITY.held });
+    expect(droneLabel(3, ACTIVITY_CODE.Custody, 182, 'near')).toEqual({ line1: 'D3', mono: true, line2: '180 m', tone: 'plain', priority: PRIORITY.held });
     expect(droneLabel(3, ACTIVITY_CODE.Handover, 182, 'near')?.line2).toBe('handover · 180 m');
-    expect(droneLabel(3, ACTIVITY_CODE.Patrol, 96, 'near')).toEqual({ line1: 'D3', line2: '100 m', tone: 'plain', priority: PRIORITY.search });
+    expect(droneLabel(3, ACTIVITY_CODE.Patrol, 96, 'near')).toEqual({ line1: 'D3', mono: true, line2: '100 m', tone: 'plain', priority: PRIORITY.search });
   });
 });
 
@@ -39,15 +39,15 @@ describe('the altitude figure (spec §7.2)', () => {
 
 describe('track labels', () => {
   test('name the provenance and flag only exceptions', () => {
-    expect(trackLabel(12, 3, 0.4, true, false)).toEqual({ line1: 'T12.3', line2: '', tone: 'plain', priority: PRIORITY.held });
-    expect(trackLabel(12, 3, 0.4, false, false)).toEqual({ line1: 'T12.3', line2: 'unheld', tone: 'attention', priority: PRIORITY.alert });
-    expect(trackLabel(12, 3, 14.7, true, false)).toEqual({ line1: 'T12.3', line2: 'stale 14 s', tone: 'ramp', priority: PRIORITY.alert, rampS: 14.7 });
-    expect(trackLabel(12, 3, 1, true, true)).toEqual({ line1: 'T12.3', line2: 'HIGH', tone: 'plain', priority: PRIORITY.high });
+    expect(trackLabel(12, 3, 0.4, true, false)).toEqual({ line1: 'T12.3', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
+    expect(trackLabel(12, 3, 0.4, false, false)).toEqual({ line1: 'T12.3', mono: true, line2: 'unheld', tone: 'attention', priority: PRIORITY.alert });
+    expect(trackLabel(12, 3, 14.7, true, false)).toEqual({ line1: 'T12.3', mono: true, line2: 'stale 14 s', tone: 'ramp', priority: PRIORITY.alert, rampS: 14.7 });
+    expect(trackLabel(12, 3, 1, true, true)).toEqual({ line1: 'T12.3', mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high });
   });
 
   test('a high-priority track keeps its HIGH mark with any exception', () => {
-    expect(trackLabel(4, 1, 0.4, false, true)).toEqual({ line1: 'T4.1', line2: 'unheld · HIGH', tone: 'attention', priority: PRIORITY.high });
-    expect(trackLabel(4, 1, 9.2, true, true)).toEqual({ line1: 'T4.1', line2: 'stale 9 s · HIGH', tone: 'ramp', priority: PRIORITY.high, rampS: 9.2 });
+    expect(trackLabel(4, 1, 0.4, false, true)).toEqual({ line1: 'T4.1', mono: true, line2: 'unheld · HIGH', tone: 'attention', priority: PRIORITY.high });
+    expect(trackLabel(4, 1, 9.2, true, true)).toEqual({ line1: 'T4.1', mono: true, line2: 'stale 9 s · HIGH', tone: 'ramp', priority: PRIORITY.high, rampS: 9.2 });
   });
 
   test('outrank each other as selected > high priority > alerts > the rest', () => {

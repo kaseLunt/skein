@@ -328,6 +328,17 @@ describe('tiers', () => {
     expect(labelsOf(st, 'station').map((l) => l.text.line1)).toEqual(['GS']);
     expect(st.keys.subarray(0, st.b.count)).toContain(KEY.drone + MAX_LABELS + 20);
   });
+
+  test("each line is measured in its own face: an identifier in Plex Mono, the words under it in Sans (design §4.2)", () => {
+    const asked = new Set<string>();
+    const st = newLabelState((text, mono) => {
+      asked.add(`${text} ${mono ? 'mono' : 'sans'}`);
+      return 7 * text.length;
+    });
+    const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
+    frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]), 'near', 0);
+    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T2.17 mono', 'unheld sans']));
+  });
 });
 
 describe('focus and context in the labels (spec §9 rule 6)', () => {
@@ -464,7 +475,7 @@ describe('truth ghost labels (spec §7.3)', () => {
   test('name the true vehicle in truth grey at the lowest priority, and leave the far tier to the alerts', () => {
     const st = newLabelState(measure);
     frame(st, scene([ghost(2, 400, 300)]), 'mid', 0);
-    expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
+    expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
     frame(st, scene([ghost(2, 400, 300)]), 'far', 1000);
     expect(labelsOf(st, 'ghost')).toEqual([]);
   });
@@ -557,6 +568,26 @@ describe('writing the labels (D8)', () => {
     frame(st, scene([drone(7, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 20);
     writeLabels(st, pool, host, 'mid');
     expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 7));
+  });
+
+  test("an identifier's line 1 takes the mono class, written only when an element changes face (design §4.2)", () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const badge = [0, 1, 2, 3].map((k) => drone(k + 1, 400 + 14 * k, 300, ACTIVITY_CODE.Search));
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 0);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].l1.className).toBe('l1 mono');
+    writes.n = 0;
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 10);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(0);
+    // The same element now shows a badge: words, in Sans.
+    frame(st, scene(badge), 'far', 20);
+    writeLabels(st, pool, host, 'far');
+    expect(labelsOf(st, 'badge')).toHaveLength(1);
+    expect(pool[0].l1.className).toBe('l1');
   });
 
   test('an alert with no free slot covers a symbol rather than hide; with the fallback switched off it hides and counts', () => {

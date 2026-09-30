@@ -40,4 +40,6 @@ export const LINE_PX = {
    * as wide as a priority-2 outline.
    */
   drawOutline: 2,
+  /** An icon's stroke (design §4.12): 1.5 px at 16 and 20 px, held by `vector-effect`. */
+  icon: 1.5,
 } as const;

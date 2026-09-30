@@ -1,3 +1,26 @@
+/*
+ * IBM Plex (design §4.2, OD11): self-hosted from IBM's release under the OFL (fonts/OFL.txt), the Latin-1 split of each
+ * face with the Pi and Greek splits the Sans words need, each with the release's own `unicode-range` (fonts/README.md).
+ * `fontCoverage.test.ts` reads every file's character table against the characters its role shows. Sans 400 and 600 and
+ * Mono 400 are preloaded.
+ */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Latin1.woff2') format('woff2'); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Pi.woff2') format('woff2'); unicode-range: U+0E3F, U+2000-200D, U+2015, U+2028-2029, U+202F, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+ECE0, U+EFCC, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Greek.woff2') format('woff2'); unicode-range: U+037E, U+0386-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Latin1.woff2') format('woff2'); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Pi.woff2') format('woff2'); unicode-range: U+0E3F, U+2000-200D, U+2015, U+2028-2029, U+202F, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+ECE0, U+EFCC, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Greek.woff2') format('woff2'); unicode-range: U+037E, U+0386-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexMono-Regular-Latin1.woff2') format('woff2'); unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexMono-SemiBold-Latin1.woff2') format('woff2'); unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+/*
+ * Metric-matched fallbacks (design §4.2): the platform's Arial or Courier New (Liberation, Arimo or Cousine on Linux),
+ * scaled to Plex's widths (`size-adjust`, measured by the smoke test "the fallback faces keep Plex's widths") and set on
+ * Plex's ascent, descent and line gap at that size (`fontCoverage.test.ts`), so the swap to Plex moves nothing.
+ */
+@font-face { font-family: 'Plex Sans Fallback'; font-weight: 400; src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'), local('Arimo'); size-adjust: 101.84%; ascent-override: 100.65%; descent-override: 27.00%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Sans Fallback'; font-weight: 600; src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'); size-adjust: 100.92%; ascent-override: 101.57%; descent-override: 27.25%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Mono Fallback'; font-weight: 400; src: local('Courier New'), local('CourierNewPSMT'), local('Liberation Mono'), local('LiberationMono'), local('Cousine'); size-adjust: 99.98%; ascent-override: 102.52%; descent-override: 27.51%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Mono Fallback'; font-weight: 600; src: local('Courier New Bold'), local('CourierNewPS-BoldMT'), local('Liberation Mono Bold'), local('LiberationMono-Bold'), local('Cousine Bold'); size-adjust: 99.98%; ascent-override: 102.52%; descent-override: 27.51%; line-gap-override: 0%; }
 :root {
   color-scheme: dark;
   --bg: #0b0f14;
@@ -27,14 +50,26 @@
   --stage-bottom: #111821;
   /* The stage chrome's rules, the scale bar and the compass ring: whole pixels, at least 2 (see scene/lineWidths.ts). */
   --line-rule: 2px;
-  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* A raised neutral ground (design §4.1, F6): hover, chip grounds, the neutral notice. */
+  --panel-raised: #182230;
+  /* The classification marking (OD10): a marking, never a state (spec §9 rule 1). White on it reads 5.5:1. */
+  --banner: #007a33;
+  --banner-ink: #ffffff;
+  /* One type family, IBM Plex (design §4.2, F8): Sans for words, Mono for identifiers, clocks and coordinates. */
+  --font-sans: 'IBM Plex Sans', 'Plex Sans Fallback', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Plex Mono Fallback', monospace;
+  font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.3;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; color: inherit; accent-color: var(--control); }
+/* Identifiers, clocks, coordinates and the timeline readout (design §4.2, F8). */
+.mono { font-family: var(--font-mono); }
+/* An icon of the hand-built set (design §4.12, TR4): strokes stay 1.5 px at 16 and 20 px. */
+.icon * { vector-effect: non-scaling-stroke; }
 /* Words for assistive technology only, where the screen says it with a mark (the WHY list's ▸). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
 .app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
@@ -46,10 +81,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .rate-chip svg { width: 12px; height: 12px; }
 /* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
-.custody-figure { border: none; background: none; padding: 0; font-size: 20px; font-weight: 600; cursor: pointer; }
+.custody-figure { border: none; background: none; padding: 0; font-size: 20px; line-height: 24px; font-weight: 600; cursor: pointer; }
 .custody-figure[aria-disabled='true'] { cursor: default; }
 .custody-figure > span { display: inline-block; padding: 0 6px; border-radius: 4px; }
-.custody-figure .dot { color: var(--friendly); }
+.custody-figure .dot { display: inline-flex; margin-right: 6px; vertical-align: 1px; color: var(--friendly); }
 .custody-figure.short, .custody-figure.short .dot { color: var(--attention); }
 .custody-figure.truth, .custody-figure.truth .dot { color: var(--truth); }
 /* The one pulse when it falls (spec §9 rule 8): amber, since red is kept for a track dropped. */
@@ -76,7 +111,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
 .stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
 .panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
-.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
+.panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .panel .panel-lens { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
@@ -95,7 +130,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
 .alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
 .alternatives li.chosen { color: var(--text); }
-.alternatives .mark { display: inline-block; width: 16px; }
+.alternatives .mark { display: inline-block; width: 16px; vertical-align: -3px; }
 .alternatives .score { grid-column: 2; grid-row: 1; }
 .alternatives .bar { grid-column: 1 / span 2; height: 6px; border-radius: 1px; background: var(--muted); }
 .alternatives li.chosen .bar { background: var(--friendly); }
@@ -139,6 +174,12 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .draw-outline rect { fill: var(--intent); stroke: none; }
 .draw-popover { position: absolute; display: flex; gap: 8px; align-items: center; padding: 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); pointer-events: auto; }
 .draw-popover input { width: 140px; padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 2px; background: var(--bg); }
+/*
+ * Why the name is refused (`nameProblem`), in a live region kept mounted and empty until then, so a screen reader
+ * announces the text when it arrives (N-1). Empty, it takes no room: the margin gives back the popover's gap.
+ */
+.draw-popover .field-problem { max-width: 220px; font-size: 12px; line-height: 16px; color: var(--attention); white-space: normal; }
+.draw-popover .field-problem:empty { margin-left: -8px; }
 .draw-popover button[type='submit'], .panel-foot.priority button { border: var(--line-rule) solid var(--control); border-radius: 4px; background: none; color: var(--control); padding: 4px 8px; cursor: pointer; }
 .panel-foot.priority p { margin: 0 0 8px; }
 .panel-foot.priority button:disabled { border-color: var(--muted); color: var(--muted); cursor: default; }

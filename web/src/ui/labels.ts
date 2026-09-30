@@ -42,6 +42,8 @@ export interface LabelText {
   priority: number;
   /** The ramp tone's age, s: line 2 takes the staleness ramp's colour at this age, as the symbol does. */
   rampS?: number;
+  /** Line 1 is an identifier, set in Plex Mono (design §4.2, F8): a drone, track, ghost or the station. */
+  mono?: boolean;
 }
 
 /** Whole seconds, so a stale figure changes at most once a second. */
@@ -53,13 +55,13 @@ function seconds(s: number): string {
 export function trackLabel(origin: number, seq: number, ageS: number, held: boolean, high: boolean): LabelText {
   const line1 = `T${origin}.${seq}`;
   const priority = high ? PRIORITY.high : PRIORITY.alert;
-  if (!held) return { line1, line2: high ? 'unheld · HIGH' : 'unheld', tone: 'attention', priority };
+  if (!held) return { line1, mono: true, line2: high ? 'unheld · HIGH' : 'unheld', tone: 'attention', priority };
   if (ageS > FRESH_S) {
     const stale = `stale ${seconds(ageS)}`;
-    return { line1, line2: high ? `${stale} · HIGH` : stale, tone: 'ramp', priority, rampS: ageS };
+    return { line1, mono: true, line2: high ? `${stale} · HIGH` : stale, tone: 'ramp', priority, rampS: ageS };
   }
-  if (high) return { line1, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high };
-  return { line1, line2: '', tone: 'plain', priority: PRIORITY.held };
+  if (high) return { line1, mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high };
+  return { line1, mono: true, line2: '', tone: 'plain', priority: PRIORITY.held };
 }
 
 /**
@@ -67,7 +69,7 @@ export function trackLabel(origin: number, seq: number, ageS: number, held: bool
  * truth grey at the lowest priority, so it gives way to every label of the operator picture.
  */
 export function ghostLabel(vehicle: number): LabelText {
-  return { line1: `V${vehicle + 1}`, line2: '', tone: 'truth', priority: PRIORITY.ghost };
+  return { line1: `V${vehicle + 1}`, mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost };
 }
 
 /** A drone's altitude figure (spec §7.2): its height above the ground under it, to the nearest 10 m. */
@@ -89,9 +91,9 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   const line1 = `D${id}`;
   const altitude = tier === 'near' ? altitudeText(aglM) : '';
   if (state === 'handover') {
-    return { line1, line2: altitude ? `handover · ${altitude}` : 'handover', tone: 'plain', priority: PRIORITY.alert };
+    return { line1, mono: true, line2: altitude ? `handover · ${altitude}` : 'handover', tone: 'plain', priority: PRIORITY.alert };
   }
-  return { line1, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
+  return { line1, mono: true, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
 }
 
 /**

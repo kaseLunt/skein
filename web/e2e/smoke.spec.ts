@@ -1,10 +1,11 @@
-import { type BrowserContext, expect, test } from '@playwright/test';
+import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent } from '../src/transport/types';
 import { formatClock } from '../src/ui/format';
+import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
@@ -102,6 +103,18 @@ interface TestAreas {
 /** The leading digit of every shown label key of one kind (`KEY`), for a `[data-key^=…]` selector. */
 const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
 
+/** The platform fonts that drew the text of the element `selector` (CDP `CSS.getPlatformFontsForNode`). */
+async function platformFonts(page: Page, selector: string): Promise<string[]> {
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('DOM.enable');
+  await cdp.send('CSS.enable');
+  const { root } = await cdp.send('DOM.getDocument');
+  const { nodeId } = await cdp.send('DOM.querySelector', { nodeId: root.nodeId, selector });
+  const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
+  await cdp.detach();
+  return fonts.map((f) => f.familyName);
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
@@ -154,7 +167,7 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     await s.seek(3100);
   });
   // "N/12 held": the vehicles the scenario declares.
-  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
   await expect(page.getByTestId('custody')).toHaveAttribute('title', /12 declared in the exercise/);
   await expect(page.getByTestId('fleet')).toHaveText(/^\d+ custody · \d+ search$/);
   // Nothing played since the seek: the rate waits for a simulated second rather than span the jump
@@ -163,9 +176,9 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('message-rate')).toHaveAttribute('title', /^Measured once 1 s has played since the start or the latest seek: /);
   // Truth: the evaluator's count, labelled as such.
   await page.keyboard.press('2');
-  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12 in custody · evaluator$/);
+  await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12 in custody · evaluator$/);
   await page.keyboard.press('1');
-  await expect(page.getByTestId('custody')).toHaveText(/^● \d+\/12( held| · duplicates)$/);
+  await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
   // Next event: from 3 s before a track's first detection, the next mark is no later than it.
   const detection = await page.evaluate(() => {
     const e = window.__skeinStore.getState().events.find((x) => x.tick > 100 && 'TrackConfirmed' in x.kind);
@@ -744,7 +757,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(n).toBeLessThanOrEqual(3);
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
-  // Assistive technology hears which row is the choice (M-8): the ▸ is hidden from it, so words say so.
+  // Assistive technology hears which row is the choice (M-8): the chosen mark is an icon hidden from it, so words say so.
   const heard = await page
     .getByTestId('alternatives')
     .locator('li.chosen')
@@ -876,7 +889,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
 
 test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
   // The longest end-to-end test: it seeks 3,100 ticks from the start, then plays until each input
-  // applies. About 19 s here; CI runners run the smoke suite about 3.6× slower.
+  // applies. About 20 s here, with the refused name's checks; CI runners run the smoke suite about 3.6× slower.
   test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -909,7 +922,17 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   const ranks = page.getByRole('group', { name: 'Priority' }).getByRole('button');
   await expect(ranks).toHaveText(['P1 (high)', 'P2 (normal)']);
   await expect(ranks.nth(0)).toHaveAttribute('aria-pressed', 'true');
+  // A name the map cannot draw in its type is refused, the reason in a live region that is mounted, and
+  // empty, before it is needed, so a screen reader announces it (build notes §6, N-1).
+  const problem = page.getByTestId('name-problem');
+  await expect(problem).toHaveAttribute('role', 'status');
+  await expect(problem).toHaveText('');
+  await page.getByLabel('Name').fill('Smoke ✓');
+  await expect(problem).toHaveText(NAME_PROBLEM);
+  await expect(page.getByLabel('Name')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByRole('button', { name: 'Place' })).toBeDisabled();
   await page.getByLabel('Name').fill('Smoke watch');
+  await expect(problem).toHaveText('');
   await page.getByRole('button', { name: 'Place' }).click();
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
   // Paused, the input waits at the ground station: dashed, and labelled pending. P1 is the engine's weight 2.
@@ -1596,4 +1619,73 @@ test('shows a readable error for a missing scenario', async ({ page }) => {
   await expect(alert).toContainText('Could not start the simulation');
   await expect(alert).toContainText('does-not-exist.json');
   await expect(alert).toContainText('not found');
+});
+
+test("the chrome draws in IBM Plex, and the fallback faces keep Plex's widths, so the swap moves nothing (design §4.2)", async ({ page }) => {
+  // About 1 s here; frames drawn in software run ~5.5× slower on CI, so 1 s × 5.5 × 1.6 is under the 60 s floor.
+  test.setTimeout(60_000);
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => document.fonts.ready);
+  // The platform may name a weight's face in full (`IBM Plex Sans SemiBold`): the family is the prefix.
+  expect(await platformFonts(page, '.brand')).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
+  expect(await platformFonts(page, '[data-testid="clock"]')).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
+  const faces = [400, 600].flatMap((weight) => [
+    { plex: "'IBM Plex Sans'", fallback: "'Plex Sans Fallback'", weight },
+    { plex: "'IBM Plex Mono'", fallback: "'Plex Mono Fallback'", weight },
+  ]);
+  const measured = await page.evaluate(async (list) => {
+    const sample = 'SKEIN Valley Watch · 11/12 held · 13 custody · 37 search · T+05:10 D37 T12.26 0123456789';
+    const ctx = document.createElement('canvas').getContext('2d')!;
+    const out: { face: string; loaded: boolean; ratio: number }[] = [];
+    for (const f of list) {
+      const loaded = await Promise.all([document.fonts.load(`${f.weight} 100px ${f.plex}`, sample), document.fonts.load(`${f.weight} 100px ${f.fallback}`, sample)])
+        .then((r) => r.every((x) => x.length > 0))
+        .catch(() => false);
+      ctx.font = `${f.weight} 100px ${f.plex}`;
+      const plex = ctx.measureText(sample).width;
+      ctx.font = `${f.weight} 100px ${f.fallback}`;
+      out.push({ face: `${f.fallback} ${f.weight}`, loaded, ratio: ctx.measureText(sample).width / plex });
+    }
+    return out;
+  }, faces);
+  console.log(JSON.stringify(measured));
+  expect(measured.filter((m) => !m.loaded).map((m) => m.face), 'a fallback with no local Arial, Liberation, Courier New or Cousine').toEqual([]);
+  // Within 1 %: a miss prints the factor to multiply that face's size-adjust by.
+  expect(measured.filter((m) => Math.abs(m.ratio - 1) > 0.01).map((m) => `${m.face}: ratio ${m.ratio.toFixed(4)}; size-adjust × ${(1 / m.ratio).toFixed(4)}`)).toEqual([]);
+});
+
+test('with the Plex files blocked, the frame falls back to its metric-matched faces: nothing overflows, no two labels overlap', async ({ page }) => {
+  // About 10 s here (24 s once); it seeks Valley Watch to 3,100, and frames drawn in software run ~5.5× slower on CI.
+  test.setTimeout(120_000);
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.route(/\.woff2(\?|$)/, (route) => route.abort());
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  // The landed frame's labels, placed in the fallback faces: polled, since each frame waits on the renderer.
+  await expect.poll(() => page.locator('.label:not([hidden])').count()).toBeGreaterThan(0);
+  expect(await platformFonts(page, '.brand')).toEqual([expect.stringMatching(/^(Arial|Liberation Sans|Arimo)/)]);
+  expect(await platformFonts(page, '[data-testid="clock"]')).toEqual([expect.stringMatching(/^(Courier New|Liberation Mono|Cousine)/)]);
+  const facts = await page.evaluate(() => {
+    const header = document.querySelector('header')!;
+    const boxes = [...document.querySelectorAll('.label:not([hidden])')].map((e) => e.getBoundingClientRect());
+    let overlaps = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) overlaps++;
+      }
+    }
+    return { overflow: header.scrollWidth - header.clientWidth, labels: boxes.length, overlaps };
+  });
+  expect(facts.labels).toBeGreaterThan(0);
+  expect(facts).toMatchObject({ overflow: 0, overlaps: 0 });
+  expect(errors).toEqual([]);
 });

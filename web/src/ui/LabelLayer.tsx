@@ -68,8 +68,8 @@ export interface LabelState {
   /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge). */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
-  /** A text's width in label type, whole px. */
-  measure: (text: string) => number;
+  /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
+  measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
   /** Labels of alert priority or more the buffers had no room for this frame. */
   dropped: number;
@@ -101,7 +101,7 @@ export interface LabelState {
   leader: Float64Array;
 }
 
-export function newLabelState(measure: (text: string) => number): LabelState {
+export function newLabelState(measure: (text: string, mono: boolean) => number): LabelState {
   const cells = MAX_BUCKET_SIDE * MAX_BUCKET_SIDE;
   return {
     b: labelBuffers(),
@@ -124,7 +124,7 @@ export function newLabelState(measure: (text: string) => number): LabelState {
     by0: new Float32Array(cells),
     bx1: new Float32Array(cells),
     by1: new Float32Array(cells),
-    station: { line1: 'GS', line2: '', tone: 'plain', priority: PRIORITY.station },
+    station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
     areas: [],
     chrome: new Float32Array(MAX_CHROME * 4),
@@ -198,7 +198,7 @@ function add(
   b.ref[i * 4 + 1] = y0;
   b.ref[i * 4 + 2] = x1;
   b.ref[i * 4 + 3] = y1;
-  b.w[i] = Math.max(st.measure(text.line1), text.line2 ? st.measure(text.line2) : 0) + 2 * PAD_X;
+  b.w[i] = Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
   b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
   b.priority[i] = placed;
   b.own[i] = own;
@@ -406,6 +406,8 @@ export interface Pooled {
   /** The key of the label shown (`data-key`), so a test can follow one label from frame to frame. */
   key: number;
   line1: string;
+  /** Line 1 set in Plex Mono (the `mono` class): an identifier's. */
+  mono: boolean;
   line2: string;
   tone: Tone;
   /** The ramp colour's age, s (NaN for none). */
@@ -442,6 +444,7 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     shown: false,
     key: NaN,
     line1: '',
+    mono: false,
     line2: '',
     tone: 'plain',
     ramp: NaN,
@@ -486,6 +489,11 @@ function show(st: LabelState, p: Pooled, i: number): void {
   if (p.line1 !== text.line1) {
     p.line1 = text.line1;
     p.l1.textContent = text.line1;
+  }
+  const mono = text.mono === true;
+  if (p.mono !== mono) {
+    p.mono = mono;
+    p.l1.className = mono ? 'l1 mono' : 'l1';
   }
   if (p.line2 !== text.line2) {
     if ((p.line2 === '') !== (text.line2 === '')) p.l2.hidden = text.line2 === '';
@@ -709,12 +717,14 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
   const root = useRef<HTMLDivElement>(null);
   const leaders = useRef<SVGSVGElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
+  const probeMono = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const host = root.current;
     const svg = leaders.current;
     const ruler = probe.current;
-    if (!host || !svg || !ruler) return;
+    const rulerMono = probeMono.current;
+    if (!host || !svg || !ruler || !rulerMono) return;
     const pool: Pooled[] = [];
     for (let i = 0; i < MAX_LABELS; i++) {
       const el = document.createElement('div');
@@ -727,19 +737,26 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       pool.push(pooled(el, l1, l2, line));
     }
     const widths = new Map<string, number>();
-    const measure = (text: string): number => {
-      let w = widths.get(text);
+    // Widths in the labels' own faces, measured again once a face loads: a width taken in the
+    // metric-matched fallback never outlives it (build notes §6).
+    const measure = (text: string, mono: boolean): number => {
+      const key = mono ? `\u0001${text}` : text;
+      let w = widths.get(key);
       if (w === undefined) {
         if (widths.size >= MAX_WIDTHS) widths.clear();
         const t0 = performance.now();
-        ruler.textContent = text;
-        w = Math.ceil(ruler.getBoundingClientRect().width);
+        const r = mono ? rulerMono : ruler;
+        r.textContent = text;
+        w = Math.ceil(r.getBoundingClientRect().width);
         labelCost.measureMs += performance.now() - t0;
         labelCost.measured++;
-        widths.set(text, w);
+        widths.set(key, w);
       }
       return w;
     };
+    const remeasure = () => widths.clear();
+    document.fonts.addEventListener('loadingdone', remeasure);
+    void document.fonts.ready.then(remeasure);
     const st = newLabelState(measure);
     labelHits.st = st;
     const stage = host.parentElement;
@@ -770,6 +787,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       labelCost.updates++;
     };
     return () => {
+      document.fonts.removeEventListener('loadingdone', remeasure);
       driver.update = null;
       if (labelHits.st === st) labelHits.st = null;
       for (const p of pool) {
@@ -783,6 +801,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     <div ref={root} className="labels" data-testid="labels">
       <svg ref={leaders} className="leaders" aria-hidden="true" />
       <span ref={probe} className="label-probe" aria-hidden="true" />
+      <span ref={probeMono} className="label-probe mono" aria-hidden="true" />
     </div>
   );
 }

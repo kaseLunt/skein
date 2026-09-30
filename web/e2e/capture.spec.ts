@@ -312,7 +312,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     const pulse = pulsed !== null;
     if (pulse) {
       // The figure the pulse shows is a fallen one, short of the 12 declared, and stays as it fell.
-      const n = Number(/^● (\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
+      const n = Number(/^(\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
       expect(n, `the pulse shows "${pulsed}"`).toBeLessThan(12);
       await expect(page.getByTestId('custody')).toHaveText(pulsed);
       const look = await page.locator('.custody-figure .fell').evaluate((el) => {

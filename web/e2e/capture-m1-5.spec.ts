@@ -1,0 +1,41 @@
+import { type Page, test } from '@playwright/test';
+import { mkdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+/*
+ * M1.5a's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
+ *   CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts
+ * Written to web/captures/m1-5/<name>.png, which git ignores. Valley Watch, seed 1, paused.
+ */
+
+const OUT = fileURLToPath(new URL('../captures/m1-5/', import.meta.url));
+
+interface Store {
+  getState(): { session: object | null; curr: { links: Float32Array } | null; pause(): void; seek(tick: number): Promise<void>; select(s: { kind: 'drone'; id: number } | null): void };
+}
+type Win = { __skeinStore: Store };
+
+/** Valley Watch, seed 1, at `width × height`, paused on `tick`, drawn. */
+async function openAt(page: Page, width: number, height: number, tick: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
+  await page.evaluate(async (t) => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(t);
+  }, tick);
+  await page.waitForTimeout(900);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, `${name}.png`) });
+}
+
+test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await shot(page, 'a-five-seconds-1600');
+});

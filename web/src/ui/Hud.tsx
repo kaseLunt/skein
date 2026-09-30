@@ -22,7 +22,7 @@ import {
   recordMessages,
   unheldTracks,
 } from './hudMath';
-import { PauseIcon, PlayIcon } from './icons';
+import { DotIcon, PauseIcon, PlayIcon } from './icons';
 import { FIGURE_HZ } from './rates';
 import { shallowEqual, useSampled } from './useSampled';
 
@@ -175,7 +175,7 @@ export function Hud() {
     <header className="hud">
       <strong className="brand">SKEIN</strong>
       <span className="muted">{session.scenario.name}</span>
-      <span className="clock" data-testid="clock">
+      <span className="clock mono" data-testid="clock">
         {formatClock(tick, session.tickHz)}
       </span>
       <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
@@ -194,7 +194,10 @@ export function Hud() {
           style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
         >
           <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
-            <span className="dot">●</span> {figure.text}
+            <span className="dot">
+              <DotIcon />
+            </span>
+            {figure.text}
           </span>
         </button>
         {breakdown && (

@@ -430,8 +430,18 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
-    expect(contrast(parseHex(tokens.text), parseHex(tokens.line))).toBeGreaterThanOrEqual(4.5);
+    // The neutral notice, and chip grounds (F45, F6).
+    for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);
     expect(contrast(bg, parseHex(tokens.attention))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('the classification banner: white on its green reaches 4.5:1, and the green is used for nothing else (OD10)', () => {
+    expect(tokens.banner).toBe('#007a33');
+    expect(contrast(parseHex(tokens['banner-ink']), parseHex(tokens.banner))).toBeGreaterThanOrEqual(4.5);
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    // No rule but `.banner` uses them (the banner's own rule comes with the frame's chrome).
+    const users = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , d]) => /var\(--banner(-ink)?\)/.test(d)).map(([, s]) => s.trim());
+    expect(users.filter((s) => s !== '.banner')).toEqual([]);
   });
 
   /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
@@ -707,13 +717,21 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
     for (const [text, script] of fine) expect(fontSizes(text, script, tokens).filter(tooSmall), text).toEqual([]);
   });
 
-  test('one type family, tabular figures, nothing under 12 px anywhere', () => {
+  test('one type family, IBM Plex: Sans for words, Mono for identifiers, clocks and coordinates; tabular figures; nothing under 12 px', () => {
     const css = read(STYLESHEET);
-    expect(css.match(/font-family:/g)).toHaveLength(1);
-    expect(css).toMatch(/font-family: Inter,/);
+    const { tokens, rest } = cssTokens();
+    expect(tokens['font-sans']).toBe("'IBM Plex Sans', 'Plex Sans Fallback', sans-serif");
+    expect(tokens['font-mono']).toBe("'IBM Plex Mono', 'Plex Mono Fallback', monospace");
+    expect(css).toMatch(/:root\s*{[^}]*font-family: var\(--font-sans\);/);
+    // Outside the @font-face rules a family is only ever one of the two tokens, and no script sets one.
+    const families = [...rest.replace(/@font-face\s*{[^}]*}/g, '').matchAll(/font-family:\s*([^;}]+)/g)].map((m) => m[1].trim());
+    expect(families.length).toBeGreaterThan(0);
+    expect(families.filter((f) => f !== 'var(--font-sans)' && f !== 'var(--font-mono)')).toEqual([]);
+    expect(sources().filter(isScript).filter((p) => /fontFamily|font-family/.test(read(p)))).toEqual([]);
+    const faces = new Set([...css.matchAll(/@font-face\s*{[^}]*?font-family:\s*'([^']+)'/g)].map((m) => m[1]));
+    expect(faces).toEqual(new Set(['IBM Plex Sans', 'IBM Plex Mono', 'Plex Sans Fallback', 'Plex Mono Fallback']));
     expect(css).toMatch(/font-variant-numeric: tabular-nums/);
     expect(css).toMatch(new RegExp(`:root\\s*{[^}]*font-size: ${ROOT_PX}px`));
-    const { tokens } = cssTokens();
     const sizes = sources().flatMap((path) => fontSizes(read(path), isScript(path), tokens).map((s) => ({ path, ...s })));
     expect(sizes.length).toBeGreaterThan(0);
     expect(sizes.filter(tooSmall).map(({ path, decl, px }) => `${path}: ${decl} (${px} px)`)).toEqual([]);
