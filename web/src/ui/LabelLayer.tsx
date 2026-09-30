@@ -3,6 +3,8 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
+import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
+import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
@@ -388,6 +390,28 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
   }
 }
 
+/** The exercise boundary's label and where it stands, three.js axes: over the tile's north-west corner. */
+export interface BoundaryAnchor {
+  label: LabelText;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Add the exercise boundary's label (design §4.4 F15) at its north-west corner as `camera` sees it, where the corner is on
+ * the stage: at the lowest priority, so it is placed after every other label and hides first; never dimmed, being the
+ * map's structure, as an area's label is. Its first place is right of the corner, along the north edge.
+ */
+export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera: THREE.Camera, width: number, height: number): void {
+  const v = st.v.set(anchor.x, anchor.y, anchor.z).project(camera);
+  if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return;
+  // Two numbers, not an array: this runs every frame, and allocates nothing.
+  const x = ((v.x + 1) / 2) * width;
+  const y = ((1 - v.y) / 2) * height;
+  add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
+}
+
 /**
  * A switch for the browser tests (`window.__skeinLabelSwitches`), never turned in the app: `cover`
  * off keeps alerts from covering symbols (`COVER_PRIORITY`), so the readability suite can measure
@@ -662,8 +686,9 @@ function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number
 /**
  * What a click at (x, y), stage px, on a shown label selects (C5): the drone or track it names; for a
  * count badge, the drone it stands for nearest the click. Null off every label, and on the labels of
- * areas, the ground station and truth ghosts, which name nothing to select. Labels take no pointer
- * events, so a press on one still pans the map; the stage asks this on a click (`clickTarget`).
+ * areas, the ground station, truth ghosts and the exercise boundary, which name nothing to select.
+ * Labels take no pointer events, so a press on one still pans the map; the stage asks this on a
+ * click (`clickTarget`).
  */
 export function labelTarget(st: LabelState, m: Marks, x: number, y: number): Selection | null {
   const b = st.b;
@@ -795,6 +820,15 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     void document.fonts.ready.then(remeasure);
     const st = newLabelState(widths.measure);
     labelHits.st = st;
+    // The exercise boundary's label, over the tile's north-west corner (design §4.4 F15).
+    const { header, heights } = session.terrain;
+    const north = (header.rows - 1) * header.cell_m;
+    const boundary: BoundaryAnchor = {
+      label: { line1: boundaryLabel(header), line2: '', tone: 'plain', priority: PRIORITY.boundary },
+      x: 0,
+      y: heightAt(header, heights, 0, north) + LIFT_M,
+      z: -north,
+    };
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
@@ -819,6 +853,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       }
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
+      addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;

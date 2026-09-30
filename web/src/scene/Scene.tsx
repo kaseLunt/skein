@@ -6,6 +6,7 @@ import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
+import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
 import { Footprint } from './Footprint';
@@ -17,7 +18,6 @@ import { Roads } from './Roads';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
 import { Terrain } from './Terrain';
-import { TileEdge } from './TileEdge';
 import { Tracks } from './Tracks';
 import { TruthLens } from './TruthLens';
 
@@ -108,7 +108,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Terrain session={session} />
         <Roads session={session} />
         <Areas session={session} />
-        <TileEdge session={session} />
+        <Boundary session={session} />
         <Footprint session={session} />
         <TruthLens />
         <Tracks />

@@ -27,6 +27,11 @@ export const PRIORITY = {
   station: 3,
   search: 2,
   ghost: 1,
+  /**
+   * The exercise boundary's label: the lowest, so it hides first (design §4.4 F15). Below a label the selection dims too:
+   * the label layer takes 2 off those (a dimmed ghost's stands at −1), and the boundary's is never dimmed.
+   */
+  boundary: -2,
 } as const;
 
 /**

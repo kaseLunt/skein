@@ -66,3 +66,7 @@ describe('badges', () => {
     expect(badgeText(0, 2, 1)).toBe('2 searching · 1 idle');
   });
 });
+
+test("the exercise boundary's label ranks below every other, so it hides first (F15)", () => {
+  for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+});

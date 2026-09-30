@@ -8,9 +8,11 @@ import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
+  type BoundaryAnchor,
   type LabelState,
   type Pooled,
   addAreaLabels,
+  addBoundaryLabel,
   clickTarget,
   collectLabels,
   labelSwitches,
@@ -744,5 +746,67 @@ describe('mission area labels (spec §7.5)', () => {
     expect(applied).toBe(PRIORITY.area);
     expect(pending).toBeGreaterThan(PRIORITY.area);
     expect(pending).toBeLessThan(PRIORITY.alert);
+  });
+});
+
+describe("the exercise boundary's label (design §4.4 F15)", () => {
+  /** A map camera straight down over (500, 500), 1 m per px, on an 800 × 600 stage. */
+  function mapCamera(): THREE.OrthographicCamera {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 10_000);
+    camera.position.set(500, 5000, -500);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(500, 0, -500);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+  const label: LabelText = { line1: 'EXERCISE AREA · 10.24 KM', line2: '', tone: 'plain', priority: PRIORITY.boundary };
+  /** The tile's north-west corner at (150, 750), 50 px in from the stage's top left. */
+  const corner: BoundaryAnchor = { label, x: 150, y: 0, z: -750 };
+  const at = (st: LabelState, key: number) => {
+    for (let i = 0; i < st.b.count; i++) if (st.keys[i] === key) return i;
+    return -1;
+  };
+
+  test('stands beside the corner as the camera sees it, along the north edge; none while the corner is off the stage', () => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+    placeLabels(st, 800, 600);
+    const i = at(st, KEY.boundary);
+    expect(labelsOf(st, 'boundary').map((l) => l.text)).toEqual([label]);
+    expect([st.b.ax[i], st.b.ay[i]].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([50, 50]);
+    // Its first place: right of the corner, centred on the edge line, so it reads along the north edge from the corner.
+    expect([st.b.slot[i], st.b.x[i], st.b.y[i]]).toEqual([0, 56, 50 - 9]);
+    collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
+    addBoundaryLabel(st, { ...corner, x: 5000 }, mapCamera(), 800, 600);
+    expect(labelsOf(st, 'boundary')).toEqual([]);
+  });
+
+  test("yields to an area label: with room for one label there, the area's takes it, whichever is added first", () => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+    addAreaLabels(st, [{ text: 'Junction watch · P1', e: 150, n: 750, u: 0, pending: false }], mapCamera(), 800, 600);
+    // A strip 40 px high from the corner's column rightward: one label's row, and only right of the anchor.
+    placeLabels(st, 800, 600, { left: 50, top: 30, right: 800, bottom: 70 });
+    expect([st.b.slot[at(st, KEY.area)], st.b.slot[at(st, KEY.boundary)]]).toEqual([0, -1]);
+  });
+
+  test('ranks below every label the layer adds, one the selection dims too, so it hides first', () => {
+    const st = newLabelState(measure);
+    const f = newFocus();
+    // A selection that relates to nothing on the stage: the ghost's, the drone's and the station's labels dim.
+    updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
+    const ghost: Mark = { kind: MARK.ghost, a: 0, x: 200, y: 300, cell: cellOf('ghost'), state: 0 };
+    const station: Mark = { kind: MARK.station, a: 0, x: 400, y: 200, cell: cellOf('ground-station') };
+    collectLabels(st, scene([ghost, station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
+    addAreaLabels(st, [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }], mapCamera(), 800, 600);
+    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+    const i = at(st, KEY.boundary);
+    expect(Array.from(st.dim.subarray(0, 3))).toEqual([1, 1, 1]);
+    expect(st.b.count).toBe(5);
+    for (let k = 0; k < st.b.count; k++) if (k !== i) expect(st.b.priority[k], String(st.keys[k])).toBeGreaterThan(st.b.priority[i]);
+    // Never dimmed itself: it is the map's structure, as an area's label is.
+    expect(st.dim[i]).toBe(0);
   });
 });

@@ -8,6 +8,7 @@ import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { PRIORITY } from '../src/ui/labels';
 import { THUMB_PX, markOf, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -2365,4 +2366,19 @@ test('on a test world with no place on the earth the readout gives the tile’s 
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
   expect(errors).toEqual([]);
+});
+
+test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA · 10.24 KM on the default map, in Plex Sans (F15)', async ({ page }) => {
+  // About 2.6 s here alone, 4.8 s beside two other workers; frames drawn in software run ~5.5× slower on CI.
+  test.setTimeout(Math.max(60_000, Math.ceil(4_800 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
+  const label = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('boundary')}"]`);
+  await expect(label).toHaveText('EXERCISE AREA · 10.24 KM');
+  await expect(label).toHaveAttribute('data-priority', String(PRIORITY.boundary));
+  // Not an identifier, so in Sans, 12 px on a 16 px line, as every map label (design §4.2).
+  const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
+  expect(await platformFonts(page, selector)).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
+  expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });

@@ -193,11 +193,12 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  * is computed after the swap, so under View as it follows the drone's own claims.
  *
  * Every lens also draws the static public layers from the session, not from `c`: the ground
- * station, the scenario's mission areas, the roads and the terrain with its tile edge. Under View as
- * they are not a leak: they are the scenario's public mission and map data (`MissionPublic`,
- * `PublicMap`), which every drone holds in its `LocalView` (spec §4.2). The operator's watch areas
- * are not in `c`: `Areas` takes them by lens from the store (`areaSources`), under View as from the
- * drone's own query by the rule this frame follows (`usableView`). Allocates nothing.
+ * station, the scenario's mission areas, the roads, and the terrain with its exercise boundary.
+ * Under View as they are not a leak: they are the scenario's public mission and map data
+ * (`MissionPublic`, `PublicMap`), which every drone holds in its `LocalView` (spec §4.2). The
+ * operator's watch areas are not in `c`: `Areas` takes them by lens from the store (`areaSources`),
+ * under View as from the drone's own query by the rule this frame follows (`usableView`). Allocates
+ * nothing.
  */
 export function displayFrame(
   c: FrameCache,

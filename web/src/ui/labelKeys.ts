@@ -13,7 +13,7 @@ export const TRACK_ORIGIN = 1e6;
 /**
  * Each kind's first key, the kind in the high digits and the identity below: a track is
  * origin × `TRACK_ORIGIN` + seq, a drone its id, a badge its screen bucket, an area its index, a
- * ghost its vehicle's index.
+ * ghost its vehicle's index. The exercise boundary has one label.
  */
 export const KEY = {
   track: 1 * KEY_SPAN,
@@ -22,6 +22,7 @@ export const KEY = {
   badge: 4 * KEY_SPAN,
   area: 5 * KEY_SPAN,
   ghost: 6 * KEY_SPAN,
+  boundary: 7 * KEY_SPAN,
 } as const;
 
 /** Whether `key` is a label of `kind`. */

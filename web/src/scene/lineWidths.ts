@@ -10,7 +10,8 @@ export const LINE_PX = {
   link: 2,
   areaOutline: 1.5,
   areaHighOutline: 2,
-  tileEdge: 1.5,
+  /** The exercise boundary and its corner ticks (design §4.4 F15). */
+  boundary: 2,
   ellipse: 1.5,
   velocity: 1.5,
   stalk: 1.5,

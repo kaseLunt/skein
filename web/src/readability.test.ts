@@ -365,6 +365,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['selection', 'selection'],
       ['intent', 'intent'],
       ['truth', 'truth'],
+      ['muted', 'boundary'],
     ];
     for (const [css, palette] of pairs) expect(tokens[css], css).toBe(COLORS[palette]);
   });
@@ -468,6 +469,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       custodyLink: link(LINK_STYLES.custody.opacity),
       custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
       handoverLink: link(LINK_STYLES.handover.opacity),
+      boundary: hex('boundary'),
     };
     for (const age of AGES) {
       grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
@@ -585,6 +587,11 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       expect(contrast(c, floor), `weight ${weight} on the valley floor`).toBeGreaterThanOrEqual(3);
       expect(Math.abs(hue(c) - hue(hex('intent'))), `weight ${weight} hue`).toBeLessThan(5);
     }
+  });
+
+  test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
+    for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
+    expect(LINE_PX.boundary).toBe(2);
   });
 
   test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {

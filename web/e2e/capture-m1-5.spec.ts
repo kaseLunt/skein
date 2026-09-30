@@ -122,3 +122,24 @@ test('@capture a-cursor-2x: the cursor readout over the ground station, at twice
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, 'a-cursor-2x.png'), await magnify(page, png, 2));
 });
+
+test('@capture a-boundary-truth: the boundary against the truth grey and the contours, zoomed on its north-west corner', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  const label = page.locator('.label:not([hidden])', { hasText: 'EXERCISE AREA' });
+  await expect(label).toHaveCount(1);
+  const box = (await label.boundingBox())!;
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const before = await mpp();
+  // Zoomed about the corner (the label stands just right of it), so the corner stays under the pointer.
+  await page.mouse.move(box.x, box.y + box.height / 2);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
+  // Polled, not slept on (pre-flight H7): the scale bar follows the frame drawn at the new zoom.
+  await expect.poll(mpp).toBeLessThan(before / 2);
+  // Nothing damps the zoom, so it has landed; the labels re-read the figures and the chrome on their 500 ms tick.
+  await page.waitForTimeout(700);
+  await expect(label).toHaveCount(1);
+  await shot(page, 'a-boundary-truth');
+});
+
