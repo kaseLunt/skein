@@ -1464,6 +1464,57 @@ mod tests {
     }
 
     #[test]
+    fn a_custodian_about_to_lose_sight_hands_over_before_it_does() {
+        // Spec §6.6, end to end. A drone outbids a custodian whose own forecast predicts losing
+        // sight of the vehicle. The custodian keeps watching until the new one reports
+        // (make-before-break), then hands over. Since custodians keep station (OD17a), no Ridge
+        // Handoff crossing in seeds 1–1,000 passes custody on: the two its summary counts are
+        // duplicate custody (M2a Task 2, fix round 1). Crossing seed 6 does: at tick 1229 D2
+        // outbids D1, which predicts the loss 14 s ahead, and D1 hands over at tick 1234.
+        let mut s = custody_sim(6);
+        let timeout = TrackingParams::ticks(s.bundle().scenario.custody.handover_timeout_s, DT);
+        // Handing over after an anticipated loss: (drone, outbid by, predicted loss s, tick).
+        let mut open: Vec<(NodeId, NodeId, f64, u64)> = Vec::new();
+        let mut episodes = Vec::new();
+        for _ in 0..1300 {
+            s.step();
+            for d in s.drones() {
+                if d.record.last_change_tick != s.tick() {
+                    continue;
+                }
+                let pending = open
+                    .iter()
+                    .position(|o| o.0 == d.id)
+                    .map(|i| open.remove(i));
+                match d.record.reason {
+                    Reason::Outbid {
+                        by,
+                        los_loss_s: Some(loss),
+                    } if d.record.activity == skein_model::view::Activity::Handover => {
+                        open.push((d.id, by, loss, s.tick()));
+                    }
+                    Reason::HandedOver { to } => {
+                        if let Some((drone, by, loss, at)) = pending.filter(|o| o.1 == to) {
+                            episodes.push((drone, by, loss, at, s.tick()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // The loss lay ahead, so the custodian still saw the vehicle when it was outbid, and the
+        // new custodian reported within the handover timeout.
+        assert!(
+            episodes
+                .iter()
+                .any(|&(_, _, loss, at, done)| loss > 0.0 && done - at <= timeout),
+            "{episodes:?}"
+        );
+        // If a behavior change moves this, pick a seed that still shows such a handover.
+        assert_eq!(episodes.first(), Some(&(1, 2, 14.0, 1229, 1234)));
+    }
+
+    #[test]
     fn display_events_regenerate_identically_after_a_restore() {
         // The patrol world (track events) and the custody world (Crossing: custody events and
         // handoffs, which read the drones' records and the operator picture). Crossing seed 3 is

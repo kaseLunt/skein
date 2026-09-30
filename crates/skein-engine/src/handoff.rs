@@ -14,7 +14,9 @@
 //! vehicle: the ring points around its true position at every bearing and observation altitude,
 //! and every drone's own position. It is *missed* when some such point could have, but no
 //! custodian was at one. Missed does not mean reachable in time: only that terrain did not forbid
-//! it.
+//! it. The keep-station points (OD17a) are not enumerated: each is a drone's position carried
+//! along its own forecast. A tick one of them could have covered would count as infeasible rather
+//! than missed, never the reverse. Infeasible ticks were 0 in every measured run.
 
 use crate::scenario::ScenarioBundle;
 use crate::sim::Sim;
@@ -61,7 +63,10 @@ impl Crossing {
         self.window.is_some() && self.lost_ticks() == 0
     }
 
-    /// Whether custody passed from one drone to another during the window.
+    /// Whether more than one drone held a slot during the window: custody passed from one drone to
+    /// another, or a second drone held a duplicate of the vehicle's track for a while (M1b §6).
+    /// Since custodians keep station (OD17a), every Ridge Handoff crossing it counts in seeds
+    /// 1–1,000 is of the second kind.
     pub fn handoff(&self) -> bool {
         self.custodians.len() > 1
     }
@@ -78,7 +83,7 @@ fn custodians(sim: &Sim) -> Vec<NodeId> {
 
 /// Whether some observation point the planner may choose could observe a vehicle at `ground`:
 /// a ring point around it, or one of `stays` (drones' own positions). Uses the real sensor, not
-/// the planning margin.
+/// the planning margin. Keep-station points are not enumerated (see the module doc).
 pub fn feasible(
     planner: &Planner<'_>,
     sensor: &SensorParams,
@@ -182,8 +187,8 @@ pub struct HandoffSummary {
     /// Seeds with a held crossing.
     pub crossings: u64,
     pub successes: u64,
-    /// Seeds in which custody passed from one drone to another during the crossing, and how many
-    /// of those kept the vehicle in sight throughout.
+    /// Seeds in which more than one drone held a slot during the crossing (`Crossing::handoff`),
+    /// and how many of those kept the vehicle in sight throughout.
     pub handoffs: u64,
     pub handoffs_in_time: u64,
     /// Seeds with no held crossing before the scenario ended (counted as failures).
@@ -254,7 +259,8 @@ mod tests {
         let s = HandoffSummary::of((1..=10).map(|seed| ridge_crossing(&b, seed)));
         assert_eq!(s.successes, 10, "{:?}", s.failures);
         // OD17a re-frames handoff as "hand off when you must": a custodian that can follow its
-        // vehicle over the ridge does. Main §8.1 never gated the count.
+        // vehicle over the ridge does. Main §8.1 never gated the count. The handover itself is
+        // exercised end to end by `sim::tests::a_custodian_about_to_lose_sight_hands_over_before_it_does`.
         println!("{} of 10 crossings handed off", s.handoffs);
         assert_eq!(s.handoffs_in_time, s.handoffs);
         assert_eq!((s.infeasible_ticks, s.missed_ticks), (0, 0));
