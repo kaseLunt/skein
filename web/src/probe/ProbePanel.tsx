@@ -52,12 +52,25 @@ export default function ProbePanel({ mode }: { mode: string }) {
   const result = run?.result ?? null;
   useEffect(() => text.current?.select(), [result]);
   // Nothing on screen while the page loads: the probe's own text would count as its largest paint.
-  if (result === null && step === 'loading') return null;
+  const running = result === null && step !== 'loading';
+  // Assistive technology hears each stage, then the end, politely, from a live region always on the page and empty until
+  // the probe starts: a region that mounts with its words may never be read (N-1). The pill that shows them is hidden
+  // from it.
+  const announce = (
+    <span className="visually-hidden" role="status" data-testid="probe-announce">
+      {running ? `Probe running: ${step}.` : result !== null ? 'Probe finished: its result is selected, ready to copy.' : ''}
+    </span>
+  );
   if (result === null) {
     return (
-      <div className="probe running" role="status" data-testid="probe-status" data-chrome>
-        Probe running: {step}. Leave this tab in front.
-      </div>
+      <>
+        {announce}
+        {running && (
+          <div className="probe running" aria-hidden="true" data-testid="probe-status" data-chrome>
+            Probe running: {step}. Leave this tab in front.
+          </div>
+        )}
+      </>
     );
   }
   const copy = async () => {
@@ -70,14 +83,17 @@ export default function ProbePanel({ mode }: { mode: string }) {
     setCopied(true);
   };
   return (
-    <div className="probe done" role="dialog" aria-label="Probe result">
-      <div className="probe-head">
-        <strong>Probe result</strong>
-        <button type="button" onClick={() => void copy()}>
-          {copied ? 'Copied' : 'Copy'}
-        </button>
+    <>
+      {announce}
+      <div className="probe done" role="dialog" aria-label="Probe result">
+        <div className="probe-head">
+          <strong>Probe result</strong>
+          <button type="button" onClick={() => void copy()}>
+            {copied ? 'Copied' : 'Copy'}
+          </button>
+        </div>
+        <textarea ref={text} readOnly value={result} data-testid="probe-result" aria-label="Probe result as JSON" />
       </div>
-      <textarea ref={text} readOnly value={result} data-testid="probe-result" aria-label="Probe result as JSON" />
-    </div>
+    </>
   );
 }

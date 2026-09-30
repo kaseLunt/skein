@@ -18,6 +18,16 @@ const TITLES = {
 };
 
 /**
+ * The button's accessible name: the control and its state, then what a click does (Task 6 review M1). Its text is the
+ * reading under the pointer, and a dash whenever the pointer is off the map, as it is while someone tabs or points to
+ * the button itself.
+ */
+const READOUT_LABELS = {
+  mgrs: 'Coordinates as a grid reference (MGRS): switch to latitude and longitude',
+  latlon: 'Coordinates as latitude and longitude: switch to the grid reference (MGRS)',
+};
+
+/**
  * The cursor readout (design §4.3, F12; TR2): the ground under the pointer as MGRS to 10 m, or as latitude and longitude
  * after a click, with its elevation above sea level, `11S QA 2231 3450 · 612 m`: over the context ring too, from the ring's
  * heights, and past the context ring a dash. It checks each display frame whether the pointer or the view has moved
@@ -72,7 +82,7 @@ export function CursorReadout({ session }: { session: SessionInfo }) {
     );
   }
   return (
-    <button type="button" className="cursor-readout mono" data-testid="cursor-readout" data-grid="utm" title={TITLES[format]} onClick={toggle}>
+    <button type="button" className="cursor-readout mono" data-testid="cursor-readout" data-grid="utm" title={TITLES[format]} aria-label={READOUT_LABELS[format]} onClick={toggle}>
       <span ref={out} />
     </button>
   );

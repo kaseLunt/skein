@@ -2366,6 +2366,8 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   const readout = page.getByTestId('cursor-readout');
   await expect(readout).toHaveAttribute('data-grid', 'utm');
   await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  // Its name says what it is and what a click does, whatever its text (Task 6 review M1).
+  await expect(readout).toHaveAccessibleName('Coordinates as a grid reference (MGRS): switch to latitude and longitude');
   const [, e, n] = /^11S QA (\d{4}) (\d{4})/.exec((await readout.textContent())!)!;
   // The station stands at (5115, 5115), 11S QA 2231 3450, exactly on 10 m lines: a pixel off reads one less.
   expect([Math.abs(Number(e) - 2231) <= 1, Math.abs(Number(n) - 3450) <= 1]).toEqual([true, true]);
@@ -2375,6 +2377,7 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await readout.click();
   await station();
   await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m$/);
+  await expect(readout).toHaveAccessibleName('Coordinates as latitude and longitude: switch to the grid reference (MGRS)');
   // GDAL puts the station at 36.429986° N, 114.520083° W (web/src/ui/fixtures/utm-reference.json, its (5115, 5115)): the
   // pointer stands within a pixel of it, under 2 m, some 2e-5°.
   const [, lat, lon] = /^([\d.]+)° N ([\d.]+)° W/.exec((await readout.textContent())!)!;
