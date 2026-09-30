@@ -93,7 +93,7 @@ export function Timeline() {
   const scrub = { '--thumb': `${THUMB_PX}px` } as CSSProperties;
   const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
-    <footer className="timeline">
+    <footer className="timeline" data-testid="timeline">
       <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
         {playing ? <PauseIcon /> : <PlayIcon />}
       </button>

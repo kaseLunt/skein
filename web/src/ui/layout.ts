@@ -1,0 +1,100 @@
+import { useSyncExternalStore } from 'react';
+
+/**
+ * The frame's fixed sizes, px (design §3.1, §3.2): the one place they are written. `.app` takes them as custom properties
+ * (`frameVars`), so the stylesheet and the code that fits the camera and places labels agree.
+ */
+export const FRAME = { bannerPx: 20, stripPx: 44, railPx: 48, listPx: 272, cardPx: 320, timelinePx: 72, timelineShortPx: 56, compactBelowPx: 1500, shortBelowPx: 720 } as const;
+
+/** A rectangle in the canvas, px from its top left. */
+export interface StageRect {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+}
+
+export interface FrameLayout {
+  /** Below 1500 px wide: the card takes the list slot (F3). */
+  compact: boolean;
+  /** Below 720 px tall: the timeline at 56 px. */
+  short: boolean;
+  timelinePx: number;
+  /** The canvas, px: under the list slot and the inspector, so opening either never resizes it (F2). */
+  canvasW: number;
+  canvasH: number;
+  /** Where the card stands: the inspector at the right, the list slot below 1500 px, or nowhere. */
+  card: 'right' | 'slot' | null;
+  /** The list slot's width while it shows something, px: the list's, or the card's when it takes the slot. */
+  slotPx: number;
+  /** The visible stage: the canvas less the panels over it. */
+  visible: StageRect;
+}
+
+/** The frame at a `width × height` window with the list and the card open or not (design §3). */
+export function frameLayout(width: number, height: number, open: { list: boolean; card: boolean }): FrameLayout {
+  const compact = width < FRAME.compactBelowPx;
+  const short = height < FRAME.shortBelowPx;
+  const timelinePx = short ? FRAME.timelineShortPx : FRAME.timelinePx;
+  const canvasW = Math.max(0, width - FRAME.railPx);
+  const canvasH = Math.max(0, height - 2 * FRAME.bannerPx - FRAME.stripPx - timelinePx);
+  const card: FrameLayout['card'] = !open.card ? null : compact ? 'slot' : 'right';
+  const slotPx = card === 'slot' ? FRAME.cardPx : FRAME.listPx;
+  const right = canvasW - (card === 'right' ? FRAME.cardPx : 0);
+  const left = open.list || card === 'slot' ? slotPx : 0;
+  return { compact, short, timelinePx, canvasW, canvasH, card, slotPx, visible: { left: Math.min(left, right), top: 0, right, bottom: canvasH } };
+}
+
+/** The layout as `.app`'s custom properties (app.css): the sizes are written here, never twice. */
+export function frameVars(l: FrameLayout): Record<string, string> {
+  return {
+    '--banner-h': `${FRAME.bannerPx}px`,
+    '--strip-h': `${FRAME.stripPx}px`,
+    '--rail-w': `${FRAME.railPx}px`,
+    '--slot-w': `${l.slotPx}px`,
+    '--card-w': `${FRAME.cardPx}px`,
+    '--timeline-h': `${l.timelinePx}px`,
+  };
+}
+
+/**
+ * The visible stage now, px in the canvas, for code outside React: the camera's fit, the label solver, the draw popover.
+ * `epoch` counts changes, so the label layer reads the moved furniture at once. Never React state.
+ */
+export const stageBounds = { left: 0, top: 0, right: 0, bottom: 0, epoch: 0 };
+
+export function publishStage(v: StageRect): void {
+  if (v.left === stageBounds.left && v.top === stageBounds.top && v.right === stageBounds.right && v.bottom === stageBounds.bottom) return;
+  Object.assign(stageBounds, { left: v.left, top: v.top, right: v.right, bottom: v.bottom, epoch: stageBounds.epoch + 1 });
+}
+
+const hasWindow = typeof window !== 'undefined';
+let size = { width: hasWindow ? window.innerWidth : 0, height: hasWindow ? window.innerHeight : 0 };
+const listeners = new Set<() => void>();
+
+function onResize(): void {
+  size = { width: window.innerWidth, height: window.innerHeight };
+  for (const l of listeners) l();
+}
+
+function subscribe(listener: () => void): () => void {
+  if (listeners.size === 0) {
+    window.addEventListener('resize', onResize);
+    onResize();
+  }
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+    if (listeners.size === 0) window.removeEventListener('resize', onResize);
+  };
+}
+
+/** The window's size, followed through every resize (the frame's layout follows it). */
+export function useViewport(): { width: number; height: number } {
+  return useSyncExternalStore(subscribe, () => size);
+}
+
+/** Below 1500 px wide: the compact layout (design §3.2). */
+export function useCompact(): boolean {
+  return useViewport().width < FRAME.compactBelowPx;
+}

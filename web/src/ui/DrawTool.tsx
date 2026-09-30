@@ -9,16 +9,17 @@ import { watchAreaInput } from '../transport/inputs';
 import type { SessionInfo, SimEvent, Vec2 } from '../transport/types';
 import { nameProblem } from './glyphs';
 import { type Pending, appliedAreas, drawnVertex, placeable } from './intent';
+import { stageBounds } from './layout';
 import { AREA_PRIORITIES, DEFAULT_AREA_WEIGHT } from './priority';
 
 /** A click this close to the first vertex closes the outline, px. */
 const CLOSE_PX = 10;
 /** A vertex's square, px. */
 const VERTEX_PX = 6;
-/** The place popover stands this far right of the last vertex, px, and this far inside the stage's edges. */
+/** The place popover stands this far right of the last vertex, px, and this far inside the visible stage's edges. */
 const POPOVER_OFFSET_PX = 12;
 const POPOVER_MARGIN_PX = 16;
-/** Room kept for the popover inside the stage, px: about its size. */
+/** Room kept for the popover inside the visible stage, px: about its size. */
 const POPOVER_W_PX = 420;
 const POPOVER_H_PX = 48;
 
@@ -30,7 +31,7 @@ const POPOVER_H_PX = 48;
 export const drawClicks: { add: ((x: number, y: number) => void) | null; x: number; y: number } = { add: null, x: NaN, y: NaN };
 
 /**
- * Draw a priority watch area (spec §7.5). `W`, or the stage's `Watch area` button, switches to the
+ * Draw a priority watch area (spec §7.5). `W`, or Draw on the tool rail (`ToolRail`), switches to the
  * map and starts (refused at the run's last tick); each click adds a vertex on the ground under the
  * pointer, kept on the tile; Enter, or a click on the
  * first vertex, closes the outline; a popover takes the priority, P1 (high) or P2 (normal), the
@@ -119,7 +120,7 @@ function Drawing({ session }: { session: SessionInfo }) {
       });
       const form = popover.current;
       if (form && xy.length > 0) {
-        // Kept inside the stage at the size it has, whatever its words take.
+        // Kept inside the visible stage at the size it has, whatever its words take.
         const [left, top] = popoverAt(xy[xy.length - 1], form.offsetWidth, form.offsetHeight);
         const [l, t] = [`${left.toFixed(1)}px`, `${top.toFixed(1)}px`];
         if (form.style.left !== l) form.style.left = l;
@@ -197,12 +198,14 @@ function Drawing({ session }: { session: SessionInfo }) {
 }
 
 /**
- * The popover's corner for a last vertex at `at`, px: to its right, kept inside the stage. Its size
- * is measured once it is laid out (the drawing loop), and about its size before.
+ * The popover's corner for a last vertex at `at`, px: to its right, kept inside the visible stage, clear of the panels
+ * docked over the canvas (`stageBounds`). Its size is measured once it is laid out (the drawing loop), and about its size
+ * before.
  */
 function popoverAt(at: [number, number], w = POPOVER_W_PX, h = POPOVER_H_PX): [number, number] {
-  const left = Math.max(POPOVER_MARGIN_PX, Math.min(at[0] + POPOVER_OFFSET_PX, view.width - w - POPOVER_MARGIN_PX));
-  const top = Math.max(POPOVER_MARGIN_PX, Math.min(at[1] - h / 2, view.height - h - POPOVER_MARGIN_PX));
+  const v = stageBounds;
+  const left = Math.max(v.left + POPOVER_MARGIN_PX, Math.min(at[0] + POPOVER_OFFSET_PX, v.right - w - POPOVER_MARGIN_PX));
+  const top = Math.max(v.top + POPOVER_MARGIN_PX, Math.min(at[1] - h / 2, v.bottom - h - POPOVER_MARGIN_PX));
   return [left, top];
 }
 

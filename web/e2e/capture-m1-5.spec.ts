@@ -34,8 +34,27 @@ async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: join(OUT, `${name}.png`) });
 }
 
+/** The first custodian at this frame, selected: the card opens (its own design is M1.5b's). */
+async function selectCustodian(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    const drone = s.curr?.links[0];
+    if (drone !== undefined) s.select({ kind: 'drone', id: drone });
+  });
+  await page.waitForTimeout(1200);
+}
+
 test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
   await shot(page, 'a-five-seconds-1600');
 });
+
+for (const [name, height] of [['a-five-seconds-1366', 768], ['a-five-seconds-1366x630', 630]] as const) {
+  test(`@capture ${name}: the laptop layout at 1366 × ${height}, a custodian's card in the list slot`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await openAt(page, 1366, height, 3100);
+    await selectCustodian(page);
+    await shot(page, name);
+  });
+}

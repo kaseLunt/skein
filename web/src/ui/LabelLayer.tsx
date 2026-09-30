@@ -26,6 +26,7 @@ import {
   tierOf,
   trackLabel,
 } from './labels';
+import { type StageRect, stageBounds } from './layout';
 import { FIGURE_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
@@ -217,6 +218,10 @@ function bucketOf(v: number, n: number): number {
   return Math.min(n - 1, Math.max(0, Math.floor(v / BADGE_BUCKET_PX)));
 }
 
+/** A symbol whose centre lies within this of the visible stage still shows in part: it stays an obstacle. */
+const EDGE_PX = 16;
+const EVERYWHERE: StageRect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
 /**
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
@@ -226,10 +231,11 @@ function bucketOf(v: number, n: number): number {
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7). Allocates nothing but the texts it makes on a
+ * change at most twice a second (spec §9 rule 7). Symbols under a docked panel, outside `inside`,
+ * are out of sight: neither obstacles nor labelled. Allocates nothing but the texts it makes on a
  * tick or for a new label.
  */
-export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number): void {
+export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number, inside: StageRect = EVERYWHERE): void {
   const b = st.b;
   const selection = f.selection;
   const focused = selection !== null;
@@ -260,6 +266,7 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
     const a = m.a[k];
     const x = m.x[k];
     const y = m.y[k];
+    if (x < inside.left - EDGE_PX || x > inside.right + EDGE_PX || y < inside.top - EDGE_PX || y > inside.bottom + EDGE_PX) continue;
     const selected =
       selection !== null &&
       ((kind === MARK.drone && selection.kind === 'drone' && selection.id === a) ||
@@ -388,10 +395,13 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
  */
 export const labelSwitches = { cover: true };
 
-/** Place this frame's labels, and remember each placed label's slot by key for the next frame. */
-export function placeLabels(st: LabelState, width: number, height: number): void {
+/**
+ * Place this frame's labels, inside the visible stage (`inside`) when given, and remember each placed label's slot by key
+ * for the next frame.
+ */
+export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
-  solveLabels(b, width, height, labelSwitches.cover);
+  solveLabels(b, width, height, labelSwitches.cover, inside);
   for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
   st.memory.commit();
 }
@@ -787,6 +797,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     labelHits.st = st;
     const stage = host.parentElement;
     let chromeAt = -Infinity;
+    let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
@@ -801,13 +812,14 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         writeLabels(st, pool, host, tier);
         return;
       }
-      if (stage && now - chromeAt >= FIGURE_MS) {
+      if (stage && (now - chromeAt >= FIGURE_MS || chromeEpoch !== stageBounds.epoch)) {
         chromeAt = now;
+        chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
-      placeLabels(st, width, height);
+      placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;

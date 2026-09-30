@@ -11,6 +11,7 @@ import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
+import { bannerCovered, droneAt, labelsOutside, openGround } from './frame';
 import { holdNotices } from './notices';
 
 type Vec2 = { e: number; n: number };
@@ -75,6 +76,7 @@ interface TestStore {
     /** Start and seek landings (`receiveFrame`). */
     seeks: number;
     toast: string | null;
+    showToast(text: string | null): void;
     receiveFrame(frame: object, now: number): void;
     seek(tick: number): Promise<void>;
     setRate(ticksPerSecond: number): void;
@@ -120,6 +122,7 @@ declare global {
     __skeinStore: TestStore;
     __skeinMarks: TestMarks;
     __skeinAreas: TestAreas;
+    __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
   }
 }
 
@@ -587,24 +590,12 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
   await page.keyboard.press('Escape');
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
 
-  // A click on empty ground clears the selection: select again, then click where no symbol is
-  // within 40 px (still clear of the stage chrome).
+  // A click on empty ground clears the selection: select again, then click in the visible stage, clear
+  // of the card now docked over the canvas and of the stage chrome, no symbol within 40 px and no
+  // label within 8 px (`openGround`).
   await page.mouse.click(stage.x + target!.x, stage.y + target!.y);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('drone');
-  const empty = await page.evaluate(
-    ({ width, height }) => {
-      const m = window.__skeinMarks;
-      for (let y = 120; y <= height - 120; y += 20) {
-        for (let x = 120; x <= width - 120; x += 20) {
-          let clear = true;
-          for (let i = 0; i < m.count && clear; i++) clear = Math.hypot(m.x[i] - x, m.y[i] - y) > 40;
-          if (clear) return { x, y };
-        }
-      }
-      return null;
-    },
-    { width: stage.width, height: stage.height },
-  );
+  const empty = await openGround(page);
   expect(empty).not.toBeNull();
   await page.mouse.click(stage.x + empty!.x, stage.y + empty!.y);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
@@ -1188,6 +1179,8 @@ test('a click on a label selects what it names, and a press on one still pans th
   const { origin, seq } = trackOfKey(label!.key);
   await page.mouse.click(label!.x, label!.y);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${origin}.${seq}`);
+  // The card now stands over the canvas's right: the labels leave it for the visible stage, and one is picked there.
+  await expect.poll(() => labelsOutside(page)).toEqual([]);
   // A drag that starts on a label pans the map: the selection stays and nothing new is picked. The
   // label takes no pointer events, so the press lands on the map's canvas; were labels to take them,
   // the click above would fail (a press on a label is no press on the map), and this pan with it.
@@ -1596,9 +1589,9 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
   const mpp = async () => Number(await bar.getAttribute('data-mpp'));
   await expect(label).toHaveText(/^\d+ k?m$/);
   await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  // The 10,230 m tile fits the stage with a 24 px margin: metres per pixel = 10,230 / (short side − 48).
   const stage = (await page.locator('.stage').boundingBox())!;
-  const fit = 10230 / (Math.min(stage.width, stage.height) - 48);
+  // The 10,230 m tile fits the visible stage clear of the lens bar's 56 px row and 24 px elsewhere (design §3.1).
+  const fit = 10230 / Math.min(stage.width - 48, stage.height - 80);
   expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
 
   await page.keyboard.press('p');
@@ -1700,4 +1693,196 @@ test('with the Plex files blocked, the frame falls back to its metric-matched fa
   expect(facts.labels).toBeGreaterThan(0);
   expect(facts).toMatchObject({ overflow: 0, overlaps: 0 });
   expect(errors).toEqual([]);
+});
+
+test('the classification banner at both edges: its words and green, 20 px, over everything, with its tooltip (OD10)', async ({ page }) => {
+  // About 5.5 s here alone (2.8 s in the suite); frames drawn in software run ~5.5× slower on CI, so 5.5 s × 5.5 × 1.6 =
+  // 48 s, under the 60 s floor.
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 1366, height: 630 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  for (const edge of ['top', 'bottom']) {
+    const b = page.getByTestId(`banner-${edge}`);
+    await expect(b).toHaveText('UNCLASSIFIED // EXERCISE — SIMULATED DATA');
+    // A convention of the genre, not a claim of status: the tooltip says so (F46).
+    await expect(b).toHaveAttribute('title', 'Simulation on public data · no classified information · independent project');
+    await expect(b).toHaveCSS('background-color', 'rgb(0, 122, 51)');
+    await expect(b).toHaveCSS('color', 'rgb(255, 255, 255)');
+    await expect(b).toHaveCSS('font-size', '12px');
+    await expect(b).toHaveCSS('line-height', '16px');
+    await expect(b).toHaveCSS('font-weight', '600');
+    expect((await b.boundingBox())!.height).toBe(20);
+  }
+  const bottom = (await page.getByTestId('banner-bottom').boundingBox())!;
+  expect([(await page.getByTestId('banner-top').boundingBox())!.y, bottom.y + bottom.height]).toEqual([0, 630]);
+  expect(await bannerCovered(page)).toEqual([]);
+  // The check can fail: a box over the top edge above the banner's z-index is found; one at the probe's 20, the highest
+  // the app stacks anything else, is not.
+  const cover = (z: number) =>
+    page.evaluate((zIndex) => {
+      document.getElementById('cover')?.remove();
+      const d = Object.assign(document.createElement('div'), { id: 'cover' });
+      Object.assign(d.style, { position: 'fixed', left: '0', right: '0', top: '0', height: '40px', zIndex: String(zIndex) });
+      document.body.append(d);
+    }, z);
+  await cover(41);
+  expect((await bannerCovered(page)).length).toBeGreaterThan(0);
+  await cover(20);
+  expect(await bannerCovered(page)).toEqual([]);
+  await page.evaluate(() => document.getElementById('cover')!.remove());
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('keys')).toBeVisible();
+  expect(await bannerCovered(page)).toEqual([]);
+  await page.keyboard.press('?');
+  await expect(page.getByTestId('keys')).toHaveCount(0);
+  // A notice, held (`holdNotices`) so it still shows when the check reads the page, on a machine of any pace.
+  const release = await holdNotices(page);
+  await page.evaluate(() => window.__skeinStore.getState().showToast('A notice'));
+  await expect(page.getByTestId('toast')).toBeVisible();
+  expect(await bannerCovered(page)).toEqual([]);
+  await release();
+});
+
+test('the map under the docked card: a click in it keeps the selection, a drag across it pans and selects nothing, the wheel over it leaves the zoom', async ({ page }) => {
+  // About 12.4 s here, most of it frames drawn in software, one per input and query; they run ~5.5× slower on CI, so
+  // 12.4 s × 5.5 × 1.6 = 110 s.
+  test.setTimeout(110_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  // A drone drawn 120 px inside the stage's edges and 100 px left of where the card will stand, clear of the furniture:
+  // polled, as the marks follow the frame drawn.
+  const pick = () =>
+    page.evaluate(
+      ({ w, h }) => {
+        const m = window.__skeinMarks;
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.visible[i] && m.x[i] > 120 && m.x[i] < w - 320 - 100 && m.y[i] > 120 && m.y[i] < h - 120) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+        return null;
+      },
+      { w: stage.width, h: stage.height },
+    );
+  await expect.poll(pick).not.toBeNull();
+  const target = (await pick())!;
+  await page.mouse.click(stage.x + target.x, stage.y + target.y);
+  const selected = await page.evaluate(() => window.__skeinStore.getState().selection);
+  expect(selected?.kind).toBe('drone');
+  // The card stands over the canvas, which keeps its size.
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'right');
+  const card = (await panel.boundingBox())!;
+  expect([card.x, card.width, (await page.getByTestId('stage').boundingBox())!.width]).toEqual([1600 - 320, 320, stage.width]);
+  // A click in the card, on its own ground (its padding), is no click on the map: the selection stays.
+  await page.mouse.click(card.x + 6, card.y + card.height / 2);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(selected);
+  // The wheel over the card leaves the map's zoom. The scale bar follows the camera every display frame, so three frames
+  // on, a zoom would show.
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const frames = (n: number) =>
+    page.evaluate(async (k) => {
+      for (let i = 0; i < k; i++) await new Promise((resolve) => requestAnimationFrame(resolve));
+    }, n);
+  const before = await mpp();
+  await page.mouse.move(card.x + card.width / 2, card.y + card.height / 2);
+  await page.mouse.wheel(0, -600);
+  await frames(3);
+  expect(await mpp()).toBe(before);
+  // A drag from the map into the card: the map pans with the pointer, and nothing new is selected.
+  const from = await droneAt(page, target.id);
+  await page.mouse.move(card.x - 200, stage.y + stage.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(card.x + 100, stage.y + stage.height / 2, { steps: 4 });
+  await page.mouse.up();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(selected);
+  await expect.poll(async () => (await droneAt(page, target.id)).x - from.x).toBeGreaterThan(250);
+  // The positive control of the wheel's check: the same wheel over the map, in the visible stage, zooms.
+  await page.mouse.move(stage.x + 400, stage.y + stage.height / 2);
+  await page.mouse.wheel(0, -600);
+  await expect.poll(mpp).toBeLessThan(before);
+  // A click on open ground in the visible stage clears the selection, and the card goes.
+  const open = await openGround(page);
+  expect(open).not.toBeNull();
+  await page.mouse.click(stage.x + open!.x, stage.y + open!.y);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await expect(panel).toBeHidden();
+});
+
+test('a resize across 1500 px and 720 px moves the card and the timeline; a panel never resizes the canvas; labels stay inside the visible stage', async ({ page }) => {
+  // About 15.8 s here: a seek of 600 ticks, then two drags and polls on frames drawn in software, which run ~5.5× slower
+  // on CI, so 15.8 s × 5.5 × 1.6 = 140 s.
+  test.setTimeout(140_000);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // A minute in: the fleet has left the ground station at the tile's centre and spread about 250 px across.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(600);
+  });
+  const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+  const bounds = () => page.evaluate(() => ({ ...window.__skeinStage }));
+  // At the fit the tile keeps clear of either card, so nothing labelled stands under one. The map is first dragged so the
+  // fleet's middle drone stands at the card's inner edge, `edge` px in the canvas: symbols on both sides of it, some under
+  // the card (counted, so the label check below cannot pass for want of any), labelled ones among them.
+  const straddle = async (edge: number) => {
+    const [stage, v] = [await box('stage'), await bounds()];
+    const xs = await page.evaluate(() => {
+      const m = window.__skeinMarks;
+      const out: number[] = [];
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1) out.push(m.x[i]);
+      return out.sort((a, b) => a - b);
+    });
+    const dx = edge - xs[xs.length >> 1];
+    // Pressed on the map at the visible stage's middle height, clear of its furniture; with the pointer captured, the drag
+    // pans on over the card.
+    const [x0, y] = [stage.x + (dx > 0 ? v.left + 60 : v.right - 60), stage.y + (v.top + v.bottom) / 2];
+    await page.mouse.move(x0, y);
+    await page.mouse.down();
+    await page.mouse.move(x0 + dx, y, { steps: 4 });
+    await page.mouse.up();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const [m, w] = [window.__skeinMarks, window.__skeinStage];
+          let under = 0;
+          for (let i = 0; i < m.count; i++) if (m.visible[i] && (m.x[i] < w.left - 16 || m.x[i] > w.right + 16)) under++;
+          return under;
+        }),
+      )
+      .toBeGreaterThan(3);
+  };
+  // Labels: some shown, and every one inside the visible stage, clear of its furniture. Polled: the layer places them in
+  // the frame after the furniture or the map moves.
+  const labelsInside = async () => {
+    await expect.poll(() => labelsOutside(page)).toEqual([]);
+    expect(await page.locator('.label:not([hidden])').count()).toBeGreaterThan(0);
+  };
+  const stage = await box('stage');
+  expect(await bounds()).toMatchObject({ left: 0, top: 0, right: 1552, bottom: 744 });
+  await page.evaluate(() => {
+    const m = window.__skeinMarks;
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === 1) return window.__skeinStore.getState().select({ kind: 'drone', id: m.a[i] });
+  });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'right');
+  expect(await box('stage')).toEqual(stage);
+  expect(await bounds()).toMatchObject({ left: 0, right: 1232, bottom: 744 });
+  await straddle(1232);
+  await labelsInside();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
+  const card = await box('panel');
+  expect([card.x, card.width]).toEqual([48, 320]);
+  // The canvas still runs under the card: the window less the rail.
+  expect((await box('stage')).width).toBe(1318);
+  expect(await bounds()).toMatchObject({ left: 320, right: 1318, bottom: 612 });
+  await straddle(320);
+  await labelsInside();
+  await page.setViewportSize({ width: 1366, height: 630 });
+  await expect.poll(async () => (await box('timeline')).height).toBe(56);
+  expect((await box('stage')).height).toBe(490);
+  expect(await bounds()).toMatchObject({ left: 320, right: 1318, bottom: 490 });
+  await labelsInside();
 });

@@ -5,6 +5,7 @@ import type { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type ViewMode, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { stageBounds } from '../ui/layout';
 import {
   MAP_HEIGHT_M,
   type Pose,
@@ -15,7 +16,7 @@ import {
   distanceForMpp,
   easeInOutCubic,
   easeOutQuart,
-  fitZoom,
+  fitPose,
   frameStage,
   lerpPoseInto,
   matchScale,
@@ -202,15 +203,16 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       orbit.maxDistance = distanceForMpp(tile.maxMpp, height);
     }
     if (rig.shown === null) {
-      // First frame: the whole tile, north up.
-      pose.target[0] = tile.center[0];
-      pose.target[1] = tile.center[1];
-      pose.target[2] = tile.center[2];
+      // First frame: the whole tile, north up, fitted to the visible stage clear of the lens bar's row (design §3.1).
+      const fit = fitPose({ e: tile.center[0], n: -tile.center[2] }, tile.size, width, height, stageBounds);
+      pose.target[0] = fit.e;
+      pose.target[1] = tile.ground.height(fit.e, fit.n);
+      pose.target[2] = -fit.n;
       pose.distance = MAP_HEIGHT_M;
       pose.polar = TOP_DOWN;
       pose.azimuth = 0;
-      map.target.set(...tile.center);
-      placeMap(ortho, pose, 1 / fitZoom(tile.size, width, height));
+      map.target.set(pose.target[0], pose.target[1], pose.target[2]);
+      placeMap(ortho, pose, fit.mpp);
       map.update();
       map.enabled = true;
       orbit.enabled = false;

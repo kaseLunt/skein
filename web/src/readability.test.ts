@@ -439,9 +439,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(tokens.banner).toBe('#007a33');
     expect(contrast(parseHex(tokens['banner-ink']), parseHex(tokens.banner))).toBeGreaterThanOrEqual(4.5);
     const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
-    // No rule but `.banner` uses them (the banner's own rule comes with the frame's chrome).
+    // `.banner` uses them, and no other rule does.
     const users = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , d]) => /var\(--banner(-ink)?\)/.test(d)).map(([, s]) => s.trim());
-    expect(users.filter((s) => s !== '.banner')).toEqual([]);
+    expect(users).toEqual(['.banner']);
   });
 
   /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */

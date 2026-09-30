@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
-import { SETTLE_AT, runEnded, useStore } from '../state/store';
+import { SETTLE_AT, useStore } from '../state/store';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { useSettleStatus } from './clock';
 
@@ -35,25 +35,22 @@ function SettleStatus() {
 }
 
 /**
- * The stage's instruments (spec §7.2, §7.3, §9 rule 3): the lens tag, always on, with an inset
- * frame in its colour for the two lenses that are not the operator picture, under View as a legend
- * of its coverage shading beneath the tag (`coverageLegend`), and the lens switch; a
- * compass that turns with the view, a scale bar (exact on the map, at the focus in perspective),
- * the `Watch area` button that starts drawing one (spec §7.5), the Map · 3D switch, and a long
- * seek's status at the bottom centre, clear of the rest. The compass and the scale bar follow the
- * camera by writing to the DOM directly, only when a value changed, never through React. Each piece
- * is marked `data-chrome`: the label layer keeps its labels out from under it (the frame, round the
- * stage's edge, is not).
+ * The stage's instruments (spec §7.2, §7.3, §9 rule 3), in the visible stage (design §3.1): a box
+ * over the canvas the docked panels leave, which lets the pointer through to the map but for its
+ * controls. The lens tag, always on, with an inset frame in its colour for the two lenses that are
+ * not the operator picture, under View as a legend of its coverage shading beneath the tag
+ * (`coverageLegend`), and the lens switch; a compass that turns with the view, a scale bar (exact
+ * on the map, at the focus in perspective), the Map · 3D switch, and a long seek's status at the
+ * bottom centre, clear of the rest. Drawing a watch area starts from the tool rail (`ToolRail`).
+ * The compass and the scale bar follow the camera by writing to the DOM directly, only when a value
+ * changed, never through React. Each piece is marked `data-chrome`: the label layer keeps its
+ * labels out from under it (the frame, round the visible stage's edge, is not).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
-  const drawing = useStore((s) => s.drawing);
-  const setDrawing = useStore((s) => s.setDrawing);
-  // At the run's last tick nothing drawn could be applied (`runEnded`): the button is off, and says why.
-  const ended = useStore(runEnded);
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
@@ -86,7 +83,7 @@ export function StageChrome() {
   }, []);
 
   return (
-    <>
+    <div className="visible-stage" data-testid="visible-stage">
       {lens !== 'picture' && <div className={`lens-frame ${lens}`} aria-hidden="true" />}
       <div className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens} data-chrome>
         {lensTag(lens, viewDrone)}
@@ -106,17 +103,6 @@ export function StageChrome() {
         <div ref={bar} className="bar" data-testid="scale-bar" />
         <span ref={barLabel} data-testid="scale-label" />
       </div>
-      <button
-        type="button"
-        className="draw-button"
-        aria-pressed={drawing}
-        disabled={ended && !drawing}
-        onClick={() => setDrawing(!drawing)}
-        title={ended && !drawing ? 'The run has ended: nothing more can be applied' : 'Draw a priority watch area (W)'}
-        data-chrome
-      >
-        Watch area
-      </button>
       <div className="segmented mode-switch" role="group" aria-label="View" data-chrome>
         <button type="button" aria-pressed={mode === 'map'} onClick={() => setViewMode('map')} title="Tactical map (M)">
           Map
@@ -126,6 +112,6 @@ export function StageChrome() {
         </button>
       </div>
       <SettleStatus />
-    </>
+    </div>
   );
 }

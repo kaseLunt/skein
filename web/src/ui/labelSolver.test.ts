@@ -460,3 +460,20 @@ describe('SlotMemory', () => {
     expect([m.recall(1e10 + 5), m.recall(2e10 + 7)]).toEqual([-1, 1]);
   });
 });
+
+test('labels stay inside the visible stage: one with no room there hides, one with room takes it (design §3.1)', () => {
+  const b = labelBuffers();
+  Object.assign(b, { count: 1, obstacles: 0, chrome: 0 });
+  b.ax[0] = 100;
+  b.ay[0] = 100;
+  b.ref.set([96, 96, 104, 104], 0);
+  [b.w[0], b.h[0], b.priority[0], b.own[0], b.prev[0]] = [60, 18, 4, -1, -1];
+  solveLabels(b, 800, 600);
+  expect(b.slot[0]).toBe(0);
+  // A panel over the canvas's left 150 px: every slot of a label anchored at x = 100 lies under it.
+  solveLabels(b, 800, 600, true, { left: 150, top: 0, right: 800, bottom: 600 });
+  expect(b.slot[0]).toBe(-1);
+  // A panel from x = 150 on: the left slot is still free.
+  solveLabels(b, 800, 600, true, { left: 0, top: 0, right: 150, bottom: 600 });
+  expect([b.slot[0], b.x[0] + b.w[0] <= 150]).toEqual([1, true]);
+});

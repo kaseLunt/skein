@@ -1,15 +1,18 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
+import { type CSSProperties, Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react';
 import { noteFirstFrame, probeRequested } from './probe/observe';
 import { Scene } from './scene/Scene';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
+import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
 import { KeysOverlay, Loading, Toast } from './ui/Overlays';
 import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
+import { ToolRail } from './ui/ToolRail';
 import { useShortcuts } from './ui/keys';
+import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
 
 export const DEFAULT_SCENARIO = '/valley-watch.json';
 
@@ -26,6 +29,13 @@ export function App() {
   const error = useStore((s) => s.error);
   const [stage, setStage] = useState<LoadStage | null>(null);
   const [probe] = useState(() => probeRequested(window.location.search));
+  const selected = useStore((s) => s.selection !== null);
+  const { width, height } = useViewport();
+  // The frame (design §3): the list slot opens with M1.5b's lists; the card with a selection.
+  const layout = frameLayout(width, height, { list: false, card: selected });
+  const v = layout.visible;
+  useLayoutEffect(() => publishStage({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }), [v.left, v.top, v.right, v.bottom]);
+  const vars = frameVars(layout) as CSSProperties;
   useShortcuts();
 
   useEffect(() => {
@@ -73,22 +83,30 @@ export function App() {
     };
   }, []);
 
-  if (error) {
+  if (error || !session) {
     return (
-      <div className="error" role="alert">
-        Could not start the simulation: {error}
+      <div className="shell" style={vars}>
+        <Banner edge="top" />
+        {error ? (
+          <div className="error" role="alert">
+            Could not start the simulation: {error}
+          </div>
+        ) : (
+          <Loading stage={stage} />
+        )}
+        <Banner edge="bottom" />
       </div>
     );
   }
-  if (!session) return <Loading stage={stage} />;
   return (
-    <div className="app">
+    <div className="app" style={vars}>
+      <Banner edge="top" />
       <Hud />
-      <main className="body">
-        <Scene session={session} />
-        <Panel />
-      </main>
+      <ToolRail />
+      <Scene session={session} layout={layout} />
+      <Panel slot={layout.card} />
       <Timeline />
+      <Banner edge="bottom" />
       <Toast />
       <KeysOverlay />
       {probe !== null && (

@@ -1,10 +1,11 @@
 import { Canvas } from '@react-three/fiber';
-import { type PointerEvent, useState } from 'react';
+import { type CSSProperties, type PointerEvent, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
+import type { FrameLayout } from '../ui/layout';
 import { Areas } from './Areas';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
@@ -26,18 +27,22 @@ import { TruthLens } from './TruthLens';
  * symbol drawn under the pointer first (`clickTarget`); a click on empty ground clears the
  * selection. Labels take no pointer events, so a press on one pans the map. Only presses on the
  * map count: a press on the stage chrome (the Map · 3D and lens switches) leaves the selection
- * alone. While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens (spec
+ * alone. The canvas runs under the panels docked over it (design §3.1, F2), which stand outside
+ * the stage: a press on one never reaches it and the wheel over one leaves the map, while a drag
+ * begun on the map pans on under them (the controls capture the pointer). The stage furniture
+ * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave). While a
+ * watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens (spec
  * §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's coverage
  * wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not under
  * View as) are the lens-specific layers.
  */
-export function Scene({ session }: { session: SessionInfo }) {
+export function Scene({ session, layout }: { session: SessionInfo; layout: FrameLayout }) {
   const [clicks] = useState(() => new ClickTracker());
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     clicks.down(e.clientX - r.left, e.clientY - r.top, e.button === 0 && e.target instanceof HTMLCanvasElement);
   };
-  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+  const onPointerUp = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
@@ -50,7 +55,7 @@ export function Scene({ session }: { session: SessionInfo }) {
     }
     select(clickTarget(labelHits.st, marks, x, y, PICK_PX));
   };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
@@ -64,9 +69,10 @@ export function Scene({ session }: { session: SessionInfo }) {
     e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
   };
   return (
-    <div
+    <main
       className="stage"
       data-testid="stage"
+      style={{ '--vs-left': `${layout.visible.left}px`, '--vs-right': `${layout.canvasW - layout.visible.right}px` } as CSSProperties}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
@@ -97,6 +103,6 @@ export function Scene({ session }: { session: SessionInfo }) {
       <LabelLayer session={session} />
       <StageChrome />
       <DrawTool session={session} />
-    </div>
+    </main>
   );
 }

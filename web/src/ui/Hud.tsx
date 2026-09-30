@@ -172,9 +172,9 @@ export function Hud() {
   // Nothing to select in Truth (the figure counts vehicles) or with every track held.
   const inert = truth || f.unheld === 0;
   return (
-    <header className="hud">
+    <header className="status-strip">
       <strong className="brand">SKEIN</strong>
-      <span className="muted">{session.scenario.name}</span>
+      <span className="exercise">{session.scenario.name}</span>
       <span className="clock mono" data-testid="clock">
         {formatClock(tick, session.tickHz)}
       </span>

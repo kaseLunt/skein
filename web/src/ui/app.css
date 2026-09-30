@@ -72,12 +72,30 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .icon * { vector-effect: non-scaling-stroke; }
 /* Words for assistive technology only, where the screen says it with a mark (the WHY list's chosen icon). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-.app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
-.hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); white-space: nowrap; }
+/*
+ * The C2 frame (design §3): the banner at both edges, the status strip, the tool rail, one canvas under the list slot and
+ * the inspector, and the timeline band. Sizes come from ui/layout.ts as custom properties, so CSS and code agree.
+ */
+.app, .shell { display: grid; height: 100%; grid-template-rows: var(--banner-h) var(--strip-h) minmax(0, 1fr) var(--timeline-h) var(--banner-h); }
+.app { grid-template-columns: var(--rail-w) minmax(0, var(--slot-w)) minmax(0, 1fr) minmax(0, var(--card-w)); }
+.shell { grid-template-rows: var(--banner-h) minmax(0, 1fr) var(--banner-h); }
+/* The classification marking (OD10): above everything, so nothing ever covers it. */
+.banner { grid-column: 1 / -1; position: relative; z-index: 40; display: grid; place-items: center; overflow: hidden; background: var(--banner); color: var(--banner-ink); font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; }
+.banner.top { grid-row: 1; }
+.banner.bottom { grid-row: -2; }
+.status-strip { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); border-bottom: var(--line-rule) solid var(--line); white-space: nowrap; }
 .brand { letter-spacing: 0.18em; font-weight: 600; }
-.hud .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.hud .clock { font-size: 15px; }
-.hud .spacer { flex: 1; }
+.status-strip .exercise { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.status-strip .clock { font-size: 15px; line-height: 20px; }
+.status-strip .spacer { flex: 1; }
+/* The tool rail (design §3.1): 20 px icons in 40 px buttons, quiet until pressed; its type on the ramp for M1.5c's badges. */
+.tool-rail { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--panel); border-right: var(--line-rule) solid var(--line); font-size: 12px; line-height: 16px; }
+.rail-button, .icon-button { display: grid; place-items: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.rail-button { width: 40px; height: 40px; }
+.icon-button { width: 28px; height: 28px; }
+.rail-button:hover, .icon-button:hover { background: var(--panel-raised); color: var(--text); }
+.rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+.rail-button:disabled { opacity: 0.5; cursor: default; }
 .rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .rate-chip svg { width: 12px; height: 12px; }
 /* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
@@ -107,19 +125,24 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .fleet-bar .custody { background: var(--friendly); }
 .fleet-bar .handover { background: repeating-linear-gradient(135deg, var(--friendly) 0 2px, transparent 2px 4px); }
 .fleet-bar .idle { background: var(--muted); }
-/* The stage and, beside it, the selection panel (spec §7.1, §7.4); the stage shrinks to make room. */
-.body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
-.stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
-.panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
+/* One canvas under the list slot and the inspector (F2): the docked panels cover `--vs-left` and `--vs-right` of it. */
+.stage { grid-column: 2 / 5; grid-row: 3; position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
+/* The visible stage: the furniture's box, which lets the pointer through to the map but for its controls. */
+.visible-stage { position: absolute; top: 0; bottom: 0; left: var(--vs-left); right: var(--vs-right); pointer-events: none; }
+.visible-stage button, .visible-stage [role='group'], .visible-stage [role='dialog'] { pointer-events: auto; }
+.panel { min-height: 0; overflow-y: auto; padding: 12px; background: var(--panel); }
+/* The inspector (design §3.1): docked at the right, or in the list slot below 1500 px (F3). */
+.inspector { grid-row: 3; z-index: 2; }
+.inspector[data-slot='right'] { grid-column: 4; border-left: var(--line-rule) solid var(--line); }
+.inspector[data-slot='slot'] { grid-column: 2; border-right: var(--line-rule) solid var(--line); }
+.inspector-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: -4px 0 4px; }
 .panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
-.panel .panel-lens { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.panel .panel-lens { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel p { margin: 8px 0; }
 .panel .muted { color: var(--muted); }
 .panel .small { font-size: 12px; }
-.panel .empty { display: grid; place-content: center; height: 100%; text-align: center; color: var(--muted); }
-.panel .empty p { margin: 4px 0; }
 .panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .panel .facts { display: flex; gap: 16px; flex-wrap: wrap; }
 .panel .attention { color: var(--attention); }
@@ -160,12 +183,11 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; }
 /*
- * Operator inputs (spec §7.5): the Watch area button; while drawing, a frame round the stage in the
- * intent colour, a banner, the dashed outline (its width from LINE_PX, set in DrawTool.tsx) and the
- * place popover. The overlay lets the pointer through to the map, so it still pans and zooms.
+ * Operator inputs (spec §7.5), started from the tool rail's Draw: while drawing, a frame round the
+ * stage in the intent colour, a banner, the dashed outline (its width from LINE_PX, set in
+ * DrawTool.tsx) and the place popover. The overlay lets the pointer through to the map, so it still
+ * pans and zooms.
  */
-.draw-button { position: absolute; top: 16px; right: 112px; border: none; border-radius: 4px; background: var(--pill); padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
-.draw-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 /* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
 .draw-tool { position: absolute; inset: 0; pointer-events: none; }
 .draw-frame { position: absolute; inset: 4px; border: var(--line-rule) solid var(--intent); }
@@ -212,7 +234,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 .label.dim:not(.truth) .l1, .label.dim .l2:not(.attention):not(.ramp) { opacity: var(--label-dim-words); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
-.timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
+.timeline { grid-column: 1 / -1; grid-row: 4; display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: var(--line-rule) solid var(--line); }
 .timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
 .timeline > button:disabled { opacity: 0.4; cursor: default; }
 .scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -240,15 +262,16 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .jump-note { height: 16px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event-strip.over-mark ~ .jump-note { visibility: hidden; }
 .probe { position: fixed; z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; }
-.probe.running { bottom: 72px; left: 50%; transform: translateX(-50%); padding: 6px 12px; }
+.probe.running { bottom: calc(var(--banner-h) + var(--timeline-h) + 16px); left: 50%; transform: translateX(-50%); padding: 6px 12px; }
 .probe.done { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
 .probe-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; }
 .probe-head button { padding: 4px 12px; border: none; border-radius: 4px; background: var(--line); cursor: pointer; }
 .probe textarea { width: 100%; height: min(60vh, 520px); box-sizing: border-box; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); background: var(--bg); border: var(--line-rule) solid var(--line); }
 /* The result, selected ready to copy, in the control accent rather than the browser's own highlight. */
 .probe textarea::selection { background: var(--control); color: var(--bg); }
-.toast { position: fixed; top: 60px; left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
-.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+/* Below the banner and the status strip, clear of both. */
+.toast { position: fixed; top: calc(var(--banner-h) + var(--strip-h) + 16px); left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
+.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
 .keys-overlay:focus { outline: none; }
 .keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }
 .keys-overlay h2 { margin: 0; font-size: 15px; }

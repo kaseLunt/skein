@@ -5,11 +5,12 @@ import { MAX_MARKS } from '../scene/marks';
  * Collision-aware label placement (spec §9 rule 4). Labels go by priority, highest first
  * (selected > high priority > alerts > the rest), so low priority hides first. Each takes the
  * first of eight candidate places (`SLOTS`: the one it held last frame first, then the others in
- * order) that stays on screen and clears every obstacle (the marks and the stage chrome the layer
- * passes in) but its own, and keeps `LABEL_GAP_PX` from every placed label
- * and leader and from the chrome. An alert or more that finds none tries the same places again
- * allowed over symbols, never the chrome (`COVER_PRIORITY`): it covers a symbol rather than hide;
- * any other label that finds none hides. A label placed out in a far slot gets a leader line, and
+ * order) that stays inside the visible stage (the screen less the panels docked over it), clears
+ * every obstacle (the marks and the stage chrome the layer passes in) but its own, and keeps
+ * `LABEL_GAP_PX` from every placed label and leader and from the chrome. An alert or more that
+ * finds none tries the same places again allowed over symbols, never the chrome (`COVER_PRIORITY`):
+ * it covers a symbol rather than hide; any other label that finds none hides. A label placed out in
+ * a far slot gets a leader line, and
  * takes that slot only if the leader's way is clear too; the leader is then stored like a label,
  * so no label placed after it lands on or against it. No two placed labels come within the gap of
  * each other, no leader runs under or against a label or another leader, and no placed label or
@@ -210,22 +211,13 @@ function hits(b: LabelBuffers, k: number, x0: number, y0: number, x1: number, y1
   return x0 < b.boxes[o + 2] && x1 > b.boxes[o] && y0 < b.boxes[o + 3] && y1 > b.boxes[o + 1];
 }
 
-/**
- * Whether the box lies inside the viewport and clears every stored box from `skip` on but `own`.
- */
-function isFree(
-  b: LabelBuffers,
-  x0: number,
-  y0: number,
-  x1: number,
-  y1: number,
-  width: number,
-  height: number,
-  own: number,
-  skip: number,
-): boolean {
+/** The part of the viewport labels may take this solve (x0, y0, x1, y1): the visible stage. */
+const inside = new Float64Array(4);
+
+/** Whether the box lies inside the visible stage and clears every stored box from `skip` on but `own`. */
+function isFree(b: LabelBuffers, x0: number, y0: number, x1: number, y1: number, own: number, skip: number): boolean {
   // Written so that a NaN coordinate fails too.
-  return x0 >= 0 && y0 >= 0 && x1 <= width && y1 <= height && clears(b, x0, y0, x1, y1, own, skip);
+  return x0 >= inside[0] && y0 >= inside[1] && x1 <= inside[2] && y1 <= inside[3] && clears(b, x0, y0, x1, y1, own, skip);
 }
 
 /**
@@ -299,7 +291,7 @@ function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number, skip: n
  * far slot, whose leader's way is clear, of every stored box from `skip` on. Store the label's box,
  * and its leader's.
  */
-function place(b: LabelBuffers, i: number, width: number, height: number, skip: number): boolean {
+function place(b: LabelBuffers, i: number, skip: number): boolean {
   const first = b.prev[i];
   for (let t = first >= 0 ? -1 : 0; t < SLOTS; t++) {
     const s = t < 0 ? first : t;
@@ -307,7 +299,7 @@ function place(b: LabelBuffers, i: number, width: number, height: number, skip: 
     corner(b, i, s, at);
     const x1 = at[0] + b.w[i];
     const y1 = at[1] + b.h[i];
-    if (!isFree(b, at[0], at[1], x1, y1, width, height, b.own[i], skip)) continue;
+    if (!isFree(b, at[0], at[1], x1, y1, b.own[i], skip)) continue;
     const far = s >= FAR_SLOT;
     if (far && !leaderClear(b, i, at[0], at[1], skip)) continue;
     b.x[i] = at[0];
@@ -325,14 +317,19 @@ function place(b: LabelBuffers, i: number, width: number, height: number, skip: 
 }
 
 /**
- * Place `b.count` labels inside a `width × height` viewport. Labels go by falling priority (ties
- * by index); each tries its previous slot, then every slot in order, and takes the first that
- * stays on screen, keeps `LABEL_GAP_PX` from every placed label and leader and the stage chrome,
- * and clears every symbol except its own. One of `COVER_PRIORITY` or more that finds none tries
- * them all again with the same gaps but over symbols (with `cover`: the app always; tests turn it
- * off to measure what it saves). A label left without a place hides.
+ * Place `b.count` labels inside a `width × height` viewport, within `bounds`, the visible stage
+ * (design §3.1), when given. Labels go by falling priority (ties by index); each tries its previous
+ * slot, then every slot in order, and takes the first that stays there, keeps `LABEL_GAP_PX` from
+ * every placed label and leader and the stage chrome, and clears every symbol except its own. One
+ * of `COVER_PRIORITY` or more that finds none tries them all again with the same gaps but over
+ * symbols (with `cover`: the app always; tests turn it off to measure what it saves). A label left
+ * without a place hides.
  */
-export function solveLabels(b: LabelBuffers, width: number, height: number, cover = true): void {
+export function solveLabels(b: LabelBuffers, width: number, height: number, cover = true, bounds?: Readonly<{ left: number; top: number; right: number; bottom: number }>): void {
+  inside[0] = Math.max(0, bounds?.left ?? 0);
+  inside[1] = Math.max(0, bounds?.top ?? 0);
+  inside[2] = Math.min(width, bounds?.right ?? width);
+  inside[3] = Math.min(height, bounds?.bottom ?? height);
   b.cols = Math.max(1, Math.min(MAX_SIDE, Math.ceil(width / BUCKET_PX)));
   b.rows = Math.max(1, Math.min(MAX_SIDE, Math.ceil(height / BUCKET_PX)));
   b.head.fill(-1, 0, b.cols * b.rows);
@@ -363,7 +360,7 @@ export function solveLabels(b: LabelBuffers, width: number, height: number, cove
     b.slot[i] = -1;
     // The stored boxes are the symbols, the chrome, then the labels and leaders placed so far:
     // skipping the symbols, the second pass checks the chrome, the labels and the leaders alone.
-    if (!place(b, i, width, height, 0) && cover && b.priority[i] >= COVER_PRIORITY) place(b, i, width, height, symbols);
+    if (!place(b, i, 0) && cover && b.priority[i] >= COVER_PRIORITY) place(b, i, symbols);
     b.prev[i] = b.slot[i];
   }
 }
