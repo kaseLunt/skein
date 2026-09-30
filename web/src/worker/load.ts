@@ -1,4 +1,4 @@
-import type { RoadsFile, ScenarioFile, TerrainHeader } from '../transport/types';
+import type { RoadsFile, ScenarioFile, SessionInfo, TerrainHeader } from '../transport/types';
 
 /** The resolved URL of every file a scenario is made of. */
 export interface ScenarioUrls {
@@ -72,6 +72,15 @@ export async function loadScenario(fetchFn: FetchLike, scenarioUrl: string, base
     roads: parse<RoadsFile>(roadsJson, 'roads', roadsAt.href),
     urls,
   };
+}
+
+/**
+ * The session's terrain from a loaded scenario: the tile's header and heights (16-bit samples in a buffer of their own, to
+ * be transferred to the page), and the header's URL as the worker resolved it. What lies beside the tile, the context ring,
+ * loads from there, so the page never resolves the scenario's path again against its own URL (Task 8 review M3).
+ */
+export function sessionTerrain(loaded: LoadedScenario): SessionInfo['terrain'] {
+  return { header: loaded.header, heights: new Uint16Array(loaded.heights.slice().buffer), url: loaded.urls.header };
 }
 
 // Engine messages about the height file itself (`TerrainError::HeightBytes`, `HeightCount`, `NonFinite`).

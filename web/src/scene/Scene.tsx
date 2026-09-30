@@ -1,6 +1,5 @@
 import { Canvas } from '@react-three/fiber';
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
-import { startParams } from '../startParams';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
@@ -45,17 +44,17 @@ import { TruthLens } from './TruthLens';
  */
 export const Scene = memo(function Scene({ session }: { session: SessionInfo }) {
   const [clicks] = useState(() => new ClickTracker());
-  // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame). The store is
-  // watched only until then (pre-flight L8).
+  // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame), beside the tile the
+  // worker read (its header's URL as the worker resolved it: Task 8 review M3). The store is watched only until then
+  // (pre-flight L8).
   useEffect(() => {
     let live = true;
     let off = () => {};
     const load = () => {
       off();
-      const tileUrl = new URL(session.scenario.terrain, new URL(startParams().scenario, window.location.href)).href;
       requestAnimationFrame(() =>
         setTimeout(() =>
-          loadContext(tileUrl, session.terrain.header)
+          loadContext(session.terrain.url, session.terrain.header)
             .then((c) => live && useStore.getState().setContext(c))
             .catch((e: unknown) => console.warn(`context terrain not loaded: ${e instanceof Error ? e.message : String(e)}`)),
         ),

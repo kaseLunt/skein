@@ -3,7 +3,7 @@ import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport
 import { type Frame, strideMismatches } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
-import { loadScenario, withFileUrl } from './load';
+import { loadScenario, sessionTerrain, withFileUrl } from './load';
 import { Pacer } from './pacer';
 import type { FromWorker, ToWorker } from './protocol';
 import { snapshotBudget } from './session';
@@ -214,7 +214,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     const budget = msg.options.snapshotBudgetBytes ?? snapshotBudget((navigator as { deviceMemory?: number }).deviceMemory);
     timeline = new Timeline(s, duration, out, () => performance.now(), a, budget);
     failed = false;
-    const heights = new Uint16Array(loaded.heights.slice().buffer);
+    const terrain = sessionTerrain(loaded);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.
       ...decodeViewConfig(JSON.parse(s.viewConfigJson())),
@@ -224,12 +224,12 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
       durationTicks: duration,
       drones: s.droneCount(),
       vehicles: s.vehicleCount(),
-      terrain: { header: loaded.header, heights },
+      terrain,
       roads: loaded.roads,
       frameStrides,
     };
     pacer.setRate(0, performance.now());
-    post({ type: 'started', requestId: msg.requestId, session }, [heights.buffer as ArrayBuffer]);
+    post({ type: 'started', requestId: msg.requestId, session }, [terrain.heights.buffer as ArrayBuffer]);
     postFrame(0, 0, false);
     if (!looping) {
       looping = true;

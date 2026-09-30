@@ -12,6 +12,7 @@ import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewLayers } fro
 const terrain = {
   header: { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 50, heights: '' } as TerrainHeader,
   heights: new Uint16Array(4),
+  url: 'http://x/tiles/flat/tile.json',
 };
 const session = { terrain, tickHz: 10 };
 

@@ -124,7 +124,8 @@ export interface SessionInfo extends ViewConfig {
   durationTicks: number;
   drones: number;
   vehicles: number;
-  terrain: { header: TerrainHeader; heights: Uint16Array };
+  /** The tile: its header, its heights, and the header's URL as the worker resolved it, beside which the context ring lies. */
+  terrain: { header: TerrainHeader; heights: Uint16Array; url: string };
   roads: RoadsFile;
   /** Floats per entity in each frame layer, as the engine reports them. */
   frameStrides: Record<string, number>;
