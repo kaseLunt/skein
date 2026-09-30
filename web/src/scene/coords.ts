@@ -57,3 +57,14 @@ export function tileCenter(h: TerrainHeader, heights: Uint16Array): [number, num
 export function downsampleFactor(cols: number, rows: number, maxPerSide = 512): number {
   return Math.max(1, Math.ceil(Math.max(cols, rows) / maxPerSide));
 }
+
+/**
+ * The samples the rendered terrain mesh runs through along an axis of `samples`: every `step`-th, and always the last, so
+ * the mesh reaches the tile's edge (pre-flight H5). The tile mesh (`buildTerrainGeometry`) and the context ring's skirt
+ * under its edge (`ringGeometry`) both read them.
+ */
+export function meshPosts(samples: number, step: number): Int32Array {
+  const out = new Int32Array(Math.ceil((samples - 1) / step) + 1);
+  for (let k = 0; k < out.length; k++) out[k] = Math.min(k * step, samples - 1);
+  return out;
+}

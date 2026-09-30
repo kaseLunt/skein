@@ -2,20 +2,24 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { SessionInfo } from '../transport/types';
-import { downsampleFactor } from './coords';
+import { downsampleFactor, meshPosts } from './coords';
 import { frameCache } from './frameCache';
 import { coverageFreshness, terrainMaterial } from './terrainMaterial';
 
+/**
+ * The tile as one mesh through `meshPosts`: every `step`-th sample (`downsampleFactor`), and always the last row and column,
+ * so the mesh reaches the tile's edges, where the context ring's seam and cut-out begin: Valley of Fire's 1,024 samples draw
+ * 0, 20, …, 10,220 m and then 10,230 m (pre-flight H5).
+ */
 export function buildTerrainGeometry(session: SessionInfo): THREE.BufferGeometry {
   const { header, heights } = session.terrain;
   const step = downsampleFactor(header.cols, header.rows);
-  const cols = Math.floor((header.cols - 1) / step) + 1;
-  const rows = Math.floor((header.rows - 1) / step) + 1;
+  const [pc, pr] = [meshPosts(header.cols, step), meshPosts(header.rows, step)];
+  const [cols, rows] = [pc.length, pr.length];
   const positions = new Float32Array(cols * rows * 3);
   for (let r = 0; r < rows; r++) {
     for (let c = 0; c < cols; c++) {
-      const sc = Math.min(c * step, header.cols - 1);
-      const sr = Math.min(r * step, header.rows - 1);
+      const [sc, sr] = [pc[c], pr[r]];
       const i = (r * cols + c) * 3;
       positions[i] = sc * header.cell_m;
       positions[i + 1] = header.height_offset_m + heights[sr * header.cols + sc] * header.height_scale_m;
