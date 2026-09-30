@@ -29,7 +29,7 @@ import {
   tierOf,
   trackLabel,
 } from './labels';
-import { type StageRect, stageBounds } from './layout';
+import { type StageRect, stageBounds, watchChrome } from './layout';
 import { FIGURE_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
@@ -652,38 +652,6 @@ export function readsFurniture(refreshedAt: number, chromeAt: number, now: numbe
   return now - refreshedAt >= FIGURE_MS || now - chromeAt >= FIGURE_MS || stageMoved;
 }
 
-/**
- * Watch the stage furniture (every `[data-chrome]` element in `stage`) for a piece that comes, goes or changes size, and
- * call `changed`: the labels keep clear of the furniture, and the canvas renders on demand, so a piece that changes with
- * no change to the store behind it (the draw popover and its banner, the probe's pill) still gets a frame (Task 8b). Only
- * element changes are looked at, so the labels' own words cost a glance each. Returns what stops watching.
- */
-function watchFurniture(stage: HTMLElement, changed: () => void): () => void {
-  const sizes = new ResizeObserver(changed);
-  const observe = () => {
-    sizes.disconnect();
-    for (const el of stage.querySelectorAll('[data-chrome]')) sizes.observe(el);
-  };
-  const chrome = (nodes: NodeList) => {
-    for (let i = 0; i < nodes.length; i++) {
-      const n = nodes[i];
-      if (n instanceof HTMLElement && (n.hasAttribute('data-chrome') || n.querySelector('[data-chrome]') !== null)) return true;
-    }
-    return false;
-  };
-  const pieces = new MutationObserver((records) => {
-    if (!records.some((r) => chrome(r.addedNodes) || chrome(r.removedNodes))) return;
-    observe();
-    changed();
-  });
-  observe();
-  pieces.observe(stage, { childList: true, subtree: true });
-  return () => {
-    sizes.disconnect();
-    pieces.disconnect();
-  };
-}
-
 /** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
 function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void {
   const origin = host.getBoundingClientRect();
@@ -904,7 +872,9 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         requestFrame();
       }, Math.ceil(due - now));
     };
-    const unwatch = stage ? watchFurniture(stage, requestFrame) : () => {};
+    // The furniture that comes, goes or resizes with no change to the store behind it (the draw popover and its banner, the
+    // probe's pill) still gets a frame: the canvas renders on demand (Task 8b).
+    const unwatch = stage ? watchChrome(stage, requestFrame) : () => {};
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);

@@ -1,9 +1,10 @@
 import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { requestFrame } from '../scene/demand';
 import { NOTICE_MS, useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
-import { clearOfFurniture } from './layout';
+import { clearOfFurniture, watchChrome } from './layout';
 import { type Mark, MARK_NAMES } from './timelineMath';
 
 /** How far below a piece of the furniture a notice that would meet it stands, px: as View as's legend stands below the lens bar. */
@@ -12,44 +13,28 @@ const NOTICE_STEP_PX = 12;
 /**
  * Stands the notice `pill` clear of the stage furniture (`clearOfFurniture`): where the stylesheet puts it, else below
  * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture, and
- * a piece can come or go (the draw popover, View as's legend): each piece's size is watched, and the stage for pieces
- * that come or go. Returns what stops following it.
+ * a piece can come or go (the draw popover, View as's legend, a seek's status): each piece's size is watched, and the
+ * stage for pieces that come or go (`watchChrome`). A step asks the canvas, which renders on demand, for a frame, so the
+ * labels keep clear of where the notice now stands (Task 8b review M1). Returns what stops following it.
  */
 function keepClear(pill: HTMLElement): () => void {
   const host = pill.parentElement!;
   const stage = pill.closest<HTMLElement>('.stage') ?? host;
-  const others = () => [...stage.querySelectorAll<HTMLElement>('[data-chrome]')].filter((el) => el !== pill);
   const place = () => {
+    const was = pill.style.top;
     pill.style.top = '';
     const r = pill.getBoundingClientRect();
-    const pieces = others()
+    const pieces = [...stage.querySelectorAll<HTMLElement>('[data-chrome]')]
+      .filter((el) => el !== pill)
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     const top = clearOfFurniture(r, pieces, NOTICE_STEP_PX);
-    if (top !== r.top) pill.style.top = `${top - host.getBoundingClientRect().top}px`;
+    const at = top !== r.top ? `${top - host.getBoundingClientRect().top}px` : '';
+    pill.style.top = at;
+    if (at !== was) requestFrame();
   };
-  const sizes = new ResizeObserver(place);
-  const watch = () => {
-    sizes.disconnect();
-    sizes.observe(host);
-    for (const el of others()) sizes.observe(el);
-  };
-  // A piece that comes or goes while it shows (the draw popover, a seek's status): watched from then on, and the notice
-  // placed again. Only element changes are looked at, so the label layer's and the scale bar's words cost a glance each.
-  const chrome = (nodes: NodeList) =>
-    [...nodes].some((n) => n instanceof HTMLElement && (n.hasAttribute('data-chrome') || n.querySelector('[data-chrome]') !== null));
-  const pieces = new MutationObserver((records) => {
-    if (!records.some((r) => chrome(r.addedNodes) || chrome(r.removedNodes))) return;
-    watch();
-    place();
-  });
   place();
-  watch();
-  pieces.observe(stage, { childList: true, subtree: true });
-  return () => {
-    sizes.disconnect();
-    pieces.disconnect();
-  };
+  return watchChrome(stage, place, { except: pill, also: [host] });
 }
 
 /**

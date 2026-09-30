@@ -78,6 +78,39 @@ export function publishStage(v: StageRect): void {
 }
 
 /**
+ * Watch the stage furniture, every `[data-chrome]` element in `stage` but `except`, and the elements in `also`, for a
+ * piece that comes, goes or changes size, and call `changed`. The label layer keeps clear of the furniture (and asks the
+ * canvas, which renders on demand, for a frame), and a notice steps below it (`keepClear`). Only element changes are
+ * looked at, so the labels' own words cost a glance each. Returns what stops watching.
+ */
+export function watchChrome(stage: HTMLElement, changed: () => void, { except, also = [] }: { except?: Element; also?: Element[] } = {}): () => void {
+  const sizes = new ResizeObserver(() => changed());
+  const observe = () => {
+    sizes.disconnect();
+    for (const el of also) sizes.observe(el);
+    for (const el of stage.querySelectorAll('[data-chrome]')) if (el !== except) sizes.observe(el);
+  };
+  const chrome = (nodes: NodeList) => {
+    for (let i = 0; i < nodes.length; i++) {
+      const n = nodes[i];
+      if (n instanceof HTMLElement && (n.hasAttribute('data-chrome') || n.querySelector('[data-chrome]') !== null)) return true;
+    }
+    return false;
+  };
+  const pieces = new MutationObserver((records) => {
+    if (!records.some((r) => chrome(r.addedNodes) || chrome(r.removedNodes))) return;
+    observe();
+    changed();
+  });
+  observe();
+  pieces.observe(stage, { childList: true, subtree: true });
+  return () => {
+    sizes.disconnect();
+    pieces.disconnect();
+  };
+}
+
+/**
  * Where a notice standing at `notice` must stand to meet none of the stage furniture (`pieces`, in the same frame): its
  * top, stepped down below each piece it meets, `stepPx` clear, until it meets none; its own top when it meets none. It
  * keeps its width, so a notice centred at the top that would reach the lens bar stands below it, and below View as's

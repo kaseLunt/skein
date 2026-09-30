@@ -1,6 +1,7 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
+import { requestFrame } from '../scene/demand';
 import { heightAt } from '../scene/coords';
 import { groundAt, screenOf } from '../scene/groundPick';
 import { LINE_PX } from '../scene/lineWidths';
@@ -120,11 +121,15 @@ function Drawing({ session }: { session: SessionInfo }) {
       });
       const form = popover.current;
       if (form && xy.length > 0) {
-        // Kept inside the visible stage at the size it has, whatever its words take.
+        // Kept inside the visible stage at the size it has, whatever its words take. It is furniture the labels keep clear
+        // of: a move asks the canvas, which renders on demand, for a frame (Task 8b review M1).
         const [left, top] = popoverAt(xy[xy.length - 1], form.offsetWidth, form.offsetHeight);
         const [l, t] = [`${left.toFixed(1)}px`, `${top.toFixed(1)}px`];
-        if (form.style.left !== l) form.style.left = l;
-        if (form.style.top !== t) form.style.top = t;
+        if (form.style.left !== l || form.style.top !== t) {
+          form.style.left = l;
+          form.style.top = t;
+          requestFrame();
+        }
       }
     };
     draw();
