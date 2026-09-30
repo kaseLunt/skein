@@ -138,8 +138,9 @@ test('loads the test world, renders and simulates without errors', async ({ page
 });
 
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
-  // About 15 s here: it seeks Valley Watch 3,100 ticks from the start; CI runs about 3.6× slower.
-  test.setTimeout(120_000);
+  // About 24 s here: it seeks Valley Watch 3,100 ticks, then steps the timeline through frames drawn
+  // in software; the first eleven tests ran 4.4× slower on CI (run 36648384394), so about 105 s.
+  test.setTimeout(180_000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
