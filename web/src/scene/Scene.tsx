@@ -1,11 +1,10 @@
 import { Canvas } from '@react-three/fiber';
-import { type CSSProperties, type PointerEvent, useState } from 'react';
+import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
-import type { FrameLayout } from '../ui/layout';
 import { Areas } from './Areas';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
@@ -30,14 +29,24 @@ import { TruthLens } from './TruthLens';
  * alone. The canvas runs under the panels docked over it (design §3.1, F2), which stand outside
  * the stage: a press on one never reaches it and the wheel over one leaves the map, while a drag
  * begun on the map pans on under them (the controls capture the pointer). The stage furniture
- * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave). While a
- * watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens (spec
- * §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's coverage
- * wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not under
- * View as) are the lens-specific layers.
+ * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave, set on `.app`
+ * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens
+ * (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's
+ * coverage wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not
+ * under View as) are the lens-specific layers.
+ *
+ * Its one input is the session: a card that opens or closes, or a resize, re-renders the frame round
+ * it but not the scene, whose render reconciles the whole canvas tree. The layout reaches it through
+ * the stylesheet and `stageBounds` only. `data-renders` counts its renders, for the smoke test.
  */
-export function Scene({ session, layout }: { session: SessionInfo; layout: FrameLayout }) {
+export const Scene = memo(function Scene({ session }: { session: SessionInfo }) {
   const [clicks] = useState(() => new ClickTracker());
+  const stage = useRef<HTMLElement>(null);
+  const renders = useRef(0);
+  // After every render: counted outside the render itself.
+  useEffect(() => {
+    if (stage.current) stage.current.dataset.renders = String(++renders.current);
+  });
   const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     clicks.down(e.clientX - r.left, e.clientY - r.top, e.button === 0 && e.target instanceof HTMLCanvasElement);
@@ -70,9 +79,9 @@ export function Scene({ session, layout }: { session: SessionInfo; layout: Frame
   };
   return (
     <main
+      ref={stage}
       className="stage"
       data-testid="stage"
-      style={{ '--vs-left': `${layout.visible.left}px`, '--vs-right': `${layout.canvasW - layout.visible.right}px` } as CSSProperties}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
@@ -105,4 +114,4 @@ export function Scene({ session, layout }: { session: SessionInfo; layout: Frame
       <DrawTool session={session} />
     </main>
   );
-}
+});

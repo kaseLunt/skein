@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { FRAME, type FrameLayout, frameLayout, frameVars } from './layout';
+import { FRAME, type FrameLayout, clearOfFurniture, frameLayout, frameVars } from './layout';
 
 const width = (l: FrameLayout) => l.visible.right - l.visible.left;
 
@@ -69,6 +69,34 @@ describe('the frame layout (design §3)', () => {
   test('below 720 px tall the timeline shrinks to 56 px: 1366 × 630 keeps a 490 px stage', () => {
     expect(frameLayout(1366, 630, { list: false, card: true })).toMatchObject({ short: true, timelinePx: 56, canvasH: 490 });
     expect([frameLayout(1366, 720, { list: false, card: false }).timelinePx, frameLayout(1366, 719, { list: false, card: false }).timelinePx]).toEqual([72, 56]);
+  });
+
+  // On `.app`, so a card or a resize moves the furniture through the stylesheet: the scene takes no layout, and renders
+  // only when its session changes (the smoke test `opening or closing the card … renders the scene no more`).
+  test('the visible stage reaches the stylesheet as --vs-left and --vs-right, the canvas the panels cover at each side', () => {
+    const at = (w: number, h: number, list: boolean, card: boolean) => {
+      const vars = frameVars(frameLayout(w, h, { list, card }));
+      return [vars['--vs-left'], vars['--vs-right']];
+    };
+    expect(at(1600, 900, false, false)).toEqual(['0px', '0px']);
+    expect(at(1600, 900, false, true)).toEqual(['0px', '320px']);
+    expect(at(1600, 900, true, true)).toEqual(['272px', '320px']);
+    expect(at(1366, 768, false, true)).toEqual(['320px', '0px']);
+    expect(declarations('.visible-stage')).toMatchObject({ left: 'var(--vs-left)', right: 'var(--vs-right)' });
+  });
+
+  // At 1366 with the card, the visible stage is 998 px: a 476 px notice centred in it spans 261 to 737, and the lens bar
+  // under View as reaches 433 (measured). The notice steps down under the bar, then under View as's legend.
+  test('a notice that would meet a piece of the furniture steps down below it, 12 px clear, until it meets none (design §3.1)', () => {
+    const notice = { left: 261, top: 16, right: 737, bottom: 50 };
+    const bar = { left: 16, top: 16, right: 433, bottom: 40 };
+    const legend = { left: 16, top: 52, right: 576, bottom: 76 };
+    const modeSwitch = { left: 902, top: 16, right: 982, bottom: 40 };
+    expect(clearOfFurniture(notice, [modeSwitch], 12)).toBe(16);
+    expect(clearOfFurniture(notice, [bar, modeSwitch], 12)).toBe(52);
+    expect(clearOfFurniture(notice, [legend, bar, modeSwitch], 12)).toBe(88);
+    // A piece that only touches it is clear, as is one wholly above or beside it.
+    expect(clearOfFurniture(notice, [{ ...bar, right: 261 }, { ...modeSwitch, left: 737 }, { left: 300, top: 0, right: 400, bottom: 16 }], 12)).toBe(16);
   });
 
   // Checked against the stylesheet, not the model alone: the canvas's size on screen is the grid's, so a stage placed

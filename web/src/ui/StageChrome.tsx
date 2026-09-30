@@ -1,9 +1,14 @@
-import { useEffect, useRef } from 'react';
+import { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import { probeRequested } from '../probe/observe';
 import { view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { SETTLE_AT, useStore } from '../state/store';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
+import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
+
+/** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`): its pill is stage furniture. */
+const ProbePanel = lazy(() => import('../probe/ProbePanel'));
 
 /** How far the N stands from the compass's centre, px: it walks round the ring and stays upright. */
 const NORTH_RADIUS_PX = 6;
@@ -18,39 +23,46 @@ function formatMeters(m: number): string {
  * and the timeline show (`clock`), so the three never disagree: at the clocks' rate (spec §9 rule 7),
  * and at once when a seek starts, is taken over or lands, so it goes with the landing. Neutral text:
  * a seek is no alert (spec §9 rule 1).
+ *
+ * Assistive technology hears the target alone, politely, as it hears a jump notice, from a live
+ * region always on the page and empty but while a seek settles: a region that mounts with its words
+ * may never be read (N-1). The tick drawn changes four times a second, so it stays out of the region,
+ * where it would chatter; the pill that shows both is hidden from assistive technology.
  */
 function SettleStatus() {
   const text = useSettleStatus();
-  if (text === null) return null;
-  // Assistive technology hears the target, politely, as it hears a jump notice (`role="status"`).
-  // The tick drawn changes at the clocks' rate, four times a second, so it stays outside the live
-  // region, where it would chatter; it is read with the rest when the operator reaches the line.
-  const at = text.indexOf(SETTLE_AT);
+  const target = text === null ? '' : text.slice(0, text.indexOf(SETTLE_AT));
   return (
-    <div className="settle-status" data-testid="settle-status" data-chrome>
-      <span role="status">{text.slice(0, at)}</span>
-      {text.slice(at)}
-    </div>
+    <>
+      <span className="visually-hidden" role="status" data-testid="settle-announce">
+        {target}
+      </span>
+      {text !== null && (
+        <div className="settle-status" data-testid="settle-status" aria-hidden="true" data-chrome>
+          {text}
+        </div>
+      )}
+    </>
   );
 }
 
 /**
- * The stage's instruments (spec §7.2, §7.3, §9 rule 3), in the visible stage (design §3.1): a box
- * over the canvas the docked panels leave, which lets the pointer through to the map but for its
- * controls. The lens tag, always on, with an inset frame in its colour for the two lenses that are
- * not the operator picture, under View as a legend of its coverage shading beneath the tag
- * (`coverageLegend`), and the lens switch; a compass that turns with the view, a scale bar (exact
- * on the map, at the focus in perspective), the Map · 3D switch, and a long seek's status at the
- * bottom centre, clear of the rest. Drawing a watch area starts from the tool rail (`ToolRail`).
- * The compass and the scale bar follow the camera by writing to the DOM directly, only when a value
- * changed, never through React. Each piece is marked `data-chrome`: the label layer keeps its
- * labels out from under it (the frame, round the visible stage's edge, is not).
+ * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
+ * - top left, the lens bar, the lens switch merged with the lens tag; under View as, the legend of its coverage shading
+ *   (`coverageLegend`) until the Layers panel takes it (M1.5c). The two lenses that are not the operator picture frame
+ *   the visible stage in their colour;
+ * - top right, Map · 3D;
+ * - bottom right, a compass that turns with the view and a scale bar (exact on the map, at the focus in perspective),
+ *   written to the DOM by the camera's loop, never through React; M1.5b's zoom buttons join them;
+ * - bottom centre, a long seek's status, with the probe's pill above it;
+ * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner.
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  const [probe] = useState(() => probeRequested(window.location.search));
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
@@ -85,24 +97,17 @@ export function StageChrome() {
   return (
     <div className="visible-stage" data-testid="visible-stage">
       {lens !== 'picture' && <div className={`lens-frame ${lens}`} aria-hidden="true" />}
-      <div className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens} data-chrome>
-        {lensTag(lens, viewDrone)}
+      <div className="lens-bar" data-testid="lens-bar" data-chrome>
+        <LensSwitch />
+        <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
+          {lensTag(lens, viewDrone)}
+        </span>
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>
           {coverageLegend(viewDrone)}
         </div>
       )}
-      <LensSwitch />
-      <div className="compass" role="img" aria-label="North" data-chrome>
-        <div ref={north} className="north">
-          N
-        </div>
-      </div>
-      <div className="scalebar" data-chrome>
-        <div ref={bar} className="bar" data-testid="scale-bar" />
-        <span ref={barLabel} data-testid="scale-label" />
-      </div>
       <div className="segmented mode-switch" role="group" aria-label="View" data-chrome>
         <button type="button" aria-pressed={mode === 'map'} onClick={() => setViewMode('map')} title="Tactical map (M)">
           Map
@@ -111,7 +116,26 @@ export function StageChrome() {
           3D
         </button>
       </div>
-      <SettleStatus />
+      <div className="instruments">
+        <div className="compass" role="img" aria-label="North" data-chrome>
+          <div ref={north} className="north">
+            N
+          </div>
+        </div>
+        <div className="scalebar" data-chrome>
+          <div ref={bar} className="bar" data-testid="scale-bar" />
+          <span ref={barLabel} data-testid="scale-label" />
+        </div>
+      </div>
+      <div className="stage-bottom">
+        {probe !== null && (
+          <Suspense fallback={null}>
+            <ProbePanel mode={probe} />
+          </Suspense>
+        )}
+        <SettleStatus />
+      </div>
+      <Toast />
     </div>
   );
 }

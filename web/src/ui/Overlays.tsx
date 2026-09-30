@@ -1,29 +1,74 @@
-import { type KeyboardEvent, useEffect, useRef } from 'react';
+import { type KeyboardEvent, useEffect, useLayoutEffect, useRef } from 'react';
 import { NOTICE_MS, useStore } from '../state/store';
 import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
+import { clearOfFurniture } from './layout';
 import { type Mark, MARK_NAMES } from './timelineMath';
 
+/** How far below a piece of the furniture a notice that would meet it stands, px: as View as's legend stands below the lens bar. */
+const NOTICE_STEP_PX = 12;
+
 /**
- * A one-line notice over the stage: the timeline branched, an input was refused. Each notice shown,
- * the same words again included, stays its full time (`NOTICE_MS`). What a jump to an event says
- * shows in the timeline instead (`JumpNote`).
+ * Stands the notice `pill` clear of the stage furniture (`clearOfFurniture`): where the stylesheet puts it, else below
+ * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture (the
+ * legend View as adds comes with a wider lens bar, which is watched). Returns what stops following it.
+ */
+function keepClear(pill: HTMLElement): () => void {
+  const host = pill.parentElement!;
+  const stage = pill.closest<HTMLElement>('.stage') ?? host;
+  const others = () => [...stage.querySelectorAll<HTMLElement>('[data-chrome]')].filter((el) => el !== pill);
+  const place = () => {
+    pill.style.top = '';
+    const r = pill.getBoundingClientRect();
+    const pieces = others()
+      .map((el) => el.getBoundingClientRect())
+      .filter((b) => b.width > 0 && b.height > 0);
+    const top = clearOfFurniture(r, pieces, NOTICE_STEP_PX);
+    if (top !== r.top) pill.style.top = `${top - host.getBoundingClientRect().top}px`;
+  };
+  place();
+  const observer = new ResizeObserver(place);
+  observer.observe(host);
+  for (const el of others()) observer.observe(el);
+  return () => observer.disconnect();
+}
+
+/**
+ * A neutral notice at the top centre of the visible stage (F45): an input refused, a lens's
+ * precondition, the worker's notices. Each notice shown, the same words again included, stays its
+ * full time (`NOTICE_MS`). What a jump to an event says shows in the timeline instead (`JumpNote`).
+ * Assistive technology hears it from a live region that is always on the page and empty between
+ * notices, since a region that mounts with its words may never be read (N-1); the pill on screen is
+ * hidden from it, so nothing is read twice. Where the pill would meet another piece of the furniture
+ * it stands below it (`keepClear`): at 1366 px with the card open, a long notice would reach the
+ * lens bar.
  */
 export function Toast() {
   const toast = useStore((s) => s.toast);
   const seq = useStore((s) => s.toastSeq);
   const clear = useStore((s) => s.showToast);
+  const pill = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => clear(null), NOTICE_MS);
     return () => clearTimeout(id);
   }, [toast, seq, clear]);
-  return toast ? (
-    <div className="toast" role="status" data-testid="toast">
-      {toast}
-    </div>
-  ) : null;
+  // Placed before it paints, and again as the furniture moves while it shows.
+  useLayoutEffect(() => (pill.current ? keepClear(pill.current) : undefined), [toast, seq]);
+  return (
+    <>
+      {/* Keyed by the notice's count, so the same words shown again arrive as new words, and are read again. */}
+      <div className="visually-hidden" role="status" data-testid="toast-announce">
+        {toast && <span key={seq}>{toast}</span>}
+      </div>
+      {toast && (
+        <div ref={pill} className="toast" aria-hidden="true" data-testid="toast" data-chrome>
+          {toast}
+        </div>
+      )}
+    </>
+  );
 }
 
 /** A shortcut's key as the list prints it. */

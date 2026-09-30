@@ -1,7 +1,7 @@
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent } from '../src/transport/types';
 import { formatClock } from '../src/ui/format';
@@ -11,7 +11,7 @@ import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { THUMB_PX, markOf, stripX } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, droneAt, labelsOutside, openGround } from './frame';
+import { bannerCovered, droneAt, furnitureProblems, labelsOutside, openGround } from './frame';
 import { holdNotices } from './notices';
 
 type Vec2 = { e: number; n: number };
@@ -1309,7 +1309,11 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
     const s = window.__skeinStore.getState();
     s.pause();
     const read = () => document.querySelector<HTMLElement>('[data-testid="settle-status"]');
+    const region = () => document.querySelector<HTMLElement>('[data-testid="settle-announce"]');
     const painted = () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    // The live region is on the page before the seek, and empty: words that arrive in a region already there are read
+    // out; a region that mounts with its words may not be (N-1).
+    const before = { role: region()?.getAttribute('role') ?? null, text: region()?.textContent ?? null };
     // To the run's end from its start: the whole run to simulate.
     const landing = s.seek(s.session!.durationTicks);
     await painted();
@@ -1320,17 +1324,23 @@ test('a seek far past the frame drawn says where it is, clear of the other chrom
       .map((el) => el.getBoundingClientRect())
       .filter((r) => box && r.left < box.right && r.right > box.left && r.top < box.bottom && r.bottom > box.top).length;
     const during = status?.textContent ?? null;
-    const announced = status?.querySelector('[role="status"]')?.textContent ?? null;
+    const announced = region()?.textContent ?? null;
+    const pill = { hidden: status?.getAttribute('aria-hidden') ?? null, roles: status?.querySelectorAll('[role]').length ?? -1 };
     await landing;
     await painted();
-    return { during, announced, overlaps, after: read()?.textContent ?? null, end: s.session!.durationTicks, hz: s.session!.tickHz };
+    const [after, quiet] = [read()?.textContent ?? null, region()?.textContent ?? null];
+    return { before, during, announced, pill, overlaps, after, quiet, end: s.session!.durationTicks, hz: s.session!.tickHz };
   });
+  expect(seen.before).toEqual({ role: 'status', text: '' });
   expect(seen.during).toMatch(new RegExp(`^Simulating to ${formatClock(seen.end, seen.hz)} · at \\d\\d:\\d\\d$`));
   // A screen reader hears the target (M-8), politely; the tick drawn, which changes four times a
-  // second, is outside the live region, so it does not chatter.
+  // second, is outside the live region, so it does not chatter. The pill it reads from is hidden from
+  // assistive technology, so nothing is read twice.
   expect(seen.announced).toBe(`Simulating to ${formatClock(seen.end, seen.hz)}`);
+  expect(seen.pill).toEqual({ hidden: 'true', roles: 0 });
   expect(seen.overlaps).toBe(0);
   expect(seen.after).toBeNull();
+  expect(seen.quiet).toBe('');
 });
 
 test('rapid seeks settle on the last target', async ({ page }) => {
@@ -1885,4 +1895,114 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   expect((await box('stage')).height).toBe(490);
   expect(await bounds()).toMatchObject({ left: 320, right: 1318, bottom: 490 });
   await labelsInside();
+});
+
+test("the lens bar stands at the visible stage's top left, beside the card; 1, 2 and 3 still switch; the furniture never overlaps (F11)", async ({ page }) => {
+  // About 9.7 s here: a load, a selection, three lens switches and a notice, each waiting out frames drawn in software,
+  // which run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 86 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(9_700 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const bar = page.getByTestId('lens-bar');
+  const tag = bar.getByTestId('lens-tag');
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  expect(await bar.boundingBox()).toMatchObject({ x: stage.x + 16, y: stage.y + 16 });
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  expect(await furnitureProblems(page)).toEqual([]);
+  // A custodian selected: its card takes the list slot, and the bar stands beside it.
+  const id = await page.evaluate((drone) => {
+    const s = window.__skeinStore.getState();
+    const d = s.curr!.links[drone];
+    s.select({ kind: 'drone', id: d });
+    return d;
+  }, LINK.drone);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot');
+  await expect.poll(async () => (await bar.boundingBox())!.x).toBe(stage.x + 320 + 16);
+  await page.keyboard.press('2');
+  await expect(tag).toHaveAttribute('data-lens', 'truth');
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText(`VIEW AS D${id} · LOCAL KNOWLEDGE`);
+  // The widest the bar gets, with View as's legend under it: still clear of Map · 3D and the rest.
+  await expect(page.getByTestId('coverage-legend')).toBeVisible();
+  expect(await furnitureProblems(page)).toEqual([]);
+  // A long notice, centred at the top, would reach the bar here: it steps down below the bar and the legend instead.
+  // Held (`holdNotices`), so it still shows when the check reads the page, on a machine of any pace.
+  const release = await holdNotices(page);
+  await page.evaluate(() => window.__skeinStore.getState().showToast('Watch area refused: the run has ended, so nothing more can be applied'));
+  await expect(page.getByTestId('toast')).toBeVisible();
+  expect(await furnitureProblems(page)).toEqual([]);
+  const legend = (await page.getByTestId('coverage-legend').boundingBox())!;
+  expect((await page.getByTestId('toast').boundingBox())!.y).toBe(legend.y + legend.height + 12);
+  await release();
+  await bar.getByRole('button', { name: 'Picture' }).click();
+  await expect(tag).toHaveAttribute('data-lens', 'picture');
+});
+
+test("a neutral notice stands at the visible stage's top centre, in the raised neutral, under a drawing's banner (F45)", async ({ page }) => {
+  // About 6.2 s here; frames drawn in software run ~5.5× slower on CI, so 6.2 s × 5.5 × 1.6 = 55 s, under the 60 s
+  // floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(6_200 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
+  // The notice's live region is on the page before any notice, and empty: words that arrive in a region already there are
+  // read out; a region that mounts with its words may not be (N-1).
+  const region = page.getByTestId('toast-announce');
+  await expect(region).toHaveAttribute('role', 'status');
+  await expect(region).toHaveText('');
+  // Held (`holdNotices`) past the reads below, which CI's pace can make longer than the notice's 4 s.
+  const release = await holdNotices(page);
+  await page.evaluate((drone) => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    s.select({ kind: 'drone', id: s.curr!.links[drone] });
+    s.showToast('View as needs a selected drone: select one first');
+  }, LINK.drone);
+  const toast = page.getByTestId('toast');
+  await expect(toast).toHaveCSS('background-color', 'rgb(24, 34, 48)');
+  // Read once, from the region: the pill on screen is hidden from assistive technology.
+  await expect(region).toHaveText('View as needs a selected drone: select one first');
+  await expect(toast).toHaveAttribute('aria-hidden', 'true');
+  const [stage, v, t] = [(await page.getByTestId('stage').boundingBox())!, await page.evaluate(() => ({ ...window.__skeinStage })), (await toast.boundingBox())!];
+  expect(Math.abs(t.x + t.width / 2 - (stage.x + (v.left + v.right) / 2))).toBeLessThanOrEqual(1);
+  expect(t.y).toBe(stage.y + 16);
+  await page.keyboard.press('w');
+  const banner = (await page.locator('.draw-banner').boundingBox())!;
+  expect((await toast.boundingBox())!.y).toBeGreaterThanOrEqual(banner.y + banner.height + 4);
+  await release();
+});
+
+test('opening or closing the card, or a resize, renders the scene no more: the visible stage follows the frame through its custom properties', async ({ page }) => {
+  // About 6.9 s here; frames drawn in software run ~5.5× slower on CI, so 6.9 s × 5.5 × 1.6 = 61 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(6_900 * 5.5 * 1.6)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.links.length ?? 0) > 0);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // `data-renders` counts the scene's renders: each one reconciles the whole canvas tree.
+  const stage = page.getByTestId('stage');
+  await expect(stage).toHaveAttribute('data-renders', /^[1-9]\d*$/);
+  const renders = await stage.getAttribute('data-renders');
+  const visible = page.getByTestId('visible-stage');
+  const box = async () => (await visible.boundingBox())!;
+  expect((await box()).width).toBe(1552);
+  // The card opens: the visible stage gives up its right 320 px (the positive control: the frame did change).
+  await page.evaluate((drone) => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[drone] });
+  }, LINK.drone);
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'right');
+  await expect.poll(async () => (await box()).width).toBe(1232);
+  // Below 1500 px the card moves to the list slot, and the visible stage starts beside it.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(panel).toHaveAttribute('data-slot', 'slot');
+  await expect.poll(async () => (await box()).x).toBe((await stage.boundingBox())!.x + 320);
+  // The card closes: the whole canvas is the visible stage again.
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(panel).toBeHidden();
+  await expect.poll(async () => (await box()).width).toBe(1318);
+  expect(await stage.getAttribute('data-renders')).toBe(renders);
 });

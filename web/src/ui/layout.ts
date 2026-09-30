@@ -45,7 +45,10 @@ export function frameLayout(width: number, height: number, open: { list: boolean
   return { compact, short, timelinePx, canvasW, canvasH, card, slotPx, visible: { left: Math.min(left, right), top: 0, right, bottom: canvasH } };
 }
 
-/** The layout as `.app`'s custom properties (app.css): the sizes are written here, never twice. */
+/**
+ * The layout as `.app`'s custom properties (app.css): the sizes are written here, never twice. The visible stage goes
+ * the same way, so a card or a resize moves the furniture without rendering the scene (`Scene` takes no layout).
+ */
 export function frameVars(l: FrameLayout): Record<string, string> {
   return {
     '--banner-h': `${FRAME.bannerPx}px`,
@@ -54,6 +57,9 @@ export function frameVars(l: FrameLayout): Record<string, string> {
     '--slot-w': `${l.slotPx}px`,
     '--card-w': `${FRAME.cardPx}px`,
     '--timeline-h': `${l.timelinePx}px`,
+    // The canvas the docked panels cover at each side: the visible stage's furniture stands between them.
+    '--vs-left': `${l.visible.left}px`,
+    '--vs-right': `${l.canvasW - l.visible.right}px`,
   };
 }
 
@@ -66,6 +72,27 @@ export const stageBounds = { left: 0, top: 0, right: 0, bottom: 0, epoch: 0 };
 export function publishStage(v: StageRect): void {
   if (v.left === stageBounds.left && v.top === stageBounds.top && v.right === stageBounds.right && v.bottom === stageBounds.bottom) return;
   Object.assign(stageBounds, { left: v.left, top: v.top, right: v.right, bottom: v.bottom, epoch: stageBounds.epoch + 1 });
+}
+
+/**
+ * Where a notice standing at `notice` must stand to meet none of the stage furniture (`pieces`, in the same frame): its
+ * top, stepped down below each piece it meets, `stepPx` clear, until it meets none; its own top when it meets none. It
+ * keeps its width, so a notice centred at the top that would reach the lens bar stands below it, and below View as's
+ * legend in turn (design §3.1: no two pieces over each other). Touching is clear. Each piece moves it at most once.
+ */
+export function clearOfFurniture(notice: StageRect, pieces: readonly StageRect[], stepPx: number): number {
+  const height = notice.bottom - notice.top;
+  let top = notice.top;
+  for (let moved = true; moved; ) {
+    moved = false;
+    for (const p of pieces) {
+      if (notice.left < p.right && notice.right > p.left && top < p.bottom && top + height > p.top) {
+        top = p.bottom + stepPx;
+        moved = true;
+      }
+    }
+  }
+  return top;
 }
 
 const hasWindow = typeof window !== 'undefined';

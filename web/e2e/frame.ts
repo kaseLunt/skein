@@ -2,8 +2,8 @@ import type { Page } from '@playwright/test';
 
 /*
  * The C2 frame's browser checks (design §3), one copy for every suite that needs them (pre-flight L9): labels inside the
- * visible stage and clear of its furniture, the classification banner never covered, and where to click on the map, a
- * drone's mark or open ground. They read the page through the app's test hooks: `__skeinStage`, the visible stage in the
+ * visible stage and clear of its furniture, the furniture inside it and never over itself, the classification banner
+ * never covered, and where to click on the map, a drone's mark or open ground. They read the page through the app's test hooks: `__skeinStage`, the visible stage in the
  * canvas's pixels, and `__skeinMarks`, where each symbol is drawn.
  */
 
@@ -24,6 +24,30 @@ export async function labelsOutside(page: Page): Promise<string[]> {
       const under = chrome.some((c) => r.left < c.right && r.right > c.left && r.top < c.bottom && r.bottom > c.top);
       return inside && !under ? [] : [`${el.dataset.key} "${el.textContent}"${inside ? ' under the furniture' : ' outside'}`];
     });
+  });
+}
+
+/**
+ * Stage furniture outside the visible stage, or two pieces over each other (design §3.1): none should be. Each shown
+ * `[data-chrome]` piece in the visible stage, named by its test id or else its class.
+ */
+export async function furnitureProblems(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+    const v = (window as unknown as FrameWin).__skeinStage;
+    const pieces = [...document.querySelectorAll<HTMLElement>('.visible-stage [data-chrome]')]
+      .map((el) => ({ name: el.dataset.testid ?? el.className, r: el.getBoundingClientRect() }))
+      .filter(({ r }) => r.width > 0 && r.height > 0);
+    const out = pieces
+      .filter(({ r }) => r.left < stage.left + v.left || r.right > stage.left + v.right || r.top < stage.top + v.top || r.bottom > stage.top + v.bottom)
+      .map(({ name }) => `${name} outside`);
+    for (let i = 0; i < pieces.length; i++) {
+      for (let j = i + 1; j < pieces.length; j++) {
+        const [a, b] = [pieces[i].r, pieces[j].r];
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) out.push(`${pieces[i].name} over ${pieces[j].name}`);
+      }
+    }
+    return out;
   });
 }
 

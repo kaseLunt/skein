@@ -173,15 +173,18 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
 .panel-foot { margin-top: 24px; }
 .scene { width: 100%; height: 100%; }
-.compass { position: absolute; right: 16px; bottom: 56px; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
-.compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 1; transform: translate(0, -6px); }
-.scalebar { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; pointer-events: none; }
+.compass { position: relative; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
+.compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 16px; transform: translate(0, -6px); }
+.scalebar { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; pointer-events: none; }
 .scalebar .bar { height: 6px; border: var(--line-rule) solid var(--muted); border-top: none; }
 .segmented { display: inline-flex; border-radius: 4px; overflow: hidden; background: var(--pill); }
 .segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
-.mode-switch { position: absolute; top: 16px; right: 16px; }
+.mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
+/* The furniture (design §3.1): bottom right the compass and scale (M1.5b adds zoom); bottom centre a seek's status, the probe's pill above it. */
+.instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.stage-bottom { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 /*
  * Operator inputs (spec §7.5), started from the tool rail's Draw: while drawing, a frame round the
  * stage in the intent colour, a banner, the dashed outline (its width from LINE_PX, set in
@@ -190,8 +193,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 /* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
 .draw-tool { position: absolute; inset: 0; pointer-events: none; }
-.draw-frame { position: absolute; inset: 4px; border: var(--line-rule) solid var(--intent); }
-.draw-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--intent); white-space: nowrap; }
+.draw-frame { position: absolute; top: 4px; bottom: 4px; left: calc(var(--vs-left) + 4px); right: calc(var(--vs-right) + 4px); border: var(--line-rule) solid var(--intent); }
+.draw-banner { position: absolute; top: 16px; left: calc(var(--vs-left) + (100% - var(--vs-left) - var(--vs-right)) / 2); transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--intent); white-space: nowrap; }
 .draw-outline { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--intent); }
 .draw-outline rect { fill: var(--intent); stroke: none; }
 .draw-popover { position: absolute; display: flex; gap: 8px; align-items: center; padding: 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); pointer-events: auto; }
@@ -205,18 +208,19 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .draw-popover button[type='submit'], .panel-foot.priority button { border: var(--line-rule) solid var(--control); border-radius: 4px; background: none; color: var(--control); padding: 4px 8px; cursor: pointer; }
 .panel-foot.priority p { margin: 0 0 8px; }
 .panel-foot.priority button:disabled { border-color: var(--muted); color: var(--muted); cursor: default; }
-/* The lenses (spec §7.3): the tag is always on; the two lenses that are not the picture frame the stage in its colour. */
-.lens-switch { position: absolute; left: 16px; bottom: 16px; }
+/* The lens bar (design §4.3, F11): switch and tag in one pill; the two lenses that are not the picture frame the visible stage in their colour. */
+.lens-bar { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; align-items: center; padding-right: 8px; border-radius: 4px; background: var(--pill); line-height: 16px; }
+.lens-bar .segmented { background: none; }
 .lens-switch button:disabled { cursor: default; opacity: 0.6; }
-.lens-tag { position: absolute; top: 16px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); pointer-events: none; }
+.lens-tag { font-size: 12px; line-height: 16px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
 .lens-tag.truth { color: var(--truth); }
 .lens-tag.view { color: var(--friendly); }
-/* Under the lens tag, in its box's style: what View as's lighter ground means. */
-.coverage-legend { position: absolute; top: 48px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--text); pointer-events: none; }
+/* Under the lens bar, in its pill's style, until the Layers panel takes it (M1.5c): what View as's lighter ground means. */
+.coverage-legend { position: absolute; top: 52px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--text); pointer-events: none; }
 .lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }
 .lens-frame.view { border-color: var(--friendly); }
-/* A long seek's status: neutral text, bottom centre, between the lens switch and the scale bar. */
-.settle-status { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
+/* A long seek's status: neutral text, bottom centre of the visible stage. */
+.settle-status { padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; }
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
 .label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -261,16 +265,17 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 .jump-note { height: 16px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event-strip.over-mark ~ .jump-note { visibility: hidden; }
-.probe { position: fixed; z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; }
-.probe.running { bottom: calc(var(--banner-h) + var(--timeline-h) + 16px); left: 50%; transform: translateX(-50%); padding: 6px 12px; }
-.probe.done { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
+.probe { z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; pointer-events: auto; }
+.probe.running { padding: 6px 12px; font-size: 12px; line-height: 16px; }
+.probe.done { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
 .probe-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; }
 .probe-head button { padding: 4px 12px; border: none; border-radius: 4px; background: var(--line); cursor: pointer; }
 .probe textarea { width: 100%; height: min(60vh, 520px); box-sizing: border-box; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); background: var(--bg); border: var(--line-rule) solid var(--line); }
 /* The result, selected ready to copy, in the control accent rather than the browser's own highlight. */
 .probe textarea::selection { background: var(--control); color: var(--bg); }
-/* Below the banner and the status strip, clear of both. */
-.toast { position: fixed; top: calc(var(--banner-h) + var(--strip-h) + 16px); left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
+/* A neutral notice (F45): feedback that is no alert, top centre, under a drawing's banner. Body text, on the ramp's 13/18. */
+.toast { position: absolute; top: 16px; left: 50%; z-index: 3; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 4px; background: var(--panel-raised); color: var(--text); font-size: 13px; line-height: 18px; }
+.stage:has(.draw-banner) .toast { top: 52px; }
 .keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
 .keys-overlay:focus { outline: none; }
 .keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }

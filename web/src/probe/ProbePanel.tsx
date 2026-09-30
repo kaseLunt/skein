@@ -55,7 +55,7 @@ export default function ProbePanel({ mode }: { mode: string }) {
   if (result === null && step === 'loading') return null;
   if (result === null) {
     return (
-      <div className="probe running" role="status" data-testid="probe-status">
+      <div className="probe running" role="status" data-testid="probe-status" data-chrome>
         Probe running: {step}. Leave this tab in front.
       </div>
     );

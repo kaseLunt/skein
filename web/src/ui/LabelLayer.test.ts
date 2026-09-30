@@ -228,6 +228,25 @@ describe('what the label layer keeps clear (D17)', () => {
     frame(st, m, 'mid', 1, { kind: 'drone', id: 5 });
     expect(box(0)).toEqual([184, 184, 216, 216]);
   });
+
+  // Under a docked panel a symbol is out of sight (design §3.1): nothing to keep clear, name or count. At the panel's
+  // edge, within EDGE_PX, part of it still shows, so its box is kept clear.
+  test('a symbol 40 px outside the visible stage is no obstacle, has no label and counts in no badge; one 10 px outside, within the 16 px band, is still an obstacle', () => {
+    const st = newLabelState(measure);
+    const inside = { left: 320, top: 0, right: 800, bottom: 600 };
+    // A custodian, labelled at the middle tier, and three searchers, a badge's worth, all 40 px left of the visible stage.
+    const at = (x: number) => [drone(1, x, 200, ACTIVITY_CODE.Custody), ...[2, 3, 4].map((id) => drone(id, x, 300 + 12 * (id - 2), ACTIVITY_CODE.Search))];
+    collectLabels(st, scene(at(280)), 'mid', newFocus(), 0, 800, 600, inside);
+    expect(st.b.obstacles).toBe(0);
+    expect(labelsOf(st, 'drone')).toEqual([]);
+    expect(labelsOf(st, 'badge')).toEqual([]);
+    // The same four 10 px left of it: each an obstacle at its drawn extent, the custodian labelled, the searchers counted.
+    collectLabels(st, scene(at(310)), 'mid', newFocus(), 1, 800, 600, inside);
+    expect(st.b.obstacles).toBe(4);
+    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([298, 190, 322, 210]);
+    expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D1']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+  });
 });
 
 describe('badge figures (D5, spec §9 rule 7)', () => {

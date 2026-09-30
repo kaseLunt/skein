@@ -58,3 +58,12 @@ for (const [name, height] of [['a-five-seconds-1366', 768], ['a-five-seconds-136
     await shot(page, name);
   });
 }
+
+test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  await page.keyboard.press('p');
+  await page.waitForTimeout(1200);
+  await shot(page, 'a-truth-3d');
+});

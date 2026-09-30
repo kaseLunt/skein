@@ -1,5 +1,5 @@
-import { type CSSProperties, Suspense, lazy, useEffect, useLayoutEffect, useState } from 'react';
-import { noteFirstFrame, probeRequested } from './probe/observe';
+import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
+import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
@@ -7,7 +7,7 @@ import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
 import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
-import { KeysOverlay, Loading, Toast } from './ui/Overlays';
+import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
 import { ToolRail } from './ui/ToolRail';
@@ -15,9 +15,6 @@ import { useShortcuts } from './ui/keys';
 import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
 
 export const DEFAULT_SCENARIO = '/valley-watch.json';
-
-/** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`). */
-const ProbePanel = lazy(() => import('./probe/ProbePanel'));
 
 function startParams(): { scenario: string; seed: bigint } {
   const q = new URLSearchParams(window.location.search);
@@ -28,7 +25,6 @@ export function App() {
   const session = useStore((s) => s.session);
   const error = useStore((s) => s.error);
   const [stage, setStage] = useState<LoadStage | null>(null);
-  const [probe] = useState(() => probeRequested(window.location.search));
   const selected = useStore((s) => s.selection !== null);
   const { width, height } = useViewport();
   // The frame (design §3): the list slot opens with M1.5b's lists; the card with a selection.
@@ -103,17 +99,11 @@ export function App() {
       <Banner edge="top" />
       <Hud />
       <ToolRail />
-      <Scene session={session} layout={layout} />
+      <Scene session={session} />
       <Panel slot={layout.card} />
       <Timeline />
       <Banner edge="bottom" />
-      <Toast />
       <KeysOverlay />
-      {probe !== null && (
-        <Suspense fallback={null}>
-          <ProbePanel mode={probe} />
-        </Suspense>
-      )}
     </div>
   );
 }
