@@ -134,6 +134,15 @@ describe('the store', () => {
     expect(useStore.getState().keysOpen).toBe(false);
   });
 
+  test('coordinates read as MGRS by default; a click on the readout switches every one to latitude and longitude, and back (TR2)', () => {
+    expect(useStore.getInitialState().coordFormat).toBe('mgrs');
+    useStore.setState({ coordFormat: 'mgrs' });
+    useStore.getState().toggleCoordFormat();
+    expect(useStore.getState().coordFormat).toBe('latlon');
+    useStore.getState().toggleCoordFormat();
+    expect(useStore.getState().coordFormat).toBe('mgrs');
+  });
+
   test('the lens (spec §7.3): the operator picture by default; View as takes the selected drone and is refused without one', () => {
     const s = useStore.getState();
     const lens = () => {

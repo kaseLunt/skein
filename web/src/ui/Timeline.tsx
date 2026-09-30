@@ -1,6 +1,7 @@
 import { type CSSProperties, useEffect } from 'react';
 import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
+import { CursorReadout } from './CursorReadout';
 import { EventStrip } from './EventStrip';
 import { formatClock, formatSpan } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
@@ -68,10 +69,10 @@ interface Sampled {
 /**
  * The timeline band (spec §7.5; design §4.3): play and pause, previous and next event (`[`, `]`), the event strip over
  * the scrubber (seek), the notice line under it, the clock, and the rates from 1× to 16× (`,`, `.`), folded into one
- * menu below 1500 px. The clock and the slider show the HUD's one clock (`useClockTick`), and the event buttons are
- * sampled at the same rate. A drag of the slider seeks, and the clock reads a seek's target at once, so the thumb, this
- * clock and the HUD's follow the pointer together and hold the target until the seek lands. The slider reads out as
- * that time (C15).
+ * menu below 1500 px, and at its right the cursor readout (`CursorReadout`). The clock and the slider show the HUD's one
+ * clock (`useClockTick`), and the event buttons are sampled at the same rate. A drag of the slider seeks, and the clock
+ * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
+ * until the seek lands. The slider reads out as that time (C15).
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
@@ -160,6 +161,7 @@ export function Timeline() {
           ))}
         </div>
       )}
+      <CursorReadout session={session} />
     </footer>
   );
 }

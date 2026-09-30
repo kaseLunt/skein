@@ -1,0 +1,69 @@
+import { useEffect, useMemo, useRef } from 'react';
+import { view } from '../scene/CameraRig';
+import { heightAt, onTile } from '../scene/coords';
+import { groundAt } from '../scene/groundPick';
+import { newStamp, pointer, restamp } from '../scene/pointer';
+import { useStore } from '../state/store';
+import type { SessionInfo } from '../transport/types';
+import { readoutText, utmFrameOf } from './mgrs';
+
+/** The readout off the map: over a panel, the rail or the timeline, or past the tile's edge. */
+const OFF_MAP = '—';
+
+const TITLES = {
+  mgrs: 'Grid reference (MGRS, to 10 m) and elevation above sea level under the pointer · click for latitude and longitude',
+  latlon: 'Latitude and longitude, degrees, and elevation above sea level under the pointer · click for the grid reference',
+  local: 'Metres east and north of the map’s south-west corner, and elevation above sea level, under the pointer · a test world, with no place on the earth',
+};
+
+/**
+ * The cursor readout (design §4.3, F12; TR2): the ground under the pointer as MGRS to 10 m, or as latitude and longitude
+ * after a click, with its elevation above sea level, `11S QA 2231 3450 · 612 m`; off the map, a dash. It checks each
+ * display frame whether the pointer or the view has moved (`restamp`, a few comparisons, nothing allocated), and only then
+ * finds the ground under the pointer and writes the DOM, when the words change (pre-flight L7). So it changes only as the
+ * operator moves the pointer or the camera: no figure that jitters (spec §9 rule 7).
+ *
+ * A synthetic test world has no UTM frame (`utmFrameOf`, pre-flight H4): there it reads the tile's own metres east and
+ * north of its south-west corner, `E 1270 N 645 · 612 m`, and is no button, having no other form to switch to.
+ */
+export function CursorReadout({ session }: { session: SessionInfo }) {
+  const format = useStore((s) => s.coordFormat);
+  const toggle = useStore((s) => s.toggleCoordFormat);
+  const out = useRef<HTMLSpanElement>(null);
+  const frame = useMemo(() => utmFrameOf(session.terrain.header), [session]);
+  useEffect(() => {
+    const { header, heights } = session.terrain;
+    const ground = (e: number, n: number) => heightAt(header, heights, e, n);
+    const stamp = newStamp();
+    let raf = 0;
+    let shown = '';
+    const show = (text: string) => {
+      if (text !== shown && out.current) out.current.textContent = shown = text;
+    };
+    const tick = () => {
+      raf = requestAnimationFrame(tick);
+      const camera = view.camera;
+      if (!camera) {
+        show(OFF_MAP);
+        return;
+      }
+      if (!restamp(stamp, pointer, camera, view.width, view.height)) return;
+      const g = pointer.on ? groundAt(camera, pointer.x, pointer.y, view.width, view.height, ground) : null;
+      show(g ? readoutText(g.e, g.n, onTile(header, g.e, g.n) ? heightAt(header, heights, g.e, g.n) : Number.NaN, frame, format) : OFF_MAP);
+    };
+    tick();
+    return () => cancelAnimationFrame(raf);
+  }, [session, frame, format]);
+  if (!frame) {
+    return (
+      <span className="cursor-readout mono" data-testid="cursor-readout" data-grid="local" title={TITLES.local}>
+        <span ref={out} />
+      </span>
+    );
+  }
+  return (
+    <button type="button" className="cursor-readout mono" data-testid="cursor-readout" data-grid="utm" title={TITLES[format]} onClick={toggle}>
+      <span ref={out} />
+    </button>
+  );
+}

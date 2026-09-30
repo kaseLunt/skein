@@ -12,6 +12,7 @@ import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
+import { pointer } from './pointer';
 import { Roads } from './Roads';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
@@ -69,6 +70,10 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
     clicks.move(x, y);
+    // For the cursor readout: over the map only where the canvas itself has the pointer.
+    pointer.x = x;
+    pointer.y = y;
+    pointer.on = e.target instanceof HTMLCanvasElement;
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const drawing = useStore.getState().drawing;
     if (drawing) {
@@ -85,6 +90,9 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
+      onPointerLeave={() => {
+        pointer.on = false;
+      }}
       onPointerCancel={() => clicks.cancel()}
     >
       <Canvas

@@ -4,6 +4,7 @@ import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -107,6 +108,9 @@ export interface SkeinState {
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
   toggleFootprint(): void;
+  /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
+  coordFormat: CoordFormat;
+  toggleCoordFormat(): void;
   lens: Lens;
   /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
   viewDrone: number | null;
@@ -223,6 +227,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  coordFormat: 'mgrs',
+  toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
   lens: 'picture',
   viewDrone: null,
   viewResult: null,

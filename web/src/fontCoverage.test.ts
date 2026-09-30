@@ -4,11 +4,13 @@ import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from './transport/frame';
+import type { TerrainHeader } from './transport/types';
 import { newLabelState } from './ui/LabelLayer';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
 import { timeStateText, timeStateWords } from './ui/hudMath';
 import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
+import { readoutText, utmFrameOf } from './ui/mgrs';
 
 /*
  * Font coverage (design §4.2; build notes §6, I-5): every character the view shows as text is one its IBM Plex face draws,
@@ -18,6 +20,8 @@ import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
 const SRC = fileURLToPath(new URL('.', import.meta.url));
 const FONTS = join(SRC, 'fonts');
 const CSS = readFileSync(join(SRC, 'ui/app.css'), 'utf8');
+/** Valley of Fire's header, whose UTM frame the cursor readout writes grid references in. */
+const valley = JSON.parse(readFileSync(join(SRC, '../../scenarios/tiles/valley-of-fire/tile.json'), 'utf8')) as TerrainHeader;
 
 /** WOFF2's known table tags, by the index a table directory entry's flags carry (WOFF2, table 1). */
 const KNOWN_TAGS = ('cmap head hhea hmtx maxp name OS/2 post cvt_ fpgm glyf loca prep CFF_ VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx ' +
@@ -234,17 +238,48 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
     expect(chip).toEqual(['AT HEAD', 'REPLAY · head T+999:59', 'RUN COMPLETE']);
     expect(chip.flatMap((t) => [...outsideFace(t, 'sans'), ...outsideFace(t, 'mono')])).toEqual([]);
-    // Nothing else is set in Mono: a new use of the `mono` class or of `LabelText.mono` adds its text above.
-    const setsMono = /className=["'`][^"'`]*\bmono\b|'l1 mono'|\bmono: true\b|\.mono\s*\{/;
-    expect(sources().filter((p) => setsMono.test(code(p))).sort()).toEqual([
-      'ui/DronePanel.tsx',
-      'ui/Hud.tsx',
-      'ui/LabelLayer.tsx',
-      'ui/Timeline.tsx',
-      'ui/TrackPanel.tsx',
-      'ui/app.css',
-      'ui/labels.ts',
-    ]);
+    // Nothing else is set in Mono: a new use of the `mono` class or of `LabelText.mono` adds its text above. Counted per
+    // file, so a new use in a file that already sets Mono is seen too.
+    const setsMono = /className=["'`][^"'`]*\bmono\b|'l1 mono'|\bmono: true\b|\.mono\s*\{/g;
+    const uses = Object.fromEntries(
+      sources()
+        .map((p): [string, number] => [p, code(p).match(setsMono)?.length ?? 0])
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+    expect(uses).toEqual({
+      // The readout's two forms, the grid reference and the local one (below).
+      'ui/CursorReadout.tsx': 2,
+      // The drone panel's title, open and closing.
+      'ui/DronePanel.tsx': 2,
+      // The time chip's head and the clock.
+      'ui/Hud.tsx': 2,
+      // The station's label, a label's first line, and the probe that measures it.
+      'ui/LabelLayer.tsx': 3,
+      // The clock.
+      'ui/Timeline.tsx': 1,
+      // The track panel's title, open and closing.
+      'ui/TrackPanel.tsx': 2,
+      'ui/app.css': 1,
+      // The drone, track and ghost labels' first lines.
+      'ui/labels.ts': 7,
+    });
+  });
+
+  test('the cursor readout draws in Plex Mono: the grid reference, latitude and longitude, the local metres and the dash (F12)', () => {
+    const frame = utmFrameOf(valley)!;
+    const texts = [
+      readoutText(5115, 5115, 612.4, frame, 'mgrs'),
+      readoutText(5115, 5115, 612.4, frame, 'latlon'),
+      // The far corners of the context ring, south-west and north-east, and a four-figure elevation.
+      readoutText(-10225, -10225, 1234.4, frame, 'latlon'),
+      readoutText(20455, 20455, 1234.4, frame, 'mgrs'),
+      readoutText(10230, 10230, 1234.4, null, 'mgrs'),
+      readoutText(0, 0, Number.NaN, frame, 'mgrs'),
+    ];
+    expect(texts.flatMap((t) => outsideFace(t, 'mono').map((c) => `${t}: ${c}`))).toEqual([]);
+    // Every mark the readout sets beside letters, digits, spaces and points: the separator, the degree sign and the dash.
+    expect([...new Set([...texts.join('')].filter((c) => !/[0-9A-Za-z .]/.test(c)))].sort()).toEqual(['·', '°', '—'].sort());
   });
 
   test('the scenario, area and tile names the chrome shows draw in Plex Sans', () => {

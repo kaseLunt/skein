@@ -2278,3 +2278,88 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   await expect(page.getByRole('group', { name: 'Playback speed' }).getByRole('button', { name: '16×' })).toHaveAttribute('aria-pressed', 'true');
   await expect(menu).toHaveCount(0);
 });
+
+test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12)', async ({ page }) => {
+  // About 7.4 s here at its slowest of three (one worker): a load, eight wheel steps and a few pointer moves on a paused
+  // Valley Watch; frames drawn in software run ~5.5× slower on CI, so 7.4 s × 5.5 × 1.6 = 65 s.
+  test.setTimeout(Math.max(60_000, Math.ceil(7_400 * 5.5 * 1.6)));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
+  const station = async () => {
+    const found = await page.waitForFunction((kind) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < (m?.count ?? 0); i++) if (m.kind[i] === kind) return { x: m.x[i], y: m.y[i] };
+      return null;
+    }, MARK.station);
+    const at = (await found.jsonValue())!;
+    await page.mouse.move(stage.x + at.x, stage.y + at.y);
+  };
+  // Zoom about the ground station until a pixel is under 2 m: polled, since the scale bar follows a frame later.
+  await station();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
+  await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
+  await station();
+  const readout = page.getByTestId('cursor-readout');
+  await expect(readout).toHaveAttribute('data-grid', 'utm');
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  const [, e, n] = /^11S QA (\d{4}) (\d{4})/.exec((await readout.textContent())!)!;
+  // The station stands at (5115, 5115), 11S QA 2231 3450, exactly on 10 m lines: a pixel off reads one less.
+  expect([Math.abs(Number(e) - 2231) <= 1, Math.abs(Number(n) - 3450) <= 1]).toEqual([true, true]);
+  // A coordinate, so set in Plex Mono, and drawn in it (design §4.2).
+  await page.evaluate(() => document.fonts.ready);
+  expect(await platformFonts(page, '[data-testid="cursor-readout"] span')).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
+  await readout.click();
+  await station();
+  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m$/);
+  // GDAL puts the station at 36.429986° N, 114.520083° W (web/src/ui/fixtures/utm-reference.json, its (5115, 5115)): the
+  // pointer stands within a pixel of it, under 2 m, some 2e-5°.
+  const [, lat, lon] = /^([\d.]+)° N ([\d.]+)° W/.exec((await readout.textContent())!)!;
+  expect([Math.abs(Number(lat) - 36.429986) < 5e-5, Math.abs(Number(lon) - 114.520083) < 5e-5]).toEqual([true, true]);
+  await readout.click();
+  await station();
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
+  await expect(readout).toHaveText('—');
+  expect(errors).toEqual([]);
+});
+
+test('on a test world with no place on the earth the readout gives the tile’s own metres, and never throws (pre-flight H4)', async ({ page }) => {
+  // About 0.74 s here at its slowest of three (one worker): Test Ridges loads, paused, and the pointer crosses it; frames
+  // drawn in software run ~5.5× slower on CI, so 0.74 s × 5.5 × 1.6 = 6.5 s, under the 60 s floor.
+  test.setTimeout(Math.max(60_000, Math.ceil(740 * 5.5 * 1.6)));
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // Its tile carries a provenance, the generator's, with no UTM frame in it.
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // The worker can reach a tick before the stage draws its first frame. Until the camera rig frames the stage (the scale
+  // bar is written only then), the canvas may not yet be under the pointer, and a pointer that moves no more reads a dash.
+  await expect(page.getByTestId('scale-bar')).toHaveAttribute('data-mpp', /^\d/);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const readout = page.getByTestId('cursor-readout');
+  const side = 127 * 20;
+  for (const [fx, fy] of [[0.5, 0.5], [0.4, 0.6], [0.6, 0.45]]) {
+    await page.mouse.move(stage.x + fx * stage.width, stage.y + fy * stage.height);
+    // Polled with the page's errors, so a readout that throws each frame fails here with its error in view.
+    await expect
+      .poll(async () => ({ errors: [...errors], text: await readout.textContent() }))
+      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ N \d+ · \d+ m$/) });
+    const [, e, n] = /^E (\d+) N (\d+)/.exec((await readout.textContent())!)!;
+    // On the map the fit frames, 2,540 m a side.
+    expect([Number(e) >= 0 && Number(e) <= side, Number(n) >= 0 && Number(n) <= side]).toEqual([true, true]);
+  }
+  // No other form to switch to, so no button.
+  await expect(readout).toHaveAttribute('data-grid', 'local');
+  expect(await readout.evaluate((el) => el.tagName)).toBe('SPAN');
+  await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
+  await expect(readout).toHaveText('—');
+  expect(errors).toEqual([]);
+});

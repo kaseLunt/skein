@@ -35,6 +35,11 @@ export function heightAt(h: TerrainHeader, heights: Uint16Array, e: number, n: n
   return south + (north - south) * ty;
 }
 
+/** Whether (e, n) lies on the tile. */
+export function onTile(h: TerrainHeader, e: number, n: number): boolean {
+  return e >= 0 && e <= (h.cols - 1) * h.cell_m && n >= 0 && n <= (h.rows - 1) * h.cell_m;
+}
+
 /** Point `p` kept on the tile, each coordinate clamped to its edges (mirrors `Terrain::clamp`). */
 export function clampToTile(h: TerrainHeader, p: Vec2): Vec2 {
   const w = (h.cols - 1) * h.cell_m;

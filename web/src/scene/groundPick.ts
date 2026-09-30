@@ -16,7 +16,8 @@ const at = new THREE.Vector3();
  * level plane, then the plane at the ground's height where it crossed, a few times over. On the
  * straight-down map the ray is vertical, so the first crossing is already the point: a direct
  * unproject. Tilted, or in 3D, the passes close in on where the ray meets the ground. Null when the
- * ray meets no ground (above the horizon). Called on a click, not per frame.
+ * ray meets no ground (above the horizon). Called on a click, and by the cursor readout on a frame the pointer or the
+ * view has moved (`restamp`), never on a still one.
  */
 export function groundAt(camera: THREE.Camera, x: number, y: number, width: number, height: number, ground: (e: number, n: number) => number): Vec2 | null {
   ndc.set((x / width) * 2 - 1, 1 - (y / height) * 2);

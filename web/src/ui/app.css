@@ -272,6 +272,13 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* Below 1500 px the rates fold into one menu (design §3.2). */
 .rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }
 /*
+ * The cursor readout (F12): at the timeline's right, as wide as its longest words (latitude and longitude with a
+ * four-figure elevation), so a click moves nothing. Not one of the band's square buttons (`.timeline > button`).
+ */
+.timeline > .cursor-readout { flex: none; display: block; width: auto; min-width: 264px; height: auto; padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--text); font-size: 12px; line-height: 16px; text-align: right; white-space: nowrap; }
+.timeline > button.cursor-readout { cursor: pointer; }
+.timeline > button.cursor-readout:hover { background: var(--panel-raised); }
+/*
  * The notice line under the slider (`JumpNote`, design §4.3): a jump's notice, why there was none, or the branch notice,
  * its height kept whether or not it shows, so a notice moves nothing. The event strip's hover tip shows in the same line,
  * at its mark and held on the strip (`tipLeft`). Neither reaches the stage. The two never show together (readability

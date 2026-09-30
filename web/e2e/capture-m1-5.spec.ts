@@ -1,8 +1,10 @@
 import { type Page, expect, test } from '@playwright/test';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { MARK } from '../src/scene/marks';
 import { holdNotices } from './notices';
+import { magnify } from './png';
 
 /*
  * M1.5a's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
@@ -92,4 +94,31 @@ test('@capture a-replay: behind the head, the time chip says so, the slider mark
   await expect(page.getByTestId('head-mark')).toHaveCount(1);
   await page.waitForTimeout(900);
   await shot(page, 'a-replay');
+});
+
+test('@capture a-cursor-2x: the cursor readout over the ground station, at twice its size', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
+  const station = async () => {
+    const found = await page.waitForFunction((kind) => {
+      const m = (window as unknown as { __skeinMarks?: { count: number; kind: Uint8Array; x: Float32Array; y: Float32Array } }).__skeinMarks;
+      for (let i = 0; i < (m?.count ?? 0); i++) if (m!.kind[i] === kind) return { x: m!.x[i], y: m!.y[i] };
+      return null;
+    }, MARK.station);
+    const at = (await found.jsonValue())!;
+    await page.mouse.move(stage.x + at.x, stage.y + at.y);
+  };
+  await station();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
+  // Polled, not slept on (pre-flight H7): the scale bar and the readout follow a frame later.
+  await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
+  await station();
+  const readout = page.getByTestId('cursor-readout');
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  const box = (await readout.boundingBox())!;
+  const png = await page.screenshot({ clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, 'a-cursor-2x.png'), await magnify(page, png, 2));
 });
