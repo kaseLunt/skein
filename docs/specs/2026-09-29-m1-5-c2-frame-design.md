@@ -1,9 +1,10 @@
 # Skein — M1.5 C2 Frame: design language
 
-Status: draft for owner review, round 2 · 2026-09-29. Binding: the owner's decisions OD5–OD12, the
+Status: approved by the owner 2026-09-29 (OD13, with every F-choice confirmed, including the taste choices
+F3, F11, F13, F17, F22 and F34). Binding: the owner's decisions OD5–OD12, the
 controller's rulings TR1–TR7 and the round-2 rulings (§9). Every other choice is the writer's, marked
-with an F-number; §9(c) lists them for the owner to confirm. The amendments (§10) apply only after
-approval.
+with an F-number and listed in §9(c); the owner confirmed them all. The amendments (§10) are applied by
+the M1.5 slice plans, each slice applying those it owns.
 
 This is the owner-facing half. The companion [build notes](2026-09-29-m1-5-c2-frame-build-notes.md)
 ("notes §n") carry the implementation detail the plan cites: the engine and frame contract, data

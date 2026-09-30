@@ -1,7 +1,7 @@
 # Skein — M1.5 C2 Frame: build notes
 
-Status: companion to the design spec, round 2 · 2026-09-29. Uncommitted until the owner approves the
-[design spec](2026-09-29-m1-5-c2-frame-design.md) ("design §n"). These notes carry what the plan needs
+Status: companion to the [design spec](2026-09-29-m1-5-c2-frame-design.md) ("design §n"), approved with it
+2026-09-29. These notes carry what the plan needs
 and the owner does not: the engine and frame contract, data sources, the alert event rules, coordinate
 and asset details, measurement methods, tests, slice exit criteria, risks and the amendment texts.
 Where they state a choice, it is the design spec's F-number. **(est.)** marks an estimate; every other
