@@ -90,6 +90,12 @@ pub const FLIP_TICKS: u64 = 300;
 pub const RAPID_TICKS: u64 = 600;
 pub const SUB_SECOND_TICKS: u64 = 10;
 
+/// How long `Churn` remembers a track's last transfer: the widest window any count reads. An older
+/// transfer can count toward nothing, so forgetting it changes no count, and the memory holds only
+/// the tracks transferred in the last minute, whatever the run's length.
+const MEMORY_TICKS: u64 = RAPID_TICKS;
+const _: () = assert!(FLIP_TICKS < MEMORY_TICKS && SUB_SECOND_TICKS <= MEMORY_TICKS);
+
 /// Custody transfers, counted per operator track: the track a win's custody link names, as the
 /// timeline's custody events name it, not the winner's own slot identity, which diverges across
 /// nodes. When the winner's track links to no operator track, the event names, and the count is
@@ -97,7 +103,8 @@ pub const SUB_SECOND_TICKS: u64 = 10;
 /// 3,921 transfers on Valley Watch, seeds 1–20.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Churn {
-    /// Per track: its last transfer's tick, from and to, and how many alternating transfers end there.
+    /// Per track transferred within `MEMORY_TICKS`: its last transfer's tick, from and to, and how
+    /// many alternating transfers end there.
     last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)>,
     transfers: u64,
     rapid: u64,
@@ -108,8 +115,11 @@ pub struct Churn {
 }
 
 impl Churn {
-    /// Account one transfer of `track` from `from` to `to` at `tick`.
+    /// Account one transfer of `track` from `from` to `to` at `tick`, which never decreases. It first
+    /// forgets every track last transferred `MEMORY_TICKS` or more before `tick`.
     pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+        self.last
+            .retain(|_, &mut (at, ..)| tick - at < MEMORY_TICKS);
         self.transfers += 1;
         let mut run = 1;
         if let Some(&(at, a, b, prev)) = self.last.get(&track) {
@@ -287,6 +297,12 @@ impl Evaluator {
     /// Account a custody transfer the timeline shows (`EventKind::Custody` with a displaced holder).
     pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
         self.churn.transfer(tick, track, from, to);
+    }
+
+    /// How many tracks the churn count remembers a recent transfer of.
+    #[cfg(test)]
+    pub(crate) fn churn_memory(&self) -> usize {
+        self.churn.last.len()
     }
 
     /// Account one tick. `picture` is the operator picture in identity order, as the ground
@@ -565,6 +581,7 @@ pub struct Evaluation {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use skein_autonomy::track::kf::Estimate;
 
     const DT: f64 = 0.1;
@@ -900,5 +917,58 @@ mod tests {
             (s.sub_second, s.flips, s.rapid, s.same_tick, s.chains),
             (1, 1, 5, 0, 0)
         );
+    }
+
+    /// Gaps between transfers, dense around every window's bound.
+    const GAPS: [u64; 12] = [0, 1, 9, 10, 100, 299, 300, 301, 599, 600, 601, 5000];
+
+    /// The counts with no memory limit, as `[transfers, rapid, sub_second, same_tick, flips,
+    /// chains]`: each transfer compared with its track's previous one, found by scanning back
+    /// through every earlier transfer.
+    fn unpruned_counts(transfers: &[(u64, TrackId, NodeId, NodeId)]) -> [u64; 6] {
+        let mut runs = vec![1u32; transfers.len()];
+        let mut n = [0u64; 6];
+        for (i, &(tick, track, from, to)) in transfers.iter().enumerate() {
+            n[0] += 1;
+            let Some(j) = (0..i).rev().find(|&j| transfers[j].1 == track) else {
+                continue;
+            };
+            let (at, _, a, b) = transfers[j];
+            let gap = tick - at;
+            n[1] += u64::from(gap < RAPID_TICKS);
+            n[2] += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+            n[3] += u64::from(gap == 0);
+            if gap <= FLIP_TICKS && a == to && b == from {
+                runs[i] = runs[j] + 1;
+                n[4] += 1;
+                n[5] += u64::from(runs[i] == 3);
+            }
+        }
+        n
+    }
+
+    proptest! {
+        #[test]
+        fn forgetting_old_transfers_changes_no_churn_count(
+            steps in prop::collection::vec((0..GAPS.len(), 0u32..4, 1u32..5, 1u32..5), 1..300),
+        ) {
+            let mut tick = 0;
+            let mut transfers = Vec::new();
+            for (g, t, from, to) in steps {
+                tick += GAPS[g];
+                transfers.push((tick, id(t, 0), from, to));
+            }
+            let mut c = Churn::default();
+            for &(tick, track, from, to) in &transfers {
+                c.transfer(tick, track, from, to);
+            }
+            let s = c.summary(0, DT);
+            prop_assert_eq!(
+                [s.transfers, s.rapid, s.sub_second, s.same_tick, s.flips, s.chains],
+                unpruned_counts(&transfers)
+            );
+            // Only tracks transferred within `MEMORY_TICKS` of the latest transfer are remembered.
+            prop_assert!(c.last.values().all(|&(at, ..)| tick - at < MEMORY_TICKS), "{:?}", c.last);
+        }
     }
 }

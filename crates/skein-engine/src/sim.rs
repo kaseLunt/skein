@@ -2087,4 +2087,23 @@ mod tests {
         assert!(c.flips > 0 && c.chains > 0, "{c:?}");
         assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
     }
+
+    #[test]
+    fn a_snapshot_carries_the_churn_memory_a_later_chain_reads() {
+        // Crossing seed 141: T4.0 flips at tick 166 and completes a chain at 408. A snapshot at
+        // tick 200 falls between them, so the restored run counts the chain only if the snapshot
+        // carried the churn memory.
+        let mut a = custody_sim(141);
+        for _ in 0..200 {
+            a.step();
+        }
+        assert!(a.state.evaluator.churn_memory() > 0);
+        let mut b = custody_sim(141);
+        b.load_snapshot(&a.snapshot()).unwrap();
+        assert_eq!(b.digest_hex(), a.digest_hex());
+        assert_eq!(digests(&mut b, 800), digests(&mut a, 800));
+        let c = a.evaluation().churn;
+        assert_eq!(b.evaluation().churn, c);
+        assert!(c.chains > 0, "{c:?}");
+    }
 }
