@@ -488,6 +488,40 @@ mod tests {
     }
 
     #[test]
+    fn a_drone_takes_the_station_as_parent_by_the_stronger_downlink() {
+        // From S (1), the station (0) and X (2) form layer 1, and V (3) hears both but not S. The
+        // station's downlink to V is 23 dB and X's link 20 dB, but V's uplink to the station is
+        // only 17 dB. The parent is the neighbor with the highest SINR into V (M2 spec §3.4, step
+        // 5): the station, as when a mast relays to drones beyond the others' reach.
+        let (t, r) = (flat(), clean());
+        let d = |l: f64| 1000.0 * libm::pow(10.0, (l - radio::fspl_db(1000.0, 2400.0)) / 20.0);
+        let pos = [
+            (20_000.0 - d(120.0), 20_000.0),
+            (7_000.0, 23_000.0),
+            (20_000.0 - d(113.0), 20_000.0),
+            (20_000.0, 20_000.0),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0));
+        let links = LinkCache::new(&pos, &t, &r, &[]);
+        assert!(
+            links.linked(1, 0)
+                && links.linked(1, 2)
+                && links.linked(0, 3)
+                && links.linked(2, 3)
+                && !links.linked(1, 3)
+        );
+        assert!(links.sinr_db(0, 3, &r) > links.sinr_db(2, 3, &r));
+        assert!(links.sinr_db(3, 0, &r) < links.sinr_db(3, 2, &r));
+        assert!(
+            links.loss_db(0, 3) > links.loss_db(2, 3),
+            "the station's path loses more"
+        );
+        let mut tree = Tree::default();
+        tree.build(&links, 1, &r);
+        assert_eq!((tree.hop[3], tree.parent[3]), (2, 0));
+    }
+
+    #[test]
     fn a_loss_near_the_sender_is_shared_downstream() {
         let (t, r) = (flat(), clean());
         let mut tree = Tree::default();
