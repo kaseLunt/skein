@@ -1,4 +1,5 @@
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
+import { FIT_INSET } from '../src/scene/cameraMath';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
@@ -13,7 +14,7 @@ import { FIGURE_MS } from '../src/ui/rates';
 import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -158,7 +159,9 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; azimuth: number };
+    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number };
+    /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
+    __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
   }
@@ -2897,4 +2900,122 @@ test('the cards: a track is named by its station number in its label, its card a
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
   await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
   await release();
+});
+
+/** The visible stage's inset centre, px in the stage: the point a fly centres. */
+async function insetCentreOf(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate((inset) => {
+    const v = window.__skeinStage;
+    return { x: (v.left + inset.left + v.right - inset.right) / 2, y: (v.top + inset.top + v.bottom - inset.bottom) / 2 };
+  }, FIT_INSET);
+}
+
+/** Drag the map by (dx, dy) from open ground, then let the frames settle before anything reads the marks (H8). */
+async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const g = (await openGround(page))!;
+  await page.mouse.move(stage.x + g.x, stage.y + g.y);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + g.x + dx, stage.y + g.y + dy, { steps: 8 });
+  await page.mouse.up();
+  await framesSettled(page);
+}
+
+test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2)', async ({ page }) => {
+  // (est.) 32 s here: the load and one seek, then flies and drags in a paused scene, each drag settled, and three still
+  // windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(32_000)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const frame = await frameMs(page);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const mpp = () => page.evaluate(() => window.__skeinView.mpp);
+  const fit = await mpp();
+  const zoomFrom = await framesDrawn(page);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(mpp, poll).toBeCloseTo(fit / 2, 3);
+  // Rendering on demand (Task 8b): paused, the fly drew frame after frame, at least the frame that began it and the one
+  // that ended it, and draws nothing once it has ended (`view.moving`).
+  expect((await framesDrawn(page)) - zoomFrom, 'frames while the zoom flew').toBeGreaterThanOrEqual(2);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the zoom has flown').toBe(0);
+  // F brings the drone farthest from the inset centre there, at the scale shown.
+  const c = await insetCentreOf(page);
+  const far = await page.evaluate(([cx, cy]) => {
+    const m = window.__skeinMarks;
+    let best = { id: -1, d: -1 };
+    for (let i = 0; i < m.count; i++) {
+      const d = Math.hypot(m.x[i] - cx, m.y[i] - cy);
+      if (m.kind[i] === 1 && m.visible[i] && d > best.d) best = { id: m.a[i], d };
+    }
+    window.__skeinStore.getState().select({ kind: 'drone', id: best.id });
+    return best.id;
+  }, [c.x, c.y]);
+  await page.keyboard.press('f');
+  const offCentre = async () => {
+    const [p, q] = [await droneAt(page, far), await insetCentreOf(page)];
+    return Math.hypot(p.x - q.x, p.y - q.y);
+  };
+  await expect.poll(offCentre, poll).toBeLessThan(2);
+  expect(await mpp()).toBeCloseTo(fit / 2, 3);
+  // With nothing selected, F fits the exercise area.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('f');
+  await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  // A wheel in the same task as F stops the fly before its first frame (the controls' `start`).
+  const before = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('.scene canvas')!;
+    window.__skeinStore.getState().select({ kind: 'drone', id: 1 });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 1, clientX: 700, clientY: 400 }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null), poll).toBe(true);
+  expect(await page.evaluate(() => window.__skeinFlight.doneAt)).toBe(before);
+  await page.keyboard.press('Escape');
+  // A drone where the card will open (the canvas's last 320 px, above the instruments), clicked, is flown into sight.
+  // Zoomed in a step, the exercise area reaches under it; else a drag to the right (the map follows the hand) brings one.
+  const wheeled = await mpp();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(mpp, poll).toBeCloseTo(wheeled / 2, 3);
+  await framesSettled(page);
+  const inSight = async (id: number) => {
+    const [p, v] = [await droneAt(page, id), await page.evaluate(() => window.__skeinStage)];
+    return p.x >= v.left + FIT_INSET.left && p.x <= v.right - FIT_INSET.right && p.y >= v.top + FIT_INSET.top && p.y <= v.bottom - FIT_INSET.bottom;
+  };
+  const under = () =>
+    page.evaluate((w) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.visible[i] && m.x[i] > w - 300 && m.x[i] < w - 40 && m.y[i] > 80 && m.y[i] < 540) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+      return null;
+    }, stage.width);
+  for (let k = 0; k < 6 && !(await under()); k++) await dragMap(page, 150);
+  const d = (await under())!;
+  // Clicked where it stands now, again until picked (the 8b C1 test's pattern): a runner can still be drawing.
+  await expect(async () => {
+    const p = await droneAt(page, d.id);
+    await page.mouse.click(stage.x + p.x, stage.y + p.y);
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${d.id}`, { timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect.poll(() => inSight(d.id), poll).toBe(true);
+  // Dragged off the stage, under the card, the chevron points at it, clear of every label; its click flies it back.
+  await dragMap(page, 600);
+  await dragMap(page, 600);
+  await expect(page.getByTestId('offscreen-chevron')).toBeVisible(poll);
+  await expect.poll(() => labelsOutside(page), poll).toEqual([]);
+  await expect.poll(() => furnitureProblems(page), poll).toEqual([]);
+  // Its moves ask frames of their own (`requestFrame`); once it stands still, nothing more is drawn.
+  expect(await framesWhileStill(page, frame), 'frames paused, the chevron shown').toBe(0);
+  // By its accessible name, as assistive technology finds it.
+  await page.getByRole('button', { name: 'Fly to the selection (F)' }).click();
+  await expect.poll(() => inSight(d.id), poll).toBe(true);
+  await expect(page.getByTestId('offscreen-chevron')).toBeHidden(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the chevron has flown').toBe(0);
+  // Dragged under the compass, the drone shows through it; dragged off, `data-over` follows what stands under it.
+  await framesSettled(page);
+  const [compass, p] = [(await page.locator('.compass').boundingBox())!, await droneAt(page, d.id)];
+  await dragMap(page, compass.x + compass.width / 2 - (stage.x + p.x), compass.y + compass.height / 2 - (stage.y + p.y));
+  await expect(page.locator('.compass')).toHaveAttribute('data-over', '1', poll);
+  await dragMap(page, -200, -200);
+  await framesSettled(page);
+  await expect(page.locator('.compass')).toHaveAttribute('data-over', (await symbolsUnder(page, page.locator('.compass'))) > 0 ? '1' : '0', poll);
 });

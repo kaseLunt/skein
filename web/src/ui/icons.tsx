@@ -64,6 +64,10 @@ export const KeysIcon = stroked(<><rect x="1.75" y="4.25" width="12.5" height="7
 export const CloseIcon = stroked(<path d="m4 4 8 8m0-8-8 8" />);
 export const ChevronLeftIcon = stroked(<path d="M10 3.5 5.5 8l4.5 4.5" />);
 export const ChevronRightIcon = stroked(<path d="m6 3.5 4.5 4.5L6 12.5" />);
+export const ZoomInIcon = stroked(<path d="M8 3.5v9M3.5 8h9" />);
+export const ZoomOutIcon = stroked(<path d="M3.5 8h9" />);
+/** Fly to: a navigation arrow, never a target box or reticle (F7, design §4.12). */
+export const FlyToIcon = stroked(<path d="M13.5 2.5 2.5 7l4.75 1.75L9 13.5z" />);
 /** WHY's option chosen in an earlier round, where the text had ▹: the pointer, open. */
 export const ChosenEarlierIcon = stroked(<path d="M5 3.5v9l7-4.5z" />);
 

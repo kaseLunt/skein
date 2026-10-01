@@ -15,6 +15,7 @@ import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
+import { chevronDriver, overSymbols } from './furniture';
 import { KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
@@ -687,6 +688,12 @@ function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void
     st.chrome[o + 1] = r.top - origin.top;
     st.chrome[o + 2] = r.right - origin.left;
     st.chrome[o + 3] = r.bottom - origin.top;
+    // An instrument that yields (the compass and the scale bar: CD2) dims while a symbol stands under it.
+    if ('yield' in el.dataset) {
+      const box = { left: st.chrome[o], top: st.chrome[o + 1], right: st.chrome[o + 2], bottom: st.chrome[o + 3] };
+      const over = overSymbols(box, st.b.ob, st.b.obstacles - st.b.chrome) ? '1' : '0';
+      if (el.dataset.over !== over) el.dataset.over = over;
+    }
   }
 }
 
@@ -778,7 +785,11 @@ const driver: { update: ((width: number, height: number) => void) | null } = { u
 
 /** Inside the canvas, mounted after the symbols: place the labels once the symbols are placed this frame. */
 export function LabelDriver() {
-  useFrame((state) => driver.update?.(state.size.width, state.size.height));
+  useFrame((state) => {
+    driver.update?.(state.size.width, state.size.height);
+    // The off-screen chevron steps on the marks of this frame too, once the labels are placed on them (F16, L10).
+    chevronDriver.update?.();
+  });
   return null;
 }
 

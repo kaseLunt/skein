@@ -1,4 +1,5 @@
 import { useEffect } from 'react';
+import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { stepEvent, stepRate } from './Timeline';
 import { toggleHighPriority } from './TrackPanel';
@@ -16,6 +17,7 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
+    { key: 'f', label: 'Fly to the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
     // With the keys list open, Esc closes it first; while drawing a watch area, it cancels the drawing.
     {
       key: 'escape',
@@ -38,7 +40,6 @@ export function shortcuts(): Shortcut[] {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  f: 'M1.5b: fly to the selection, or fit the exercise area',
   '/': 'M1.5b: search the open list',
   l: 'M1.5c: the Layers panel',
   n: 'M1.5c: the Alerts panel',

@@ -1,4 +1,5 @@
-import { type Page, expect } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
+import { EXTENTS } from '../src/scene/symbolGeometry';
 import { FIGURE_MS } from '../src/ui/rates';
 
 /*
@@ -138,4 +139,18 @@ export async function framesSettled(page: Page): Promise<void> {
       { timeout: 60_000 },
     )
     .toBe(true);
+}
+
+/** How many drawn symbols' ink boxes (`EXTENTS`) meet `el`'s box: a yielding instrument's `data-over` is 1 when any do (L12, L19). */
+export async function symbolsUnder(page: Page, el: Locator): Promise<number> {
+  const [stage, box] = [(await page.getByTestId('stage').boundingBox())!, (await el.boundingBox())!];
+  return page.evaluate(([b, ext]) => {
+    const m = (window as unknown as { __skeinMarks: { count: number; visible: Uint8Array; cell: Uint8Array; x: Float32Array; y: Float32Array } }).__skeinMarks;
+    let n = 0;
+    for (let i = 0; i < m.count; i++) {
+      const e = m.cell[i] * 4;
+      if (m.visible[i] && m.x[i] + ext[e] < b.r && m.x[i] + ext[e + 2] > b.l && m.y[i] + ext[e + 1] < b.b && m.y[i] + ext[e + 3] > b.t) n++;
+    }
+    return n;
+  }, [{ l: box.x - stage.x, t: box.y - stage.y, r: box.x - stage.x + box.width, b: box.y - stage.y + box.height }, Array.from(EXTENTS)] as const);
 }

@@ -241,6 +241,19 @@ describe('the store', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
   });
 
+  test("the operator's selections are counted, a clear among them; a rename that moves the selection is none (R10, M10)", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(290), 0);
+    const before = useStore.getState().selectSeq;
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selectSeq).toBe(before + 1);
+    // The off-screen chevron flies to a new selection out of sight once: a rename gives it a new object, not a new count.
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
+    expect([useStore.getState().selection, useStore.getState().selectSeq]).toEqual([{ kind: 'track', origin: 3, seq: 4 }, before + 1]);
+    s.select(null);
+    expect(useStore.getState().selectSeq).toBe(before + 2);
+  });
+
   test('a seek forward over logged ticks follows the renames in the log; a seek back keeps the identity', () => {
     const s = useStore.getState();
     s.resetEvents([renamed(300, [7, 1], [3, 4])], 400);

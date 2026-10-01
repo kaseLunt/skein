@@ -40,6 +40,9 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   'seeks',
   'landed',
   'seekSince',
+  // The operator's selections counted (M1.5b Task 3): read by the off-screen chevron alone, and `select` changes the
+  // selection, which is drawn, with it.
+  'selectSeq',
 ]);
 
 /**

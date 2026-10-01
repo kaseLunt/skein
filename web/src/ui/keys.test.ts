@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { flight } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
@@ -127,6 +128,16 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+  });
+
+  test('F flies to the selection, or fits the exercise area with nothing selected (F35)', () => {
+    useStore.setState({ selection: null });
+    press('f');
+    expect(flight.asked).toEqual({ kind: 'fit' });
+    useStore.setState({ selection: { kind: 'drone', id: 3 } });
+    press('f');
+    expect(flight.asked).toEqual({ kind: 'selection' });
+    flight.asked = null;
   });
 
   test("every key a control's title names is bound", () => {

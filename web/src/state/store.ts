@@ -158,6 +158,11 @@ export interface SkeinState {
   pause(): void;
   setRate(rate: number): void;
   seek(tick: number): Promise<void>;
+  /**
+   * Counts the operator's selections (`select`), so a selection made off the visible stage is flown into sight once (R10),
+   * and never a rename, which moves the selection without `select` (`follow`; M10).
+   */
+  selectSeq: number;
   select(selection: Selection | null): void;
 }
 
@@ -343,7 +348,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
       if (get().seekTo === to) set({ seekTo: null, seekSince: null });
     }
   },
-  select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
+  selectSeq: 0,
+  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

@@ -192,8 +192,17 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
-/* The furniture (design §3.1): bottom right the compass and scale (M1.5b adds zoom); bottom centre a seek's status, the probe's pill above it. */
+/* The furniture (design §3.1): bottom right the zoom pair, the compass and scale; bottom centre a seek's status, the probe's pill above it. */
 .instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+/* The zoom pair (F16): two 28 px quiet buttons, stacked on the pill. */
+.zoom { display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; background: var(--pill); }
+.zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; background: none; color: var(--control); cursor: pointer; }
+.zoom button:hover { background: var(--panel-raised); color: var(--text); }
+/* A yielding instrument over a symbol draws at DIM (palette.ts), so the symbol shows through (CD2). */
+[data-yield][data-over='1'] { opacity: 0.4; }
+/* The off-screen chevron (F16): a 28 px round button, its icon turned toward the selection on the canvas's frames. */
+.offscreen-chevron { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: var(--line-rule) solid var(--selection); border-radius: 50%; background: var(--pill); color: var(--selection); cursor: pointer; }
+.offscreen-chevron[hidden] { display: none; }
 .stage-bottom { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 /*
  * Operator inputs (spec §7.5), started from the tool rail's Draw: while drawing, a frame round the
