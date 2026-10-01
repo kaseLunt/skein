@@ -789,11 +789,13 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
       };
     }, LABEL_GAP_PX);
 
-  // Tick 3,100, the capture scene; 4,200, with an unheld track; 6,000, with a drone handing over
-  // (Valley Watch, seed 1). Not every scene keeps every alert: at 7,200 drone 20's handover label
-  // finds none of its nine places free with its leader's way clear, and data-hidden-high says 1.
+  // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
+  // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
+  // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
+  // D21 hands over from 259 to 369, and T1.22 is unheld from 2,596 to 2,604, as long as any unheld
+  // spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
   const alerts: string[] = [];
-  for (const tick of [3100, 4200, 6000]) {
+  for (const tick of [310, 2600, 3100]) {
     await at(tick);
     const scene = await labels();
     expect(scene.tier, `tick ${tick}`).toBe('mid');

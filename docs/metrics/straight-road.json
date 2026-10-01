@@ -2,41 +2,41 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "ebc30bc6493ca0549fb226904355d4e4755497bac395bf6f987bb4a16ebf10e0",
+  "final_digest": "301f51e0d18b15ecec17b694f67d36f998fdbdcde4d1716b945a6db9520999cd",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 4447,
-    "messages_delivered": 13341,
+    "messages_sent": 5047,
+    "messages_delivered": 15138,
     "inputs_applied": 0,
-    "bytes_sent": 545234,
+    "bytes_sent": 597362,
     "sent_by_node": [
-      0,
+      600,
       1427,
       1705,
       1315
     ],
     "bytes_by_node": [
-      0,
-      172336,
-      219603,
-      153295
+      34660,
+      178048,
+      225871,
+      158783
     ],
     "custody_transfers": 0
   },
   "load": {
     "station": {
-      "messages_per_s": 0.0,
-      "bytes_per_s": 0.0
+      "messages_per_s": 1.0,
+      "bytes_per_s": 57.766666666666666
     },
     "drone_mean": {
       "messages_per_s": 2.4705555555555554,
-      "bytes_per_s": 302.90777777777777
+      "bytes_per_s": 312.6122222222222
     },
     "drone_max": {
       "messages_per_s": 2.841666666666667,
-      "bytes_per_s": 366.005
+      "bytes_per_s": 376.45166666666665
     },
     "busiest_drone": 2
   },
@@ -166,6 +166,94 @@
         0
       ]
     },
+    "churn": {
+      "transfers": 0,
+      "per_held_vehicle_minute": 0.0,
+      "rapid": 0,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 0,
+      "chains": 0
+    },
+    "mesh_contact": 0.9986666666666667,
+    "picture_age": {
+      "track": {
+        "samples": 5996,
+        "past_cap": 0,
+        "mean_s": 0.4420780520346898,
+        "p95_s": 0.8,
+        "max_s": 14.0
+      },
+      "heartbeat": {
+        "samples": 18000,
+        "past_cap": 0,
+        "mean_s": 0.5497444444444445,
+        "p95_s": 1.0,
+        "max_s": 1.0
+      }
+    },
+    "custody_by_10s": [
+      0.96,
+      1.0,
+      0.78,
+      0.32,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.95,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.76,
+      1.0,
+      0.99,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.72,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.99,
+      1.0,
+      1.0
+    ],
     "vehicles": [
       {
         "vehicle": 0,

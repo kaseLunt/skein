@@ -1,0 +1,1826 @@
+{
+  "tree": "git archive f102cce, release CLI and wasm-pack --release --target nodejs built in it",
+  "committed": {
+    "native": "bench-links.json is run native-02, the median by the 10 m profile",
+    "wasm": "bench-links-wasm.json is run wasm-05, the median by the 10 m profile"
+  },
+  "guard": {
+    "load": "Processor(_Total)% Processor Time over each second (Get-Counter): five pre-window samples under 15 %, the during-window mean under 15 % with no two consecutive samples over it; the timed process itself adds about 5 % (one of 20 logical processors)",
+    "intruders": "no cargo, rustc, chrome, chrome-headless-shell, headless_shell, msedge, playwright* or skein* process other than the timed one, before, during (about every second) or after; idle node processes and app hosts (msedgewebview2, chrome-native-host) are not intruders",
+    "notes": [
+      "Two earlier attempts were discarded under a guard that read Win32_Processor.LoadPercentage: on this CPU it read 7-20 % at idle and 21-42 % during a one-core bench, against 1.2-3.1 % and 6.5-7.8 % for % Processor Time (the bench used 4.33 CPU-s over 6.21 s of wall time).",
+      "Playwright (chrome-headless-shell) from another agent held the machine at 50-100 % from 21:44 to about 22:20; no run was taken then."
+    ]
+  },
+  "cpu": {
+    "name": "Intel Core Ultra 7 265KF, 20 logical processors",
+    "p_cores": "logical 0, 1, 6-9, 18, 19 (EfficiencyClass 1; affinity mask 0xC03C3)",
+    "e_cores": "logical 2-5, 10-17 (EfficiencyClass 0; mask 0x3FC3C)"
+  },
+  "unpinned": {
+    "native": {
+      "clean_runs": [
+        "native-01",
+        "native-02",
+        "native-03",
+        "native-04",
+        "native-05"
+      ],
+      "committed_run": "native-02",
+      "methods": {
+        "line-of-sight-5": {
+          "round_ms": {
+            "median": 6.437779999999999,
+            "min": 5.9912600000000005,
+            "max": 6.500259999999999,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 5.049239215686273,
+            "min": 4.699027450980393,
+            "max": 5.098243137254902,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.643778,
+            "min": 0.599126,
+            "max": 0.6500259999999999,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.321889,
+            "min": 0.299563,
+            "max": 0.32501299999999994,
+            "n": 5
+          }
+        },
+        "knife-edge-march-5": {
+          "round_ms": {
+            "median": 8.45196,
+            "min": 7.926640000000001,
+            "max": 8.72874,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 6.628988235294117,
+            "min": 6.216972549019609,
+            "max": 6.846070588235294,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.845196,
+            "min": 0.792664,
+            "max": 0.872874,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.422598,
+            "min": 0.396332,
+            "max": 0.436437,
+            "n": 5
+          }
+        },
+        "knife-edge-profile-10": {
+          "round_ms": {
+            "median": 2.4626200000000003,
+            "min": 2.39714,
+            "max": 2.49204,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 1.9314666666666669,
+            "min": 1.8801098039215685,
+            "max": 1.9545411764705882,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.24626200000000004,
+            "min": 0.23971399999999998,
+            "max": 0.24920399999999998,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.12313100000000002,
+            "min": 0.11985699999999999,
+            "max": 0.12460199999999999,
+            "n": 5
+          }
+        },
+        "knife-edge-profile-20": {
+          "round_ms": {
+            "median": 1.2714,
+            "min": 1.21274,
+            "max": 1.28002,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 0.9971764705882353,
+            "min": 0.9511686274509804,
+            "max": 1.0039372549019607,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.12714,
+            "min": 0.12127399999999999,
+            "max": 0.128002,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.06357,
+            "min": 0.060636999999999996,
+            "max": 0.064001,
+            "n": 5
+          }
+        }
+      },
+      "runs": [
+        {
+          "run": "native-01",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "target/release/skein bench-links --scenario scenarios/valley-watch.json --at-tick 3000 --rounds 5",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:24:41.5965103-07:00",
+          "end": "2026-09-30T22:24:46.7318468-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            4,
+            1.9,
+            2.2,
+            3.5,
+            12.9
+          ],
+          "load_during": [
+            11,
+            9.4,
+            8.5,
+            6.3,
+            8.1
+          ],
+          "load_during_mean": 8.7,
+          "load_after": [
+            3,
+            3.6,
+            7.4
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [
+            "bash(32368)",
+            "bash(32648)",
+            "bash(47932)",
+            "bash(50344)",
+            "bash(51964)",
+            "conhost(31860)"
+          ],
+          "figures": {
+            "line-of-sight-5": {
+              "round_ms": 6.435460000000001,
+              "pair_us": 5.047419607843138,
+              "per_tick_ms_at_1s": 0.6435460000000001,
+              "per_tick_ms_at_2s": 0.32177300000000003
+            },
+            "knife-edge-march-5": {
+              "round_ms": 8.53632,
+              "pair_us": 6.69515294117647,
+              "per_tick_ms_at_1s": 0.853632,
+              "per_tick_ms_at_2s": 0.426816
+            },
+            "knife-edge-profile-10": {
+              "round_ms": 2.4722399999999998,
+              "pair_us": 1.9390117647058822,
+              "per_tick_ms_at_1s": 0.24722399999999997,
+              "per_tick_ms_at_2s": 0.12361199999999999
+            },
+            "knife-edge-profile-20": {
+              "round_ms": 1.2714,
+              "pair_us": 0.9971764705882353,
+              "per_tick_ms_at_1s": 0.12714,
+              "per_tick_ms_at_2s": 0.06357
+            }
+          }
+        },
+        {
+          "run": "native-02",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "target/release/skein bench-links --scenario scenarios/valley-watch.json --at-tick 3000 --rounds 5",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:25:35.6728696-07:00",
+          "end": "2026-09-30T22:25:40.8003638-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            4.7,
+            3,
+            2.2,
+            3.4,
+            6.1
+          ],
+          "load_during": [
+            7.8,
+            9.1,
+            6.3,
+            7.1,
+            3.2
+          ],
+          "load_during_mean": 6.7,
+          "load_after": [
+            1.7,
+            2.9,
+            1.4
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "line-of-sight-5": {
+              "round_ms": 6.500259999999999,
+              "pair_us": 5.098243137254902,
+              "per_tick_ms_at_1s": 0.6500259999999999,
+              "per_tick_ms_at_2s": 0.32501299999999994
+            },
+            "knife-edge-march-5": {
+              "round_ms": 8.45196,
+              "pair_us": 6.628988235294117,
+              "per_tick_ms_at_1s": 0.845196,
+              "per_tick_ms_at_2s": 0.422598
+            },
+            "knife-edge-profile-10": {
+              "round_ms": 2.4626200000000003,
+              "pair_us": 1.9314666666666669,
+              "per_tick_ms_at_1s": 0.24626200000000004,
+              "per_tick_ms_at_2s": 0.12313100000000002
+            },
+            "knife-edge-profile-20": {
+              "round_ms": 1.28002,
+              "pair_us": 1.0039372549019607,
+              "per_tick_ms_at_1s": 0.128002,
+              "per_tick_ms_at_2s": 0.064001
+            }
+          }
+        },
+        {
+          "run": "native-03",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "target/release/skein bench-links --scenario scenarios/valley-watch.json --at-tick 3000 --rounds 5",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:25:49.5589554-07:00",
+          "end": "2026-09-30T22:25:54.6822037-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            4.4,
+            3.4,
+            2.2,
+            6.5,
+            4.1
+          ],
+          "load_during": [
+            8.7,
+            14.8,
+            7.3,
+            8.9,
+            3.7
+          ],
+          "load_during_mean": 8.7,
+          "load_after": [
+            2.5,
+            3.1,
+            2.7
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [
+            "bash(9808)",
+            "bash(17836)",
+            "bash(36892)",
+            "conhost(45868)",
+            "node(39156)"
+          ],
+          "ended_during": [],
+          "figures": {
+            "line-of-sight-5": {
+              "round_ms": 6.451179999999999,
+              "pair_us": 5.0597490196078425,
+              "per_tick_ms_at_1s": 0.6451179999999999,
+              "per_tick_ms_at_2s": 0.32255899999999993
+            },
+            "knife-edge-march-5": {
+              "round_ms": 8.72874,
+              "pair_us": 6.846070588235294,
+              "per_tick_ms_at_1s": 0.872874,
+              "per_tick_ms_at_2s": 0.436437
+            },
+            "knife-edge-profile-10": {
+              "round_ms": 2.49204,
+              "pair_us": 1.9545411764705882,
+              "per_tick_ms_at_1s": 0.24920399999999998,
+              "per_tick_ms_at_2s": 0.12460199999999999
+            },
+            "knife-edge-profile-20": {
+              "round_ms": 1.2783600000000002,
+              "pair_us": 1.002635294117647,
+              "per_tick_ms_at_1s": 0.127836,
+              "per_tick_ms_at_2s": 0.063918
+            }
+          }
+        },
+        {
+          "run": "native-04",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "target/release/skein bench-links --scenario scenarios/valley-watch.json --at-tick 3000 --rounds 5",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:26:03.4391423-07:00",
+          "end": "2026-09-30T22:26:08.5666066-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            8,
+            3,
+            4,
+            1,
+            1.2
+          ],
+          "load_during": [
+            13.4,
+            8,
+            6.5,
+            17.2,
+            3.9
+          ],
+          "load_during_mean": 9.8,
+          "load_after": [
+            2.8,
+            2,
+            3.1
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "line-of-sight-5": {
+              "round_ms": 6.437779999999999,
+              "pair_us": 5.049239215686273,
+              "per_tick_ms_at_1s": 0.643778,
+              "per_tick_ms_at_2s": 0.321889
+            },
+            "knife-edge-march-5": {
+              "round_ms": 8.27998,
+              "pair_us": 6.494101960784313,
+              "per_tick_ms_at_1s": 0.827998,
+              "per_tick_ms_at_2s": 0.413999
+            },
+            "knife-edge-profile-10": {
+              "round_ms": 2.44064,
+              "pair_us": 1.9142274509803925,
+              "per_tick_ms_at_1s": 0.244064,
+              "per_tick_ms_at_2s": 0.122032
+            },
+            "knife-edge-profile-20": {
+              "round_ms": 1.26624,
+              "pair_us": 0.9931294117647059,
+              "per_tick_ms_at_1s": 0.12662400000000001,
+              "per_tick_ms_at_2s": 0.06331200000000001
+            }
+          }
+        },
+        {
+          "run": "native-05",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "target/release/skein bench-links --scenario scenarios/valley-watch.json --at-tick 3000 --rounds 5",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:26:17.3408297-07:00",
+          "end": "2026-09-30T22:26:22.4586676-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            7.1,
+            4.8,
+            2.4,
+            7.1,
+            3.7
+          ],
+          "load_during": [
+            6.2,
+            13.5,
+            7.4,
+            9.7,
+            3.5
+          ],
+          "load_during_mean": 8.1,
+          "load_after": [
+            3.6,
+            3.1,
+            3.4
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "line-of-sight-5": {
+              "round_ms": 5.9912600000000005,
+              "pair_us": 4.699027450980393,
+              "per_tick_ms_at_1s": 0.599126,
+              "per_tick_ms_at_2s": 0.299563
+            },
+            "knife-edge-march-5": {
+              "round_ms": 7.926640000000001,
+              "pair_us": 6.216972549019609,
+              "per_tick_ms_at_1s": 0.792664,
+              "per_tick_ms_at_2s": 0.396332
+            },
+            "knife-edge-profile-10": {
+              "round_ms": 2.39714,
+              "pair_us": 1.8801098039215685,
+              "per_tick_ms_at_1s": 0.23971399999999998,
+              "per_tick_ms_at_2s": 0.11985699999999999
+            },
+            "knife-edge-profile-20": {
+              "round_ms": 1.21274,
+              "pair_us": 0.9511686274509804,
+              "per_tick_ms_at_1s": 0.12127399999999999,
+              "per_tick_ms_at_2s": 0.060636999999999996
+            }
+          }
+        }
+      ]
+    },
+    "wasm": {
+      "clean_runs": [
+        "wasm-01",
+        "wasm-02",
+        "wasm-03",
+        "wasm-04",
+        "wasm-05"
+      ],
+      "committed_run": "wasm-05",
+      "methods": {
+        "lineOfSight": {
+          "round_ms": {
+            "median": 7.260654999999997,
+            "min": 7.216010000000006,
+            "max": 7.536020000000008,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 5.694631372549018,
+            "min": 5.659615686274514,
+            "max": 5.910603921568634,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.7260654999999997,
+            "min": 0.7216010000000006,
+            "max": 0.7536020000000008,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.36303274999999985,
+            "min": 0.3608005000000003,
+            "max": 0.3768010000000004,
+            "n": 5
+          }
+        },
+        "knifeEdgeMarch": {
+          "round_ms": {
+            "median": 9.97718500000001,
+            "min": 9.650459999999976,
+            "max": 10.278145000000041,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 7.825243137254908,
+            "min": 7.568988235294098,
+            "max": 8.061290196078463,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.997718500000001,
+            "min": 0.9650459999999976,
+            "max": 1.027814500000004,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.4988592500000005,
+            "min": 0.4825229999999988,
+            "max": 0.513907250000002,
+            "n": 5
+          }
+        },
+        "knifeEdgeProfile10": {
+          "round_ms": {
+            "median": 4.023140000000012,
+            "min": 3.851230000000032,
+            "max": 4.20014000000001,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 3.155403921568637,
+            "min": 3.0205725490196333,
+            "max": 3.2942274509804004,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.4023140000000012,
+            "min": 0.3851230000000032,
+            "max": 0.420014000000001,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.2011570000000006,
+            "min": 0.1925615000000016,
+            "max": 0.2100070000000005,
+            "n": 5
+          }
+        },
+        "knifeEdgeProfile20": {
+          "round_ms": {
+            "median": 2.184829999999965,
+            "min": 2.0832650000000283,
+            "max": 2.231950000000006,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 1.713592156862718,
+            "min": 1.6339333333333557,
+            "max": 1.750549019607848,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.2184829999999965,
+            "min": 0.20832650000000283,
+            "max": 0.22319500000000062,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.10924149999999826,
+            "min": 0.10416325000000141,
+            "max": 0.11159750000000031,
+            "n": 5
+          }
+        },
+        "knifeEdgeProfile20Cull0": {
+          "round_ms": {
+            "median": 2.204255000000012,
+            "min": 2.079534999999987,
+            "max": 2.2272699999999985,
+            "n": 5
+          },
+          "pair_us": {
+            "median": 1.7288274509804016,
+            "min": 1.6310078431372448,
+            "max": 1.7468784313725478,
+            "n": 5
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.2204255000000012,
+            "min": 0.2079534999999987,
+            "max": 0.22272699999999984,
+            "n": 5
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.1102127500000006,
+            "min": 0.10397674999999935,
+            "max": 0.11136349999999992,
+            "n": 5
+          }
+        }
+      },
+      "runs": [
+        {
+          "run": "wasm-01",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:26:31.2042653-07:00",
+          "end": "2026-09-30T22:26:36.3238347-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            1.7,
+            8.3,
+            4.2,
+            3.1,
+            2.3
+          ],
+          "load_during": [
+            12.4,
+            6.8,
+            13.4,
+            8.2,
+            9.9
+          ],
+          "load_during_mean": 10.1,
+          "load_after": [
+            2.8,
+            3,
+            2.2
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [
+            "bash(34352)",
+            "bash(37340)",
+            "bash(46132)",
+            "conhost(49820)"
+          ],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.5126900000000205,
+              "pair_us": 5.892305882352957,
+              "per_tick_ms_at_1s": 0.7512690000000021,
+              "per_tick_ms_at_2s": 0.37563450000000104
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 10.278145000000041,
+              "pair_us": 8.061290196078463,
+              "per_tick_ms_at_1s": 1.027814500000004,
+              "per_tick_ms_at_2s": 0.513907250000002
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.20014000000001,
+              "pair_us": 3.2942274509804004,
+              "per_tick_ms_at_1s": 0.420014000000001,
+              "per_tick_ms_at_2s": 0.2100070000000005
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.184829999999965,
+              "pair_us": 1.713592156862718,
+              "per_tick_ms_at_1s": 0.2184829999999965,
+              "per_tick_ms_at_2s": 0.10924149999999826
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.1878050000000258,
+              "pair_us": 1.7159254901960985,
+              "per_tick_ms_at_1s": 0.21878050000000257,
+              "per_tick_ms_at_2s": 0.10939025000000129
+            }
+          }
+        },
+        {
+          "run": "wasm-02",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:26:45.1423683-07:00",
+          "end": "2026-09-30T22:26:50.2656011-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            1.5,
+            4.6,
+            4.7,
+            2.6,
+            5.9
+          ],
+          "load_during": [
+            8.6,
+            8.3,
+            15.4,
+            6.6,
+            7.2
+          ],
+          "load_during_mean": 9.2,
+          "load_after": [
+            2.5,
+            4,
+            3.2
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [
+            "bash(2252)",
+            "bash(16852)",
+            "bash(22544)",
+            "bash(45576)",
+            "conhost(11684)"
+          ],
+          "ended_during": [
+            "conhost(37572)",
+            "conhost(44876)",
+            "git(4488)",
+            "git(14140)"
+          ],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.536020000000008,
+              "pair_us": 5.910603921568634,
+              "per_tick_ms_at_1s": 0.7536020000000008,
+              "per_tick_ms_at_2s": 0.3768010000000004
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 10.236765000000014,
+              "pair_us": 8.028835294117657,
+              "per_tick_ms_at_1s": 1.0236765000000014,
+              "per_tick_ms_at_2s": 0.5118382500000007
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.1903249999999845,
+              "pair_us": 3.2865294117646937,
+              "per_tick_ms_at_1s": 0.4190324999999985,
+              "per_tick_ms_at_2s": 0.20951624999999924
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.217729999999983,
+              "pair_us": 1.7393960784313593,
+              "per_tick_ms_at_1s": 0.2217729999999983,
+              "per_tick_ms_at_2s": 0.11088649999999915
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.2111599999999725,
+              "pair_us": 1.7342431372548806,
+              "per_tick_ms_at_1s": 0.22111599999999726,
+              "per_tick_ms_at_2s": 0.11055799999999863
+            }
+          }
+        },
+        {
+          "run": "wasm-03",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:26:59.0609588-07:00",
+          "end": "2026-09-30T22:27:04.2042926-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            5,
+            1.8,
+            6.2,
+            4.7,
+            2.5
+          ],
+          "load_during": [
+            14.4,
+            11.2,
+            10.5,
+            7.5,
+            7.2
+          ],
+          "load_during_mean": 10.2,
+          "load_after": [
+            1,
+            2.5,
+            2.5
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.216010000000006,
+              "pair_us": 5.659615686274514,
+              "per_tick_ms_at_1s": 0.7216010000000006,
+              "per_tick_ms_at_2s": 0.3608005000000003
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 9.650459999999976,
+              "pair_us": 7.568988235294098,
+              "per_tick_ms_at_1s": 0.9650459999999976,
+              "per_tick_ms_at_2s": 0.4825229999999988
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 3.9018699999999624,
+              "pair_us": 3.060290196078402,
+              "per_tick_ms_at_1s": 0.39018699999999623,
+              "per_tick_ms_at_2s": 0.19509349999999812
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.1331199999999626,
+              "pair_us": 1.6730352941176176,
+              "per_tick_ms_at_1s": 0.21331199999999625,
+              "per_tick_ms_at_2s": 0.10665599999999813
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.2272699999999985,
+              "pair_us": 1.7468784313725478,
+              "per_tick_ms_at_1s": 0.22272699999999984,
+              "per_tick_ms_at_2s": 0.11136349999999992
+            }
+          }
+        },
+        {
+          "run": "wasm-04",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:27:12.9936151-07:00",
+          "end": "2026-09-30T22:27:18.1208680-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            7,
+            3.3,
+            5.7,
+            3.1,
+            2.2
+          ],
+          "load_during": [
+            12.2,
+            9.3,
+            8.8,
+            8,
+            4
+          ],
+          "load_during_mean": 8.5,
+          "load_after": [
+            2.6,
+            3.4,
+            3.1
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [
+            "bash(3744)",
+            "bash(20424)",
+            "bash(29344)",
+            "bash(40928)",
+            "bash(44556)",
+            "conhost(45224)"
+          ],
+          "ended_during": [
+            "audiodg(47760)"
+          ],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.227520000000004,
+              "pair_us": 5.6686431372549055,
+              "per_tick_ms_at_1s": 0.7227520000000004,
+              "per_tick_ms_at_2s": 0.3613760000000002
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 9.783844999999975,
+              "pair_us": 7.673603921568607,
+              "per_tick_ms_at_1s": 0.9783844999999974,
+              "per_tick_ms_at_2s": 0.4891922499999987
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 3.851230000000032,
+              "pair_us": 3.0205725490196333,
+              "per_tick_ms_at_1s": 0.3851230000000032,
+              "per_tick_ms_at_2s": 0.1925615000000016
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.0832650000000283,
+              "pair_us": 1.6339333333333557,
+              "per_tick_ms_at_1s": 0.20832650000000283,
+              "per_tick_ms_at_2s": 0.10416325000000141
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.079534999999987,
+              "pair_us": 1.6310078431372448,
+              "per_tick_ms_at_1s": 0.2079534999999987,
+              "per_tick_ms_at_2s": 0.10397674999999935
+            }
+          }
+        },
+        {
+          "run": "wasm-05",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "",
+          "start": "2026-09-30T22:27:26.8734119-07:00",
+          "end": "2026-09-30T22:27:31.9807420-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            4.9,
+            5.2,
+            3,
+            5,
+            2.2
+          ],
+          "load_during": [
+            10.4,
+            9.8,
+            13.1,
+            6.8,
+            7.2
+          ],
+          "load_during_mean": 9.5,
+          "load_after": [
+            1.9,
+            4.3,
+            3.1
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.260654999999997,
+              "pair_us": 5.694631372549018,
+              "per_tick_ms_at_1s": 0.7260654999999997,
+              "per_tick_ms_at_2s": 0.36303274999999985
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 9.97718500000001,
+              "pair_us": 7.825243137254908,
+              "per_tick_ms_at_1s": 0.997718500000001,
+              "per_tick_ms_at_2s": 0.4988592500000005
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.023140000000012,
+              "pair_us": 3.155403921568637,
+              "per_tick_ms_at_1s": 0.4023140000000012,
+              "per_tick_ms_at_2s": 0.2011570000000006
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.231950000000006,
+              "pair_us": 1.750549019607848,
+              "per_tick_ms_at_1s": 0.22319500000000062,
+              "per_tick_ms_at_2s": 0.11159750000000031
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.204255000000012,
+              "pair_us": 1.7288274509804016,
+              "per_tick_ms_at_1s": 0.2204255000000012,
+              "per_tick_ms_at_2s": 0.1102127500000006
+            }
+          }
+        }
+      ]
+    }
+  },
+  "diagnostic_pinned_to_p_cores": {
+    "wasm": {
+      "clean_runs": [
+        "wasm-P-03",
+        "wasm-P-04",
+        "wasm-P-05"
+      ],
+      "committed_run": "wasm-P-04",
+      "methods": {
+        "lineOfSight": {
+          "round_ms": {
+            "median": 7.191130000000021,
+            "min": 7.1564100000000055,
+            "max": 7.464325000000008,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 5.64010196078433,
+            "min": 5.612870588235299,
+            "max": 5.854372549019614,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.7191130000000021,
+            "min": 0.7156410000000005,
+            "max": 0.7464325000000007,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.35955650000000106,
+            "min": 0.35782050000000026,
+            "max": 0.37321625000000036,
+            "n": 3
+          }
+        },
+        "knifeEdgeMarch": {
+          "round_ms": {
+            "median": 9.627440000000025,
+            "min": 9.592610000000013,
+            "max": 10.099180000000024,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 7.550933333333353,
+            "min": 7.52361568627452,
+            "max": 7.9209254901960975,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.9627440000000025,
+            "min": 0.9592610000000013,
+            "max": 1.0099180000000023,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.48137200000000124,
+            "min": 0.4796305000000006,
+            "max": 0.5049590000000012,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile10": {
+          "round_ms": {
+            "median": 4.013355000000002,
+            "min": 3.923000000000002,
+            "max": 4.118350000000009,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 3.1477294117647068,
+            "min": 3.076862745098041,
+            "max": 3.2300784313725566,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.4013355000000002,
+            "min": 0.3923000000000002,
+            "max": 0.41183500000000095,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.2006677500000001,
+            "min": 0.1961500000000001,
+            "max": 0.20591750000000048,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile20": {
+          "round_ms": {
+            "median": 2.080074999999988,
+            "min": 2.054255000000012,
+            "max": 2.2002300000000106,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 1.6314313725490102,
+            "min": 1.6111803921568721,
+            "max": 1.7256705882353023,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.2080074999999988,
+            "min": 0.2054255000000012,
+            "max": 0.22002300000000105,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.1040037499999994,
+            "min": 0.1027127500000006,
+            "max": 0.11001150000000053,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile20Cull0": {
+          "round_ms": {
+            "median": 2.0588400000000093,
+            "min": 2.05316499999999,
+            "max": 2.194589999999971,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 1.6147764705882426,
+            "min": 1.6103254901960706,
+            "max": 1.7212470588235067,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.20588400000000093,
+            "min": 0.205316499999999,
+            "max": 0.2194589999999971,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.10294200000000046,
+            "min": 0.1026582499999995,
+            "max": 0.10972949999999855,
+            "n": 3
+          }
+        }
+      },
+      "runs": [
+        {
+          "run": "wasm-P-01",
+          "verdict": "DISCARDED",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "C03C3",
+          "start": "2026-09-30T22:28:16.3835187-07:00",
+          "end": "2026-09-30T22:28:21.5373294-07:00",
+          "seconds": 5.2,
+          "load_before": [
+            4.3,
+            3.4,
+            3.8,
+            12.1,
+            9.6
+          ],
+          "load_during": [
+            19.9,
+            17.7,
+            18.8,
+            14.6,
+            18
+          ],
+          "load_during_mean": 17.8,
+          "load_after": [
+            11.3,
+            12.2,
+            20
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [
+            "bash(16216) 0.72 s"
+          ],
+          "started_during": [
+            "bash(14604)",
+            "bash(30028)",
+            "bash(9680)",
+            "bash(18948)",
+            "stat(50668)"
+          ],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.8251450000000204,
+              "pair_us": 6.137368627450996,
+              "per_tick_ms_at_1s": 0.782514500000002,
+              "per_tick_ms_at_2s": 0.391257250000001
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 10.540819999999986,
+              "pair_us": 8.267309803921558,
+              "per_tick_ms_at_1s": 1.0540819999999986,
+              "per_tick_ms_at_2s": 0.5270409999999993
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.207984999999963,
+              "pair_us": 3.3003803921568333,
+              "per_tick_ms_at_1s": 0.42079849999999624,
+              "per_tick_ms_at_2s": 0.21039924999999812
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.3259250000000065,
+              "pair_us": 1.8242549019607894,
+              "per_tick_ms_at_1s": 0.23259250000000065,
+              "per_tick_ms_at_2s": 0.11629625000000032
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.3788649999999962,
+              "pair_us": 1.8657764705882323,
+              "per_tick_ms_at_1s": 0.2378864999999996,
+              "per_tick_ms_at_2s": 0.1189432499999998
+            }
+          }
+        },
+        {
+          "run": "wasm-P-02",
+          "verdict": "DISCARDED",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "C03C3",
+          "start": "2026-09-30T22:28:50.4721817-07:00",
+          "end": "2026-09-30T22:28:55.6059694-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            10.8,
+            11.5,
+            14.3,
+            11.2,
+            13.7
+          ],
+          "load_during": [
+            17.2,
+            16.3,
+            16.4,
+            19.8,
+            15.9
+          ],
+          "load_during_mean": 17.1,
+          "load_after": [
+            12.3,
+            10.3,
+            11.7
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [
+            "bash(16216) 0.67 s"
+          ],
+          "started_during": [
+            "bash(8404)",
+            "bash(18260)",
+            "stat(46424)",
+            "bash(12176)",
+            "bash(19016)",
+            "bash(39212)",
+            "bash(39192)",
+            "bash(52024)",
+            "bash(16104)",
+            "bash(36948)"
+          ],
+          "ended_during": [
+            "bash(51544)"
+          ],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.363695000000007,
+              "pair_us": 5.775447058823535,
+              "per_tick_ms_at_1s": 0.7363695000000007,
+              "per_tick_ms_at_2s": 0.36818475000000034
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 10.542714999999998,
+              "pair_us": 8.268796078431372,
+              "per_tick_ms_at_1s": 1.0542714999999998,
+              "per_tick_ms_at_2s": 0.5271357499999999
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.194704999999976,
+              "pair_us": 3.2899647058823343,
+              "per_tick_ms_at_1s": 0.4194704999999976,
+              "per_tick_ms_at_2s": 0.2097352499999988
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.181870000000026,
+              "pair_us": 1.7112705882353147,
+              "per_tick_ms_at_1s": 0.21818700000000263,
+              "per_tick_ms_at_2s": 0.10909350000000131
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.3234750000000077,
+              "pair_us": 1.8223333333333394,
+              "per_tick_ms_at_1s": 0.23234750000000076,
+              "per_tick_ms_at_2s": 0.11617375000000038
+            }
+          }
+        },
+        {
+          "run": "wasm-P-03",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "C03C3",
+          "start": "2026-09-30T22:29:24.5097405-07:00",
+          "end": "2026-09-30T22:29:29.6312311-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            3.4,
+            3.3,
+            2,
+            2.6,
+            2.6
+          ],
+          "load_during": [
+            7.7,
+            10.9,
+            6.1,
+            9,
+            5.7
+          ],
+          "load_during_mean": 7.9,
+          "load_after": [
+            3.9,
+            6,
+            1.5
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.464325000000008,
+              "pair_us": 5.854372549019614,
+              "per_tick_ms_at_1s": 0.7464325000000007,
+              "per_tick_ms_at_2s": 0.37321625000000036
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 10.099180000000024,
+              "pair_us": 7.9209254901960975,
+              "per_tick_ms_at_1s": 1.0099180000000023,
+              "per_tick_ms_at_2s": 0.5049590000000012
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.118350000000009,
+              "pair_us": 3.2300784313725566,
+              "per_tick_ms_at_1s": 0.41183500000000095,
+              "per_tick_ms_at_2s": 0.20591750000000048
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.2002300000000106,
+              "pair_us": 1.7256705882353023,
+              "per_tick_ms_at_1s": 0.22002300000000105,
+              "per_tick_ms_at_2s": 0.11001150000000053
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.194589999999971,
+              "pair_us": 1.7212470588235067,
+              "per_tick_ms_at_1s": 0.2194589999999971,
+              "per_tick_ms_at_2s": 0.10972949999999855
+            }
+          }
+        },
+        {
+          "run": "wasm-P-04",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "C03C3",
+          "start": "2026-09-30T22:29:38.4223865-07:00",
+          "end": "2026-09-30T22:29:43.5405306-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            1.8,
+            2.4,
+            5.7,
+            3.3,
+            3.4
+          ],
+          "load_during": [
+            6.5,
+            9,
+            7.9,
+            8.1,
+            6.1
+          ],
+          "load_during_mean": 7.5,
+          "load_after": [
+            0.4,
+            2.8,
+            3.9
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.191130000000021,
+              "pair_us": 5.64010196078433,
+              "per_tick_ms_at_1s": 0.7191130000000021,
+              "per_tick_ms_at_2s": 0.35955650000000106
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 9.592610000000013,
+              "pair_us": 7.52361568627452,
+              "per_tick_ms_at_1s": 0.9592610000000013,
+              "per_tick_ms_at_2s": 0.4796305000000006
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.013355000000002,
+              "pair_us": 3.1477294117647068,
+              "per_tick_ms_at_1s": 0.4013355000000002,
+              "per_tick_ms_at_2s": 0.2006677500000001
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.080074999999988,
+              "pair_us": 1.6314313725490102,
+              "per_tick_ms_at_1s": 0.2080074999999988,
+              "per_tick_ms_at_2s": 0.1040037499999994
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.0588400000000093,
+              "pair_us": 1.6147764705882426,
+              "per_tick_ms_at_1s": 0.20588400000000093,
+              "per_tick_ms_at_2s": 0.10294200000000046
+            }
+          }
+        },
+        {
+          "run": "wasm-P-05",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "C03C3",
+          "start": "2026-09-30T22:29:52.3312404-07:00",
+          "end": "2026-09-30T22:29:57.4464652-07:00",
+          "seconds": 5.1,
+          "load_before": [
+            1.6,
+            4.5,
+            3.8,
+            2.2,
+            3.6
+          ],
+          "load_during": [
+            6.8,
+            8.4,
+            6.6,
+            9.8,
+            5
+          ],
+          "load_during_mean": 7.3,
+          "load_after": [
+            1,
+            3.1,
+            4.4
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 7.1564100000000055,
+              "pair_us": 5.612870588235299,
+              "per_tick_ms_at_1s": 0.7156410000000005,
+              "per_tick_ms_at_2s": 0.35782050000000026
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 9.627440000000025,
+              "pair_us": 7.550933333333353,
+              "per_tick_ms_at_1s": 0.9627440000000025,
+              "per_tick_ms_at_2s": 0.48137200000000124
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 3.923000000000002,
+              "pair_us": 3.076862745098041,
+              "per_tick_ms_at_1s": 0.3923000000000002,
+              "per_tick_ms_at_2s": 0.1961500000000001
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.054255000000012,
+              "pair_us": 1.6111803921568721,
+              "per_tick_ms_at_1s": 0.2054255000000012,
+              "per_tick_ms_at_2s": 0.1027127500000006
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.05316499999999,
+              "pair_us": 1.6103254901960706,
+              "per_tick_ms_at_1s": 0.205316499999999,
+              "per_tick_ms_at_2s": 0.1026582499999995
+            }
+          }
+        }
+      ]
+    }
+  },
+  "diagnostic_pinned_to_e_cores": {
+    "wasm": {
+      "clean_runs": [
+        "wasm-E-01",
+        "wasm-E-02",
+        "wasm-E-03"
+      ],
+      "committed_run": "wasm-E-03",
+      "methods": {
+        "lineOfSight": {
+          "round_ms": {
+            "median": 9.68088499999999,
+            "min": 9.642785000000003,
+            "max": 9.910909999999967,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 7.592850980392148,
+            "min": 7.562968627450983,
+            "max": 7.773262745098013,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.9680884999999989,
+            "min": 0.9642785000000004,
+            "max": 0.9910909999999967,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.48404424999999945,
+            "min": 0.4821392500000002,
+            "max": 0.49554549999999836,
+            "n": 3
+          }
+        },
+        "knifeEdgeMarch": {
+          "round_ms": {
+            "median": 12.066854999999986,
+            "min": 12.037995,
+            "max": 12.150469999999995,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 9.46419999999999,
+            "min": 9.441564705882353,
+            "max": 9.529780392156859,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 1.2066854999999985,
+            "min": 1.2037995000000001,
+            "max": 1.2150469999999995,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.6033427499999993,
+            "min": 0.6018997500000001,
+            "max": 0.6075234999999998,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile10": {
+          "round_ms": {
+            "median": 4.790419999999995,
+            "min": 4.781925000000001,
+            "max": 4.815560000000005,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 3.757192156862741,
+            "min": 3.7505294117647066,
+            "max": 3.7769098039215727,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.47904199999999947,
+            "min": 0.47819250000000013,
+            "max": 0.4815560000000005,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.23952099999999973,
+            "min": 0.23909625000000007,
+            "max": 0.24077800000000024,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile20": {
+          "round_ms": {
+            "median": 2.5417650000000322,
+            "min": 2.533040000000028,
+            "max": 2.6091150000000196,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 1.9935411764706135,
+            "min": 1.9866980392157083,
+            "max": 2.0463647058823686,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.25417650000000325,
+            "min": 0.2533040000000028,
+            "max": 0.26091150000000196,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.12708825000000162,
+            "min": 0.1266520000000014,
+            "max": 0.13045575000000098,
+            "n": 3
+          }
+        },
+        "knifeEdgeProfile20Cull0": {
+          "round_ms": {
+            "median": 2.545535000000018,
+            "min": 2.5204049999999825,
+            "max": 2.583109999999988,
+            "n": 3
+          },
+          "pair_us": {
+            "median": 1.9964980392157003,
+            "min": 1.976788235294104,
+            "max": 2.025968627450971,
+            "n": 3
+          },
+          "per_tick_ms_at_1s": {
+            "median": 0.25455350000000176,
+            "min": 0.2520404999999982,
+            "max": 0.2583109999999988,
+            "n": 3
+          },
+          "per_tick_ms_at_2s": {
+            "median": 0.12727675000000088,
+            "min": 0.1260202499999991,
+            "max": 0.1291554999999994,
+            "n": 3
+          }
+        }
+      },
+      "runs": [
+        {
+          "run": "wasm-E-01",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "3FC3C",
+          "start": "2026-09-30T22:30:06.2205935-07:00",
+          "end": "2026-09-30T22:30:13.3779539-07:00",
+          "seconds": 7.2,
+          "load_before": [
+            3.4,
+            1.6,
+            2.3,
+            1.7,
+            4
+          ],
+          "load_during": [
+            8.8,
+            6.8,
+            6.3,
+            9.9,
+            7.3,
+            7.9,
+            4.2
+          ],
+          "load_during_mean": 7.3,
+          "load_after": [
+            2.2,
+            4,
+            3
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [
+            "Taskmgr(42896) 0.55 s"
+          ],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 9.642785000000003,
+              "pair_us": 7.562968627450983,
+              "per_tick_ms_at_1s": 0.9642785000000004,
+              "per_tick_ms_at_2s": 0.4821392500000002
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 12.066854999999986,
+              "pair_us": 9.46419999999999,
+              "per_tick_ms_at_1s": 1.2066854999999985,
+              "per_tick_ms_at_2s": 0.6033427499999993
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.815560000000005,
+              "pair_us": 3.7769098039215727,
+              "per_tick_ms_at_1s": 0.4815560000000005,
+              "per_tick_ms_at_2s": 0.24077800000000024
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.533040000000028,
+              "pair_us": 1.9866980392157083,
+              "per_tick_ms_at_1s": 0.2533040000000028,
+              "per_tick_ms_at_2s": 0.1266520000000014
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.5204049999999825,
+              "pair_us": 1.976788235294104,
+              "per_tick_ms_at_1s": 0.2520404999999982,
+              "per_tick_ms_at_2s": 0.1260202499999991
+            }
+          }
+        },
+        {
+          "run": "wasm-E-02",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "3FC3C",
+          "start": "2026-09-30T22:30:22.1274117-07:00",
+          "end": "2026-09-30T22:30:29.2978498-07:00",
+          "seconds": 7.2,
+          "load_before": [
+            2.3,
+            3.3,
+            3.7,
+            0.1,
+            4.3
+          ],
+          "load_during": [
+            10.2,
+            5.4,
+            7.8,
+            11.2,
+            11.5,
+            8.4,
+            3.6
+          ],
+          "load_during_mean": 8.3,
+          "load_after": [
+            2.9,
+            2.4,
+            2.3
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [
+            "Taskmgr(42896) 0.56 s"
+          ],
+          "started_during": [
+            "conhost(25564)",
+            "powershell(23540)",
+            "python(42756)",
+            "python(45544)"
+          ],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 9.910909999999967,
+              "pair_us": 7.773262745098013,
+              "per_tick_ms_at_1s": 0.9910909999999967,
+              "per_tick_ms_at_2s": 0.49554549999999836
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 12.150469999999995,
+              "pair_us": 9.529780392156859,
+              "per_tick_ms_at_1s": 1.2150469999999995,
+              "per_tick_ms_at_2s": 0.6075234999999998
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.781925000000001,
+              "pair_us": 3.7505294117647066,
+              "per_tick_ms_at_1s": 0.47819250000000013,
+              "per_tick_ms_at_2s": 0.23909625000000007
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.6091150000000196,
+              "pair_us": 2.0463647058823686,
+              "per_tick_ms_at_1s": 0.26091150000000196,
+              "per_tick_ms_at_2s": 0.13045575000000098
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.583109999999988,
+              "pair_us": 2.025968627450971,
+              "per_tick_ms_at_1s": 0.2583109999999988,
+              "per_tick_ms_at_2s": 0.1291554999999994
+            }
+          }
+        },
+        {
+          "run": "wasm-E-03",
+          "verdict": "clean",
+          "exit_code": 0,
+          "command": "node tools/perf/bench-links.mjs scenarios/valley-watch.json 1 3000",
+          "tree": "git archive f102cce",
+          "affinity": "3FC3C",
+          "start": "2026-09-30T22:30:38.0776587-07:00",
+          "end": "2026-09-30T22:30:45.2807518-07:00",
+          "seconds": 7.2,
+          "load_before": [
+            3.4,
+            6.3,
+            4.4,
+            4.1,
+            3
+          ],
+          "load_during": [
+            8.4,
+            5.5,
+            7.7,
+            7.2,
+            9.1,
+            7.5,
+            4
+          ],
+          "load_during_mean": 7.1,
+          "load_after": [
+            1.3,
+            3.4,
+            0.9
+          ],
+          "intruders": [],
+          "others_over_half_cpu_s": [
+            "Taskmgr(42896) 0.53 s"
+          ],
+          "started_during": [],
+          "ended_during": [],
+          "figures": {
+            "lineOfSight": {
+              "round_ms": 9.68088499999999,
+              "pair_us": 7.592850980392148,
+              "per_tick_ms_at_1s": 0.9680884999999989,
+              "per_tick_ms_at_2s": 0.48404424999999945
+            },
+            "knifeEdgeMarch": {
+              "round_ms": 12.037995,
+              "pair_us": 9.441564705882353,
+              "per_tick_ms_at_1s": 1.2037995000000001,
+              "per_tick_ms_at_2s": 0.6018997500000001
+            },
+            "knifeEdgeProfile10": {
+              "round_ms": 4.790419999999995,
+              "pair_us": 3.757192156862741,
+              "per_tick_ms_at_1s": 0.47904199999999947,
+              "per_tick_ms_at_2s": 0.23952099999999973
+            },
+            "knifeEdgeProfile20": {
+              "round_ms": 2.5417650000000322,
+              "pair_us": 1.9935411764706135,
+              "per_tick_ms_at_1s": 0.25417650000000325,
+              "per_tick_ms_at_2s": 0.12708825000000162
+            },
+            "knifeEdgeProfile20Cull0": {
+              "round_ms": 2.545535000000018,
+              "pair_us": 1.9964980392157003,
+              "per_tick_ms_at_1s": 0.25455350000000176,
+              "per_tick_ms_at_2s": 0.12727675000000088
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -9,13 +9,18 @@
 //! gate of its associated operator track. That truncates the overconfident tail, so the reported
 //! NEES is conditioned on custody and biased low. The samples left out are the sample ticks
 //! without custody, so the truncated share is bounded by 1 − custody fraction.
+//!
+//! Contact and age (M2 spec §13): after every tick it also samples whether the station hears each
+//! drone (`mesh_contact`), how old the station's picture is (`picture_age`, Age of Information) and
+//! the custody held per 10 s (`custody_by_10s`). All are integer counts in the state, so they
+//! survive a snapshot.
 
 use serde::{Deserialize, Serialize};
 use skein_autonomy::Track;
 use skein_autonomy::track::assign::assign;
 use skein_model::geom::Vec2;
 use skein_model::linalg;
-use skein_model::msg::TrackId;
+use skein_model::msg::{NodeId, TrackId};
 use skein_model::stats::mean_bounds_95;
 use std::collections::BTreeMap;
 
@@ -79,6 +84,119 @@ pub const CROWDED_M: f64 = 100.0;
 /// Upper edges of the age (s) and position-error (m) histogram bins; a last bin holds the rest.
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
+/// Ages at or above this many ticks (60 s) share `AgeCounts`' last bin: a percentile that falls
+/// there is not reported, the samples there are counted (`AgeSummary::past_cap`), and the mean and
+/// the maximum stay exact.
+pub const AOI_CAP_TICKS: u64 = 600;
+/// Custody over time is binned by this many ticks (10 s; M2 spec §13): bin `b` covers ticks
+/// `100·b + 1 ..= 100·(b + 1)`, and the last bin the ticks run so far.
+pub const SERIES_BIN_TICKS: u64 = 100;
+
+/// Churn windows (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`), over
+/// `gap`, the ticks since the same track's previous transfer:
+/// - a flip reverses that transfer within 30 s, inclusive: `gap <= FLIP_TICKS`;
+/// - a rapid transfer follows it within 60 s, exclusive: `gap < RAPID_TICKS`;
+/// - a sub-second one follows it within 1 s, exclusive, and not in the same tick:
+///   `0 < gap < SUB_SECOND_TICKS`. A same-tick one has `gap == 0`.
+pub const FLIP_TICKS: u64 = 300;
+pub const RAPID_TICKS: u64 = 600;
+pub const SUB_SECOND_TICKS: u64 = 10;
+
+/// How long `Churn` remembers a track's last transfer: the widest window any count reads. An older
+/// transfer can count toward nothing, so forgetting it changes no count, and the memory holds only
+/// the tracks transferred in the last minute, whatever the run's length.
+const MEMORY_TICKS: u64 = RAPID_TICKS;
+const _: () = assert!(FLIP_TICKS < MEMORY_TICKS && SUB_SECOND_TICKS <= MEMORY_TICKS);
+
+/// Custody transfers, counted per operator track: the track a win's custody link names, as the
+/// timeline's custody events name it, not the winner's own slot identity, which diverges across
+/// nodes. When the winner's track links to no operator track, the event names, and the count is
+/// keyed by, the winner's slot identity instead (`Sim::display_events`). That was measured at 1 of
+/// 3,921 transfers on Valley Watch, seeds 1–20. Each track's history follows the operator picture's
+/// renames (`rename`), which are applied before the transfers of the same tick.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Churn {
+    /// Per track transferred within `MEMORY_TICKS`: its last transfer's tick, from and to, and how
+    /// many alternating transfers end there.
+    last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)>,
+    transfers: u64,
+    rapid: u64,
+    sub_second: u64,
+    same_tick: u64,
+    flips: u64,
+    chains: u64,
+}
+
+impl Churn {
+    /// Account one transfer of `track` from `from` to `to` at `tick`, which never decreases. It first
+    /// forgets every track last transferred `MEMORY_TICKS` or more before `tick`.
+    pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+        self.last
+            .retain(|_, &mut (at, ..)| tick - at < MEMORY_TICKS);
+        self.transfers += 1;
+        let mut run = 1;
+        if let Some(&(at, a, b, prev)) = self.last.get(&track) {
+            let gap = tick - at;
+            self.same_tick += u64::from(gap == 0);
+            self.sub_second += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+            self.rapid += u64::from(gap < RAPID_TICKS);
+            if gap <= FLIP_TICKS && a == to && b == from {
+                (self.flips, run) = (self.flips + 1, prev + 1);
+                self.chains += u64::from(run == 3);
+            }
+        }
+        self.last.insert(track, (tick, from, to, run));
+    }
+
+    /// Follow the operator picture's rename of `old` to `new`: `old`'s record moves to `new`, so a
+    /// track's history survives a change of identity. When `new` has a record too (a merge), the
+    /// more recent one stays, and at equal ticks the one the lower identity held. Renames are
+    /// applied in the order the picture made them, so a chain (T1 → T2, T2 → T3 in one step) ends
+    /// at its last identity.
+    pub fn rename(&mut self, old: TrackId, new: TrackId) {
+        let Some(moved) = self.last.remove(&old) else {
+            return;
+        };
+        let stays = self
+            .last
+            .get(&new)
+            .is_some_and(|kept| kept.0 > moved.0 || (kept.0 == moved.0 && new < old));
+        if !stays {
+            self.last.insert(new, moved);
+        }
+    }
+
+    /// The counts, with transfers per held vehicle-minute over `held_ticks` vehicle-ticks.
+    pub fn summary(&self, held_ticks: u64, dt: f64) -> ChurnSummary {
+        let minutes = held_ticks as f64 * dt / 60.0;
+        ChurnSummary {
+            transfers: self.transfers,
+            per_held_vehicle_minute: (minutes > 0.0).then(|| self.transfers as f64 / minutes),
+            rapid: self.rapid,
+            sub_second: self.sub_second,
+            same_tick: self.same_tick,
+            flips: self.flips,
+            chains: self.chains,
+        }
+    }
+}
+
+/// Custody churn as `skein run` reports it. It counts:
+/// - flips, a → b → a within 30 s;
+/// - chains of three or more alternating transfers;
+/// - transfers within 1 s (a cascade), and in the same tick (a double win, counted twice in
+///   `transfers`);
+/// - `rapid`, within 60 s.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ChurnSummary {
+    pub transfers: u64,
+    pub per_held_vehicle_minute: Option<f64>,
+    pub rapid: u64,
+    pub sub_second: u64,
+    pub same_tick: u64,
+    pub flips: u64,
+    pub chains: u64,
+}
 
 /// One vehicle's true ground position and velocity, and whether it is inside a mission area.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -146,6 +264,90 @@ impl Histogram {
     }
 }
 
+/// Ages in whole ticks. `counts[a]` holds the samples `a` ticks old, and the last bin every age of
+/// at least `AOI_CAP_TICKS`; `samples`, `sum` and `max` stay exact whatever the cap. Integer counts
+/// only, so the summary is the same however the samples were split across a snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgeCounts {
+    counts: Vec<u64>,
+    samples: u64,
+    sum: u64,
+    max: u64,
+}
+
+impl AgeCounts {
+    /// Account one sample `ticks` old.
+    pub fn add(&mut self, ticks: u64) {
+        if self.counts.is_empty() {
+            self.counts = vec![0; AOI_CAP_TICKS as usize + 1];
+        }
+        self.counts[ticks.min(AOI_CAP_TICKS) as usize] += 1;
+        (self.samples, self.sum, self.max) =
+            (self.samples + 1, self.sum + ticks, self.max.max(ticks));
+    }
+
+    /// The samples in seconds at `dt` s per tick. The 95th percentile is the nearest rank: the
+    /// smallest age with at least ⌈0.95·n⌉ of the n samples at or below it. Seconds are ticks
+    /// divided by the tick rate, `1/dt` (exactly 10 at `DT`), in one division each, so a whole number
+    /// of ticks reads as its decimal (6 ticks, 0.6 s).
+    pub fn summary(&self, dt: f64) -> AgeSummary {
+        let (n, per_s) = (self.samples, 1.0 / dt);
+        let (need, mut seen) = ((n * 95).div_ceil(100), 0);
+        let p95 = self.counts.iter().position(|&c| {
+            seen += c;
+            seen >= need
+        });
+        AgeSummary {
+            samples: n,
+            past_cap: self
+                .counts
+                .get(AOI_CAP_TICKS as usize)
+                .copied()
+                .unwrap_or(0),
+            mean_s: (n > 0).then(|| self.sum as f64 / (n as f64 * per_s)),
+            p95_s: p95
+                .filter(|&a| n > 0 && (a as u64) < AOI_CAP_TICKS)
+                .map(|a| a as f64 / per_s),
+            max_s: (n > 0).then_some(self.max as f64 / per_s),
+        }
+    }
+}
+
+/// Age of Information (Kaul, Yates & Gruteser 2012) over one kind of report: at each sample, the
+/// time since the newest report the station holds was generated, s.
+/// - `mean_s` and `max_s` are exact, past the cap too.
+/// - `p95_s` is the nearest-rank 95th percentile. **`None` with samples present means it is at least
+///   `AOI_CAP_TICKS` (60 s)**: more than ⌊0.05·`samples`⌋ of the samples are past the cap.
+/// - `past_cap` counts the samples at or past the cap (≥ 60 s), out of `samples`: how much of the
+///   picture is a minute old or more, which the percentile then cannot place.
+///
+/// With no samples, `mean_s`, `p95_s` and `max_s` are `None`.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AgeSummary {
+    pub samples: u64,
+    pub past_cap: u64,
+    pub mean_s: Option<f64>,
+    pub p95_s: Option<f64>,
+    pub max_s: Option<f64>,
+}
+
+/// How old the station's picture is, sampled after every tick (M2 spec §13):
+/// - `track`: per operator track, the time since its newest contributing measurement
+///   (`now − meas_tick`), one sample per track per tick. A track the station drops after
+///   `tracking.station_drop_s` (30 s) without a measurement stops being sampled, so the age is cut
+///   off there, and **losing a track lowers the mean**: read it beside custody. It samples exactly
+///   the track-ticks of M1's `Evaluation::track_age_s`; this summary is the canonical track age from
+///   M2 on, with the exact mean and a percentile, and `track_age_s` keeps M1's histogram of the same
+///   samples.
+/// - `heartbeat`: per drone, the time since the newest heartbeat the station has received from it
+///   was sent (`now − reported_tick`), or since the run began while none has arrived, one sample
+///   per drone per tick.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PictureAge {
+    pub track: AgeSummary,
+    pub heartbeat: AgeSummary,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Evaluator {
     ticks: u64,
@@ -159,6 +361,16 @@ pub struct Evaluator {
     nees_maneuver: NeesAccumulator,
     error: Histogram,
     age: Histogram,
+    churn: Churn,
+    /// Drone-ticks the station heard each drone by its contact rule, out of `drone_ticks`.
+    heard_ticks: u64,
+    drone_ticks: u64,
+    /// Ages of the operator tracks' newest measurements and of the drones' newest heartbeats, in
+    /// ticks, one sample per track or drone per tick (`PictureAge`).
+    track_aoi: AgeCounts,
+    heartbeat_aoi: AgeCounts,
+    /// Vehicle-ticks held under the custody rule per `SERIES_BIN_TICKS` from tick 1.
+    held_by_bin: Vec<u64>,
 }
 
 impl Default for CustodyRule {
@@ -206,6 +418,23 @@ impl Evaluator {
         &self.vehicles
     }
 
+    /// Account a custody transfer the timeline shows (`EventKind::Custody` with a displaced holder).
+    pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
+        self.churn.transfer(tick, track, from, to);
+    }
+
+    /// Follow a rename the timeline shows (`EventKind::TrackRenamed`) in the churn count, before
+    /// that tick's transfers.
+    pub fn rename(&mut self, old: TrackId, new: TrackId) {
+        self.churn.rename(old, new);
+    }
+
+    /// How many tracks the churn count remembers a recent transfer of.
+    #[cfg(test)]
+    pub(crate) fn churn_memory(&self) -> usize {
+        self.churn.last.len()
+    }
+
     /// Account one tick. `picture` is the operator picture in identity order, as the ground
     /// station keeps it; `detected[v]` tells whether some drone detected vehicle `v` this tick.
     pub fn update(
@@ -228,6 +457,11 @@ impl Evaluator {
             }
         }
         let pairs = Self::pairs(self.rule, tick, dt, truth, picture);
+        let bin = (tick.saturating_sub(1) / SERIES_BIN_TICKS) as usize;
+        if self.held_by_bin.len() <= bin {
+            self.held_by_bin.resize(bin + 1, 0);
+        }
+        self.held_by_bin[bin] += pairs.iter().filter(|p| p.is_some()).count() as u64;
         for (v, rec) in self.vehicles.iter_mut().enumerate() {
             let now = truth[v];
             if now.in_area && rec.first_in_area_tick.is_none() {
@@ -297,9 +531,43 @@ impl Evaluator {
         for t in picture {
             self.age
                 .add(&AGE_EDGES_S, tick.saturating_sub(t.meas_tick) as f64 * dt);
+            self.track_aoi.add(tick.saturating_sub(t.meas_tick));
         }
         self.last_vehicle
             .retain(|id, _| picture.binary_search_by(|t| t.id.cmp(id)).is_ok());
+    }
+
+    /// Account one tick of the station's contact (M2 spec §13). `heartbeat_ages[i]` is the age in
+    /// ticks of the newest heartbeat the station holds from drone i + 1, counted from when it was
+    /// sent (the tick itself if none has arrived); `heard` is how many drones it hears by its
+    /// contact rule (§7.2).
+    pub fn contact(&mut self, heartbeat_ages: &[u64], heard: u64) {
+        heartbeat_ages
+            .iter()
+            .for_each(|&a| self.heartbeat_aoi.add(a));
+        self.drone_ticks += heartbeat_ages.len() as u64;
+        self.heard_ticks += heard;
+    }
+
+    /// The share of vehicles held in each `SERIES_BIN_TICKS` bin: its held vehicle-ticks over the
+    /// vehicles times the ticks it has run so far (a full 100 but for the last).
+    fn custody_series(&self) -> Vec<f64> {
+        let v = self.vehicles.len() as f64;
+        self.held_by_bin
+            .iter()
+            .enumerate()
+            .map(|(b, &held)| {
+                let ticks = self
+                    .ticks
+                    .saturating_sub(b as u64 * SERIES_BIN_TICKS)
+                    .min(SERIES_BIN_TICKS);
+                if ticks == 0 || v == 0.0 {
+                    0.0
+                } else {
+                    held as f64 / (v * ticks as f64)
+                }
+            })
+            .collect()
     }
 
     /// The results as reported by `skein run` (spec §6.8).
@@ -361,6 +629,16 @@ impl Evaluator {
             nees_maneuvering: NeesSummary::of(&self.nees_maneuver),
             position_error_m: HistogramSummary::of(&self.error, &ERROR_EDGES_M),
             track_age_s: HistogramSummary::of(&self.age, &AGE_EDGES_S),
+            churn: self
+                .churn
+                .summary(self.vehicles.iter().map(|v| v.held_ticks).sum(), dt),
+            mesh_contact: (self.drone_ticks > 0)
+                .then(|| self.heard_ticks as f64 / self.drone_ticks as f64),
+            picture_age: PictureAge {
+                track: self.track_aoi.summary(dt),
+                heartbeat: self.heartbeat_aoi.summary(dt),
+            },
+            custody_by_10s: self.custody_series(),
             vehicles,
         }
     }
@@ -470,14 +748,28 @@ pub struct Evaluation {
     pub nees_maneuvering: NeesSummary,
     /// Position error of held vehicles' tracks, m.
     pub position_error_m: HistogramSummary,
-    /// Age of every operator track since its last contributing measurement, s.
+    /// Age of every operator track since its last contributing measurement, s: M1's histogram. The
+    /// same samples' canonical summary is `picture_age.track`.
     pub track_age_s: HistogramSummary,
+    pub churn: ChurnSummary,
+    /// Drone-seconds the station heard (M2 spec §7.2: the drone's newest heartbeat at most
+    /// `radio.contact_s` old) over drone-seconds, sampled after every tick; `None` before a tick.
+    /// A drone the station has never heard counts as not heard, so an ideal run reads just under 1:
+    /// Valley Watch, seed 1, reads 0.99954 for the first second, before each drone's first heartbeat
+    /// lands (`docs/metrics/valley-watch.json`).
+    pub mesh_contact: Option<f64>,
+    /// Age of Information of the operator tracks and of the drones' heartbeats, s.
+    pub picture_age: PictureAge,
+    /// The share of vehicles in custody per 10 s (`SERIES_BIN_TICKS`), from tick 1; the last bin
+    /// covers the ticks run so far.
+    pub custody_by_10s: Vec<f64>,
     pub vehicles: Vec<VehicleSummary>,
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
     use skein_autonomy::track::kf::Estimate;
 
     const DT: f64 = 0.1;
@@ -737,5 +1029,449 @@ mod tests {
         assert_eq!((s.vehicles[2].swaps, s.vehicles[2].crowded_swaps), (1, 0));
         assert_eq!((s.vehicles[3].swaps, s.vehicles[3].crowded_swaps), (1, 0));
         assert_eq!((s.swaps, s.crowded_swaps), (4, 2));
+    }
+
+    #[test]
+    fn churn_counts_flips_chains_and_fast_transfers_per_track() {
+        let (t1, t2) = (TrackId { origin: 1, seq: 0 }, TrackId { origin: 2, seq: 0 });
+        let mut c = Churn::default();
+        for (tick, track, from, to) in [
+            (100, t1, 3, 4),
+            (200, t1, 4, 3),
+            (250, t1, 3, 4),
+            (255, t1, 4, 5),
+            (255, t1, 4, 6),
+            (1000, t2, 7, 8),
+            (1700, t1, 6, 4),
+        ] {
+            c.transfer(tick, track, from, to);
+        }
+        let s = c.summary(6000, DT);
+        assert_eq!(
+            (
+                s.transfers,
+                s.rapid,
+                s.sub_second,
+                s.same_tick,
+                s.flips,
+                s.chains
+            ),
+            (7, 4, 1, 1, 2, 1)
+        );
+        assert_eq!(s.per_held_vehicle_minute, Some(0.7));
+    }
+
+    #[test]
+    fn churn_keeps_each_tracks_history_apart() {
+        // Two tracks' transfers interleave. Each flip is found against its own track's previous
+        // transfer: one key for both tracks would find no flip, and one more rapid transfer.
+        let (t1, t2) = (id(1, 0), id(2, 0));
+        let mut c = Churn::default();
+        for (tick, track, from, to) in [
+            (100, t1, 3, 4),
+            (150, t2, 5, 6),
+            (200, t1, 4, 3),
+            (250, t2, 6, 5),
+        ] {
+            c.transfer(tick, track, from, to);
+        }
+        let s = c.summary(0, DT);
+        assert_eq!((s.transfers, s.rapid, s.flips), (4, 2, 2));
+        assert_eq!(s.per_held_vehicle_minute, None);
+    }
+
+    #[test]
+    fn churn_windows_hold_a_flip_at_300_ticks_but_not_301_and_exclude_their_other_bounds() {
+        // One track per boundary: transferred at tick 1000, then again `gap` ticks later, back to
+        // its first holder (`back`) or on to a third drone.
+        let cases = [
+            (1, SUB_SECOND_TICKS - 1, false),
+            (2, SUB_SECOND_TICKS, false),
+            (3, FLIP_TICKS, true),
+            (4, FLIP_TICKS + 1, true),
+            (5, RAPID_TICKS - 1, false),
+            (6, RAPID_TICKS, false),
+        ];
+        let mut c = Churn::default();
+        for &(t, _, _) in &cases {
+            c.transfer(1000, id(t, 0), 3, 4);
+        }
+        for &(t, gap, back) in &cases {
+            c.transfer(1000 + gap, id(t, 0), 4, if back { 3 } else { 5 });
+        }
+        let s = c.summary(0, DT);
+        // Sub-second: 9 ticks, not 10. Flip: 300 ticks, not 301. Rapid: every gap but 600.
+        assert_eq!(
+            (s.sub_second, s.flips, s.rapid, s.same_tick, s.chains),
+            (1, 1, 5, 0, 0)
+        );
+    }
+
+    /// Gaps between transfers, dense around every window's bound.
+    const GAPS: [u64; 12] = [0, 1, 9, 10, 100, 299, 300, 301, 599, 600, 601, 5000];
+
+    /// The counts with no memory limit, as `[transfers, rapid, sub_second, same_tick, flips,
+    /// chains]`: each transfer compared with its track's previous one, found by scanning back
+    /// through every earlier transfer.
+    fn unpruned_counts(transfers: &[(u64, TrackId, NodeId, NodeId)]) -> [u64; 6] {
+        let mut runs = vec![1u32; transfers.len()];
+        let mut n = [0u64; 6];
+        for (i, &(tick, track, from, to)) in transfers.iter().enumerate() {
+            n[0] += 1;
+            let Some(j) = (0..i).rev().find(|&j| transfers[j].1 == track) else {
+                continue;
+            };
+            let (at, _, a, b) = transfers[j];
+            let gap = tick - at;
+            n[1] += u64::from(gap < RAPID_TICKS);
+            n[2] += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+            n[3] += u64::from(gap == 0);
+            if gap <= FLIP_TICKS && a == to && b == from {
+                runs[i] = runs[j] + 1;
+                n[4] += 1;
+                n[5] += u64::from(runs[i] == 3);
+            }
+        }
+        n
+    }
+
+    proptest! {
+        #[test]
+        fn forgetting_old_transfers_changes_no_churn_count(
+            steps in prop::collection::vec((0..GAPS.len(), 0u32..4, 1u32..5, 1u32..5), 1..300),
+        ) {
+            let mut tick = 0;
+            let mut transfers = Vec::new();
+            for (g, t, from, to) in steps {
+                tick += GAPS[g];
+                transfers.push((tick, id(t, 0), from, to));
+            }
+            let mut c = Churn::default();
+            for &(tick, track, from, to) in &transfers {
+                c.transfer(tick, track, from, to);
+            }
+            let s = c.summary(0, DT);
+            prop_assert_eq!(
+                [s.transfers, s.rapid, s.sub_second, s.same_tick, s.flips, s.chains],
+                unpruned_counts(&transfers)
+            );
+            // Only tracks transferred within `MEMORY_TICKS` of the latest transfer are remembered.
+            prop_assert!(c.last.values().all(|&(at, ..)| tick - at < MEMORY_TICKS), "{:?}", c.last);
+        }
+
+        #[test]
+        fn forgetting_old_transfers_changes_no_churn_count_across_renames(
+            steps in prop::collection::vec(
+                (0u8..4, 0..GAPS.len(), 0u32..4, 0u32..4, 1u32..5, 1u32..5),
+                1..300,
+            ),
+        ) {
+            // One step in four renames a track (to another of the four, which may have history).
+            let mut tick = 0;
+            let mut ops = Vec::new();
+            for (kind, g, t, u, from, to) in steps {
+                if kind == 0 {
+                    if t != u {
+                        ops.push(Op::Rename(id(t, 0), id(u, 0)));
+                    }
+                } else {
+                    tick += GAPS[g];
+                    ops.push(Op::Transfer(tick, id(t, 0), from, to));
+                }
+            }
+            let mut c = Churn::default();
+            for op in &ops {
+                match *op {
+                    Op::Transfer(tick, track, from, to) => c.transfer(tick, track, from, to),
+                    Op::Rename(old, new) => c.rename(old, new),
+                }
+            }
+            let s = c.summary(0, DT);
+            prop_assert_eq!(
+                [s.transfers, s.rapid, s.sub_second, s.same_tick, s.flips, s.chains],
+                never_forgetting(&ops)
+            );
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Op {
+        Transfer(u64, TrackId, NodeId, NodeId),
+        Rename(TrackId, TrackId),
+    }
+
+    /// The counts, as `unpruned_counts` orders them, from a model that never forgets: one record
+    /// per track, moved by each rename. On a merge the record with the later tick stays, and at
+    /// equal ticks the one the lower identity held.
+    fn never_forgetting(ops: &[Op]) -> [u64; 6] {
+        let mut last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)> = BTreeMap::new();
+        let mut n = [0u64; 6];
+        for op in ops {
+            match *op {
+                Op::Rename(old, new) => {
+                    if let Some(moved) = last.remove(&old)
+                        && last.get(&new).is_none_or(|k| (k.0, old) <= (moved.0, new))
+                    {
+                        last.insert(new, moved);
+                    }
+                }
+                Op::Transfer(tick, track, from, to) => {
+                    n[0] += 1;
+                    let mut run = 1;
+                    if let Some(&(at, a, b, prev)) = last.get(&track) {
+                        let gap = tick - at;
+                        n[1] += u64::from(gap < RAPID_TICKS);
+                        n[2] += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+                        n[3] += u64::from(gap == 0);
+                        if gap <= FLIP_TICKS && a == to && b == from {
+                            run = prev + 1;
+                            n[4] += 1;
+                            n[5] += u64::from(run == 3);
+                        }
+                    }
+                    last.insert(track, (tick, from, to, run));
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn churn_follows_a_rename_between_a_transfer_and_its_reverse() {
+        // The Codex review's case: D1 → D2 on T7.1 at tick 100; the operator picture renames T7.1
+        // to T3.4 at 150; D2 → D1 on T3.4 at 200. That is one flip and one rapid transfer, as it
+        // would be with no rename, and the old identity keeps no history.
+        let mut c = Churn::default();
+        c.transfer(100, id(7, 1), 1, 2);
+        c.rename(id(7, 1), id(3, 4));
+        c.transfer(200, id(3, 4), 2, 1);
+        let s = c.summary(0, DT);
+        assert_eq!((s.transfers, s.rapid, s.flips), (2, 1, 1));
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![id(3, 4)]);
+    }
+
+    #[test]
+    fn a_churn_merge_keeps_the_more_recent_record_and_at_a_tie_the_lower_identitys() {
+        // `old` and `new` each have a record, `(tick, from, to)`, when `old` is renamed `new`;
+        // then a transfer on `new` at tick 200 reverses `back`. It is a flip only if the record
+        // it reverses is the one the merge kept.
+        let (low, high) = (id(1, 0), id(2, 0));
+        let flips = |old: TrackId,
+                     old_rec: (u64, u32, u32),
+                     new: TrackId,
+                     new_rec: (u64, u32, u32),
+                     back: (u32, u32)| {
+            let mut c = Churn::default();
+            let mut recs = [(old_rec, old), (new_rec, new)];
+            recs.sort_by_key(|((tick, ..), _)| *tick);
+            for ((tick, from, to), track) in recs {
+                c.transfer(tick, track, from, to);
+            }
+            c.rename(old, new);
+            c.transfer(200, new, back.0, back.1);
+            c.summary(0, DT).flips
+        };
+        // The moved record is the more recent: it replaces the kept identity's.
+        assert_eq!(flips(low, (150, 1, 2), high, (100, 3, 4), (2, 1)), 1);
+        assert_eq!(flips(low, (150, 1, 2), high, (100, 3, 4), (4, 3)), 0);
+        // The kept identity's record is the more recent: it stays.
+        assert_eq!(flips(low, (100, 1, 2), high, (150, 3, 4), (4, 3)), 1);
+        assert_eq!(flips(low, (100, 1, 2), high, (150, 3, 4), (2, 1)), 0);
+        // Equal ticks: the lower identity's record stays, whichever way the rename goes.
+        assert_eq!(flips(low, (100, 1, 2), high, (100, 3, 4), (2, 1)), 1);
+        assert_eq!(flips(low, (100, 1, 2), high, (100, 3, 4), (4, 3)), 0);
+        assert_eq!(flips(high, (100, 3, 4), low, (100, 1, 2), (2, 1)), 1);
+        assert_eq!(flips(high, (100, 3, 4), low, (100, 1, 2), (4, 3)), 0);
+    }
+
+    #[test]
+    fn a_churn_rename_chain_folds_to_its_final_identity_in_emission_order() {
+        let (t1, t2, t3) = (id(1, 0), id(2, 0), id(3, 0));
+        // T1 → T2, then T2 → T3, in one step: T1's record ends at T3.
+        let mut c = Churn::default();
+        c.transfer(100, t1, 1, 2);
+        c.rename(t1, t2);
+        c.rename(t2, t3);
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![t3]);
+        c.transfer(200, t3, 2, 1);
+        assert_eq!(c.summary(0, DT).flips, 1);
+        // The same renames emitted the other way round: T1's record stops at T2.
+        let mut c = Churn::default();
+        c.transfer(100, t1, 1, 2);
+        c.rename(t2, t3);
+        c.rename(t1, t2);
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![t2]);
+    }
+
+    #[test]
+    fn age_counts_give_the_mean_the_95th_percentile_and_the_max() {
+        let mut a = AgeCounts::default();
+        for t in 1..=100 {
+            a.add(t);
+        }
+        let s = a.summary(DT);
+        assert_eq!(s.samples, 100);
+        assert!((s.mean_s.unwrap() - 5.05).abs() < 1e-12);
+        assert_eq!((s.p95_s, s.max_s), (Some(9.5), Some(10.0)));
+        a.add(5000);
+        assert_eq!(a.summary(DT).max_s, Some(500.0));
+        let mut late = AgeCounts::default();
+        late.add(AOI_CAP_TICKS);
+        assert_eq!(
+            late.summary(DT).p95_s,
+            None,
+            "at or past the cap it is no percentile"
+        );
+        assert_eq!(AgeCounts::default().summary(DT).mean_s, None);
+        // The mean stays exact past the cap: it is the exact sum's, not the capped bins'.
+        let mut a = AgeCounts::default();
+        a.add(1);
+        a.add(5000);
+        assert_eq!(a.summary(1.0).mean_s, Some(2500.5));
+    }
+
+    #[test]
+    fn ages_read_in_seconds_as_ticks_over_the_tick_rate_in_one_rounding() {
+        // 6 ticks is 0.6 s, not 6 × 0.1 = 0.6000000000000001.
+        let mut a = AgeCounts::default();
+        a.add(6);
+        let s = a.summary(DT);
+        assert_eq!(
+            (s.mean_s, s.p95_s, s.max_s),
+            (Some(0.6), Some(0.6), Some(0.6))
+        );
+        // The mean divides the sum by the samples times the tick rate at once: 5 ticks over 3
+        // samples is 5/30 s, the double nearest 1/6, not (5/3)/10, a double further from it.
+        let mut a = AgeCounts::default();
+        [1, 2, 2].iter().for_each(|&t| a.add(t));
+        assert_eq!(a.summary(DT).mean_s, Some(5.0 / 30.0));
+    }
+
+    #[test]
+    fn past_the_cap_the_percentile_gives_way_to_a_count_of_the_samples_there() {
+        // 95 fresh samples and 5 at or past the cap (5 %): the percentile is still reported.
+        let mut a = AgeCounts::default();
+        (0..95).for_each(|_| a.add(10));
+        [AOI_CAP_TICKS, AOI_CAP_TICKS, 700, 700, 5000]
+            .iter()
+            .for_each(|&t| a.add(t));
+        let s = a.summary(1.0);
+        assert_eq!((s.samples, s.past_cap, s.p95_s), (100, 5, Some(10.0)));
+        // One more past the cap, 6 of 101, more than ⌊0.05 · 101⌋ = 5: the percentile is at least
+        // 60 s, so it is not reported, and `past_cap` says how many samples are there.
+        a.add(AOI_CAP_TICKS + 1);
+        let s = a.summary(1.0);
+        assert_eq!(
+            (s.samples, s.past_cap, s.p95_s, s.max_s),
+            (101, 6, None, Some(5000.0))
+        );
+        // Just below the cap is not past it; no samples, none past it.
+        let mut b = AgeCounts::default();
+        b.add(AOI_CAP_TICKS - 1);
+        assert_eq!(b.summary(1.0).past_cap, 0);
+        assert_eq!(AgeCounts::default().summary(1.0).past_cap, 0);
+    }
+
+    #[test]
+    fn picture_age_samples_each_track_and_drone_and_mesh_contact_counts_drone_ticks_heard() {
+        let mut ev = Evaluator::new(1);
+        let s = ev.summary(DT);
+        assert_eq!((s.mesh_contact, s.picture_age.track.samples), (None, 0));
+        assert_eq!(s.custody_by_10s, Vec::<f64>::new());
+        // At tick 100: tracks last measured 5 and 100 ticks ago; drones heard 3 and 7 ticks ago,
+        // one heard by the contact rule.
+        let picture = [
+            track(id(1, 0), Vec2::new(103.0, 0.0), Vec2::ZERO, 95),
+            track(id(2, 0), Vec2::new(5000.0, 0.0), Vec2::ZERO, 0),
+        ];
+        ev.update(100, DT, &[truth(100.0, 0.0)], &picture, &[false]);
+        ev.contact(&[3, 7], 1);
+        // At tick 101: a third drone never heard (its age is the tick), and none heard.
+        ev.update(101, DT, &[truth(100.0, 0.0)], &picture, &[false]);
+        ev.contact(&[4, 8, 101], 0);
+        // At 1 s a tick, so that the ages read in whole ticks.
+        let s = ev.summary(1.0);
+        assert_eq!(s.mesh_contact, Some(0.2));
+        let (t, h) = (&s.picture_age.track, &s.picture_age.heartbeat);
+        // Track ages 5, 100, 6, 101 ticks; heartbeat ages 3, 7, 4, 8, 101.
+        assert_eq!(
+            (t.samples, t.mean_s, t.p95_s, t.max_s),
+            (4, Some(53.0), Some(101.0), Some(101.0))
+        );
+        assert_eq!(
+            (h.samples, h.mean_s, h.p95_s, h.max_s),
+            (5, Some(24.6), Some(101.0), Some(101.0))
+        );
+        // At 0.1 s a tick, 212 ticks over 4 samples is 5.3 s to the nearest double, not 53 × 0.1.
+        assert_eq!(ev.summary(DT).picture_age.track.mean_s, Some(5.3));
+        assert_eq!(ev.summary(DT).picture_age.track.max_s, Some(10.1));
+        // The 95th percentile is the nearest rank, ⌈0.95·n⌉: the 19th of 20 samples, the 20th of 21.
+        let mut a = AgeCounts::default();
+        (1..=20).for_each(|t| a.add(t));
+        assert_eq!(a.summary(1.0).p95_s, Some(19.0));
+        a.add(21);
+        assert_eq!(a.summary(1.0).p95_s, Some(20.0));
+        // Below the cap the percentile is reported; at or past it, not.
+        let mut a = AgeCounts::default();
+        a.add(AOI_CAP_TICKS - 1);
+        assert_eq!(a.summary(1.0).p95_s, Some((AOI_CAP_TICKS - 1) as f64));
+        a.add(AOI_CAP_TICKS + 1);
+        assert_eq!(a.summary(1.0).p95_s, None);
+        assert_eq!(a.summary(1.0).max_s, Some((AOI_CAP_TICKS + 1) as f64));
+    }
+
+    #[test]
+    fn custody_over_time_bins_from_tick_one_and_the_last_bin_covers_the_ticks_run() {
+        // One vehicle, held on ticks 1–100, 151–160, 201–225 and 301, and not otherwise. Bin b
+        // covers ticks 100·b + 1 to 100·(b + 1).
+        let mut ev = Evaluator::new(1);
+        let v = [truth(100.0, 0.0)];
+        let step = |ev: &mut Evaluator, tick: u64| {
+            let held = [1..=100, 151..=160, 201..=225, 301..=301]
+                .iter()
+                .any(|r| r.contains(&tick));
+            let at = if held { 100.0 } else { 5000.0 };
+            let picture = [track(id(1, 0), Vec2::new(at, 0.0), Vec2::ZERO, tick)];
+            ev.update(tick, DT, &v, &picture, &[false]);
+        };
+        (1..=250).for_each(|t| step(&mut ev, t));
+        // The third bin has run 50 ticks, 25 of them held.
+        assert_eq!(ev.summary(DT).custody_by_10s, vec![1.0, 0.1, 0.5]);
+        (251..=301).for_each(|t| step(&mut ev, t));
+        // Tick 301 opens a fourth bin of one tick, held.
+        assert_eq!(ev.summary(DT).custody_by_10s, vec![1.0, 0.1, 0.25, 1.0]);
+    }
+
+    #[test]
+    fn custody_over_time_follows_the_custody_rule_not_the_gate() {
+        // On the vehicle and inside its 3σ gate throughout, but last measured at tick 0: older than
+        // CUSTODY_RULE's 5 s after tick 50.
+        let mut ev = Evaluator::new(1);
+        let v = [truth(100.0, 0.0)];
+        for t in 1..=100u64 {
+            let picture = [track(id(1, 0), Vec2::new(100.0, 0.0), Vec2::ZERO, 0)];
+            ev.update(t, DT, &v, &picture, &[false]);
+        }
+        let s = ev.summary(DT);
+        assert_eq!(s.custody_by_10s, vec![s.custody_fraction]);
+        assert_eq!(s.custody_by_10s, vec![0.5]);
+    }
+
+    #[test]
+    fn the_churn_memory_survives_a_snapshot_between_a_rename_and_the_reverse() {
+        // The evaluator round-trips through postcard, as it does in a snapshot's state, after the
+        // rename and before the reverse transfer. The restored count finds the flip.
+        let mut ev = Evaluator::new(0);
+        ev.transfer(100, id(7, 1), 1, 2);
+        ev.rename(id(7, 1), id(3, 4));
+        let mut restored: Evaluator =
+            postcard::from_bytes(&postcard::to_allocvec(&ev).unwrap()).unwrap();
+        assert_eq!(restored, ev);
+        for e in [&mut ev, &mut restored] {
+            e.transfer(200, id(3, 4), 2, 1);
+        }
+        let c = restored.summary(DT).churn;
+        assert_eq!(c, ev.summary(DT).churn);
+        assert_eq!((c.transfers, c.rapid, c.flips), (2, 1, 1));
     }
 }

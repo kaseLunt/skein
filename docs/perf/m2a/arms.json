@@ -1,0 +1,374 @@
+{
+  "about": "Paired arms (M2 spec §13), from tools/metrics/arms.mjs: every figure from skein run and skein check-custody at the commit that holds this file, and none timed. Custody is the share of vehicle-ticks held under the M1 rule; mesh contact the share of drone-ticks the station heard by its contact rule (§7.2); picture age the Age of Information of operator tracks and drone heartbeats (§13), in s.",
+  "moment_3_headline": "Inside the cut, (300, 420] s, over seeds 1–20: custody averages 0.726 with the cut against 0.751 on the ideal channel, a paired difference of −0.0244 (standard error 0.0081; 12 of 20 seeds lower). The radio without the cut averages 0.749 there (with the cut minus without: −0.0229, standard error 0.0080). The worst 10 s bin under the cut is 0.493 (seed 13, (320, 330] s), and each seed's lowest bin lies between 0.493 and 0.912. Over the whole 720 s run the difference is −0.0052 against the ideal channel (standard error 0.0014) and −0.0051 against the radio without the cut (0.0014): the cut lasts 120 s of 720.",
+  "valley_watch_radio_seed_1": {
+    "mast_up": {
+      "arm": "as written",
+      "final_digest": "29473cf579a4c21e099da4c285d065962386e66f0cfe6460cadb329b5ace9162",
+      "custody": 0.8796736111111111,
+      "mesh_contact": 0.9995416666666667,
+      "picture_age": {
+        "track": {
+          "samples": 127716,
+          "past_cap": 0,
+          "mean_s": 0.3172820946474991,
+          "p95_s": 0.5,
+          "max_s": 15.9
+        },
+        "heartbeat": {
+          "samples": 600000,
+          "past_cap": 0,
+          "mean_s": 0.5502625,
+          "p95_s": 1,
+          "max_s": 4
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1 s"
+      },
+      "channel": {
+        "lost_to_error": 129406,
+        "unreachable": 0,
+        "max_hops": 2
+      }
+    },
+    "mast_off": {
+      "arm": "mast off",
+      "final_digest": "3c47f87c7ce73231c786044d02d07b22d3cfb8fcf460d19f18bfeb4c574d57d1",
+      "custody": 0.8796736111111111,
+      "mesh_contact": 0.9995416666666667,
+      "picture_age": {
+        "track": {
+          "samples": 127716,
+          "past_cap": 0,
+          "mean_s": 0.31848006514453947,
+          "p95_s": 0.5,
+          "max_s": 15.9
+        },
+        "heartbeat": {
+          "samples": 600000,
+          "past_cap": 0,
+          "mean_s": 0.5533625,
+          "p95_s": 1,
+          "max_s": 4
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1 s"
+      },
+      "channel": {
+        "lost_to_error": 130343,
+        "unreachable": 0,
+        "max_hops": 2
+      }
+    }
+  },
+  "mast": {
+    "direct_reach": {
+      "source": "docs/perf/m2a/bench-links.json: the share of the tile where a drone closes a two-way link with the station, M2 spec §3.3's table, pinned by station_coverage_on_valley_watch_is_the_specs_table",
+      "agl_150_m": {
+        "antenna_2_m": 0.5001922337562476,
+        "antenna_90_m": 0.8221837754709727
+      },
+      "agl_250_m": {
+        "antenna_2_m": 0.5401768550557478,
+        "antenna_90_m": 0.9081122645136486
+      }
+    },
+    "reading": "Raising the mast from 2 m to 90 m grows the station's direct reach from 54.0 % to 90.8 % of the tile at 250 m AGL (50.0 % to 82.2 % at 150 m). In these two scenarios it moves neither custody nor mesh contact: on Valley Watch (radio) the mesh relays every drone to the station in at most 2 hops with the mast up or off, and on Cut Off a scripted cut downs every link crossing it whatever the antenna. The mast only reshapes routes: on Valley Watch (radio) the heartbeat age's mean is 0.550 s up and 0.553 s off, with 129,406 and 130,343 receptions lost to packet error; on Cut Off its p95 is 1.4 s up and 1.9 s off. The dynamic comparison, a group in the station's radio shadow brought back by the mast, awaits Far Valleys (OD18, the M2a UI part); north-star moment 4 needs Far Valleys and M2c's relay climb."
+  },
+  "cut_off_20_seeds": {
+    "seeds": [
+      1,
+      20
+    ],
+    "in_the_cut_window": {
+      "window_s": [
+        300,
+        420
+      ],
+      "about": "Each seed's mean custody over the 12 bins of 10 s inside (300, 420] s, from its run's custody per 10 s; the seeds' mean, and the lowest bin",
+      "ideal": {
+        "custody": 0.7505902777777778,
+        "lowest_bin": {
+          "worst": {
+            "seed": 17,
+            "bin_s": [
+              340,
+              350
+            ],
+            "custody": 0.5233333333333333
+          },
+          "per_seed_lowest_range": [
+            0.5233333333333333,
+            0.9891666666666666
+          ]
+        }
+      },
+      "radio_no_cut": {
+        "custody": 0.7490451388888888,
+        "lowest_bin": {
+          "worst": {
+            "seed": 17,
+            "bin_s": [
+              340,
+              350
+            ],
+            "custody": 0.5233333333333333
+          },
+          "per_seed_lowest_range": [
+            0.5233333333333333,
+            0.9891666666666666
+          ]
+        }
+      },
+      "radio_with_cut": {
+        "custody": 0.7261423611111113,
+        "lowest_bin": {
+          "worst": {
+            "seed": 13,
+            "bin_s": [
+              320,
+              330
+            ],
+            "custody": 0.49333333333333335
+          },
+          "per_seed_lowest_range": [
+            0.49333333333333335,
+            0.9116666666666666
+          ]
+        }
+      },
+      "paired_deltas": {
+        "with_cut_minus_ideal": {
+          "mean": -0.024447916666666663,
+          "standard_error": 0.008081232511902368,
+          "seeds_lower": 12,
+          "seeds_equal": 0,
+          "seeds_higher": 8
+        },
+        "with_cut_minus_no_cut": {
+          "mean": -0.022902777777777782,
+          "standard_error": 0.008008824805961207,
+          "seeds_lower": 12,
+          "seeds_equal": 0,
+          "seeds_higher": 8
+        },
+        "no_cut_minus_ideal": {
+          "mean": -0.0015451388888888806,
+          "standard_error": 0.0016380328058852342,
+          "seeds_lower": 1,
+          "seeds_equal": 17,
+          "seeds_higher": 2
+        }
+      }
+    },
+    "over_the_whole_run": {
+      "duration_s": 720,
+      "about": "over the whole 720 s run, of which the cut is 120 s",
+      "ideal": {
+        "custody": 0.729158564814815,
+        "churn": {
+          "transfers": 877,
+          "rapid": 503,
+          "sub_second": 147,
+          "same_tick": 103,
+          "flips": 28,
+          "chains": 4
+        }
+      },
+      "radio_no_cut": {
+        "custody": 0.7291082175925925,
+        "churn": {
+          "transfers": 862,
+          "rapid": 490,
+          "sub_second": 135,
+          "same_tick": 98,
+          "flips": 26,
+          "chains": 5
+        }
+      },
+      "radio_with_cut": {
+        "custody": 0.7239780092592594,
+        "churn": {
+          "transfers": 1092,
+          "rapid": 617,
+          "sub_second": 195,
+          "same_tick": 120,
+          "flips": 26,
+          "chains": 4
+        }
+      },
+      "paired_deltas": {
+        "with_cut_minus_ideal": {
+          "mean": -0.005180555555555527,
+          "standard_error": 0.0014109851920700617,
+          "seeds_lower": 15,
+          "seeds_equal": 0,
+          "seeds_higher": 5
+        },
+        "with_cut_minus_no_cut": {
+          "mean": -0.005130208333333297,
+          "standard_error": 0.0014036091666764967,
+          "seeds_lower": 15,
+          "seeds_equal": 0,
+          "seeds_higher": 5
+        },
+        "no_cut_minus_ideal": {
+          "mean": -0.00005034722222223009,
+          "standard_error": 0.0003839616042174595,
+          "seeds_lower": 5,
+          "seeds_equal": 6,
+          "seeds_higher": 9
+        }
+      }
+    }
+  },
+  "cut_off_seed_1": {
+    "ideal": {
+      "arm": "ideal",
+      "final_digest": "5e81f47f9e581c1744060c635da56ad5f0d8d4fde30900c1b233c99cb8f7491b",
+      "custody": 0.8067708333333332,
+      "mesh_contact": 0.9992361111111111,
+      "picture_age": {
+        "track": {
+          "samples": 70383,
+          "past_cap": 0,
+          "mean_s": 0.3412216018072546,
+          "p95_s": 0.5,
+          "max_s": 15.9
+        },
+        "heartbeat": {
+          "samples": 360000,
+          "past_cap": 0,
+          "mean_s": 0.5497708333333333,
+          "p95_s": 1,
+          "max_s": 1
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1 s"
+      },
+      "channel": null,
+      "start_up": "mesh contact reads 0.99924 on the ideal channel, not 1: each drone is unheard only until its first heartbeat lands, 0.55 s on average; once heard it stays heard, since no heartbeat is ever older than 1 s against the 5 s contact rule"
+    },
+    "radio_no_cut": {
+      "arm": "cuts off",
+      "final_digest": "eb4c8188270fa1a69dc87a803e6dcc626213f4bbf04608f277f59a5fac677fe1",
+      "custody": 0.8067824074074074,
+      "mesh_contact": 0.9992361111111111,
+      "picture_age": {
+        "track": {
+          "samples": 70383,
+          "past_cap": 0,
+          "mean_s": 0.34198599093531107,
+          "p95_s": 0.5,
+          "max_s": 15.9
+        },
+        "heartbeat": {
+          "samples": 360000,
+          "past_cap": 0,
+          "mean_s": 0.5501875,
+          "p95_s": 1,
+          "max_s": 2
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1 s"
+      },
+      "channel": {
+        "lost_to_error": 70471,
+        "unreachable": 0,
+        "max_hops": 2
+      }
+    },
+    "radio_with_cut": {
+      "arm": "as written",
+      "final_digest": "6d072faacf45836a7a9626510d6ce8984e6eccfaa4d7894e738c3d7f8b3db0e6",
+      "custody": 0.7908912037037036,
+      "mesh_contact": 0.9509027777777778,
+      "picture_age": {
+        "track": {
+          "samples": 69321,
+          "past_cap": 0,
+          "mean_s": 0.42119415472944705,
+          "p95_s": 0.5,
+          "max_s": 30
+        },
+        "heartbeat": {
+          "samples": 360000,
+          "past_cap": 9165,
+          "mean_s": 3.5749930555555554,
+          "p95_s": 1.4,
+          "max_s": 121
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1.4 s (2.5 % of drone-seconds at 60 s or more)"
+      },
+      "channel": {
+        "lost_to_error": 59541,
+        "unreachable": 526386,
+        "max_hops": 2
+      }
+    },
+    "radio_with_cut_mast_off": {
+      "arm": "mast off",
+      "final_digest": "e9ea917ea0354b873f50bbba7fb04633adca639a3bd137825b4ae391d3310085",
+      "custody": 0.7908912037037036,
+      "mesh_contact": 0.9509027777777778,
+      "picture_age": {
+        "track": {
+          "samples": 69321,
+          "past_cap": 0,
+          "mean_s": 0.4219933353529234,
+          "p95_s": 0.5,
+          "max_s": 30
+        },
+        "heartbeat": {
+          "samples": 360000,
+          "past_cap": 9165,
+          "mean_s": 3.5767708333333332,
+          "p95_s": 1.9,
+          "max_s": 121
+        }
+      },
+      "picture_age_p95": {
+        "track": "0.5 s",
+        "heartbeat": "1.9 s (2.5 % of drone-seconds at 60 s or more)"
+      },
+      "channel": {
+        "lost_to_error": 59846,
+        "unreachable": 526386,
+        "max_hops": 2
+      }
+    },
+    "around_the_cut": {
+      "cut_s": [
+        300,
+        420
+      ],
+      "last_10_s_before_the_cut": 0.9166666666666666,
+      "lowest_in_the_cut": {
+        "bin_s": [
+          310,
+          320
+        ],
+        "custody": 0.7741666666666667
+      },
+      "highest_from_the_second_bin_of_the_cut_to_30_s_before_the_heal": 0.8333333333333334,
+      "last_30_s_of_the_cut": [
+        0.8575,
+        0.9058333333333334,
+        0.9133333333333333
+      ],
+      "first_10_s_after_the_heal": 0.9833333333333333,
+      "reading": "Custody falls from 0.917 in the 10 s before the cut to 0.774 at (310, 320] s, and holds at or below 0.833 until 30 s before the heal. Recovery starts before the heal (0.858, 0.906, 0.913 over (390, 420] s), and custody is above 0.98 in the first 10 s after it (0.983 at (420, 430] s)."
+    }
+  }
+}

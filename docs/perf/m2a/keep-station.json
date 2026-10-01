@@ -1,0 +1,776 @@
+{
+  "before": {
+    "valley_watch_20_seeds": {
+      "mean": 0.828374652777778,
+      "transfers": 3921,
+      "rapid": 2370,
+      "sub_second": 298,
+      "same_tick": 176,
+      "flips": 268,
+      "chains": 44,
+      "per_held_vehicle_minute": 0.9861178118630062
+    },
+    "ridge_100": {
+      "seeds": 100,
+      "crossings": 100,
+      "successes": 100,
+      "handoffs": 49,
+      "handoffs_in_time": 49,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 0,
+      "infeasible_ticks": 0,
+      "missed_ticks": 0,
+      "success_fraction": 1,
+      "failures": []
+    },
+    "ridge_1000": {
+      "seeds": 1000,
+      "crossings": 1000,
+      "successes": 1000,
+      "handoffs": 504,
+      "handoffs_in_time": 504,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 0,
+      "infeasible_ticks": 0,
+      "missed_ticks": 0,
+      "success_fraction": 1,
+      "failures": []
+    },
+    "tall_100": {
+      "seeds": 100,
+      "crossings": 100,
+      "successes": 97,
+      "handoffs": 27,
+      "handoffs_in_time": 27,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 3,
+      "infeasible_ticks": 0,
+      "missed_ticks": 140,
+      "success_fraction": 0.97,
+      "failures": [
+        {
+          "seed": 5,
+          "window": [
+            2034,
+            2515
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 36,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 22,
+          "window": [
+            1190,
+            1664
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 67,
+          "custodians": [
+            2
+          ]
+        },
+        {
+          "seed": 59,
+          "window": [
+            1197,
+            1746
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 37,
+          "custodians": [
+            2
+          ]
+        }
+      ]
+    },
+    "tall_1000": {
+      "seeds": 1000,
+      "crossings": 1000,
+      "successes": 953,
+      "handoffs": 282,
+      "handoffs_in_time": 261,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 47,
+      "infeasible_ticks": 0,
+      "missed_ticks": 3698,
+      "success_fraction": 0.953,
+      "failures": [
+        {
+          "seed": 5,
+          "window": [
+            2034,
+            2515
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 36,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 22,
+          "window": [
+            1190,
+            1664
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 67,
+          "custodians": [
+            2
+          ]
+        },
+        {
+          "seed": 59,
+          "window": [
+            1197,
+            1746
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 37,
+          "custodians": [
+            2
+          ]
+        },
+        {
+          "seed": 124,
+          "window": [
+            987,
+            1398
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 4,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 141,
+          "window": [
+            2314,
+            2713
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 140,
+          "custodians": [
+            4,
+            5
+          ]
+        },
+        {
+          "seed": 142,
+          "window": [
+            957,
+            1382
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 52,
+          "custodians": [
+            4,
+            3
+          ]
+        },
+        {
+          "seed": 188,
+          "window": [
+            1959,
+            2388
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 29,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 232,
+          "window": [
+            1970,
+            2404
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 168,
+          "custodians": [
+            3,
+            1,
+            4
+          ]
+        },
+        {
+          "seed": 257,
+          "window": [
+            2126,
+            2884
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 10,
+          "custodians": [
+            4,
+            1
+          ]
+        },
+        {
+          "seed": 262,
+          "window": [
+            1946,
+            2383
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 83,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 294,
+          "window": [
+            1364,
+            1842
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 46,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 334,
+          "window": [
+            1725,
+            2136
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 53,
+          "custodians": [
+            2,
+            4
+          ]
+        },
+        {
+          "seed": 372,
+          "window": [
+            1421,
+            1931
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 50,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 423,
+          "window": [
+            1154,
+            1616
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 52,
+          "custodians": [
+            1
+          ]
+        },
+        {
+          "seed": 433,
+          "window": [
+            2206,
+            2607
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 166,
+          "custodians": [
+            1,
+            2
+          ]
+        },
+        {
+          "seed": 436,
+          "window": [
+            2419,
+            3074
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 174,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 449,
+          "window": [
+            2001,
+            2477
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 36,
+          "custodians": [
+            1,
+            3
+          ]
+        },
+        {
+          "seed": 481,
+          "window": [
+            2232,
+            2656
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 104,
+          "custodians": [
+            2,
+            4
+          ]
+        },
+        {
+          "seed": 491,
+          "window": [
+            1494,
+            2065
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 109,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 493,
+          "window": [
+            1851,
+            2332
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 33,
+          "custodians": [
+            5
+          ]
+        },
+        {
+          "seed": 515,
+          "window": [
+            1972,
+            2422
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 76,
+          "custodians": [
+            4,
+            5
+          ]
+        },
+        {
+          "seed": 531,
+          "window": [
+            2024,
+            2481
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 42,
+          "custodians": [
+            1,
+            4
+          ]
+        },
+        {
+          "seed": 567,
+          "window": [
+            2289,
+            2711
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 37,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 610,
+          "window": [
+            2322,
+            2773
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 54,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 633,
+          "window": [
+            1821,
+            2255
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 201,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 646,
+          "window": [
+            1981,
+            2417
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 220,
+          "custodians": [
+            1,
+            2
+          ]
+        },
+        {
+          "seed": 664,
+          "window": [
+            2261,
+            2750
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 49,
+          "custodians": [
+            3
+          ]
+        },
+        {
+          "seed": 677,
+          "window": [
+            1709,
+            2159
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 7,
+          "custodians": [
+            1
+          ]
+        },
+        {
+          "seed": 690,
+          "window": [
+            1148,
+            1579
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 163,
+          "custodians": [
+            2
+          ]
+        },
+        {
+          "seed": 695,
+          "window": [
+            2242,
+            2680
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 158,
+          "custodians": [
+            5,
+            1
+          ]
+        },
+        {
+          "seed": 721,
+          "window": [
+            1165,
+            1618
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 122,
+          "custodians": [
+            5
+          ]
+        },
+        {
+          "seed": 732,
+          "window": [
+            522,
+            1000
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 34,
+          "custodians": [
+            5
+          ]
+        },
+        {
+          "seed": 768,
+          "window": [
+            2028,
+            2492
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 151,
+          "custodians": [
+            2,
+            5,
+            4
+          ]
+        },
+        {
+          "seed": 780,
+          "window": [
+            1933,
+            2358
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 47,
+          "custodians": [
+            5,
+            4
+          ]
+        },
+        {
+          "seed": 791,
+          "window": [
+            1219,
+            1966
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 19,
+          "custodians": [
+            2,
+            3
+          ]
+        },
+        {
+          "seed": 795,
+          "window": [
+            1103,
+            1586
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 127,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 838,
+          "window": [
+            1444,
+            1895
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 98,
+          "custodians": [
+            5
+          ]
+        },
+        {
+          "seed": 842,
+          "window": [
+            2209,
+            2650
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 24,
+          "custodians": [
+            5,
+            1
+          ]
+        },
+        {
+          "seed": 850,
+          "window": [
+            1414,
+            1825
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 165,
+          "custodians": [
+            4,
+            5
+          ]
+        },
+        {
+          "seed": 851,
+          "window": [
+            1505,
+            1981
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 34,
+          "custodians": [
+            4
+          ]
+        },
+        {
+          "seed": 859,
+          "window": [
+            1701,
+            2174
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 5,
+          "custodians": [
+            3,
+            5
+          ]
+        },
+        {
+          "seed": 867,
+          "window": [
+            1152,
+            1867
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 84,
+          "custodians": [
+            2
+          ]
+        },
+        {
+          "seed": 870,
+          "window": [
+            1840,
+            2261
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 74,
+          "custodians": [
+            2,
+            5
+          ]
+        },
+        {
+          "seed": 871,
+          "window": [
+            2280,
+            2710
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 89,
+          "custodians": [
+            1
+          ]
+        },
+        {
+          "seed": 884,
+          "window": [
+            2020,
+            2436
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 53,
+          "custodians": [
+            2,
+            1
+          ]
+        },
+        {
+          "seed": 903,
+          "window": [
+            1276,
+            1741
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 27,
+          "custodians": [
+            4,
+            5
+          ]
+        },
+        {
+          "seed": 916,
+          "window": [
+            1058,
+            1511
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 89,
+          "custodians": [
+            1
+          ]
+        }
+      ]
+    }
+  },
+  "after": {
+    "valley_watch_20_seeds": {
+      "mean": 0.8329614583333333,
+      "transfers": 1193,
+      "rapid": 675,
+      "sub_second": 234,
+      "same_tick": 146,
+      "flips": 36,
+      "chains": 7,
+      "per_held_vehicle_minute": 0.2983831534822414
+    },
+    "ridge_100": {
+      "seeds": 100,
+      "crossings": 100,
+      "successes": 100,
+      "handoffs": 0,
+      "handoffs_in_time": 0,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 0,
+      "infeasible_ticks": 0,
+      "missed_ticks": 0,
+      "success_fraction": 1,
+      "failures": []
+    },
+    "ridge_1000": {
+      "seeds": 1000,
+      "crossings": 1000,
+      "successes": 1000,
+      "handoffs": 2,
+      "handoffs_in_time": 2,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 0,
+      "infeasible_ticks": 0,
+      "missed_ticks": 0,
+      "success_fraction": 1,
+      "failures": []
+    },
+    "tall_100": {
+      "seeds": 100,
+      "crossings": 100,
+      "successes": 100,
+      "handoffs": 0,
+      "handoffs_in_time": 0,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 0,
+      "infeasible_ticks": 0,
+      "missed_ticks": 0,
+      "success_fraction": 1,
+      "failures": []
+    },
+    "tall_1000": {
+      "seeds": 1000,
+      "crossings": 1000,
+      "successes": 999,
+      "handoffs": 3,
+      "handoffs_in_time": 3,
+      "no_crossing": 0,
+      "failed_infeasible": 0,
+      "failed_missed": 1,
+      "infeasible_ticks": 0,
+      "missed_ticks": 87,
+      "success_fraction": 0.999,
+      "failures": [
+        {
+          "seed": 937,
+          "window": [
+            2374,
+            2854
+          ],
+          "infeasible_ticks": 0,
+          "missed_ticks": 87,
+          "custodians": [
+            3
+          ]
+        }
+      ]
+    }
+  }
+}

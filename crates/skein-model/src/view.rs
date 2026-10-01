@@ -4,6 +4,7 @@ use crate::geom::{Vec2, Vec3};
 use crate::mission::{CellGrid, MissionArea, SearchCell, search_cells};
 use crate::msg::{Claim, Dest, Message, NodeId, OperatorInput, PatrolArea, Payload, SlotId};
 use crate::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use crate::radio::RadioParams;
 use crate::rng::{AgentKey, AgentRng};
 use crate::roads::RoadGraph;
 use crate::sensor::Detection;
@@ -244,6 +245,10 @@ pub struct StationView<'a> {
     pub map: PublicMap<'a>,
     pub mission: &'a MissionPublic,
     pub tracking: &'a TrackingParams,
+    /// The radio's parameters (M2 spec §10): the station's own type parameters, with which it
+    /// predicts links between silent drones' last reports. Public parameters only: never the
+    /// engine's links, components or cuts.
+    pub radio: &'a RadioParams,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

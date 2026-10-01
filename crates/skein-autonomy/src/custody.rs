@@ -8,6 +8,7 @@
 
 use crate::DroneAutonomy;
 use crate::auction::{ClaimTable, choose, to_beat};
+use crate::contact::{StationContact, heartbeat};
 use crate::forecast::forecast;
 use crate::observe::{ObsPoint, Planner, los_loss_s};
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
@@ -16,7 +17,7 @@ use crate::track::{Perception, Role, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
-use skein_model::msg::{Claim, Dest, GROUND_STATION, NodeId, Payload, SlotId, TrackId};
+use skein_model::msg::{Claim, Dest, GROUND_STATION, Held, NodeId, Payload, SlotId, TrackId};
 use skein_model::params::{CustodyParams, TrackingParams};
 use skein_model::view::{
     Activity, Alternative, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
@@ -81,6 +82,8 @@ pub struct CustodyBrain {
     updates: u64,
     /// The operator's intent, as last received from the ground station.
     intent: MissionIntent,
+    /// What this drone has heard from the ground station, for its heartbeat.
+    contact: StationContact,
 }
 
 impl CustodyBrain {
@@ -94,6 +97,7 @@ impl CustodyBrain {
             record: DecisionRecord::default(),
             updates: 0,
             intent: MissionIntent::default(),
+            contact: StationContact::default(),
         }
     }
 
@@ -146,6 +150,20 @@ impl CustodyBrain {
             Duty::Search { .. } => None,
             Duty::Custody { slot, .. } | Duty::Handover { slot, .. } => Some(slot),
         }
+    }
+
+    /// The slot this drone holds or hands over, with its own estimate of the track's position.
+    fn held(&self) -> Option<Held> {
+        let (slot, handover) = match self.duty {
+            Duty::Custody { slot, .. } => (slot, false),
+            Duty::Handover { slot, .. } => (slot, true),
+            Duty::Search { .. } => return None,
+        };
+        Some(Held {
+            slot,
+            pos: self.perception.track(slot.track)?.est.pos(),
+            handover,
+        })
     }
 
     fn change(&mut self, tick: u64, reason: Reason) {
@@ -733,6 +751,7 @@ impl DroneAutonomy for CustodyBrain {
         }
         self.perception.step_drone(view);
         self.follow_renames();
+        self.contact.hear(view.inbox);
         self.ingest(view);
         self.rename_claims();
         self.check_duty(view);
@@ -755,13 +774,12 @@ impl DroneAutonomy for CustodyBrain {
         out.motion = Some(self.motion(view));
 
         if view.on_phase(HEARTBEAT_PERIOD_TICKS) {
-            out.outbox.push(Outgoing {
-                to: Dest::Broadcast,
-                payload: Payload::Heartbeat {
-                    pos: view.nav.pos,
-                    vel: view.nav.vel,
-                },
-            });
+            out.outbox.push(heartbeat(
+                view,
+                self.record.activity,
+                self.held(),
+                self.contact,
+            ));
         }
         let lease = TrackingParams::ticks(view.custody.lease_s, view.dt);
         let winners = self.claims.winners(view.tick, lease);

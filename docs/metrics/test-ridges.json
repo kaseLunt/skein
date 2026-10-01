@@ -2,17 +2,17 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "f64487ed6e0c3e11d1630c2e736006bd16b62a4a09c8c20786e0f8bd977cf126",
+  "final_digest": "8dae0c233230919001f6f6c4b0320a6d3ab9e2d223be1858a18bc06d47469e08",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 23580,
-    "messages_delivered": 188608,
+    "messages_sent": 24180,
+    "messages_delivered": 193400,
     "inputs_applied": 0,
-    "bytes_sent": 3445957,
+    "bytes_sent": 3550641,
     "sent_by_node": [
-      0,
+      600,
       3215,
       2563,
       2636,
@@ -23,30 +23,30 @@
       3769
     ],
     "bytes_by_node": [
-      0,
-      476149,
-      365383,
-      377771,
-      394475,
-      470149,
-      372790,
-      418827,
-      570413
+      34660,
+      485437,
+      373367,
+      385901,
+      402801,
+      479365,
+      380862,
+      427439,
+      580809
     ],
     "custody_transfers": 0
   },
   "load": {
     "station": {
-      "messages_per_s": 0.0,
-      "bytes_per_s": 0.0
+      "messages_per_s": 1.0,
+      "bytes_per_s": 57.766666666666666
     },
     "drone_mean": {
       "messages_per_s": 4.9125,
-      "bytes_per_s": 717.9077083333333
+      "bytes_per_s": 732.4960416666667
     },
     "drone_max": {
       "messages_per_s": 6.281666666666666,
-      "bytes_per_s": 950.6883333333334
+      "bytes_per_s": 968.015
     },
     "busiest_drone": 8
   },
@@ -176,6 +176,94 @@
         1
       ]
     },
+    "churn": {
+      "transfers": 0,
+      "per_held_vehicle_minute": 0.0,
+      "rapid": 0,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 0,
+      "chains": 0
+    },
+    "mesh_contact": 0.9990833333333333,
+    "picture_age": {
+      "track": {
+        "samples": 23266,
+        "past_cap": 0,
+        "mean_s": 0.6242413822745637,
+        "p95_s": 0.6,
+        "max_s": 30.0
+      },
+      "heartbeat": {
+        "samples": 48000,
+        "past_cap": 0,
+        "mean_s": 0.549675,
+        "p95_s": 1.0,
+        "max_s": 1.0
+      }
+    },
+    "custody_by_10s": [
+      0.955,
+      1.0,
+      0.995,
+      0.8925,
+      1.0,
+      1.0,
+      0.9975,
+      1.0,
+      1.0,
+      0.9975,
+      0.75,
+      0.75,
+      0.7475,
+      0.7025,
+      0.8775,
+      0.9975,
+      0.885,
+      1.0,
+      0.99,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.99,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.995,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.94,
+      1.0,
+      1.0,
+      1.0,
+      0.9875,
+      0.985,
+      1.0,
+      0.9975,
+      0.8675,
+      0.75,
+      0.75,
+      0.645,
+      0.5,
+      0.6175,
+      0.875,
+      0.9675,
+      1.0,
+      0.9925,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9975,
+      0.96
+    ],
     "vehicles": [
       {
         "vehicle": 0,

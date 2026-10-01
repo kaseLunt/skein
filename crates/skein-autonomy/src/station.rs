@@ -1,22 +1,81 @@
 //! The ground station: builds the operator's picture of its own fleet from heartbeats, fuses the
 //! drones' track reports into the operator picture (M1a) and relays operator intent to the fleet:
 //! patrol areas (M0), and priority watch areas and high-priority tracks (M1c), which it keeps as
-//! one `MissionIntent` and broadcasts whole whenever it changes.
+//! one `MissionIntent` and broadcasts whole whenever it changes. Since M2a it heartbeats at 1 Hz,
+//! so each drone can tell how recently it heard the station; and it knows which drones IT hears
+//! (`Contact`), grouping the silent ones by the links the model predicts between their last
+//! reports (M2 spec §7.2, §9).
 
+use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::mission::MissionIntent;
-use skein_model::msg::{Dest, NodeId, OperatorInput, Payload};
-use skein_model::view::{Outgoing, StationIntents, StationView};
+use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, NodeId, OperatorInput, Payload};
+use skein_model::params::TrackingParams;
+use skein_model::radio;
+use skein_model::view::{Activity, Outgoing, StationIntents, StationView};
 use std::collections::BTreeMap;
 
-/// The latest heartbeat received from one drone.
+/// The latest heartbeat received from one drone: its navigation state at `reported_tick` (the
+/// heartbeat's `sent_tick`), what it was doing, the slot it held and what it had heard from the
+/// station, all as the drone reported them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FleetEntry {
     pub pos: Vec3,
     pub vel: Vec3,
     pub reported_tick: u64,
+    pub activity: Activity,
+    pub held: Option<Held>,
+    pub heard_station: Option<u64>,
+}
+
+/// Whether THE STATION hears a drone (M2 spec §7.2): heard while the latest heartbeat it received
+/// from the drone is at most `radio.contact_s` old, silent after. The station's own knowledge. The
+/// other direction, what a drone has heard from the station, is `contact::StationContact`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Contact {
+    Heard,
+    Silent,
+}
+
+impl FleetEntry {
+    /// Whether the station hears this drone at `now`: heard while `now - reported_tick` is at most
+    /// `contact_ticks`, silent after. It reads only the report's tick, never the drone's link.
+    pub fn contact(&self, now: u64, contact_ticks: u64) -> Contact {
+        if now.saturating_sub(self.reported_tick) > contact_ticks {
+            Contact::Silent
+        } else {
+            Contact::Heard
+        }
+    }
+}
+
+/// The station's link predictions for pairs of silent drones, by (lower id, higher id). A
+/// prediction is reused only for the very positions it was made from, and the terrain and radio are
+/// the run's constants, so it is a pure function of the last reports and cannot change a result.
+/// Each step keeps only the pairs whose drones are both still silent: a drone heard again holds a
+/// new report, and a dropped prediction is only made again. The memo stays out of the snapshot and
+/// the digest: a restored station rebuilds it on demand (M2 spec §11), and two memos always compare
+/// equal.
+#[derive(Clone, Debug, Default)]
+struct LinkMemo(BTreeMap<(NodeId, NodeId), Prediction>);
+
+impl PartialEq for LinkMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Whether the model links two reports, and their positions, lower id first, bit for bit.
+#[derive(Clone, Copy, Debug)]
+struct Prediction {
+    from: [[u64; 3]; 2],
+    linked: bool,
+}
+
+fn bits(p: Vec3) -> [u64; 3] {
+    [p.e.to_bits(), p.n.to_bits(), p.u.to_bits()]
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -25,6 +84,11 @@ pub struct StationBrain {
     patrol_seq: u64,
     picture: Perception,
     intent: MissionIntent,
+    /// Each silent drone's display group (§9), labeled by its lowest member's id; recomputed every
+    /// step from the fleet's reports.
+    groups: BTreeMap<NodeId, NodeId>,
+    #[serde(skip)]
+    memo: LinkMemo,
 }
 
 impl StationBrain {
@@ -47,25 +111,34 @@ impl StationBrain {
         &self.intent
     }
 
+    /// The display groups of the drones the station does not hear (§9): each silent drone, and
+    /// its group's label, the group's lowest id.
+    pub fn silent_groups(&self) -> &BTreeMap<NodeId, NodeId> {
+        &self.groups
+    }
+
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
         self.picture.step_station(view);
         for msg in view.inbox {
-            if let Payload::Heartbeat { pos, vel } = msg.payload
+            if let Payload::Heartbeat(hb) = &msg.payload
+                && msg.from != GROUND_STATION
                 && self
                     .fleet
                     .get(&msg.from)
                     .is_none_or(|e| msg.sent_tick >= e.reported_tick)
             {
-                self.fleet.insert(
-                    msg.from,
-                    FleetEntry {
-                        pos,
-                        vel,
-                        reported_tick: msg.sent_tick,
-                    },
-                );
+                let entry = FleetEntry {
+                    pos: hb.pos,
+                    vel: hb.vel,
+                    reported_tick: msg.sent_tick,
+                    activity: hb.activity,
+                    held: hb.held,
+                    heard_station: hb.heard_station,
+                };
+                self.fleet.insert(msg.from, entry);
             }
         }
+        self.regroup(view);
         let before = self.intent.clone();
         for input in view.operator_inputs {
             match input {
@@ -93,6 +166,76 @@ impl StationBrain {
                 payload: Payload::Intent(self.intent.clone()),
             });
         }
+        // The station heartbeats at 1 Hz on node 0's phase, so a connected drone's `heard_station`
+        // is at most about 1 s old (M2 spec §4.1, D4). It reports the station's ground position,
+        // not its antenna's: the antenna height waits for ruling R7.
+        if view.tick.is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
+            let gs = view.mission.ground_station;
+            let hb = Heartbeat {
+                pos: gs.with_up(view.map.terrain.height_at(gs)),
+                vel: Vec3::ZERO,
+                activity: Activity::Idle,
+                held: None,
+                heard_station: None,
+            };
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Heartbeat(hb),
+            });
+        }
+    }
+
+    /// Single linkage over the silent drones (§9). Two share a group when the model predicts a
+    /// two-way drone link at the noise floor between their last reported positions, over the public
+    /// terrain. Breadth-first in ascending id, so each group is labeled by its lowest id.
+    fn regroup(&mut self, view: &StationView<'_>) {
+        let contact = TrackingParams::ticks(view.radio.contact_s, view.dt);
+        let silent: Vec<NodeId> = self
+            .fleet
+            .iter()
+            .filter(|(_, e)| e.contact(view.tick, contact) == Contact::Silent)
+            .map(|(&id, _)| id)
+            .collect();
+        let mut groups = BTreeMap::new();
+        let mut queue = Vec::new();
+        for &first in &silent {
+            if groups.contains_key(&first) {
+                continue;
+            }
+            groups.insert(first, first);
+            queue.clear();
+            queue.push(first);
+            let mut head = 0;
+            while let Some(&u) = queue.get(head) {
+                head += 1;
+                for &v in &silent {
+                    if !groups.contains_key(&v) && self.predicted_link(u, v, view) {
+                        groups.insert(v, first);
+                        queue.push(v);
+                    }
+                }
+            }
+        }
+        self.memo
+            .0
+            .retain(|(a, b), _| groups.contains_key(a) && groups.contains_key(b));
+        self.groups = groups;
+    }
+
+    /// Whether the model links the last reports of drones `a` and `b` (`radio::drones_linked`),
+    /// through the memo.
+    fn predicted_link(&mut self, a: NodeId, b: NodeId, view: &StationView<'_>) -> bool {
+        let key = (a.min(b), a.max(b));
+        let (lo, hi) = (self.fleet[&key.0].pos, self.fleet[&key.1].pos);
+        let from = [bits(lo), bits(hi)];
+        if let Some(p) = self.memo.0.get(&key)
+            && p.from == from
+        {
+            return p.linked;
+        }
+        let linked = radio::drones_linked(view.map.terrain, lo, hi, view.radio);
+        self.memo.0.insert(key, Prediction { from, linked });
+        linked
     }
 
     /// High priority follows a track through this step's renames in the operator picture, and
@@ -111,5 +254,77 @@ impl StationBrain {
         for id in high {
             self.intent.set_high(id, true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skein_model::geom::Vec2;
+    use skein_model::mission::CellGrid;
+    use skein_model::msg::{Message, PatrolArea};
+    use skein_model::radio::RadioParams;
+    use skein_model::roads::RoadGraph;
+    use skein_model::terrain::Terrain;
+    use skein_model::view::{MissionPublic, PublicMap};
+
+    #[test]
+    fn the_memo_keeps_only_pairs_of_silent_drones_and_empties_once_all_are_heard() {
+        // On flat ground, 1 and 2 are 2 km apart and 3 is 22 km off; all fall silent after tick 60
+        // and are then heard again in turn.
+        let terrain = Terrain::from_heights("flat", 2, 2, 30_000.0, vec![0.0; 4]).unwrap();
+        let roads = RoadGraph::empty();
+        let c = Vec2::new(15_000.0, 15_000.0);
+        let area = PatrolArea {
+            center: c,
+            radius: 1000.0,
+        };
+        let grid = CellGrid::covering(30_000.0, 30_000.0, 1000.0);
+        let mission = MissionPublic::new(c, area, Vec::new(), grid);
+        let (tracking, radio) = (TrackingParams::default(), RadioParams::default());
+        let beat = |from, sent_tick, e| Message {
+            from,
+            seq: 0,
+            to: Dest::Broadcast,
+            sent_tick,
+            payload: Payload::Heartbeat(Heartbeat {
+                pos: Vec3::new(e, 1000.0, 250.0),
+                vel: Vec3::ZERO,
+                activity: Activity::Search,
+                held: None,
+                heard_station: None,
+            }),
+        };
+        // One station step; the memo's pairs after it.
+        let step = |s: &mut StationBrain, tick: u64, inbox: &[Message]| {
+            let map = PublicMap {
+                terrain: &terrain,
+                roads: &roads,
+            };
+            let view = StationView {
+                tick,
+                dt: 0.1,
+                inbox,
+                operator_inputs: &[],
+                map,
+                mission: &mission,
+                tracking: &tracking,
+                radio: &radio,
+            };
+            s.decide(&view, &mut StationIntents::default());
+            s.memo.0.keys().copied().collect::<Vec<_>>()
+        };
+        let mut s = StationBrain::default();
+        let first = [
+            beat(1, 10, 1000.0),
+            beat(2, 10, 3000.0),
+            beat(3, 10, 25_000.0),
+        ];
+        assert!(step(&mut s, 11, &first).is_empty());
+        assert_eq!(step(&mut s, 70, &[]), [(1, 2), (1, 3), (2, 3)]);
+        assert_eq!(s.silent_groups(), &BTreeMap::from([(1, 1), (2, 1), (3, 3)]));
+        assert_eq!(step(&mut s, 71, &[beat(2, 70, 3000.0)]), [(1, 3)]);
+        let rest = [beat(1, 71, 1000.0), beat(3, 71, 25_000.0)];
+        assert!(step(&mut s, 72, &rest).is_empty(), "every drone is heard");
     }
 }

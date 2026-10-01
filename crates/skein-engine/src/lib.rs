@@ -5,6 +5,7 @@ pub mod evaluator;
 pub mod frame;
 pub mod handoff;
 pub mod kinematics;
+pub mod links;
 pub mod query;
 pub mod scenario;
 pub mod sensing;
@@ -15,6 +16,8 @@ pub mod vehicles;
 
 pub use scenario::{Scenario, ScenarioBundle, ScenarioError};
 pub use sim::{Sim, SimError};
+/// The drones' heartbeat period, for tools without an autonomy dependency (`skein check-contact`).
+pub use skein_autonomy::HEARTBEAT_PERIOD_TICKS;
 
 /// Engine version reported to the UI and recorded with sessions.
 pub const ENGINE_VERSION: &str = env!("CARGO_PKG_VERSION");

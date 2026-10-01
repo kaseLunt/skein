@@ -206,6 +206,16 @@ impl Terrain {
         south + (north - south) * ty
     }
 
+    /// The height of the grid sample nearest `p`, clamped to the tile: the radio profile's terrain
+    /// (M2 spec §3.2). On the clamped, non-negative domain, `(x + 0.5) as u32` is `x.round()` with no
+    /// software call, which matters in the hottest loop the model has. The one exception is the
+    /// double just below 0.5, whose sum rounds to 1: it takes sample 1, not 0, deterministically.
+    pub fn nearest_height(&self, p: Vec2) -> f64 {
+        let c = ((p.e / self.cell).clamp(0.0, f64::from(self.cols - 1)) + 0.5) as u32;
+        let r = ((p.n / self.cell).clamp(0.0, f64::from(self.rows - 1)) + 0.5) as u32;
+        self.sample(c, r)
+    }
+
     /// Unit surface normal from central differences.
     pub fn normal_at(&self, p: Vec2) -> Vec3 {
         let d = self.cell;
@@ -413,6 +423,30 @@ mod tests {
         let wall = Terrain::from_heights("wall", 21, 21, 10.0, h).unwrap();
         assert!(!wall.line_of_sight(Vec3::new(0.0, 100.0, 10.0), Vec3::new(200.0, 100.0, 10.0)));
         assert!(wall.line_of_sight(Vec3::new(0.0, 100.0, 150.0), Vec3::new(200.0, 100.0, 150.0)));
+    }
+
+    #[test]
+    fn nearest_height_takes_the_closest_sample_and_clamps() {
+        let t = Terrain::from_heights(
+            "3x3",
+            3,
+            3,
+            10.0,
+            vec![0.0, 1.0, 2.0, 10.0, 11.0, 12.0, 20.0, 21.0, 22.0],
+        )
+        .unwrap();
+        assert_eq!(t.nearest_height(Vec2::new(14.0, 6.0)), 11.0);
+        assert_eq!(
+            t.nearest_height(Vec2::new(15.0, 25.0)),
+            22.0,
+            "a half rounds up, as f64::round does here"
+        );
+        assert_eq!(t.nearest_height(Vec2::new(-5.0, -5.0)), 0.0);
+        assert_eq!(
+            t.nearest_height(Vec2::new(24.0, 6.0)),
+            12.0,
+            "east picks the column, north the row"
+        );
     }
 
     proptest! {

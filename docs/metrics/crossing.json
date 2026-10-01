@@ -2,47 +2,47 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "eed92db7b4980ea4e1f6fa47122e98d0ee857b1c36d4d5b4ab3a0a7d63990477",
+  "final_digest": "b09862b26949cc1e37bf5d39d0d25a581367398610985e0249f8eec107187b8c",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 15589,
-    "messages_delivered": 93528,
+    "messages_sent": 16243,
+    "messages_delivered": 97446,
     "inputs_applied": 0,
-    "bytes_sent": 1696036,
+    "bytes_sent": 1834013,
     "sent_by_node": [
-      0,
-      2147,
-      2645,
-      2752,
-      2059,
-      2985,
-      3001
+      600,
+      1802,
+      2999,
+      2970,
+      1887,
+      2983,
+      3002
     ],
     "bytes_by_node": [
-      0,
-      205435,
-      289350,
-      309507,
-      195955,
-      346646,
-      349143
+      34660,
+      164058,
+      367459,
+      361805,
+      171702,
+      365596,
+      368733
     ],
-    "custody_transfers": 14
+    "custody_transfers": 4
   },
   "load": {
     "station": {
-      "messages_per_s": 0.0,
-      "bytes_per_s": 0.0
+      "messages_per_s": 1.0,
+      "bytes_per_s": 57.766666666666666
     },
     "drone_mean": {
-      "messages_per_s": 4.330277777777778,
-      "bytes_per_s": 471.12111111111113
+      "messages_per_s": 4.345277777777778,
+      "bytes_per_s": 499.8202777777778
     },
     "drone_max": {
-      "messages_per_s": 5.001666666666667,
-      "bytes_per_s": 581.905
+      "messages_per_s": 5.003333333333333,
+      "bytes_per_s": 614.555
     },
     "busiest_drone": 6
   },
@@ -53,11 +53,11 @@
         "max_age_s": 5.0
       }
     },
-    "custody_fraction": 0.976,
+    "custody_fraction": 0.98175,
     "custody_by_rule": [
       {
         "rule": "ThreeSigma",
-        "custody_fraction": 0.9792083333333333
+        "custody_fraction": 0.98175
       },
       {
         "rule": {
@@ -65,7 +65,7 @@
             "max_age_s": 5.0
           }
         },
-        "custody_fraction": 0.976
+        "custody_fraction": 0.98175
       },
       {
         "rule": {
@@ -73,7 +73,7 @@
             "max_age_s": 10.0
           }
         },
-        "custody_fraction": 0.9792083333333333
+        "custody_fraction": 0.98175
       },
       {
         "rule": {
@@ -81,7 +81,7 @@
             "max_sigma_m": 25.0
           }
         },
-        "custody_fraction": 0.9732083333333333
+        "custody_fraction": 0.98175
       },
       {
         "rule": {
@@ -89,7 +89,7 @@
             "max_sigma_m": 50.0
           }
         },
-        "custody_fraction": 0.9777916666666666
+        "custody_fraction": 0.98175
       }
     ],
     "time_to_first_detection": {
@@ -98,40 +98,40 @@
       "mean_s": 0.0,
       "max_s": 0.0
     },
-    "breaks": 53,
-    "id_changes": 41,
-    "swaps": 31,
-    "crowded_swaps": 31,
+    "breaks": 39,
+    "id_changes": 35,
+    "swaps": 25,
+    "crowded_swaps": 25,
     "nees_steady": {
-      "samples": 414,
-      "mean": 2.0201575477260807,
+      "samples": 418,
+      "mean": 1.9243199874270496,
       "bounds": [
-        3.7321474775304937,
-        4.277002530563502
+        3.733410067346911,
+        4.275652392500355
       ],
-      "mean_position": 1.4518732769740879,
+      "mean_position": 1.4363390718508828,
       "bounds_position": [
-        1.8119576295532265,
-        2.1971911504586017
+        1.8128373398085649,
+        2.1962239153485847
       ]
     },
     "nees_maneuvering": {
-      "samples": 56,
-      "mean": 3.2056132088906915,
+      "samples": 55,
+      "mean": 2.9489132440494736,
       "bounds": [
-        3.2935246279432553,
-        4.774062028844142
+        3.2874487041457545,
+        4.781365558161345
       ],
-      "mean_position": 2.076256119219608,
+      "mean_position": 1.688473214072128,
       "bounds_position": [
-        1.5106830998067675,
-        2.556836416700862
+        1.5065754918936243,
+        2.5621691660321657
       ]
     },
     "position_error_m": {
-      "samples": 23424,
-      "mean": 5.099650008832636,
-      "max": 64.74828297541207,
+      "samples": 23562,
+      "mean": 3.729867098886802,
+      "max": 31.93437391934075,
       "edges": [
         5.0,
         10.0,
@@ -141,19 +141,19 @@
         200.0
       ],
       "counts": [
-        13804,
-        7819,
-        1660,
-        129,
-        12,
+        18253,
+        4792,
+        485,
+        32,
+        0,
         0,
         0
       ]
     },
     "track_age_s": {
-      "samples": 23602,
-      "mean": 0.3743030251673607,
-      "max": 8.9,
+      "samples": 23678,
+      "mean": 0.3140299011740875,
+      "max": 1.8,
       "edges": [
         1.0,
         2.0,
@@ -163,67 +163,155 @@
         30.0
       ],
       "counts": [
-        23303,
-        102,
-        117,
-        80,
+        23648,
+        30,
+        0,
+        0,
         0,
         0,
         0
       ]
     },
+    "churn": {
+      "transfers": 4,
+      "per_held_vehicle_minute": 0.10185892538833714,
+      "rapid": 0,
+      "sub_second": 0,
+      "same_tick": 0,
+      "flips": 0,
+      "chains": 0
+    },
+    "mesh_contact": 0.9989166666666667,
+    "picture_age": {
+      "track": {
+        "samples": 23678,
+        "past_cap": 0,
+        "mean_s": 0.31402990117408563,
+        "p95_s": 0.5,
+        "max_s": 1.8
+      },
+      "heartbeat": {
+        "samples": 36000,
+        "past_cap": 0,
+        "mean_s": 0.5496694444444444,
+        "p95_s": 1.0,
+        "max_s": 1.0
+      }
+    },
+    "custody_by_10s": [
+      0.7125,
+      0.9125,
+      0.96,
+      1.0,
+      1.0,
+      1.0,
+      0.9775,
+      0.9675,
+      1.0,
+      1.0,
+      0.96,
+      1.0,
+      0.9875,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.98,
+      0.9875,
+      1.0,
+      1.0,
+      1.0,
+      0.9775,
+      0.7525,
+      0.9525,
+      1.0,
+      1.0,
+      0.995,
+      1.0,
+      1.0,
+      0.995,
+      0.99,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9975,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      1.0,
+      0.9925,
+      0.9675,
+      1.0,
+      0.9875,
+      0.9575,
+      0.98,
+      1.0,
+      0.9375,
+      0.9775
+    ],
     "vehicles": [
       {
         "vehicle": 0,
-        "custody_fraction": 0.9821666666666666,
+        "custody_fraction": 0.9788333333333333,
         "first_in_area_s": 0.1,
         "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.8,
-        "breaks": 12,
-        "id_changes": 10,
+        "breaks": 10,
+        "id_changes": 8,
         "swaps": 7,
         "crowded_fraction": 0.13866666666666666,
         "crowded_swaps": 7
       },
       {
         "vehicle": 1,
-        "custody_fraction": 0.9931666666666666,
+        "custody_fraction": 0.9948333333333333,
         "first_in_area_s": 0.1,
         "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.5,
-        "breaks": 7,
-        "id_changes": 13,
-        "swaps": 10,
+        "breaks": 5,
+        "id_changes": 7,
+        "swaps": 5,
         "crowded_fraction": 0.07183333333333333,
-        "crowded_swaps": 10
+        "crowded_swaps": 5
       },
       {
         "vehicle": 2,
-        "custody_fraction": 0.9686666666666667,
+        "custody_fraction": 0.9785,
         "first_in_area_s": 0.1,
         "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.6000000000000001,
-        "breaks": 21,
-        "id_changes": 10,
+        "breaks": 14,
+        "id_changes": 13,
         "swaps": 8,
         "crowded_fraction": 0.23516666666666666,
         "crowded_swaps": 8
       },
       {
         "vehicle": 3,
-        "custody_fraction": 0.96,
+        "custody_fraction": 0.9748333333333333,
         "first_in_area_s": 0.1,
         "time_to_first_detection_s": 0.0,
         "first_detection_s": 0.1,
         "first_held_s": 0.7000000000000001,
-        "breaks": 13,
-        "id_changes": 8,
-        "swaps": 6,
+        "breaks": 10,
+        "id_changes": 7,
+        "swaps": 5,
         "crowded_fraction": 0.12566666666666668,
-        "crowded_swaps": 6
+        "crowded_swaps": 5
       }
     ]
   }
