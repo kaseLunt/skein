@@ -26,8 +26,8 @@ import {
   unheldTracks,
 } from './hudMath';
 
-/** An operator track with identity (origin, seq); other fields fixed (TRACK_STRIDE 13, one slot). */
-const track = (origin: number, seq: number) => [origin, seq, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1];
+/** An operator track with identity (origin, seq); other fields fixed (TRACK_STRIDE 14, one slot, no number). */
+const track = (origin: number, seq: number) => [origin, seq, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1, 0];
 
 /** The evaluator's custody rule as the engine reports it (`viewConfig`): `CUSTODY_RULE` and the 3σ gate. */
 const RULE: CustodyView = { rule: { MaxAge: { max_age_s: 5 } }, gate_sigma: 3 };

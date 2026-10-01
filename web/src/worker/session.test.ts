@@ -8,7 +8,7 @@ const input = (e: number): OperatorInput => ({ SetPatrolArea: { center: { e, n: 
 
 const confirmed = (tick: number, seq: number): SimEvent => ({
   tick,
-  kind: { TrackConfirmed: { track: { origin: 1, seq } } },
+  kind: { TrackConfirmed: { track: { origin: 1, seq }, number: 1 } },
 });
 
 describe('EventLog', () => {

@@ -151,4 +151,16 @@ describe('the engine contract', () => {
     expect(() => decodeActivity('Loiter')).toThrow('activity should be one of Idle, Patrol');
     expect(() => decodeAlternative({ Relay: {} })).toThrow('alternative should be one of Hold, Search');
   });
+
+  test('track events carry their station numbers; the drone query names its tracks by them (F38)', () => {
+    const kinds = decodeEvents(fixture('events.json')).map((e) => e.kind);
+    expect(kinds.find((k) => 'TrackConfirmed' in k)).toEqual({ TrackConfirmed: { track: { origin: 12, seq: 3 }, number: 39 } });
+    expect(kinds.find((k) => 'TrackDropped' in k)).toEqual({ TrackDropped: { track: { origin: 7, seq: 1 }, number: 41 } });
+    expect(kinds.find((k) => 'TrackRenamed' in k)).toEqual({
+      TrackRenamed: { old: { origin: 7, seq: 1 }, new: { origin: 12, seq: 3 }, number: 39, retired: 41 },
+    });
+    expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, null]);
+    expect(decodeDroneInfo(fixture('drone-info.json')).numbers).toEqual([{ track: { origin: 12, seq: 3 }, number: 39 }]);
+    expect(decodeViewConfig(fixture('view-config.json')).forecast_s).toBe(20);
+  });
 });

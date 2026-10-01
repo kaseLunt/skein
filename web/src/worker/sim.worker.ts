@@ -1,6 +1,6 @@
 import init, { WasmSim } from '../wasm/pkg/skein_wasm';
 import { decodeDroneInfo, decodeDroneView, decodeViewConfig } from '../transport/decode';
-import { type Frame, strideMismatches } from '../transport/frame';
+import { type Frame, TRAIL_STRIDE, strideMismatches, trailDue } from '../transport/frame';
 import type { DroneViewResult, LoadStage, SessionInfo } from '../transport/types';
 import { LOOK_AHEAD_OFF_NOTICE, buildEngines, freeEngines } from './engines';
 import { loadScenario, sessionTerrain, withFileUrl } from './load';
@@ -44,6 +44,8 @@ let failed = false;
 const held: ToWorker[] = [];
 const pacer = new Pacer(performance.now());
 let looping = false;
+/** The trail layer's newest-sample tick as last posted (−1: none since the start); see `trailDue`. */
+let lastTrailTick = -1;
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const post = (msg: FromWorker, transfer: Transferable[] = []) => scope.postMessage(msg, transfer);
@@ -56,6 +58,9 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
   const t = timeline!;
   // Logged first, so the horizon the frame carries covers every event it sends.
   const events = t.takeEvents();
+  const trailTick = s.trailTick();
+  const trailData = trailDue(lastTrailTick, trailTick, ticksStepped) ? s.trails() : null;
+  if (trailData) lastTrailTick = trailTick;
   const frame: Frame = {
     tick: t.tick,
     drones: s.drones(),
@@ -63,6 +68,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     fleet: s.fleetPicture(),
     tracks: s.operatorTracks(),
     links: s.custodyLinks(),
+    ...(trailData ? { trail: { tick: trailTick, rows: trailData.length / TRAIL_STRIDE, data: trailData } } : {}),
     events,
     stats: { stepMs, ticksStepped, droneMessages: s.droneMessagesSent(), preview, at, horizon: t.events.horizon },
   };
@@ -73,6 +79,7 @@ function postFrame(stepMs: number, ticksStepped: number, preview: boolean): void
     frame.fleet.buffer,
     frame.tracks.buffer,
     frame.links.buffer,
+    ...(trailData ? [trailData.buffer] : []),
   ] as ArrayBuffer[];
   post({ type: 'frame', frame }, buffers);
 }
@@ -214,6 +221,7 @@ async function start(msg: Extract<ToWorker, { type: 'start' }>): Promise<void> {
     const budget = msg.options.snapshotBudgetBytes ?? snapshotBudget((navigator as { deviceMemory?: number }).deviceMemory);
     timeline = new Timeline(s, duration, out, () => performance.now(), a, budget);
     failed = false;
+    lastTrailTick = -1;
     const terrain = sessionTerrain(loaded);
     const session: SessionInfo = {
       // The search grid and sensor limits as the engine resolved them.

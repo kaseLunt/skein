@@ -33,7 +33,7 @@ export class FakeEngine implements Engine {
       this.events.push({ tick: t, kind: { OperatorInput: JSON.parse(p.json) } });
     }
     this.s.pending = this.s.pending.filter((q) => q.tick !== t);
-    if (t % 7 === 0) this.events.push({ tick: t, kind: { TrackConfirmed: { track: { origin: this.s.applied.length, seq: t } } } });
+    if (t % 7 === 0) this.events.push({ tick: t, kind: { TrackConfirmed: { track: { origin: this.s.applied.length, seq: t }, number: t } } });
   }
 
   snapshot(): Uint8Array {

@@ -7,11 +7,11 @@
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
 use skein_engine::frame::activity_code;
 use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
-use skein_engine::sim::{DroneInfo, Event, EventKind};
+use skein_engine::sim::{DroneInfo, Event, EventKind, TrackNumber};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, OperatorInput, PatrolArea, SlotId, TrackId};
-use skein_model::params::{SearchParams, SensorParams};
+use skein_model::params::{CustodyParams, SearchParams, SensorParams};
 use skein_model::sensor::TARGET_HEIGHT_M;
 use skein_model::view::{Activity, Alternative, DecisionRecord, MotionCommand, Reason};
 
@@ -58,18 +58,31 @@ fn events() -> Vec<Event> {
     let mut kinds: Vec<EventKind> = inputs().into_iter().map(EventKind::OperatorInput).collect();
     kinds.extend([
         EventKind::ClearanceGuard { drone: 4 },
-        EventKind::TrackConfirmed { track: T },
-        EventKind::TrackDropped { track: U },
-        EventKind::TrackRenamed { old: U, new: T },
+        EventKind::TrackConfirmed {
+            track: T,
+            number: 39,
+        },
+        EventKind::TrackDropped {
+            track: U,
+            number: 41,
+        },
+        EventKind::TrackRenamed {
+            old: U,
+            new: T,
+            number: 39,
+            retired: Some(41),
+        },
         EventKind::Custody {
             drone: 12,
             track: T,
             from: Some(7),
+            number: Some(39),
         },
         EventKind::Custody {
             drone: 7,
             track: U,
             from: None,
+            number: None,
         },
     ]);
     for k in &kinds {
@@ -230,6 +243,10 @@ fn drone_info() -> DroneInfo {
             speed: 20.0,
         }),
         footprint: vec![4509, 4510, 4611],
+        numbers: vec![TrackNumber {
+            track: T,
+            number: 39,
+        }],
     }
 }
 
@@ -281,6 +298,7 @@ fn view_config() -> ViewConfig {
             rule: CUSTODY_RULE,
             gate_sigma: CUSTODY_GATE.sqrt(),
         },
+        forecast_s: CustodyParams::default().horizon_s,
     }
 }
 

@@ -74,6 +74,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'viewDrone',
   'droneInfo',
   'viewResult',
+  // The Trails layer draws it (M1.5b Task 8).
+  'trails',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

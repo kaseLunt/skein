@@ -1,6 +1,8 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
-use skein_engine::frame::{DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, VEHICLE_STRIDE};
+use skein_engine::frame::{
+    DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE,
+};
 use skein_engine::scenario::ScenarioBundle;
 use skein_engine::sim::Sim;
 use skein_model::msg::{OperatorInput, ScheduledInput};
@@ -45,7 +47,7 @@ impl WasmSim {
     #[wasm_bindgen(js_name = frameStrides)]
     pub fn frame_strides() -> String {
         format!(
-            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE}}}"#
+            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE},"trail":{TRAIL_STRIDE}}}"#
         )
     }
 
@@ -166,6 +168,18 @@ impl WasmSim {
         js_sys::Float32Array::from(self.scratch.as_slice())
     }
 
+    /// Each operator track's last 60 s, in the track layer's order (M1.5 notes §2.3).
+    pub fn trails(&mut self) -> js_sys::Float32Array {
+        self.sim.write_trails(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    /// The tick of the trail layer's newest sample; 0 before the first.
+    #[wasm_bindgen(js_name = trailTick)]
+    pub fn trail_tick(&self) -> u32 {
+        u32::try_from(self.sim.trail_tick()).unwrap_or(u32::MAX)
+    }
+
     #[wasm_bindgen(js_name = drainEventsJson)]
     pub fn drain_events_json(&mut self) -> String {
         serde_json::to_string(&self.sim.drain_events()).unwrap_or_else(|_| "[]".to_owned())
@@ -211,7 +225,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 13, "link": 4 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121 })
         );
     }
 }

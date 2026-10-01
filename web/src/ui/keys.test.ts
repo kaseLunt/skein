@@ -83,7 +83,7 @@ describe('the operator input keys (spec §7.5)', () => {
 });
 
 describe('the event keys say where they land, in the timeline, not over the stage (C6)', () => {
-  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3 } } }];
+  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: null } } }];
   beforeEach(() => {
     const session = { tickHz: 10, durationTicks: 12_000 } as unknown as SessionInfo;
     useStore.setState({ session, transport: null, curr: frameWith(100, false), seekTo: null, seekSince: null, events, horizon: 1000, toast: null, jumpNote: null });

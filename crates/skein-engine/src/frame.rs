@@ -6,6 +6,7 @@ use crate::sim::Sim;
 use crate::vehicles;
 use skein_autonomy::Duty;
 use skein_autonomy::custody::track_priority;
+use skein_autonomy::ledger::TRAIL_SAMPLES;
 use skein_model::msg::TrackId;
 use skein_model::view::Activity;
 
@@ -18,12 +19,13 @@ pub const VEHICLE_STRIDE: usize = 6;
 /// `id, e, n, u, age_s` — the ground station's picture of its fleet: each drone's last heartbeat,
 /// dead-reckoned to the current tick with the heartbeat's velocity, and the heartbeat's age.
 pub const FLEET_STRIDE: usize = 5;
-/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots` — the operator picture: the
-/// ground station's tracks in identity order, with the position covariance (m²), the age since
-/// the last contributing measurement (s), 1 when the operator set the track to high priority, and
-/// the custody slots it has (1 or 2) by the drones' own rule (`track_priority`) applied to the
-/// station's intent and estimate. `u` is the terrain height under the track.
-pub const TRACK_STRIDE: usize = 13;
+/// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number` — the operator
+/// picture: the ground station's tracks in identity order, with the position covariance (m²), the
+/// age since the last contributing measurement (s), 1 when the operator set the track to high
+/// priority, the custody slots it has (1 or 2) by the drones' own rule (`track_priority`) applied
+/// to the station's intent and estimate, and its station number (M1.5 notes §2.3; exact in f32).
+/// `u` is the terrain height under the track.
+pub const TRACK_STRIDE: usize = 14;
 /// `drone, origin, seq, kind` — custody links (spec §7.2): each drone holding a slot, and the
 /// operator track it holds, in drone order. `kind` is 0 for custody and 1 while handing over
 /// (make-before-break), so both links show during a handoff.
@@ -31,6 +33,10 @@ pub const LINK_STRIDE: usize = 4;
 /// A custodian's own track links to the operator track nearest the custodian's estimate within
 /// this distance, m; identity breaks only exact ties, since identities can collide across nodes.
 pub const LINK_MATCH_M: f64 = 100.0;
+/// `number, e0, n0, …, e59, n59` — each operator track's last 60 s from the ground station's
+/// ledger (M1.5 notes §2.3), in the track layer's order: samples newest first, the newest at
+/// `Sim::trail_tick`, NaN where there is none.
+pub const TRAIL_STRIDE: usize = 1 + 2 * TRAIL_SAMPLES;
 
 /// A decision record's activity as the drone layer codes it. The web app's one code table
 /// (`ACTIVITY_CODE` in `web/src/transport/frame.ts`) is checked against these through the web
@@ -89,6 +95,7 @@ impl Sim {
         let terrain = &self.bundle().terrain;
         let custody = &self.bundle().scenario.custody;
         let intent = self.state.station.intent();
+        let ledger = self.state.station.ledger();
         for t in self.operator_picture() {
             let p = t.est.pos();
             let age_s = now.saturating_sub(t.meas_tick) as f64 * DT;
@@ -110,8 +117,28 @@ impl Sim {
                 age_s as f32,
                 f32::from(u8::from(intent.is_high(t.id))),
                 f32::from(slots),
+                ledger.number(t.id).map_or(0.0, |n| n as f32),
             ]);
         }
+    }
+
+    /// The trail layer (`TRAIL_STRIDE`), one row per operator track in the track layer's order.
+    pub fn write_trails(&self, out: &mut Vec<f32>) {
+        out.clear();
+        let ledger = self.state.station.ledger();
+        for t in self.operator_picture() {
+            let number = ledger.number(t.id).unwrap_or(0);
+            out.push(number as f32);
+            let trail = ledger.trail(number);
+            for k in 0..TRAIL_SAMPLES {
+                out.extend_from_slice(&trail.get(k).copied().unwrap_or([f32::NAN; 2]));
+            }
+        }
+    }
+
+    /// The tick of the trail layer's newest sample; 0 before the first.
+    pub fn trail_tick(&self) -> u64 {
+        self.state.station.ledger().trail_tick()
     }
 
     /// The operator track a custodian's held track (`own`, estimated at `pos`) links to: the one
@@ -226,9 +253,50 @@ mod tests {
         assert_eq!(t[10], ((s.tick() - first.meas_tick) as f64 * DT) as f32);
         assert_eq!(t[11], 0.0); // nobody set it to high priority
         assert_eq!(t[12], 1.0); // the test world has no area of priority 2: one slot
+        assert_eq!(
+            t[13],
+            s.state.station.ledger().number(first.id).unwrap() as f32,
+            "its station number"
+        );
         // Identities ascend, so the web app can match tracks between frames in one pass.
         let ids: Vec<(f32, f32)> = t.chunks(TRACK_STRIDE).map(|c| (c[0], c[1])).collect();
         assert!(ids.windows(2).all(|w| w[0] < w[1]));
+    }
+
+    #[test]
+    fn each_operator_track_carries_its_station_number_and_its_trail() {
+        let mut s = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        for _ in 0..905 {
+            s.step();
+        }
+        let (mut t, mut tr) = (Vec::new(), Vec::new());
+        s.write_operator_tracks(&mut t);
+        s.write_trails(&mut tr);
+        let ledger = s.state.station.ledger();
+        assert_eq!(s.trail_tick(), 900);
+        assert_eq!(tr.len(), s.operator_picture().len() * TRAIL_STRIDE);
+        for ((row, trail), track) in t
+            .chunks(TRACK_STRIDE)
+            .zip(tr.chunks(TRAIL_STRIDE))
+            .zip(s.operator_picture())
+        {
+            let number = ledger
+                .number(track.id)
+                .expect("every picture track has a number");
+            assert_eq!((row[13], trail[0]), (number as f32, number as f32));
+            let own = ledger.trail(number);
+            for k in 0..TRAIL_SAMPLES {
+                let (e, n) = (trail[1 + 2 * k], trail[2 + 2 * k]);
+                match own.get(k) {
+                    Some(p) => assert_eq!([e, n], *p),
+                    None => assert!(e.is_nan() && n.is_nan()),
+                }
+            }
+        }
+        assert!(
+            t.chunks(TRACK_STRIDE).any(|row| row[13] > 1.0),
+            "numbers were given"
+        );
     }
 
     #[test]

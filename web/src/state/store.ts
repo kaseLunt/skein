@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
-import type { Frame } from '../transport/frame';
+import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
@@ -45,6 +45,8 @@ export interface SkeinState {
   error: string | null;
   prev: Frame | null;
   curr: Frame | null;
+  /** The latest trail layer a frame brought (build notes §2.3), kept until another arrives; null until the first. */
+  trails: TrailLayer | null;
   prevAt: number;
   currAt: number;
   rate: number;
@@ -164,6 +166,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   error: null,
   prev: null,
   curr: null,
+  trails: null,
   prevAt: 0,
   currAt: 0,
   rate: RATES[2],
@@ -274,6 +277,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       prevAt: snap ? now : currAt,
       curr: frame,
       currAt: now,
+      ...(frame.trail ? { trails: frame.trail } : {}),
       events: log,
       // The worker's own: a seek that promoted look-ahead ticks can land behind it (M-1).
       horizon: frame.stats.horizon,
@@ -304,7 +308,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
+    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

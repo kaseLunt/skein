@@ -111,8 +111,9 @@ function poisoned(tick: number, ticksStepped = 1): Frame {
     drones: new Float32Array([...drone, ...drone, ...drone]),
     // The station's fleet picture of drones 1–3, at sentinel positions.
     fleet: new Float32Array([1, S[0], S[1], S[2], S[0], 2, S[1], S[2], S[0], S[1], 3, S[2], S[0], S[1], S[2]]),
-    // Two station tracks, identities 777.1 and 778.1, every field a sentinel, the slot count too.
-    tracks: new Float32Array([777, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], S[2], 1, S[0], 778, 1, ...Array<number>(11).fill(S[1])]),
+    // Two station tracks, identities 777.1 and 778.1, every field a sentinel, the slot count and the
+    // station number too (pre-flight M1: S[0] for 777.1, S[1] for 778.1).
+    tracks: new Float32Array([777, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], S[2], 1, S[0], S[0], 778, 1, ...Array<number>(12).fill(S[1])]),
     // The station resolves drone 2's custody to its track 777.1.
     links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1]),
     // A true vehicle, held by 777.1 under the evaluator's rule.

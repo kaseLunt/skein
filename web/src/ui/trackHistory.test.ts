@@ -6,12 +6,12 @@ const t = (origin: number, seq: number) => ({ origin, seq });
 
 describe('trackHistory', () => {
   const events: SimEvent[] = [
-    { tick: 100, kind: { TrackConfirmed: { track: t(7, 1) } } },
-    { tick: 120, kind: { Custody: { drone: 7, track: t(7, 1), from: null } } },
-    { tick: 130, kind: { TrackConfirmed: { track: t(9, 0) } } },
-    { tick: 300, kind: { TrackRenamed: { old: t(7, 1), new: t(3, 4) } } },
-    { tick: 420, kind: { Custody: { drone: 12, track: t(3, 4), from: 7 } } },
-    { tick: 450, kind: { Custody: { drone: 5, track: t(9, 0), from: null } } },
+    { tick: 100, kind: { TrackConfirmed: { track: t(7, 1), number: 1 } } },
+    { tick: 120, kind: { Custody: { drone: 7, track: t(7, 1), from: null, number: null } } },
+    { tick: 130, kind: { TrackConfirmed: { track: t(9, 0), number: 1 } } },
+    { tick: 300, kind: { TrackRenamed: { old: t(7, 1), new: t(3, 4), number: 1, retired: null } } },
+    { tick: 420, kind: { Custody: { drone: 12, track: t(3, 4), from: 7, number: null } } },
+    { tick: 450, kind: { Custody: { drone: 5, track: t(9, 0), from: null, number: null } } },
   ];
 
   test('follows the track back through its renames, newest first', () => {

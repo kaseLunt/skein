@@ -25,7 +25,7 @@ function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview 
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
   tick,
-  kind: { TrackRenamed: { old: t(...from), new: t(...to) } },
+  kind: { TrackRenamed: { old: t(...from), new: t(...to), number: 1, retired: null } },
 });
 
 describe('followRenames', () => {
@@ -77,7 +77,7 @@ describe('the store', () => {
     // A fast drag forward restores the look-ahead's snapshot at 3,000, whose ticks join the
     // timeline; its preview is owed, and within 17 ms the drag comes back to 1,500. The owed frame
     // is the landing at 1,500, with the events promoted up to 3,000 and the worker's horizon.
-    const promoted = { tick: 2950, kind: { TrackConfirmed: { track: t(4, 2) } } };
+    const promoted = { tick: 2950, kind: { TrackConfirmed: { track: t(4, 2), number: 1 } } };
     s.receiveFrame(frame(1500, [promoted], 0, false, 3000), 200);
     // The strip's band reaches every mark it draws.
     expect(useStore.getState().horizon).toBe(3000);
@@ -502,4 +502,16 @@ describe('the store', () => {
     s.select({ kind: 'drone', id: 6 });
     expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
   });
+});
+
+test('the trail layer is kept until a frame brings another; a new session drops it (build notes §2.3)', () => {
+  const layer = (tick: number) => ({ tick, rows: 0, data: new Float32Array(0) });
+  const s = useStore.getState();
+  s.receiveFrame({ ...frame(100), trail: layer(100) }, 0);
+  s.receiveFrame(frame(103), 16);
+  expect(useStore.getState().trails?.tick).toBe(100);
+  s.receiveFrame({ ...frame(110), trail: layer(110) }, 32);
+  expect(useStore.getState().trails?.tick).toBe(110);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().trails).toBeNull();
 });

@@ -557,10 +557,10 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
     const s = window.__skeinStore.getState();
     return { floats: s.curr!.tracks.length, strides: s.session!.frameStrides };
   });
-  // TRACK_STRIDE (13): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots.
+  // TRACK_STRIDE: origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number.
   expect(seen.floats).toBeGreaterThan(0);
-  expect(seen.floats % 13).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 });
+  expect(seen.floats % TRACK_STRIDE).toBe(0);
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 });
   await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });

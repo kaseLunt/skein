@@ -3,11 +3,11 @@ import type { SimEvent } from '../transport/types';
 import { MARK_NAMES, describe, eventsToDraw, jumpNotice, markOf, nextEvent, noNextEvent, prevEvent, stripX, tipLeft } from './timelineMath';
 
 const events: SimEvent[] = [
-  { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 } } } },
-  { tick: 60, kind: { Custody: { drone: 3, track: { origin: 3, seq: 0 }, from: null } } },
-  { tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3 } } },
-  { tick: 700, kind: { TrackRenamed: { old: { origin: 3, seq: 0 }, new: { origin: 1, seq: 2 } } } },
-  { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 } } } },
+  { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 }, number: 1 } } },
+  { tick: 60, kind: { Custody: { drone: 3, track: { origin: 3, seq: 0 }, from: null, number: null } } },
+  { tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: null } } },
+  { tick: 700, kind: { TrackRenamed: { old: { origin: 3, seq: 0 }, new: { origin: 1, seq: 2 }, number: 1, retired: null } } },
+  { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 1 } } },
   { tick: 1000, kind: { OperatorInput: { SetTrackPriority: { track: { origin: 5, seq: 1 }, high: true } } } },
 ];
 
@@ -19,7 +19,7 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   test('a jump says what it landed on: the time and the first marked event there, and how many more (C6)', () => {
     // "Jumped to": never read as the strip's hover tip, which names a mark as `T+00:40 · …` (rule 4).
     expect(jumpNotice(events, 400, 10)).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
-    const two: SimEvent[] = [...events, { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 } } } }];
+    const two: SimEvent[] = [...events, { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 }, number: 1 } } }];
     expect(jumpNotice(two, 900, 10)).toBe('Jumped to T+01:30 · T1.2 dropped (and 1 more)');
     // A rename at the tick is not a mark: only the time.
     expect(jumpNotice(events, 700, 10)).toBe('Jumped to T+01:10');
@@ -40,10 +40,10 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   test('finds the same events as a scan from the start, over a long log with several events a tick', () => {
     // A deterministic log of 600 events in tick order, a quarter of them unmarked renames.
     const kinds: SimEvent['kind'][] = [
-      { TrackConfirmed: { track: { origin: 1, seq: 0 } } },
-      { TrackRenamed: { old: { origin: 1, seq: 0 }, new: { origin: 1, seq: 1 } } },
-      { Custody: { drone: 2, track: { origin: 1, seq: 1 }, from: 4 } },
-      { TrackDropped: { track: { origin: 1, seq: 1 } } },
+      { TrackConfirmed: { track: { origin: 1, seq: 0 }, number: 1 } },
+      { TrackRenamed: { old: { origin: 1, seq: 0 }, new: { origin: 1, seq: 1 }, number: 1, retired: null } },
+      { Custody: { drone: 2, track: { origin: 1, seq: 1 }, from: 4, number: null } },
+      { TrackDropped: { track: { origin: 1, seq: 1 }, number: 1 } },
     ];
     const log: SimEvent[] = [];
     let tick = 0;
