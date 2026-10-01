@@ -128,16 +128,23 @@ pub fn bench_nodes(sim: &Sim) -> Vec<Vec3> {
 mod tests {
     use super::*;
 
-    #[test]
-    fn at_a_cull_margin_below_the_hysteresis_a_culled_pair_is_down() {
-        // Two drones at 121 dB of free space: inside the default cull (122), culled at margin 0.
+    /// Two drones (nodes 1 and 2) 121 dB of free space apart over flat ground: inside the default cull
+    /// (122), culled at margin 0. The station (node 0) sits 2 km off their midpoint, within every
+    /// cull. Returns the terrain, the nodes and the drones' distance.
+    fn drones_121_db_apart() -> (Terrain, [Vec3; 3], f64) {
         let t = Terrain::from_heights("flat", 2, 2, 60_000.0, vec![0.0; 4]).unwrap();
         let d = 1000.0 * libm::pow(10.0, (121.0 - radio::fspl_db(1000.0, 2400.0)) / 20.0);
         let pos = [
-            Vec3::new(59_000.0, 59_000.0, 300.0),
+            Vec3::new(1000.0 + d / 2.0, 3000.0, 300.0),
             Vec3::new(1000.0, 1000.0, 300.0),
             Vec3::new(1000.0 + d, 1000.0, 300.0),
         ];
+        (t, pos, d)
+    }
+
+    #[test]
+    fn at_a_cull_margin_below_the_hysteresis_a_culled_pair_is_down() {
+        let (t, pos, d) = drones_121_db_apart();
         let r = RadioParams {
             cull_margin_db: 0.0,
             ..RadioParams::default()
@@ -151,6 +158,65 @@ mod tests {
             pair_loss(&t, &pos, 1, 2, &RadioParams::default()),
             radio::fspl_db(d, 2400.0),
             "not culled at the default"
+        );
+    }
+
+    #[test]
+    fn the_cull_takes_the_stronger_direction() {
+        let r = RadioParams::default();
+        // Between the station's two budgets (124 dB up, 130 down) a station pair is kept either
+        // way round, and a drone pair (120) is culled.
+        let between = (r.l_max_db(1, 0) + r.l_max_db(0, 1)) / 2.0;
+        assert!(!culled(between, 0, 1, &r, 0.0) && !culled(between, 1, 0, &r, 0.0));
+        assert!(culled(between, 1, 2, &r, 0.0));
+        // Past the stronger budget, the margin decides.
+        let past = r.l_max_db(0, 1) + 1.0;
+        assert!(culled(past, 0, 1, &r, 0.0) && !culled(past, 0, 1, &r, 2.0));
+    }
+
+    #[test]
+    fn each_bench_method_times_its_own_loss_at_the_step_and_margin_it_is_given() {
+        // radio.rs's one-column ridge: a level ray at 100 m over 4,995 m on a 10 m grid, and column
+        // 251 130 m high, which the 10 m profile sees (J = 23.580422 dB) and the 20 m one misses.
+        let cols = 501;
+        let mut h = vec![0.0; cols * 3];
+        for row in 0..3 {
+            h[row * cols + 251] = 130.0;
+        }
+        let t = Terrain::from_heights("ridge", cols as u32, 3, 10.0, h).unwrap();
+        let pos = [Vec3::new(0.0, 10.0, 100.0), Vec3::new(4995.0, 10.0, 100.0)];
+        let r = RadioParams::default();
+        let round = |m, step_m, margin_db| bench_round(&t, &pos, &r, m, step_m, margin_db);
+        let profile = |step_m| round(LossMethod::KnifeEdgeProfile, step_m, 2.0);
+        let seen = profile(10.0) - profile(20.0);
+        assert!((seen - 23.580422).abs() < 1e-5, "10 m − 20 m = {seen} dB");
+        // The march samples every half cell whatever the step, and sees the ridge.
+        let march = round(LossMethod::KnifeEdgeMarch, 10.0, 2.0);
+        assert_eq!(march, round(LossMethod::KnifeEdgeMarch, 20.0, 2.0));
+        let fspl = radio::fspl_db(4995.0, 2400.0);
+        assert!(
+            march > fspl + 20.0,
+            "march {march} dB, free space {fspl} dB"
+        );
+        // Binary line of sight counts the blocked pair as down.
+        assert_eq!(round(LossMethod::LineOfSight, 10.0, 2.0), BLOCKED_DB);
+        // The margin given forces the 121 dB pair down below the hysteresis, and only that pair.
+        let (flat, drones, d) = drones_121_db_apart();
+        let at = |margin_db| {
+            bench_round(
+                &flat,
+                &drones,
+                &r,
+                LossMethod::KnifeEdgeProfile,
+                10.0,
+                margin_db,
+            )
+        };
+        let forced = at(0.0) - at(2.0);
+        let expected = BLOCKED_DB - radio::fspl_db(d, 2400.0);
+        assert!(
+            (forced - expected).abs() < 1e-9,
+            "{forced} dB, not {expected}"
         );
     }
 }
