@@ -3293,8 +3293,16 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!, poll);
   await expect(page.getByTestId('panel-lens')).toHaveText(/^D\d+'s own record$/, poll);
   await expect(page.getByTestId('high-priority')).toHaveCount(0);
-  await page.getByTestId('operator-picture').click();
+  // Pressed from the keyboard, it hands the focus to the card's heading, never leaving it on the button that turns into Set
+  // high priority: a second Enter or Space sends no order (the controller's ruling).
+  await page.getByTestId('operator-picture').focus();
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toBeFocused(poll);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press(' ');
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length), 'no order sent by a second press').toBe(0);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(expect.objectContaining({ kind: 'track' }));
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!);
   await page.keyboard.press('1');

@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useLayoutEffect, useMemo, useRef } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
@@ -124,6 +124,15 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
   const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
   const session = useStore((s) => s.session)!;
+  // After the Operator picture action the focus goes to the card's heading (the controller's ruling): the button turns into
+  // Set high priority, an order a second press must not send, and the heading, focused once the card shows the operator's
+  // record, names it anew under the "Operator picture" caption. In the commit's own task, before another key can arrive.
+  const toHeading = useRef(false);
+  useLayoutEffect(() => {
+    if (!toHeading.current || lens === 'view') return;
+    toHeading.current = false;
+    document.querySelector<HTMLElement>('[data-testid="panel"]:not([hidden]) h2')?.focus({ preventScroll: true });
+  }, [lens]);
   // The frame, the log and the View-as query at 2 Hz: a frame carrying events does not re-render the card. Sampled at once
   // when the HIGH flag changes (the station applied an input), so the chip and the slot line change with the button
   // (`priorityButton`) before the next paint; and at a lens switch, so no word of the lens before outlives it.
@@ -205,7 +214,16 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
        */}
       <CardActions>
         {own ? (
-          <button type="button" className="btn quiet" data-testid="operator-picture" title={TO_PICTURE} onClick={() => setLens('picture')}>
+          <button
+            type="button"
+            className="btn quiet"
+            data-testid="operator-picture"
+            title={TO_PICTURE}
+            onClick={() => {
+              toHeading.current = true;
+              setLens('picture');
+            }}
+          >
             Operator picture
           </button>
         ) : (
