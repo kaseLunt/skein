@@ -15,7 +15,7 @@ const USAGE: &str = "usage: skein <command> [--flag value …]
 commands:
   run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [ARM]
   digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE [ARM]
-  bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
+  bench         --scenario FILE [--seed N] [--warm-up N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
   bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
@@ -176,7 +176,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
         }
         "bench" => {
-            flags.accept(command, &["scenario", "seed", "ticks", "drones"])?;
+            flags.accept(command, &["scenario", "seed", "warm-up", "ticks", "drones"])?;
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
             let drones = flags
                 .get("drones")
@@ -186,6 +186,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 &bundle,
                 drones,
                 flags.number("seed", 1u64)?,
+                flags.number("warm-up", 0u64)?,
                 flags.number("ticks", 1000u64)?,
             );
             emit(to_json(&result), None)

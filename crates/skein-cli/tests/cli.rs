@@ -1,7 +1,7 @@
 use skein_cli::{
-    Arm, CONTACT_BOUND_S, bench_links, bench_los, check_contact, check_custody, custody_series,
-    custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run,
-    station_coverage, test_worlds, write_test_world,
+    Arm, CONTACT_BOUND_S, bench_links, bench_los, bench_steps, check_contact, check_custody,
+    custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world,
+    run, station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
 use skein_engine::testworld::{
@@ -227,6 +227,26 @@ fn run_summary_reports_tracking_quality_and_message_load() {
     );
     let json = serde_json::to_value(&summary).unwrap();
     assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
+}
+
+#[test]
+fn the_bench_times_the_ticks_after_an_untimed_warm_up() {
+    let b = test_ridges_bundle();
+    let r = bench_steps(&b, None, 1, 30, 20);
+    assert_eq!((r.warm_up_ticks, r.ticks, r.drones), (30, 20, 8));
+    assert_eq!(r.mean_tick_us, r.total_ms * 1000.0 / 20.0);
+    // The timed window is the 20 ticks after the warm-up: the bench ends where 50 steps do, and
+    // not where 20 from the start do.
+    let after = |ticks| {
+        run(Arc::new(b.clone()), 1, ticks, &[])
+            .unwrap()
+            .final_digest
+    };
+    assert_eq!(r.final_digest, after(50));
+    let cold = bench_steps(&b, None, 1, 0, 20);
+    assert_eq!((cold.warm_up_ticks, cold.final_digest), (0, after(20)));
+    // The scale probe's fleet override.
+    assert_eq!(bench_steps(&b, Some(12), 1, 0, 1).drones, 12);
 }
 
 #[test]

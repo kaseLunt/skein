@@ -839,21 +839,28 @@ fn now() -> std::time::Instant {
     std::time::Instant::now()
 }
 
+/// `skein bench`: `ticks` steps timed after `warm_up_ticks` untimed ones. `final_digest` names the
+/// state the timed window ended in.
 #[derive(Debug, Serialize)]
 pub struct StepBench {
     pub scenario: String,
     pub drones: u32,
     pub vehicles: u32,
+    pub warm_up_ticks: u64,
     pub ticks: u64,
     pub total_ms: f64,
     pub mean_tick_us: f64,
+    pub final_digest: String,
 }
 
-/// Time `ticks` steps, optionally overriding the fleet size (the scale probe).
+/// Time `ticks` steps after `warm_up` untimed ones, optionally overriding the fleet size (the scale
+/// probe). The warm-up lets the timed window start past the launch, when the drones still fly within
+/// one hop of each other and a delivery tree is a single layer.
 pub fn bench_steps(
     bundle: &ScenarioBundle,
     drones: Option<u32>,
     seed: u64,
+    warm_up: u64,
     ticks: u64,
 ) -> StepBench {
     let mut b = bundle.clone();
@@ -866,6 +873,9 @@ pub fn bench_steps(
         b.scenario.vehicles.count,
     );
     let mut sim = Sim::new(Arc::new(b), seed);
+    for _ in 0..warm_up {
+        sim.step();
+    }
     let start = now();
     for _ in 0..ticks {
         sim.step();
@@ -875,9 +885,11 @@ pub fn bench_steps(
         scenario,
         drones: count,
         vehicles,
+        warm_up_ticks: warm_up,
         ticks,
         total_ms,
         mean_tick_us: total_ms * 1000.0 / ticks as f64,
+        final_digest: sim.digest_hex(),
     }
 }
 
