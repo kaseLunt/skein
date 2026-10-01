@@ -5,6 +5,7 @@ import { FRESH_S, STALE_S, staleness } from '../scene/palette';
 import { usableInfo } from '../state/queryRule';
 import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
+import { MIN_HEADING_SPEED } from './cardText';
 import { formatClock } from './format';
 import { pendingForTrack, priorityButton } from './intent';
 import { NIS_95, nisTitle } from './nis';
@@ -56,8 +57,6 @@ const GLYPH_PX = 80;
 const GLYPH_REACH = 36;
 /** The age bar at full length (fresh), px. */
 const AGE_BAR_PX = 48;
-/** Slower than this, m/s, a track has no heading worth showing. */
-const MIN_HEADING_SPEED = 0.5;
 
 /** The 2σ ellipse, north up, scaled so its major axis fills the box. */
 function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number }) {

@@ -1,7 +1,8 @@
 import { describe, expect, test } from 'vitest';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
-import type { DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import type { ListModel } from '../ui/lists';
@@ -321,6 +322,112 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     const clean = (f: Frame): Frame => ({ ...f, vehicles: new Float32Array(0) });
     expect(JSON.stringify(lists('picture', null))).toBe(JSON.stringify(lists('picture', null, 'picture', clean)));
     expect(JSON.stringify(lists('truth', null))).toMatch(/"truth":"V1"/);
+  });
+});
+
+/*
+ * The drone card's information boundary (M16; Task 5 review carry; design §5: under View as, "the drone's own record"):
+ * every word and fact of the card comes through `droneCard`, the one path `DronePanel` reads, from its drone's query and the
+ * store as the lens allows. The query numbers the drone's own track 5.1 as the station's T777 (`DroneInfo.numbers`, the
+ * station's knowledge). The station's log applies a watch area the drone has not heard of, `777 station log`, over a cell
+ * its WHY weighs; the drone's own copy of the intent holds `Drone copy` over another. The poisoned frame gives the drone a
+ * sentinel report age in the station's fleet picture, and the station links it to 777.1, numbered with a sentinel.
+ */
+describe('the drone card shows only what the lens knows (M16; design §5)', () => {
+  const box = (name: string, e0: number, priority = 2): MissionArea => ({ name, priority, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
+  // Ten 500 m cells in a row: cell 4's centre (2250, 250) lies in the station's area, cell 8's (4250, 250) in the drone's copy.
+  const search = { cell_m: 500, cols: 10, rows: 1 };
+  const own = { origin: 5, seq: 1 };
+  const slot = { track: own, index: 0 };
+  const info: DroneInfo = {
+    id: 2,
+    tick: 100,
+    pos: { e: 300, n: 400, u: 850 },
+    vel: { e: 3, n: 4, u: 0 },
+    agl: 800,
+    record: {
+      activity: 'Custody',
+      target: null,
+      slot,
+      reason: { Won: { slot, from: 3 } },
+      last_change_tick: 90,
+      alternatives: [
+        { Hold: { slot, priority: 1, visibility: 0.72, travel: 1, continuity: 0.05, score: 0.756 } },
+        { Search: { cell: 4, priority: 2, staleness_s: 30, travel_cost: 1.2, penalty: 1, score: 0.5 } },
+        { Search: { cell: 8, priority: 2, staleness_s: null, travel_cost: 1.4, penalty: 1, score: 0.4 } },
+      ],
+      chosen: 0,
+      claims: [
+        { holder: 2, slot, bid: 0.756, tick: 99 },
+        { holder: 9, slot: { track: { origin: 2, seq: 7 }, index: 0 }, bid: 0.6, tick: 95 },
+      ],
+      nis: 1.2,
+    },
+    command: { goal: { e: 320, n: 420 }, agl: 800, speed: 10 },
+    footprint: [],
+    // The station's knowledge, which its query carries for the operator's lenses (F38).
+    numbers: [{ track: own, number: 777 }],
+  };
+  // In tick order, as the store keeps it.
+  const log: SimEvent[] = [
+    { tick: 90, kind: { TrackConfirmed: { track: own, number: 777 } } },
+    { tick: 90, kind: { Custody: { drone: 2, track: { origin: 777, seq: 1 }, from: 3, number: 777 } } },
+    { tick: 92, kind: { OperatorInput: { AddWatchArea: box('777 station log', 2000) } } },
+  ];
+  const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: box('778 pending', 2000, 3) } }];
+  // Drone 2 has heard of one operator area: its own copy of the intent.
+  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [] } } };
+  const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 } }, terrain };
+  /** Drone 2's card as `DronePanel` reads it under `lens`, View as showing `viewDrone`. */
+  const card = (lens: Lens, viewDrone: number | null, viewResult: DroneViewResult | null = heard) =>
+    droneCard(info, { lens, viewDrone, viewResult, curr: poisoned(100), events: log, pending, coordFormat: 'mgrs' }, cardSession);
+  const fact = (c: ReturnType<typeof droneCard>, label: string) => c.facts.find((f) => f.label === label)?.value;
+
+  test('under View as no station value reaches the card: its tracks by its own identities, the areas it has heard of, no report age', () => {
+    const c = card('view', 2);
+    // No sentinel, no station number (a T name) and no area of the station's log or the operator's pending list, anywhere.
+    expect(JSON.stringify(c)).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}/);
+    // What it holds instead: the drone's own record, its tracks named by its own identities.
+    expect(c.summary).toBe('Holding D5·#1 since T+00:09, when it outbid D3. It expects to see it about 72 % of the next 20 s, weighted by range.');
+    expect(c.reason).toBe('Took custody of D5·#1 from D3');
+    // Its WHY names a cell by the areas it has heard of: the scenario's and its own copy of the operator's.
+    expect(c.options.map((r) => r.what)).toEqual(['hold D5·#1', 'search · cell 4', 'search · Drone copy']);
+    expect(c.claims).toEqual(['D5·#1 → D2 · bid 0.76', 'D2·#7 → D9 · bid 0.60']);
+    // Its task from its own record; its place and motion from its query; no report age, the station's fleet picture's.
+    expect(c.facts.map((f) => [f.label, f.value])).toEqual([
+      ['Position', 'E 300 m N 400 m'],
+      ['Altitude', '800 m AGL · 850 m MSL'],
+      ['Speed', '5 m/s · 037° grid'],
+      ['Task', 'holding D5·#1'],
+      ['From GS', '500 m · 037° grid'],
+      ['Last report', '—'],
+    ]);
+    expect(c.fresh).toBe('its own record, at the time shown');
+  });
+
+  test("before its query arrives, or while View as shows another drone, the WHY names cells by the scenario's areas alone", () => {
+    expect(card('view', 2, null).options.map((r) => r.what)).toEqual(['hold D5·#1', 'search · cell 4', 'search · cell 8']);
+    // Drone 7's copy of the intent is not drone 2's: the card never names a cell by another drone's knowledge.
+    const seven: DroneViewResult = { ...heard, view: { ...heard.view, id: 7 } };
+    const c = card('view', 7, seven);
+    expect(c.options.map((r) => r.what)).toEqual(['hold D5·#1', 'search · cell 4', 'search · cell 8']);
+    expect(JSON.stringify(c)).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}/);
+  });
+
+  test("the View-as check is not vacuous: in Picture and Truth the station's knowledge reaches the card", () => {
+    for (const lens of ['picture', 'truth'] as const) {
+      const c = card(lens, null, null);
+      // The station number of its own track (its query's `numbers`), and the station's applied area over cell 4.
+      expect(c.summary).toMatch(/^Holding T777 since T\+00:09/);
+      expect(c.options.map((r) => r.what)).toEqual(['hold T777', 'search · 777 station log', 'search · cell 8']);
+      // The task by the one holder rule over the station's links (`holders.ts`), named by the frame's (poisoned) number.
+      expect(fact(c, 'Task')).toBe('holding T123456.75');
+      // The report's age in the station's fleet picture (a sentinel here), in the header and the facts.
+      expect(fact(c, 'Last report')).toBe('-65432.5 s ago');
+      expect(c.fresh).toBe('report -65432.5 s ago');
+      // Never an area still pending: the drone cannot have weighed one the station has not applied.
+      expect(JSON.stringify(c)).not.toMatch(/778 pending/);
+    }
   });
 });
 

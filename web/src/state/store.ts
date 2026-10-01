@@ -180,6 +180,12 @@ export interface SkeinState {
   hover: Selection | null;
   /** Ring another entity, or none; the same entity again changes nothing, so the canvas draws only for a new one. */
   setHover(hover: Selection | null): void;
+  /**
+   * Whether a card's WHY shows its math (design §4.7, F21; R14): "Show factors" stays open per entity type for the session
+   * (design §5), so the next drone's card opens as the last one was left. Read by the card alone; the canvas draws none of it.
+   */
+  factorsOpen: { drone: boolean };
+  toggleFactors(kind: 'drone'): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -376,6 +382,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
     if (hover === was || (hover !== null && sameSelection(hover, was))) return;
     set({ hover });
   },
+  factorsOpen: { drone: false },
+  toggleFactors: (kind) => set({ factorsOpen: { ...get().factorsOpen, [kind]: !get().factorsOpen[kind] } }),
 }));
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

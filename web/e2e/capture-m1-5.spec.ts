@@ -7,7 +7,7 @@ import { holdNotices } from './notices';
 import { magnify } from './png';
 
 /*
- * M1.5a's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
+ * M1.5a's and M1.5b's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
  *   CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts
  * Written to web/captures/m1-5/<name>.png, which git ignores. Valley Watch, seed 1, paused.
  */
@@ -104,6 +104,17 @@ for (const [name, height] of [['a-five-seconds-1366', 768], ['a-five-seconds-136
     await shot(page, name);
   });
 }
+
+test('@capture b-drone-card-factors: the drone card at T+05:10, the first custodian, its WHY with Show factors opened, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await selectCustodian(page);
+  await page.getByTestId('show-factors').click();
+  await expect(page.getByTestId('alternatives').locator('.factors').first()).toBeVisible();
+  // The card's 2 Hz figures and the click draw nothing on the canvas; still, so the shot is of a settled scene.
+  await still(page);
+  await shot(page, 'b-drone-card-factors');
+});
 
 test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {
   test.setTimeout(120_000);

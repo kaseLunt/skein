@@ -47,6 +47,8 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // `keys.ts`. A panel that opens or closes moves the visible stage, which asks its own frame (`publishStage`).
   'listPanel',
   'listQuery',
+  // Whether a card's WHY shows its math (M1.5b Task 6; H3, R14): the card draws it, the canvas and the labels do not.
+  'factorsOpen',
 ]);
 
 /**

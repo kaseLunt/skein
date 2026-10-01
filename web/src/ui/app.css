@@ -194,7 +194,6 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .rail-rule { width: 24px; margin: 4px 0; border: none; border-top: var(--line-rule) solid var(--line); }
 .panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .panel .panel-lens { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel p { margin: 8px 0; }
 .panel .muted { color: var(--muted); }
@@ -204,7 +203,6 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .panel .attention { color: var(--attention); }
 .chip { font-size: 12px; letter-spacing: 0.08em; padding: 0 6px; border-radius: 2px; border: var(--line-rule) solid var(--friendly); color: var(--friendly); }
 .chip.custody { background: var(--friendly); color: var(--bg); }
-.chip.handover { border-style: dashed; }
 .chip.high { border-color: var(--text); color: var(--text); }
 .alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
 .alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
@@ -228,6 +226,35 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .ellipse-glyph { flex: none; stroke: var(--text); }
 .age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
 .panel-foot { margin-top: 24px; }
+/*
+ * The card (design §4.7): a raised header band, a summary, two columns of facts, 16 px between sections, a held action bar.
+ * The inspector's own head (its caption and its close control) joins the band, so the card opens on one raised header.
+ */
+.inspector-head:has(+ .card-head) { margin: -12px -12px 0; padding: 8px 12px 0; background: var(--panel-raised); }
+.card-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; margin: 0 -12px; padding: 4px 12px 12px; background: var(--panel-raised); }
+.card-head .card-glyph { display: grid; place-items: center; width: 28px; height: 28px; }
+.card-head h2 { font-size: 15px; line-height: 20px; }
+.card-head .chips { display: inline-flex; gap: 4px; }
+.card-head .eyebrow, .card-head .fresh { grid-column: 2 / -1; margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+.card-head .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
+.panel .card-summary { margin: 16px 0 0; }
+.facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 16px 0 0; }
+.facts-grid .fact { min-width: 0; }
+.facts-grid dt { font-size: 12px; line-height: 16px; color: var(--muted); }
+.facts-grid dd { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.facts-grid dd.attention { color: var(--attention); }
+.card-section { margin-top: 16px; }
+.card-section > .section-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.panel .card-section h3 { margin: 0; }
+.card-actions { position: sticky; bottom: -12px; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px -12px -12px; padding: 12px; border-top: var(--line-rule) solid var(--line); background: var(--panel); }
+.btn { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border-radius: 4px; font-size: 13px; line-height: 18px; cursor: pointer; }
+.btn.quiet { border: var(--line-rule) solid var(--control); background: none; color: var(--control); }
+.btn.quiet:hover:not(:disabled, [aria-pressed='true']) { background: var(--panel-raised); }
+.btn.filled { border: var(--line-rule) solid var(--intent); background: var(--intent); color: var(--bg); font-weight: 600; }
+.btn.quiet[aria-pressed='true'] { background: var(--line); color: var(--text); }
+.btn:disabled, .btn.quiet:disabled { border-color: var(--muted); background: none; color: var(--muted); cursor: default; }
+.chip.attention { border-color: var(--attention); color: var(--attention); }
+.chip.neutral { border-color: var(--text); color: var(--text); }
 .scene { width: 100%; height: 100%; }
 .compass { position: relative; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
 .compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 16px; transform: translate(0, -6px); }

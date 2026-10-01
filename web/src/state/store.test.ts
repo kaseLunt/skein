@@ -559,3 +559,19 @@ test('the list slot opens on Tracks; a new panel or a new session clears its sea
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
 });
+
+test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {
+  onTestFinished(() => useStore.setState({ factorsOpen: { drone: false }, selection: null }));
+  const s = useStore.getState();
+  expect(s.factorsOpen).toEqual({ drone: false });
+  s.select({ kind: 'drone', id: 3 });
+  s.toggleFactors('drone');
+  expect(useStore.getState().factorsOpen).toEqual({ drone: true });
+  // Another drone, a track, a deselect: the card that opens next shows the math as it was left.
+  s.select({ kind: 'drone', id: 4 });
+  s.select({ kind: 'track', origin: 2, seq: 1 });
+  s.select(null);
+  expect(useStore.getState().factorsOpen).toEqual({ drone: true });
+  s.toggleFactors('drone');
+  expect(useStore.getState().factorsOpen).toEqual({ drone: false });
+});

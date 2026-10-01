@@ -169,6 +169,23 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
   return { count: c.trackCount, groups: groups.filter((g) => g.rows.length > 0).map((g) => ({ ...g, rows: g.rows.sort(byNumber) })), note };
 }
 
+/** A drone's task as the Drones list and the drone card say it (design §4.8, §4.7): `holding T039`, `handing over T039`, `searching`, `idle`. */
+export function taskText(state: DroneState, held: string): string {
+  return state === 'custody' ? `holding ${held}` : state === 'handover' ? `handing over ${held}` : state === 'search' ? 'searching' : 'idle';
+}
+
+/**
+ * The track drone `drone` holds by the one holder rule (`holdingOf`) over `links`, named as `tracks` (the first
+ * `trackCount`, by identity) number it: its station number, or its own identity where it has none (a View-as frame numbers
+ * nothing, M16); `its track` when no link leaves the drone.
+ */
+export function heldName(links: Float32Array, tracks: Float32Array, trackCount: number, drone: number): string {
+  const holding = holdingOf(links, drone);
+  if (!holding) return 'its track';
+  const t = findTrack(tracks, trackCount, holding.origin, holding.seq);
+  return trackName(holding, t < 0 ? null : tracks[t * TRACK_STRIDE + TRACK.number]);
+}
+
 /** A clearance-guard event this recent, s, puts a drone under Needs attention (design §4.8). */
 export const GUARD_WINDOW_S = 60;
 
@@ -194,10 +211,7 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
     // Its activity is drone state (plan departure 5), classed as the map's symbol classes it; under View as, the query's.
     const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
-    const holding = holdingOf(c.links, id);
-    const t = holding ? findTrack(c.tracks, c.trackCount, holding.origin, holding.seq) : -1;
-    const held = holding ? trackName(holding, t < 0 ? null : c.tracks[t * TRACK_STRIDE + TRACK.number]) : 'its track';
-    const task = state === 'custody' ? `holding ${held}` : state === 'handover' ? `handing over ${held}` : state === 'search' ? 'searching' : 'idle';
+    const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
     const status = guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
     const icon = { cell: droneCell(state), ink: 'friendly' as const };

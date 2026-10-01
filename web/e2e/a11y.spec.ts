@@ -51,11 +51,17 @@ interface Scene {
   reads?: string;
   /** What leaves the state once it is checked, before the next scene. */
   done?: () => Promise<void>;
+  /**
+   * Axe's structure rules to run too, within an element (M1.5b Task 6: the card's facts grid is a description list, its
+   * buttons named, its pressed and expanded states valid ARIA), each of which must read at least one node there.
+   */
+  structure?: { within: string; rules: string[] };
 }
 
 test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
   // About 18.5 s here alone at its slowest of three (18.1–18.5 s) with its eleven scenes (M1.5b Task 4 added the Tracks
-  // list's, Task 5 the Drones and Areas lists'; nine took 20.4 s before), more beside the probe (the 'after' project runs
+  // list's, Task 5 the Drones and Areas lists'; nine took 20.4 s before; Task 6 opens the drone card's factors and checks
+  // its structure), more beside the probe (the 'after' project runs
   // both at once when it has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5×
   // slower (`smoke.spec.ts`): 18.5 s × 5.5 × 1.6 = 163 s, inside the 240 s kept here.
   test.setTimeout(240_000);
@@ -90,9 +96,14 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
           return id;
         }, LINK.drone);
         await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
-        // The panel explains the drone once its query answers.
+        // The panel explains the drone once its query answers. Its card (M1.5b Task 6): the summary, the facts, WHY with
+        // its factors shown, and the action bar, the footprint pressed.
         await expect(page.getByTestId('reason')).toBeVisible();
+        await page.getByTestId('show-factors').click();
+        await expect(page.getByTestId('alternatives').locator('.factors').first()).toBeVisible();
+        await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-pressed', 'true');
       },
+      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading'] },
     },
     {
       name: 'track selected',
@@ -217,7 +228,7 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     },
   ];
   const failures: string[] = [];
-  for (const { name, show, floor, within, reads, done } of scenes) {
+  for (const { name, show, floor, within, reads, done, structure } of scenes) {
     await show();
     // Then the paint that shows it: axe reads the page on screen.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
@@ -239,6 +250,13 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
     expect(checked, name).toBeGreaterThanOrEqual(floor);
     for (const v of r.violations) for (const n of v.nodes) failures.push(`${name}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    if (structure) {
+      const st = await new AxeBuilder({ page }).include(structure.within).withRules(structure.rules).analyze();
+      const read = structure.rules.filter((rule) => st.passes.some((p) => p.id === rule && p.nodes.length > 0) || st.violations.some((v) => v.id === rule));
+      console.log(JSON.stringify({ scene: name, structure: read, violations: st.violations.reduce((n, v) => n + v.nodes.length, 0) }));
+      expect(read, `${name}: every structure rule read a node`).toEqual(structure.rules);
+      for (const v of st.violations) for (const n of v.nodes) failures.push(`${name}: ${v.id}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    }
     await done?.();
   }
   expect(failures).toEqual([]);

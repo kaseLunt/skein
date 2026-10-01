@@ -894,6 +894,11 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(rows.first()).toBeVisible();
   const n = await rows.count();
   expect(n).toBeLessThanOrEqual(3);
+  // Each option's math waits behind Show factors (F21), closed at first; opened, every option shows its factors.
+  await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(0);
+  await expect(page.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'false');
+  await page.getByTestId('show-factors').click();
+  await expect(page.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
   // Assistive technology hears which row is the choice (M-8): the chosen mark is an icon hidden from it, so words say so.
@@ -912,15 +917,21 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
   await expect(page.getByTestId('nis')).toHaveAttribute('title', /95 % bound of 5\.99 \(χ², 2 degrees of freedom\)/);
   await expect(page.getByTestId('nis').locator('.spark-band')).toHaveCount(1);
-  // Controls take the neutral control accent, not the friendly blue (rule 1, D2): the checkbox's
-  // accent, which the browser would otherwise paint in its own blue.
-  const control = await page.evaluate(() => {
-    const hex = getComputedStyle(document.documentElement).getPropertyValue('--control').trim();
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    return `rgb(${r}, ${g}, ${b})`;
-  });
+  // Controls take the neutral control accent, not the friendly blue (rule 1, D2; design §4.7, F22): the card's actions
+  // are quiet buttons, outlined and lettered in `--control`. The footprint, shown, is pressed: its outline stays the
+  // control's while its words take the text's on the pressed ground.
+  const token = (name: string) =>
+    page.evaluate((name) => {
+      const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      return `rgb(${r}, ${g}, ${b})`;
+    }, name);
+  const control = await token('--control');
   expect(control).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-  expect(await page.getByTestId('show-footprint').evaluate((el) => getComputedStyle(el).accentColor)).toBe(control);
+  const style = (id: string) => page.getByTestId(id).evaluate((el) => ({ color: getComputedStyle(el).color, border: getComputedStyle(el).borderTopColor }));
+  expect(await style('view-as')).toEqual({ color: control, border: control });
+  await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-pressed', 'true');
+  expect(await style('show-footprint')).toEqual({ color: await token('--text'), border: control });
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
@@ -2893,9 +2904,10 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
-test('the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2)', async ({ page }) => {
-  // (est.) 12 s here: the load, one seek, then a card and a jump in a paused scene.
-  test.setTimeout(onCi(ciTimeout(12_000)));
+test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21)", async ({ page }) => {
+  // About 16.6 s here at its slowest of three (15.3–16.6 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
+  // then a track's card, two drones' cards, each with a still window of about 2 s, and a jump in a paused scene.
+  test.setTimeout(onCi(ciTimeout(16_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -2913,6 +2925,28 @@ test('the cards: a track is named by its station number in its label, its card a
   for (const text of await labels.allTextContents()) expect(text).toMatch(/^T\d{3,}/);
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
+  // The drone card: two custodians, handovers apart.
+  const two = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    const out: number[] = [];
+    for (let i = 0; i < l.length; i += 4) if (l[i + 3] === 0 && !out.includes(l[i])) out.push(l[i]);
+    return out.slice(0, 2);
+  });
+  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
+  const card = page.getByTestId('panel');
+  await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
+  await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
+  await expect(card.locator('.factors').first()).toBeHidden();
+  // The card draws nothing on the paused canvas: open, its factors closed, then open on the next drone's (render on demand).
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused, a drone card open, its factors closed').toBe(0);
+  await card.getByTestId('show-factors').click();
+  await expect(card.locator('.factors').first()).toHaveText(/^weight \d\.\d × visibility/, poll);
+  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[1]);
+  await expect(card.locator('.card-head h2')).toHaveText(`D${two[1]}`, poll);
+  await expect(card.locator('.factors').first()).toBeVisible(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, the next drone card open, its factors shown').toBe(0);
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
@@ -2945,13 +2979,15 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", async ({ page }) => {
-  // About 76.0 s here at its slowest of three (75.7–76.0 s, one worker, CPU at 27–50 %; about 1.5 min once at 85–100 %):
+  // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
+  // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
   // hover and its still window, a click's fly, a search, the arrows, a regroup and back, Space), the Drones and Areas
   // lists, Truth's column and View as (9.2–10.8 s: a WHY opened and an area framed, each with its still window, and three
   // lens switches), a switch to 3D and a fly there, the list scrolled in a short window (about 5.5 s), the list collapsed
-  // and replaced by a card at the laptop's size, and nine still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(76_000)));
+  // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
+  // drone card's summary under View as, which costs nothing measurable.
+  test.setTimeout(onCi(ciTimeout(76_500)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3199,6 +3235,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
   expect(await overflow()).toBe(0);
+  // The drone card names its track as the drone knows it, never by a station number (M16).
+  await expect(page.getByTestId('summary')).toHaveText(/^Holding (D\d+|GS)·#\d+ since/, poll);
   await page.keyboard.press('1');
   await framesSettled(page);
   // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
