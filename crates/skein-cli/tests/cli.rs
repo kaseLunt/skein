@@ -472,6 +472,24 @@ fn the_custody_chart_draws_each_arm_and_shades_each_cut() {
 }
 
 #[test]
+fn an_ideal_scenario_has_the_one_arm_and_no_radio_arm_named() {
+    // As written it would repeat its ideal arm, so the chart has one line, named by its channel.
+    let mut b = crossing_bundle();
+    b.scenario.duration_s = 30.0;
+    let s = custody_series(&Arc::new(b), 1).unwrap();
+    assert_eq!(
+        s.arms.iter().map(|a| a.arm.as_str()).collect::<Vec<_>>(),
+        ["ideal channel"]
+    );
+    let svg = custody_svg(&s);
+    assert_eq!(
+        svg.lines().filter(|l| l.starts_with("<polyline")).count(),
+        1
+    );
+    assert!(!svg.contains("radio") && !svg.contains("link cut"));
+}
+
+#[test]
 fn check_contact_passes_when_a_cut_pair_falls_silent_and_is_heard_again() {
     let mut b = cut_world();
     b.scenario.duration_s = 60.0;

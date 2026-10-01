@@ -646,24 +646,26 @@ pub struct CustodySeries {
     pub arms: Vec<SeriesArm>,
 }
 
-/// `skein custody-series`: the scenario on the ideal channel, then as written, each run to its
-/// full duration on `seed`.
+/// `skein custody-series`: the scenario on the ideal channel and, if it is on the radio, as written
+/// too, each run to its full duration on `seed`. An ideal scenario has the one arm: as written it
+/// would repeat the ideal arm, since a mast or a cut acts only on the radio.
 pub fn custody_series(bundle: &Arc<ScenarioBundle>, seed: u64) -> Result<CustodySeries, CliError> {
-    let arms = [
-        (
-            "ideal channel",
-            Arm {
-                ideal: true,
-                ..Arm::default()
-            },
-        ),
-        ("radio, as scripted", Arm::default()),
-    ];
+    let mut arms = vec![(
+        "ideal channel",
+        Arm {
+            ideal: true,
+            ..Arm::default()
+        },
+    )];
+    if !bundle.scenario.channel.is_ideal() {
+        arms.push(("radio, as scripted", Arm::default()));
+    }
     let bundles = arms
         .iter()
         .map(|(_, a)| a.apply(bundle).map(Arc::new))
         .collect::<Result<Vec<_>, _>>()?;
-    let runs = per_seed(&[0, 1], |k| {
+    let ks: Vec<u64> = (0..bundles.len() as u64).collect();
+    let runs = per_seed(&ks, |k| {
         let b = &bundles[k as usize];
         let mut sim = Sim::new(Arc::clone(b), seed);
         for _ in 0..b.duration_ticks() {
@@ -703,6 +705,22 @@ fn xml(text: &str) -> String {
 /// Seconds as `m:ss`.
 fn clock(secs: u64) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// A generous average advance for the chart's font, IBM Plex Sans at 12 px, px per character:
+/// wider than Arial's, so a label sized by it fits in either.
+const GLYPH_PX: f64 = 7.5;
+
+/// The lines of the label of a cut from `a` to `b` s, `link cut m:ss–m:ss`, for a band `band_px`
+/// wide: one line if it fits with 5 px either side, else the times on a line of their own.
+fn cut_label(a: f64, b: f64, band_px: f64) -> Vec<String> {
+    let times = format!("{}–{}", clock(a as u64), clock(b as u64));
+    let one = format!("link cut {times}");
+    if one.chars().count() as f64 * GLYPH_PX + 10.0 <= band_px {
+        vec![one]
+    } else {
+        vec!["link cut".to_owned(), times]
+    }
 }
 
 /// Custody over time as an SVG line chart, drawn without a plotting library (M2 spec §2): each
@@ -759,13 +777,15 @@ pub fn custody_svg(s: &CustodySeries) -> String {
             x(*b) - x(*a),
             Y1 - Y0
         );
-        out += &format!(
-            "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{MUTED}\">link cut {}–{}</text>\n",
-            x(*a) + 5.0,
-            Y1 - 8.0,
-            clock(*a as u64),
-            clock(*b as u64)
-        );
+        let lines = cut_label(*a, *b, x(*b) - x(*a));
+        let top = Y1 - 8.0 - 14.0 * (lines.len() - 1) as f64;
+        for (i, line) in lines.iter().enumerate() {
+            out += &format!(
+                "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{MUTED}\">{line}</text>\n",
+                x(*a) + 5.0,
+                top + 14.0 * i as f64
+            );
+        }
     }
     for c in [0.0, 0.25, 0.5, 0.75, 1.0] {
         out += &format!(
@@ -1241,6 +1261,15 @@ mod tests {
     /// Drone 1 falls silent 40 ticks into its cut and is heard again 5 ticks after it.
     fn base(t: u64, id: NodeId) -> bool {
         id == 1 && (140..205).contains(&t)
+    }
+
+    #[test]
+    fn a_cut_label_takes_two_lines_when_one_does_not_fit_its_band() {
+        // 18 characters at 7.5 px and 5 px either side take 145 px: Cut Off's 120 s band on the
+        // 720 s chart is 106 px wide, so its times go on a line of their own, of 9 characters.
+        assert_eq!(cut_label(300.0, 420.0, 106.0), ["link cut", "5:00–7:00"]);
+        assert_eq!(cut_label(20.0, 50.0, 145.0), ["link cut 0:20–0:50"]);
+        assert_eq!(cut_label(20.0, 50.0, 144.9).len(), 2);
     }
 
     #[test]

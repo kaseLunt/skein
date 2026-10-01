@@ -4,7 +4,8 @@
 <text x="64" y="22" font-size="14" font-weight="600">Custody over time · Cut Off — Valley of Fire, NV · seed 1</text>
 <text x="64" y="40" fill="#616e7c">Share of vehicles in custody per 10 s, plotted at each bin's centre</text>
 <rect x="329.0" y="70" width="106.0" height="200.0" fill="#9aa5b1" fill-opacity="0.22"/>
-<text x="334.0" y="262.0" fill="#616e7c">link cut 5:00–7:00</text>
+<text x="334.0" y="248.0" fill="#616e7c">link cut</text>
+<text x="334.0" y="262.0" fill="#616e7c">5:00–7:00</text>
 <line x1="64" x2="700" y1="270.0" y2="270.0" stroke="#e4e7eb" stroke-width="1"/>
 <text x="56.0" y="274.0" text-anchor="end" fill="#616e7c">0</text>
 <line x1="64" x2="700" y1="220.0" y2="220.0" stroke="#e4e7eb" stroke-width="1"/>
