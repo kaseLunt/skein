@@ -94,7 +94,7 @@ describe('the track card (design §4.7, F20, F38)', () => {
       ['Last measured', '1.2 s ago', false],
       ['From GS', '570 m · 045° grid', false],
       // The custodian's own filter, asked of it (`queriedDrone`: the custodian, not the drone handing over).
-      ['Filter', 'NIS 1.2 at D7 · bound 5.99', false],
+      ['Filter', 'NIS 1.2 at D7 · 95 % bound 5.99', false],
       ['Origin', 'origin D2 · #1', false],
     ]);
     // The test ids the smoke and capture specs read stay on the parts that replaced the old ones (H5).
@@ -117,7 +117,9 @@ describe('the track card (design §4.7, F20, F38)', () => {
     const filter = (c: TrackCard) => c.facts.find((f) => f.label === 'Filter')!.value;
     expect(filter(card(2, 1))).toBe('asking D7…');
     expect(filter(card(2, 1, { info: query(9, 0.4) }))).toBe('asking D7…');
-    expect(filter(card(2, 1, { info: query(7, null) }))).toBe('NIS — at D7 · bound 5.99');
+    expect(filter(card(2, 1, { info: query(7, null) }))).toBe('NIS — at D7 · 95 % bound 5.99');
+    // Across both columns, on one line (review m-3); the other facts take half the card.
+    expect(card(2, 1).facts.filter((f) => f.wide).map((f) => f.label)).toEqual(['Filter']);
     expect(filter(card(2, 3, { info: query(7, 1.23) }))).toBe('no custodian to ask');
   });
 
@@ -145,7 +147,7 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(c.glyph).toEqual({ cell: trackCell(true, false, false), age: 1.2 });
     expect(c.summary).toBe('Held by D11, handing over: it watches until a new custodian reports. Last measured 1.2 s ago, moving NE at 5 m/s.');
     expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', 'handing over · D11', false]);
-    expect(c.facts.find((f) => f.label === 'Filter')!.value).toBe('NIS 2.5 at D11 · bound 5.99');
+    expect(c.facts.find((f) => f.label === 'Filter')!.value).toBe('NIS 2.5 at D11 · 95 % bound 5.99');
     // The list, the map's symbol and the HUD on the same frame: held, in Held, with the same words (`holders.ts`).
     const f = picture();
     const cache = newFrameCache();

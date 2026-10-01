@@ -17,6 +17,8 @@ export interface Fact {
   testId?: string;
   /** Set in Plex Mono: a coordinate (design §4.2, F8). */
   mono?: boolean;
+  /** Across both columns, on one line: a value too long for half the card (the track card's Filter fact; review m-3). */
+  wide?: boolean;
 }
 
 /**
@@ -50,7 +52,7 @@ export function Facts({ facts }: { facts: Fact[] }) {
   return (
     <dl className="facts-grid" data-testid="facts">
       {facts.map((f) => (
-        <div className="fact" data-fact={f.label} key={f.label}>
+        <div className={f.wide ? 'fact wide' : 'fact'} data-fact={f.label} key={f.label}>
           <dt>{f.label}</dt>
           {f.mono ? (
             <dd className="mono" title={f.title} data-testid={f.testId}>

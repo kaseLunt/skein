@@ -21,6 +21,8 @@ import { shallowEqual, useSampled } from './useSampled';
 const PRIORITY_TITLE = 'Two custody slots while high: an operator input, sent through the ground station (H)';
 /** Why View as sends none: the drone's own record is no place to give the ground station an order (design §5). */
 const FROM_PICTURE = 'High priority is set from the operator picture: press 1 to return to it';
+/** The View-as card's action: back to the operator's own lens, the selection kept, where an order is given (review m-4). */
+const TO_PICTURE = 'Return to the operator picture, where high priority is set (1)';
 
 /**
  * Set the selected track to high priority, or clear it (spec §7.5: a high-priority track has two
@@ -109,7 +111,7 @@ const EYEBROW = 'Track · ground vehicle';
  * and the custodians come from the custody links by the one holder rule (`holders.ts`). Its action is the operator's high
  * priority (§7.5), the one filled button (F22), set or cleared with it or `H` and pending until the ground station applies
  * it; then a quiet Center on. Under View as it is the viewed drone's own record of the track, by its own identity, and sends
- * nothing (design §5). Its words and facts come from `trackCard`; its figures change at 2 Hz (`FIGURE_HZ`).
+ * nothing: its action returns to the operator picture (design §5; review m-4). Its words and facts come from `trackCard`; its figures change at 2 Hz (`FIGURE_HZ`).
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
@@ -118,6 +120,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
   const coordFormat = useStore((s) => s.coordFormat);
+  const setLens = useStore((s) => s.setLens);
   // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
   const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
   const session = useStore((s) => s.session)!;
@@ -136,7 +139,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const card = useMemo(() => trackCard({ origin, seq }, { ...sampled, lens, viewDrone, coordFormat, info }, session), [origin, seq, sampled, lens, viewDrone, coordFormat, info, session]);
   const own = card.source === 'own';
   const button = priorityButton({ sent, sampled: { high: own ? liveHigh : card.high }, liveHigh });
-  const action = own ? 'Set high priority' : button === 'pending' ? 'Pending…' : button === 'clear' ? 'Clear high priority' : 'Set high priority';
+  const action = button === 'pending' ? 'Pending…' : button === 'clear' ? 'Clear high priority' : 'Set high priority';
   const glyph = card.glyph && <SymbolGlyph cell={card.glyph.cell} ink={trackInk(card.glyph.age)} size={28} />;
   const chips = card.chips.map((c) => (
     <span key={c.text} className={`chip ${c.tone}`}>
@@ -196,13 +199,20 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
       )}
       {/*
        * The operator's priority for this track (spec §7.5), the card's one operator input (F22): sent through the ground
-       * station and pending until it applies it (§2). Under View as, off: the drone's own record sends no order (design §5).
-       * Then the camera's move, quiet: it orders nothing.
+       * station and pending until it applies it (§2). Under View as, a quiet return to the operator picture in its place, the
+       * selection kept: the drone's own record sends no order (design §5; review m-4). Then the camera's move, quiet: it
+       * orders nothing.
        */}
       <CardActions>
-        <button type="button" className="btn filled" data-testid="high-priority" disabled={own || button === 'pending'} onClick={toggleHighPriority} title={own ? FROM_PICTURE : PRIORITY_TITLE}>
-          {action}
-        </button>
+        {own ? (
+          <button type="button" className="btn quiet" data-testid="operator-picture" title={TO_PICTURE} onClick={() => setLens('picture')}>
+            Operator picture
+          </button>
+        ) : (
+          <button type="button" className="btn filled" data-testid="high-priority" disabled={button === 'pending'} onClick={toggleHighPriority} title={PRIORITY_TITLE}>
+            {action}
+          </button>
+        )}
         <button type="button" className="btn quiet" data-testid="center-on" aria-label={`Center on ${card.name}`} title={`Center the view on ${card.name} (F)`} onClick={() => flyTo({ kind: 'selection' })}>
           <CenterOnIcon /> Center on
         </button>

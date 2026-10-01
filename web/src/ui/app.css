@@ -238,6 +238,9 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .facts-grid dt { font-size: 12px; line-height: 16px; color: var(--muted); }
 .facts-grid dd { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
 .facts-grid dd.attention { color: var(--attention); }
+/* A fact across both columns keeps to one line (the track card's Filter fact): its tooltip holds the whole. */
+.facts-grid .fact.wide { grid-column: 1 / -1; }
+.facts-grid .fact.wide dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-section { margin-top: 16px; }
 .card-section > .section-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
 .panel .card-section h3 { margin: 0; }

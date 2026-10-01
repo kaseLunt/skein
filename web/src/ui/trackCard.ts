@@ -107,7 +107,7 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
   // The custodian's own filter: the drone the selection's poller asks, its answer once it is usable at the tick shown.
   const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, s.curr.links) : null;
-  const nis = asked === null ? 'no custodian to ask' : s.info?.id !== asked ? `asking D${asked}…` : `NIS ${s.info.record.nis === null ? '—' : s.info.record.nis.toFixed(1)} at D${asked} · bound ${NIS_95.toFixed(2)}`;
+  const nis = asked === null ? 'no custodian to ask' : s.info?.id !== asked ? `asking D${asked}…` : `NIS ${s.info.record.nis === null ? '—' : s.info.record.nis.toFixed(1)} at D${asked} · 95 % bound ${NIS_95.toFixed(2)}`;
   const u = uncertainty(t.cee, t.cen, t.cnn);
   const handingOnly = t.holders.length === 0 && t.handing.length > 0;
   const facts: Fact[] = [
@@ -119,7 +119,8 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     { label: 'Last measured', value: agoFact(t.age) },
     { label: 'From GS', value: fromGsText(gs, t) },
     // D13: the custodian's current NIS, not a history: a per-track history would need state the ground station does not keep.
-    { label: 'Filter', value: nis, title: s.info && s.info.id === asked ? nisTitle(s.info.record.nis) : undefined, testId: 'track-nis' },
+    // Across both columns, so the value and its 95 % bound (M1d, cold visitor #12) keep to one line (review m-3).
+    { label: 'Filter', value: nis, title: s.info && s.info.id === asked ? nisTitle(s.info.record.nis) : undefined, testId: 'track-nis', wide: true },
     { label: 'Origin', value: originText(id) },
   ];
   if (s.lens === 'truth') facts.push({ label: 'Evaluator', value: (s.curr && vehicleHeldBy(s.curr.vehicles, id.origin, id.seq)) ?? 'no vehicle' });

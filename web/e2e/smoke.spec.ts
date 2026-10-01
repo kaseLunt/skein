@@ -942,7 +942,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of [12]$/);
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
-  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone} · bound 5.99`);
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone} · 95 % bound 5.99`);
   // The track's action sends an operator input, the card's one filled button (F22): the background's ink on the intent's.
   const filled = await page.getByRole('button', { name: /high priority/ }).evaluate((el) => ({ color: getComputedStyle(el).color, fill: getComputedStyle(el).backgroundColor }));
   expect(filled).toEqual({ color: await token('--bg'), fill: await token('--intent') });
@@ -2911,11 +2911,11 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
 });
 
 test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22)", async ({ page }) => {
-  // About 18.3 s here at its slowest of three (16.1–18.3 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
-  // then a track's card, two drones' cards, each with a still window of about 2 s, Space on a card button and the rail, the
-  // track card (M1.5b Task 7), a jump in a paused scene, then Space after a click on the rail and on the map, playing and
-  // pausing twice.
-  test.setTimeout(onCi(ciTimeout(18_300)));
+  // About 20.4 s here at its slowest of three (16.5–20.4 s, one worker, Task 7's fix round 1; 16.1–18.3 s before it, and
+  // 9.5–9.9 s before M1.5b Task 6): the load, one seek, then a track's card, two drones' cards, each with a still window of
+  // about 2 s, Space on a card button and the rail, the track card (M1.5b Task 7), a jump in a paused scene, then Space after
+  // a click on the rail and on the map, playing and pausing twice.
+  test.setTimeout(onCi(ciTimeout(20_400)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -2974,6 +2974,10 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
   await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
+  // The Filter fact across both columns, its custodian's answer and the 95 % bound on one line (review m-3).
+  const filter = card.locator('[data-fact="Filter"] dd');
+  await expect(filter).toHaveText(/^NIS (\d+\.\d|—) at D\d+ · 95 % bound 5\.99$/, poll);
+  expect(await filter.evaluate((el) => el.getBoundingClientRect().height), 'the Filter fact on one 18 px line').toBeLessThan(19);
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
@@ -3027,8 +3031,9 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // lists, Truth's column and View as (9.2–10.8 s: a WHY opened and an area framed, each with its still window, and three
   // lens switches), a switch to 3D and a fly there, the list scrolled in a short window (about 5.5 s), the list collapsed
   // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
-  // drone card's summary under View as, which costs nothing measurable.
-  test.setTimeout(onCi(ciTimeout(76_500)));
+  // drone card's summary under View as, which costs nothing measurable; Task 7's fix round 1 a View-as track card and its
+  // return to the operator picture (76.0–77.1 s).
+  test.setTimeout(onCi(ciTimeout(77_100)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3280,6 +3285,18 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await overflow()).toBe(0);
   // The drone card names its track as the drone knows it, never by a station number (M16).
   await expect(page.getByTestId('summary')).toHaveText(/^Holding (D\d+|GS)·#\d+ since/, poll);
+  // A track of its own opens the drone's own record of it, whose action returns to the operator picture, where an order is
+  // given, the selection kept (design §5; review m-4).
+  const ownRow = slot.locator('button.list-row').first();
+  const ownKey = await ownRow.getAttribute('data-sel');
+  await ownRow.click();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!, poll);
+  await expect(page.getByTestId('panel-lens')).toHaveText(/^D\d+'s own record$/, poll);
+  await expect(page.getByTestId('high-priority')).toHaveCount(0);
+  await page.getByTestId('operator-picture').click();
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(expect.objectContaining({ kind: 'track' }));
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!);
   await page.keyboard.press('1');
   await framesSettled(page);
   // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
@@ -3481,10 +3498,11 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
 });
 
-test("the laptop: the card takes the list's slot with a back control; ↓ steps to the list's next entity; Esc returns the focus to its row (F3)", async ({ page }) => {
-  // About 19.9 s here at its slowest of three (18.5–19.9 s, one worker): the load, one seek, then keys and clicks in a paused
-  // scene at 1366 × 768, with two still windows of about 2 s.
-  test.setTimeout(onCi(ciTimeout(19_900)));
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus (F3; review I-1, I-2, m-2, m-5)", async ({ page }) => {
+  // About 24.6 s here at its slowest of three (20.6–24.6 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
+  // three short seeks to a rename of the selected track.
+  test.setTimeout(onCi(ciTimeout(24_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page, 1366, 768);
   const rows = page.getByTestId('list-slot').locator('button.list-row');
@@ -3495,7 +3513,8 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   const panel = page.getByTestId('panel');
   await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
   await expect(panel.getByTestId('back')).toHaveText('Tracks');
-  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null), poll).toBe(true);
+  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
+  await expect.poll(inPanel, poll).toBe(true);
   await page.keyboard.press('ArrowDown');
   await expect(panel).toHaveAttribute('data-selected', second!, poll);
   // Stepped and flown to, the paused canvas then draws nothing (render on demand).
@@ -3511,14 +3530,76 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   await expect(panel).toHaveAttribute('data-selected', second!, poll);
   await panel.getByTestId('back').click();
   await expect.poll(focusedRow, poll).toBe(second);
-  // A plain deselect moves no focus (M11).
-  await page.evaluate((sel) => {
-    const [origin, seq] = sel.slice('track:'.length).split('.').map(Number);
-    window.__skeinStore.getState().select({ kind: 'track', origin, seq });
-  }, first!);
+  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
+  // (review I-1); Esc goes back to that control (the controller's focus ruling).
+  const selectKey = (sel: string) =>
+    page.evaluate((k) => {
+      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
+      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
+    }, sel);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await zoomIn.focus();
+  await selectKey(first!);
   await expect(panel).toHaveAttribute('data-selected', first!, poll);
-  await page.getByRole('button', { name: 'Zoom in' }).focus();
+  await expect.poll(inPanel, poll).toBe(true);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(first);
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await expect.poll(focusedLabel, poll).toBe('Zoom in');
+  // A drone's card steps through the Drones list, never into the tracks (review m-5).
+  const drone = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
+    return l[0];
+  });
+  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
+  const top = await panel.getAttribute('data-selected');
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
+  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
+  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
+  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
   await page.evaluate(() => window.__skeinStore.getState().select(null));
-  await expect(panel).toBeHidden();
-  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Zoom in');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await twoFrames();
+  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
+  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
+  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
+  const rename = await page.evaluate(async () => {
+    const st = () => window.__skeinStore.getState();
+    const from = st().curr!.tick;
+    const tracks = st().curr!.tracks;
+    const held = (o: number, q: number) => {
+      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
+      return false;
+    };
+    await st().seek(from + 300);
+    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
+    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
+    await st().seek(from);
+    if (!found) return null;
+    const r = found.kind.TrackRenamed as Renamed;
+    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
+  });
+  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  await zoomIn.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await expect(panel).not.toHaveAttribute('data-selected', 'none');
+  await twoFrames();
+  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
 });

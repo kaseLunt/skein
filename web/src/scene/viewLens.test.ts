@@ -446,16 +446,22 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
 /*
  * The track card's information boundary (design §5; Task 2 review m1): under View as, the card is the viewed drone's own
  * record of the track, through `trackCard`, the one path `TrackPanel` reads. The station's frame holds the drone's own
- * track 5.1 too, every field a sentinel, numbered T777 as the log numbers it; its links put D3 on it; its evaluator counts a
- * vehicle held by it. The log numbers 5.1 as T777, logs custody of T777 and a merge that retired T778 into it; the custodian's
- * query (the selection's poller asks the station's custodian) carries a sentinel NIS and names 5.1 as T777.
+ * track 5.1 too, every field a sentinel but a fresher age (0.05 s against the drone's 0.5 s), numbered T777 as the log
+ * numbers it; its links put D3 on it; its evaluator counts a vehicle held by it. It also holds 3.4, which the drone has
+ * confirmed but knows no claim on, and links D3 to it. The log numbers 5.1 as T777, logs custody of T777 and a merge that
+ * retired T778 into it; the custodian's query (the selection's poller asks the station's custodian) carries a sentinel NIS
+ * and names 5.1 as T777. So a fallback to the station's knowledge where the drone's is older or missing shows (review m-1).
  */
 describe('the track card shows only what the lens knows (design §5; Task 2 review m1)', () => {
   const own = { origin: 5, seq: 1 };
   const station = (): Frame => ({
     ...poisoned(100),
-    tracks: new Float32Array([5, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], S[2], 1, S[0], 777, 777, 1, ...Array<number>(12).fill(S[1])]),
-    links: new Float32Array([3, 5, 1, 0, 2, 777, 1, 0]),
+    tracks: new Float32Array([
+      ...[3, 4, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], 0.05, 1, S[0], S[1]],
+      ...[5, 1, S[0], S[1], S[2], S[0], S[1], S[2], S[0], S[1], 0.05, 1, S[0], 777],
+      ...[777, 1, ...Array<number>(12).fill(S[1])],
+    ]),
+    links: new Float32Array([3, 3, 4, 0, 3, 5, 1, 0, 2, 777, 1, 0]),
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 5, 1]),
   });
   const log: SimEvent[] = [
@@ -465,7 +471,9 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
   ];
   const custodian = { id: 3, tick: 100, record: { nis: S[2] }, numbers: [{ track: own, number: 777 }] } as unknown as DroneInfo;
   const cardSession = { tickHz: 10, scenario: { ground_station: { e: 0, n: 0 } }, terrain };
-  const card = (lens: Lens, id = own, viewResult: DroneViewResult | null = result, viewDrone: number | null = lens === 'view' ? 2 : null) =>
+  // Drone 2's knowledge, and 3.4: confirmed, standing still at (800, 100), claimed by nobody it has heard of.
+  const knows: DroneViewResult = { ...result, view: { ...result.view, tracks: [...result.view.tracks, track(3, 4, 800, 0)] } };
+  const card = (lens: Lens, id = own, viewResult: DroneViewResult | null = knows, viewDrone: number | null = lens === 'view' ? 2 : null) =>
     trackCard(id, { lens, viewDrone, viewResult, curr: station(), events: log, coordFormat: 'mgrs', info: custodian }, cardSession);
   /** No sentinel, no station number (a T name), no evaluator's vehicle and no custodian's NIS, in any field. */
   const LEAK = /123456|65432|98765|777|778|\bT\d{3}|\bV\d/;
@@ -486,10 +494,22 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
     ]);
     expect([c.chips, c.history, c.identity, c.highLine]).toEqual([[], null, null, null]);
     expect(c.glyph).toEqual({ cell: trackCell(true, false, false), age: 0.5 });
-    // The track its copy of the intent holds HIGH, claimed by a teammate it has heard of.
+    // The track its copy of the intent holds HIGH, claimed by a teammate it has heard of, which the station holds by no link:
+    // its symbol is held and HIGH by the drone's own knowledge.
     const high = card('view', { origin: 2, seq: 7 });
     expect([high.chips, high.summary]).toEqual([[{ text: 'HIGH', tone: 'neutral' }], "In D2's record, claimed by D9. Last measured 0.5 s ago, stationary."]);
+    expect(high.glyph).toEqual({ cell: trackCell(true, false, true), age: 0.5 });
     expect(JSON.stringify(high)).not.toMatch(LEAK);
+    // A track it knows no claim on, though the station links D3 to it and its estimate there is fresher: unclaimed, at its
+    // own place and age, its symbol unheld (review m-1).
+    const lone = card('view', { origin: 3, seq: 4 });
+    expect(JSON.stringify(lone)).not.toMatch(LEAK);
+    expect([lone.name, lone.summary, lone.glyph]).toEqual(['D3·#4', "In D2's record, unclaimed. Last measured 0.5 s ago, stationary.", { cell: trackCell(false, false, false), age: 0.5 }]);
+    expect(lone.facts.map((f) => [f.label, f.value]).slice(0, 3)).toEqual([
+      ['Position', 'E 800 m N 100 m'],
+      ['Speed', '0 m/s'],
+      ['Claimed by', 'none it knows of'],
+    ]);
   });
 
   test("under View as a track the drone does not hold is not in its picture; before its query, or with another drone's, it asks", () => {
@@ -508,7 +528,7 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
       const c = card(lens);
       expect([c.source, c.name]).toEqual(['station', 'T777']);
       expect(c.summary).toMatch(/^Held by D3 since T\+00:09, 1 of its 123456\.75 slots\. /);
-      expect(c.facts.find((f) => f.label === 'Filter')?.value).toBe('NIS 98765.3 at D3 · bound 5.99');
+      expect(c.facts.find((f) => f.label === 'Filter')?.value).toBe('NIS 98765.3 at D3 · 95 % bound 5.99');
       expect(c.identity).toEqual([{ tick: 93, text: 'T778 merged in' }]);
     }
     expect(card('truth').facts.find((f) => f.label === 'Evaluator')?.value).toBe('V1');
