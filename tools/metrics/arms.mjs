@@ -5,17 +5,31 @@
 // - Valley Watch (radio), seed 1, with the mast up and off: custody, mesh contact, picture age and
 //   the channel's figures, and the mast's measured direct reach (docs/perf/m2a/bench-links.json);
 // - Cut Off, seeds 1–20, on the ideal channel, on the radio without its cut, and as written:
-//   custody, churn, and the paired deltas;
+//   custody inside the cut's window, paired, which is moment 3's headline, then over the whole run,
+//   with churn;
 // - Cut Off, seed 1, each arm's mesh contact and picture age, and custody around the cut and heal.
-// Each "reading" is printed from the figures, and the script stops rather than print one whose
-// premise the figures do not bear out.
+// Each "reading" is printed from the figures (tools/metrics/arms-lib.mjs), and the script stops
+// rather than print one whose premise the figures do not bear out.
 //   node tools/metrics/arms.mjs           rewrite docs/perf/m2a/arms.json
 //   node tools/metrics/arms.mjs --check   fail if the committed file is out of date
 import { execFile, execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
+import {
+  aroundTheCut,
+  churnTotal,
+  cutHeadline,
+  fail,
+  paired,
+  pct,
+  runFigures,
+  startUp,
+  windowArm,
+  windowCustody,
+} from './arms-lib.mjs';
 
 process.chdir(join(dirname(fileURLToPath(import.meta.url)), '..', '..'));
 const OUT = 'docs/perf/m2a/arms.json';
@@ -25,110 +39,33 @@ const SKEIN = join('target', 'release', 'skein');
 const skein = async (...args) =>
   JSON.parse((await promisify(execFile)(SKEIN, args, { maxBuffer: 1 << 28 })).stdout);
 const read = (path) => JSON.parse(readFileSync(path, 'utf8'));
-const fail = (why) => {
-  throw new Error(`arms: ${why}`);
-};
+
+/// Run `tasks` (functions returning promises) `n` at a time, keeping their order.
+async function pool(tasks, n) {
+  const out = new Array(tasks.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: n }, async () => {
+      while (next < tasks.length) {
+        const i = next++;
+        out[i] = await tasks[i]();
+      }
+    }),
+  );
+  return out;
+}
 
 const VWR = 'scenarios/valley-watch-radio.json';
 const CUT = 'scenarios/cut-off.json';
 const SEEDS = 20;
-// Each drone heartbeats once a second (HEARTBEAT_PERIOD_TICKS).
-const HEARTBEAT_S = 1;
-
-/// A share as a percentage to one decimal place.
-const pct = (x) => (x > 0 && x < 0.0005 ? '< 0.1' : (100 * x).toFixed(1));
-
-/// A picture age's 95th percentile as the evidence prints it. `p95_s` is null with samples present
-/// when more than 5 % of them are at or past the 60 s cap (`AgeSummary`): the percentile is then at
-/// least 60 s, and the share past the cap says how much of the picture is that old.
-function p95Text(age, unit) {
-  if (age.samples === 0) return 'no samples';
-  const past = age.past_cap > 0 ? ` (${pct(age.past_cap / age.samples)} % of ${unit} at 60 s or more)` : '';
-  return age.p95_s === null ? `≥ 60 s${past}` : `${age.p95_s} s${past}`;
-}
-
-/// One run's figures (`skein run`'s summary).
-function runFigures(r) {
-  const e = r.evaluation;
-  return {
-    arm: r.arm ?? 'as written',
-    final_digest: r.final_digest,
-    custody: e.custody_fraction,
-    mesh_contact: e.mesh_contact,
-    picture_age: e.picture_age,
-    picture_age_p95: {
-      track: p95Text(e.picture_age.track, 'track-seconds'),
-      heartbeat: p95Text(e.picture_age.heartbeat, 'drone-seconds'),
-    },
-    channel: r.channel ?? null,
-  };
-}
-
-/// On the ideal channel nothing is lost, so a drone goes unheard only until its first heartbeat
-/// lands: mesh contact reads just under 1. The reading states it, from the run's own figures.
-function startUp(r) {
-  const unheard = (1 - r.evaluation.mesh_contact) * r.ticks * 0.1;
-  if (r.channel || unheard > HEARTBEAT_S) fail(`${r.scenario}: not an ideal run's start-up (${unheard} s per drone)`);
-  return (
-    `mesh contact reads ${r.evaluation.mesh_contact.toFixed(5)} on the ideal channel, not 1: each drone is ` +
-    `unheard for its first ${unheard.toFixed(2)} s on average, before its first heartbeat lands`
-  );
-}
-
-/// The integer churn counts summed over seeds (`ChurnSummary`; the per-minute rate is per seed).
-function churnTotal(c) {
-  const keys = ['transfers', 'rapid', 'sub_second', 'same_tick', 'flips', 'chains'];
-  return Object.fromEntries(keys.map((k) => [k, c.seeds.reduce((sum, s) => sum + s.churn[k], 0)]));
-}
-
-/// Per-seed differences a − b of custody: their mean, its standard error, and the seeds where a is
-/// lower, equal and higher.
-function paired(a, b) {
-  if (a.seeds.length !== b.seeds.length || a.seeds.some((s, i) => s.seed !== b.seeds[i].seed)) fail('unpaired seeds');
-  const d = a.seeds.map((s, i) => s.custody_fraction - b.seeds[i].custody_fraction);
-  const n = d.length;
-  const mean = d.reduce((x, y) => x + y, 0) / n;
-  const sd = Math.sqrt(d.reduce((x, y) => x + (y - mean) * (y - mean), 0) / (n - 1));
-  return {
-    mean,
-    standard_error: sd / Math.sqrt(n),
-    seeds_lower: d.filter((x) => x < 0).length,
-    seeds_equal: d.filter((x) => x === 0).length,
-    seeds_higher: d.filter((x) => x > 0).length,
-  };
-}
-
-const f3 = (x) => x.toFixed(3);
-const span = (b, bin) => `(${b * bin}, ${(b + 1) * bin}] s`;
-
-/// Custody around Cut Off's one cut, from the run as written: bin b covers (b·bin, (b + 1)·bin] s.
-function aroundTheCut(series, cut, bin) {
-  const [from, to] = [cut.from_s / bin, cut.to_s / bin];
-  if (!Number.isInteger(from) || !Number.isInteger(to) || to - from < 6) fail('the cut is not whole bins');
-  const inCut = series.slice(from, to);
-  const low = from + inCut.indexOf(Math.min(...inCut));
-  const plateau = Math.max(...series.slice(from + 1, to - 3));
-  const last30 = series.slice(to - 3, to);
-  const [before, after] = [series[from - 1], series[to]];
-  if (!last30.every((x) => x > plateau)) fail('recovery does not start in the last 30 s of the cut');
-  if (!(after > 0.98)) fail('custody is not above 0.98 in the first 10 s after the heal');
-  return {
-    cut_s: [cut.from_s, cut.to_s],
-    last_10_s_before_the_cut: before,
-    lowest_in_the_cut: { bin_s: [low * bin, (low + 1) * bin], custody: series[low] },
-    highest_from_the_second_bin_of_the_cut_to_30_s_before_the_heal: plateau,
-    last_30_s_of_the_cut: last30,
-    first_10_s_after_the_heal: after,
-    reading:
-      `Custody falls from ${f3(before)} in the 10 s before the cut to ${f3(series[low])} at ${span(low, bin)}, ` +
-      `and holds at or below ${f3(plateau)} until 30 s before the heal. Recovery starts before the heal ` +
-      `(${last30.map(f3).join(', ')} over (${(to - 3) * bin}, ${to * bin}] s), and custody is above 0.98 ` +
-      `in the first 10 s after it (${f3(after)} at ${span(to, bin)}).`,
-  };
-}
+const BIN_S = 10;
 
 const scenario = read(CUT);
 if (scenario.link_cuts.length !== 1) fail(`${CUT} has ${scenario.link_cuts.length} cuts, not 1`);
+const cut = scenario.link_cuts[0];
+const window_s = [cut.from_s, cut.to_s];
+// The scenario's contact rule, as its gate states it.
+const contactS = read('docs/perf/m2a/check-contact.json').contact_s;
 const [up, off, cutRun, cutIdeal, cutUncut, cutMastOff] = await Promise.all([
   skein('run', '--scenario', VWR, '--seed', '1'),
   skein('run', '--scenario', VWR, '--seed', '1', '--mast', 'off'),
@@ -142,9 +79,52 @@ const custody = async (...arm) => skein('check-custody', '--scenario', CUT, '--s
 const withCut = await custody();
 const ideal = await custody('--channel', 'ideal');
 const noCut = await custody('--cuts', 'off');
-for (const [c, arm] of [[withCut, undefined], [ideal, 'ideal'], [noCut, 'cuts off']]) {
+const ARMS = [
+  [withCut, undefined, []],
+  [ideal, 'ideal', ['--channel', 'ideal']],
+  [noCut, 'cuts off', ['--cuts', 'off']],
+];
+for (const [c, arm] of ARMS) {
   if (c.arm !== arm || c.seeds.length !== SEEDS) fail(`check-custody returned arm ${c.arm} over ${c.seeds.length} seeds`);
 }
+// Each seed's run of each arm, for its custody per 10 s; its custody fraction must be the one
+// check-custody gave for that seed, so both figures are of the same paired runs.
+const seeds = Array.from({ length: SEEDS }, (_, i) => i + 1);
+const runs = await pool(
+  ARMS.flatMap(([, , flags]) => seeds.map((s) => () => skein('run', '--scenario', CUT, '--seed', String(s), ...flags))),
+  availableParallelism(),
+);
+const inWindow = ARMS.map(([c], k) =>
+  seeds.map((seed, i) => {
+    const r = runs[k * SEEDS + i];
+    if (r.seed !== seed || r.evaluation.custody_fraction !== c.seeds[i].custody_fraction) fail(`seed ${seed}: run and check-custody differ`);
+    return { seed, ...windowCustody(r.evaluation.custody_by_10s, window_s, BIN_S) };
+  }),
+);
+const [winWith, winIdeal, winNoCut] = inWindow.map(windowArm);
+const values = (perSeed) => perSeed.map((x) => ({ seed: x.seed, value: x.mean }));
+const [vWith, vIdeal, vNoCut] = inWindow.map(values);
+const inWindowDeltas = {
+  with_cut_minus_ideal: paired(vWith, vIdeal),
+  with_cut_minus_no_cut: paired(vWith, vNoCut),
+  no_cut_minus_ideal: paired(vNoCut, vIdeal),
+};
+const whole = (c) => c.seeds.map((s) => ({ seed: s.seed, value: s.custody_fraction }));
+const wholeRunDeltas = {
+  with_cut_minus_ideal: paired(whole(withCut), whole(ideal)),
+  with_cut_minus_no_cut: paired(whole(withCut), whole(noCut)),
+  no_cut_minus_ideal: paired(whole(noCut), whole(ideal)),
+};
+const headline = cutHeadline({
+  window_s,
+  seeds: [1, SEEDS],
+  ideal: winIdeal,
+  noCut: winNoCut,
+  withCut: winWith,
+  inWindow: inWindowDeltas,
+  wholeRun: wholeRunDeltas,
+  duration_s: scenario.duration_s,
+});
 
 // The mast's value is its direct reach, measured by bench-links (M2 spec §3.3).
 const coverage = read('docs/perf/m2a/bench-links.json').coverage;
@@ -166,6 +146,7 @@ const arms = {
     'the commit that holds this file, and none timed. Custody is the share of vehicle-ticks held under the M1 rule; ' +
     'mesh contact the share of drone-ticks the station heard by its contact rule (§7.2); picture age the Age of ' +
     'Information of operator tracks and drone heartbeats (§13), in s.',
+  moment_3_headline: headline,
   valley_watch_radio_seed_1: {
     mast_up: mastUp,
     mast_off: mastOff,
@@ -194,21 +175,31 @@ const arms = {
   },
   cut_off_20_seeds: {
     seeds: [1, SEEDS],
-    ideal: { custody: ideal.mean, churn: churnTotal(ideal) },
-    radio_no_cut: { custody: noCut.mean, churn: churnTotal(noCut) },
-    radio_with_cut: { custody: withCut.mean, churn: churnTotal(withCut) },
-    paired_deltas: {
-      with_cut_minus_no_cut: paired(withCut, noCut),
-      no_cut_minus_ideal: paired(noCut, ideal),
-      with_cut_minus_ideal: paired(withCut, ideal),
+    in_the_cut_window: {
+      window_s,
+      about:
+        `Each seed's mean custody over the ${(window_s[1] - window_s[0]) / BIN_S} bins of ${BIN_S} s inside ` +
+        `(${window_s[0]}, ${window_s[1]}] s, from its run's custody per 10 s; the seeds' mean, and the lowest bin`,
+      ideal: winIdeal,
+      radio_no_cut: winNoCut,
+      radio_with_cut: winWith,
+      paired_deltas: inWindowDeltas,
+    },
+    over_the_whole_run: {
+      duration_s: scenario.duration_s,
+      about: `over the whole ${scenario.duration_s} s run, of which the cut is ${window_s[1] - window_s[0]} s`,
+      ideal: { custody: ideal.mean, churn: churnTotal(ideal) },
+      radio_no_cut: { custody: noCut.mean, churn: churnTotal(noCut) },
+      radio_with_cut: { custody: withCut.mean, churn: churnTotal(withCut) },
+      paired_deltas: wholeRunDeltas,
     },
   },
   cut_off_seed_1: {
-    ideal: { ...runFigures(cutIdeal), start_up: startUp(cutIdeal) },
+    ideal: { ...runFigures(cutIdeal), start_up: startUp(cutIdeal, contactS, scenario.duration_s / cutIdeal.ticks) },
     radio_no_cut: runFigures(cutUncut),
     radio_with_cut: cutWith,
     radio_with_cut_mast_off: cutWithout,
-    around_the_cut: aroundTheCut(cutRun.evaluation.custody_by_10s, scenario.link_cuts[0], 10),
+    around_the_cut: aroundTheCut(cutRun.evaluation.custody_by_10s, cut, BIN_S),
   },
 };
 
