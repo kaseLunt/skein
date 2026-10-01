@@ -111,6 +111,8 @@ interface Scene {
   minFontPx: number;
   friendlyPx: number | null;
   friendlyDrone: number | null;
+  /** The drones the friendly measure set aside, each under a piece of the stage furniture: recorded, never gated (L19). */
+  friendlyCovered: Covered[];
   /** Labels outside the visible stage, and labels over the stage furniture (design §3.1). */
   outside: number;
   underChrome: number;
@@ -119,6 +121,17 @@ interface Scene {
 }
 
 const sceneName = (s: { tick: number; viewport: string; mode: string }) => `${s.tick} ${s.viewport} ${s.mode}`;
+
+/**
+ * A drone the friendly measure set aside: the piece of the stage furniture over its crop (its test id, else its first
+ * class), how far it stands from its nearest neighbour, px, and whether it would have been the one measured.
+ */
+interface Covered {
+  drone: number;
+  piece: string;
+  isolatedGap: number;
+  pick: boolean;
+}
 
 /** Merge `entries` into results.json, so each test adds its part whichever ran before it. */
 function record(entries: Record<string, unknown>): void {
@@ -194,36 +207,47 @@ async function labelFacts(page: Page) {
 
 /**
  * Friendly-coloured pixels in a `CROP_PX` square about the most isolated visible drone whose crop
- * lies on the stage, clear of the stage furniture, and that drone; null if none. A drone under a piece
- * of the furniture, the zoom pair's or the chevron's, which never fade (CD2, R11), is no measure of its
- * symbol's ink: the crop would read the piece (pre-flight L19 records those symbols, ungated).
+ * lies on the stage, clear of the stage furniture, and that drone (`pick`, null if none). A drone under
+ * a piece of the furniture, the zoom pair's or the chevron's, which never fade (CD2, R11), is no
+ * measure of its symbol's ink: the crop would read the piece. Each one set aside is returned
+ * (`covered`), with the piece and whether it would have been the pick, to be recorded and never gated
+ * (pre-flight L19).
  */
-async function friendlyPixels(page: Page): Promise<{ px: number; drone: number } | null> {
+async function friendlyPixels(page: Page): Promise<{ pick: { px: number; drone: number } | null; covered: Covered[] }> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
   const half = CROP_PX / 2;
-  const at = await page.evaluate(
+  const { at, covered } = await page.evaluate(
     ({ w, h, half, drone }) => {
       const m = (window as unknown as Win).__skeinMarks;
       const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
-      const chrome = [...document.querySelectorAll('[data-chrome]')]
-        .map((e) => e.getBoundingClientRect())
-        .filter((r) => r.width > 0 && r.height > 0)
-        .map((r) => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
+      const chrome = [...document.querySelectorAll<HTMLElement>('[data-chrome]')]
+        .map((e) => ({ name: e.dataset.testid ?? e.classList[0] ?? e.tagName.toLowerCase(), r: e.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0)
+        .map(({ name, r }) => ({ name, l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
       let best: { x: number; y: number; gap: number; id: number } | null = null;
+      // The pick with no drone set aside, to tell whether a covered one would have been measured.
+      let unfiltered: { gap: number; id: number } | null = null;
+      const covered: { drone: number; piece: string; isolatedGap: number; pick: boolean }[] = [];
       for (let i = 0; i < m.count; i++) {
         if (m.kind[i] !== drone || !m.visible[i]) continue;
         if (m.x[i] < half || m.y[i] < half || m.x[i] > w - half || m.y[i] > h - half) continue;
-        const [x0, y0, x1, y1] = [m.x[i] - half, m.y[i] - half, m.x[i] + half, m.y[i] + half];
-        if (chrome.some((c) => x0 < c.r && x1 > c.l && y0 < c.b && y1 > c.t)) continue;
         let gap = Infinity;
         for (let j = 0; j < m.count; j++) if (j !== i && m.visible[j]) gap = Math.min(gap, Math.hypot(m.x[j] - m.x[i], m.y[j] - m.y[i]));
+        if (!unfiltered || gap > unfiltered.gap) unfiltered = { gap, id: m.a[i] };
+        const [x0, y0, x1, y1] = [m.x[i] - half, m.y[i] - half, m.x[i] + half, m.y[i] + half];
+        const piece = chrome.find((c) => x0 < c.r && x1 > c.l && y0 < c.b && y1 > c.t);
+        if (piece) {
+          covered.push({ drone: m.a[i], piece: piece.name, isolatedGap: Math.round(gap * 10) / 10, pick: false });
+          continue;
+        }
         if (!best || gap > best.gap) best = { x: m.x[i], y: m.y[i], gap, id: m.a[i] };
       }
-      return best;
+      for (const c of covered) c.pick = c.drone === unfiltered?.id;
+      return { at: best, covered };
     },
     { w: stage.width, h: stage.height, half, drone: MARK.drone },
   );
-  if (!at) return null;
+  if (!at) return { pick: null, covered };
   const clip = { x: Math.round(stage.x + at.x) - half, y: Math.round(stage.y + at.y) - half, width: CROP_PX, height: CROP_PX };
   const img = decodePng(await page.screenshot({ clip }));
   const [fr, fg, fb] = [FRIENDLY.r * 255, FRIENDLY.g * 255, FRIENDLY.b * 255];
@@ -231,7 +255,7 @@ async function friendlyPixels(page: Page): Promise<{ px: number; drone: number }
   for (let i = 0; i < img.data.length; i += 4) {
     if (Math.hypot(img.data[i] - fr, img.data[i + 1] - fg, img.data[i + 2] - fb) < FRIENDLY_DISTANCE) n++;
   }
-  return { px: n, drone: at.id };
+  return { pick: { px: n, drone: at.id }, covered };
 }
 
 /** FNV-1a over the bytes: equal hashes, equal pixels. */
@@ -285,6 +309,12 @@ test('@readability the reference scenes', async ({ page }) => {
         const facts = await labelFacts(page);
         const scale = await mpp(page);
         const friendly = mode === '3d' ? null : await friendlyPixels(page);
+        const covered = friendly?.covered ?? [];
+        // Recorded, never gated (L19): each scene's drones the measure set aside, and the piece over each.
+        if (covered.length > 0) {
+          const listed = covered.map((c) => `D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`).join(', ');
+          test.info().annotations.push({ type: 'friendly-covered', description: `${tick} ${vp.width}x${vp.height} ${mode}: ${listed}` });
+        }
         scenes.push({
           tick,
           viewport: `${vp.width}x${vp.height}`,
@@ -292,8 +322,9 @@ test('@readability the reference scenes', async ({ page }) => {
           mpp: scale,
           zoom: mode === 'map-3x' ? framed / scale : null,
           ...facts,
-          friendlyPx: friendly?.px ?? null,
-          friendlyDrone: friendly?.drone ?? null,
+          friendlyPx: friendly?.pick?.px ?? null,
+          friendlyDrone: friendly?.pick?.drone ?? null,
+          friendlyCovered: covered,
         });
       }
     }
@@ -335,6 +366,8 @@ test('@readability the reference scenes', async ({ page }) => {
     hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
     smallestFontPx: Math.min(...scenes.map((s) => s.minFontPx)),
     fewestFriendlyPx: Math.min(...map.map((s) => s.friendlyPx ?? Infinity)),
+    // The drones the friendly measure set aside, under the furniture (L19): recorded, never gated.
+    friendlyCoveredScenes: scenes.flatMap((s) => s.friendlyCovered.map((c) => `${sceneName(s)}: D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`)),
     fewestLabels: Math.min(...scenes.map((s) => s.labels)),
   };
   const measuredAt = new Date().toISOString();
