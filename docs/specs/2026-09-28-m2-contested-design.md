@@ -123,9 +123,10 @@ In the hysteresis band below 13 dB, p rises to at most 0.13.
 
 On the ≈ 10 × 10 km tile, terrain and jamming decide connectivity, not range or the radio horizon: the
 horizon, `4.12(√h1 + √h2)` km, is 71 km from a 2 m antenna to a drone at 250 m AGL (11.7 km between two
-2 m antennas). **(scratch)** Within 8 km, drone pairs have line of sight 98.6 % of the time at 250 m
-AGL, 85.3 % at 150 m and 44.7 % at 60 m, so terrain barely partitions drones at search altitude. The
-contest comes from jammer placement and power, low custodians and the mast-off baseline.
+2 m antennas). Within 8 km, drone pairs have line of sight 98.80 % of the time at 250 m AGL, 86.31 %
+at 150 m and 45.35 % at 60 m (`skein bench-links`' `agreement`, 200 random points on Valley Watch), so
+terrain barely partitions drones at search altitude. The contest comes from jammer placement and
+power, low custodians and the mast-off baseline.
 
 ### 3.3 Parameters and the mast
 
@@ -206,10 +207,10 @@ jammer-to-node losses sit beside them on the same stagger, filled whole when a j
 `skein bench-links` extends `skein bench-los` (4.04 µs per pair at 5 km, M0). It reports µs per pair,
 native and in Node's WASM, for binary line of sight (the M0 half-cell march), the knife-edge on that
 march and the knife-edge on the 10 m nearest-sample profile; the full-round and per-tick stagger cost
-on Valley Watch (radio); how often line of sight and the knife-edge disagree (**(scratch)** 0.1 % of
-pairs at 250 m AGL, 0.6 % at 150 m, 1.3 % at 60 m); station coverage at 150 and 250 m AGL for
-antennas of 2–100 m; and a jammer probe (footprint and longest closable link) at 250 m and 400 m AGL,
-the relay and climb altitude.
+on Valley Watch (radio); how often line of sight and the knife-edge disagree (0.21 % of pairs at
+250 m AGL, 0.77 % at 150 m, 1.44 % at 60 m: `bench-links`' `agreement`); station coverage at 150 and
+250 m AGL for antennas of 2–100 m; and a jammer probe (footprint and longest closable link) at 250 m
+and 400 m AGL, the relay and climb altitude.
 
 **Decision rule.** The knife-edge is locked when its per-tick refresh costs ≤ 0.4 ms in Node's WASM
 (**(est.)** 1–2 µs per pair, 0.1–0.2 ms per tick native). If it misses, levers that keep the model are
@@ -709,7 +710,7 @@ station for 10 s ranks itself and the drones it heard in the last 5 s by their h
 it ranks lowest (ties to the lower id), it climbs to 400 m AGL, sets its `climbed` flag and carries on
 with its task. Every further 20 s without the station, the next-lowest climbs too, up to half the
 drones it hears, so custodians climb last (timings *proposed*, D5). Altitude is the cheapest relay:
-**(scratch)** line of sight among drones rises from 44.7 % at 60 m AGL to 98.6 % at 250 m. A climbed
+line of sight among drones rises from 45.35 % at 60 m AGL to 98.80 % at 250 m (§3.2). A climbed
 drone descends only when the station releases it (§7.3), and never within 30 s of climbing
 (*proposed*, D5); one that is never reconnected stays climbed.
 
@@ -1034,10 +1035,11 @@ part.
 
 ### M2a Radio
 
-**Headline:** "Raise the mast and the station's direct reach grows from 55 % to 91 % of the tile at
-250 m AGL; in Far Valleys the group in its radio shadow comes back into contact" (*proposed*, D2). The percentages are
-**(scratch)** until `bench-links` measures them. The M2a plan cannot be finalized until Far Valleys'
-geometry exists (§17).
+**Headline:** "Raise the mast and the station's direct reach grows from 54 % to 91 % of the tile at
+250 m AGL; in Far Valleys the group in its radio shadow comes back into contact" (*proposed*, D2). The
+percentages are §3.3's, measured by `bench-links` (54.0 % → 90.8 % with a 90 m mast;
+`station_coverage_on_valley_watch_is_the_specs_table`). The M2a plan cannot be finalized until Far
+Valleys' geometry exists (§17).
 
 **Scope:** `bench-links` first; `skein-model::radio`; `RadioChannel` (component delivery, the two-way
 up rule with hysteresis, best-SINR delivery trees, packet error, `(from, seq)`, sorted inboxes, link
@@ -1149,7 +1151,7 @@ departs from this spec.
 |---|---|
 | The browser tick budget: 1.90 of 3 ms is already used in headed Chromium | `bench-links` and its levers first (D16); 10 m nearest-sample profiles; the 1 Hz stagger; planning only while a drone is cut off; the tick gated at every sub-milestone |
 | Cached link state breaks exact restore | Every channel structure in `SimState` (§11); snapshot-resume parity with a jammer on and a group cut off |
-| A demo that barely changes: realistic parameters keep the mesh connected, and teammates bridge the mast's shadow (**scratch:** 98.6 % line of sight at 250 m AGL) | The contest comes from jammer placement, low custodians and the mast-off baseline, chosen from `bench-links`; the mast headline measures direct coverage, and Far Valleys is designed for the sparse case (§3.3) |
+| A demo that barely changes: realistic parameters keep the mesh connected, and teammates bridge the mast's shadow (98.80 % line of sight at 250 m AGL, §3.2) | The contest comes from jammer placement, low custodians and the mast-off baseline, chosen from `bench-links`; the mast headline measures direct coverage, and Far Valleys is designed for the sparse case (§3.3) |
 | Scope creep into a network simulator | The radios route; one airtime budget; barrage only; the simplifications published (§3.6) |
 | The identity rework ripples through fusion, claims and intent, and every digest changes | Done alone in M2b; 20 paired seeds; `autonomy-reviewer` and cross-model review |
 | Custody regresses on a contested channel | The ideal gate stays; contested gates come from their own baselines |
@@ -1231,7 +1233,7 @@ refined one, it is marked "Confirmed; refined". No entry is pending. All are app
 | # | Choice | Status |
 |---|---|---|
 | D1 | Comms layer: M2a draws true links in the Truth lens only; station-known links arrive with M2c's neighbor tables, keeping the one boundary change in M2c | Confirmed |
-| D2 | M2a headline as direct station coverage (55 % → 91 % at 250 m AGL), with contact restored in Far Valleys (rewords the brief's "~90 % of the tile comes back into contact") | Confirmed |
+| D2 | M2a headline as direct station coverage (55 % → 91 % at 250 m AGL) (measured 54.0 → 90.8, §3.3), with contact restored in Far Valleys (rewords the brief's "~90 % of the tile comes back into contact") | Confirmed |
 | D3 | One-way direct receptions in M2c, from the original sender only, at no extra airtime | Confirmed |
 | D4 | A 1 Hz station heartbeat from M2a, so `heard_station` and deafness are meaningful | Confirmed |
 | D5 | Numeric defaults: p_edge 0.10 over Δ 6 dB; σ_m 2 dB; jammed = robust level ≥ N + 6 dB and delivery ratio < 0.5; 500 m / 60 s grid; σ_c ≈ 20 m at the claim's tick; relay weight 1.0; bridge 0.25; ladder top rung 11.8 Mbps; climb at 10 s then every 20 s; 30 s minimum climb; 30 s decay; 10 s release stagger; 5 s contact; 5 s suppression; planner lattice 250 m × five lanes; planner budget 80 evaluations per tick, shared by groups largest first, and 2,000 per group run (refined from a single-tick cap of 400); non-oscillation settle window 90 rounds (for up to six helpers) | Confirmed; refined |
