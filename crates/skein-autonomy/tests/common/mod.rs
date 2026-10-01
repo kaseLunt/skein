@@ -109,6 +109,7 @@ pub fn det(tick: u64, pos: Vec2) -> Detection {
 pub fn report(source: u32, sent_tick: u64, id: TrackId, pos: Vec2, vel: Vec2) -> Message {
     Message {
         from: source,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::TrackReport(TrackReport {

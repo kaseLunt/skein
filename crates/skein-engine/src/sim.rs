@@ -101,6 +101,13 @@ impl Metrics {
     }
 }
 
+/// The next sequence number of node `from`: its own counter, never reused.
+fn stamp(next_seq: &mut [u32], from: NodeId) -> u32 {
+    let s = &mut next_seq[from as usize];
+    *s += 1;
+    *s - 1
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SimState {
     pub(crate) tick: u64,
@@ -111,6 +118,8 @@ pub(crate) struct SimState {
     pub(crate) channel: ChannelModel,
     pub(crate) pending: Vec<ScheduledInput>,
     pub(crate) metrics: Metrics,
+    /// Each node's next message sequence number; index = node id (0 is the ground station).
+    pub(crate) next_seq: Vec<u32>,
     /// Presentation of truth, never read by steps 1–7. It lives in the state so snapshots, seek
     /// and the parity check cover it: restored metrics equal a direct run's.
     pub(crate) evaluator: Evaluator,
@@ -265,6 +274,7 @@ impl Sim {
                     bytes_by_node: vec![0; n + 1],
                     ..Metrics::default()
                 },
+                next_seq: vec![0; n + 1],
                 evaluator: Evaluator::new(vehicle_count),
             },
             inboxes: vec![Vec::new(); n + 1],
@@ -512,6 +522,7 @@ impl Sim {
             for o in out.outbox.drain(..) {
                 let msg = Message {
                     from: d.id,
+                    seq: stamp(&mut st.next_seq, d.id),
                     to: o.to,
                     sent_tick: t,
                     payload: o.payload,
@@ -539,6 +550,7 @@ impl Sim {
         for o in self.station_intents.outbox.drain(..) {
             let msg = Message {
                 from: GROUND_STATION,
+                seq: stamp(&mut st.next_seq, GROUND_STATION),
                 to: o.to,
                 sent_tick: t,
                 payload: o.payload,
@@ -757,6 +769,13 @@ impl Sim {
             || body.state.vehicles.len() != sc.vehicles.count as usize
         {
             return Err(foreign());
+        }
+        if body.state.next_seq.len() != sc.fleet.count as usize + 1 {
+            return Err(SimError::Snapshot(format!(
+                "corrupt state: {} sequence counters for {} nodes",
+                body.state.next_seq.len(),
+                sc.fleet.count + 1
+            )));
         }
         // Count the grids before building any: `decode` copies a grid for every patch.
         let custody = body
@@ -1060,6 +1079,18 @@ mod tests {
         let mean = m.bytes_sent as f64 / m.messages_sent as f64;
         // Heartbeats encode to about 53 bytes and track reports to about 175.
         assert!((40.0..200.0).contains(&mean), "mean message size {mean}");
+    }
+
+    #[test]
+    fn every_message_takes_its_senders_next_sequence_number() {
+        let mut s = sim(1);
+        s.apply(area(600.0, 600.0)).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        let counters: Vec<u64> = s.state.next_seq.iter().map(|&n| u64::from(n)).collect();
+        assert_eq!(counters, s.metrics().sent_by_node);
+        assert!(counters[0] >= 1, "the station's own counter moved");
     }
 
     #[test]
@@ -2075,6 +2106,42 @@ mod tests {
         let foreign = Sim::new(Arc::new(other), 1).snapshot();
         let err = s.load_snapshot(&foreign).unwrap_err();
         assert!(err.to_string().contains("3 drones"), "{err}");
+    }
+
+    #[test]
+    fn a_snapshot_carries_one_sequence_counter_per_node_or_is_refused() {
+        let mut s = sim(1);
+        s.apply(area(600.0, 600.0)).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        assert!(s.state.next_seq.iter().all(|&n| n > 0), "every node sent");
+        let sc = &s.bundle().scenario;
+        let nodes = sc.fleet.count as usize + 1;
+        let with_counters = |len: usize| {
+            let mut state = s.state.clone();
+            state.next_seq.resize(len, 7);
+            postcard::to_allocvec(&SnapshotRef {
+                format: SNAPSHOT_FORMAT,
+                scenario: &sc.name,
+                drones: sc.fleet.count,
+                vehicles: sc.vehicles.count,
+                coverage: &[],
+                state: &state,
+            })
+            .unwrap()
+        };
+        for len in [nodes - 1, nodes + 1] {
+            let err = sim(1).load_snapshot(&with_counters(len)).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains(&format!("{len} sequence counters for {nodes} nodes")),
+                "{err}"
+            );
+        }
+        let mut restored = sim(1);
+        restored.load_snapshot(&with_counters(nodes)).unwrap();
+        assert_eq!(restored.state.next_seq, s.state.next_seq);
     }
 
     #[test]

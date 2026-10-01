@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "d165c3b5ac064a481ce4fd5505e2c18a61da911fc1219f5b7c0e65946c23c986",
+  "final_digest": "66e387125418bce3d81299b30df19277e01b26c3709ce18161bcea627d81ed2a",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 23580,
     "messages_delivered": 188608,
     "inputs_applied": 0,
-    "bytes_sent": 3445957,
+    "bytes_sent": 3492093,
     "sent_by_node": [
       0,
       3215,
@@ -24,14 +24,14 @@
     ],
     "bytes_by_node": [
       0,
-      476149,
-      365383,
-      377771,
-      394475,
-      470149,
-      372790,
-      418827,
-      570413
+      482451,
+      370381,
+      382915,
+      399815,
+      476379,
+      377876,
+      424453,
+      577823
     ],
     "custody_transfers": 0
   },
@@ -42,11 +42,11 @@
     },
     "drone_mean": {
       "messages_per_s": 4.9125,
-      "bytes_per_s": 717.9077083333333
+      "bytes_per_s": 727.519375
     },
     "drone_max": {
       "messages_per_s": 6.281666666666666,
-      "bytes_per_s": 950.6883333333334
+      "bytes_per_s": 963.0383333333333
     },
     "busiest_drone": 8
   },

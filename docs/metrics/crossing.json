@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "ebab0ea1bb085ec2b14fa9fce39a8a472256eab433f3876a6b7bd9d17d4d4e5e",
+  "final_digest": "b53b484400a039d7ba130a61c50ae379ab099e04470d3529faccb65e13b85152",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 15643,
     "messages_delivered": 93852,
     "inputs_applied": 0,
-    "bytes_sent": 1701254,
+    "bytes_sent": 1731772,
     "sent_by_node": [
       0,
       1802,
@@ -22,12 +22,12 @@
     ],
     "bytes_by_node": [
       0,
-      157276,
-      346604,
-      341267,
-      163244,
-      344992,
-      347871
+      160752,
+      352474,
+      347079,
+      166890,
+      350830,
+      353747
     ],
     "custody_transfers": 4
   },
@@ -38,11 +38,11 @@
     },
     "drone_mean": {
       "messages_per_s": 4.345277777777778,
-      "bytes_per_s": 472.57055555555553
+      "bytes_per_s": 481.0477777777778
     },
     "drone_max": {
       "messages_per_s": 5.003333333333333,
-      "bytes_per_s": 579.785
+      "bytes_per_s": 589.5783333333334
     },
     "busiest_drone": 6
   },

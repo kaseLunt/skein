@@ -72,6 +72,7 @@ fn view<'a>(w: &'a World, tick: u64, id: u32, pos: Vec2, inbox: &'a [Message]) -
 fn area_msg(from: u32, seq: u64, center: Vec2) -> Message {
     Message {
         from,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick: 1,
         payload: Payload::PatrolArea {
@@ -178,6 +179,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
     };
     let beat = |sent_tick, e| Message {
         from: 4,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::Heartbeat {

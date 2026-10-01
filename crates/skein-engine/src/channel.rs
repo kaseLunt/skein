@@ -16,6 +16,8 @@ impl IdealChannel {
 
     /// Deliver every message in flight. `inboxes[i]` belongs to node `i`.
     pub fn deliver(&mut self, _tick: u64, inboxes: &mut [Vec<Message>]) -> u64 {
+        // Inboxes are ordered by (sent_tick, from, seq), whatever the path (M2 spec §3.4, step 7).
+        self.in_flight.sort_by_key(|m| (m.sent_tick, m.from, m.seq));
         let mut delivered = 0;
         for msg in self.in_flight.drain(..) {
             match msg.to {
@@ -67,6 +69,7 @@ mod tests {
     fn msg(from: u32, to: Dest) -> Message {
         Message {
             from,
+            seq: 0,
             to,
             sent_tick: 4,
             payload: Payload::Heartbeat {
@@ -98,5 +101,25 @@ mod tests {
         assert_eq!(inboxes[3].len(), 1);
         let mut again = vec![Vec::new(); 4];
         assert_eq!(c.deliver(6, &mut again), 0);
+    }
+
+    #[test]
+    fn inboxes_are_in_sent_tick_sender_and_sequence_order() {
+        let mut c = IdealChannel::default();
+        for (from, seq) in [(2, 0), (0, 1), (1, 0), (0, 0)] {
+            c.send(Message {
+                seq,
+                ..msg(from, Dest::Broadcast)
+            });
+        }
+        let mut inboxes = vec![Vec::new(); 4];
+        c.deliver(5, &mut inboxes);
+        assert_eq!(
+            inboxes[3]
+                .iter()
+                .map(|m| (m.from, m.seq))
+                .collect::<Vec<_>>(),
+            vec![(0, 0), (0, 1), (1, 0), (2, 0)]
+        );
     }
 }

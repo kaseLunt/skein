@@ -2,7 +2,7 @@
   "scenario": "Straight Road",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "36c574ce09a7c259193f2a885bb779acd505ea1d554c5a7535a2d5259a4b224f",
+  "final_digest": "912b3ff4d57ebf8c88d1e51b9c1a15b73a5d817238f6a0088273149372d82ac6",
   "drones": 3,
   "vehicles": 1,
   "metrics": {
@@ -10,7 +10,7 @@
     "messages_sent": 4447,
     "messages_delivered": 13341,
     "inputs_applied": 0,
-    "bytes_sent": 545234,
+    "bytes_sent": 553744,
     "sent_by_node": [
       0,
       1427,
@@ -19,9 +19,9 @@
     ],
     "bytes_by_node": [
       0,
-      172336,
-      219603,
-      153295
+      175062,
+      222885,
+      155797
     ],
     "custody_transfers": 0
   },
@@ -32,11 +32,11 @@
     },
     "drone_mean": {
       "messages_per_s": 2.4705555555555554,
-      "bytes_per_s": 302.90777777777777
+      "bytes_per_s": 307.6355555555556
     },
     "drone_max": {
       "messages_per_s": 2.841666666666667,
-      "bytes_per_s": 366.005
+      "bytes_per_s": 371.475
     },
     "busiest_drone": 2
   },

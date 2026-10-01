@@ -86,6 +86,9 @@ pub enum Payload {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Message {
     pub from: NodeId,
+    /// The sender's own message counter (M2 spec §4.1). With `from`, it names this message uniquely: a
+    /// transport header every receiver sees, as a radio's frame counter is.
+    pub seq: u32,
     pub to: Dest,
     pub sent_tick: u64,
     pub payload: Payload,
@@ -278,6 +281,7 @@ mod tests {
         };
         let msg = Message {
             from: 7,
+            seq: 41,
             to: Dest::Broadcast,
             sent_tick: 100,
             payload: Payload::TrackReport(report),
@@ -320,6 +324,7 @@ mod tests {
         ] {
             let msg = Message {
                 from: 4,
+                seq: 300,
                 to: Dest::Broadcast,
                 sent_tick: 90,
                 payload,

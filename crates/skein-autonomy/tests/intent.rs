@@ -67,6 +67,7 @@ fn station_step(
 fn intent_from(from: u32, sent_tick: u64, intent: MissionIntent) -> Message {
     Message {
         from,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::Intent(intent),
@@ -76,6 +77,7 @@ fn intent_from(from: u32, sent_tick: u64, intent: MissionIntent) -> Message {
 fn claim_msg(from: u32, sent_tick: u64, slot: SlotId, bid: f64) -> Message {
     Message {
         from,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::Allocation {
