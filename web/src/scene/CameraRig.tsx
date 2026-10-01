@@ -1,6 +1,6 @@
 import { type Camera, type RootState, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
-import { Quaternion, Vector3 } from 'three';
+import { Vector3 } from 'three';
 import type * as THREE from 'three';
 import type { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
@@ -32,11 +32,11 @@ import {
   stageCameras,
   standardLens,
 } from './cameraMath';
-import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls } from './controls';
+import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls, whenMoved } from './controls';
 import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
-import { FLY_MS, type FlyGoal, aimAt, flightScale, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, stageTarget } from './flight';
+import { FLY_MS, type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, scaleAt, stageTarget } from './flight';
 import { findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
 
@@ -242,9 +242,10 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     };
     orbit.addEventListener('end', onOrbitEnd);
     // The canvas renders on demand (Task 8b): every move of either camera by its controls, a pan, a turn, the wheel, draws.
-    // Only a move: the controls also fire `change` for a clamp that puts the camera back where it stood (review C-1).
-    const mapMoved = whenMoved(ortho, invalidate);
-    const orbitMoved = whenMoved(persp, invalidate);
+    // Only a move, the target's included: the controls also fire `change` for a clamp that puts the camera back where it
+    // stood (review C-1), and a release's slide moves only the target (R2-1).
+    const mapMoved = whenMoved(map, invalidate);
+    const orbitMoved = whenMoved(orbit, invalidate);
     map.addEventListener('change', mapMoved);
     orbit.addEventListener('change', orbitMoved);
     // A hand on the map stops a fly (F35): a press, a touch or the wheel, before the fly's first frame too.
@@ -413,32 +414,6 @@ function showCamera(state: RootState, camera: THREE.OrthographicCamera | THREE.P
 
 const P0 = new Vector3();
 
-/**
- * A fly ends this far (relative) inside the orbit's distance limits: the controls' update measures the distance afresh
- * from the camera's position, and one an ulp past a limit is clamped back, and announced, every frame (review C-1).
- */
-const LIMIT_MARGIN = 1e-9;
-
-/**
- * The controls' `change`, passed on (`invalidate`) only when `camera` stands elsewhere than when last passed on: its
- * position, turn or zoom (review C-1). A clamp at a limit that puts the camera back where it stood fires `change` every
- * frame, which would draw every frame paused. An exact compare, not an epsilon: equal doubles draw the same frame, so it
- * drops nothing that shows, while an epsilon could drop a slow, real move (a pan at the closest zoom moves the camera by
- * millimetres an event). The clamp's loop puts back the very same doubles.
- */
-function whenMoved(camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, invalidate: () => void): () => void {
-  const position = new Vector3(NaN, NaN, NaN);
-  const turn = new Quaternion(NaN, NaN, NaN, NaN);
-  let zoom = NaN;
-  return () => {
-    if (position.equals(camera.position) && turn.equals(camera.quaternion) && zoom === camera.zoom) return;
-    position.copy(camera.position);
-    turn.copy(camera.quaternion);
-    zoom = camera.zoom;
-    invalidate();
-  };
-}
-
 /** Where the goal stands now, and its height (NaN for a ground point); null once the selection has left the display frame. */
 function goalPoint(goal: FlyGoal): { e: number; n: number; u: number } | null {
   if (goal.kind === 'point') return { e: goal.e, n: goal.n, u: NaN };
@@ -515,14 +490,13 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
     const u = !Number.isNaN(p.u) ? p.u : goal.kind === 'zoom' || goal.kind === 'fit' ? flight.pointU : ground.height(p.e, p.n);
     // This frame's scale, about the focus: exactly the move's own at its end, and never past the controls' limits, which
     // their update would otherwise clamp back every frame (review C-1).
-    const next = t === 1 ? flight.toMpp : flight.fromMpp * (flight.toMpp / flight.fromMpp) ** k;
+    const next = scaleAt(flight.fromMpp, flight.toMpp, t);
     if (onMap) {
       rig.ortho.zoom = Math.min(rig.map!.maxZoom, Math.max(rig.map!.minZoom, 1 / next));
       rig.ortho.updateProjectionMatrix();
     } else {
       const orbit = rig.orbit!;
-      const distance = Math.min(orbit.maxDistance * (1 - LIMIT_MARGIN), Math.max(orbit.minDistance * (1 + LIMIT_MARGIN), distanceForMpp(next, height)));
-      P0.subVectors(camera.position, target).setLength(distance);
+      P0.subVectors(camera.position, target).setLength(flyDistance(next, height, orbit.minDistance, orbit.maxDistance));
       camera.position.copy(target).add(P0);
       // The focus's level eases to the ground under the goal, raised within reach of a goal that flies higher over it than
       // the camera stands over the focus (`focusLevel`, review R-1), the camera rising with it: the goal then always stands

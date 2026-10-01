@@ -1,5 +1,5 @@
 import type * as THREE from 'three';
-import { MOUSE, TOUCH } from 'three';
+import { MOUSE, Quaternion, TOUCH, Vector3 } from 'three';
 import { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type Ground, MAP_HEIGHT_M, MAP_MAX_TILT } from './cameraMath';
@@ -76,4 +76,28 @@ export function orbitControls(persp: THREE.PerspectiveCamera, dom: HTMLElement |
   orbit.screenSpacePanning = false;
   common(orbit, tile);
   return orbit;
+}
+
+/**
+ * The controls' `change`, passed on (`ask`, the canvas's `invalidate`) only when the picture moved: the camera's position,
+ * turn or zoom, or the controls' target, which sets the scale the view reads at the focus (`view.mpp`: the scale bar and
+ * the label tier), differs from when it was last passed on (review C-1, R2-1).
+ * - A clamp at a distance limit puts the camera back on the very same doubles, target untouched, and fires `change` on
+ *   every update, which would draw every frame paused: it asks nothing.
+ * - A 3D release slides the target along the view ray, the camera kept where it stands (`slideToGround`): it asks a frame.
+ * An exact compare, not an epsilon: equal doubles draw the same frame, so nothing that shows is dropped, and the controls
+ * fire `change` for no move under their own 1 mm or for a clamp, so an epsilon could only drop a slow, real move.
+ */
+export function whenMoved(controls: OrbitControls, ask: () => void): () => void {
+  const camera = controls.object as THREE.Camera & { zoom?: number };
+  const [position, turn, target] = [new Vector3(NaN, NaN, NaN), new Quaternion(NaN, NaN, NaN, NaN), new Vector3(NaN, NaN, NaN)];
+  let zoom = NaN;
+  return () => {
+    if (position.equals(camera.position) && turn.equals(camera.quaternion) && target.equals(controls.target) && zoom === camera.zoom) return;
+    position.copy(camera.position);
+    turn.copy(camera.quaternion);
+    target.copy(controls.target);
+    zoom = camera.zoom ?? NaN;
+    ask();
+  };
 }
