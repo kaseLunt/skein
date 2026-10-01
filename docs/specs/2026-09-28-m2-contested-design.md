@@ -151,12 +151,16 @@ scenario-overridable in a new `radio` section.
 without the section there is no mast. The height switches at once and the cache follows within 1 s;
 the climb is not modeled.
 
-**(scratch)** Share of the tile (100 m grid) with a closed two-way station link at 124 dB:
+Share of Valley Watch's tile (the centres of its 100 m cells) with a closed two-way station link at
+124 dB, by the model's loss (`skein bench-links`; `station_coverage_on_valley_watch_is_the_specs_table`):
 
 | Station antenna | 2 m | 30 m | 60 m | 90 m | 100 m |
 |---|---|---|---|---|---|
-| Drones at 150 m AGL | 50.8 % | 58.7 % | 78.7 % | 82.5 % | 83.8 % |
-| Drones at 250 m AGL | 54.9 % | 65.7 % | 88.2 % | 90.9 % | 91.4 % |
+| Drones at 150 m AGL | 50.0 % | 57.4 % | 78.5 % | 82.2 % | 83.5 % |
+| Drones at 250 m AGL | 54.0 % | 64.5 % | 88.0 % | 90.8 % | 91.3 % |
+
+Earlier figures came from a scratch run with a bilinear 10 m profile, which reads 0.1–1.3 points higher
+(most at antennas of 2–30 m); the model takes the nearest DEM sample (§3.2).
 
 The gain is terrain clearance near the station, with diminishing returns above about 60 m. This is
 *direct* coverage. In a routed mesh, a drone outside it stays connected to the station through any
@@ -873,7 +877,7 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 | Relay non-oscillation | The world is static from round R0; within 90 rounds of R0 (*proposed*, D5), no drone changes task or climbed state for the next 100 rounds. The window covers the release pipeline for k helpers, 10 s trigger + 10·(k − 1) s stagger + 30 s decay ≤ 90 for k ≤ 6, so the worlds start with at most six helpers already in place | Property test, random static partitioned worlds with parallel relays and a relay beside a climbed drone | **Gate**; report task and climb switches per drone in Stranded | M2d |
 | Measured region (D24) | A *raise* is any report whose rounded `noise_dbm` is ≥ N + 6 dB. It is *explained* when the largest of the three true NI rises at the reporter's true positions and altitudes, over the measurements behind it, is ≥ 1 dB. Only a raise that is not explained can be *noise-explained*: each of its three measurement errors exceeds 5.5 dB minus that measurement's true rise. Explained takes precedence, since a strong real rise also meets the noise condition (5 dB needs errors above 0.5 dB, Q(0.25)³ ≈ 0.064). A raise that is neither is *unexplained*. Noise alone clears the 1 dB bar with probability at most 1.8 × 10⁻⁶ per report (a 3 dB bar would trip on correct reports near the footprint's edge), and quiet reports give about 0.03 expected noise-explained raises per 20-seed arm. Conditions: with no jammer on and none in the last 60 s, no raised cell other than a noise-explained one; with a jammer on, ≥ 1 raised cell within 60 s of switch-on | Valley Watch (radio), 1–20; Valley Watch (contested), 1–20 | **Gate:** those conditions, no unexplained raise, and at most one noise-explained raise per arm. Report noise-explained raises and raised cells against the true footprint at 250 m AGL | M2c |
 | Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age | All new scenarios | Report | M2a |
-| Mesh contact; mast coverage | Drone-seconds heard (§7.2) over drone-seconds, mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (**scratch:** 54.9 % → 90.9 % at 250 m) | M2a |
+| Mesh contact; mast coverage | Drone-seconds heard (§7.2) over drone-seconds, mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (54.0 % → 90.8 % at 250 m, §3.3) | M2a |
 | Delivery by class; jam classification | Sent, delivered, shed, lost to error and unreachable, per class; drone-seconds classified jammed inside and outside the true footprint | Valley Watch (contested), 1–20 | Report | M2c |
 | Budget; parity | The WASM tick (§12); native against WASM digests, including snapshot resume with a jammer on | Every case | **Gate** at every sub-milestone | — |
 
