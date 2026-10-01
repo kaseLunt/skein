@@ -53,6 +53,9 @@ pub struct Scenario {
     pub radio: RadioParams,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mast: Option<MastSpec>,
+    /// Scripted link cuts. They may overlap in time and name the same pairs: at a tick, a link is
+    /// down while any active cut separates its ends, so the downed set is the union of the cuts'.
+    /// A cut naming every node, the station included, separates no pair and downs nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_cuts: Vec<LinkCut>,
 }
@@ -74,7 +77,8 @@ impl ChannelKind {
 }
 
 /// The tethered mast (M2 spec §3.3): the station's antenna height from `up_at_s` on. The climb is
-/// not modeled.
+/// not modeled. Validation refuses a mast below the radio's `station_antenna_m`, which raising would
+/// lower; one level with it is a no-op.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MastSpec {
@@ -332,6 +336,15 @@ impl ScenarioBundle {
                 m.height_m, m.up_at_s
             ));
         }
+        if let Some(m) = s.mast
+            && m.height_m < s.radio.station_antenna_m
+        {
+            return invalid(format!(
+                "mast.height_m must be at least radio.station_antenna_m ({} m), which raising it \
+                 would lower, found {}",
+                s.radio.station_antenna_m, m.height_m
+            ));
+        }
         for (i, c) in s.link_cuts.iter().enumerate() {
             if c.nodes.is_empty() {
                 return invalid(format!("link_cuts[{i}].nodes must not be empty"));
@@ -467,6 +480,28 @@ mod tests {
         let side = &s.active_cuts(200, 9)[0];
         assert!(side[7] && side[8] && side.iter().filter(|&&x| x).count() == 2);
         assert_eq!(s.active_cuts(499, 9).len(), 1);
+    }
+
+    #[test]
+    fn a_mast_stands_at_least_as_high_as_the_stations_own_antenna() {
+        // On a 30 m tower, a 20 m mast would lower the antenna when raised; one level with it is a
+        // no-op, and allowed.
+        let on_a_30_m_tower = |height_m| {
+            radio(|s| {
+                s.radio.station_antenna_m = 30.0;
+                s.mast = Some(MastSpec {
+                    height_m,
+                    up_at_s: 0.0,
+                });
+            })
+        };
+        let err = on_a_30_m_tower(20.0).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("mast.height_m must be at least radio.station_antenna_m"),
+            "{err}"
+        );
+        assert!(on_a_30_m_tower(30.0).is_ok());
     }
 
     #[test]
