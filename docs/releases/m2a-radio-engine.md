@@ -28,8 +28,9 @@ group back.
 
 **The limits that matter most:** Cut Off cannot show the mast relaying (moment 4), which needs Far
 Valleys and M2c; inside the cut the custody cost is about 3 standard errors on average, and 8 of 20
-seeds keep more; 200 drones or more miss the 3 ms tick. [Honest limits](#honest-limits) lists the
-rest.
+seeds keep more; 200 drones or more miss the 3 ms tick. And since custodians now follow their
+vehicles, Ridge Handoff almost never hands off: "hand off when you must", with moment 2's demo left
+to M7 (OD17a, OD20). [Honest limits](#honest-limits) lists the rest.
 
 Sections below: [Custody first](#custody-first-od17a) · [What landed](#what-landed) ·
 [The model and its lock](#the-model-and-its-lock) · [Metrics](#metrics) ·
