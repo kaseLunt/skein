@@ -44,14 +44,29 @@ export function droneSummary(r: DecisionRecord, hz: number, forecastS: number, n
   }
 }
 
-/** The track card's summary: who holds it and since when, then its last measurement and motion. */
-export function trackSummary(t: { holders: number[]; slots: number; age: number; speed: number; heading: number }, since: number | null, hz: number): string {
-  const moving = t.speed < MIN_HEADING_SPEED ? 'stationary' : `moving ${POINTS[Math.round(t.heading / 45) % 8]} at ${Math.round(t.speed)} m/s`;
-  const measured = `Last measured ${(Math.floor(t.age * 10) / 10).toFixed(1)} s ago, ${moving}.`;
-  if (t.holders.length === 0) return `Unheld. ${measured}`;
+/**
+ * The track card's summary: its custodians and since when, short of its slots, the drones handing it over, then its last
+ * measurement and motion. A track only a handover reaches is held by the drone handing over, as the one holder rule has it
+ * (`holders.ts`): never unheld (Task 4 review n-2).
+ */
+export function trackSummary(t: { holders: number[]; handover?: number[]; slots: number; age: number; speed: number; heading: number }, since: number | null, hz: number): string {
+  const measured = measuredText(t.age, t.speed, t.heading);
+  const handing = t.handover ?? [];
+  if (t.holders.length === 0) {
+    if (handing.length === 0) return `Unheld. ${measured}`;
+    // Make-before-break (spec §7.2): no custodian yet, but the drone handing over watches until the next one reports.
+    return `Held by ${and(handing)}, handing over: ${handing.length === 1 ? 'it watches' : 'they watch'} until a new custodian reports. ${measured}`;
+  }
   const when = since === null ? '' : ` since ${formatClock(since, hz)}`;
   const short = t.holders.length < t.slots ? `, ${t.holders.length} of its ${t.slots} slots` : '';
-  return `Held by ${and(t.holders)}${when}${short}. ${measured}`;
+  const over = handing.length === 0 ? '' : `; ${and(handing)} handing over`;
+  return `Held by ${and(t.holders)}${when}${short}${over}. ${measured}`;
+}
+
+/** A record's last measurement and motion: `Last measured 0.4 s ago, moving NE at 8 m/s.`, or `…, stationary.` */
+export function measuredText(age: number, speed: number, heading: number): string {
+  const moving = speed < MIN_HEADING_SPEED ? 'stationary' : `moving ${POINTS[Math.round(heading / 45) % 8]} at ${Math.round(speed)} m/s`;
+  return `Last measured ${(Math.floor(age * 10) / 10).toFixed(1)} s ago, ${moving}.`;
 }
 
 /** Since when the custodians have held number `number`: the earliest of each one's latest win on it up to `upTo`; null if one has none. */

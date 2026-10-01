@@ -21,10 +21,11 @@ export interface Fact {
 
 /**
  * The header band, on the raised neutral: the map's symbol, the ID in Plex Mono 15 px, the chips, an eyebrow naming what it
- * is, and how fresh its figures are. The ID is the card's heading, focusable (`tabIndex` −1), so the chevron and the lists
- * can hand the focus to the card and a screen reader hears what it shows (M1.5b Task 3).
+ * is, and how fresh its figures are (left out with no record to date). The ID is the card's heading, focusable
+ * (`tabIndex` −1), so the chevron and the lists can hand the focus to the card and a screen reader hears what it shows
+ * (M1.5b Task 3).
  */
-export function CardHead({ glyph, name, eyebrow, chips, fresh }: { glyph: ReactNode; name: string; eyebrow: string; chips?: ReactNode; fresh: string }) {
+export function CardHead({ glyph, name, eyebrow, chips, fresh }: { glyph: ReactNode; name: string; eyebrow: string; chips?: ReactNode; fresh?: string }) {
   return (
     <header className="card-head">
       <span className="card-glyph" aria-hidden="true">
@@ -35,9 +36,11 @@ export function CardHead({ glyph, name, eyebrow, chips, fresh }: { glyph: ReactN
       </h2>
       <span className="chips">{chips}</span>
       <p className="eyebrow">{eyebrow}</p>
-      <p className="fresh" data-testid="freshness">
-        {fresh}
-      </p>
+      {fresh !== undefined && (
+        <p className="fresh" data-testid="freshness">
+          {fresh}
+        </p>
+      )}
     </header>
   );
 }

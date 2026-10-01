@@ -103,9 +103,24 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: { kind: 'drone', id: 3 } });
     press('escape');
     expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['T03', null]);
+    // Esc closed the card: the focus goes back to its row (F3, R10).
+    expect(useStore.getState().returnTo).toBe('drone:3');
+    useStore.setState({ returnTo: null });
     // The list is back in the slot, its search with it: now Esc clears the search.
     press('escape');
     expect(useStore.getState().listQuery).toBe('');
+    // `/` gives the slot back to the list for its search: a plain deselect, which hands no focus back (M11).
+    useStore.setState({ selection: { kind: 'track', origin: 4, seq: 7 } });
+    press('/');
+    expect([useStore.getState().selection, useStore.getState().returnTo]).toEqual([null, null]);
+  });
+
+  test("H under View as says why it sends nothing: an operator input goes from the operator picture, not from a drone's own record (design §5)", () => {
+    const send = vi.fn<(input: OperatorInput) => Promise<number>>(() => Promise.resolve(3101));
+    useStore.setState({ transport: { send } as unknown as SimTransport, curr: frameWith(3100, false), selection: { kind: 'track', origin: 4, seq: 7 }, lens: 'view', viewDrone: 3 });
+    press('h');
+    expect(send).not.toHaveBeenCalled();
+    expect([useStore.getState().toast, useStore.getState().lens]).toEqual(['High priority is set from the operator picture: press 1 to return to it', 'view']);
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {

@@ -129,6 +129,38 @@ test('@capture b-drone-card-factors: the drone card at T+05:10, the first custod
   await shot(page, 'b-drone-card-factors');
 });
 
+test('@capture b-track-card: a held track selected from the Tracks list at T+05:10, its card beside the list, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  // The first row of Held: a click selects it and centers it (F35); the card opens beside the list (design §3.1).
+  const row = page.getByTestId('list-slot').locator('.list-group', { hasText: 'Held' }).locator('button.list-row').first();
+  const sel = await row.getAttribute('data-sel');
+  await row.click();
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-selected', sel!);
+  await expect(panel.getByTestId('summary')).toHaveText(/^Held by D\d+/);
+  await expect(panel.locator('[data-fact]')).toHaveCount(8);
+  // Moved off the row, so the shot shows the selected row, not a hovered one; then the fly and the labels settle.
+  await page.mouse.move(800, 450);
+  await still(page);
+  await shot(page, 'b-track-card');
+});
+
+test('@capture b-search: a station number typed in the Tracks list search, the list filtered to those that match, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  // `/` focuses the open list's search (design §5); the count says how many of the panel's tracks match. At T+05:10 the
+  // numbers run T001 to T011, so `T0` (design §8) matches every one; `T01` shows the filter at work.
+  await page.keyboard.press('/');
+  await expect(page.getByTestId('list-search')).toBeFocused();
+  await page.keyboard.type('T01');
+  await expect(page.getByTestId('list-count')).toHaveText(/^[1-9]\d* of 11$/);
+  expect(Number((await page.getByTestId('list-count').textContent())!.split(' ')[0])).toBeLessThan(11);
+  for (const name of await page.getByTestId('list-slot').locator('button.list-row .name').allTextContents()) expect(name).toMatch(/^T01/);
+  await still(page);
+  await shot(page, 'b-search');
+});
+
 test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);

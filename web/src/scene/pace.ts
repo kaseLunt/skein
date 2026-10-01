@@ -49,6 +49,9 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   'listQuery',
   // Whether a card's WHY shows its math (M1.5b Task 6; H3, R14): the card draws it, the canvas and the labels do not.
   'factorsOpen',
+  // Where a closed card hands the keyboard's focus back (M1.5b Task 7; H3, R10): read by the panel alone. `closeCard`
+  // changes the selection, which is drawn, with it; a row the focus lands on rings its entity through `hover`, drawn.
+  'returnTo',
 ]);
 
 /**

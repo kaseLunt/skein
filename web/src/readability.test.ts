@@ -448,6 +448,19 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(/\.btn\.quiet:disabled\s*{([^}]*)}/.exec(css)?.[1]).toMatch(/box-shadow:\s*none/);
   });
 
+  test('the filled button, the one that sends an operator input (F22), stands 3:1 against the panel and the raised ground, its words 4.5:1 on its fill (WCAG 1.4.11, 1.4.3)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [/\.btn\.filled\s*{([^}]*)}/, /\.btn\.filled:hover:not\(:disabled\)\s*{([^}]*)}/].map((r) => r.exec(css)?.[1] ?? '');
+    for (const rule of rules) {
+      const fill = /background:\s*var\(--([\w-]+)\)/.exec(rule);
+      const words = /(?<![\w-])color:\s*var\(--([\w-]+)\)/.exec(rule) ?? /(?<![\w-])color:\s*var\(--([\w-]+)\)/.exec(rules[0]);
+      if (!fill || !words) throw new Error(`no fill or words: ${rule}`);
+      const ground = parseHex(tokens[fill[1]]);
+      for (const around of ['panel', 'panel-raised']) expect(contrast(ground, parseHex(tokens[around])), `${fill[1]} on ${around}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(parseHex(tokens[words[1]]), ground), `${words[1]} on ${fill[1]}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
     // The neutral notice, and chip grounds (F45, F6).
     for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);

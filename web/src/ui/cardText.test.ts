@@ -27,6 +27,11 @@ describe('the summaries say it plainly before the math (design §4.7, F20)', () 
     expect(trackSummary(t, 1890, 10)).toBe('Held by D37 and D30 since T+03:09. Last measured 0.2 s ago, moving NE at 8 m/s.');
     expect(trackSummary({ ...t, holders: [37] }, null, 10)).toBe('Held by D37, 1 of its 2 slots. Last measured 0.2 s ago, moving NE at 8 m/s.');
     expect(trackSummary({ ...t, holders: [], speed: 0.2 }, null, 10)).toBe('Unheld. Last measured 0.2 s ago, stationary.');
+    // A drone handing over still watches (make-before-break): beside a custodian, and alone, when the track is held by it
+    // until the next custodian reports, never unheld (Task 4 review n-2).
+    expect(trackSummary({ ...t, holders: [37], handover: [12] }, 1890, 10)).toBe('Held by D37 since T+03:09, 1 of its 2 slots; D12 handing over. Last measured 0.2 s ago, moving NE at 8 m/s.');
+    expect(trackSummary({ ...t, holders: [], handover: [12] }, null, 10)).toBe('Held by D12, handing over: it watches until a new custodian reports. Last measured 0.2 s ago, moving NE at 8 m/s.');
+    expect(trackSummary({ ...t, holders: [], handover: [12, 4] }, null, 10)).toMatch(/^Held by D12 and D4, handing over: they watch until a new custodian reports\./);
   });
 
   test("the held-since tick is the earliest of the custodians' latest wins on the number, and unknown when one has none", () => {

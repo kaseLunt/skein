@@ -118,7 +118,11 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         }, LINK);
         await expect(panel).toHaveAttribute('data-selected', key);
         await expect(page.getByTestId('custody-count')).toBeVisible();
+        // The track card (M1.5b Task 7): its custodian's filter answered, so the Filter fact's words are the ones checked.
+        await expect(page.getByTestId('track-nis')).toHaveText(/^NIS /);
       },
+      // Its facts grid a description list, its sections' headings named, its filled and quiet buttons named.
+      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'empty-heading'] },
     },
     {
       // The Tracks list (design §4.8), open by default: the selected track's row on its raised ground, another row

@@ -575,3 +575,22 @@ test("Show factors is closed at first, and stays as the operator left it from on
   s.toggleFactors('drone');
   expect(useStore.getState().factorsOpen).toEqual({ drone: false });
 });
+
+test('closing a card hands the focus back to the row of what it showed; a plain deselect moves no focus (design §3.2 F3, M11)', () => {
+  onTestFinished(() => useStore.setState({ selection: null, returnTo: null }));
+  useStore.getState().select({ kind: 'track', origin: 12, seq: 3 });
+  useStore.getState().select(null);
+  expect(useStore.getState().returnTo).toBeNull();
+  useStore.getState().select({ kind: 'track', origin: 12, seq: 3 });
+  useStore.getState().closeCard();
+  expect([useStore.getState().returnTo, useStore.getState().selection]).toEqual(['track:12.3', null]);
+  useStore.getState().select({ kind: 'drone', id: 4 });
+  expect(useStore.getState().returnTo).toBeNull();
+  // Handed back (the list, or the panel when no list is open): nothing more to return. With no card, nothing to hand back.
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBe('drone:4');
+  useStore.getState().focusReturned();
+  expect(useStore.getState().returnTo).toBeNull();
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBeNull();
+});

@@ -1,3 +1,5 @@
+import * as THREE from 'three';
+import { trackColorInto } from '../scene/palette';
 import { DASH_PX } from '../scene/symbolAtlas';
 import { BOX_PX, EXTENTS, SYMBOLS, type Shape } from '../scene/symbolGeometry';
 
@@ -48,4 +50,12 @@ export function SymbolGlyph({ cell, ink, size = 20 }: { cell: number; ink: strin
       )}
     </svg>
   );
+}
+
+/** The track ramp's scratch color (`trackColorInto`). */
+const ramp = new THREE.Color();
+
+/** A track glyph's ink: its age, s, on the map's own staleness ramp (`trackColorInto`), so a row and a card match its symbol. */
+export function trackInk(age: number): string {
+  return `#${trackColorInto(ramp, age).getHexString()}`;
 }

@@ -11,7 +11,7 @@ import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { numberIndex, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { sameSelection } from './selection';
+import { sameSelection, selectionKey } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -165,7 +165,18 @@ export interface SkeinState {
    * and never a rename, which moves the selection without `select` (`follow`; M10).
    */
   selectSeq: number;
+  /** Select an entity, or nothing; a plain deselect (open ground, a branch, `/`) hands no focus back (M11). */
   select(selection: Selection | null): void;
+  /**
+   * The selection key (`selectionKey`, `track:12.3`) a card just closed hands the keyboard's focus back to: its list row, or
+   * where the card was opened from (design §3.2 F3; R10). Set by `closeCard` alone and null after any `select`; the panel
+   * clears it once the focus is handed back (`focusReturned`). The panel alone reads it; the canvas draws none of it.
+   */
+  returnTo: string | null;
+  /** Close the card: the close and back controls and Esc (M11). Deselects, and hands the focus back (`returnTo`). */
+  closeCard(): void;
+  /** The focus is handed back: nothing more to return. */
+  focusReturned(): void;
   /**
    * The list slot's panel (design §3.1, §4.8): `'tracks'` at the start, null collapsed. Below 1500 px a card takes the slot
    * while it shows (F3), and the panel comes back when it closes.
@@ -339,7 +350,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null }),
+    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -371,7 +382,14 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   selectSeq: 0,
-  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1 }),
+  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
+  returnTo: null,
+  closeCard: () => {
+    const was = get().selection;
+    get().select(null);
+    set({ returnTo: was ? selectionKey(was) : null });
+  },
+  focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
   setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
   listQuery: '',

@@ -1,10 +1,8 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import * as THREE from 'three';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { flyTo } from '../scene/CameraRig';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
-import { trackColorInto } from '../scene/palette';
 import { sameSelection, selectionKey } from '../state/selection';
 import { type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
@@ -12,12 +10,12 @@ import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
 import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, trackModel } from './lists';
 import { filterGroups } from './search';
-import { SymbolGlyph } from './SymbolGlyph';
+import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
 /** Each panel's title, and what its search asks for (design §4.8). */
-const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
+export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
 const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039, T12.26', drones: 'D12', areas: 'Name' };
 /** How many animation frames a lens switch waits for the scene to draw the display frame of the new lens (M3). */
 const LENS_WAIT_FRAMES = 60;
@@ -317,15 +315,12 @@ function Row({
   );
 }
 
-/** The track ramp's scratch colour (`trackColorInto`). */
-const ramp = new THREE.Color();
-
 /**
  * A row's mark, drawn by the map's own code: a symbol from the atlas's shapes (`SymbolGlyph`), a track's in the map's
  * staleness ramp; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
  */
 function RowMark({ icon }: { icon: RowIcon }) {
-  if ('cell' in icon) return <SymbolGlyph cell={icon.cell} ink={typeof icon.ink === 'number' ? `#${trackColorInto(ramp, icon.ink).getHexString()}` : icon.ink} />;
+  if ('cell' in icon) return <SymbolGlyph cell={icon.cell} ink={typeof icon.ink === 'number' ? trackInk(icon.ink) : icon.ink} />;
   return (
     <svg className="swatch" width={20} height={20} viewBox="0 0 20 20" aria-hidden="true">
       <path

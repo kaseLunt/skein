@@ -19,12 +19,13 @@ export function shortcuts(): Shortcut[] {
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
     { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
-    // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the selection. A search
-    // the card hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it.
+    // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the card. A search the card
+    // hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it. Closing the
+    // card hands the focus back to where it came from, its list row at the laptop (`closeCard`; F3, R10).
     {
       key: 'escape',
-      label: 'Close the keys list, cancel a drawing, clear the search, or clear the selection',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.select(null)),
+      label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.closeCard()),
     },
     { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },

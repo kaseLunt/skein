@@ -937,13 +937,15 @@ test('the panel explains a selected custodian and inspects the track it holds', 
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
-  await expect(panel.locator('.held')).toContainText(`held by D${link.drone}`);
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
+  // The card's summary names who holds it (F20), and its Custodians fact counts them against its slots.
+  await expect(panel.getByTestId('summary')).toContainText(`D${link.drone}`);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of [12]$/);
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
-  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}, now · 95 % bound 5.99`);
-  // The track's action button: the control accent too.
-  expect(await page.getByRole('button', { name: /high priority/ }).evaluate((el) => getComputedStyle(el).color)).toBe(control);
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone} · bound 5.99`);
+  // The track's action sends an operator input, the card's one filled button (F22): the background's ink on the intent's.
+  const filled = await page.getByRole('button', { name: /high priority/ }).evaluate((el) => ({ color: getComputedStyle(el).color, fill: getComputedStyle(el).backgroundColor }));
+  expect(filled).toEqual({ color: await token('--bg'), fill: await token('--intent') });
 
   // Set the track to high priority (two custody slots): the count is against two.
   await page.evaluate(async (t) => {
@@ -951,8 +953,8 @@ test('the panel explains a selected custodian and inspects the track it holds', 
     await s.transport!.send({ SetTrackPriority: { track: t, high: true } });
     await s.seek(window.__skeinStore.getState().curr!.tick + 20);
   }, { origin: link.origin, seq: link.seq });
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
-  await expect(panel.locator('.chip.high')).toHaveText('HIGH');
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
+  await expect(panel.locator('.chip.neutral')).toHaveText('HIGH');
   expect(errors).toEqual([]);
 });
 
@@ -1153,7 +1155,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
   await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
   // The station applied it: the selected track (renames followed) is HIGH in the frame.
   const high = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
@@ -2908,11 +2910,12 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
-test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21)", async ({ page }) => {
-  // About 18.2 s here at its slowest of three (17.6–18.2 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
-  // then a track's card, two drones' cards, each with a still window of about 2 s, Space on a card button and the rail, a
-  // jump in a paused scene, then Space after a click on the rail and on the map, playing and pausing twice.
-  test.setTimeout(onCi(ciTimeout(18_200)));
+test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22)", async ({ page }) => {
+  // About 18.3 s here at its slowest of three (16.1–18.3 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
+  // then a track's card, two drones' cards, each with a still window of about 2 s, Space on a card button and the rail, the
+  // track card (M1.5b Task 7), a jump in a paused scene, then Space after a click on the rail and on the map, playing and
+  // pausing twice.
+  test.setTimeout(onCi(ciTimeout(18_300)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -2965,6 +2968,12 @@ test("the cards: a track is named by its station number in its label, its card a
   await page.keyboard.press(' ');
   await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'drones', poll);
   expect(await playing()).toBe(false);
+  // The track card: its summary names its holders; eight facts; the filled action.
+  await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
+  await expect(card.getByTestId('summary')).toHaveText(/^(Held by D\d+|Unheld)/, poll);
+  await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
+  await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
+  await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
@@ -3470,4 +3479,46 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
   await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
+});
+
+test("the laptop: the card takes the list's slot with a back control; ↓ steps to the list's next entity; Esc returns the focus to its row (F3)", async ({ page }) => {
+  // About 19.9 s here at its slowest of three (18.5–19.9 s, one worker): the load, one seek, then keys and clicks in a paused
+  // scene at 1366 × 768, with two still windows of about 2 s.
+  test.setTimeout(onCi(ciTimeout(19_900)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page, 1366, 768);
+  const rows = page.getByTestId('list-slot').locator('button.list-row');
+  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
+  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
+  expect(first).not.toBe(second);
+  await rows.nth(0).click();
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(panel.getByTestId('back')).toHaveText('Tracks');
+  await expect.poll(() => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null), poll).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
+  await expect.poll(focusedRow, poll).toBe(second);
+  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
+  // Enter on the row opens its card again; the back control hands the focus back to the row too.
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(second);
+  // A plain deselect moves no focus (M11).
+  await page.evaluate((sel) => {
+    const [origin, seq] = sel.slice('track:'.length).split('.').map(Number);
+    window.__skeinStore.getState().select({ kind: 'track', origin, seq });
+  }, first!);
+  await expect(panel).toHaveAttribute('data-selected', first!, poll);
+  await page.getByRole('button', { name: 'Zoom in' }).focus();
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(panel).toBeHidden();
+  expect(await page.evaluate(() => document.activeElement?.getAttribute('aria-label'))).toBe('Zoom in');
 });

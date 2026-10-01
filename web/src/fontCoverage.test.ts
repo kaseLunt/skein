@@ -257,7 +257,7 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(uses).toEqual({
-      // The card's title (`D12`; the track card's `T039` once it is a card) and a coordinate fact (the drone's Position).
+      // The card's title (`D12`, the track card's `T039` or `D12·#3`) and a coordinate fact (a Position).
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
@@ -269,14 +269,14 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/LabelLayer.tsx': 3,
       // The clock.
       'ui/Timeline.tsx': 1,
-      // The track panel's title, open and closing.
-      'ui/TrackPanel.tsx': 2,
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines.
       'ui/labels.ts': 7,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), and a drone's in the Drones
       // list (`D12`, as its label), in the texts above.
       'ui/lists.ts': 3,
+      // The track card's Position fact (`mono: true`), a coordinate (above), in every lens.
+      'ui/trackCard.ts': 1,
     });
   });
 
