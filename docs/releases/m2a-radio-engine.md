@@ -1,16 +1,17 @@
 # M2a Radio, engine part — release note
 
-M2a's engine part is done on branch `m2a-engine`. It changes no file under `web/`. Its UI part
-follows M1.5c (M2 spec §14, *Slice order, demo-first*; OD14).
-
-**Links follow the terrain. On Cut Off a scripted cut splits the mesh: the station marks the cut
-group silent within 4.9 s and hears it again within 0.9 s of the heal,** on all 20 seeds
-([`check-contact.json`](../perf/m2a/check-contact.json), gated in CI). The
-UI part will draw it: silent drones dead-reckoned for 5 s and then held, with the no-contact badge;
-`Mesh 35/50` and the groups out; and in Far Valleys the mast bringing a shadowed group back. The
-mast's measured reach is the D2 headline: 54.0 % → 90.8 % of the tile at 250 m AGL.
+M2a's engine part is done on branch `m2a-engine`: keep-station custody, the radio channel, scripted
+partitions and the station's knowledge of whom it hears. Its UI part follows M1.5c (M2 spec §14,
+*Slice order, demo-first*; OD14). On the web side it changes one smoke test's scene ticks, nothing
+else. **Every gate passes.** This page is the summary; the evidence follows it.
 
 ## Summary
+
+**Links follow the terrain. On Cut Off a scripted cut splits the mesh: the station marks the cut
+group silent within 4.9 s and hears it again within 0.9 s of the heal, on all 20 seeds** (gated in
+CI). The UI part will draw it: silent drones dead-reckoned for 5 s and then held, with the
+no-contact badge; `Mesh 35/50` and the groups out; and in Far Valleys the mast bringing a shadowed
+group back.
 
 | What | Result | Source |
 |---|---|---|
@@ -18,12 +19,22 @@ mast's measured reach is the D2 headline: 54.0 % → 90.8 % of the tile at 250 m
 | Custody inside the cut, (300, 420] s, 20 seeds | 0.726 with the cut, 0.751 ideal: paired −0.0244 (SE 0.0081), 12 of 20 seeds lower | [`arms.json`](../perf/m2a/arms.json) |
 | Keep-station (OD17a), Valley Watch, 20 seeds | Transfers 3,921 → 1,193 (−69.6 %); flips 268 → 36; custody 0.8284 → 0.8330 | [`keep-station.json`](../perf/m2a/keep-station.json) |
 | Ridge Handoff (gate ≥ 95 %); tall ridge, 1,000 seeds | 100 of 100 in view; 953 → 999 | [`keep-station.json`](../perf/m2a/keep-station.json) |
-| The station's direct reach, 2 m → 90 m mast | 54.0 % → 90.8 % at 250 m AGL; 50.0 % → 82.2 % at 150 m | [`bench-links.json`](../perf/m2a/bench-links.json) |
+| The station's direct reach, 2 m → 90 m mast (D2) | 54.0 % → 90.8 % at 250 m AGL; 50.0 % → 82.2 % at 150 m | [`bench-links.json`](../perf/m2a/bench-links.json) |
 | The model's lock (§3.5, ≤ 0.4 ms a tick in Node's WASM) | 0.4023 ms at a 1 s refresh: missed by 0.6 %. Lever 1: a 2 s refresh, 0.2012 ms | [`bench-links-wasm.json`](../perf/m2a/bench-links-wasm.json), [runs](../perf/m2a/bench-links-runs.json) |
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.544 ms [1.544–1.557], 51 % of the budget | [`wasm-tick.json`](../perf/m2a/wasm-tick.json) |
 | The ideal channel | Valley Watch's 20-seed custody byte-identical to Task 2's baseline; ideal figures byte-equal across every layout change | `same-custody.mjs`, `unchanged.mjs` |
-| Parity | 8 of 8, Cut Off resuming inside its cut | `bash tools/parity/parity.sh` |
-| The web suite, unchanged | Unit tests and build pass; smoke 33 of 34: **`smoke.spec.ts:620` fails**, its scene no longer showing an unheld track | Gates, below |
+| Parity; tests | 8 of 8, Cut Off resuming inside its cut; 420 Rust tests; web 441 unit tests and 34 of 34 smoke | [Gates](#gates) |
+| Reviews | `autonomy-reviewer` on every task; Task 2's was a gate. The Codex cross-model review found one Important issue, fixed | [Reviews](#reviews) |
+
+**The limits that matter most:** Cut Off cannot show the mast relaying (moment 4), which needs Far
+Valleys and M2c; inside the cut the custody cost is about 3 standard errors on average, and 8 of 20
+seeds keep more; 200 drones or more miss the 3 ms tick. [Honest limits](#honest-limits) lists the
+rest.
+
+Sections below: [Custody first](#custody-first-od17a) · [What landed](#what-landed) ·
+[The model and its lock](#the-model-and-its-lock) · [Metrics](#metrics) ·
+[The ideal channel](#the-ideal-channel) · [Reviews](#reviews) · [Gates](#gates) ·
+[Honest limits](#honest-limits) · [Carried forward](#carried-forward).
 
 ## Custody first (OD17a)
 
@@ -211,7 +222,8 @@ after a 6 s warm-up: a different quantity from 1 − mesh contact.
   M2a row. The station's heartbeat reports its ground position, not its antenna's.
 
 ## Gates
-At `3b55ea7`; the close-out commits change only documents and `ci.yml`. Run on 2026-10-01.
+On 2026-10-01, on the close-out's final code: the engine as at `3b55ea7`, since the close-out commits
+change only documents, `ci.yml` and one smoke test.
 - `cargo fmt --all -- --check` and `cargo clippy --workspace --all-targets -- -D warnings`: clean.
   `cargo test --workspace`: 420 passed, 2 ignored. `python tools/check_boundary.py`: `information
   boundary ok`.
@@ -223,15 +235,19 @@ At `3b55ea7`; the close-out commits change only documents and `ci.yml`. Run on 2
   `check-contact.json`.
 - `node tools/metrics/arms.mjs --check`: current. `node --test 'tools/metrics/*.test.mjs'`: 6 passed.
   (`node --test tools/metrics/`, a directory, fails to start on Node 22, so CI uses the glob.)
-- **Web,** unchanged since M1: `npm ci`, `npm run wasm` and `npm run lint` are clean; `npm test` gives
-  441 passed in 54 files; `npm run build` succeeds. `npm run smoke`, on port 5291 since 5190 was
-  another checkout's: 33 of 34 pass, and **one fails**. `smoke.spec.ts:620` expects its tick-4,200
-  scene on Valley Watch to show an `unheld` alert, and it no longer does. It failed the same way when
-  run again. Keep-station is the only change on this branch that moved Valley Watch's behavioural
-  figures (`unchanged.mjs` after every later layout change), so it is the likely cause, as it was for
-  `capture-m1d.spec.ts:113`; it was not traced further. The axe and probe
-  tests, which run after the smoke tests, pass when run alone. **CI's web job will fail until a web
-  change picks a scene that still has an unheld track** (Carried forward).
+- **Web.** The application is unchanged since M1, and `skein web-fixtures` regenerates the committed
+  contract fixtures byte for byte. `npm ci`, `npm run wasm`, `npm run lint` and `npm run typecheck`
+  are clean; `npm test` gives 441 passed in 54 files; `npm run build` succeeds. `npm run smoke`
+  (served on port 5291, since another checkout held 5190) gives 34 passed, axe and the probe
+  included.
+- **The one web change.** `smoke.spec.ts:620` checks that the reference scenes' labels never overlap
+  and that an `unheld` and a `handover` alert each render with its label. Its scenes at ticks 4,200
+  and 6,000 showed neither alert once custodians kept station. Keep-station is the only change on
+  this branch that moved Valley Watch's behavioural figures (`unchanged.mjs` after every later
+  layout change). A scan of seed 1 every 10 ticks, read from the app's own frame, found unheld tracks
+  at only five ticks, each spell under 1 s. The test now uses tick 310 (D21 hands over from 259 to
+  369) and tick 2,600 (T1.22 is unheld from 2,596 to 2,604, as long as any unheld spell lasts),
+  beside 3,100. Its checks are unchanged.
 
 ## Honest limits
 - **§3.6's simplifications:** no shadowing, and no fading beyond the packet-error ramp; one
@@ -253,8 +269,13 @@ At `3b55ea7`; the close-out commits change only documents and `ci.yml`. Run on 2
 - **CI grows** by about 3 minutes in the parity job and 1 minute in the rust job (est.). Here the
   parity script took 383 s, unguarded, with another checkout's Playwright running, against M1's
   2 min 16.444 s on a quiet machine.
-- **The web suite is red on one smoke test** (Gates): `smoke.spec.ts:620`'s tick-4,200 scene shows no
-  unheld track since keep-station.
+- **The opt-in web suites were not run** (`@capture`, `@readability`; not in CI). Three of their
+  scenes assume M1's custody: `capture.spec.ts` captures an unheld track at tick 4,200, which has
+  none now; `readability.spec.ts`'s first tick from 05:00 with exactly one unheld track moves, by the
+  same scan, to 5,230 (T39.0, unheld for 0.2 s); and `capture-m1d.spec.ts:113` expects D37 hovering
+  at 03:48.
+- **Unheld tracks are now rare and brief** on Valley Watch seed 1 (five sampled ticks of 1,200, each
+  spell under 1 s), so the operator view's attention mark for an unheld track is seldom on screen.
 - **The laptop and phone rows:** the owner's decision (OD5), not measured.
 
 ## Carried forward
@@ -263,10 +284,9 @@ At `3b55ea7`; the close-out commits change only documents and `ci.yml`. Run on 2
   keys); never-heard drones (counted in N, with no row); custody links from CONTACT's held columns,
   only where contact is 0 (retiring departure 5, an M2a exit criterion); the HUD's `last 0:42` ageing
   from `reported_tick`; OD22's silent-drone styling; headed Chromium for the tick (D10).
-- **Before the merge, web tests that read M1's custody:** `smoke.spec.ts:620` needs a scene with an
-  unheld track (it fails on this branch today), and `capture-m1d.spec.ts:113` expects D37 hovering at
-  03:48. This branch changes no file under `web/`, so the fix needs the owner's or the controller's
-  ruling on where it lands.
+- **To the merge's `@capture` and `@readability` re-run:** the three opt-in scenes above that assume
+  M1's custody (`capture.spec.ts` at 4,200, `readability.spec.ts`'s one-unheld scene,
+  `capture-m1d.spec.ts:113`).
 - **To M2b:** the jammer probe, `Stream::RadioMeasure`, and RADIO_LINK's bridge flag.
 - **To M2c:** intent under loss (re-broadcast or version gossip, the Codex note; §4.2); a committed
   Cut Off input log for its gate.
