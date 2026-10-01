@@ -76,6 +76,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'viewResult',
   // The Trails layer draws it (M1.5b Task 8).
   'trails',
+  // A list row's hover ring on the map (M1.5b Task 4, R8; H3).
+  'hover',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

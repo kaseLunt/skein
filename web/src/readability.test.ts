@@ -312,7 +312,8 @@ describe('colour discipline (spec §9 rule 1)', () => {
 
   /**
    * The rules whose friendly blue means friendly: the fleet's custody (the HUD's dot and bar), a
-   * drone's activity chip and chosen option, and View as one of the drones. Nothing else paints with
+   * drone's activity chip and chosen option, View as one of the drones, and an own asset's symbol in a
+   * list row or a card's header (the map's own shape, `SymbolGlyph`). Nothing else paints with
    * it, a control least of all: controls take the neutral `--control` (readability audit D2).
    */
   const FRIENDLY_SELECTORS = new Set([
@@ -324,6 +325,8 @@ describe('colour discipline (spec §9 rule 1)', () => {
     '.alternatives li.chosen .bar',
     '.lens-tag.view',
     '.lens-frame.view',
+    // Own assets in the lists and the cards: a drone's mark and the ground station's, the map's own symbol (M7).
+    '.glyph.friendly',
   ]);
 
   test('the friendly blue paints only what means friendly: no control takes it (D2)', () => {
@@ -363,6 +366,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['attention', 'attention'],
       ['alert', 'alert'],
       ['selection', 'selection'],
+      ['control', 'control'],
       ['intent', 'intent'],
       ['truth', 'truth'],
       ['muted', 'boundary'],

@@ -268,6 +268,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines.
       'ui/labels.ts': 7,
+      // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), in the texts above.
+      'ui/lists.ts': 2,
     });
   });
 

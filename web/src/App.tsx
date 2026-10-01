@@ -8,6 +8,7 @@ import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
 import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
+import { ListSlot } from './ui/ListPanel';
 import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
@@ -20,9 +21,10 @@ export function App() {
   const error = useStore((s) => s.error);
   const [stage, setStage] = useState<LoadStage | null>(null);
   const selected = useStore((s) => s.selection !== null);
+  const listPanel = useStore((s) => s.listPanel);
   const { width, height } = useViewport();
-  // The frame (design §3): the list slot opens with M1.5b's lists; the card with a selection.
-  const layout = frameLayout(width, height, { list: false, card: selected });
+  // The frame (design §3): the list slot open on Tracks by default, the card with a selection (in the slot below 1500 px).
+  const layout = frameLayout(width, height, { list: listPanel !== null, card: selected });
   const v = layout.visible;
   useLayoutEffect(() => publishStage({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }), [v.left, v.top, v.right, v.bottom]);
   const vars = frameVars(layout) as CSSProperties;
@@ -99,6 +101,7 @@ export function App() {
       <Banner edge="top" />
       <Hud />
       <ToolRail />
+      {listPanel !== null && layout.card !== 'slot' && <ListSlot key={listPanel} panel={listPanel} />}
       <Scene session={session} />
       <Panel slot={layout.card} />
       <Timeline />

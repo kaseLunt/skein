@@ -43,6 +43,10 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // The operator's selections counted (M1.5b Task 3): read by the off-screen chevron alone, and `select` changes the
   // selection, which is drawn, with it.
   'selectSeq',
+  // The list slot's panel and its search (M1.5b Task 4; H3): read by the list, the tool rail, the frame's layout and
+  // `keys.ts`. A panel that opens or closes moves the visible stage, which asks its own frame (`publishStage`).
+  'listPanel',
+  'listQuery',
 ]);
 
 /**

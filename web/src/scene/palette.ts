@@ -19,6 +19,8 @@ export const COLORS = {
   alert: '#ff5d3a',
   /** The selection ring, the selected label and operator inputs on the timeline. */
   selection: '#ffffff',
+  /** Controls that send nothing, and focus rings: a list row's hover ring on the map (R8). */
+  control: '#aab3bd',
   /** Mission areas and the operator's watch areas: intent, not an affiliation. */
   intent: '#a8c4e0',
   /** Roads: structure, below every symbol. */

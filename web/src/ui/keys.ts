@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
+import { FRAME } from './layout';
 import { stepEvent, stepRate } from './Timeline';
 import { toggleHighPriority } from './TrackPanel';
 
@@ -18,12 +19,14 @@ export function shortcuts(): Shortcut[] {
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
     { key: 'f', label: 'Fly to the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
-    // With the keys list open, Esc closes it first; while drawing a watch area, it cancels the drawing.
+    // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the selection. A search
+    // the card hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it.
     {
       key: 'escape',
-      label: 'Clear the selection (or cancel a drawing)',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.select(null)),
+      label: 'Close the keys list, cancel a drawing, clear the search, or clear the selection',
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.select(null)),
     },
+    { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -40,7 +43,6 @@ export function shortcuts(): Shortcut[] {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  '/': 'M1.5b: search the open list',
   l: 'M1.5c: the Layers panel',
   n: 'M1.5c: the Alerts panel',
   o: 'M1.5c: the Orders panel',
@@ -50,6 +52,32 @@ export const KEY_PLAN: Readonly<Record<string, string>> = {
   a: 'M3: answer a decision',
   d: 'M3: answer a decision',
 };
+
+/** Whether a card stands in the list slot now, where the list would be (below 1500 px, F3): the list is hidden. */
+function cardInSlot(): boolean {
+  return useStore.getState().selection !== null && typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx;
+}
+
+/** How many animation frames `focusListSearch` waits for the search to mount (a panel just opened, a card just closed). */
+const SEARCH_MOUNT_FRAMES = 10;
+
+/**
+ * `/` (design §5): the open list's search, Tracks when no list is open. At the laptop's size a card in the list slot gives
+ * way to it, as its back control does. The search is focused once it has mounted, a frame or two after the panel opens.
+ */
+export function focusListSearch(): void {
+  const s = useStore.getState();
+  if (cardInSlot()) s.select(null);
+  if (s.listPanel === null) s.setListPanel('tracks');
+  if (typeof document === 'undefined') return;
+  let frames = 0;
+  const focus = () => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="list-search"]');
+    if (input) input.focus();
+    else if (++frames < SEARCH_MOUNT_FRAMES) requestAnimationFrame(focus);
+  };
+  requestAnimationFrame(focus);
+}
 
 /** While the keys list is open only these act: it is a modal dialog (design §5; M1's carried item). */
 const WHILE_KEYS_OPEN = new Set(['?', 'escape']);

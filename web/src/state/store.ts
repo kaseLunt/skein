@@ -5,11 +5,13 @@ import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { numberIndex, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
+import { sameSelection } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -164,6 +166,20 @@ export interface SkeinState {
    */
   selectSeq: number;
   select(selection: Selection | null): void;
+  /**
+   * The list slot's panel (design §3.1, §4.8): `'tracks'` at the start, null collapsed. Below 1500 px a card takes the slot
+   * while it shows (F3), and the panel comes back when it closes.
+   */
+  listPanel: ListPanel | null;
+  /** Open a panel in the list slot, or collapse it (null); a new panel starts with no search. */
+  setListPanel(listPanel: ListPanel | null): void;
+  /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
+  listQuery: string;
+  setListQuery(query: string): void;
+  /** What a list row's hover or focus rings on the map (R8), never selected: the entity the operator is looking at. */
+  hover: Selection | null;
+  /** Ring another entity, or none; the same entity again changes nothing, so the canvas draws only for a new one. */
+  setHover(hover: Selection | null): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -317,7 +333,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
+    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -350,6 +366,16 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   selectSeq: 0,
   select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1 }),
+  listPanel: 'tracks',
+  setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
+  listQuery: '',
+  setListQuery: (listQuery) => set({ listQuery }),
+  hover: null,
+  setHover: (hover) => {
+    const was = get().hover;
+    if (hover === was || (hover !== null && sameSelection(hover, was))) return;
+    set({ hover });
+  },
 }));
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

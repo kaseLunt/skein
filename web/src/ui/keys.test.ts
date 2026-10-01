@@ -84,6 +84,30 @@ describe('the operator input keys (spec §7.5)', () => {
     expect(useStore.getState().toast).toBe('High priority refused: T009 is not in the operator picture at the time shown');
   });
 
+  test('/ opens the Tracks list for its search; Esc clears the search before the selection (design §5)', () => {
+    useStore.setState({ listPanel: null, listQuery: '', selection: null });
+    press('/');
+    expect(useStore.getState().listPanel).toBe('tracks');
+    useStore.setState({ listQuery: 'T03', selection: { kind: 'drone', id: 3 } });
+    press('escape');
+    expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['', { kind: 'drone', id: 3 }]);
+    press('escape');
+    expect(useStore.getState().selection).toBeNull();
+  });
+
+  test("at the laptop's size a card in the list slot hides the list: Esc closes the card first, and the search waits for the list (design §3.2, §5)", () => {
+    vi.stubGlobal('window', { innerWidth: 1366 });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: { kind: 'drone', id: 3 } });
+    press('escape');
+    expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['T03', null]);
+    // The list is back in the slot, its search with it: now Esc clears the search.
+    press('escape');
+    expect(useStore.getState().listQuery).toBe('');
+  });
+
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
     press('3');
     expect([useStore.getState().lens, useStore.getState().toast]).toEqual(['picture', 'View as needs a selected drone: select one first']);

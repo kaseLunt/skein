@@ -146,6 +146,40 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .inspector[data-slot='right'] { grid-column: 4; border-left: var(--line-rule) solid var(--line); }
 .inspector[data-slot='slot'] { grid-column: 2; border-right: var(--line-rule) solid var(--line); }
 .inspector-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: -4px 0 4px; }
+/* The list slot (design §4.8; notes §4.1): a 40 px header, a 32 px search, sticky 24 px group heads, 28 px rows. */
+.list-slot { grid-column: 2; grid-row: 3; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: var(--line-rule) solid var(--line); }
+.list-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.list-head h2 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; }
+.list-search { flex: none; display: flex; gap: 6px; align-items: center; height: 32px; margin: 0 12px 4px; padding: 0 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted); }
+.list-search input { flex: 1; min-width: 0; border: none; background: none; font-size: 13px; line-height: 18px; color: var(--text); outline: none; }
+.list-search input::placeholder { color: var(--muted); }
+/* The search's focus ring is its box's border, in the focus ring's neutral: the input inside it draws none of its own. */
+.list-search:focus-within { border-color: var(--control); }
+.list-body { flex: 1; min-height: 0; overflow-y: auto; }
+.list-group h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; height: 24px; margin: 0; padding: 4px 12px; background: var(--panel); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+/* A row scrolled or focused into view stands clear of its group's sticky head. */
+.list-row { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; height: 28px; padding: 0 12px; border: none; background: none; color: var(--text); text-align: left; font-size: 13px; line-height: 18px; cursor: pointer; scroll-margin-top: 24px; }
+/* The name column (M8): 48 px holds T1204 and D50; a drone's own names (D12·#28) need 64 px; an area's name takes the room. */
+.list-slot[data-lens='view'] .list-row { grid-template-columns: 20px 64px minmax(0, 1fr) auto auto; }
+.list-slot[data-panel='areas'] .list-row { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
+.list-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row > svg { display: block; }
+.list-row:hover, .list-row:focus-visible { background: var(--panel-raised); }
+/* Keyboard focus: a ring in the control neutral, drawn inside the row, so the list's scroll box never clips it. */
+.list-row:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: calc(-1 * var(--line-rule)); }
+/* The selected entity's row: the raised ground (muted text keeps 4.5:1 there, not on --line) and a bar in the selection token. */
+.list-row[aria-selected='true'] { background: var(--panel-raised); box-shadow: inset var(--line-rule) 0 0 var(--selection); }
+.list-row .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.list-row .status.attention { color: var(--attention); }
+.list-row .aside, .list-row .truth { font-size: 12px; line-height: 16px; color: var(--muted); }
+.list-note { margin: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
+/* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ramp set on the element. */
+.glyph.friendly { color: var(--friendly); }
+.glyph.truth { color: var(--truth); }
+.glyph .attention-mark { color: var(--attention); }
+/* An area's swatch: its outline in the intent token, at the map's widths. */
+.swatch { color: var(--intent); }
+.rail-rule { width: 24px; margin: 4px 0; border: none; border-top: var(--line-rule) solid var(--line); }
 .panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .panel .panel-lens { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel-foot label:has(input:disabled) { color: var(--muted); }

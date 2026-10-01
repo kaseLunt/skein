@@ -539,3 +539,23 @@ test('the trail layer is kept until a frame brings another; a new session drops 
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().trails).toBeNull();
 });
+
+test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {
+  onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', hover: null }));
+  const s = useStore.getState();
+  expect(s.listPanel).toBe('tracks');
+  s.setListQuery('T03');
+  s.setListPanel(null);
+  expect([useStore.getState().listPanel, useStore.getState().listQuery]).toEqual([null, '']);
+  s.setListPanel('tracks');
+  s.setListQuery('39');
+  // The same entity again (a row entered twice, a focus after a hover) is no change: the canvas draws for none.
+  s.setHover({ kind: 'track', origin: 2, seq: 1 });
+  const hover = useStore.getState().hover;
+  s.setHover({ kind: 'track', origin: 2, seq: 1 });
+  expect(useStore.getState().hover).toBe(hover);
+  s.setHover({ kind: 'drone', id: 2 });
+  expect(useStore.getState().hover).toEqual({ kind: 'drone', id: 2 });
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
+});

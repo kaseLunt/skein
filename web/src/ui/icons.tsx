@@ -68,6 +68,14 @@ export const ZoomInIcon = stroked(<path d="M8 3.5v9M3.5 8h9" />);
 export const ZoomOutIcon = stroked(<path d="M3.5 8h9" />);
 /** Fly to: a navigation arrow, never a target box or reticle (F7, design §4.12). */
 export const FlyToIcon = stroked(<path d="M13.5 2.5 2.5 7l4.75 1.75L9 13.5z" />);
+/** Tracks: the unknown ground frame, a quatrefoil. */
+export const TracksIcon = stroked(<path d="M8 2.25a2.6 2.6 0 0 1 2.75 2.9 2.6 2.6 0 0 1 2.9 2.85 2.6 2.6 0 0 1-2.9 2.85A2.6 2.6 0 0 1 8 13.75a2.6 2.6 0 0 1-2.75-2.9A2.6 2.6 0 0 1 2.35 8a2.6 2.6 0 0 1 2.9-2.85A2.6 2.6 0 0 1 8 2.25z" />);
+/** Drones: the friendly air frame, an arch on its base. */
+export const DronesIcon = stroked(<path d="M2.5 12.5V8a5.5 5.5 0 0 1 11 0v4.5z" />);
+/** Areas: a watch area's outline. */
+export const AreasIcon = stroked(<path d="M2.5 5.5 7 2.5l6.5 3-1.5 7.5-8 1z" />);
+/** Search: a lens. */
+export const SearchIcon = stroked(<><circle cx="7" cy="7" r="4.25" /><path d="m10.25 10.25 3.25 3.25" /></>);
 /** WHY's option chosen in an earlier round, where the text had ▹: the pointer, open. */
 export const ChosenEarlierIcon = stroked(<path d="M5 3.5v9l7-4.5z" />);
 

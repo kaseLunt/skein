@@ -53,11 +53,11 @@ interface Scene {
   done?: () => Promise<void>;
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
-  // About 17 s here alone with its eight scenes (M1.5a, the canvas drawn on demand), more beside the
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks list, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
+  // About 20.4 s here alone with its nine scenes (M1.5b Task 4 added the Tracks list's), more beside the
   // probe (the 'after' project runs both at once when it has two workers); CI, one worker, runs a test
-  // that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 17.1 s × 5.5 × 1.6 =
-  // 151 s, inside the 240 s kept here.
+  // that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 20.4 s × 5.5 × 1.6 =
+  // 180 s, inside the 240 s kept here.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -107,6 +107,28 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         }, LINK);
         await expect(panel).toHaveAttribute('data-selected', key);
         await expect(page.getByTestId('custody-count')).toBeVisible();
+      },
+    },
+    {
+      // The Tracks list (design §4.8), open by default: the selected track's row on its raised ground, another row
+      // hovered, and a search with its count, checked within the list.
+      name: 'Tracks list: a row selected, one hovered, a search',
+      // It checked 39 when added (M1.5b Task 4): the floor is ten under, as a new scene's is.
+      floor: 29,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        const slot = page.getByTestId('list-slot');
+        await expect(slot.locator('.list-row[aria-selected="true"]')).toHaveCount(1);
+        await page.getByTestId('list-search').fill('T0');
+        await expect(page.getByTestId('list-count')).toHaveText(/^\d+ of \d+$/);
+        await slot.locator('.list-row[aria-selected="false"]').first().hover();
+      },
+      // Esc in the search clears it and gives the keys back to the view, as an operator backs out.
+      done: async () => {
+        await page.getByTestId('list-search').press('Escape');
+        await expect(page.getByTestId('list-search')).toHaveValue('');
+        await page.mouse.move(800, 890);
       },
     },
     {
