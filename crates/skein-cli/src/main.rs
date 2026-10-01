@@ -376,7 +376,8 @@ mod tests {
 
     #[test]
     fn run_digest_and_check_custody_run_the_arm_and_name_it() {
-        let dir = std::env::temp_dir().join("skein-cli-arms");
+        // This process's own directory, so two concurrent test runs cannot share it.
+        let dir = std::env::temp_dir().join(format!("skein-cli-arms-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         write_test_world(&dir).unwrap();
         // Crossing, 5 s long, on the radio with a mast and a cut.
@@ -431,6 +432,7 @@ mod tests {
                 .0
                 .contains("--channel takes ideal or radio")
         );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
