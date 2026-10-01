@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
-import { FIT_INSET } from '../src/scene/cameraMath';
+import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
+import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
@@ -108,6 +109,8 @@ interface TestMarks {
   cell: Uint8Array;
   /** Behind the 3D camera, its projection mirrored (review I-3). */
   behind: Uint8Array;
+  /** A drone's height above the ground under it, m. */
+  value: Float32Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -3068,4 +3071,128 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   };
   await expect.poll(offCentre3d, poll).toBeLessThan(4);
   expect(await framesWhileStill(page, frame), 'frames paused, once the 3D fly has flown').toBe(0);
+});
+
+/** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */
+async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<void> {
+  for (let press = 0; press < 12; press++) {
+    const [was, done] = await page.evaluate(() => [window.__skeinView.mpp, window.__skeinFlight.doneAt]);
+    await page.getByRole('button', { name }).click();
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), {
+        timeout: 20_000,
+      })
+      .toBe(true);
+    if (Math.abs((await page.evaluate(() => window.__skeinView.mpp)) / was - 1) < 1e-6) return;
+  }
+  throw new Error(`${name} never reached its limit`);
+}
+
+test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', async ({ page }) => {
+  // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
+  // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(58_100)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const frame = await frameMs(page);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  // C-1: at each limit a press is a no-op fly, and the controls' clamp there must ask no frame of its own: paused, the
+  // canvas draws nothing (render on demand). The 3D closest zoom once redrew every frame.
+  await zoomToLimit(page, 'Zoom in');
+  expect(await framesWhileStill(page, frame), "frames paused at the map's closest zoom").toBe(0);
+  await zoomToLimit(page, 'Zoom out');
+  expect(await framesWhileStill(page, frame), "frames paused at the map's farthest zoom").toBe(0);
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), poll).toBe(true);
+  await zoomToLimit(page, 'Zoom out');
+  expect(await framesWhileStill(page, frame), "frames paused at 3D's farthest zoom").toBe(0);
+  await zoomToLimit(page, 'Zoom in');
+  expect(await framesWhileStill(page, frame), "frames paused at 3D's closest zoom").toBe(0);
+  // R-1: there the camera stands lower over the focus than the highest drones fly over their ground. F to the highest
+  // stands it at the inset centre all the same, in view (the focus rises within its reach), and then nothing is drawn.
+  const over = distanceForMpp(MIN_MPP, stage.height) * Math.cos(TILT_3D);
+  const high = await page.evaluate(() => {
+    const m = window.__skeinMarks;
+    let best = { id: -1, agl: -1 };
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.value[i] > best.agl) best = { id: m.a[i], agl: m.value[i] };
+    window.__skeinStore.getState().select({ kind: 'drone', id: best.id });
+    return best;
+  });
+  expect(high.agl, 'a drone higher over its ground than the camera stands over the focus').toBeGreaterThan(over);
+  await page.keyboard.press('f');
+  const offCentre = async (id: number) => {
+    const [p, c] = [await droneAt(page, id), await insetCentreOf(page)];
+    return Math.hypot(p.x - c.x, p.y - c.y);
+  };
+  await expect.poll(() => offCentre(high.id), poll).toBeLessThan(4);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the fly to the highest drone has flown').toBe(0);
+  // m-2: on the map a step in from the fit (where the context ring leaves the camera room to centre either edge), F to
+  // the westernmost drone, then the easternmost selected three frames in. The restart begins where the camera stands, in
+  // the frame after the selection: that frame moves the camera no farther than the one before it did (it once jumped
+  // kilometres toward the new goal). The page's clock runs slower where frames are slow, so the first fly spans at least
+  // eight of them.
+  await page.keyboard.press('m');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving && window.__skeinFlight.goal === null), poll).toBe(true);
+  const fitted = await page.evaluate(() => window.__skeinView.mpp);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mpp), poll).toBeCloseTo(fitted / 2, 3);
+  await framesSettled(page);
+  const [west, east] = await page.evaluate(() => {
+    const m = window.__skeinMarks;
+    let [w, e] = [{ id: -1, x: Infinity }, { id: -1, x: -Infinity }];
+    for (let i = 0; i < m.count; i++) {
+      if (m.kind[i] !== 1 || !m.visible[i]) continue;
+      if (m.x[i] < w.x) w = { id: m.a[i], x: m.x[i] };
+      if (m.x[i] > e.x) e = { id: m.a[i], x: m.x[i] };
+    }
+    return [w.id, e.id];
+  });
+  const slow = Math.max(1, Math.ceil((8 * frame) / FLY_MS));
+  const run = await page.evaluate(
+    async ([w, e, factor]) => {
+      const real = performance.now.bind(performance);
+      const t0 = real();
+      performance.now = () => t0 + (real() - t0) / factor;
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const f = window.__skeinView.footprint;
+      const seen: { frame: number; e: number; n: number }[] = [];
+      const record = () => {
+        const n = window.__skeinRender.frames;
+        if (seen.length > 0 && seen[seen.length - 1].frame === n) return;
+        seen.push({ frame: n, e: (f[0] + f[2] + f[4] + f[6]) / 4, n: (f[1] + f[3] + f[5] + f[7]) / 4 });
+      };
+      let raf = 0;
+      const loop = () => {
+        record();
+        raf = requestAnimationFrame(loop);
+      };
+      try {
+        loop();
+        window.__skeinStore.getState().select({ kind: 'drone', id: w });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+        while (window.__skeinFlight.goal === null) await sleep(1);
+        const began = window.__skeinRender.frames;
+        while (window.__skeinRender.frames < began + 3 && window.__skeinFlight.goal !== null) await sleep(1);
+        const running = window.__skeinFlight.goal !== null;
+        record();
+        const at = seen.length - 1;
+        window.__skeinStore.getState().select({ kind: 'drone', id: e });
+        while (window.__skeinFlight.goal !== null || window.__skeinFlight.asked !== null) await sleep(1);
+        await sleep(50);
+        record();
+        const steps = seen.slice(1).map((s, i) => Math.hypot(s.e - seen[i].e, s.n - seen[i].n));
+        return { running, before: steps[at - 1], after: steps[at], steps };
+      } finally {
+        cancelAnimationFrame(raf);
+        performance.now = real;
+      }
+    },
+    [west, east, slow] as const,
+  );
+  expect(run.running, 'the second selection came while the first fly ran').toBe(true);
+  expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
+  await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
 });
