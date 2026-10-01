@@ -9,6 +9,8 @@ export const FLY_MS = 400;
 export const MID_TIER_MPP = 12;
 /** Each zoom button's step (F16). */
 export const ZOOM_STEP = 2;
+/** A 3D fly's focus rises to within this share of the camera's height over it below a goal flying higher (review R-1). */
+export const FOCUS_REACH = 0.8;
 
 /** What a fly asks for (F35, F16): the selection, a point (a ghost), a box (an area), the exercise area, or a zoom step. */
 export type FlyGoal =
@@ -120,4 +122,14 @@ export function groundAtPixel(camera: Camera, x: number, y: number, level: numbe
   const f = (level - V0.y) / (V1.y - V0.y);
   if (!Number.isFinite(f) || f < 0) return null;
   return { e: V0.x + (V1.x - V0.x) * f, n: -(V0.z + (V1.z - V0.z) * f) };
+}
+
+/**
+ * A 3D fly's focus level at its end (review R-1): the ground under the goal, raised where the goal (at height `goalU`)
+ * flies higher over it than `FOCUS_REACH` of the camera's height over the focus (`cameraOverFocus`). At the closest zoom
+ * the camera stands about 258 m over the focus, and the fleet flies 227–314 m up, so the focus rises there: the goal then
+ * stands below the camera, where every pose of it can show it and `aimAt` is exact.
+ */
+export function focusLevel(ground: number, goalU: number, cameraOverFocus: number): number {
+  return Math.max(ground, goalU - FOCUS_REACH * cameraOverFocus);
 }

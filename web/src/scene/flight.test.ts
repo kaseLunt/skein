@@ -1,7 +1,8 @@
 import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, TILT_3D, distanceForMpp } from './cameraMath';
-import { MID_TIER_MPP, aimAt, flightScale, groundAtPixel, groundOffset, insetCentre, jacobianAt, screenOffset, stageTarget } from './flight';
+import { MIN_MPP } from './controls';
+import { MID_TIER_MPP, aimAt, flightScale, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -114,5 +115,45 @@ describe("the fly's solve: the inset centre's ray met at the goal's own height (
     // The canvas's centre is the target itself.
     const centre = groundAtPixel(camera, 0, 0, 40, W, H)!;
     expect([round(centre.e), round(centre.n)]).toEqual([100, 200]);
+  });
+});
+
+describe("a 3D fly's focus level keeps the goal below the camera (review R-1)", () => {
+  const [W, H] = [1552, 744];
+  const [dx, dy] = [-160, 16];
+
+  test('at the closest zoom and the default tilt, a drone 314 m over its ground stands higher than the camera over the focus: raised within reach, the focus lets it stand at the inset centre in one step', () => {
+    // The camera stands 258 m over the focus there: distanceForMpp(0.5) × cos(55°).
+    const over = distanceForMpp(MIN_MPP, H) * Math.cos(TILT_3D);
+    expect(over).toBeCloseTo(257.6, 1);
+    const goal = { e: 400, n: 650, u: 314 };
+    const at = (level: number) => {
+      const camera = new PerspectiveCamera(FOV_DEG, W / H, PERSP_NEAR_M, 200_000);
+      const target = new Vector3(0, level, 0);
+      camera.position.setFromSphericalCoords(distanceForMpp(MIN_MPP, H), TILT_3D, 0.3).add(target);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+      return { camera, target };
+    };
+    // At the ground (0 m), the goal stands above the camera: no pose of it at that level shows the goal at all.
+    const low = at(0);
+    expect(aimAt(low.camera, { e: 0, n: 0 }, goal, dx, dy, W, H)).toBeNull();
+    // Raised to 314 − 0.8 × 258 = 108 m, it stands below the camera, and the solve is exact.
+    const level = focusLevel(0, goal.u, over);
+    expect(level).toBeCloseTo(314 - 0.8 * over, 9);
+    const { camera, target } = at(level);
+    const to = aimAt(camera, { e: 0, n: 0 }, goal, dx, dy, W, H)!;
+    target.x += to.e;
+    target.z -= to.n;
+    camera.position.x += to.e;
+    camera.position.z -= to.n;
+    camera.updateMatrixWorld();
+    const s = screenOffset(camera, goal.e, goal.n, goal.u, W, H)!;
+    expect(Math.hypot(s.x - dx, s.y - dy)).toBeLessThan(1e-6);
+  });
+
+  test('a goal well below the camera, and a ground point, leave the focus on the ground', () => {
+    expect(focusLevel(120, 120 + 250, 500)).toBe(120);
+    expect(focusLevel(120, 120, 258)).toBe(120);
   });
 });
