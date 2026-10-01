@@ -733,6 +733,48 @@ mod tests {
     }
 
     #[test]
+    fn the_picture_layers_and_the_station_card_read_no_true_link_or_vehicle() {
+        // The cut world at tick 300, with its whole channel replaced by an uncut world's, in which
+        // drones 5 and 6 are in the station's component, and its vehicles shuffled.
+        let (mut s, mut uncut) = (
+            cut_world(),
+            Sim::new(Arc::new(radio_crossing_bundle(Vec::new())), 1),
+        );
+        for _ in 0..300 {
+            s.step();
+            uncut.step();
+        }
+        let mut poisoned = cut_world();
+        poisoned.load_snapshot(&s.snapshot()).unwrap();
+        poisoned.state.channel = uncut.state.channel.clone();
+        poisoned.state.vehicles.reverse();
+        let links = |s: &Sim| s.radio().unwrap().links().component(5);
+        assert_eq!((links(&s), links(&poisoned)), (5, 0));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let truth: [(&str, Writer); 2] = [
+            ("radio links", Sim::write_radio_links),
+            ("vehicles", Sim::write_vehicles),
+        ];
+        for (name, write) in truth {
+            write(&s, &mut a);
+            write(&poisoned, &mut b);
+            assert_ne!(a, b, "{name}: the Truth lens draws the poison");
+        }
+        for (name, write) in PICTURE {
+            write(&s, &mut a);
+            write(&poisoned, &mut b);
+            assert_eq!(a, b, "{name}");
+        }
+        for id in 0..=7 {
+            assert_eq!(
+                s.station_drone_info(id),
+                poisoned.station_drone_info(id),
+                "drone {id}"
+            );
+        }
+    }
+
+    #[test]
     fn a_silent_custodians_slot_shows_only_by_its_report() {
         // Drones 1–3 are cut off over [60, 200) s, and custodians among them fall silent while the
         // operator picture moves on. Their stale held positions must not be matched against it.
