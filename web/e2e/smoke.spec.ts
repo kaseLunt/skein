@@ -1002,6 +1002,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
   await release();
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
+  // In Truth the drone's card gives the station's facts beside its record, and says so (review m-4).
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
   await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
@@ -1035,7 +1037,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.keyboard.press('1');
   await expect(tag).toHaveText('OPERATOR PICTURE');
   await expect.poll(async () => (await kinds()).drones).toBe(50);
-  await expect(page.getByTestId('panel-lens')).toHaveCount(0);
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await expect(page.getByTestId('show-footprint')).toBeEnabled();
   expect(errors).toEqual([]);
 });

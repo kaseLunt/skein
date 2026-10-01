@@ -5,20 +5,21 @@ import { TrackPanel } from './TrackPanel';
 import { useSelectionQuery } from './useSelectionQuery';
 
 /**
- * Whose knowledge the panel shows, captioned outside the operator picture, where the stage beside it
- * shows another view: a track panel is the ground station's (`Operator picture`); a drone panel is
- * the drone's own decision record from the drone query (`D12's own record`), in every lens.
+ * Whose knowledge the card shows, by lens (Task 6 review m-4): a drone's card under View as is the drone's own record
+ * (`D12's own record`: its own identities, its own copy of the intent, no report age). Every other card is the ground
+ * station's (`Operator picture`): in Picture and Truth a drone's card gives the station's report age, task and track
+ * numbers beside the record the drone reports, and Truth's evaluator adds to the stage, not to the card.
  */
 export function panelCaption(selection: Selection | null, lens: Lens): string | null {
-  if (!selection || lens === 'picture') return null;
-  return selection.kind === 'drone' ? `D${selection.id}'s own record` : 'Operator picture';
+  if (!selection) return null;
+  return selection.kind === 'drone' && lens === 'view' ? `D${selection.id}'s own record` : 'Operator picture';
 }
 
 /**
  * The inspector (design §3.1; main §7.4): the selection's card, docked over the canvas at the right, or in the list slot
  * below 1500 px (F3), with a close control (M1.5b makes it the back control to the list). Hidden with no selection.
- * `data-selected` names what it shows: `none`, `drone:12` or `track:12.3`; outside the operator picture a caption says
- * whose knowledge it shows (`panelCaption`). The card's own design (design §4.7) is M1.5b's.
+ * `data-selected` names what it shows: `none`, `drone:12` or `track:12.3`; a caption says whose knowledge it shows
+ * (`panelCaption`). The card's own design (design §4.7) is M1.5b's.
  */
 export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const selection = useStore((s) => s.selection);
