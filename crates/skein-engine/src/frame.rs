@@ -16,6 +16,7 @@ use skein_autonomy::Duty;
 use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 use skein_autonomy::station::Contact;
+use skein_model::geom::Vec3;
 use skein_model::msg::{NodeId, TrackId};
 use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
@@ -27,10 +28,11 @@ pub const DRONE_STRIDE: usize = 6;
 /// evaluator counts as holding each one under `CUSTODY_RULE` (−1, −1 when none). Truth: the
 /// Truth lens only.
 pub const VEHICLE_STRIDE: usize = 6;
-/// `id, e, n, u, age_s` — the ground station's picture of its fleet, in ascending id: each drone's
-/// last heartbeat, dead-reckoned with the heartbeat's velocity while the station hears the drone,
-/// for at most the contact time (`radio.contact_s`), then held where that left it while the drone
-/// is silent (M2 spec §9); and the heartbeat's age, s, which runs on. Picture lens.
+/// `id, e, n, u, age_s` — the ground station's picture of its fleet, in ascending id: each drone at
+/// the station's position for it (`Sim::picture_position`), its last heartbeat dead-reckoned with
+/// the heartbeat's velocity while the station hears the drone, for at most the contact time
+/// (`radio.contact_s`), then held where that left it while the drone is silent (M2 spec §9); and
+/// the heartbeat's age, s, which runs on. Picture lens.
 pub const FLEET_STRIDE: usize = 5;
 /// `id, contact, activity, held_origin, held_seq, held_kind, group` — the station's knowledge of
 /// each drone it has heard: one row per FLEET row, in the same order. Picture lens: built only
@@ -214,21 +216,28 @@ impl Sim {
     /// The FLEET layer (`FLEET_STRIDE`), for the Picture lens: the station's fleet entries only.
     pub fn write_fleet_picture(&self, out: &mut Vec<f32>) {
         out.clear();
-        let (now, contact) = (self.tick(), self.contact_ticks());
+        let now = self.tick();
         for (id, entry) in self.station_fleet() {
-            let age = now.saturating_sub(entry.reported_tick);
-            // Reckoned in whole ticks by the contact rule's own count, so a row moves exactly while
-            // the station hears the drone, through an age of `contact`, and holds once it is silent.
-            let (age_s, dr_s) = (age as f64 * DT, age.min(contact) as f64 * DT);
-            let (p, v) = (entry.pos, entry.vel);
+            let p = self.picture_position(entry);
             out.extend_from_slice(&[
                 *id as f32,
-                (p.e + v.e * dr_s) as f32,
-                (p.n + v.n * dr_s) as f32,
-                (p.u + v.u * dr_s) as f32,
-                age_s as f32,
+                p.e as f32,
+                p.n as f32,
+                p.u as f32,
+                (now.saturating_sub(entry.reported_tick) as f64 * DT) as f32,
             ]);
         }
+    }
+
+    /// The station's position for a drone (main spec §7.4, M2 spec §9): its last report,
+    /// dead-reckoned with the reported velocity for the report's age, at most the contact time.
+    /// The age is counted in whole ticks against the contact rule's own count, so the position moves
+    /// exactly while the station hears the drone, through an age of `contact_ticks`, and holds once
+    /// it is silent. FLEET draws a drone here, and the station's card computes its footprint here.
+    /// Picture lens: the fleet entry and the scenario's contact time only.
+    pub fn picture_position(&self, e: &FleetEntry) -> Vec3 {
+        let age = self.tick().saturating_sub(e.reported_tick);
+        e.pos + e.vel * (age.min(self.contact_ticks()) as f64 * DT)
     }
 
     /// The operator track a drone's reported held slot names, while the station hears the drone:
@@ -460,10 +469,16 @@ mod tests {
             (300, vel, activity, Some(190))
         );
         assert_ne!(vel, s.drone(5).unwrap().kin.vel, "the drone flies on");
+        // Silent, it is drawn where the contact time's reckoning left it, and its footprint is the
+        // ground its sensor could observe from there (main §7.4, M2 §9).
+        let held = reported + vel * (s.contact_ticks() as f64 * DT);
         let b = s.bundle();
         assert_eq!(
-            info.footprint,
-            query::footprint(&b.scenario.sensor, &b.terrain, &s.mission().grid, reported)
+            (info.picture_pos, &info.footprint),
+            (
+                held,
+                &query::footprint(&b.scenario.sensor, &b.terrain, &s.mission().grid, held)
+            )
         );
         assert!(!info.footprint.is_empty());
         assert_eq!(serde_json::to_value(&info).unwrap()["contact"], "Silent");
@@ -824,6 +839,37 @@ mod tests {
             (&m[..3], s.state.station.silent_groups().len()),
             (&[3.0, 6.0, 1.0][..], 3)
         );
+    }
+
+    #[test]
+    fn the_cards_footprint_is_under_the_fleet_symbol_heard_or_silent() {
+        // At tick 300 drone 1 is heard, reckoned for its report's age; drone 5 is silent, held where
+        // the contact time's reckoning left it.
+        let mut s = cut_world();
+        for _ in 0..300 {
+            s.step();
+        }
+        let mut f = Vec::new();
+        s.write_fleet_picture(&mut f);
+        let b = s.bundle();
+        let ground =
+            |p: Vec3| query::footprint(&b.scenario.sensor, &b.terrain, &s.mission().grid, p);
+        for (id, contact) in [(1, Contact::Heard), (5, Contact::Silent)] {
+            let card = s.station_drone_info(id).unwrap();
+            let row = &f[(id as usize - 1) * FLEET_STRIDE..id as usize * FLEET_STRIDE];
+            let p = card.picture_pos;
+            assert_eq!(
+                (card.contact, [p.e as f32, p.n as f32, p.u as f32]),
+                (contact, [row[1], row[2], row[3]]),
+                "drone {id}: the card's position is the FLEET symbol's"
+            );
+            assert_eq!(card.footprint, ground(p), "drone {id}");
+            assert_ne!(
+                card.footprint,
+                ground(card.pos),
+                "drone {id}: not at its report"
+            );
+        }
     }
 
     #[test]

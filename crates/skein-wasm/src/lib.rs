@@ -371,6 +371,7 @@ mod tests {
                 "held",
                 "held_track",
                 "id",
+                "picture_pos",
                 "pos",
                 "reported_tick",
                 "tick",
