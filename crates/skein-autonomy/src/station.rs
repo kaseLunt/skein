@@ -54,8 +54,10 @@ impl FleetEntry {
 /// The station's link predictions for pairs of silent drones, by (lower id, higher id). A
 /// prediction is reused only for the very positions it was made from, and the terrain and radio are
 /// the run's constants, so it is a pure function of the last reports and cannot change a result.
-/// The memo stays out of the snapshot and the digest: a restored station rebuilds it on demand (M2
-/// spec §11), and two memos always compare equal.
+/// Each step keeps only the pairs whose drones are both still silent: a drone heard again holds a
+/// new report, and a dropped prediction is only made again. The memo stays out of the snapshot and
+/// the digest: a restored station rebuilds it on demand (M2 spec §11), and two memos always compare
+/// equal.
 #[derive(Clone, Debug, Default)]
 struct LinkMemo(BTreeMap<(NodeId, NodeId), Prediction>);
 
@@ -214,6 +216,9 @@ impl StationBrain {
                 }
             }
         }
+        self.memo
+            .0
+            .retain(|(a, b), _| groups.contains_key(a) && groups.contains_key(b));
         self.groups = groups;
     }
 
@@ -249,5 +254,77 @@ impl StationBrain {
         for id in high {
             self.intent.set_high(id, true);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skein_model::geom::Vec2;
+    use skein_model::mission::CellGrid;
+    use skein_model::msg::{Message, PatrolArea};
+    use skein_model::radio::RadioParams;
+    use skein_model::roads::RoadGraph;
+    use skein_model::terrain::Terrain;
+    use skein_model::view::{MissionPublic, PublicMap};
+
+    #[test]
+    fn the_memo_keeps_only_pairs_of_silent_drones_and_empties_once_all_are_heard() {
+        // On flat ground, 1 and 2 are 2 km apart and 3 is 22 km off; all fall silent after tick 60
+        // and are then heard again in turn.
+        let terrain = Terrain::from_heights("flat", 2, 2, 30_000.0, vec![0.0; 4]).unwrap();
+        let roads = RoadGraph::empty();
+        let c = Vec2::new(15_000.0, 15_000.0);
+        let area = PatrolArea {
+            center: c,
+            radius: 1000.0,
+        };
+        let grid = CellGrid::covering(30_000.0, 30_000.0, 1000.0);
+        let mission = MissionPublic::new(c, area, Vec::new(), grid);
+        let (tracking, radio) = (TrackingParams::default(), RadioParams::default());
+        let beat = |from, sent_tick, e| Message {
+            from,
+            seq: 0,
+            to: Dest::Broadcast,
+            sent_tick,
+            payload: Payload::Heartbeat(Heartbeat {
+                pos: Vec3::new(e, 1000.0, 250.0),
+                vel: Vec3::ZERO,
+                activity: Activity::Search,
+                held: None,
+                heard_station: None,
+            }),
+        };
+        // One station step; the memo's pairs after it.
+        let step = |s: &mut StationBrain, tick: u64, inbox: &[Message]| {
+            let map = PublicMap {
+                terrain: &terrain,
+                roads: &roads,
+            };
+            let view = StationView {
+                tick,
+                dt: 0.1,
+                inbox,
+                operator_inputs: &[],
+                map,
+                mission: &mission,
+                tracking: &tracking,
+                radio: &radio,
+            };
+            s.decide(&view, &mut StationIntents::default());
+            s.memo.0.keys().copied().collect::<Vec<_>>()
+        };
+        let mut s = StationBrain::default();
+        let first = [
+            beat(1, 10, 1000.0),
+            beat(2, 10, 3000.0),
+            beat(3, 10, 25_000.0),
+        ];
+        assert!(step(&mut s, 11, &first).is_empty());
+        assert_eq!(step(&mut s, 70, &[]), [(1, 2), (1, 3), (2, 3)]);
+        assert_eq!(s.silent_groups(), &BTreeMap::from([(1, 1), (2, 1), (3, 3)]));
+        assert_eq!(step(&mut s, 71, &[beat(2, 70, 3000.0)]), [(1, 3)]);
+        let rest = [beat(1, 71, 1000.0), beat(3, 71, 25_000.0)];
+        assert!(step(&mut s, 72, &rest).is_empty(), "every drone is heard");
     }
 }
