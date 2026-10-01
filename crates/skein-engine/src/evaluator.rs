@@ -1300,6 +1300,11 @@ mod tests {
             "at or past the cap it is no percentile"
         );
         assert_eq!(AgeCounts::default().summary(DT).mean_s, None);
+        // The mean stays exact past the cap: it is the exact sum's, not the capped bins'.
+        let mut a = AgeCounts::default();
+        a.add(1);
+        a.add(5000);
+        assert_eq!(a.summary(1.0).mean_s, Some(2500.5));
     }
 
     #[test]
@@ -1368,6 +1373,21 @@ mod tests {
         (251..=301).for_each(|t| step(&mut ev, t));
         // Tick 301 opens a fourth bin of one tick, held.
         assert_eq!(ev.summary(DT).custody_by_10s, vec![1.0, 0.1, 0.25, 1.0]);
+    }
+
+    #[test]
+    fn custody_over_time_follows_the_custody_rule_not_the_gate() {
+        // On the vehicle and inside its 3σ gate throughout, but last measured at tick 0: older than
+        // CUSTODY_RULE's 5 s after tick 50.
+        let mut ev = Evaluator::new(1);
+        let v = [truth(100.0, 0.0)];
+        for t in 1..=100u64 {
+            let picture = [track(id(1, 0), Vec2::new(100.0, 0.0), Vec2::ZERO, 0)];
+            ev.update(t, DT, &v, &picture, &[false]);
+        }
+        let s = ev.summary(DT);
+        assert_eq!(s.custody_by_10s, vec![s.custody_fraction]);
+        assert_eq!(s.custody_by_10s, vec![0.5]);
     }
 
     #[test]
