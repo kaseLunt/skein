@@ -85,7 +85,8 @@ pub const CROWDED_M: f64 = 100.0;
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
 /// Ages at or above this many ticks (60 s) share `AgeCounts`' last bin: a percentile that falls
-/// there is not reported, while the mean and the maximum stay exact.
+/// there is not reported, the samples there are counted (`AgeSummary::past_cap`), and the mean and
+/// the maximum stay exact.
 pub const AOI_CAP_TICKS: u64 = 600;
 /// Custody over time is binned by this many ticks (10 s; M2 spec §13): bin `b` covers ticks
 /// `100·b + 1 ..= 100·(b + 1)`, and the last bin the ticks run so far.
@@ -286,9 +287,11 @@ impl AgeCounts {
     }
 
     /// The samples in seconds at `dt` s per tick. The 95th percentile is the nearest rank: the
-    /// smallest age with at least ⌈0.95·n⌉ of the n samples at or below it.
+    /// smallest age with at least ⌈0.95·n⌉ of the n samples at or below it. Seconds are ticks
+    /// divided by the tick rate, `1/dt` (exactly 10 at `DT`), in one division each, so a whole number
+    /// of ticks reads as its decimal (6 ticks, 0.6 s).
     pub fn summary(&self, dt: f64) -> AgeSummary {
-        let n = self.samples;
+        let (n, per_s) = (self.samples, 1.0 / dt);
         let (need, mut seen) = ((n * 95).div_ceil(100), 0);
         let p95 = self.counts.iter().position(|&c| {
             seen += c;
@@ -296,22 +299,33 @@ impl AgeCounts {
         });
         AgeSummary {
             samples: n,
-            mean_s: (n > 0).then(|| self.sum as f64 / n as f64 * dt),
+            past_cap: self
+                .counts
+                .get(AOI_CAP_TICKS as usize)
+                .copied()
+                .unwrap_or(0),
+            mean_s: (n > 0).then(|| self.sum as f64 / (n as f64 * per_s)),
             p95_s: p95
                 .filter(|&a| n > 0 && (a as u64) < AOI_CAP_TICKS)
-                .map(|a| a as f64 * dt),
-            max_s: (n > 0).then_some(self.max as f64 * dt),
+                .map(|a| a as f64 / per_s),
+            max_s: (n > 0).then_some(self.max as f64 / per_s),
         }
     }
 }
 
 /// Age of Information (Kaul, Yates & Gruteser 2012) over one kind of report: at each sample, the
-/// time since the newest report the station holds was generated, s. `mean_s` and `max_s` are exact;
-/// `p95_s` is the nearest-rank 95th percentile, `None` when it falls at or past `AOI_CAP_TICKS`
-/// (60 s). All three are `None` with no samples.
+/// time since the newest report the station holds was generated, s.
+/// - `mean_s` and `max_s` are exact, past the cap too.
+/// - `p95_s` is the nearest-rank 95th percentile. **`None` with samples present means it is at least
+///   `AOI_CAP_TICKS` (60 s)**: more than ⌊0.05·`samples`⌋ of the samples are past the cap.
+/// - `past_cap` counts the samples at or past the cap (≥ 60 s), out of `samples`: how much of the
+///   picture is a minute old or more, which the percentile then cannot place.
+///
+/// With no samples, `mean_s`, `p95_s` and `max_s` are `None`.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct AgeSummary {
     pub samples: u64,
+    pub past_cap: u64,
     pub mean_s: Option<f64>,
     pub p95_s: Option<f64>,
     pub max_s: Option<f64>,
@@ -1308,6 +1322,31 @@ mod tests {
     }
 
     #[test]
+    fn past_the_cap_the_percentile_gives_way_to_a_count_of_the_samples_there() {
+        // 95 fresh samples and 5 at or past the cap (5 %): the percentile is still reported.
+        let mut a = AgeCounts::default();
+        (0..95).for_each(|_| a.add(10));
+        [AOI_CAP_TICKS, AOI_CAP_TICKS, 700, 700, 5000]
+            .iter()
+            .for_each(|&t| a.add(t));
+        let s = a.summary(1.0);
+        assert_eq!((s.samples, s.past_cap, s.p95_s), (100, 5, Some(10.0)));
+        // One more past the cap, 6 of 101, more than ⌊0.05 · 101⌋ = 5: the percentile is at least
+        // 60 s, so it is not reported, and `past_cap` says how many samples are there.
+        a.add(AOI_CAP_TICKS + 1);
+        let s = a.summary(1.0);
+        assert_eq!(
+            (s.samples, s.past_cap, s.p95_s, s.max_s),
+            (101, 6, None, Some(5000.0))
+        );
+        // Just below the cap is not past it; no samples, none past it.
+        let mut b = AgeCounts::default();
+        b.add(AOI_CAP_TICKS - 1);
+        assert_eq!(b.summary(1.0).past_cap, 0);
+        assert_eq!(AgeCounts::default().summary(1.0).past_cap, 0);
+    }
+
+    #[test]
     fn picture_age_samples_each_track_and_drone_and_mesh_contact_counts_drone_ticks_heard() {
         let mut ev = Evaluator::new(1);
         let s = ev.summary(DT);
@@ -1337,7 +1376,9 @@ mod tests {
             (h.samples, h.mean_s, h.p95_s, h.max_s),
             (5, Some(24.6), Some(101.0), Some(101.0))
         );
-        assert_eq!(ev.summary(DT).picture_age.track.mean_s, Some(53.0 * DT));
+        // At 0.1 s a tick, 212 ticks over 4 samples is 5.3 s to the nearest double, not 53 × 0.1.
+        assert_eq!(ev.summary(DT).picture_age.track.mean_s, Some(5.3));
+        assert_eq!(ev.summary(DT).picture_age.track.max_s, Some(10.1));
         // The 95th percentile is the nearest rank, ⌈0.95·n⌉: the 19th of 20 samples, the 20th of 21.
         let mut a = AgeCounts::default();
         (1..=20).for_each(|t| a.add(t));

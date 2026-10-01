@@ -179,12 +179,14 @@
     "picture_age": {
       "track": {
         "samples": 5996,
+        "past_cap": 0,
         "mean_s": 0.4420780520346898,
         "p95_s": 0.8,
         "max_s": 14.0
       },
       "heartbeat": {
         "samples": 18000,
+        "past_cap": 0,
         "mean_s": 0.5497444444444445,
         "p95_s": 1.0,
         "max_s": 1.0

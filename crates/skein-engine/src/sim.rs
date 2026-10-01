@@ -2563,8 +2563,9 @@ mod tests {
         assert_eq!((h.samples, h.p95_s, h.max_s), (3600, Some(1.0), Some(1.0)));
         // In the ideal world drone i's ages are 1 … 10 − i before its first heartbeat lands (the
         // tick itself), then cycle 1 … 10 over its other 590 + i ticks: a sum of
-        // 3,245 + i(i + 1)/2 + (10 − i)(11 − i)/2, and 19,681 ticks over the six.
-        assert_eq!(h.mean_s, Some(19681.0 / 3600.0 * DT));
+        // 3,245 + i(i + 1)/2 + (10 − i)(11 − i)/2, and 19,681 ticks over the six: 19,681 tenths of
+        // a second over 3,600 samples.
+        assert_eq!(h.mean_s, Some(19681.0 / 36000.0));
         // At a 2.5 s contact rule (25 ticks) drones 6 and 5 fall silent at 220 and 221, 25 ticks
         // earlier each, and are heard again as before.
         let mut short = Sim::new(
@@ -2581,6 +2582,28 @@ mod tests {
         // Before a tick there is no contact to report, and no age.
         let e = Sim::new(pinned_cut_world(), 1).evaluation();
         assert_eq!((e.mesh_contact, e.picture_age.heartbeat.samples), (None, 0));
+    }
+
+    #[test]
+    fn a_third_of_the_fleet_never_heard_puts_the_heartbeat_p95_past_the_cap_and_counts_it() {
+        // Drones 2 and 6 are cut off from the start to 100 s: the station never hears them over
+        // ticks 1–1000, so their heartbeat ages are the tick itself, at or past the 600-tick cap on
+        // ticks 600–1000: 2 × 401 = 802 of 6,000 samples, more than 5 %. The other four lose only
+        // the start-up ticks before their first heartbeats land, 9 + 7 + 6 + 5 = 27.
+        let mut s = Sim::new(
+            radio_world(|b| b.scenario.link_cuts = vec![cut(vec![2, 6], 0.0, 100.0)]),
+            1,
+        );
+        for _ in 0..1000 {
+            s.step();
+        }
+        let e = s.evaluation();
+        let h = &e.picture_age.heartbeat;
+        assert_eq!(
+            (h.samples, h.past_cap, h.p95_s, h.max_s),
+            (6000, 802, None, Some(100.0))
+        );
+        assert_eq!(e.mesh_contact, Some(3973.0 / 6000.0));
     }
 
     #[test]
