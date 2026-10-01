@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
+import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
@@ -120,6 +120,8 @@ function poisoned(tick: number, ticksStepped = 1): Frame {
     links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1]),
     // A true vehicle, held by 777.1 under the evaluator's rule.
     vehicles: new Float32Array([S[0], S[1], S[2], S[0], 777, 1]),
+    // The station's trails of its tracks 777.1 and 778.1, by their numbers 777 and 778, every sample a sentinel.
+    trail: { tick, rows: 2, data: new Float32Array([777, ...Array<number>(TRAIL_STRIDE - 1).fill(S[0]), 778, ...Array<number>(TRAIL_STRIDE - 1).fill(S[1])]) },
     events: [],
     stats: { stepMs: 0, ticksStepped, droneMessages: 0, preview: false, at: 0, horizon: tick },
   };
@@ -257,15 +259,24 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
  */
 describe('the lists show only what the lens knows (F37; build notes §7, M2 §10)', () => {
   const area = (name: string, e0: number): MissionArea => ({ name, priority: 2, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
+  // In tick order, as the store keeps it. Every event kind that carries a station number carries a poisoned one (m-1).
   const log: SimEvent[] = [
     { tick: 90, kind: { TrackConfirmed: { track: { origin: 5, seq: 1 }, number: 777 } } },
     { tick: 90, kind: { TrackConfirmed: { track: { origin: 777, seq: 1 }, number: 778 } } },
+    // Drone 2 takes the station's T777 from drone 3; T777's identity is renamed into 778.1, retiring 777; 778.1 drops.
+    { tick: 91, kind: { Custody: { drone: 2, track: { origin: 777, seq: 1 }, from: 3, number: 777 } } },
+    { tick: 91, kind: { Custody: { drone: 2, track: { origin: 5, seq: 1 }, from: 3, number: 777 } } },
     { tick: 92, kind: { OperatorInput: { AddWatchArea: area('777 station log', 0) } } },
+    { tick: 93, kind: { TrackRenamed: { old: { origin: 777, seq: 1 }, new: { origin: 778, seq: 1 }, number: 778, retired: 777 } } },
+    { tick: 94, kind: { TrackDropped: { track: { origin: 778, seq: 1 }, number: 778 } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 1 } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 2 } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 3 } } },
   ];
   const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending', 2000) } }];
+  // The store's own frame: the station's fleet picture stands inside every test area, so a count taken from it, not from
+  // the display frame, reads 3 inside, never a coincidental 0 (m-1).
+  const storeFrame = (): Frame => ({ ...poisoned(100), fleet: new Float32Array([1, 500, 500, S[2], S[0], 2, 600, 600, S[0], S[1], 3, 700, 700, S[1], S[2]]) });
   const listSession = { tickHz: 10, vehicles: 12, scenario: { areas: [area('Scenario', 0)] } };
   // Drone 2 has heard of one operator area: its own copy of the intent.
   const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy', 0)], high: [] } } };
@@ -274,7 +285,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
   function lists(lens: Lens, viewResult: DroneViewResult | null, readAs: Lens = lens, edit?: (f: Frame) => Frame): ListModel[] {
     const viewDrone = lens === 'view' ? 2 : null;
     const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
-    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: poisoned(100) };
+    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame() };
     return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
