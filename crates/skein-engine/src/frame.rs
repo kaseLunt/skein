@@ -13,6 +13,7 @@ use crate::links::LinkCache;
 use crate::sim::Sim;
 use crate::vehicles;
 use skein_autonomy::Duty;
+use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 use skein_autonomy::station::Contact;
 use skein_model::msg::{NodeId, TrackId};
@@ -38,10 +39,15 @@ pub const FLEET_STRIDE: usize = 5;
 /// silence shows (luminance, a dash, a badge; owner decision OD22) is the UI's.
 /// - `contact`: 0 heard, 1 silent (`station::Contact`).
 /// - `activity`: the last heartbeat's, as `activity_code` codes it.
-/// - `held_origin`, `held_seq`: the operator track nearest the last heartbeat's held slot within
-///   `LINK_MATCH_M`, matched as custody links are, or −1, −1. After M1.5b, tracks are named by
-///   station number (a TRACK column), and the UI maps `(origin, seq)` through the TRACK rows.
-/// - `held_kind`: 0 no held slot, 1 custody, 2 handing over; set whether or not a track matches.
+/// - `held_origin`, `held_seq`: while the station hears the drone, the operator track nearest the
+///   last heartbeat's held slot within `LINK_MATCH_M`, matched as custody links are
+///   (`Sim::picture_held_track`); else −1, −1. A silent drone's slot is shown only by its report
+///   (`held_kind`, and the card's `held`): its held position is stale while the picture moves on,
+///   so it is never matched, which also keeps M2 §9's custody links to drones the station hears.
+///   After M1.5b, tracks are named by station number (a TRACK column), and the UI maps
+///   `(origin, seq)` through the TRACK rows.
+/// - `held_kind`: 0 no held slot, 1 custody, 2 handing over, as last reported, heard or silent and
+///   whether or not a track matches.
 /// - `group`: a silent drone's display group, labeled by its lowest id (`silent_groups`); 0 when
 ///   heard.
 pub const CONTACT_STRIDE: usize = 7;
@@ -225,6 +231,19 @@ impl Sim {
         }
     }
 
+    /// The operator track a drone's reported held slot names, while the station hears the drone:
+    /// the one nearest the slot's reported position within `LINK_MATCH_M`, matched as custody links
+    /// are (`operator_track_for`). None while the drone is silent: its held position is stale while
+    /// the picture moves on, so a match could name another vehicle's track. A silent drone's slot
+    /// shows only by its report (M2 spec §9: custody links only to drones the station hears).
+    pub(crate) fn picture_held_track(&self, e: &FleetEntry) -> Option<TrackId> {
+        if e.contact(self.tick(), self.contact_ticks()) == Contact::Silent {
+            return None;
+        }
+        e.held
+            .and_then(|h| self.operator_track_for(h.slot.track, h.pos))
+    }
+
     /// The CONTACT layer (`CONTACT_STRIDE`), for the Picture lens. It reads the station's fleet
     /// entries, its contact rule (`FleetEntry::contact` at `contact_ticks`), its display groups and
     /// the operator picture, never a drone's record or a link.
@@ -233,12 +252,10 @@ impl Sim {
         let (now, contact) = (self.tick(), self.contact_ticks());
         let groups = self.state.station.silent_groups();
         for (id, e) in self.station_fleet() {
-            let (origin, seq, kind) = e.held.map_or((-1.0, -1.0, 0.0), |h| {
-                let (o, s) = self
-                    .operator_track_for(h.slot.track, h.pos)
-                    .map_or((-1.0, -1.0), |t| (t.origin as f32, t.seq as f32));
-                (o, s, if h.handover { 2.0 } else { 1.0 })
-            });
+            let (origin, seq) = self
+                .picture_held_track(e)
+                .map_or((-1.0, -1.0), |t| (t.origin as f32, t.seq as f32));
+            let kind = e.held.map_or(0.0, |h| if h.handover { 2.0 } else { 1.0 });
             let silent = e.contact(now, contact) == Contact::Silent;
             out.extend_from_slice(&[
                 *id as f32,
@@ -713,6 +730,58 @@ mod tests {
                 "drone {id}"
             );
         }
+    }
+
+    #[test]
+    fn a_silent_custodians_slot_shows_only_by_its_report() {
+        // Drones 1–3 are cut off over [60, 200) s, and custodians among them fall silent while the
+        // operator picture moves on. Their stale held positions must not be matched against it.
+        let mut s = Sim::new(
+            Arc::new(radio_crossing_bundle(vec![LinkCut {
+                nodes: vec![1, 2, 3],
+                from_s: 60.0,
+                to_s: 200.0,
+            }])),
+            1,
+        );
+        let mut c = Vec::new();
+        let (mut silent, mut rematchable, mut heard_matched) = (0, 0, 0);
+        while s.tick() < 1000 {
+            s.step();
+            s.write_contact(&mut c);
+            for (row, (id, e)) in c.chunks(CONTACT_STRIDE).zip(s.station_fleet()) {
+                let Some(h) = e.held else { continue };
+                let card = s.station_drone_info(*id).unwrap();
+                // The report's slot, heard or silent.
+                let kind = if h.handover { 2.0 } else { 1.0 };
+                assert_eq!((row[5], card.held), (kind, Some(h)));
+                if row[1] == 1.0 {
+                    assert_eq!(
+                        (row[3], row[4], card.held_track),
+                        (-1.0, -1.0, None),
+                        "tick {}: silent drone {id} names no operator track",
+                        s.tick()
+                    );
+                    silent += 1;
+                    rematchable += usize::from(s.operator_track_for(h.slot.track, h.pos).is_some());
+                } else {
+                    heard_matched += usize::from(row[3] >= 0.0 && card.held_track.is_some());
+                }
+            }
+        }
+        assert!(
+            rematchable > 0 && heard_matched > 0,
+            "{silent} silent rows holding a slot, {rematchable} of them near some operator track; \
+             {heard_matched} heard rows matched"
+        );
+        // The three silent drones' reports lie within the 3 km Crossing, so they are one display
+        // group: one out, of three members.
+        let mut m = Vec::new();
+        s.write_mesh(&mut m);
+        assert_eq!(
+            (&m[..3], s.state.station.silent_groups().len()),
+            (&[3.0, 6.0, 1.0][..], 3)
+        );
     }
 
     #[test]

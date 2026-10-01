@@ -75,8 +75,11 @@ pub fn footprint(sensor: &SensorParams, terrain: &Terrain, grid: &CellGrid, pos:
 /// - `contact`: `"Heard"` or `"Silent"` by the station's rule; `group`, a silent drone's display
 ///   group (its lowest member's id), `null` while heard.
 /// - `pos` and `vel`: as reported, not dead-reckoned.
-/// - `held`: `{slot: {track: {origin, seq}, index}, pos: {e, n}, handover}`, the reported slot.
-/// - `held_track`: the operator track `held` matches, as the contact layer matches it.
+/// - `held`: `{slot: {track: {origin, seq}, index}, pos: {e, n}, handover}`, the reported slot,
+///   heard or silent.
+/// - `held_track`: the operator track `held` matches while the station hears the drone, as the
+///   contact layer matches it (`Sim::picture_held_track`); `null` while it is silent, when the slot
+///   shows only by `held`.
 /// - `heard_station`: the `sent_tick` of the newest station message the drone had heard.
 /// - `footprint`: the cells its sensor could observe from the reported position, in cell order.
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -201,9 +204,7 @@ impl Sim {
             vel: e.vel,
             activity: e.activity,
             held: e.held,
-            held_track: e
-                .held
-                .and_then(|h| self.operator_track_for(h.slot.track, h.pos)),
+            held_track: self.picture_held_track(&e),
             heard_station: e.heard_station,
             footprint: footprint(&b.scenario.sensor, &b.terrain, &self.mission().grid, e.pos),
         })
