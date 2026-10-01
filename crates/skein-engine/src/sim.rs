@@ -112,6 +112,42 @@ fn stamp(next_seq: &mut [u32], from: NodeId) -> u32 {
     s.wrapping_sub(1)
 }
 
+/// The station's contact with one drone of the scenario's fleet (M2 spec §7.2), as `fleet_contact`
+/// reads it from the station's own fleet entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DroneContact {
+    pub id: NodeId,
+    /// Whether the station hears the drone by its rule: its newest heartbeat at most the contact time
+    /// old (`FleetEntry::contact` at `Sim::contact_ticks`). A drone it has never heard is not heard.
+    pub heard: bool,
+    /// The age of that newest heartbeat in ticks, counted from when it was sent; for a drone never
+    /// heard, the ticks since the run began.
+    pub age: u64,
+}
+
+/// The station's contact with each drone `1..=drones` at `now`, in id order: the one reading of its
+/// contact rule that the evaluator's mesh contact and picture age and the MESH row share. It reads
+/// only the station's fleet entries, never a drone or a link.
+pub fn fleet_contact(
+    fleet: &BTreeMap<NodeId, FleetEntry>,
+    drones: u32,
+    now: u64,
+    contact_ticks: u64,
+) -> impl Iterator<Item = DroneContact> + '_ {
+    (1..=drones).map(move |id| match fleet.get(&id) {
+        Some(e) => DroneContact {
+            id,
+            heard: e.contact(now, contact_ticks) == Contact::Heard,
+            age: now.saturating_sub(e.reported_tick),
+        },
+        None => DroneContact {
+            id,
+            heard: false,
+            age: now,
+        },
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SimState {
     pub(crate) tick: u64,
@@ -370,6 +406,15 @@ impl Sim {
     pub fn contact_ticks(&self) -> u64 {
         TrackingParams::ticks(self.bundle.scenario.radio.contact_s, DT)
     }
+    /// The station's contact with each drone of the fleet as of the latest tick (`fleet_contact`).
+    pub fn station_contact(&self) -> impl Iterator<Item = DroneContact> + '_ {
+        fleet_contact(
+            self.station_fleet(),
+            self.bundle.scenario.fleet.count,
+            self.tick(),
+            self.contact_ticks(),
+        )
+    }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending
     }
@@ -470,6 +515,7 @@ impl Sim {
         let search = &bundle.scenario.search;
         let custody = &bundle.scenario.custody;
         let seed = self.state.seed;
+        let contact = self.contact_ticks();
         let st = &mut self.state;
 
         // 1. Operator inputs scheduled for this tick.
@@ -644,17 +690,11 @@ impl Sim {
             &self.detected,
         );
         // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
-        let contact = TrackingParams::ticks(sc.radio.contact_s, DT);
         self.heartbeat_ages.clear();
         let mut heard = 0;
-        for d in &st.drones {
-            match st.station.fleet().get(&d.id) {
-                Some(e) => {
-                    heard += u64::from(e.contact(t, contact) == Contact::Heard);
-                    self.heartbeat_ages.push(t - e.reported_tick);
-                }
-                None => self.heartbeat_ages.push(t),
-            }
+        for c in fleet_contact(st.station.fleet(), sc.fleet.count, t, contact) {
+            heard += u64::from(c.heard);
+            self.heartbeat_ages.push(c.age);
         }
         st.evaluator.contact(&self.heartbeat_ages, heard);
 
@@ -2564,6 +2604,40 @@ mod tests {
         );
         assert_eq!(d.custody_by_10s.len(), 7);
         assert!(d.picture_age.track.samples > 0);
+    }
+
+    #[test]
+    fn fleet_contact_reads_each_drone_by_the_stations_rule_and_never_wraps() {
+        let entry = |reported_tick| FleetEntry {
+            pos: Vec3::ZERO,
+            vel: Vec3::ZERO,
+            reported_tick,
+            activity: Activity::Idle,
+            held: None,
+            heard_station: None,
+        };
+        // At tick 100 with a 50-tick rule: drone 1 reported 50 ticks ago (heard, at the edge), drone
+        // 2 51 ago (silent), drone 3 never (not heard, as old as the run), and drone 4 at tick 120,
+        // as only a crafted snapshot could hold it: age 0, not a wrapped subtraction.
+        let fleet = BTreeMap::from([(1, entry(50)), (2, entry(49)), (4, entry(120))]);
+        let got: Vec<(NodeId, bool, u64)> = fleet_contact(&fleet, 4, 100, 50)
+            .map(|c| (c.id, c.heard, c.age))
+            .collect();
+        assert_eq!(
+            got,
+            [(1, true, 50), (2, false, 51), (3, false, 100), (4, true, 0)]
+        );
+        // The engine's own reading at a tick is the same function over its fleet and contact rule.
+        let mut s = Sim::new(pinned_cut_world(), 1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let silent: Vec<NodeId> = s
+            .station_contact()
+            .filter(|c| !c.heard)
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(silent, [5, 6]);
     }
 
     #[test]

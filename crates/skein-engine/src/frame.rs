@@ -261,18 +261,15 @@ impl Sim {
         }
     }
 
-    /// The MESH row (`MESH_STRIDE`), for the Picture lens. It reads the station's fleet entries, its
-    /// contact rule (`FleetEntry::contact` at `contact_ticks`, the rule the evaluator's mesh contact
-    /// applies too), its display groups, and from the scenario the fleet's ids `1..=fleet.count` and
-    /// the antenna's schedule; never the drones' truth or the evaluator.
+    /// The MESH row (`MESH_STRIDE`), for the Picture lens. It reads the station's contact with each
+    /// drone `1..=fleet.count` (`Sim::station_contact`, the reading the evaluator's mesh contact
+    /// shares), its display groups, and from the scenario the antenna's schedule; never the drones'
+    /// truth or the evaluator.
     pub fn write_mesh(&self, out: &mut Vec<f32>) {
         out.clear();
         let (now, contact) = (self.tick(), self.contact_ticks());
-        let (fleet, sc) = (self.station_fleet(), &self.bundle().scenario);
-        let heard = fleet
-            .values()
-            .filter(|e| e.contact(now, contact) == Contact::Heard)
-            .count();
+        let sc = &self.bundle().scenario;
+        let heard = self.station_contact().filter(|c| c.heard).count();
         let groups: BTreeSet<NodeId> = self
             .state
             .station
@@ -280,14 +277,12 @@ impl Sim {
             .values()
             .copied()
             .collect();
-        // Each drone's time since its last heartbeat was sent; for one never heard, since the start.
-        let longest = (1..=sc.fleet.count)
-            .map(|id| {
-                fleet
-                    .get(&id)
-                    .map_or(now, |e| now.saturating_sub(e.reported_tick))
-            })
-            .filter(|&age| age > contact)
+        // Each silent drone's time since its last heartbeat was sent. A drone never heard is not heard
+        // from the start, but counts as silent only once the run is longer than the contact time.
+        let longest = self
+            .station_contact()
+            .filter(|c| !c.heard && c.age > contact)
+            .map(|c| c.age)
             .max()
             .unwrap_or(0);
         out.extend_from_slice(&[
