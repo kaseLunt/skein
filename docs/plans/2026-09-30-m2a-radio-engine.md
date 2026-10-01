@@ -45,7 +45,8 @@ The UI comes later, into the M1.5 frame, in the M2a UI part (spec §14, *Slice o
     figure by figure.
 - **The channel** (Tasks 7–9).
   - The scenario gains `channel`, `radio`, `mast` and `link_cuts`.
-  - A link cache in `SimState` refreshes a tenth of the pairs each tick, keeps 13 / 11 dB
+  - A link cache in `SimState` refreshes a twentieth of the pairs each tick (a 2 s refresh, Task 4's
+    lever 1), keeps 13 / 11 dB
     hysteresis, applies cuts and labels components by BFS in ascending id.
   - `RadioChannel` delivers each message to its sender's component, down a best-SINR tree, with one
     packet-error draw per (message, receiver) on `Stream::Channel`; a loss is shared downstream.
@@ -111,8 +112,8 @@ via wasm-pack, and Node 22 for the WASM scripts. **No new dependency.** The SVG 
     9.95 / 15.77 / 31.46 km;
   - packet error `p = 0.10 · max(0, 1 − (s − 13)/6)`, and weak below 19 dB;
   - k = 4/3, a = 6,371 km, a 10 m nearest-sample profile with endpoints excluded;
-  - `refresh_s` 1 (a stagger of 10), a cull at the stronger direction's L_max + 2 dB, `contact_s` 5, and
-    a 90 m mast.
+  - `refresh_s` 2 (a stagger of 20; Task 4 took lever 1, from the spec's 1 s), a cull at the stronger
+    direction's L_max + 2 dB, `contact_s` 5, and a 90 m mast.
 - **Reference values** (§3.2 tests):
   - FSPL(1 km, 2,400 MHz) = 100.04 dB;
   - J(0) = 6.03 dB;
@@ -212,7 +213,7 @@ The seven failures most likely to hurt, and the tests that pin each:
    - Task 10's `silent_drones_group_by_their_last_reports`;
    - Task 9's `vehicle_truth_is_identical_on_the_ideal_and_radio_channels`, the common random
      numbers.
-7. **The cache lags or flaps, or the tick budget is blown.** Pinned by:
+7. **The cache lags (by ≤ 2 s at Task 4's 2 s refresh) or flaps, or the tick budget is blown.** Pinned by:
    - Task 8's `due_picks_each_pair_once_per_stagger`,
      `each_pair_caches_its_own_loss_and_takes_the_new_one_at_its_due_tick`,
      `a_moved_node_keeps_its_links_until_its_pair_is_due`,
