@@ -33,6 +33,21 @@ export function chevronAt(inside: StageRect, x: number, y: number, pieces: reado
   return { x: px, y: py, angle: Math.atan2(dy, dx) };
 }
 
+/**
+ * Where a mark at (x, y) points from, for the chevron and R10's in-sight check (review I-3): itself in front of the
+ * camera. Behind a perspective camera its projection is mirrored through the centre, so the offset from `inside`'s
+ * centre turns back, and is pushed past every edge (out to the rectangle's diagonal), so the mark never reads as in
+ * sight. One on the view axis goes below the bottom edge: behind, on a view that looks forward and down.
+ */
+export function sightPoint(inside: StageRect, x: number, y: number, behind: boolean): { x: number; y: number } {
+  if (!behind) return { x, y };
+  const [cx, cy] = [(inside.left + inside.right) / 2, (inside.top + inside.bottom) / 2];
+  const [ox, oy] = [cx - x, cy - y];
+  const len = Math.hypot(ox, oy);
+  const reach = Math.hypot(inside.right - inside.left, inside.bottom - inside.top);
+  return len < 1 ? { x: cx, y: cy + reach } : { x: cx + (ox / len) * reach, y: cy + (oy / len) * reach };
+}
+
 /** The chevron's step, run by the label driver after each canvas frame (L10): paused and still, nothing runs. */
 export const chevronDriver = { update: null as (() => void) | null };
 

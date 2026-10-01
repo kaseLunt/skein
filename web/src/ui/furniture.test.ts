@@ -1,5 +1,7 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { chevronAt, overSymbols } from './furniture';
+import { DIM } from '../scene/palette';
+import { chevronAt, overSymbols, sightPoint } from './furniture';
 
 describe('the off-screen chevron (design §4.4 F16)', () => {
   const inside = { left: 0, top: 0, right: 400, bottom: 300 };
@@ -36,4 +38,31 @@ test('an instrument yields while a symbol stands under it (CD2)', () => {
   expect(overSymbols({ left: 40, top: 40, right: 60, bottom: 60 }, ob, 2)).toBe(false);
   // Only the first `count` boxes are symbols; the rest are the chrome's own.
   expect(overSymbols({ left: 505, top: 505, right: 510, bottom: 510 }, ob, 1)).toBe(false);
+});
+
+describe('a mark behind a perspective camera (3D; review I-3)', () => {
+  const inside = { left: 0, top: 0, right: 400, bottom: 300 };
+
+  test('in front, the mark itself; behind, its offset from the centre turned back and pushed past the edge, so it is out of sight', () => {
+    expect(sightPoint(inside, 250, 100, false)).toEqual({ x: 250, y: 100 });
+    // Its projection is mirrored through the centre (200, 150): drawn up and right of it, it lies down and left.
+    const q = sightPoint(inside, 260, 120, true);
+    expect(q.x < inside.left || q.y > inside.bottom).toBe(true);
+    expect(chevronAt(inside, q.x, q.y, [], 28)!.angle).toBeCloseTo(Math.atan2(30, -60), 9);
+    // Drawn inside the inset, it still reads as out of sight: no chevron hides, and R10 flies.
+    expect(q.x >= inside.left && q.x <= inside.right && q.y >= inside.top && q.y <= inside.bottom).toBe(false);
+  });
+
+  test('behind and on the view axis: the bottom edge, behind on a view that looks forward and down', () => {
+    const c = sightPoint(inside, 200, 150, true);
+    expect(c.x).toBe(200);
+    expect(c.y).toBeGreaterThan(inside.bottom);
+    expect(chevronAt(inside, c.x, c.y, [], 28)).toEqual({ x: 200, y: 286, angle: Math.PI / 2 });
+  });
+});
+
+test("a yielding instrument fades to palette.ts's DIM, the value app.css writes (CD2; review m-6)", () => {
+  const css = readFileSync(new URL('./app.css', import.meta.url), 'utf8');
+  const fade = /\[data-yield\]\[data-over='1'\] \{ opacity: ([\d.]+); \}/.exec(css);
+  expect(Number(fade?.[1])).toBe(DIM);
 });

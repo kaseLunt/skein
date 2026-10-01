@@ -29,7 +29,8 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const key = selection.kind === 'drone' ? `drone:${selection.id}` : `track:${selection.origin}.${selection.seq}`;
   const caption = panelCaption(selection, lens);
   return (
-    <aside className="panel inspector" data-testid="panel" data-selected={key} data-slot={slot ?? 'right'}>
+    // Focusable from code alone (`tabIndex` −1): the off-screen chevron hands it the keyboard's focus as it hides (review m-1).
+    <aside className="panel inspector" data-testid="panel" data-selected={key} data-slot={slot ?? 'right'} tabIndex={-1}>
       <div className="inspector-head">
         {caption ? <p className="panel-lens" data-testid="panel-lens">{caption}</p> : <span />}
         <button type="button" className="icon-button" aria-label="Close" title="Close (Esc)" onClick={() => select(null)}>

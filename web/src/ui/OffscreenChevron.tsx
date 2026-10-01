@@ -1,10 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { flyTo, flying } from '../scene/CameraRig';
+import { flight, flyTo, flying } from '../scene/CameraRig';
 import { requestFrame } from '../scene/demand';
 import { insetRect } from '../scene/flight';
 import { MARK, marks } from '../scene/marks';
 import { type Selection, useStore } from '../state/store';
-import { CHEVRON_PX, chevronAt, chevronDriver } from './furniture';
+import { CHEVRON_PX, chevronAt, chevronDriver, sightPoint } from './furniture';
 import { ChevronRightIcon } from './icons';
 import { type StageRect, stageBounds } from './layout';
 import { FIGURE_MS } from './rates';
@@ -31,9 +31,12 @@ function piecesBeside(self: HTMLElement): StageRect[] {
 /**
  * The off-screen chevron (design §4.4 F16): furniture pointing at a selection out of sight, which a click flies to (F35).
  * It steps on the canvas's frames (`chevronDriver`, L10). A new selection out of sight is flown to once, two frames on,
- * when its card's bounds have landed (R10), unless a fly runs (M10). Each move asks a frame (`requestFrame`), as the
- * notice and the draw popover do: `watchChrome` sees it show or hide, not a transform, and the labels read the furniture
- * again at their next figures refresh (`readsFurniture`), which a paused canvas's owed frame brings.
+ * when its card's bounds have landed (R10), unless a fly runs (M10); one made while a fly to the selection runs restarts
+ * that fly from where the camera stands, so the camera never jumps toward the new goal (review m-2). A selection behind
+ * the 3D camera points the way it lies and is never in sight (`sightPoint`, review I-3). Each move asks a frame
+ * (`requestFrame`), as the notice and the draw popover do: `watchChrome` sees it show or hide, not a transform, and the
+ * labels read the furniture again at their next figures refresh (`readsFurniture`), which a paused canvas's owed frame
+ * brings. Hidden while it has the keyboard's focus, it hands the focus to the selection's card (review m-1).
  */
 export function OffscreenChevron() {
   const el = useRef<HTMLButtonElement>(null);
@@ -44,11 +47,18 @@ export function OffscreenChevron() {
       const b = el.current;
       const s = useStore.getState();
       if (!b) return;
-      if (s.selectSeq !== seq) [seq, due] = [s.selectSeq, s.selection ? 2 : 0];
+      if (s.selectSeq !== seq) {
+        [seq, due] = [s.selectSeq, s.selection ? 2 : 0];
+        // A fly to the selection already runs: restarted from where the camera stands, it takes the new goal smoothly.
+        if (s.selection && flight.goal?.kind === 'selection') {
+          due = 0;
+          flyTo({ kind: 'selection' });
+        }
+      }
       const m = s.selection ? markOf(s.selection) : -1;
       const inside = insetRect(stageBounds);
-      const [x, y] = m < 0 ? [NaN, NaN] : [marks.x[m], marks.y[m]];
-      const out = m >= 0 && (x < inside.left || x > inside.right || y < inside.top || y > inside.bottom);
+      const q = m < 0 ? null : sightPoint(inside, marks.x[m], marks.y[m], marks.behind[m] === 1);
+      const out = q !== null && (q.x < inside.left || q.x > inside.right || q.y < inside.top || q.y > inside.bottom);
       if (due > 0) {
         due--;
         // Two frames on, its card's bounds have landed: a selection out of sight then is flown to, once (R10; M10).
@@ -57,11 +67,13 @@ export function OffscreenChevron() {
       }
       const now = performance.now();
       if (now - readAt >= FIGURE_MS) [pieces, readAt] = [piecesBeside(b), now];
-      const at = m < 0 || flying() ? null : chevronAt(inside, x, y, pieces, CHEVRON_PX);
+      const at = q === null || flying() ? null : chevronAt(inside, q.x, q.y, pieces, CHEVRON_PX);
       const move = at === null ? '' : `translate(${Math.round(at.x - stageBounds.left - CHEVRON_PX / 2)}px, ${Math.round(at.y - stageBounds.top - CHEVRON_PX / 2)}px)`;
       const turn = at === null ? '' : `rotate(${at.angle.toFixed(3)}rad)`;
       if (move + turn === shown) return;
       shown = move + turn;
+      // Hidden with the keyboard's focus (a press, Enter or Space, starts a fly): the focus goes to the selection's card.
+      if (at === null && document.activeElement === b) document.querySelector<HTMLElement>('[data-testid="panel"]:not([hidden])')?.focus({ preventScroll: true });
       b.hidden = at === null;
       // The icon turns, never the button: turned, its box would grow up to √2 and reach past the gap it keeps.
       if (at !== null) {

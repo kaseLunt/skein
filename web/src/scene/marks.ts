@@ -23,6 +23,11 @@ export function newMarks() {
     y: new Float32Array(MAX_MARKS),
     /** Inside the view and in front of the camera. */
     visible: new Uint8Array(MAX_MARKS),
+    /**
+     * Behind a perspective camera (3D), where `x` and `y` are its projection mirrored through the centre: the off-screen
+     * chevron turns it back (`sightPoint`, review I-3). Never on the map. Not `visible`.
+     */
+    behind: new Uint8Array(MAX_MARKS),
     /** The atlas cell drawn (`symbolGeometry`): how far the symbol's ink reaches. */
     cell: new Uint8Array(MAX_MARKS),
     /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`); 1 for a ghost the selection relates to. */

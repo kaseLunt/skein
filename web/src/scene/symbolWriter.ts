@@ -26,6 +26,8 @@ export class SymbolWriter {
   count = 0;
   private readonly marks: Marks;
   private camera: THREE.Camera | null = null;
+  /** Whether the camera is a perspective one, which has a behind. */
+  private perspective = false;
   private width = 1;
   private height = 1;
   private readonly v = new THREE.Vector3();
@@ -50,6 +52,7 @@ export class SymbolWriter {
   /** Start a frame seen through `camera` (matrices current) on a `width × height` CSS px stage. */
   begin(camera: THREE.Camera, width: number, height: number): void {
     this.camera = camera;
+    this.perspective = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
     this.width = width;
     this.height = height;
     this.count = 0;
@@ -97,6 +100,9 @@ export class SymbolWriter {
     m.x[i] = ((v.x + 1) / 2) * this.width;
     m.y[i] = ((1 - v.y) / 2) * this.height;
     m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;
+    // Behind a perspective camera its view-space z is positive (the camera looks down −z), and the projection mirrored.
+    const e = this.camera.matrixWorldInverse.elements;
+    m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
   }
 
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */

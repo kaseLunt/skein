@@ -81,3 +81,22 @@ describe('SymbolWriter', () => {
     expect(w.screenDistance(100, 200, 0, 100, 0, 0)).toBeCloseTo(200, 3);
   });
 });
+
+test('flags a mark behind a perspective camera, whose projection is mirrored through the centre; the map has none behind (review I-3)', () => {
+  const tint = new THREE.Color();
+  const camera = new THREE.PerspectiveCamera(45, 800 / 600, 10, 200_000);
+  camera.position.set(0, 500, 700);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const w = new SymbolWriter(4, marks);
+  w.begin(camera, 800, 600);
+  // In front of the camera (north of it, three.js −z), then behind it (south).
+  w.put(0, 100, -300, 3, tint, 1, MARK.drone, 1);
+  w.put(0, 100, 2000, 3, tint, 1, MARK.drone, 2);
+  w.finish();
+  expect([marks.behind[0], marks.behind[1], marks.visible[1]]).toEqual([0, 1, 0]);
+  w.begin(mapCamera(), 800, 600);
+  w.put(0, 100, 2000, 3, tint, 1, MARK.drone, 2);
+  w.finish();
+  expect(marks.behind[0]).toBe(0);
+});
