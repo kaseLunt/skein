@@ -349,6 +349,14 @@ impl ScenarioBundle {
                     c.from_s, c.to_s
                 ));
             }
+            // A cut acts on whole ticks, [tick_of(from_s), tick_of(to_s)), so one shorter is refused.
+            let (from, to) = (tick_of(c.from_s), tick_of(c.to_s));
+            if from >= to {
+                return invalid(format!(
+                    "link_cuts[{i}] spans no whole tick: {} s and {} s fall on ticks {from} and {to}",
+                    c.from_s, c.to_s
+                ));
+            }
         }
         Ok(())
     }
@@ -459,6 +467,21 @@ mod tests {
         let side = &s.active_cuts(200, 9)[0];
         assert!(side[7] && side[8] && side.iter().filter(|&&x| x).count() == 2);
         assert_eq!(s.active_cuts(499, 9).len(), 1);
+    }
+
+    #[test]
+    fn a_link_cut_must_span_a_whole_tick() {
+        // 0.01 and 0.04 s both fall on tick 0, so [0, 0) holds no tick: refused, not rounded up.
+        // 0.04 to 0.06 s is [0, 1), one tick.
+        let err = radio(|s| s.link_cuts = vec![cut(vec![1], 1.0, 2.0), cut(vec![1], 0.01, 0.04)])
+            .unwrap_err();
+        assert!(
+            err.to_string().contains("link_cuts[1] spans no whole tick"),
+            "{err}"
+        );
+        let b = radio(|s| s.link_cuts = vec![cut(vec![1], 0.04, 0.06)]).unwrap();
+        let c = &b.scenario.link_cuts[0];
+        assert!(c.active(0) && !c.active(1));
     }
 
     #[test]
