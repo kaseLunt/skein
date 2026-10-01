@@ -1,5 +1,6 @@
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
 import { FIT_INSET } from '../src/scene/cameraMath';
+import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
@@ -105,6 +106,8 @@ interface TestMarks {
   y: Float32Array;
   visible: Uint8Array;
   cell: Uint8Array;
+  /** Behind the 3D camera, its projection mirrored (review I-3). */
+  behind: Uint8Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -159,7 +162,7 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number };
+    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number; mode: 'map' | '3d'; moving: boolean };
     /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
@@ -2922,9 +2925,10 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2)', async ({ page }) => {
-  // About 43.3 s here at its slowest of three (41.4–43.3 s, one worker, the desktop quiet): the load and one seek, then
-  // flies and drags in a paused scene, each drag settled, and three still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(43_300)));
+  // About 52.6 s here at its slowest of three (52.1–52.6 s, one worker, the desktop quiet): the load and one seek, then
+  // flies and drags in a paused scene, each drag settled, a switch to 3D and a fly there, and four still windows of about
+  // 2 s each.
+  test.setTimeout(onCi(ciTimeout(52_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -2932,11 +2936,20 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   const mpp = () => page.evaluate(() => window.__skeinView.mpp);
   const fit = await mpp();
   const zoomFrom = await framesDrawn(page);
-  await page.getByRole('button', { name: 'Zoom in' }).click();
+  // Rendering on demand (Task 8b): paused, a fly keeps the canvas drawing of itself (`view.moving`, 8b-1), read on the frame
+  // that began it, whatever the frame rate. Without that it would end as one late cut, at the labels' owed frame (review I-4).
+  const movingOnBegin = await page.evaluate(async () => {
+    const done = window.__skeinFlight.doneAt;
+    document.querySelector<HTMLButtonElement>('.zoom button[aria-label="Zoom in"]')!.click();
+    while (window.__skeinFlight.goal === null && window.__skeinFlight.doneAt === done) await new Promise((resolve) => setTimeout(resolve, 1));
+    return window.__skeinView.moving;
+  });
+  expect(movingOnBegin, 'a paused fly keeps the canvas drawing (8b-1)').toBe(true);
   await expect.poll(mpp, poll).toBeCloseTo(fit / 2, 3);
-  // Rendering on demand (Task 8b): paused, the fly drew frame after frame, at least the frame that began it and the one
-  // that ended it, and draws nothing once it has ended (`view.moving`).
-  expect((await framesDrawn(page)) - zoomFrom, 'frames while the zoom flew').toBeGreaterThanOrEqual(2);
+  // It drew frame after frame, FLY_MS's worth at this machine's frame time, up to 4 (2 on CI's frames of about a second:
+  // the one that began it and the one that ended it), and draws nothing once it has ended.
+  const flown = Math.max(2, Math.min(4, Math.floor(FLY_MS / frame)));
+  expect((await framesDrawn(page)) - zoomFrom, 'frames while the zoom flew').toBeGreaterThanOrEqual(flown);
   expect(await framesWhileStill(page, frame), 'frames paused, once the zoom has flown').toBe(0);
   // F brings the drone farthest from the inset centre there, at the scale shown.
   const c = await insetCentreOf(page);
@@ -2974,6 +2987,8 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Escape');
   // A drone where the card will open (the canvas's last 320 px, above the instruments), clicked, is flown into sight.
   // Zoomed in a step, the exercise area reaches under it; else a drag to the right (the map follows the hand) brings one.
+  // The wheel's zoom lands in a frame of its own: read the scale once the frames settle (H8).
+  await framesSettled(page);
   const wheeled = await mpp();
   await page.getByRole('button', { name: 'Zoom in' }).click();
   await expect.poll(mpp, poll).toBeCloseTo(wheeled / 2, 3);
@@ -3018,4 +3033,39 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await dragMap(page, -200, -200);
   await framesSettled(page);
   await expect(page.locator('.compass')).toHaveAttribute('data-over', (await symbolsUnder(page, page.locator('.compass'))) > 0 ? '1' : '0', poll);
+  // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
+  // a pixel or two beyond the map's 2 for the frame's own rounding (review I-2). Then the canvas draws nothing.
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), poll).toBe(true);
+  for (let step = 0; step < 2; step++) {
+    const was = await mpp();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(mpp, poll).toBeCloseTo(was / 2, 3);
+  }
+  await framesSettled(page);
+  const q = await insetCentreOf(page);
+  const scale = await mpp();
+  const far3d = await page.evaluate(
+    ([cx, cy, m3]) => {
+      const m = window.__skeinMarks;
+      let [inBand, farthest] = [-1, { id: -1, d: -1 }];
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== 1 || m.behind[i]) continue;
+        const d = Math.hypot(m.x[i] - cx, m.y[i] - cy) * m3;
+        if (d >= 1000 && d <= 2000 && inBand < 0) inBand = m.a[i];
+        if (d > farthest.d) farthest = { id: m.a[i], d };
+      }
+      const id = inBand >= 0 ? inBand : farthest.id;
+      window.__skeinStore.getState().select({ kind: 'drone', id });
+      return id;
+    },
+    [q.x, q.y, scale],
+  );
+  await page.keyboard.press('f');
+  const offCentre3d = async () => {
+    const [p3, c3] = [await droneAt(page, far3d), await insetCentreOf(page)];
+    return Math.hypot(p3.x - c3.x, p3.y - c3.y);
+  };
+  await expect.poll(offCentre3d, poll).toBeLessThan(4);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the 3D fly has flown').toBe(0);
 });

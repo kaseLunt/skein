@@ -131,13 +131,15 @@ describe('every key means one thing (design §5, F36)', () => {
   });
 
   test('F flies to the selection, or fits the exercise area with nothing selected (F35)', () => {
+    onTestFinished(() => {
+      flight.asked = null;
+    });
     useStore.setState({ selection: null });
     press('f');
     expect(flight.asked).toEqual({ kind: 'fit' });
     useStore.setState({ selection: { kind: 'drone', id: 3 } });
     press('f');
     expect(flight.asked).toEqual({ kind: 'selection' });
-    flight.asked = null;
   });
 
   test("every key a control's title names is bound", () => {
