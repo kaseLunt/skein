@@ -3,7 +3,7 @@ use skein_cli::{
     handoff, load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds,
     write_test_world,
 };
-use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec};
+use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
 use skein_engine::testworld::{
     crossing_bundle, radio_crossing_bundle, ridge_handoff_bundle, straight_road_bundle,
     test_ridges_bundle,
@@ -500,35 +500,77 @@ fn check_contact_refuses_a_scenario_it_cannot_judge() {
     }
 }
 
+/// A committed scenario, loaded.
+fn scenario_file(name: &str) -> ScenarioBundle {
+    load_bundle(&repo().join("scenarios").join(name)).unwrap()
+}
+
+/// `s` under `base`'s name and duration, the two fields a scenario derived from it renames.
+fn renamed_as(mut s: Scenario, base: &Scenario) -> Scenario {
+    (s.name, s.duration_s) = (base.name.clone(), base.duration_s);
+    s
+}
+
+/// `s` with `base`'s name, duration, channel, mast and cuts: what is left must be `base`'s.
+fn normalized(s: Scenario, base: &Scenario) -> Scenario {
+    let mut s = renamed_as(s, base);
+    (s.channel, s.mast, s.link_cuts) = (base.channel, base.mast, base.link_cuts.clone());
+    s
+}
+
+/// Whether two bundles share their terrain and roads (compared apart, so a failure does not print
+/// a whole tile).
+fn same_ground(a: &ScenarioBundle, b: &ScenarioBundle) -> bool {
+    a.terrain == b.terrain && a.roads == b.roads
+}
+
 #[test]
 fn the_radio_scenarios_are_valley_watch_with_their_radio_sections() {
-    let dir = repo().join("scenarios");
-    let base = load_bundle(&dir.join("valley-watch.json"))
-        .unwrap()
-        .scenario;
-    for (file, duration_s, cuts) in [
-        ("valley-watch-radio.json", 1200.0, 0),
-        ("cut-off.json", 720.0, 1),
+    let base = scenario_file("valley-watch.json");
+    let mast = Some(MastSpec {
+        height_m: 90.0,
+        up_at_s: 0.0,
+    });
+    let cut = LinkCut {
+        nodes: (36..=50).collect(),
+        from_s: 300.0,
+        to_s: 420.0,
+    };
+    for (file, name, duration_s, cuts) in [
+        (
+            "valley-watch-radio.json",
+            "Valley Watch (radio) — Valley of Fire, NV",
+            1200.0,
+            vec![],
+        ),
+        (
+            "cut-off.json",
+            "Cut Off — Valley of Fire, NV",
+            720.0,
+            vec![cut],
+        ),
     ] {
-        let s = load_bundle(&dir.join(file)).unwrap().scenario;
+        let b = scenario_file(file);
+        let s = &b.scenario;
         assert_eq!(
             (
-                s.channel,
-                s.mast.unwrap().height_m,
+                s.name.as_str(),
                 s.duration_s,
-                s.link_cuts.len()
+                s.channel,
+                s.mast,
+                &s.link_cuts
             ),
-            (ChannelKind::Radio, 90.0, duration_s, cuts)
+            (name, duration_s, ChannelKind::Radio, mast, &cuts),
+            "{file}"
         );
+        // Everything else is Valley Watch's: the radio's parameters (its defaults), the patrol, the
+        // areas, the fleet, the vehicles, the station, and the terrain and roads.
         assert_eq!(
-            (&s.areas, &s.fleet, &s.vehicles, s.ground_station),
-            (
-                &base.areas,
-                &base.fleet,
-                &base.vehicles,
-                base.ground_station
-            )
+            normalized(s.clone(), &base.scenario),
+            base.scenario,
+            "{file}"
         );
+        assert!(same_ground(&b, &base), "{file}: terrain or roads differ");
     }
 }
 
@@ -579,6 +621,34 @@ fn an_arm_switches_only_its_sections_and_stays_valid() {
         ),
         (None, Some("ideal"))
     );
+    // Only: applied to Cut Off, the ideal arm is Valley Watch and the uncut arm Valley Watch
+    // (radio), each but for Cut Off's name and length.
+    let cut_off = scenario_file("cut-off.json");
+    for (arm, file) in [
+        (
+            Arm {
+                ideal: true,
+                ..Arm::default()
+            },
+            "valley-watch.json",
+        ),
+        (
+            Arm {
+                cuts_off: true,
+                ..Arm::default()
+            },
+            "valley-watch-radio.json",
+        ),
+    ] {
+        let base = scenario_file(file);
+        let b = arm.apply(&cut_off).unwrap();
+        assert_eq!(
+            renamed_as(b.scenario.clone(), &base.scenario),
+            base.scenario,
+            "{arm:?}"
+        );
+        assert!(same_ground(&b, &base), "{arm:?}: terrain or roads differ");
+    }
 }
 
 #[test]
