@@ -107,7 +107,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
     return (
       <>
         <header className="panel-head">
-          <h2 className="mono">{name}</h2>
+          <h2 className="mono" tabIndex={-1}>{name}</h2>
         </header>
         <p className="muted">Not in the operator picture at the time shown.</p>
       </>
@@ -118,7 +118,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   return (
     <>
       <header className="panel-head">
-        <h2 className="mono">{name}</h2>
+        <h2 className="mono" tabIndex={-1}>{name}</h2>
         {t.high && <span className="chip high">HIGH</span>}
       </header>
       {t.custodians ? (

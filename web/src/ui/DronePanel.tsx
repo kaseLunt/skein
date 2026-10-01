@@ -72,7 +72,7 @@ export function DronePanel({ id }: { id: number }) {
   if (!info) {
     return (
       <header className="panel-head">
-        <h2 className="mono">D{id}</h2>
+        <h2 className="mono" tabIndex={-1}>D{id}</h2>
         <span className="muted">asking…</span>
       </header>
     );
@@ -88,7 +88,7 @@ export function DronePanel({ id }: { id: number }) {
   return (
     <>
       <header className="panel-head">
-        <h2 className="mono">D{id}</h2>
+        <h2 className="mono" tabIndex={-1}>D{id}</h2>
         <span className={`chip ${r.activity.toLowerCase()}`} data-testid="activity">
           {CHIP[r.activity]}
         </span>
