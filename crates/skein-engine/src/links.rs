@@ -66,19 +66,21 @@ const LOW_TO_HIGH: u8 = 1;
 const HIGH_TO_LOW: u8 = 2;
 const UNLABELED: NodeId = NodeId::MAX;
 
-/// For each pair: its reciprocal loss, its directed up states, and whether it is linked. For each
-/// node: its component (§3.4). A radio world keeps it in `SimState`, inside its `RadioChannel`, so
-/// snapshots, seek, digests and parity cover it.
-/// - `up` holds `LOW_TO_HIGH` while the link from the lower id is up, and `HIGH_TO_LOW` for the
-///   reverse.
-/// - `linked` means both directions are up and no cut lies between.
+/// For each pair: its reciprocal loss, its directed up states, and whether a cut separates it. For
+/// each node: its component (§3.4). A radio world keeps it in `SimState`, inside its
+/// `RadioChannel`, so snapshots, seek, digests and parity cover it.
+/// - `up` is the radio's state: it holds `LOW_TO_HIGH` while the link from the lower id is up, and
+///   `HIGH_TO_LOW` for the reverse.
+/// - `cut` is the scripted state: whether an active cut separates the pair.
+/// - A pair is linked when both directions are up and it is not cut. A cut never touches `up`, so
+///   a lifted cut leaves the radio's state as it was.
 /// - `component` is the lowest id in each node's component.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct LinkCache {
     nodes: usize,
     loss_db: Vec<f64>,
     up: Vec<u8>,
-    linked: Vec<bool>,
+    cut: Vec<bool>,
     component: Vec<NodeId>,
 }
 
@@ -91,7 +93,7 @@ impl LinkCache {
             nodes: n,
             loss_db: Vec::with_capacity(pairs),
             up: vec![0; pairs],
-            linked: vec![false; pairs],
+            cut: vec![false; pairs],
             component: vec![UNLABELED; n],
         };
         for i in 0..n {
@@ -131,7 +133,7 @@ impl LinkCache {
     }
 
     /// Every directed link from its cached loss and its last state, then the cuts and the components.
-    /// A cut downs `linked` only, so a lifted cut leaves the radio's state as it was.
+    /// A cut sets `cut` only, so a lifted cut leaves the radio's state as it was.
     fn relink(&mut self, radio: &RadioParams, cuts: &[Vec<bool>]) {
         debug_assert!(
             cuts.iter().all(|side| side.len() == self.nodes),
@@ -150,8 +152,7 @@ impl LinkCache {
                     up |= HIGH_TO_LOW;
                 }
                 self.up[k] = up;
-                self.linked[k] =
-                    up == LOW_TO_HIGH | HIGH_TO_LOW && !cuts.iter().any(|side| side[i] != side[j]);
+                self.cut[k] = cuts.iter().any(|side| side[i] != side[j]);
                 k += 1;
             }
         }
@@ -203,7 +204,7 @@ impl LinkCache {
         let pairs = pair_count(nodes);
         self.nodes == nodes
             && self.component.len() == nodes
-            && [self.loss_db.len(), self.up.len(), self.linked.len()] == [pairs; 3]
+            && [self.loss_db.len(), self.up.len(), self.cut.len()] == [pairs; 3]
     }
 
     /// The cached loss between i and j, either way round, dB.
@@ -211,18 +212,28 @@ impl LinkCache {
         self.loss_db[self.pair(i, j)]
     }
 
-    /// Whether the directed link from → to is up.
+    /// Whether the directed link from → to is up: the radio's state, whatever the cuts. `linked`
+    /// is what delivery uses.
     pub fn up(&self, from: usize, to: usize) -> bool {
         let bit = if from < to { LOW_TO_HIGH } else { HIGH_TO_LOW };
         from != to && self.up[self.pair(from, to)] & bit != 0
     }
 
-    /// Whether i and j are linked: both directions up, and no cut between them.
-    pub fn linked(&self, i: usize, j: usize) -> bool {
-        i != j && self.linked[self.pair(i, j)]
+    /// Whether an active cut separates i and j (§3.4, step 3), whatever the radio's state.
+    pub fn cut(&self, i: usize, j: usize) -> bool {
+        i != j && self.cut[self.pair(i, j)]
     }
 
-    /// The SINR of the directed link from → to over the cached loss, dB.
+    /// Whether i and j are linked: both directions up, and no cut between them.
+    pub fn linked(&self, i: usize, j: usize) -> bool {
+        i != j && {
+            let k = self.pair(i, j);
+            self.up[k] == LOW_TO_HIGH | HIGH_TO_LOW && !self.cut[k]
+        }
+    }
+
+    /// The SINR of the directed link from → to over the cached loss, dB: the radio's state,
+    /// whatever the cuts.
     pub fn sinr_db(&self, from: usize, to: usize, radio: &RadioParams) -> f64 {
         radio.sinr_db(from as NodeId, to as NodeId, self.loss_db(from, to))
     }
@@ -588,7 +599,7 @@ mod tests {
         let shorten: [fn(&mut LinkCache) -> bool; 4] = [
             |c| c.loss_db.pop().is_some(),
             |c| c.up.pop().is_some(),
-            |c| c.linked.pop().is_some(),
+            |c| c.cut.pop().is_some(),
             |c| c.component.pop().is_some(),
         ];
         for (i, shorten) in shorten.iter().enumerate() {
@@ -684,6 +695,41 @@ mod tests {
             vec![0, 1, 0, 3]
         );
         assert_eq!((c.component_size(2), c.component_size(1)), (2, 1));
+    }
+
+    #[test]
+    fn a_cut_is_reported_apart_from_the_radio_state_it_leaves_alone() {
+        // Nodes 0–2 a kilometre apart, node 3 out of everyone's range; nodes 2 and 3 cut off.
+        let (t, r) = (flat(), radio_1s());
+        let pos = [
+            at(1000.0, 1000.0),
+            at(2000.0, 1000.0),
+            at(3000.0, 1000.0),
+            at(50_000.0, 1000.0),
+        ];
+        let mut c = LinkCache::new(&pos, &t, &r, &[vec![false, false, true, true]]);
+        // The cut separates exactly the pairs with one end on each side, either way round.
+        let cut: Vec<(usize, usize)> = (0..4)
+            .flat_map(|i| (0..4).map(move |j| (i, j)))
+            .filter(|&(i, j)| c.cut(i, j))
+            .collect();
+        let crossing = [(0, 2), (0, 3), (1, 2), (1, 3)];
+        let both_ways: Vec<(usize, usize)> = (0..4)
+            .flat_map(|i| (0..4).map(move |j| (i, j)))
+            .filter(|&(i, j)| crossing.contains(&(i.min(j), i.max(j))))
+            .collect();
+        assert_eq!(cut, both_ways);
+        // Through the cut, up and sinr_db report the radio's state: 1–2 is up both ways at the
+        // SINR of its kilometre, but not linked.
+        assert!(c.up(1, 2) && c.up(2, 1) && !c.linked(1, 2));
+        let sinr = r.sinr_db(1, 2, radio::fspl_db(1000.0, r.freq_mhz));
+        assert!(sinr > r.sinr_up_db() && c.sinr_db(1, 2, &r) == sinr);
+        // The cut is reported where the radio is down too: no link reaches node 3.
+        assert!(c.cut(0, 3) && !c.up(0, 3) && !c.up(3, 0));
+        // Lifted, no pair is cut.
+        c.refresh(1, 10, &pos, &t, &r, &[]);
+        assert!((0..4).all(|i| (0..4).all(|j| !c.cut(i, j))));
+        assert!(c.linked(1, 2));
     }
 
     #[test]
