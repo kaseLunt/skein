@@ -1,9 +1,11 @@
 import { create } from 'zustand';
+import type { ContextTerrain } from '../scene/contextRing';
 import type { Frame } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -58,8 +60,9 @@ export interface SkeinState {
   /** Counts the notices shown, so the same words shown again restart their time. */
   toastSeq: number;
   /**
-   * What the last jump to an event said (`stepEvent`, C6): where it landed, or why there was none.
-   * Shown for `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
+   * The notice line's words (design §4.3): what the last jump to an event said (`stepEvent`, C6),
+   * where it landed or why there was none, or that the timeline branched (`applyBranch`). Shown for
+   * `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
    */
   jumpNote: string | null;
   showJump(note: string | null): void;
@@ -106,6 +109,12 @@ export interface SkeinState {
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
   toggleFootprint(): void;
+  /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
+  coordFormat: CoordFormat;
+  toggleCoordFormat(): void;
+  /** The display-only context ring, loaded after the first frame (design §4.4 TR6); null for a tile with none. */
+  context: ContextTerrain | null;
+  setContext(context: ContextTerrain | null): void;
   lens: Lens;
   /** The drone the View-as lens shows, and its latest knowledge (the `view` query, 2 Hz). */
   viewDrone: number | null;
@@ -222,6 +231,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  coordFormat: 'mgrs',
+  toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
+  context: null,
+  setContext: (context) => set({ context }),
   lens: 'picture',
   viewDrone: null,
   viewResult: null,
@@ -291,7 +304,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null }),
+    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -325,7 +338,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
 }));
 
-/** How long a notice stays, ms: one over the stage (`toast`) or a jump's in the timeline (`jumpNote`). */
+/** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */
 export const NOTICE_MS = 4000;
 
 /** Where the timeline shows the playhead: a seek's target while it settles, else the frame's tick. */
@@ -341,7 +354,7 @@ export const SETTLE_STATUS_TICKS = 500;
 export const SETTLE_AT = ' · at ';
 
 /**
- * The status line of a seek on its way, `Simulating to 20:00 · at 03:20`: its target and the tick
+ * The status line of a seek on its way, `Simulating to T+20:00 · at T+03:20`: its target and the tick
  * of the frame drawn (a preview as it settles), in the clock the view shows. Shown once the seek has
  * run `SETTLE_STATUS_MS`, or while its target is more than `SETTLE_STATUS_TICKS` past the frame
  * drawn; null otherwise, and once the exact frame is drawn. `now` is on `seekSince`'s clock.
@@ -371,14 +384,15 @@ export function refusedAtEnd(what: string): string {
 
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
- * log and the horizon go back to `tick`, and a notice says the earlier future is discarded. The
- * worker branches only for an input behind the horizon (`InputLog.beginLiveInput`), so an input at
- * it (after a seek to it, or after playing past the old horizon) sends no reset; the check here
- * stays, so a reset at the horizon would still show nothing.
+ * log and the horizon go back to `tick`, and the notice line says the earlier future is discarded
+ * (design §4.3: the branch notice is chrome). The worker branches only for an input behind the
+ * horizon (`InputLog.beginLiveInput`), so an input at it (after a seek to it, or after playing past
+ * the old horizon) sends no reset; the check here stays, so a reset at the horizon would still show
+ * nothing.
  */
 export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();
   const discarded = tick < s.horizon;
   s.resetEvents(events, tick);
-  if (discarded) s.showToast(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
 }

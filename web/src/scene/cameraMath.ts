@@ -52,9 +52,20 @@ export interface Ground {
   max: number;
 }
 
-/** The orthographic zoom (px per m) that fits a `tileM` square into the stage with a margin. */
-export function fitZoom(tileM: number, widthPx: number, heightPx: number, marginPx = MAP_MARGIN_PX): number {
-  return Math.max(1e-6, Math.min(widthPx - 2 * marginPx, heightPx - 2 * marginPx) / tileM);
+/** What the fit keeps clear of the visible stage's edges, px (design §3.1: the furniture is an obstacle): the lens bar's row, the margin elsewhere. */
+export const FIT_INSET = { top: 56, right: MAP_MARGIN_PX, bottom: MAP_MARGIN_PX, left: MAP_MARGIN_PX } as const;
+
+/**
+ * The map's first framing: the `tileM` square centred on `center` (ENU m) fitted into the visible stage less `FIT_INSET`,
+ * on a `canvasW × canvasH` canvas, north up, at most `maxMpp` m per px. Returns the camera's target (the ground point drawn
+ * at the canvas's centre) that puts the tile's centre at the middle of the fitted rect: the camera draws the whole canvas
+ * and only its target moves, so opening a panel later never moves the map.
+ */
+export function fitPose(center: { e: number; n: number }, tileM: number, canvasW: number, canvasH: number, visible: { left: number; top: number; right: number; bottom: number }, maxMpp = Infinity): { e: number; n: number; mpp: number } {
+  const [x0, x1] = [visible.left + FIT_INSET.left, visible.right - FIT_INSET.right];
+  const [y0, y1] = [visible.top + FIT_INSET.top, visible.bottom - FIT_INSET.bottom];
+  const mpp = Math.min(maxMpp, tileM / Math.max(1e-6, Math.min(x1 - x0, y1 - y0)));
+  return { e: center.e - ((x0 + x1) / 2 - canvasW / 2) * mpp, n: center.n + ((y0 + y1) / 2 - canvasH / 2) * mpp, mpp };
 }
 
 /** The perspective distance at which the ground at the target spans the same metres per pixel. */

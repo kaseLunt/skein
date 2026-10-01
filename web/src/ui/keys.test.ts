@@ -1,10 +1,13 @@
-import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { shortcuts } from './keys';
+import { KEY_PLAN, shortcutFor, shortcuts, typing } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -90,7 +93,7 @@ describe('the event keys say where they land, in the timeline, not over the stag
   test('] jumps to the next event and says what it landed on in the jump line; the stage notice stays clear', () => {
     press(']');
     expect(useStore.getState().seekTo).toBe(400);
-    expect(useStore.getState().jumpNote).toBe('Jumped to 00:40 · D3 → D12 · T3.0');
+    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
     expect(useStore.getState().toast).toBeNull();
   });
 
@@ -108,5 +111,61 @@ describe('the event keys say where they land, in the timeline, not over the stag
     const first = useStore.getState().jumpSeq;
     press('[');
     expect(useStore.getState().jumpSeq).toBe(first + 1);
+  });
+});
+
+describe('every key means one thing (design §5, F36)', () => {
+  test('each key is bound once, and none is one a later slice or milestone has claimed', () => {
+    const keys = shortcuts().map((s) => s.key);
+    expect(keys.length).toBe(new Set(keys).size);
+    expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
+    for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+  });
+
+  test("every key a control's title names is bound", () => {
+    const src = fileURLToPath(new URL('..', import.meta.url));
+    const named = new Set<string>();
+    for (const dir of ['ui', 'scene']) {
+      for (const file of readdirSync(join(src, dir)).filter((f) => f.endsWith('.tsx'))) {
+        // A key named at the end of a title, `(W)'`, or before its next part, `(,) · …`: never a call's `(e) =>`.
+        for (const [, k] of readFileSync(join(src, dir, file), 'utf8').matchAll(/\((Space|Esc|[^\s()])\)(?=['"]| · )/g)) named.add(k === 'Space' ? ' ' : k === 'Esc' ? 'escape' : k.toLowerCase());
+      }
+    }
+    expect(named.size).toBeGreaterThan(8);
+    const bound = new Set(shortcuts().map((s) => s.key));
+    expect([...named].filter((k) => !bound.has(k))).toEqual([]);
+  });
+
+  test('with the keys list open only ? and Esc act: it is a modal dialog', () => {
+    expect([shortcutFor('m', true), shortcutFor(' ', true)]).toEqual([undefined, undefined]);
+    expect([shortcutFor('?', true)?.key, shortcutFor('Escape', true)?.key, shortcutFor('M', false)?.key]).toEqual(['?', 'escape', 'm']);
+  });
+
+  test('with the list closed every M1 key still acts, whatever its case (design §5: every M1 key keeps its action)', () => {
+    const m1 = ['m', 'p', 'escape', '1', '2', '3', ' ', '[', ']', ',', '.', 'w', 'h', '?'];
+    expect(m1.map((k) => shortcutFor(k === 'escape' ? 'Escape' : k.toUpperCase(), false)?.key)).toEqual(m1);
+  });
+
+  test("a select marked data-operator-keys leaves the operator keys acting: the laptop's rates menu has no type-ahead (F36)", () => {
+    // No DOM here: the element classes `typing` tells apart, stood in for, on Node's own `EventTarget`.
+    class El extends EventTarget {
+      isContentEditable = false;
+      dataset: Record<string, string> = {};
+    }
+    class Select extends El {}
+    class Input extends El {
+      type = 'text';
+    }
+    vi.stubGlobal('HTMLElement', El);
+    vi.stubGlobal('HTMLSelectElement', Select);
+    vi.stubGlobal('HTMLInputElement', Input);
+    vi.stubGlobal('HTMLTextAreaElement', class extends El {});
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const menu = new Select();
+    menu.dataset.operatorKeys = 'true';
+    const range = Object.assign(new Input(), { type: 'range' });
+    expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
   });
 });

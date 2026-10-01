@@ -1,9 +1,11 @@
 import { type CSSProperties, useEffect } from 'react';
 import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
-import { useClockTick } from './clock';
+import { useClockTick, useTimeState } from './clock';
+import { CursorReadout } from './CursorReadout';
 import { EventStrip } from './EventStrip';
-import { formatClock } from './format';
+import { formatClock, formatSpan } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
+import { useCompact } from './layout';
 import { CLOCK_HZ } from './rates';
 import { THUMB_PX, jumpNotice, nextEvent, noNextEvent, prevEvent } from './timelineMath';
 import { shallowEqual, useSampled } from './useSampled';
@@ -12,7 +14,7 @@ import { shallowEqual, useSampled } from './useSampled';
  * Jump to the next (`+1`) or previous (`−1`) marked event, if any, and say what it is (C6): only
  * what has been simulated is known, so past the horizon there is no next event, and the previous one
  * is more than a second back, so pressing again keeps going back. With none, the notice says so. It
- * shows in the timeline's jump line (`JumpNote`), never over the stage.
+ * shows on the timeline's notice line (`JumpNote`), never over the stage.
  */
 export function stepEvent(direction: 1 | -1): void {
   const s = useStore.getState();
@@ -35,10 +37,11 @@ export function stepRate(direction: 1 | -1): void {
 }
 
 /**
- * What a jump to an event says (C6), for `NOTICE_MS`: a line of the timeline's own, under the slider
- * beside the event buttons, outside the stage, so it can hide no label (review Minor 2). Its space is
- * kept whether or not it shows, so nothing moves when it does. A live region, so a screen reader
- * hears each notice.
+ * The notice line (design §4.3): one text at a time, for `NOTICE_MS`. That is what a jump to an event says, why there
+ * was none, or that the timeline branched; the strip's hover tip takes the same line (D1). A line of the timeline's own,
+ * under the slider beside the event buttons, outside the stage, so it can hide no label (review Minor 2). Its space is
+ * kept whether or not it shows, so nothing moves when it does. A live region, always on the page and empty between
+ * notices (N-1), each notice in an element of its own, so a screen reader hears each one, the same words again included.
  */
 function JumpNote() {
   const note = useStore((s) => s.jumpNote);
@@ -51,7 +54,8 @@ function JumpNote() {
   }, [note, seq, clear]);
   return (
     <div className="jump-note" role="status" data-testid="jump-notice">
-      {note}
+      {/* Keyed by the notice's count, so the same words shown again arrive as new words, and are read again. */}
+      {note && <span key={seq}>{note}</span>}
     </div>
   );
 }
@@ -63,19 +67,23 @@ interface Sampled {
 }
 
 /**
- * The timeline (spec §7.5): play and pause, previous and next event (`[`, `]`), the event strip
- * over the scrubber (seek), the clock and the playback rates from 1× to 16× (`,`, `.`). The clock
- * and the slider show the HUD's one clock (`useClockTick`), and the event buttons are sampled at the
- * same rate. A drag of the slider seeks, and the clock reads a seek's target at once, so the thumb,
- * this clock and the HUD's follow the pointer together and hold the target until the seek lands. The
- * slider reads out as that time (C15).
+ * The timeline band (spec §7.5; design §4.3): play and pause, previous and next event (`[`, `]`), the event strip over
+ * the scrubber (seek), the notice line under it, the clock, and the rates from 1× to 16× (`,`, `.`), folded into one
+ * menu below 1500 px, and at its right the cursor readout (`CursorReadout`). The clock and the slider show the HUD's one
+ * clock (`useClockTick`), and the event buttons are sampled at the same rate. A drag of the slider seeks, and the clock
+ * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
+ * until the seek lands. The slider reads out as that time (C15).
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
+  const compact = useCompact();
   // A seek's target while it settles, not the snapshot it shows first (`timelineTick`).
   const tick = useClockTick();
+  // In replay, the head the slider marks: the clock's time state, from the sample the thumb and the clocks read, so the
+  // mark and the strip's time chip move with them and never stand on the thumb while playback runs at the head.
+  const time = useTimeState();
   const t = useSampled(
     (): Sampled => {
       const s = useStore.getState();
@@ -93,7 +101,7 @@ export function Timeline() {
   const scrub = { '--thumb': `${THUMB_PX}px` } as CSSProperties;
   const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
-    <footer className="timeline">
+    <footer className="timeline" data-testid="timeline">
       <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
         {playing ? <PauseIcon /> : <PlayIcon />}
       </button>
@@ -121,18 +129,39 @@ export function Timeline() {
           aria-valuetext={formatClock(tick, session.tickHz)}
           onChange={(e) => void seek(Number(e.target.value))}
         />
+        {time.kind === 'replay' && (
+          <span className="head-mark" data-testid="head-mark" style={{ '--head': Math.min(1, time.head / session.durationTicks).toFixed(4) } as CSSProperties} aria-hidden="true" />
+        )}
         <JumpNote />
       </div>
-      <span className="clock" data-testid="timeline-clock">
-        {formatClock(tick, session.tickHz)} / {formatClock(session.durationTicks, session.tickHz)}
+      <span className="clock mono" data-testid="timeline-clock">
+        {formatClock(tick, session.tickHz)} / {formatSpan(session.durationTicks, session.tickHz)}
       </span>
-      <div className="segmented" role="group" aria-label="Playback speed">
-        {RATES.map((r) => (
-          <button key={r} type="button" aria-pressed={rate === r} onClick={() => setRate(r)} title="Slower (,) · faster (.)">
-            {r / session.tickHz}×
-          </button>
-        ))}
-      </div>
+      {compact ? (
+        <select
+          className="rate-menu"
+          aria-label="Playback speed"
+          title="Slower (,) · faster (.)"
+          data-operator-keys
+          value={rate}
+          onChange={(e) => setRate(Number(e.target.value))}
+        >
+          {RATES.map((r) => (
+            <option key={r} value={r}>
+              {r / session.tickHz}×
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="segmented" role="group" aria-label="Playback speed">
+          {RATES.map((r) => (
+            <button key={r} type="button" aria-pressed={rate === r} onClick={() => setRate(r)} title="Slower (,) · faster (.)">
+              {r / session.tickHz}×
+            </button>
+          ))}
+        </div>
+      )}
+      <CursorReadout session={session} />
     </footer>
   );
 }

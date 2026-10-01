@@ -7,6 +7,7 @@ import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from 
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
 import { holdNotices } from './notices';
+import { magnify } from './png';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -312,7 +313,7 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     const pulse = pulsed !== null;
     if (pulse) {
       // The figure the pulse shows is a fallen one, short of the 12 declared, and stays as it fell.
-      const n = Number(/^● (\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
+      const n = Number(/^(\d+)\/12 held$/.exec(pulsed)?.[1] ?? NaN);
       expect(n, `the pulse shows "${pulsed}"`).toBeLessThan(12);
       await expect(page.getByTestId('custody')).toHaveText(pulsed);
       const look = await page.locator('.custody-figure .fell').evaluate((el) => {
@@ -353,10 +354,11 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   // Held (`holdNotices`): the notice clears itself after 4 s, which a screenshot on a slow machine can outlast.
   await holdNotices(page);
   await page.evaluate((i) => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().transport!.send(i), input);
-  await page.getByTestId('toast').waitFor();
+  // On the timeline's notice line since M1.5a (design §4.3: the branch notice is chrome); the file keeps its M1 name.
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Timeline branched at /);
   await page.waitForTimeout(300);
   await page.screenshot({ path: join(OUT, 'valley-watch-branch-toast.png') });
-  console.log(`toast: "${await page.getByTestId('toast').innerText()}"`);
+  console.log(`branch notice: "${await page.getByTestId('jump-notice').innerText()}"`);
 });
 
 test('@capture the selection panel: a track of two slots counted against them, the footprint up close and in 3D', async ({ page }) => {
@@ -660,26 +662,6 @@ async function labelStats(page: Page) {
       texts: shown.map((el) => Array.from(el.children, (c) => c.textContent).filter(Boolean).join(' / ')),
     };
   });
-}
-
-/** A PNG `scale` times the size, each pixel a block, no smoothing. */
-async function magnify(page: Page, png: Buffer, scale: number): Promise<Buffer> {
-  const big = await page.evaluate(
-    async ({ data, k }) => {
-      const img = new Image();
-      img.src = `data:image/png;base64,${data}`;
-      await img.decode();
-      const canvas = document.createElement('canvas');
-      canvas.width = img.width * k;
-      canvas.height = img.height * k;
-      const ctx = canvas.getContext('2d')!;
-      ctx.imageSmoothingEnabled = false;
-      ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-      return canvas.toDataURL('image/png').split(',')[1];
-    },
-    { data: png.toString('base64'), k: scale },
-  );
-  return Buffer.from(big, 'base64');
 }
 
 /** Crop around the first shown leader line and its label, at 1× and magnified 4×; false when none shows. */

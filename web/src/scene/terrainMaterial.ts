@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { COLORS, CONTOUR_ALPHA, FRESH_S } from './palette';
+import { RING_FADE_M } from './contextRing';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, FRESH_S } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
 
 /**
@@ -10,6 +11,8 @@ import { CELL_UV_GLSL } from './searchGrid';
 export const COVERAGE_WASH = 0.025;
 /** The wash fades out over this age, s: a cell last observed two minutes ago reads as unobserved. */
 export const COVERAGE_FADE_S = 120;
+/** The terrain's light, shared by the tile and the context ring, so both shade alike. */
+const LIGHT = new THREE.Vector3(-0.5, 0.8, 0.35).normalize();
 
 /**
  * Dark tactical terrain: hillshade from the surface normal plus contour lines every `interval`
@@ -22,7 +25,7 @@ export const COVERAGE_FADE_S = 120;
 export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
     uniforms: {
-      uLight: { value: new THREE.Vector3(-0.5, 0.8, 0.35).normalize() },
+      uLight: { value: LIGHT.clone() },
       uInterval: { value: interval },
       uBase: { value: new THREE.Color(COLORS.terrainBase) },
       uLit: { value: new THREE.Color(COLORS.terrainLit) },
@@ -73,6 +76,60 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
         float f = vHeight / uInterval;
         float line = 1.0 - smoothstep(0.0, 1.5 * fwidth(f), abs(fract(f - 0.5) - 0.5));
         gl_FragColor = vec4(mix(color, uContour, line * uContourAlpha), 1.0);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/**
+ * The context ring's material (design §4.4 TR6, F13): the tile's hillshade from the ring's own normals (`uNormals`, one
+ * texel per 40 m sample, filtered), at `CONTEXT_LUMINANCE` of the tile's luminance, with no contours. Under `uFade` (3D)
+ * it fades out over its outer `RING_FADE_M`. Both sides, for the skirt under the seam, drawn in one pass: a transparent
+ * double-sided material would otherwise draw the 150,000-vertex mesh twice, back faces then front.
+ */
+export function contextMaterial(normals: THREE.Texture, ring: { e0: number; n0: number; e1: number; n1: number }, grid: { origin_e: number; origin_n: number; cols: number; rows: number; cell_m: number }): THREE.ShaderMaterial {
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uLight: { value: LIGHT.clone() },
+      uBase: { value: new THREE.Color(COLORS.terrainBase) },
+      uLit: { value: new THREE.Color(COLORS.terrainLit) },
+      uLuminance: { value: CONTEXT_LUMINANCE },
+      uNormals: { value: normals },
+      uOrigin: { value: new THREE.Vector2(grid.origin_e, grid.origin_n) },
+      uCell: { value: grid.cell_m },
+      uExtent: { value: new THREE.Vector2(grid.cols * grid.cell_m, grid.rows * grid.cell_m) },
+      uRing: { value: new THREE.Vector4(ring.e0, ring.n0, ring.e1, ring.n1) },
+      uFade: { value: 0 },
+      uFadeM: { value: RING_FADE_M },
+    },
+    transparent: true,
+    side: THREE.DoubleSide,
+    forceSinglePass: true,
+    vertexShader: /* glsl */ `
+      varying vec2 vGround;
+      void main() {
+        vGround = vec2(position.x, -position.z);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uLight;
+      uniform vec3 uBase;
+      uniform vec3 uLit;
+      uniform float uLuminance;
+      uniform sampler2D uNormals;
+      uniform vec2 uOrigin;
+      uniform float uCell;
+      uniform vec2 uExtent;
+      uniform vec4 uRing;
+      uniform float uFade;
+      uniform float uFadeM;
+      varying vec2 vGround;
+      void main() {
+        // Sample (0, 0) sits half a cell in from the texture's corner.
+        vec3 n = normalize(texture2D(uNormals, (vGround - uOrigin + 0.5 * uCell) / uExtent).xyz * 2.0 - 1.0);
+        vec3 color = mix(uBase, uLit, clamp(dot(n, uLight), 0.0, 1.0)) * uLuminance;
+        float edge = min(min(vGround.x - uRing.x, uRing.z - vGround.x), min(vGround.y - uRing.y, uRing.w - vGround.y));
+        gl_FragColor = vec4(color, mix(1.0, smoothstep(0.0, uFadeM, edge), uFade));
         #include <colorspace_fragment>
       }`,
   });

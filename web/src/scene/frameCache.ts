@@ -31,6 +31,11 @@ export function newFrameCache() {
   return {
     /** Rendered frames since the start: a layer can tell whether it already saw this one. */
     version: 0,
+    /**
+     * The time the display frame was made for (`performance.now()`, ms): its interpolation's (`alphaAt`). The render
+     * pacer draws again until the newest engine frame shows whole at it (`keepRendering`).
+     */
+    at: 0,
     tick: 0,
     /**
      * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
@@ -193,11 +198,12 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  * is computed after the swap, so under View as it follows the drone's own claims.
  *
  * Every lens also draws the static public layers from the session, not from `c`: the ground
- * station, the scenario's mission areas, the roads and the terrain with its tile edge. Under View as
- * they are not a leak: they are the scenario's public mission and map data (`MissionPublic`,
- * `PublicMap`), which every drone holds in its `LocalView` (spec §4.2). The operator's watch areas
- * are not in `c`: `Areas` takes them by lens from the store (`areaSources`), under View as from the
- * drone's own query by the rule this frame follows (`usableView`). Allocates nothing.
+ * station, the scenario's mission areas, the roads, and the terrain with its exercise boundary.
+ * Under View as they are not a leak: they are the scenario's public mission and map data
+ * (`MissionPublic`, `PublicMap`), which every drone holds in its `LocalView` (spec §4.2). The
+ * operator's watch areas are not in `c`: `Areas` takes them by lens from the store (`areaSources`),
+ * under View as from the drone's own query by the rule this frame follows (`usableView`). Allocates
+ * nothing.
  */
 export function displayFrame(
   c: FrameCache,
@@ -229,7 +235,9 @@ const viewCache: ViewLayers = viewLayers();
 export function FrameDriver({ session }: { session: SessionInfo }) {
   useFrame(() => {
     const s = useStore.getState();
-    displayFrame(frameCache, focus, viewCache, s, alphaAt(performance.now(), s.prevAt, s.currAt), session);
+    const now = performance.now();
+    frameCache.at = now;
+    displayFrame(frameCache, focus, viewCache, s, alphaAt(now, s.prevAt, s.currAt), session);
   }, -2);
   return null;
 }

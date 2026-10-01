@@ -1,4 +1,4 @@
-import type { InterleavedBuffer, InterleavedBufferAttribute } from 'three';
+import type { Camera, InterleavedBuffer, InterleavedBufferAttribute, OrthographicCamera } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -129,6 +129,21 @@ function send(data: InterleavedBuffer, range: UpdateRange, floats: number): void
 export function showWideLines(w: WideLines, count: number, width: number, height: number): void {
   w.geometry.instanceCount = Math.min(count, w.capacity);
   w.material.resolution.set(width, height);
+}
+
+/**
+ * A line lying on the ground (the exercise boundary; roads and areas may follow, M1.5d), drawn as `camera` needs it
+ * (CD7). In the map, seen straight down, nothing stands between the camera and the line but the ground itself where a
+ * draped piece dips under it, so a depth test could only take pixels away: the line draws in paint order over the
+ * terrain, its full width at any zoom (spec §9 rule 9). In 3D nearer ground hides it, as it would a line on the ground,
+ * and `polygonOffset` pulls it off the mesh it lies on. Keyed on the camera that draws, not on the view's mode, so a
+ * switch between them follows the camera. Every frame, and cheap: three reads both flags at every draw
+ * (`WebGLState.setMaterial`), and neither is in the program's key, so a flip compiles nothing; allocates nothing.
+ */
+export function followView(w: WideLines, camera: Camera): void {
+  const depth = (camera as OrthographicCamera).isOrthographicCamera !== true;
+  w.material.depthTest = depth;
+  w.material.polygonOffset = depth;
 }
 
 export function disposeWideLines(w: WideLines): void {

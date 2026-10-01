@@ -140,6 +140,57 @@ export function interactiveIfObserved(supported: readonly string[], readyMs: num
   return supported.includes('longtask') ? timeToInteractive(readyMs, tasks, watchedUntilMs) : null;
 }
 
+/** The context ring's build as the page measured it (`RING_BUILD`): when it began and how long it took, ms on the page's clock. */
+export interface RingBuild {
+  start: number;
+  duration: number;
+}
+
+/** How long after the ring's build the probe looks for the long tasks that follow it, ms: its first frame is drawn then. */
+export const RING_AFTER_MS = 1000;
+
+/**
+ * The long-task API reports a task's start and length to the millisecond or coarser, while a measure is finer: a task
+ * holds the build when it spans it within this much, ms.
+ */
+const TASK_SLACK_MS = 1;
+
+/** What the context ring cost the main thread as it arrived, beside time to interactive (`ringLoad`). */
+export interface RingLoad {
+  /** When its build began, ms from navigation start. */
+  arrivedMs: number;
+  /** Its mesh, normals and material built, ms. */
+  buildMs: number;
+  /** Whether the browser reports long tasks: without them, the task figures below prove nothing. */
+  longTasksObserved: boolean;
+  /** The long task that held the build, ms; null when that task stayed under 50 ms (or none is reported). */
+  taskMs: number | null;
+  /** The long tasks that began within `RING_AFTER_MS` after it, ms: the first frame that draws the ring compiles its shader and uploads its buffers. */
+  laterTasksMs: number[];
+  /** Whether time to interactive fell at or after the ring's arrival, so that a long task from the ring on set it; null without one. */
+  interactiveAfter: boolean | null;
+}
+
+/**
+ * The context ring's arrival on the main thread (Task 8 review M1): its build (`build`, null before it arrives), the long
+ * task that held it, the long tasks just after it, and whether time to interactive (`tti`) fell at or after it.
+ */
+export function ringLoad(build: RingBuild | null, supported: readonly string[], tasks: readonly LongTask[], tti: number | null): RingLoad | null {
+  if (!build) return null;
+  const observed = supported.includes('longtask');
+  const end = build.start + build.duration;
+  const held = observed ? (tasks.find((t) => t.start <= build.start + TASK_SLACK_MS && t.end >= end - TASK_SLACK_MS) ?? null) : null;
+  const from = held?.end ?? end;
+  return {
+    arrivedMs: build.start,
+    buildMs: build.duration,
+    longTasksObserved: observed,
+    taskMs: held ? held.end - held.start : null,
+    laterTasksMs: observed ? tasks.filter((t) => t !== held && t.start >= from - TASK_SLACK_MS && t.start < from + RING_AFTER_MS).map((t) => t.end - t.start) : [],
+    interactiveAfter: tti === null ? null : tti >= build.start,
+  };
+}
+
 /**
  * A frame interval above this many times the page's interval at rest is a dropped frame: at the
  * display's refresh, one frame or more the display was due and the page missed.

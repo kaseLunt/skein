@@ -1,0 +1,334 @@
+{
+  "probe": "m1-5a-1",
+  "mode": "1",
+  "buildCommit": "984e54e",
+  "measuredAt": "2026-09-30T22:40:31.833Z",
+  "options": {
+    "lookAhead": true,
+    "snapshotBudgetBytes": null,
+    "coverWaitMs": 180000
+  },
+  "definitions": {
+    "firstFramePaintMs": "navigation start to the first paint after the first engine frame arrived, ms",
+    "timeToInteractiveMs": "after Lighthouse: from the first frame on, the end of the last long task before 5 s without one, ms from navigation start; null with no such 5 s within 20 s, or where the browser reports no long tasks (environment.entryTypes)",
+    "cumulativeLayoutShift": "Core Web Vitals' largest session window of layout shifts; null where the browser reports no layout shifts",
+    "contextRing": "the context ring (design §4.4) arriving after the first frame, set beside time to interactive: arrivedMs, when its build began, ms from navigation start; buildMs, its mesh, normals and material built on the main thread (the performance measure skein-ring-build); taskMs, the long task that held the build, with what else ran in it (the boundary on the ring, the zoom limits), null when that task stayed under 50 ms; laterTasksMs, the long tasks that began within 1 s after it (the first frame that draws the ring compiles its shader and uploads its buffers); interactiveAfter, whether time to interactive fell at or after its arrival, so that a long task from the ring on set it. Null when the ring had not arrived by the end of the load watch; the task figures empty where the browser reports no long tasks (longTasksObserved)",
+    "stateToScreen": "from when the worker had a tick’s state (FrameStats.at) to the first paint after its frame arrived (firstPaint: the first paint that draws toward it; what appears, a symbol or a link, shows there, but motion has moved only one display frame’s share of the tick), and to the first paint that shows it whole (wholePaint: once alphaAt(now, prevAt, currAt) reaches 1 at the start of an animation frame, or the next frame arrives), ms; a negative sample fails the probe. The canvas renders on demand and stops once the view reads the newest frame whole, a few microseconds after the probe reads it: at a pause, a last frame whole in that gap is never drawn again, so its sample is dropped, not counted late (at most one a pause, negligible)",
+    "frames": "the intervals between animation frames during 16× playback, ms: under vsync they cannot fall below the display refresh",
+    "droppedFrames": "the share of 16× playback's frame intervals above 1.5 × the interval at rest (throttle.idleFrameMs: the page's animation frames paused and still, where the canvas, rendering on demand, draws nothing, so the display's refresh under vsync): the frame verdict of a run held to the display refresh, and meaningless in one that is not (heldToDisplay: false, set by the runner)",
+    "frameWorkMs": "the main thread's work in each animation frame during 16× playback, ms: from the start of the canvas's animation-frame callback to the end of its frame (every useFrame callback and the render call)",
+    "labelUpdateMs": "the label layer's update in each frame of 16× playback, ms: up to 65536 updates timed (n), and labelUpdates counts them all",
+    "seeks": "from the seek to the paint after its first frame (previewMs: its preview, or its landing where a snapshot is the target) and to the paint after its landing frame (ms); simulated: the target lay within the ticks simulated when it was sent (the look-ahead’s reach), the only seeks spec §8.2 judges",
+    "loadSeek": "one seek to 0.91 × the run once the load watch ends (5 s after the first frame on a page without long tasks, later on one with some), playing, before the look-ahead has covered the run",
+    "runSimulated": "full probe: from the first frame (runSimulatedFromLoad) and from the last command’s input, which discards what the look-ahead simulated (runSimulatedAfterInput), until the run was simulated to its end, THE PROBE’S SEEKS INCLUDED: the load seek and the seek after the input step playback’s engine far ahead while the look-ahead waits, so these are not the look-ahead’s cover (see pace)",
+    "coverFromLoad": "light probe, MEASURED: from the first frame until the look-ahead had simulated the run to its end, with no seek past its reach (the probe waits for the reach, 30 s at most, and seeks within it); playback’s own ticks count",
+    "ended": "why each wait for the run's end ended: covered; input (not before the probe's first input); wait (past the wait, 3 min or ?coverWait); or stalled (the reach did not move for 10 s: the look-ahead off, or failed)",
+    "pace": "the look-ahead's own ticks per second, from the worker's reach read every 250 ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's first reading (the end less fromTick, the reach then) at that pace. Null, with the reason, under 4 such intervals or 1000 ms of them",
+    "throttle": "throttled only when the page was hidden while it was measured, or its frame interval at rest afterwards exceeded 1.5 × its interval at rest before: a slow run is a result, not a throttle"
+  },
+  "environment": {
+    "browser": {
+      "name": "Chromium",
+      "version": "153.0.8010.12"
+    },
+    "os": "Windows 10",
+    "model": null,
+    "renderer": "ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+    "cpu": {
+      "cores": 20,
+      "architecture": "x86 64-bit"
+    },
+    "deviceMemoryGiB": 32,
+    "mobile": false,
+    "devicePixelRatio": 1.0000000149011612,
+    "viewport": {
+      "width": 1600,
+      "height": 900
+    },
+    "screen": {
+      "width": 1600,
+      "height": 900
+    },
+    "entryTypes": [
+      "element",
+      "event",
+      "first-input",
+      "interaction-contentful-paint",
+      "largest-contentful-paint",
+      "layout-shift",
+      "long-animation-frame",
+      "longtask",
+      "mark",
+      "measure",
+      "navigation",
+      "paint",
+      "resource",
+      "soft-navigation",
+      "visibility-state"
+    ]
+  },
+  "load": {
+    "firstFramePaintMs": 209,
+    "timeToInteractiveMs": 466.59999999403954,
+    "largestContentfulPaint": {
+      "ms": 164,
+      "element": "div.banner"
+    },
+    "cumulativeLayoutShift": 0.00036025923611111117,
+    "longTasks": 2,
+    "watchedMs": 5303.5,
+    "contextRing": {
+      "arrivedMs": 278,
+      "buildMs": 39.69999998807907,
+      "longTasksObserved": true,
+      "taskMs": 144,
+      "laterTasksMs": [
+        65
+      ],
+      "interactiveAfter": true
+    }
+  },
+  "loadSeek": {
+    "sentAfterFirstFrameMs": 5310.800000011921,
+    "from": 212,
+    "target": 10920,
+    "simulated": false,
+    "reachWhenSent": 1740,
+    "previewMs": 4,
+    "ms": 17285.40000000596
+  },
+  "stateToScreen": {
+    "firstPaint": {
+      "n": 99,
+      "p50": 1.7998046875,
+      "p95": 3.39990234375,
+      "max": 5.599609375,
+      "mean": 1.9482915088383839,
+      "min": 0.5
+    },
+    "wholePaint": {
+      "n": 99,
+      "p50": 91.099609375,
+      "p95": 107.89990234375,
+      "max": 109.499755859375,
+      "mean": 96.65333510890152,
+      "min": 86.7998046875
+    }
+  },
+  "playback": {
+    "fromTick": 3000,
+    "frames": {
+      "n": 3601,
+      "p50": 2.7999999999956344,
+      "p95": 2.900000000001455,
+      "max": 3,
+      "mean": 2.7775895584576387,
+      "count": 3601
+    },
+    "droppedFrames": 0,
+    "frameWorkMs": {
+      "n": 3601,
+      "p50": 0.20000001788139343,
+      "p95": 0.30000001192092896,
+      "max": 0.5999999940395355,
+      "mean": 0.2231880031221941
+    },
+    "stepMs": {
+      "n": 568,
+      "p50": 2,
+      "p95": 2.26666667064031,
+      "max": 2.466666668653488,
+      "mean": 1.9861502347452804
+    },
+    "reachedTick": 4599,
+    "costs": {
+      "receiveFrameMs": {
+        "n": 568,
+        "p50": 0.09999999403953552,
+        "p95": 0.10000002384185791,
+        "max": 0.30000001192092896,
+        "mean": 0.06126760565479037
+      },
+      "events": 377,
+      "labelUpdateMs": {
+        "n": 3601,
+        "p50": 0,
+        "p95": 0.10000002384185791,
+        "max": 0.4000000059604645,
+        "mean": 0.048403221545898725
+      },
+      "labelUpdates": 3601,
+      "labelTextsMeasured": 7,
+      "labelMeasureMs": 0.8999999761581421
+    }
+  },
+  "interaction": {
+    "select": {
+      "n": 5,
+      "p50": 3.5999999940395355,
+      "p95": 4.5,
+      "max": 4.5,
+      "mean": 3.839999997615814,
+      "samples": [
+        4.5,
+        3.5,
+        4.0999999940395355,
+        3.5999999940395355,
+        3.5
+      ]
+    },
+    "lens": {
+      "n": 5,
+      "p50": 2.5,
+      "p95": 8.299999982118607,
+      "max": 8.299999982118607,
+      "mean": 3.939999997615814,
+      "samples": [
+        4.5,
+        2.0999999940395355,
+        2.300000011920929,
+        8.299999982118607,
+        2.5
+      ]
+    },
+    "scrub": {
+      "visible": {
+        "n": 5,
+        "p50": 21.900000005960464,
+        "p95": 22.799999982118607,
+        "max": 22.799999982118607,
+        "mean": 19.599999994039536,
+        "samples": [
+          10.099999994039536,
+          22.099999994039536,
+          21.099999994039536,
+          22.799999982118607,
+          21.900000005960464
+        ]
+      },
+      "landed": {
+        "n": 5,
+        "p50": 145.5,
+        "p95": 219.40000000596046,
+        "max": 219.40000000596046,
+        "mean": 158.2,
+        "samples": [
+          127.59999999403954,
+          208.90000000596046,
+          145.5,
+          89.59999999403954,
+          219.40000000596046
+        ]
+      }
+    },
+    "command": {
+      "n": 5,
+      "p50": 2.2999999821186066,
+      "p95": 3.7000000178813934,
+      "max": 3.7000000178813934,
+      "mean": 2.2400000035762786,
+      "samples": [
+        3.7000000178813934,
+        1.4000000059604645,
+        2.5999999940395355,
+        2.2999999821186066,
+        1.2000000178813934
+      ]
+    }
+  },
+  "seeksAfterInput": [
+    {
+      "from": 1429,
+      "target": 4440,
+      "simulated": false,
+      "reachWhenSent": 1429,
+      "previewMs": 10.400000005960464,
+      "ms": 5721.5999999940395
+    }
+  ],
+  "seeks": [
+    {
+      "from": 4440,
+      "target": 10920,
+      "simulated": true,
+      "reachWhenSent": 12000,
+      "previewMs": 4.9000000059604645,
+      "ms": 45.900000005960464
+    },
+    {
+      "from": 10920,
+      "target": 55,
+      "simulated": true,
+      "reachWhenSent": 12000,
+      "previewMs": 21.599999994039536,
+      "ms": 78
+    },
+    {
+      "from": 55,
+      "target": 12000,
+      "simulated": true,
+      "reachWhenSent": 12000,
+      "previewMs": 19.5,
+      "ms": 19.5
+    },
+    {
+      "from": 12000,
+      "target": 6000,
+      "simulated": true,
+      "reachWhenSent": 12000,
+      "previewMs": 16.099999994039536,
+      "ms": 16.099999994039536
+    }
+  ],
+  "lookahead": {
+    "runSimulatedFromLoad": {
+      "ms": 25665.19999998808,
+      "ended": "covered"
+    },
+    "runSimulatedAfterInput": {
+      "ms": 25499.40000000596,
+      "ended": "covered"
+    },
+    "pace": {
+      "fromLoad": {
+        "intervals": 19,
+        "spanMs": 4871.5999999940395,
+        "ticks": 1519,
+        "fromTick": 162,
+        "ticksPerSecond": 311.80720913085196,
+        "coverEstimateMs": 37965.76747855789,
+        "reason": null
+      },
+      "afterInput": {
+        "intervals": 74,
+        "spanMs": 19113.09999999404,
+        "ticks": 7372,
+        "fromTick": 4440,
+        "ticksPerSecond": 385.70404591627204,
+        "coverEstimateMs": 19600.520347253787,
+        "reason": null
+      }
+    }
+  },
+  "memory": {
+    "tick": 6000,
+    "horizon": 12000,
+    "reach": 12000,
+    "snapshots": 121,
+    "snapshotBytes": 27244926,
+    "budgetBytes": 67108864,
+    "wasmBytes": 27787264
+  },
+  "framesWithoutTime": 0,
+  "cumulativeLayoutShiftWholeRun": 0.05209384711458335,
+  "throttle": {
+    "idleFrameMs": 2.7999999999992724,
+    "idleFrameAfterMs": 2.8000000000029104,
+    "ratio": 1.5,
+    "visibilityChanges": 0,
+    "hiddenMs": 0,
+    "throttled": false,
+    "reasons": []
+  },
+  "heldToDisplay": true
+}

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import {
+  FIT_INSET,
   type Ground,
   MAP_HEIGHT_M,
   type Pose,
@@ -10,7 +11,7 @@ import {
   distanceForMpp,
   easeInOutCubic,
   easeOutQuart,
-  fitZoom,
+  fitPose,
   fovForMpp,
   frameStage,
   lerpPoseInto,
@@ -59,12 +60,6 @@ const hills: Ground = {
 };
 
 describe('the tactical map', () => {
-  test('frames the whole tile with a 24 px margin', () => {
-    // A 10,230 m tile in a 1,280 × 700 px stage: the height limits, (700 − 48) / 10,230 px per m.
-    expect(fitZoom(10230, 1280, 700)).toBeCloseTo(652 / 10230, 12);
-    expect(fitZoom(10230, 600, 900)).toBeCloseTo(552 / 10230, 12);
-  });
-
   test('draws the ground at its zoom in px per m, north up, so the scale bar is exact', () => {
     const [width, height] = [1280, 700];
     const { ortho, persp } = stageCameras();
@@ -359,4 +354,15 @@ describe('the scale bar', () => {
       expect(px).toBeLessThanOrEqual(160);
     }
   });
+});
+
+test("the fit keeps to the visible stage, clear of the lens bar's row, and centres the tile there (design §3.1)", () => {
+  const full = fitPose({ e: 5115, n: 5115 }, 10230, 1552, 744, { left: 0, top: 0, right: 1552, bottom: 744 });
+  expect(full.mpp).toBeCloseTo(10230 / (744 - FIT_INSET.top - FIT_INSET.bottom), 9);
+  // The rect it keeps is centred 16 px below the canvas's centre: the tile's centre shows there.
+  expect([full.e, full.n]).toEqual([5115, 5115 + 16 * full.mpp]);
+  // The card in the list slot at 1366 × 768: the tile centres 160 px right of the canvas's centre.
+  const card = fitPose({ e: 5115, n: 5115 }, 10230, 1318, 612, { left: 320, top: 0, right: 1318, bottom: 612 });
+  expect(card.e).toBeCloseTo(5115 - 160 * card.mpp, 9);
+  expect(fitPose({ e: 0, n: 0 }, 10230, 1552, 744, { left: 0, top: 0, right: 1552, bottom: 744 }, 5).mpp).toBe(5);
 });

@@ -1,0 +1,190 @@
+import { type Page, expect, test } from '@playwright/test';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { MARK } from '../src/scene/marks';
+import { holdNotices } from './notices';
+import { magnify } from './png';
+
+/*
+ * M1.5a's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
+ *   CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts
+ * Written to web/captures/m1-5/<name>.png, which git ignores. Valley Watch, seed 1, paused.
+ */
+
+const OUT = fileURLToPath(new URL('../captures/m1-5/', import.meta.url));
+
+interface Store {
+  getState(): {
+    session: object | null;
+    curr: { links: Float32Array } | null;
+    seekTo: number | null;
+    /** The display-only context ring, once loaded (design §4.4 TR6). */
+    context: object | null;
+    pause(): void;
+    seek(tick: number): Promise<void>;
+    select(s: { kind: 'drone'; id: number } | null): void;
+  };
+}
+type Win = { __skeinStore: Store; __skeinView: { mode: string; moving: boolean }; __skeinRender: { frames: number } };
+
+/**
+ * The canvas still: two readings of the frames it has drawn, 600 ms apart (the labels' 500 ms read and a frame), agree. It
+ * draws on demand (Task 8b), so it stops once the view, the labels and the furniture they read have settled. Polled, not
+ * slept on (Task 3 review M4): a machine of any pace.
+ */
+async function still(page: Page): Promise<void> {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const r = (window as unknown as Win).__skeinRender;
+          const before = r.frames;
+          await new Promise((resolve) => setTimeout(resolve, 600));
+          return r.frames === before;
+        }),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+}
+
+/** 3D, landed: the scale bar measures at the focus, the camera's switch has ended, and the canvas is still. */
+async function in3d(page: Page): Promise<void> {
+  await expect(page.getByTestId('scale-label')).toHaveText(/ at focus$/);
+  await page.waitForFunction(() => {
+    const v = (window as unknown as Win).__skeinView;
+    return v.mode === '3d' && !v.moving;
+  });
+  await still(page);
+}
+
+/** Valley Watch, seed 1, at `width × height`, paused on `tick`, drawn. */
+async function openAt(page: Page, width: number, height: number, tick: number): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
+  await page.evaluate(async (t) => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(t);
+  }, tick);
+  // Landed; then still, which outlasts the strip's 2 Hz figures too.
+  await still(page);
+}
+
+async function shot(page: Page, name: string): Promise<void> {
+  mkdirSync(OUT, { recursive: true });
+  await page.screenshot({ path: join(OUT, `${name}.png`) });
+}
+
+/** The first custodian at this frame, selected: the card opens (its own design is M1.5b's), explained, the canvas still. */
+async function selectCustodian(page: Page): Promise<void> {
+  const drone = await page.evaluate(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    const d = s.curr!.links[0];
+    s.select({ kind: 'drone', id: d });
+    return d;
+  });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${drone}`);
+  await expect(page.getByTestId('reason')).toBeVisible();
+  await still(page);
+}
+
+test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await shot(page, 'a-five-seconds-1600');
+});
+
+for (const [name, height] of [['a-five-seconds-1366', 768], ['a-five-seconds-1366x630', 630]] as const) {
+  test(`@capture ${name}: the laptop layout at 1366 × ${height}, a custodian's card in the list slot`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await openAt(page, 1366, height, 3100);
+    await selectCustodian(page);
+    await shot(page, name);
+  });
+}
+
+test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  await page.keyboard.press('p');
+  await in3d(page);
+  await shot(page, 'a-truth-3d');
+});
+
+test('@capture a-replay: behind the head, the time chip says so, the slider marks the head, the notice line says where a jump landed', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(1800));
+  await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
+  // A jump to the next event, still behind the head: its notice on the notice line under the slider (design §4.3), held
+  // (`holdNotices`) past the screenshot. A seek from the store says nothing (pre-flight L4).
+  await holdNotices(page);
+  await page.keyboard.press(']');
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
+  // Landed, on a machine of any pace: no seek's status in the picture.
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().seekTo === null);
+  await expect(page.getByTestId('time-chip')).toHaveText('REPLAY · head T+05:10');
+  await expect(page.getByTestId('head-mark')).toHaveCount(1);
+  await still(page);
+  await shot(page, 'a-replay');
+});
+
+test('@capture a-cursor-2x: the cursor readout over the ground station, at twice its size', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
+  const station = async () => {
+    const found = await page.waitForFunction((kind) => {
+      const m = (window as unknown as { __skeinMarks?: { count: number; kind: Uint8Array; x: Float32Array; y: Float32Array } }).__skeinMarks;
+      for (let i = 0; i < (m?.count ?? 0); i++) if (m!.kind[i] === kind) return { x: m!.x[i], y: m!.y[i] };
+      return null;
+    }, MARK.station);
+    const at = (await found.jsonValue())!;
+    await page.mouse.move(stage.x + at.x, stage.y + at.y);
+  };
+  await station();
+  for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
+  // Polled, not slept on (pre-flight H7): the scale bar and the readout follow a frame later.
+  await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
+  await station();
+  const readout = page.getByTestId('cursor-readout');
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  const box = (await readout.boundingBox())!;
+  const png = await page.screenshot({ clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, 'a-cursor-2x.png'), await magnify(page, png, 2));
+});
+
+test('@capture a-boundary-truth: the boundary against the truth grey and the contours, zoomed on its north-west corner', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  const label = page.locator('.label:not([hidden])', { hasText: 'EXERCISE AREA' });
+  await expect(label).toHaveCount(1);
+  const box = (await label.boundingBox())!;
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const before = await mpp();
+  // Zoomed about the corner (the label stands just right of it), so the corner stays under the pointer.
+  await page.mouse.move(box.x, box.y + box.height / 2);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
+  // Polled, not slept on (pre-flight H7): the scale bar follows the frame drawn at the new zoom.
+  await expect.poll(mpp).toBeLessThan(before / 2);
+  // Nothing damps the zoom, so it has landed; the labels re-read the figures and the chrome on their 500 ms tick, then the
+  // canvas stops.
+  await still(page);
+  await expect(label).toHaveCount(1);
+  await shot(page, 'a-boundary-truth');
+});
+
+test('@capture a-3d-context: 3D at the fit, the exercise area among the terrain round it', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().context !== null);
+  await page.keyboard.press('p');
+  await in3d(page);
+  await shot(page, 'a-3d-context');
+});

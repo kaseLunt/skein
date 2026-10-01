@@ -36,13 +36,42 @@ export function shortcuts(): Shortcut[] {
   ];
 }
 
+/** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
+export const KEY_PLAN: Readonly<Record<string, string>> = {
+  f: 'M1.5b: fly to the selection, or fit the exercise area',
+  '/': 'M1.5b: search the open list',
+  l: 'M1.5c: the Layers panel',
+  n: 'M1.5c: the Alerts panel',
+  o: 'M1.5c: the Orders panel',
+  b: 'M1.5d: Relief or Imagery',
+  c: 'M2: the Comms layer',
+  x: 'M2: exercise control',
+  a: 'M3: answer a decision',
+  d: 'M3: answer a decision',
+};
+
+/** While the keys list is open only these act: it is a modal dialog (design §5; M1's carried item). */
+const WHILE_KEYS_OPEN = new Set(['?', 'escape']);
+
+/** The shortcut `key` (`KeyboardEvent.key`) runs now, if any. */
+export function shortcutFor(key: string, keysOpen: boolean): Shortcut | undefined {
+  const k = key.toLowerCase();
+  return keysOpen && !WHILE_KEYS_OPEN.has(k) ? undefined : shortcuts().find((s) => s.key === k);
+}
+
 /** Inputs that take no letters: with one focused (the timeline slider after a drag), the shortcuts still work. */
 const NO_TEXT = /^(range|checkbox|radio|button|submit|reset|color|file|image)$/;
 
-/** Whether the keystroke belongs to a field that takes letters (text, or a select's type-ahead) rather than the operator view. */
-function typing(target: EventTarget | null): boolean {
+/**
+ * Whether the keystroke belongs to a field that takes letters (text, or a select's type-ahead) rather than the operator
+ * view. A select marked `data-operator-keys` takes none: the laptop's rates menu (`Timeline`) keeps the focus after a
+ * pick, and its type-ahead would give 1 and 2 a second meaning and swallow every other key (F36). Its arrows still move
+ * through it, and `,` and `.` step it as they step the rate.
+ */
+export function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
-  if (target.isContentEditable || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) return true;
+  if (target.isContentEditable || target instanceof HTMLTextAreaElement) return true;
+  if (target instanceof HTMLSelectElement) return !('operatorKeys' in target.dataset);
   return target instanceof HTMLInputElement && !NO_TEXT.test(target.type);
 }
 
@@ -51,7 +80,7 @@ export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-      const hit = shortcuts().find((k) => k.key === e.key.toLowerCase());
+      const hit = shortcutFor(e.key, useStore.getState().keysOpen);
       if (!hit) return;
       e.preventDefault();
       hit.run();

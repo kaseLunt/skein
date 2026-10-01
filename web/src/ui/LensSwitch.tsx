@@ -54,7 +54,7 @@ export function LensSwitch() {
   useViewQuery();
   const drone = lens === 'view' ? viewDrone : selected;
   return (
-    <div className="segmented lens-switch" role="group" aria-label="Lens" data-chrome>
+    <div className="segmented lens-switch" role="group" aria-label="Lens">
       <button type="button" aria-pressed={lens === 'picture'} onClick={() => setLens('picture')} title="Operator picture (1)">
         Picture
       </button>

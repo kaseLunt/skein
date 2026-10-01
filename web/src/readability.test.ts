@@ -8,10 +8,10 @@ import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
-import { type Rgb, contrast, over, parseHex } from './ui/contrast';
+import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
 /*
@@ -365,6 +365,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['selection', 'selection'],
       ['intent', 'intent'],
       ['truth', 'truth'],
+      ['muted', 'boundary'],
     ];
     for (const [css, palette] of pairs) expect(tokens[css], css).toBe(COLORS[palette]);
   });
@@ -430,8 +431,18 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
-    expect(contrast(parseHex(tokens.text), parseHex(tokens.line))).toBeGreaterThanOrEqual(4.5);
+    // The neutral notice, and chip grounds (F45, F6).
+    for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);
     expect(contrast(bg, parseHex(tokens.attention))).toBeGreaterThanOrEqual(4.5);
+  });
+
+  test('the classification banner: white on its green reaches 4.5:1, and the green is used for nothing else (OD10)', () => {
+    expect(tokens.banner).toBe('#007a33');
+    expect(contrast(parseHex(tokens['banner-ink']), parseHex(tokens.banner))).toBeGreaterThanOrEqual(4.5);
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    // `.banner` uses them, and no other rule does.
+    const users = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, , d]) => /var\(--banner(-ink)?\)/.test(d)).map(([, s]) => s.trim());
+    expect(users).toEqual(['.banner']);
   });
 
   /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
@@ -458,6 +469,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       custodyLink: link(LINK_STYLES.custody.opacity),
       custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
       handoverLink: link(LINK_STYLES.handover.opacity),
+      boundary: hex('boundary'),
     };
     for (const age of AGES) {
       grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
@@ -575,6 +587,22 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       expect(contrast(c, floor), `weight ${weight} on the valley floor`).toBeGreaterThanOrEqual(3);
       expect(Math.abs(hue(c) - hue(hex('intent'))), `weight ${weight} hue`).toBeLessThan(5);
     }
+  });
+
+  test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
+    for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
+    expect(LINE_PX.boundary).toBe(2);
+  });
+
+  test("the context ring reads as ground at half the tile's luminance, and the boundary reads against it (F13, F15)", () => {
+    const ring = (name: 'terrainLit' | 'terrainBase'): Rgb => {
+      const c = new THREE.Color(COLORS[name]).multiplyScalar(CONTEXT_LUMINANCE).convertLinearToSRGB();
+      return { r: c.r, g: c.g, b: c.b };
+    };
+    expect(CONTEXT_LUMINANCE).toBe(0.5);
+    expect(luminance(ring('terrainLit')) / luminance(lit)).toBeCloseTo(0.5, 2);
+    expect(luminance(ring('terrainLit'))).toBeGreaterThan(luminance(bg));
+    for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
   test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
@@ -707,13 +735,21 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
     for (const [text, script] of fine) expect(fontSizes(text, script, tokens).filter(tooSmall), text).toEqual([]);
   });
 
-  test('one type family, tabular figures, nothing under 12 px anywhere', () => {
+  test('one type family, IBM Plex: Sans for words, Mono for identifiers, clocks and coordinates; tabular figures; nothing under 12 px', () => {
     const css = read(STYLESHEET);
-    expect(css.match(/font-family:/g)).toHaveLength(1);
-    expect(css).toMatch(/font-family: Inter,/);
+    const { tokens, rest } = cssTokens();
+    expect(tokens['font-sans']).toBe("'IBM Plex Sans', 'Plex Sans Fallback', sans-serif");
+    expect(tokens['font-mono']).toBe("'IBM Plex Mono', 'Plex Mono Fallback', monospace");
+    expect(css).toMatch(/:root\s*{[^}]*font-family: var\(--font-sans\);/);
+    // Outside the @font-face rules a family is only ever one of the two tokens, and no script sets one.
+    const families = [...rest.replace(/@font-face\s*{[^}]*}/g, '').matchAll(/font-family:\s*([^;}]+)/g)].map((m) => m[1].trim());
+    expect(families.length).toBeGreaterThan(0);
+    expect(families.filter((f) => f !== 'var(--font-sans)' && f !== 'var(--font-mono)')).toEqual([]);
+    expect(sources().filter(isScript).filter((p) => /fontFamily|font-family/.test(read(p)))).toEqual([]);
+    const faces = new Set([...css.matchAll(/@font-face\s*{[^}]*?font-family:\s*'([^']+)'/g)].map((m) => m[1]));
+    expect(faces).toEqual(new Set(['IBM Plex Sans', 'IBM Plex Mono', 'Plex Sans Fallback', 'Plex Mono Fallback']));
     expect(css).toMatch(/font-variant-numeric: tabular-nums/);
     expect(css).toMatch(new RegExp(`:root\\s*{[^}]*font-size: ${ROOT_PX}px`));
-    const { tokens } = cssTokens();
     const sizes = sources().flatMap((path) => fontSizes(read(path), isScript(path), tokens).map((s) => ({ path, ...s })));
     expect(sizes.length).toBeGreaterThan(0);
     expect(sizes.filter(tooSmall).map(({ path, decl, px }) => `${path}: ${decl} (${px} px)`)).toEqual([]);

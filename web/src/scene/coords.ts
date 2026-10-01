@@ -35,6 +35,11 @@ export function heightAt(h: TerrainHeader, heights: Uint16Array, e: number, n: n
   return south + (north - south) * ty;
 }
 
+/** Whether (e, n) lies on the tile. */
+export function onTile(h: TerrainHeader, e: number, n: number): boolean {
+  return e >= 0 && e <= (h.cols - 1) * h.cell_m && n >= 0 && n <= (h.rows - 1) * h.cell_m;
+}
+
 /** Point `p` kept on the tile, each coordinate clamped to its edges (mirrors `Terrain::clamp`). */
 export function clampToTile(h: TerrainHeader, p: Vec2): Vec2 {
   const w = (h.cols - 1) * h.cell_m;
@@ -51,4 +56,15 @@ export function tileCenter(h: TerrainHeader, heights: Uint16Array): [number, num
 /** Sample stride that keeps the rendered terrain at or under `maxPerSide` vertices per side. */
 export function downsampleFactor(cols: number, rows: number, maxPerSide = 512): number {
   return Math.max(1, Math.ceil(Math.max(cols, rows) / maxPerSide));
+}
+
+/**
+ * The samples the rendered terrain mesh runs through along an axis of `samples`: every `step`-th, and always the last, so
+ * the mesh reaches the tile's edge (pre-flight H5). The tile mesh (`buildTerrainGeometry`) and the context ring's skirt
+ * under its edge (`ringGeometry`) both read them.
+ */
+export function meshPosts(samples: number, step: number): Int32Array {
+  const out = new Int32Array(Math.ceil((samples - 1) / step) + 1);
+  for (let k = 0; k < out.length; k++) out[k] = Math.min(k * step, samples - 1);
+  return out;
 }

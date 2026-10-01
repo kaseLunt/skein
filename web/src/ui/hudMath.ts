@@ -2,6 +2,7 @@ import { findTrack } from '../scene/linkSegments';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { CustodyView, TrackId } from '../transport/types';
+import { formatClock } from './format';
 
 /*
  * The HUD's figures (spec §7.6), computed from one engine frame. Pure, so each definition is
@@ -291,4 +292,50 @@ export function messageRateTitle(perDrone: number | null): string {
   return perDrone === null
     ? `Measured once 1 s has played since the start or the latest seek: ${what}`
     : `${what[0].toUpperCase()}${what.slice(1)} since the start or the latest seek`;
+}
+
+/**
+ * Where the playhead stands against the run (design §4.3, F9): at the head, behind it, or at the run's end. The head is
+ * the latest tick the timeline has simulated (`horizon`: the worker's, never the look-ahead's), which playback reaches
+ * as it plays: behind it the run replays what was recorded, and an input there branches. The run is complete only once
+ * the head is at its end too: a seek to the end still simulating is at the head, which moves with it, and Draw stays on
+ * until it lands (`runEnded`).
+ */
+export type TimeState = { kind: 'head' } | { kind: 'replay'; head: number } | { kind: 'complete' };
+
+export function timeState(tick: number, horizon: number, duration: number): TimeState {
+  if (tick >= duration && horizon >= duration) return { kind: 'complete' };
+  return tick < horizon ? { kind: 'replay', head: horizon } : { kind: 'head' };
+}
+
+/** Whether two time states show the same chip. */
+export function sameTimeState(a: TimeState, b: TimeState): boolean {
+  return a.kind === b.kind && (a.kind !== 'replay' || (b.kind === 'replay' && a.head === b.head));
+}
+
+/** What joins `REPLAY` to the head's time in the chip. */
+export const HEAD_AT = ' · head ';
+
+/** The chip's words in their parts: the state, in capitals, and in replay the head's time, a clock (`REPLAY`, `T+07:40`). */
+export function timeStateWords(s: TimeState, hz: number): { state: string; head: string | null } {
+  if (s.kind === 'replay') return { state: 'REPLAY', head: formatClock(s.head, hz) };
+  return { state: s.kind === 'complete' ? 'RUN COMPLETE' : 'AT HEAD', head: null };
+}
+
+/** The chip's words: `AT HEAD`, `REPLAY · head T+07:40` or `RUN COMPLETE`. */
+export function timeStateText(s: TimeState, hz: number): string {
+  const w = timeStateWords(s, hz);
+  return w.head === null ? w.state : `${w.state}${HEAD_AT}${w.head}`;
+}
+
+/**
+ * The exercise in the strip (design §4.3, §3.2): `Valley Watch · Valley of Fire, NV`; below 1500 px the scenario alone,
+ * the whole kept for the tooltip. The scenario's own name gives the place, after its dash (`Valley Watch — Valley of
+ * Fire, NV`); a synthetic world names none. The terrain tile's `name` is not used: for those worlds it is a file slug
+ * (`test-ridges`), never a place.
+ */
+export function exerciseName(scenario: string, compact: boolean): { text: string; title: string } {
+  const [name, place] = scenario.split(' — ');
+  const full = place === undefined ? name : `${name} · ${place}`;
+  return { text: compact ? name : full, title: full };
 }

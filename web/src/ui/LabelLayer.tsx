@@ -3,6 +3,9 @@ import { useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { type AreaAnchor, areaLabels } from '../scene/Areas';
 import { view } from '../scene/CameraRig';
+import { requestFrame } from '../scene/demand';
+import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
+import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
@@ -26,6 +29,7 @@ import {
   tierOf,
   trackLabel,
 } from './labels';
+import { type StageRect, stageBounds, watchChrome } from './layout';
 import { FIGURE_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
@@ -68,8 +72,8 @@ export interface LabelState {
   /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge). */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
-  /** A text's width in label type, whole px. */
-  measure: (text: string) => number;
+  /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
+  measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
   /** Labels of alert priority or more the buffers had no room for this frame. */
   dropped: number;
@@ -101,7 +105,7 @@ export interface LabelState {
   leader: Float64Array;
 }
 
-export function newLabelState(measure: (text: string) => number): LabelState {
+export function newLabelState(measure: (text: string, mono: boolean) => number): LabelState {
   const cells = MAX_BUCKET_SIDE * MAX_BUCKET_SIDE;
   return {
     b: labelBuffers(),
@@ -124,7 +128,7 @@ export function newLabelState(measure: (text: string) => number): LabelState {
     by0: new Float32Array(cells),
     bx1: new Float32Array(cells),
     by1: new Float32Array(cells),
-    station: { line1: 'GS', line2: '', tone: 'plain', priority: PRIORITY.station },
+    station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
     areas: [],
     chrome: new Float32Array(MAX_CHROME * 4),
@@ -198,7 +202,7 @@ function add(
   b.ref[i * 4 + 1] = y0;
   b.ref[i * 4 + 2] = x1;
   b.ref[i * 4 + 3] = y1;
-  b.w[i] = Math.max(st.measure(text.line1), text.line2 ? st.measure(text.line2) : 0) + 2 * PAD_X;
+  b.w[i] = Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
   b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
   b.priority[i] = placed;
   b.own[i] = own;
@@ -217,6 +221,10 @@ function bucketOf(v: number, n: number): number {
   return Math.min(n - 1, Math.max(0, Math.floor(v / BADGE_BUCKET_PX)));
 }
 
+/** A symbol whose centre lies within this of the visible stage still shows in part: it stays an obstacle. */
+const EDGE_PX = 16;
+const EVERYWHERE: StageRect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+
 /**
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
@@ -226,10 +234,11 @@ function bucketOf(v: number, n: number): number {
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7). Allocates nothing but the texts it makes on a
+ * change at most twice a second (spec §9 rule 7). Symbols under a docked panel, outside `inside`,
+ * are out of sight: neither obstacles nor labelled. Allocates nothing but the texts it makes on a
  * tick or for a new label.
  */
-export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number): void {
+export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number, inside: StageRect = EVERYWHERE): void {
   const b = st.b;
   const selection = f.selection;
   const focused = selection !== null;
@@ -260,6 +269,7 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
     const a = m.a[k];
     const x = m.x[k];
     const y = m.y[k];
+    if (x < inside.left - EDGE_PX || x > inside.right + EDGE_PX || y < inside.top - EDGE_PX || y > inside.bottom + EDGE_PX) continue;
     const selected =
       selection !== null &&
       ((kind === MARK.drone && selection.kind === 'drone' && selection.id === a) ||
@@ -381,6 +391,28 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
   }
 }
 
+/** The exercise boundary's label and where it stands, three.js axes: over the tile's north-west corner. */
+export interface BoundaryAnchor {
+  label: LabelText;
+  x: number;
+  y: number;
+  z: number;
+}
+
+/**
+ * Add the exercise boundary's label (design §4.4 F15) at its north-west corner as `camera` sees it, where the corner is on
+ * the stage: at the lowest priority, so it is placed after every other label and hides first; never dimmed, being the
+ * map's structure, as an area's label is. Its first place is right of the corner, along the north edge.
+ */
+export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera: THREE.Camera, width: number, height: number): void {
+  const v = st.v.set(anchor.x, anchor.y, anchor.z).project(camera);
+  if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) return;
+  // Two numbers, not an array: this runs every frame, and allocates nothing.
+  const x = ((v.x + 1) / 2) * width;
+  const y = ((1 - v.y) / 2) * height;
+  add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
+}
+
 /**
  * A switch for the browser tests (`window.__skeinLabelSwitches`), never turned in the app: `cover`
  * off keeps alerts from covering symbols (`COVER_PRIORITY`), so the readability suite can measure
@@ -388,10 +420,13 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
  */
 export const labelSwitches = { cover: true };
 
-/** Place this frame's labels, and remember each placed label's slot by key for the next frame. */
-export function placeLabels(st: LabelState, width: number, height: number): void {
+/**
+ * Place this frame's labels, inside the visible stage (`inside`) when given, and remember each placed label's slot by key
+ * for the next frame.
+ */
+export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
-  solveLabels(b, width, height, labelSwitches.cover);
+  solveLabels(b, width, height, labelSwitches.cover, inside);
   for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
   st.memory.commit();
 }
@@ -406,6 +441,8 @@ export interface Pooled {
   /** The key of the label shown (`data-key`), so a test can follow one label from frame to frame. */
   key: number;
   line1: string;
+  /** Line 1 set in Plex Mono (the `mono` class): an identifier's. */
+  mono: boolean;
   line2: string;
   tone: Tone;
   /** The ramp colour's age, s (NaN for none). */
@@ -442,6 +479,7 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     shown: false,
     key: NaN,
     line1: '',
+    mono: false,
     line2: '',
     tone: 'plain',
     ramp: NaN,
@@ -486,6 +524,11 @@ function show(st: LabelState, p: Pooled, i: number): void {
   if (p.line1 !== text.line1) {
     p.line1 = text.line1;
     p.l1.textContent = text.line1;
+  }
+  const mono = text.mono === true;
+  if (p.mono !== mono) {
+    p.mono = mono;
+    p.l1.className = mono ? 'l1 mono' : 'l1';
   }
   if (p.line2 !== text.line2) {
     if ((p.line2 === '') !== (text.line2 === '')) p.l2.hidden = text.line2 === '';
@@ -586,6 +629,29 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
   }
 }
 
+/**
+ * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed and
+ * the furniture read at most every `FIGURE_MS` (last at `refreshedAt` and `chromeAt`), so a frame that did not read one of
+ * them leaves it for a frame at or after its next read. The canvas renders on demand (Task 8b) and may draw no such frame
+ * of its own: a paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both
+ * owes nothing.
+ */
+export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number): number | null {
+  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + FIGURE_MS : Infinity);
+  return due === Infinity ? null : due;
+}
+
+/**
+ * Whether a label frame at `now` reads the stage furniture again: whenever it refreshes the figures (last at `refreshedAt`,
+ * every `FIGURE_MS`), every `FIGURE_MS` besides (last read at `chromeAt`), and at once when the visible stage moved (a
+ * panel opened or closed, a resize). Read with the figures, the two never keep apart: a stage change read off the
+ * figures' tick is read again at their next one, so the canvas, rendering on demand, owes one frame at most
+ * (`labelFrameDue`), not one to each by turns for as long as it is paused (Task 8b review C1).
+ */
+export function readsFurniture(refreshedAt: number, chromeAt: number, now: number, stageMoved: boolean): boolean {
+  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= FIGURE_MS || stageMoved;
+}
+
 /** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
 function readChrome(st: LabelState, stage: HTMLElement, host: HTMLElement): void {
   const origin = host.getBoundingClientRect();
@@ -644,8 +710,9 @@ function badgeDrone(st: LabelState, m: Marks, cell: number, x: number, y: number
 /**
  * What a click at (x, y), stage px, on a shown label selects (C5): the drone or track it names; for a
  * count badge, the drone it stands for nearest the click. Null off every label, and on the labels of
- * areas, the ground station and truth ghosts, which name nothing to select. Labels take no pointer
- * events, so a press on one still pans the map; the stage asks this on a click (`clickTarget`).
+ * areas, the ground station, truth ghosts and the exercise boundary, which name nothing to select.
+ * Labels take no pointer events, so a press on one still pans the map; the stage asks this on a
+ * click (`clickTarget`).
  */
 export function labelTarget(st: LabelState, m: Marks, x: number, y: number): Selection | null {
   const b = st.b;
@@ -693,6 +760,47 @@ export function LabelDriver() {
   return null;
 }
 
+/** The labels' text widths, measured in the DOM once per text and face (`labelWidths`). */
+export interface LabelWidths {
+  /** A text's width in label type, whole px: in Plex Mono for an identifier, in Sans otherwise. */
+  measure: (text: string, mono: boolean) => number;
+  /** Forget every width, so each is measured again: a face has loaded (build notes §6). */
+  clear: () => void;
+  /** The widths kept, by the text itself, one map per face. */
+  sans: Map<string, number>;
+  mono: Map<string, number>;
+}
+
+/**
+ * Text widths in the labels' own faces, each measured once in its face's probe (`ruler`, `rulerMono`)
+ * and kept by the text itself, one map per face: a width already kept costs one lookup, and every
+ * label is measured in every frame, so the lookup builds no key (the per-frame path allocates nothing).
+ */
+export function labelWidths(ruler: HTMLElement, rulerMono: HTMLElement): LabelWidths {
+  const sans = new Map<string, number>();
+  const mono = new Map<string, number>();
+  const measure = (text: string, isMono: boolean): number => {
+    const cache = isMono ? mono : sans;
+    let w = cache.get(text);
+    if (w === undefined) {
+      if (cache.size >= MAX_WIDTHS) cache.clear();
+      const t0 = performance.now();
+      const r = isMono ? rulerMono : ruler;
+      r.textContent = text;
+      w = Math.ceil(r.getBoundingClientRect().width);
+      labelCost.measureMs += performance.now() - t0;
+      labelCost.measured++;
+      cache.set(text, w);
+    }
+    return w;
+  };
+  const clear = () => {
+    sans.clear();
+    mono.clear();
+  };
+  return { measure, clear, sans, mono };
+}
+
 /**
  * The label layer (spec §9 rules 4, 5 and 7): a fixed pool of DOM labels over the stage, placed
  * every frame by `solveLabels` clear of one another, of every visible mark but their own and of the
@@ -709,12 +817,14 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
   const root = useRef<HTMLDivElement>(null);
   const leaders = useRef<SVGSVGElement>(null);
   const probe = useRef<HTMLSpanElement>(null);
+  const probeMono = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     const host = root.current;
     const svg = leaders.current;
     const ruler = probe.current;
-    if (!host || !svg || !ruler) return;
+    const rulerMono = probeMono.current;
+    if (!host || !svg || !ruler || !rulerMono) return;
     const pool: Pooled[] = [];
     for (let i = 0; i < MAX_LABELS; i++) {
       const el = document.createElement('div');
@@ -726,24 +836,45 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       svg.append(line);
       pool.push(pooled(el, l1, l2, line));
     }
-    const widths = new Map<string, number>();
-    const measure = (text: string): number => {
-      let w = widths.get(text);
-      if (w === undefined) {
-        if (widths.size >= MAX_WIDTHS) widths.clear();
-        const t0 = performance.now();
-        ruler.textContent = text;
-        w = Math.ceil(ruler.getBoundingClientRect().width);
-        labelCost.measureMs += performance.now() - t0;
-        labelCost.measured++;
-        widths.set(text, w);
-      }
-      return w;
+    // Widths in the labels' own faces, measured again once a face loads: a width taken in the
+    // metric-matched fallback never outlives it (build notes §6). The canvas renders on demand, so
+    // the labels are placed again in a frame asked for (Task 8b).
+    const widths = labelWidths(ruler, rulerMono);
+    const remeasure = () => {
+      widths.clear();
+      requestFrame();
     };
-    const st = newLabelState(measure);
+    document.fonts.addEventListener('loadingdone', remeasure);
+    void document.fonts.ready.then(remeasure);
+    const st = newLabelState(widths.measure);
     labelHits.st = st;
+    // The exercise boundary's label, over the tile's north-west corner (design §4.4 F15).
+    const { header, heights } = session.terrain;
+    const north = (header.rows - 1) * header.cell_m;
+    const boundary: BoundaryAnchor = {
+      label: { line1: boundaryLabel(header), line2: '', tone: 'plain', priority: PRIORITY.boundary },
+      x: 0,
+      y: heightAt(header, heights, 0, north) + LIFT_M,
+      z: -north,
+    };
     const stage = host.parentElement;
     let chromeAt = -Infinity;
+    let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
+    // The frame the layer is owed (`labelFrameDue`), asked for when it falls due: one timer, moved only to an earlier time.
+    let owed: ReturnType<typeof setTimeout> | undefined;
+    let owedAt = Infinity;
+    const owe = (due: number | null, now: number) => {
+      if (due === null || due >= owedAt) return;
+      clearTimeout(owed);
+      owedAt = due;
+      owed = setTimeout(() => {
+        owedAt = Infinity;
+        requestFrame();
+      }, Math.ceil(due - now));
+    };
+    // The furniture that comes, goes or resizes with no change to the store behind it (the draw popover and its banner, the
+    // probe's pill) still gets a frame: the canvas renders on demand (Task 8b).
+    const unwatch = stage ? watchChrome(stage, requestFrame) : () => {};
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
@@ -758,18 +889,26 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         writeLabels(st, pool, host, tier);
         return;
       }
-      if (stage && now - chromeAt >= FIGURE_MS) {
+      if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
         chromeAt = now;
+        chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
-      placeLabels(st, width, height);
+      addBoundaryLabel(st, boundary, camera, width, height);
+      placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
+      owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;
     };
+    // The canvas may have drawn its first frames before the layer mounted: place the labels now.
+    requestFrame();
     return () => {
+      document.fonts.removeEventListener('loadingdone', remeasure);
+      clearTimeout(owed);
+      unwatch();
       driver.update = null;
       if (labelHits.st === st) labelHits.st = null;
       for (const p of pool) {
@@ -783,6 +922,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     <div ref={root} className="labels" data-testid="labels">
       <svg ref={leaders} className="leaders" aria-hidden="true" />
       <span ref={probe} className="label-probe" aria-hidden="true" />
+      <span ref={probeMono} className="label-probe mono" aria-hidden="true" />
     </div>
   );
 }

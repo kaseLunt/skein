@@ -1,22 +1,26 @@
 import { Canvas } from '@react-three/fiber';
-import { type PointerEvent, useState } from 'react';
+import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
+import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
+import { ContextTerrain } from './ContextTerrain';
+import { loadContext } from './contextRing';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
+import { pointer } from './pointer';
+import { RenderPacer } from './RenderPacer';
 import { Roads } from './Roads';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
 import { Terrain } from './Terrain';
-import { TileEdge } from './TileEdge';
 import { Tracks } from './Tracks';
 import { TruthLens } from './TruthLens';
 
@@ -26,18 +30,58 @@ import { TruthLens } from './TruthLens';
  * symbol drawn under the pointer first (`clickTarget`); a click on empty ground clears the
  * selection. Labels take no pointer events, so a press on one pans the map. Only presses on the
  * map count: a press on the stage chrome (the Map · 3D and lens switches) leaves the selection
- * alone. While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens (spec
- * §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's coverage
- * wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not under
- * View as) are the lens-specific layers.
+ * alone. The canvas runs under the panels docked over it (design §3.1, F2), which stand outside
+ * the stage: a press on one never reaches it and the wheel over one leaves the map, while a drag
+ * begun on the map pans on under them (the controls capture the pointer). The stage furniture
+ * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave, set on `.app`
+ * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens
+ * (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's
+ * coverage wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not
+ * under View as) are the lens-specific layers.
+ *
+ * Its one input is the session: a card that opens or closes, or a resize, re-renders the frame round
+ * it but not the scene, whose render reconciles the whole canvas tree. The layout reaches it through
+ * the stylesheet and `stageBounds` only. `data-renders` counts its renders, for the smoke test.
  */
-export function Scene({ session }: { session: SessionInfo }) {
+export const Scene = memo(function Scene({ session }: { session: SessionInfo }) {
   const [clicks] = useState(() => new ClickTracker());
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+  // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame), beside the tile the
+  // worker read (its header's URL as the worker resolved it: Task 8 review M3). The store is watched only until then
+  // (pre-flight L8).
+  useEffect(() => {
+    let live = true;
+    let off = () => {};
+    const load = () => {
+      off();
+      requestAnimationFrame(() =>
+        setTimeout(() =>
+          loadContext(session.terrain.url, session.terrain.header)
+            .then((c) => live && useStore.getState().setContext(c))
+            .catch((e: unknown) => console.warn(`context terrain not loaded: ${e instanceof Error ? e.message : String(e)}`)),
+        ),
+      );
+    };
+    if (useStore.getState().curr) load();
+    else
+      off = useStore.subscribe((s) => {
+        if (s.curr) load();
+      });
+    return () => {
+      live = false;
+      off();
+    };
+  }, [session]);
+  const stage = useRef<HTMLElement>(null);
+  const renders = useRef(0);
+  // After every render: counted outside the render itself.
+  useEffect(() => {
+    if (stage.current) stage.current.dataset.renders = String(++renders.current);
+  });
+  const onPointerDown = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     clicks.down(e.clientX - r.left, e.clientY - r.top, e.button === 0 && e.target instanceof HTMLCanvasElement);
   };
-  const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
+  const onPointerUp = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
@@ -50,11 +94,15 @@ export function Scene({ session }: { session: SessionInfo }) {
     }
     select(clickTarget(labelHits.st, marks, x, y, PICK_PX));
   };
-  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+  const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
     clicks.move(x, y);
+    // For the cursor readout: over the map only where the canvas itself has the pointer.
+    pointer.x = x;
+    pointer.y = y;
+    pointer.on = e.target instanceof HTMLCanvasElement;
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const drawing = useStore.getState().drawing;
     if (drawing) {
@@ -64,16 +112,23 @@ export function Scene({ session }: { session: SessionInfo }) {
     e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
   };
   return (
-    <div
+    <main
+      ref={stage}
       className="stage"
       data-testid="stage"
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
+      onPointerLeave={() => {
+        pointer.on = false;
+      }}
       onPointerCancel={() => clicks.cancel()}
     >
       <Canvas
         className="scene"
+        // On demand (Task 8b, CD1): a frame when what it shows changes, frame after frame only while something moves
+        // (`RenderPacer`). Paused and still, it draws nothing.
+        frameloop="demand"
         dpr={[1, 2]}
         // Transparent, over the stage's background.
         gl={{ antialias: true, alpha: true }}
@@ -82,10 +137,12 @@ export function Scene({ session }: { session: SessionInfo }) {
       >
         <FrameDriver session={session} />
         <CameraRig session={session} />
+        <RenderPacer />
+        <ContextTerrain session={session} />
         <Terrain session={session} />
         <Roads session={session} />
         <Areas session={session} />
-        <TileEdge session={session} />
+        <Boundary session={session} />
         <Footprint session={session} />
         <TruthLens />
         <Tracks />
@@ -97,6 +154,6 @@ export function Scene({ session }: { session: SessionInfo }) {
       <LabelLayer session={session} />
       <StageChrome />
       <DrawTool session={session} />
-    </div>
+    </main>
   );
-}
+});

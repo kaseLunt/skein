@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { type FetchLike, loadScenario, withFileUrl } from './load';
+import { type FetchLike, loadScenario, sessionTerrain, withFileUrl } from './load';
 
 function fakeFetch(files: Record<string, string | Uint8Array>): FetchLike {
   return async (url) => {
@@ -49,6 +49,26 @@ describe('loadScenario', () => {
     expect(loaded.scenario.name).toBe('S');
     expect(Array.from(loaded.heights)).toEqual([1, 2, 3, 4]);
     expect(loaded.roads.format).toBe('skein-roads-v1');
+  });
+
+  test("gives the session the tile's header URL as the worker resolved it, so what lies beside the tile loads from there (Task 8 review M3)", async () => {
+    // A worker resolves the scenario against its own script, not the page: here a relative path, from the built worker.
+    const loaded = await loadScenario(
+      fakeFetch({
+        '/app/scenarios/s.json': scenario,
+        '/app/scenarios/tiles/t/tile.json': header,
+        '/app/scenarios/tiles/t/height.u16': new Uint8Array([1, 2, 3, 4]),
+        '/app/scenarios/tiles/t/roads.json': roads,
+      }),
+      '../scenarios/s.json',
+      'http://x/app/assets/sim.worker-abc.js',
+    );
+    const terrain = sessionTerrain(loaded);
+    expect(terrain.url).toBe('http://x/app/scenarios/tiles/t/tile.json');
+    expect(terrain.header).toEqual({ heights: 'height.u16' });
+    // Little-endian 16-bit samples, in a buffer of their own (it is transferred to the page).
+    expect(Array.from(terrain.heights)).toEqual([0x0201, 0x0403]);
+    expect(terrain.heights.buffer).not.toBe(loaded.heights.buffer);
   });
 
   test('names the missing file', async () => {

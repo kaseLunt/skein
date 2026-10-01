@@ -48,7 +48,7 @@ describe('the store', () => {
   beforeEach(() => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
-    useStore.setState({ horizon: 0, toast: null, keysOpen: false });
+    useStore.setState({ horizon: 0, toast: null, jumpNote: null, keysOpen: false });
     useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
     useStore.setState({ landed: null, seekTo: null, seekSince: null });
   });
@@ -81,9 +81,9 @@ describe('the store', () => {
     s.receiveFrame(frame(1500, [promoted], 0, false, 3000), 200);
     // The strip's band reaches every mark it draws.
     expect(useStore.getState().horizon).toBe(3000);
-    // An input at 1,500 is behind the worker's horizon: it branches, and the notice says so.
+    // An input at 1,500 is behind the worker's horizon: it branches, and the notice line says so.
     applyBranch([], 1500);
-    expect(useStore.getState().toast).toBe('Timeline branched at 02:30; the earlier future is discarded');
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+02:30; the earlier future is discarded');
     expect(useStore.getState().horizon).toBe(1500);
   });
 
@@ -105,11 +105,12 @@ describe('the store', () => {
     s.receiveFrame(frame(3000), 100);
     // An input at the horizon after a seek: the worker resets the log, but nothing was discarded.
     applyBranch([], 3000);
-    expect([useStore.getState().toast, useStore.getState().horizon]).toEqual([null, 3000]);
-    // Well before the horizon: 1,000 to 3,000 is gone.
+    expect([useStore.getState().jumpNote, useStore.getState().horizon]).toEqual([null, 3000]);
+    // Well before the horizon: 1,000 to 3,000 is gone. The notice line says so (design §4.3), not a notice over the stage.
     const kept = [renamed(900, [1, 1], [1, 2])];
     applyBranch(kept, 1000);
-    expect(useStore.getState().toast).toBe('Timeline branched at 01:40; the earlier future is discarded');
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded');
+    expect(useStore.getState().toast).toBeNull();
     expect([useStore.getState().events, useStore.getState().horizon]).toEqual([kept, 1000]);
   });
 
@@ -123,14 +124,23 @@ describe('the store', () => {
 
   test('a notice shows until cleared; the keys list opens and closes', () => {
     const s = useStore.getState();
-    s.showToast('Timeline branched at 05:10; the earlier future is discarded');
-    expect(useStore.getState().toast).toBe('Timeline branched at 05:10; the earlier future is discarded');
+    s.showToast('View as needs a selected drone: select one first');
+    expect(useStore.getState().toast).toBe('View as needs a selected drone: select one first');
     s.showToast(null);
     expect(useStore.getState().toast).toBeNull();
     s.setKeysOpen(true);
     expect(useStore.getState().keysOpen).toBe(true);
     s.setKeysOpen(false);
     expect(useStore.getState().keysOpen).toBe(false);
+  });
+
+  test('coordinates read as MGRS by default; a click on the readout switches every one to latitude and longitude, and back (TR2)', () => {
+    expect(useStore.getInitialState().coordFormat).toBe('mgrs');
+    useStore.setState({ coordFormat: 'mgrs' });
+    useStore.getState().toggleCoordFormat();
+    expect(useStore.getState().coordFormat).toBe('latlon');
+    useStore.getState().toggleCoordFormat();
+    expect(useStore.getState().coordFormat).toBe('mgrs');
   });
 
   test('the lens (spec §7.3): the operator picture by default; View as takes the selected drone and is refused without one', () => {
@@ -300,10 +310,10 @@ describe('the store', () => {
     expect(since).toBe(5000);
     expect(status(since)).toBeNull();
     expect(status(since + SETTLE_STATUS_MS - 1)).toBeNull();
-    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 01:40');
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to T+02:30 · at T+01:40');
     // A progress frame on the way: the status follows the frame drawn.
     s.receiveFrame(frame(1300, [], 0, true), 100);
-    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to 02:30 · at 02:10');
+    expect(status(since + SETTLE_STATUS_MS)).toBe('Simulating to T+02:30 · at T+02:10');
     // The exact frame: landed, and the status goes, before the worker's answer and after it.
     s.receiveFrame(frame(1000 + SETTLE_STATUS_TICKS, [], 0), 200);
     expect(status(since + SETTLE_STATUS_MS)).toBeNull();
@@ -316,7 +326,7 @@ describe('the store', () => {
     const far = s.seek(10 * session.durationTicks);
     const start = useStore.getState().seekSince!;
     expect(start).toBe(6000);
-    expect(status(start)).toBe('Simulating to 20:00 · at 02:30');
+    expect(status(start)).toBe('Simulating to T+20:00 · at T+02:30');
     // A later seek takes it over: the settle has run since the first.
     clock.mockReturnValue(6100);
     const again = s.seek(11990);
@@ -324,7 +334,7 @@ describe('the store', () => {
     // A progress frame within reach of the target: the status waits for the time again.
     s.receiveFrame(frame(11990 - SETTLE_STATUS_TICKS, [], 0, true), 300);
     expect(status(start)).toBeNull();
-    expect(status(start + SETTLE_STATUS_MS)).toBe('Simulating to 19:59 · at 19:09');
+    expect(status(start + SETTLE_STATUS_MS)).toBe('Simulating to T+19:59 · at T+19:09');
     s.receiveFrame(frame(11990, [], 0), 400);
     lands[1]();
     lands[2]();
