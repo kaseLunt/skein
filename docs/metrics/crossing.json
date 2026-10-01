@@ -2,7 +2,7 @@
   "scenario": "Crossing",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "f380ae09148b5ed1ccc68dafa527a2f48e1d1a38323585747b5e668c5be18f4e",
+  "final_digest": "563d5e32f3e17164359612d774680e296323c79177bc2cc2ab99530983866284",
   "drones": 6,
   "vehicles": 4,
   "metrics": {
@@ -175,7 +175,7 @@
     "churn": {
       "transfers": 4,
       "per_held_vehicle_minute": 0.10185892538833714,
-      "rapid": 1,
+      "rapid": 0,
       "sub_second": 0,
       "same_tick": 0,
       "flips": 0,

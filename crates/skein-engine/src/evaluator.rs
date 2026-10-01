@@ -100,7 +100,8 @@ const _: () = assert!(FLIP_TICKS < MEMORY_TICKS && SUB_SECOND_TICKS <= MEMORY_TI
 /// timeline's custody events name it, not the winner's own slot identity, which diverges across
 /// nodes. When the winner's track links to no operator track, the event names, and the count is
 /// keyed by, the winner's slot identity instead (`Sim::display_events`). That was measured at 1 of
-/// 3,921 transfers on Valley Watch, seeds 1–20.
+/// 3,921 transfers on Valley Watch, seeds 1–20. Each track's history follows the operator picture's
+/// renames (`rename`), which are applied before the transfers of the same tick.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Churn {
     /// Per track transferred within `MEMORY_TICKS`: its last transfer's tick, from and to, and how
@@ -133,6 +134,24 @@ impl Churn {
             }
         }
         self.last.insert(track, (tick, from, to, run));
+    }
+
+    /// Follow the operator picture's rename of `old` to `new`: `old`'s record moves to `new`, so a
+    /// track's history survives a change of identity. When `new` has a record too (a merge), the
+    /// more recent one stays, and at equal ticks the one the lower identity held. Renames are
+    /// applied in the order the picture made them, so a chain (T1 → T2, T2 → T3 in one step) ends
+    /// at its last identity.
+    pub fn rename(&mut self, old: TrackId, new: TrackId) {
+        let Some(moved) = self.last.remove(&old) else {
+            return;
+        };
+        let stays = self
+            .last
+            .get(&new)
+            .is_some_and(|kept| kept.0 > moved.0 || (kept.0 == moved.0 && new < old));
+        if !stays {
+            self.last.insert(new, moved);
+        }
     }
 
     /// The counts, with transfers per held vehicle-minute over `held_ticks` vehicle-ticks.
@@ -297,6 +316,12 @@ impl Evaluator {
     /// Account a custody transfer the timeline shows (`EventKind::Custody` with a displaced holder).
     pub fn transfer(&mut self, tick: u64, track: TrackId, from: NodeId, to: NodeId) {
         self.churn.transfer(tick, track, from, to);
+    }
+
+    /// Follow a rename the timeline shows (`EventKind::TrackRenamed`) in the churn count, before
+    /// that tick's transfers.
+    pub fn rename(&mut self, old: TrackId, new: TrackId) {
+        self.churn.rename(old, new);
     }
 
     /// How many tracks the churn count remembers a recent transfer of.
@@ -970,5 +995,166 @@ mod tests {
             // Only tracks transferred within `MEMORY_TICKS` of the latest transfer are remembered.
             prop_assert!(c.last.values().all(|&(at, ..)| tick - at < MEMORY_TICKS), "{:?}", c.last);
         }
+
+        #[test]
+        fn forgetting_old_transfers_changes_no_churn_count_across_renames(
+            steps in prop::collection::vec(
+                (0u8..4, 0..GAPS.len(), 0u32..4, 0u32..4, 1u32..5, 1u32..5),
+                1..300,
+            ),
+        ) {
+            // One step in four renames a track (to another of the four, which may have history).
+            let mut tick = 0;
+            let mut ops = Vec::new();
+            for (kind, g, t, u, from, to) in steps {
+                if kind == 0 {
+                    if t != u {
+                        ops.push(Op::Rename(id(t, 0), id(u, 0)));
+                    }
+                } else {
+                    tick += GAPS[g];
+                    ops.push(Op::Transfer(tick, id(t, 0), from, to));
+                }
+            }
+            let mut c = Churn::default();
+            for op in &ops {
+                match *op {
+                    Op::Transfer(tick, track, from, to) => c.transfer(tick, track, from, to),
+                    Op::Rename(old, new) => c.rename(old, new),
+                }
+            }
+            let s = c.summary(0, DT);
+            prop_assert_eq!(
+                [s.transfers, s.rapid, s.sub_second, s.same_tick, s.flips, s.chains],
+                never_forgetting(&ops)
+            );
+        }
+    }
+
+    #[derive(Clone, Copy, Debug)]
+    enum Op {
+        Transfer(u64, TrackId, NodeId, NodeId),
+        Rename(TrackId, TrackId),
+    }
+
+    /// The counts, as `unpruned_counts` orders them, from a model that never forgets: one record
+    /// per track, moved by each rename. On a merge the record with the later tick stays, and at
+    /// equal ticks the one the lower identity held.
+    fn never_forgetting(ops: &[Op]) -> [u64; 6] {
+        let mut last: BTreeMap<TrackId, (u64, NodeId, NodeId, u32)> = BTreeMap::new();
+        let mut n = [0u64; 6];
+        for op in ops {
+            match *op {
+                Op::Rename(old, new) => {
+                    if let Some(moved) = last.remove(&old)
+                        && last.get(&new).is_none_or(|k| (k.0, old) <= (moved.0, new))
+                    {
+                        last.insert(new, moved);
+                    }
+                }
+                Op::Transfer(tick, track, from, to) => {
+                    n[0] += 1;
+                    let mut run = 1;
+                    if let Some(&(at, a, b, prev)) = last.get(&track) {
+                        let gap = tick - at;
+                        n[1] += u64::from(gap < RAPID_TICKS);
+                        n[2] += u64::from(gap > 0 && gap < SUB_SECOND_TICKS);
+                        n[3] += u64::from(gap == 0);
+                        if gap <= FLIP_TICKS && a == to && b == from {
+                            run = prev + 1;
+                            n[4] += 1;
+                            n[5] += u64::from(run == 3);
+                        }
+                    }
+                    last.insert(track, (tick, from, to, run));
+                }
+            }
+        }
+        n
+    }
+
+    #[test]
+    fn churn_follows_a_rename_between_a_transfer_and_its_reverse() {
+        // The Codex review's case: D1 → D2 on T7.1 at tick 100; the operator picture renames T7.1
+        // to T3.4 at 150; D2 → D1 on T3.4 at 200. That is one flip and one rapid transfer, as it
+        // would be with no rename, and the old identity keeps no history.
+        let mut c = Churn::default();
+        c.transfer(100, id(7, 1), 1, 2);
+        c.rename(id(7, 1), id(3, 4));
+        c.transfer(200, id(3, 4), 2, 1);
+        let s = c.summary(0, DT);
+        assert_eq!((s.transfers, s.rapid, s.flips), (2, 1, 1));
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![id(3, 4)]);
+    }
+
+    #[test]
+    fn a_churn_merge_keeps_the_more_recent_record_and_at_a_tie_the_lower_identitys() {
+        // `old` and `new` each have a record, `(tick, from, to)`, when `old` is renamed `new`;
+        // then a transfer on `new` at tick 200 reverses `back`. It is a flip only if the record
+        // it reverses is the one the merge kept.
+        let (low, high) = (id(1, 0), id(2, 0));
+        let flips = |old: TrackId,
+                     old_rec: (u64, u32, u32),
+                     new: TrackId,
+                     new_rec: (u64, u32, u32),
+                     back: (u32, u32)| {
+            let mut c = Churn::default();
+            let mut recs = [(old_rec, old), (new_rec, new)];
+            recs.sort_by_key(|((tick, ..), _)| *tick);
+            for ((tick, from, to), track) in recs {
+                c.transfer(tick, track, from, to);
+            }
+            c.rename(old, new);
+            c.transfer(200, new, back.0, back.1);
+            c.summary(0, DT).flips
+        };
+        // The moved record is the more recent: it replaces the kept identity's.
+        assert_eq!(flips(low, (150, 1, 2), high, (100, 3, 4), (2, 1)), 1);
+        assert_eq!(flips(low, (150, 1, 2), high, (100, 3, 4), (4, 3)), 0);
+        // The kept identity's record is the more recent: it stays.
+        assert_eq!(flips(low, (100, 1, 2), high, (150, 3, 4), (4, 3)), 1);
+        assert_eq!(flips(low, (100, 1, 2), high, (150, 3, 4), (2, 1)), 0);
+        // Equal ticks: the lower identity's record stays, whichever way the rename goes.
+        assert_eq!(flips(low, (100, 1, 2), high, (100, 3, 4), (2, 1)), 1);
+        assert_eq!(flips(low, (100, 1, 2), high, (100, 3, 4), (4, 3)), 0);
+        assert_eq!(flips(high, (100, 3, 4), low, (100, 1, 2), (2, 1)), 1);
+        assert_eq!(flips(high, (100, 3, 4), low, (100, 1, 2), (4, 3)), 0);
+    }
+
+    #[test]
+    fn a_churn_rename_chain_folds_to_its_final_identity_in_emission_order() {
+        let (t1, t2, t3) = (id(1, 0), id(2, 0), id(3, 0));
+        // T1 → T2, then T2 → T3, in one step: T1's record ends at T3.
+        let mut c = Churn::default();
+        c.transfer(100, t1, 1, 2);
+        c.rename(t1, t2);
+        c.rename(t2, t3);
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![t3]);
+        c.transfer(200, t3, 2, 1);
+        assert_eq!(c.summary(0, DT).flips, 1);
+        // The same renames emitted the other way round: T1's record stops at T2.
+        let mut c = Churn::default();
+        c.transfer(100, t1, 1, 2);
+        c.rename(t2, t3);
+        c.rename(t1, t2);
+        assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![t2]);
+    }
+
+    #[test]
+    fn the_churn_memory_survives_a_snapshot_between_a_rename_and_the_reverse() {
+        // The evaluator round-trips through postcard, as it does in a snapshot's state, after the
+        // rename and before the reverse transfer. The restored count finds the flip.
+        let mut ev = Evaluator::new(0);
+        ev.transfer(100, id(7, 1), 1, 2);
+        ev.rename(id(7, 1), id(3, 4));
+        let mut restored: Evaluator =
+            postcard::from_bytes(&postcard::to_allocvec(&ev).unwrap()).unwrap();
+        assert_eq!(restored, ev);
+        for e in [&mut ev, &mut restored] {
+            e.transfer(200, id(3, 4), 2, 1);
+        }
+        let c = restored.summary(DT).churn;
+        assert_eq!(c, ev.summary(DT).churn);
+        assert_eq!((c.transfers, c.rapid, c.flips), (2, 1, 1));
     }
 }

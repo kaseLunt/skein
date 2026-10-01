@@ -643,7 +643,8 @@ impl Sim {
 
     /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
     /// the station step and the drones' custody wins. Presentation only, like frames. Custody
-    /// transfers also feed the evaluator's churn count, which nothing reads back.
+    /// transfers also feed the evaluator's churn count, which nothing reads back, after the
+    /// picture's renames, which come first in the order the picture made them.
     fn display_events(&mut self, t: u64) {
         let picture = self.state.station.picture();
         let renames = self.state.station.picture_renames();
@@ -686,13 +687,14 @@ impl Sim {
             });
         }
         for e in &out {
-            if let EventKind::Custody {
-                drone,
-                track,
-                from: Some(from),
-            } = e.kind
-            {
-                self.state.evaluator.transfer(t, track, from, drone);
+            match e.kind {
+                EventKind::TrackRenamed { old, new } => self.state.evaluator.rename(old, new),
+                EventKind::Custody {
+                    drone,
+                    track,
+                    from: Some(from),
+                } => self.state.evaluator.transfer(t, track, from, drone),
+                _ => {}
             }
         }
         self.events.extend(out);
@@ -2626,38 +2628,51 @@ mod tests {
         );
     }
 
+    /// The timeline's events replayed into a fresh churn count, in the order they were emitted:
+    /// every transfer (a custody event with a displaced holder), and every rename if `renames`.
+    fn replay_churn(events: &[Event], renames: bool) -> Churn {
+        let mut c = Churn::default();
+        for e in events {
+            match e.kind {
+                EventKind::TrackRenamed { old, new } if renames => c.rename(old, new),
+                EventKind::Custody {
+                    drone,
+                    track,
+                    from: Some(from),
+                } => c.transfer(e.tick, track, from, drone),
+                _ => {}
+            }
+        }
+        c
+    }
+
+    /// The vehicle-ticks held so far, which the churn summary's rate divides by.
+    fn held_ticks(s: &Sim) -> u64 {
+        s.state
+            .evaluator
+            .vehicles()
+            .iter()
+            .map(|v| v.held_ticks)
+            .sum()
+    }
+
     #[test]
     fn churn_is_counted_from_the_timelines_custody_events() {
         // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
         // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
         // chains 0 against 13, 2 and 1, so a key other than the operator track each event names
-        // changes the counts. Replaying the events, keyed as they name it, must give the
-        // evaluator's count exactly. Since custodians keep station (OD17a), no Crossing seed in
-        // 1–300 flips and chains, even at full length.
+        // changes the counts. Replaying the events, keyed as they name it and following its
+        // renames, must give the evaluator's count exactly. Since custodians keep station
+        // (OD17a), no Crossing seed in 1–300 flips and chains, even at full length.
         let mut s = Sim::new(committed("valley-watch"), 13);
-        let mut replay = Churn::default();
+        let mut events = Vec::new();
         for _ in 0..1000 {
             s.step();
-            for e in s.drain_events() {
-                if let EventKind::Custody {
-                    drone,
-                    track,
-                    from: Some(from),
-                } = e.kind
-                {
-                    replay.transfer(e.tick, track, from, drone);
-                }
-            }
+            events.extend(s.drain_events());
         }
-        let held = s
-            .state
-            .evaluator
-            .vehicles()
-            .iter()
-            .map(|v| v.held_ticks)
-            .sum();
+        let held = held_ticks(&s);
         let c = s.evaluation().churn;
-        assert_eq!(c, replay.summary(held, DT));
+        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
         assert_eq!(c.transfers, s.metrics().custody_transfers);
         // If a behavior change removes these, pick a seed that still flips and chains, and whose
         // counts a constant key changes.
@@ -2684,5 +2699,55 @@ mod tests {
         let c = a.evaluation().churn;
         assert_eq!(b.evaluation().churn, c);
         assert!(c.chains > 0, "{c:?}");
+    }
+
+    #[test]
+    fn churn_follows_the_operator_pictures_renames_through_a_snapshot() {
+        // Valley Watch seed 16. T26.3's last transfer (tick 6) moves to T1.4 when the picture
+        // renames it (tick 10). T50.2, transferred at 21, merges into T1.4 at 22 with the more
+        // recent record. T8.0 → T2.11 → T1.4 at 24 is a chain whose older record loses. D34 → D30
+        // on T1.4 at tick 40 is then rapid only through those renames. A snapshot at tick 30
+        // falls between the renames and that transfer. (No seed in 1–200 has a flip that depends
+        // on a rename in its first 2,000 ticks; the evaluator's own tests pin that case.)
+        let bundle = committed("valley-watch");
+        let mut a = Sim::new(Arc::clone(&bundle), 16);
+        let mut events = Vec::new();
+        for _ in 0..30 {
+            a.step();
+            events.extend(a.drain_events());
+        }
+        assert!(a.state.evaluator.churn_memory() > 0);
+        let mut b = Sim::new(bundle, 16);
+        b.load_snapshot(&a.snapshot()).unwrap();
+        for _ in 0..70 {
+            a.step();
+            b.step();
+            events.extend(a.drain_events());
+            b.drain_events();
+        }
+        assert_eq!(b.digest_hex(), a.digest_hex());
+        let c = a.evaluation().churn;
+        assert_eq!(b.evaluation().churn, c);
+        let held = held_ticks(&a);
+        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
+        // Ignoring the renames counts differently, so the run exercises them.
+        assert_ne!(c, replay_churn(&events, false).summary(held, DT));
+    }
+
+    #[test]
+    fn churn_applies_a_ticks_renames_before_its_transfers() {
+        // Crossing seed 727: D4 → D3 on T4.4 at tick 7. At tick 9 the picture renames T4.4 to T2.3
+        // and D3 → D1 takes T2.3. That transfer follows the renamed record by 2 ticks, rapid and
+        // sub-second, only if the tick's renames are applied before its transfers. (If a behavior
+        // change moves this, find a run where a rename and a transfer that reads it share a tick.)
+        let mut s = custody_sim(727);
+        let mut events = Vec::new();
+        for _ in 0..10 {
+            s.step();
+            events.extend(s.drain_events());
+        }
+        let c = s.evaluation().churn;
+        assert_eq!(c, replay_churn(&events, true).summary(held_ticks(&s), DT));
+        assert_eq!((c.transfers, c.rapid, c.sub_second), (2, 1, 1), "{c:?}");
     }
 }
