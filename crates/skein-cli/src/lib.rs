@@ -7,14 +7,16 @@ use serde::Serialize;
 use skein_engine::DT;
 use skein_engine::evaluator::{CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
+use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
 use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::{
     TestWorldFiles, crossing_files, ridge_handoff_bundle_with, ridge_handoff_files,
     straight_road_files, test_ridges_files,
 };
-use skein_model::geom::Vec2;
-use skein_model::msg::ScheduledInput;
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::msg::{GROUND_STATION, ScheduledInput};
+use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
 use std::path::{Path, PathBuf};
@@ -422,6 +424,172 @@ pub fn bench_los(
             mean_round_ms * 1000.0 / pairs as f64
         },
     }
+}
+
+/// One link-budget method's cost over a whole round of pairs (M2 spec §3.5), at a tenth of the round
+/// per tick (a 1 s refresh) and a twentieth (the 2 s lever).
+#[derive(Debug, Serialize)]
+pub struct MethodCost {
+    pub method: &'static str,
+    pub step_m: f64,
+    pub round_ms: f64,
+    pub pair_us: f64,
+    pub per_tick_ms_at_1s: f64,
+    pub per_tick_ms_at_2s: f64,
+}
+
+/// Line of sight against the knife-edge among random pairs within 8 km at one altitude. `disagreement`
+/// is the share of pairs whose drone link (120 dB) one model has up and the other down.
+#[derive(Debug, Serialize)]
+pub struct Agreement {
+    pub agl_m: f64,
+    pub pairs: u64,
+    pub line_of_sight: f64,
+    pub disagreement: f64,
+}
+
+/// The share of the tile (on a 100 m grid) where a drone at `drone_agl_m` closes a two-way link with a
+/// station antenna `antenna_m` high: drone to station, the weaker way, at most 124 dB.
+#[derive(Debug, Serialize)]
+pub struct StationCoverage {
+    pub drone_agl_m: f64,
+    pub antenna_m: f64,
+    pub share: f64,
+}
+
+/// `skein bench-links` (M2 spec §3.5).
+#[derive(Debug, Serialize)]
+pub struct LinksBench {
+    pub scenario: String,
+    pub at_tick: u64,
+    pub nodes: usize,
+    pub pairs: usize,
+    pub culled_pairs_2db: usize,
+    pub culled_pairs_0db: usize,
+    pub costs: Vec<MethodCost>,
+    pub agreement: Vec<Agreement>,
+    pub coverage: Vec<StationCoverage>,
+}
+
+pub fn bench_links(
+    bundle: &Arc<ScenarioBundle>,
+    seed: u64,
+    at_tick: u64,
+    rounds: u32,
+) -> LinksBench {
+    let mut sim = Sim::new(Arc::clone(bundle), seed);
+    for _ in 0..at_tick {
+        sim.step();
+    }
+    let (t, r, rounds) = (&bundle.terrain, RadioParams::default(), rounds.max(1));
+    let nodes = bench_nodes(&sim);
+    let pairs = pair_count(nodes.len());
+    let cost = |method, name, step_m| {
+        let start = now();
+        let sum: f64 = (0..rounds)
+            .map(|_| bench_round(t, &nodes, &r, method, step_m, r.cull_margin_db))
+            .sum();
+        std::hint::black_box(sum);
+        let round_ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(rounds);
+        MethodCost {
+            method: name,
+            step_m,
+            round_ms,
+            pair_us: round_ms * 1000.0 / pairs.max(1) as f64,
+            per_tick_ms_at_1s: round_ms / 10.0,
+            per_tick_ms_at_2s: round_ms / 20.0,
+        }
+    };
+    let half = t.cell_m() * 0.5;
+    let costs = vec![
+        cost(LossMethod::LineOfSight, "line-of-sight", half),
+        cost(LossMethod::KnifeEdgeMarch, "knife-edge-march", half),
+        cost(LossMethod::KnifeEdgeProfile, "knife-edge-profile", 10.0),
+        cost(LossMethod::KnifeEdgeProfile, "knife-edge-profile", 20.0),
+    ];
+    let points: Vec<Vec2> = (0..200u64)
+        .map(|i| {
+            Vec2::new(
+                unit(draw(seed, Stream::DroneLaunch, i, 2, 0)) * t.width_m(),
+                unit(draw(seed, Stream::DroneLaunch, i, 2, 1)) * t.depth_m(),
+            )
+        })
+        .collect();
+    let agreement = [60.0, 150.0, 250.0]
+        .into_iter()
+        .map(|agl_m| {
+            let p: Vec<Vec3> = points
+                .iter()
+                .map(|&q| q.with_up(t.height_at(q) + agl_m))
+                .collect();
+            let (mut n, mut clear, mut differ) = (0u64, 0u64, 0u64);
+            for (i, &a) in p.iter().enumerate() {
+                for &b in &p[i + 1..] {
+                    if (b.horiz() - a.horiz()).norm() > 8000.0 {
+                        continue;
+                    }
+                    let los = t.line_of_sight(a, b);
+                    let los_up =
+                        los && radio::fspl_db((b - a).norm(), r.freq_mhz) <= r.drone_budget_db();
+                    (n, clear, differ) = (
+                        n + 1,
+                        clear + u64::from(los),
+                        differ + u64::from(los_up != radio::drones_linked(t, a, b, &r)),
+                    );
+                }
+            }
+            let share = |k: u64| k as f64 / n.max(1) as f64;
+            Agreement {
+                agl_m,
+                pairs: n,
+                line_of_sight: share(clear),
+                disagreement: share(differ),
+            }
+        })
+        .collect();
+    LinksBench {
+        scenario: bundle.scenario.name.clone(),
+        at_tick,
+        nodes: nodes.len(),
+        pairs,
+        culled_pairs_2db: culled_pairs(&nodes, &r, 2.0),
+        culled_pairs_0db: culled_pairs(&nodes, &r, 0.0),
+        costs,
+        agreement,
+        coverage: station_coverage(bundle),
+    }
+}
+
+/// Station coverage (M2 spec §3.3's table) at 150 and 250 m AGL for antennas of 2–100 m, with the
+/// model's loss and the default radio. The tile is sampled at the centre of each whole 100 m cell, so
+/// each sample stands for its own cell.
+pub fn station_coverage(bundle: &ScenarioBundle) -> Vec<StationCoverage> {
+    let (t, r) = (&bundle.terrain, RadioParams::default());
+    let gs = bundle.scenario.ground_station;
+    let (cols, rows) = ((t.width_m() / 100.0) as u32, (t.depth_m() / 100.0) as u32);
+    let centre = |i: u32| f64::from(i) * 100.0 + 50.0;
+    let grid: Vec<Vec2> = (0..rows)
+        .flat_map(|row| (0..cols).map(move |col| Vec2::new(centre(col), centre(row))))
+        .collect();
+    let mut coverage = Vec::new();
+    for drone_agl_m in [150.0, 250.0] {
+        for antenna_m in [2.0, 30.0, 60.0, 90.0, 100.0] {
+            let station = gs.with_up(t.height_at(gs) + antenna_m);
+            let closed = grid
+                .iter()
+                .filter(|&&q| {
+                    let drone = q.with_up(t.height_at(q) + drone_agl_m);
+                    radio::link_loss_db(t, drone, station, &r) <= r.l_max_db(1, GROUND_STATION)
+                })
+                .count();
+            coverage.push(StationCoverage {
+                drone_agl_m,
+                antenna_m,
+                share: closed as f64 / grid.len() as f64,
+            });
+        }
+    }
+    coverage
 }
 
 /// Every generated world: its name and files.

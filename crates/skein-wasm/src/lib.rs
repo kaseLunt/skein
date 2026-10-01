@@ -1,14 +1,28 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
 use skein_engine::frame::{DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, VEHICLE_STRIDE};
+use skein_engine::links::{LossMethod, bench_nodes, bench_round};
 use skein_engine::scenario::ScenarioBundle;
 use skein_engine::sim::Sim;
 use skein_model::msg::{OperatorInput, ScheduledInput};
+use skein_model::radio::RadioParams;
 use std::sync::Arc;
 use wasm_bindgen::prelude::*;
 
 fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
+}
+
+/// The radio a bench round runs with: the defaults at `step_m` and `cull_margin_db`, refused as a
+/// scenario's would be. They come from JavaScript unchecked, and a step of 0 or NaN never ends a
+/// profile, while one under 1 m saturates its sample count: a release build would hang.
+fn bench_radio(step_m: f64, cull_margin_db: f64) -> Result<RadioParams, String> {
+    let r = RadioParams {
+        profile_step_m: step_m,
+        cull_margin_db,
+        ..RadioParams::default()
+    };
+    r.validate().map(|()| r)
 }
 
 #[wasm_bindgen]
@@ -200,11 +214,56 @@ impl WasmSim {
     pub fn drone_messages_sent(&self) -> f64 {
         self.sim.drone_messages_sent() as f64
     }
+
+    /// One round of a link-budget method over the station and every drone as they are now, for
+    /// `tools/perf/bench-links.mjs` (M2 spec §3.5). `method` is:
+    /// - 0, line of sight;
+    /// - 1, the knife-edge on the half-cell march;
+    /// - 2, the knife-edge on the nearest-sample profile every `step_m`, culled at `cull_margin_db`.
+    ///
+    /// Returns the losses' sum; the script times the call. A step under 1 m (or not finite) and a
+    /// margin under 0 are refused for every method, as a scenario's `radio` would be.
+    #[wasm_bindgen(js_name = benchLinkRound)]
+    pub fn bench_link_round(
+        &self,
+        method: u8,
+        step_m: f64,
+        cull_margin_db: f64,
+    ) -> Result<f64, JsError> {
+        let m = LossMethod::from_code(method)
+            .ok_or_else(|| JsError::new("method must be 0, 1 or 2"))?;
+        let r = bench_radio(step_m, cull_margin_db).map_err(js_err)?;
+        Ok(bench_round(
+            &self.sim.bundle().terrain,
+            &bench_nodes(&self.sim),
+            &r,
+            m,
+            step_m,
+            cull_margin_db,
+        ))
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::WasmSim;
+    use super::{WasmSim, bench_radio};
+    use skein_model::radio::RadioParams;
+
+    #[test]
+    fn a_bench_round_refuses_a_step_that_would_hang_it() {
+        // From JavaScript a step of 0 or NaN never ends a profile, and a tiny one saturates its count.
+        for step in [0.0, -10.0, f64::NAN, f64::INFINITY, 1e-9, 0.999] {
+            let e = bench_radio(step, 2.0).expect_err("a step under 1 m is refused");
+            assert!(e.contains("radio.profile_step_m"), "{step}: {e}");
+        }
+        for margin in [f64::NAN, -0.5] {
+            let e = bench_radio(10.0, margin).expect_err("a margin under 0 is refused");
+            assert!(e.contains("radio.cull_margin_db"), "{margin}: {e}");
+        }
+        assert_eq!(bench_radio(10.0, 2.0), Ok(RadioParams::default()));
+        let lever = bench_radio(1.0, 0.0).map(|r| (r.profile_step_m, r.cull_margin_db));
+        assert_eq!(lever, Ok((1.0, 0.0)), "the bounds and lever 3 pass");
+    }
 
     #[test]
     fn frame_strides_are_json_the_web_app_can_check() {

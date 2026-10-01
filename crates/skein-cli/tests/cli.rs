@@ -1,6 +1,6 @@
 use skein_cli::{
-    bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run,
-    test_worlds, write_test_world,
+    bench_links, bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs,
+    ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::testworld::{
     crossing_bundle, ridge_handoff_bundle, straight_road_bundle, test_ridges_bundle,
@@ -205,6 +205,68 @@ fn run_summary_reports_tracking_quality_and_message_load() {
 fn los_bench_counts_pairs_in_range() {
     let r = bench_los(&test_ridges_bundle(), 20, 1_000_000.0, 1, 1);
     assert_eq!(r.pairs_in_range, 190);
+}
+
+#[test]
+fn bench_links_times_every_method_and_measures_station_coverage() {
+    let r = bench_links(&Arc::new(test_ridges_bundle()), 1, 10, 1);
+    assert_eq!((r.nodes, r.pairs), (9, 36));
+    let methods: Vec<(&str, f64)> = r.costs.iter().map(|c| (c.method, c.step_m)).collect();
+    assert_eq!(
+        methods,
+        vec![
+            ("line-of-sight", 10.0),
+            ("knife-edge-march", 10.0),
+            ("knife-edge-profile", 10.0),
+            ("knife-edge-profile", 20.0)
+        ]
+    );
+    assert_eq!(r.coverage.len(), 10);
+    for agl in [150.0, 250.0] {
+        let share = |antenna: f64| {
+            r.coverage
+                .iter()
+                .find(|c| c.drone_agl_m == agl && c.antenna_m == antenna)
+                .unwrap()
+                .share
+        };
+        assert!(
+            share(90.0) >= share(2.0),
+            "a mast never loses coverage at {agl} m AGL"
+        );
+    }
+    // The 2.54 km tile lies well inside range: a 90 m mast reaches all of it at 250 m AGL.
+    assert!(
+        r.coverage
+            .iter()
+            .any(|c| c.drone_agl_m == 250.0 && c.antenna_m == 90.0 && c.share >= 0.99)
+    );
+    assert!(r.agreement.iter().all(|a| a.pairs > 0));
+}
+
+#[test]
+fn station_coverage_on_valley_watch_is_the_specs_table() {
+    // M2 spec §3.3's table, %: the model's loss on the 100 m cell centres, to its printed digit.
+    let table = [
+        (150.0, [50.0, 57.4, 78.5, 82.2, 83.5]),
+        (250.0, [54.0, 64.5, 88.0, 90.8, 91.3]),
+    ];
+    let measured =
+        station_coverage(&load_bundle(&repo().join("scenarios/valley-watch.json")).unwrap());
+    assert_eq!(measured.len(), 10);
+    for (c, (agl, antenna, pct)) in measured.iter().zip(table.iter().flat_map(|(agl, row)| {
+        [2.0, 30.0, 60.0, 90.0, 100.0]
+            .into_iter()
+            .zip(row)
+            .map(move |(a, &p)| (*agl, a, p))
+    })) {
+        assert_eq!((c.drone_agl_m, c.antenna_m), (agl, antenna));
+        assert!(
+            (100.0 * c.share - pct).abs() <= 0.05,
+            "{agl} m AGL, {antenna} m: {} %, the table {pct} %",
+            100.0 * c.share
+        );
+    }
 }
 
 #[test]

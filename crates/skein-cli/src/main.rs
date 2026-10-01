@@ -1,6 +1,6 @@
 use skein_cli::{
-    CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
-    read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    CliError, bench_links, bench_los, bench_steps, check_custody, digest_stream, handoff,
+    load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::handoff::not_a_ridge_world;
 use std::collections::BTreeMap;
@@ -15,6 +15,7 @@ commands:
   digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
   bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
+  bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F
   gen-test-tile --out DIR
@@ -131,6 +132,19 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 flags.number("seed", 1u64)?,
             );
             emit(to_json(&result), None)
+        }
+        "bench-links" => {
+            flags.accept(command, &["scenario", "seed", "at-tick", "rounds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            emit(
+                to_json(&bench_links(
+                    &bundle,
+                    flags.number("seed", 1u64)?,
+                    flags.number("at-tick", 3000u64)?,
+                    flags.number("rounds", 5u32)?,
+                )),
+                None,
+            )
         }
         "handoff" => {
             flags.accept(
