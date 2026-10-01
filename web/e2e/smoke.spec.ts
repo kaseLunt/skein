@@ -2922,9 +2922,9 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2)', async ({ page }) => {
-  // (est.) 32 s here: the load and one seek, then flies and drags in a paused scene, each drag settled, and three still
-  // windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(32_000)));
+  // About 43.3 s here at its slowest of three (41.4–43.3 s, one worker, the desktop quiet): the load and one seek, then
+  // flies and drags in a paused scene, each drag settled, and three still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(43_300)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
