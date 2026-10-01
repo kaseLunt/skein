@@ -763,6 +763,38 @@ mod tests {
     }
 
     #[test]
+    fn at_a_cull_margin_below_the_hysteresis_a_linked_pair_moved_into_the_band_unlinks() {
+        // Drones 1 and 2 linked at 119 dB (SINR 14) move to 121 dB (12, in the band), the station
+        // far off, every pair refreshed every tick (R4).
+        // - At a 2 dB margin, 121 dB is inside the cull (122): the profile's free space holds it up.
+        // - At 0 dB, 121 dB is past the drone budget (120): the pair is culled and forced down.
+        let t = flat();
+        let pos = |l_db: f64| {
+            vec![
+                at(59_000.0, 59_000.0),
+                at(1000.0, 1000.0),
+                at(1000.0 + dist_for(l_db), 1000.0),
+            ]
+        };
+        let (near, far) = (pos(119.0), pos(121.0));
+        let fspl = radio::fspl_db((far[2] - far[1]).norm(), radio_1s().freq_mhz);
+        for (margin_db, linked, loss_db) in [(2.0, true, fspl), (0.0, false, BLOCKED_DB)] {
+            let r = RadioParams {
+                cull_margin_db: margin_db,
+                ..radio_1s()
+            };
+            let mut c = LinkCache::new(&near, &t, &r, &[]);
+            assert!(c.linked(1, 2), "{margin_db} dB: linked at 119 dB");
+            c.refresh(1, EVERY_TICK, &far, &t, &r, &[]);
+            assert_eq!(
+                (c.linked(1, 2), c.loss_db(1, 2)),
+                (linked, loss_db),
+                "{margin_db} dB"
+            );
+        }
+    }
+
+    #[test]
     fn each_direction_of_the_station_pair_keeps_its_own_state() {
         // Station to drone the SINR is 143 − L, drone to station 137 − L. Each step puts one
         // direction in the band while the other's state differs, so neither reads the other's.
