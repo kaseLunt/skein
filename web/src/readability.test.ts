@@ -434,6 +434,20 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(bar).not.toMatch(/background/);
   });
 
+  test("a pressed toggle shows it by a bar in the control accent, 3:1 against its fill and the panel an unpressed one shows (WCAG 1.4.11; Task 6 review m-3)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.btn\.quiet\[aria-pressed='true'\]\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const bar = /box-shadow:\s*inset\s+0\s+-(\d+)px\s+0\s+var\(--([\w-]+)\)/.exec(rule);
+    const fill = /background:\s*var\(--([\w-]+)\)/.exec(rule);
+    if (!bar || !fill) throw new Error(`no pressed bar or fill: ${rule}`);
+    expect(Number(bar[1])).toBeGreaterThanOrEqual(2);
+    const ink = parseHex(tokens[bar[2]]);
+    expect(contrast(ink, parseHex(tokens[fill[1]]))).toBeGreaterThanOrEqual(3);
+    expect(contrast(ink, panel)).toBeGreaterThanOrEqual(3);
+    // A disabled toggle (the footprint under View as) says nothing of its state: the bar goes with the rest.
+    expect(/\.btn\.quiet:disabled\s*{([^}]*)}/.exec(css)?.[1]).toMatch(/box-shadow:\s*none/);
+  });
+
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
     // The neutral notice, and chip grounds (F45, F6).
     for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);
