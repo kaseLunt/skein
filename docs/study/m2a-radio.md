@@ -297,7 +297,15 @@ after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/ske
 6. **The shared loss** ([`outcomes`](../../crates/skein-engine/src/channel.rs#L151)). Each node's
    hop survives when its own draw u ≥ p(SINR of the hop into it). A node receives when its hop and
    every hop above it survive, so a loss near the sender is lost by its whole subtree, as in a real
-   flood (`a_loss_near_the_sender_is_shared_downstream` and its statistical twin).
+   flood (`a_loss_near_the_sender_is_shared_downstream` and its statistical twin). For a node k hops
+   down its tree, with p_i the packet error of the i-th hop on its path:
+
+   $$
+   P(\text{node } k \text{ hops down receives}) = \prod_{i=1}^{k} (1 - p_i)
+   $$
+
+   On a healthy hop (SINR ≥ 19 dB) p_i = 0, so only marginal hops cost anything. Two hops at 13 dB
+   give 0.9 × 0.9 = 0.81.
 7. **Sorted inboxes:** `(sent_tick, from, seq)`, whatever the path
    (`radio_inboxes_are_in_sent_tick_sender_and_sequence_order`).
 
@@ -520,9 +528,11 @@ seed, and what the gate also checks, is that no other drone falls silent for lon
 
 Inside the cut, over 20 paired seeds, custody averages 0.726 with it against 0.751 on the ideal
 channel: −0.0244 with a standard error of 0.0081, about 3 SE. It is not universal: 8 of 20 seeds keep
-more custody with the cut. Over the whole 720 s run the cost is −0.0052, diluted six-fold, which is
-why the headline is the in-window figure. On seed 1 custody recovers above 0.98 within 10 s of the
-heal, and starts recovering before it.
+more custody with the cut. Over the whole 720 s run the cost is −0.0052, which is why the headline
+is the in-window figure. That is about 4.7× smaller, not the 6× that 120 s of 720 would give: about
+a fifth of the whole-run cost (−0.0011) falls outside the window, most likely just after the heal,
+since the cut and uncut arms are identical until the cut. On seed 1 custody recovers above 0.98
+within 10 s of the heal, and starts recovering before it.
 </details>
 
 ---
