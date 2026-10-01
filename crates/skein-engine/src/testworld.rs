@@ -11,12 +11,15 @@
 //! - `crossing`: a flat 3 km square with two roads crossing at its center, four vehicles and six
 //!   custody drones: identity swaps where vehicles meet (spec §8.1).
 
-use crate::scenario::{FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec};
+use crate::scenario::{
+    ChannelKind, FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec,
+};
 use core::f64::consts::TAU;
 use skein_model::geom::Vec2;
 use skein_model::mission::MissionArea;
 use skein_model::msg::PatrolArea;
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use skein_model::radio::RadioParams;
 use skein_model::roads::{RoadClass, RoadGraph};
 use skein_model::terrain::{TERRAIN_FORMAT, TerrainHeader, encode_heights};
 
@@ -112,6 +115,10 @@ pub fn test_ridges_files() -> TestWorldFiles {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        channel: ChannelKind::Ideal,
+        radio: RadioParams::default(),
+        mast: None,
+        link_cuts: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -190,6 +197,10 @@ pub fn straight_road_files() -> TestWorldFiles {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        channel: ChannelKind::Ideal,
+        radio: RadioParams::default(),
+        mast: None,
+        link_cuts: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -312,6 +323,10 @@ pub fn ridge_handoff_files_with(ridge_m: f64) -> TestWorldFiles {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        channel: ChannelKind::Ideal,
+        radio: RadioParams::default(),
+        mast: None,
+        link_cuts: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -393,6 +408,10 @@ pub fn crossing_files() -> TestWorldFiles {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        channel: ChannelKind::Ideal,
+        radio: RadioParams::default(),
+        mast: None,
+        link_cuts: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),

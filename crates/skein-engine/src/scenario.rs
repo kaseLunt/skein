@@ -4,8 +4,9 @@ use crate::TICK_HZ;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
 use skein_model::mission::MissionArea;
-use skein_model::msg::PatrolArea;
+use skein_model::msg::{NodeId, PatrolArea};
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use skein_model::radio::RadioParams;
 use skein_model::roads::{RoadError, RoadGraph};
 use skein_model::terrain::{Terrain, TerrainError};
 
@@ -16,6 +17,8 @@ pub const MAX_DURATION_S: f64 = 1_000_000.0;
 pub const MAX_DRONES: u32 = 10_000;
 /// Largest accepted `vehicles.count`.
 pub const MAX_VEHICLES: u32 = 10_000;
+/// The largest fleet the radio channel takes (499,500 pairs), a sanity bound like `MAX_DRONES`.
+pub const MAX_RADIO_DRONES: u32 = 1_000;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -44,6 +47,60 @@ pub struct Scenario {
     pub search: SearchParams,
     #[serde(default)]
     pub custody: CustodyParams,
+    #[serde(default, skip_serializing_if = "ChannelKind::is_ideal")]
+    pub channel: ChannelKind,
+    #[serde(default, skip_serializing_if = "RadioParams::is_default")]
+    pub radio: RadioParams,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mast: Option<MastSpec>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub link_cuts: Vec<LinkCut>,
+}
+
+/// Which channel carries messages (M2 spec §3.1). The ideal channel delivers everything at the next
+/// tick; the radio channel delivers within the sender's two-way component.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChannelKind {
+    #[default]
+    Ideal,
+    Radio,
+}
+
+impl ChannelKind {
+    pub fn is_ideal(&self) -> bool {
+        *self == Self::Ideal
+    }
+}
+
+/// The tethered mast (M2 spec §3.3): the station's antenna height from `up_at_s` on. The climb is
+/// not modeled.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct MastSpec {
+    pub height_m: f64,
+    pub up_at_s: f64,
+}
+
+/// A scripted link cut (M2 spec §3.4, step 3). Over `[from_s, to_s)`, every link with exactly one
+/// endpoint in `nodes` is down.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LinkCut {
+    pub nodes: Vec<NodeId>,
+    pub from_s: f64,
+    pub to_s: f64,
+}
+
+/// Seconds as the tick they fall on.
+pub fn tick_of(s: f64) -> u64 {
+    (s * f64::from(TICK_HZ)).round() as u64
+}
+
+impl LinkCut {
+    pub fn active(&self, tick: u64) -> bool {
+        tick_of(self.from_s) <= tick && tick < tick_of(self.to_s)
+    }
 }
 
 /// The decision policy every drone of the fleet runs.
@@ -100,6 +157,31 @@ impl std::error::Error for ScenarioError {}
 impl Scenario {
     pub fn from_json(json: &str) -> Result<Self, ScenarioError> {
         serde_json::from_str(json).map_err(|e| ScenarioError::Json(e.to_string()))
+    }
+
+    /// The station's antenna height above the ground at `tick`, m: the mast's once it is up.
+    pub fn antenna_m(&self, tick: u64) -> f64 {
+        match self.mast {
+            Some(m) if tick >= tick_of(m.up_at_s) => m.height_m,
+            _ => self.radio.station_antenna_m,
+        }
+    }
+
+    /// For each link cut active at `tick`, which of `nodes` nodes lie on its cut side.
+    pub fn active_cuts(&self, tick: u64, nodes: usize) -> Vec<Vec<bool>> {
+        self.link_cuts
+            .iter()
+            .filter(|c| c.active(tick))
+            .map(|c| {
+                let mut side = vec![false; nodes];
+                for &n in &c.nodes {
+                    if let Some(s) = side.get_mut(n as usize) {
+                        *s = true;
+                    }
+                }
+                side
+            })
+            .collect()
     }
 }
 
@@ -215,7 +297,48 @@ impl ScenarioBundle {
         s.sensor.validate().map_err(ScenarioError::Invalid)?;
         s.tracking.validate().map_err(ScenarioError::Invalid)?;
         s.search.validate().map_err(ScenarioError::Invalid)?;
-        s.custody.validate().map_err(ScenarioError::Invalid)
+        s.custody.validate().map_err(ScenarioError::Invalid)?;
+        s.radio.validate().map_err(ScenarioError::Invalid)?;
+        if s.channel.is_ideal() && (s.mast.is_some() || !s.link_cuts.is_empty()) {
+            return invalid("mast and link_cuts need \"channel\": \"radio\"".into());
+        }
+        if !s.channel.is_ideal() && s.fleet.count > MAX_RADIO_DRONES {
+            return invalid(format!(
+                "the radio channel takes at most {MAX_RADIO_DRONES} drones, found {}",
+                s.fleet.count
+            ));
+        }
+        if let Some(m) = s.mast
+            && !(m.height_m.is_finite()
+                && m.height_m > 0.0
+                && m.height_m <= 500.0
+                && m.up_at_s.is_finite()
+                && m.up_at_s >= 0.0)
+        {
+            return invalid(format!(
+                "mast needs height_m in (0, 500] and up_at_s ≥ 0, found {} and {}",
+                m.height_m, m.up_at_s
+            ));
+        }
+        for (i, c) in s.link_cuts.iter().enumerate() {
+            if c.nodes.is_empty() {
+                return invalid(format!("link_cuts[{i}].nodes must not be empty"));
+            }
+            if let Some(n) = c.nodes.iter().find(|&&n| n > s.fleet.count) {
+                return invalid(format!(
+                    "link_cuts[{i}].nodes names node {n}, but the fleet has {} drones",
+                    s.fleet.count
+                ));
+            }
+            if !(c.from_s.is_finite() && c.to_s.is_finite() && 0.0 <= c.from_s && c.from_s < c.to_s)
+            {
+                return invalid(format!(
+                    "link_cuts[{i}] needs 0 ≤ from_s < to_s, found {} and {}",
+                    c.from_s, c.to_s
+                ));
+            }
+        }
+        Ok(())
     }
 
     pub fn duration_ticks(&self) -> u64 {
@@ -238,6 +361,159 @@ mod tests {
             &f.heights,
             &f.roads_json,
         )
+    }
+
+    fn radio(edit: impl FnOnce(&mut Scenario)) -> Result<ScenarioBundle, ScenarioError> {
+        with(|s| {
+            s.channel = ChannelKind::Radio;
+            edit(s);
+        })
+    }
+
+    fn cut(nodes: Vec<u32>, from_s: f64, to_s: f64) -> LinkCut {
+        LinkCut {
+            nodes,
+            from_s,
+            to_s,
+        }
+    }
+
+    #[test]
+    fn the_radio_sections_parse_strictly_and_stay_out_of_ideal_files() {
+        let f = test_ridges_files();
+        assert!(!f.scenario_json.contains("channel") && !f.scenario_json.contains("radio"));
+        let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
+        v["channel"] = "radio".into();
+        v["radio"] = serde_json::json!({ "p_edge": 0.2 });
+        v["mast"] = serde_json::json!({ "height_m": 90.0, "up_at_s": 60.0 });
+        v["link_cuts"] = serde_json::json!([{ "nodes": [7, 8], "from_s": 20.0, "to_s": 50.0 }]);
+        let s = Scenario::from_json(&v.to_string()).unwrap();
+        assert_eq!(
+            (s.channel, s.radio.p_edge, s.mast.unwrap().height_m),
+            (ChannelKind::Radio, 0.2, 90.0)
+        );
+        v["radio"] = serde_json::json!({ "p_egde": 0.2 });
+        assert!(Scenario::from_json(&v.to_string()).is_err());
+        (v["radio"], v["channel"]) = (serde_json::json!({}), "radioo".into());
+        assert!(Scenario::from_json(&v.to_string()).is_err());
+    }
+
+    #[test]
+    fn radio_sections_are_validated_by_name() {
+        let msg = |r: Result<ScenarioBundle, ScenarioError>| r.unwrap_err().to_string();
+        assert!(
+            msg(with(|s| s.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 0.0
+            })))
+            .contains("\"channel\": \"radio\"")
+        );
+        assert!(
+            msg(radio(|s| s.link_cuts = vec![cut(vec![9], 1.0, 2.0)]))
+                .contains("link_cuts[0].nodes names node 9")
+        );
+        assert!(
+            msg(radio(|s| s.link_cuts = vec![cut(vec![1], 2.0, 2.0)]))
+                .contains("link_cuts[0] needs 0 ≤ from_s < to_s")
+        );
+        assert!(msg(radio(|s| s.radio.ramp_db = 0.0)).contains("radio.ramp_db"));
+        assert!(
+            msg(radio(|s| s.mast = Some(MastSpec {
+                height_m: 900.0,
+                up_at_s: 0.0
+            })))
+            .contains("mast needs")
+        );
+        assert!(radio(|s| s.link_cuts = vec![cut(vec![0, 8], 0.0, 1.0)]).is_ok());
+    }
+
+    #[test]
+    fn the_mast_and_cuts_act_on_whole_ticks() {
+        let b = radio(|s| {
+            s.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 60.0,
+            });
+            s.link_cuts = vec![cut(vec![7, 8], 20.0, 50.0)];
+        })
+        .unwrap();
+        let s = &b.scenario;
+        // Before the mast is up, the antenna is the radio section's (the default here).
+        assert_eq!(
+            (s.antenna_m(599), s.antenna_m(600)),
+            (RadioParams::default().station_antenna_m, 90.0)
+        );
+        assert!(s.active_cuts(199, 9).is_empty() && s.active_cuts(500, 9).is_empty());
+        let side = &s.active_cuts(200, 9)[0];
+        assert!(side[7] && side[8] && side.iter().filter(|&&x| x).count() == 2);
+        assert_eq!(s.active_cuts(499, 9).len(), 1);
+    }
+
+    #[test]
+    fn every_radio_refusal_has_its_reason_and_the_bounds_pass() {
+        let msg = |r: Result<ScenarioBundle, ScenarioError>| r.unwrap_err().to_string();
+        let mast = |height_m, up_at_s| Some(MastSpec { height_m, up_at_s });
+        // Cuts, like the mast, need the radio channel; a cut names at least one node, and each cut
+        // is named by its index.
+        assert!(
+            msg(with(|s| s.link_cuts = vec![cut(vec![1], 1.0, 2.0)]))
+                .contains("mast and link_cuts need \"channel\": \"radio\"")
+        );
+        assert!(
+            msg(radio(|s| s.link_cuts = vec![cut(vec![], 1.0, 2.0)]))
+                .contains("link_cuts[0].nodes must not be empty")
+        );
+        let second = |c| radio(|s| s.link_cuts = vec![cut(vec![1], 1.0, 2.0), c]);
+        assert!(msg(second(cut(vec![1], -1.0, 2.0))).contains("link_cuts[1] needs"));
+        assert!(msg(second(cut(vec![1], 3.0, 2.0))).contains("link_cuts[1] needs"));
+        // The mast: a height in (0, 500] m, raised at a time ≥ 0.
+        assert!(
+            msg(radio(|s| s.mast = mast(0.0, 0.0))).contains("mast needs height_m in (0, 500]")
+        );
+        assert!(msg(radio(|s| s.mast = mast(500.1, 0.0))).contains("mast needs"));
+        assert!(msg(radio(|s| s.mast = mast(90.0, -1.0))).contains("up_at_s ≥ 0"));
+        assert!(radio(|s| s.mast = mast(500.0, 0.0)).is_ok());
+        // JSON cannot write a non-finite number, but a bundle built in code is validated too.
+        let mut b = radio(|_| {}).unwrap();
+        b.scenario.link_cuts = vec![cut(vec![1], 1.0, f64::INFINITY)];
+        assert!(
+            b.validate()
+                .unwrap_err()
+                .to_string()
+                .contains("link_cuts[0] needs")
+        );
+        (b.scenario.link_cuts, b.scenario.mast) = (Vec::new(), mast(90.0, f64::NAN));
+        assert!(b.validate().unwrap_err().to_string().contains("mast needs"));
+        // The radio channel's fleet bound; the ideal channel keeps MAX_DRONES.
+        assert!(radio(|s| s.fleet.count = MAX_RADIO_DRONES).is_ok());
+        assert!(
+            msg(radio(|s| s.fleet.count = MAX_RADIO_DRONES + 1))
+                .contains("the radio channel takes at most 1000 drones, found 1001")
+        );
+        assert!(with(|s| s.fleet.count = MAX_RADIO_DRONES + 1).is_ok());
+        // The mast and the cuts refuse unknown and missing fields.
+        let f = test_ridges_files();
+        let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
+        v["channel"] = "radio".into();
+        for (key, bad) in [
+            (
+                "mast",
+                serde_json::json!({ "height_m": 90.0, "up_at_s": 0.0, "climb_s": 5.0 }),
+            ),
+            ("mast", serde_json::json!({ "height_m": 90.0 })),
+            (
+                "link_cuts",
+                serde_json::json!([{ "nodes": [1], "from_s": 0.0, "to_s": 1.0, "both": true }]),
+            ),
+            (
+                "link_cuts",
+                serde_json::json!([{ "nodes": [1], "from_s": 0.0 }]),
+            ),
+        ] {
+            let mut w = v.clone();
+            w[key] = bad;
+            assert!(Scenario::from_json(&w.to_string()).is_err(), "{w}");
+        }
     }
 
     #[test]
