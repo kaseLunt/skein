@@ -15,6 +15,32 @@ fn repo() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
 }
 
+/// A fresh directory of this test process's own under the system's temporary directory, removed
+/// when dropped: two concurrent test runs cannot share it, and none is left behind.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl std::ops::Deref for Scratch {
+    type Target = Path;
+    fn deref(&self) -> &Path {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 #[test]
 fn committed_test_worlds_match_the_generator() {
     let dir = repo().join("scenarios");
@@ -74,8 +100,7 @@ fn loads_the_committed_scenarios_like_the_generator() {
 fn reports_missing_and_broken_files_by_name() {
     let err = load_bundle(Path::new("no/such/scenario.json")).unwrap_err();
     assert!(err.to_string().contains("scenario.json"), "{err}");
-    let tmp = std::env::temp_dir().join("skein-cli-broken");
-    std::fs::create_dir_all(&tmp).unwrap();
+    let tmp = Scratch::new("skein-cli-broken");
     let bad = tmp.join("bad.json");
     std::fs::write(&bad, "{").unwrap();
     let err = load_bundle(&bad).unwrap_err();
@@ -86,9 +111,8 @@ fn reports_missing_and_broken_files_by_name() {
 }
 
 /// A fresh copy of the test world in its own temporary directory.
-fn world_copy(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(name);
-    let _ = std::fs::remove_dir_all(&dir);
+fn world_copy(name: &str) -> Scratch {
+    let dir = Scratch::new(name);
     write_test_world(&dir).unwrap();
     dir
 }
@@ -144,8 +168,7 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
 
 #[test]
 fn an_input_log_with_an_invalid_watch_area_is_refused() {
-    let dir = std::env::temp_dir().join("skein-cli-bad-input");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("skein-cli-bad-input");
     let path = dir.join("inputs.json");
     std::fs::write(
         &path,
@@ -166,8 +189,7 @@ fn an_input_log_with_an_invalid_watch_area_is_refused() {
 fn an_input_log_with_an_input_after_the_runs_end_is_refused_naming_file_and_input() {
     let bundle = Arc::new(test_ridges_bundle());
     let last = bundle.duration_ticks();
-    let dir = std::env::temp_dir().join("skein-cli-late-input");
-    std::fs::create_dir_all(&dir).unwrap();
+    let dir = Scratch::new("skein-cli-late-input");
     let path = dir.join("inputs.json");
     let input = r#"{ "SetTrackPriority": { "track": { "origin": 1, "seq": 1 }, "high": true } }"#;
     std::fs::write(
@@ -277,8 +299,7 @@ fn station_coverage_on_valley_watch_is_the_specs_table() {
 
 #[test]
 fn writes_the_test_world_files() {
-    let tmp = std::env::temp_dir().join("skein-cli-world");
-    let _ = std::fs::remove_dir_all(&tmp);
+    let tmp = Scratch::new("skein-cli-world");
     let written = write_test_world(&tmp).unwrap();
     assert_eq!(written.len(), 16);
     for name in ["test-ridges", "straight-road", "ridge-handoff", "crossing"] {

@@ -318,11 +318,35 @@ mod tests {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
 
+    /// The test world, written fresh into a directory of this test process's own under the system's
+    /// temporary directory and removed when dropped: two concurrent test runs cannot share it.
+    struct World(std::path::PathBuf);
+
+    impl World {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            write_test_world(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl std::ops::Deref for World {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn handoff_refuses_a_bundle_that_is_not_the_ridge_world() {
-        let dir = std::env::temp_dir().join("skein-cli-not-ridge");
-        let _ = std::fs::remove_dir_all(&dir);
-        write_test_world(&dir).unwrap();
+        let dir = World::new("skein-cli-not-ridge");
         // The ridge world without its vehicle: the check would read vehicle 0.
         let path = dir.join("ridge-handoff.json");
         let mut json: serde_json::Value =
@@ -376,10 +400,7 @@ mod tests {
 
     #[test]
     fn run_digest_and_check_custody_run_the_arm_and_name_it() {
-        // This process's own directory, so two concurrent test runs cannot share it.
-        let dir = std::env::temp_dir().join(format!("skein-cli-arms-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        write_test_world(&dir).unwrap();
+        let dir = World::new("skein-cli-arms");
         // Crossing, 5 s long, on the radio with a mast and a cut.
         let scenario = dir.join("crossing.json");
         let mut json: serde_json::Value =
@@ -432,14 +453,11 @@ mod tests {
                 .0
                 .contains("--channel takes ideal or radio")
         );
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn check_contact_fails_the_command_when_the_gate_fails() {
-        let dir = std::env::temp_dir().join("skein-cli-contact");
-        let _ = std::fs::remove_dir_all(&dir);
-        write_test_world(&dir).unwrap();
+        let dir = World::new("skein-cli-contact");
         // Crossing, 60 s long, on the radio, with drones 5 and 6 cut over [20, 50) s.
         let scenario = dir.join("crossing.json");
         let mut json: serde_json::Value =
