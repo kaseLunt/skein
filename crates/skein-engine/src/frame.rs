@@ -17,10 +17,9 @@ use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
-use skein_model::msg::{NodeId, TrackId};
+use skein_model::msg::TrackId;
 use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
-use std::collections::BTreeSet;
 
 /// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
 pub const DRONE_STRIDE: usize = 6;
@@ -61,7 +60,8 @@ pub const CONTACT_STRIDE: usize = 7;
 /// - 4, weak: the weaker up direction below `radio.weak_below_db()`, 19 dB by default (D25);
 /// - 8, cut by a script (`LinkCache::cut`), whatever the radio's state.
 ///
-/// Empty on the ideal channel. The bridge flag (§9) is carried to M2b and M2e.
+/// A cut row keeps bits 1 and 2, the radio's state, though no traffic crosses it: a drawer keys on
+/// 8 before 1 and 2. Empty on the ideal channel. The bridge flag (§9) is carried to M2b and M2e.
 pub const RADIO_LINK_STRIDE: usize = 5;
 /// `heard, fleet, groups_out, longest_silent_s, station_antenna_m` — one row: the
 /// `Mesh 46/50 · 1 group out` readout and the station's mast. Picture lens: the station's state
@@ -69,8 +69,9 @@ pub const RADIO_LINK_STRIDE: usize = 5;
 /// - `heard`: the drones the station hears (`station::Contact::Heard`).
 /// - `fleet`: N, the scenario's fleet count, not the station's fleet entries, so a drone never
 ///   heard counts in N and not in `heard`.
-/// - `groups_out`: the display groups of silent drones (`silent_groups`). A drone never heard has
-///   no report to group by, so it is in none.
+/// - `groups_out`: the display groups of silent drones (`silent_groups`), counted by their labels,
+///   each its group's lowest member. A drone never heard has no report to group by, so it is in
+///   none.
 /// - `longest_silent_s`: the longest time since a silent drone's last heartbeat was sent, s; 0 when
 ///   none is silent. A drone never heard counts from the run's start, once that exceeds the contact
 ///   time. The readout's attention at 30 s (M2 spec §9) is the UI's rule, applied to this number.
@@ -296,13 +297,15 @@ impl Sim {
         let (now, contact) = (self.tick(), self.contact_ticks());
         let sc = &self.bundle().scenario;
         let heard = self.station_contact().filter(|c| c.heard).count();
-        let groups: BTreeSet<NodeId> = self
+        // Each group's label is its lowest member, so each group has exactly one member labeled by
+        // its own id.
+        let groups = self
             .state
             .station
             .silent_groups()
-            .values()
-            .copied()
-            .collect();
+            .iter()
+            .filter(|(id, label)| id == label)
+            .count();
         // Each silent drone's time since its last heartbeat was sent. A drone never heard is not heard
         // from the start, but counts as silent only once the run is longer than the contact time.
         let longest = self
@@ -314,7 +317,7 @@ impl Sim {
         out.extend_from_slice(&[
             heard as f32,
             sc.fleet.count as f32,
-            groups.len() as f32,
+            groups as f32,
             (longest as f64 * DT) as f32,
             sc.antenna_m(now) as f32,
         ]);
@@ -609,6 +612,32 @@ mod tests {
         // The one-way pair is cut by the script, though it is not linked either way: the flag is
         // the script's state, not a reading of the radio's.
         assert!(links.cut(0, 3) && !links.up(3, 0));
+        // A cut row keeps the radio's direction bits, though no traffic crosses it: (0, 4) and
+        // (1, 4) read 1 | 2 | 8, up both ways and not linked. A drawer keys on 8 before 1 | 2.
+        let mut cut_rows = 0;
+        for x in out
+            .chunks(RADIO_LINK_STRIDE)
+            .filter(|x| x[4] as u8 & 8 != 0)
+        {
+            let (a, b) = (x[0] as usize, x[1] as usize);
+            let radio = u8::from(links.up(a, b)) | u8::from(links.up(b, a)) << 1;
+            assert_eq!(x[4] as u8 & 3, radio, "({a}, {b})");
+            assert!(!links.linked(a, b), "({a}, {b}) carries nothing");
+            cut_rows += 1;
+        }
+        assert_eq!(cut_rows, 3);
+        // Weak means strictly below the threshold: at exactly it, a link is not weak. The ramp is
+        // set so the threshold equals the weaker direction's SINR bit for bit (13 + (s − 13) = s,
+        // both steps exact).
+        let links = cache(&r, &[(121.0, 0.0)], &[]);
+        let s = links.sinr_db(1, 0, &r);
+        let at = RadioParams {
+            ramp_db: s - r.sinr_up_db(),
+            ..r.clone()
+        };
+        assert_eq!(at.weak_below_db(), s);
+        radio_link_rows(&links, &at, &mut out);
+        assert_eq!(out[4], 3.0, "{s} dB is not below {} dB", at.weak_below_db());
         // A quiet station (10 dBm: 120 − L down to a drone, 137 − L up from it) gives the reverse.
         // - Drone 1, 110 dB east: 27 dB up only.
         // - Drone 2, 121 dB north: 16 dB up only, weak.
