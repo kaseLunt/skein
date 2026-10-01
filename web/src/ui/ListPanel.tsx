@@ -1,4 +1,4 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { flyTo } from '../scene/CameraRig';
@@ -9,7 +9,7 @@ import { sameSelection, selectionKey } from '../state/selection';
 import { type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { SearchIcon } from './icons';
-import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, trackModel } from './lists';
+import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, focusAfter, isGhost, trackModel } from './lists';
 import { filterGroups } from './search';
 import { SymbolGlyph } from './SymbolGlyph';
 import { numberIndex } from './trackNames';
@@ -94,8 +94,9 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const pending = current.lens !== lensKey;
   const model = pending ? EMPTY : current.model;
   const groups = filterGroups(model.groups, query);
-  const found = groups.reduce((n, g) => n + g.rows.length, 0);
   const rows = groups.flatMap((g) => g.rows);
+  // The header counts the panel's entities: Truth's ghosts ("Not in the picture") are no tracks (review m-6).
+  const found = rows.filter((r) => !isGhost(r)).length;
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
   const selectedKey = rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
@@ -104,6 +105,55 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   useEffect(() => {
     body.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [selection]);
+
+  // The ring on the map (R8): the entity of the row the operator moved to last, by the pointer or the keyboard; when the
+  // pointer leaves, the focused row's (review m-3); else none.
+  const rowsNow = useRef<ListRow[]>(rows);
+  const pointer = useRef<string | null>(null);
+  const lead = useRef<'pointer' | 'focus'>('focus');
+  // The row with the keyboard focus: its key, its place among the rows, and its element (review I-2).
+  const focused = useRef<{ key: string; index: number; el: HTMLElement } | null>(null);
+  const ring = () => {
+    const of = (key: string | null | undefined) => (key ? (rowsNow.current.find((r) => r.key === key)?.select ?? null) : null);
+    const [p, f] = [of(pointer.current), of(focused.current?.key)];
+    useStore.getState().setHover(lead.current === 'pointer' ? (p ?? f) : (f ?? p));
+  };
+  // After every change to the rows: a focused row that moved to another group was mounted again there, and the focus
+  // fell to the page. It goes back to that row, else to the row now in its place, else to the list itself. Then the ring
+  // follows what stands now, so a row gone (a search, a drop) takes its ring off the map.
+  useLayoutEffect(() => {
+    rowsNow.current = rows;
+    const f = focused.current;
+    const fell = document.activeElement === null || document.activeElement === document.body;
+    if (f && !f.el.isConnected && fell) {
+      const to = focusAfter(rows.map((r) => r.key), f.key, f.index);
+      const el = to === null ? null : body.current?.querySelector<HTMLElement>(`.list-row[data-key="${to}"]`);
+      if (el) el.focus();
+      else {
+        focused.current = null;
+        body.current?.focus();
+      }
+    }
+    ring();
+  });
+  const onFocusRow = (row: ListRow, el: HTMLElement) => {
+    focused.current = { key: row.key, index: rows.findIndex((r) => r.key === row.key), el };
+    lead.current = 'focus';
+    setActive(row.key);
+    ring();
+  };
+  const onBlurRow = (e: FocusEvent<HTMLElement>) => {
+    const to = e.relatedTarget;
+    // To another row: its focus moves the ring, in one step and one frame (review m-2).
+    if (to instanceof HTMLElement && to.classList.contains('list-row') && body.current?.contains(to)) return;
+    const el = e.currentTarget;
+    // Left for good once the row still stands a frame on; a row mounted again elsewhere is refocused above.
+    requestAnimationFrame(() => {
+      if (focused.current?.el !== el || !el.isConnected) return;
+      focused.current = null;
+      ring();
+    });
+  };
   const title = TITLES[panel];
   return (
     <section className="list-slot" data-testid="list-slot" data-panel={panel} data-lens={lens} aria-label={title}>
@@ -142,6 +192,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
         role="listbox"
         aria-label={title}
         aria-busy={pending || undefined}
+        tabIndex={-1}
         onKeyDown={(e) => moveFocusIn(e.currentTarget, '.list-row', e)}
       >
         {groups.map((g) => (
@@ -151,7 +202,19 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
               {g.title} <span>{g.rows.length}</span>
             </h3>
             {g.rows.map((r) => (
-              <Row key={r.key} row={r} selected={r.key === selectedKey} tabStop={r.key === tabStop} onFocus={setActive} />
+              <Row
+                key={r.key}
+                row={r}
+                selected={r.key === selectedKey}
+                tabStop={r.key === tabStop}
+                onFocus={onFocusRow}
+                onBlur={onBlurRow}
+                onPointer={(over) => {
+                  pointer.current = over ? r.key : null;
+                  lead.current = over ? 'pointer' : 'focus';
+                  ring();
+                }}
+              />
             ))}
           </div>
         ))}
@@ -161,22 +224,26 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   );
 }
 
-/** A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox. */
-function Row({ row, selected, tabStop, onFocus }: { row: ListRow; selected: boolean; tabStop: boolean; onFocus: (key: string) => void }) {
+/**
+ * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
+ * a click, Enter or Space selects it and flies to it. Space stops here, so it does not also play or pause (review m-1).
+ */
+function Row({
+  row,
+  selected,
+  tabStop,
+  onFocus,
+  onBlur,
+  onPointer,
+}: {
+  row: ListRow;
+  selected: boolean;
+  tabStop: boolean;
+  onFocus: (row: ListRow, el: HTMLElement) => void;
+  onBlur: (e: FocusEvent<HTMLElement>) => void;
+  onPointer: (over: boolean) => void;
+}) {
   const select = useStore((s) => s.select);
-  const setHover = useStore((s) => s.setHover);
-  // A row that leaves (a search, a regrouping, the list closing) takes its ring off the map: no pointer will leave it.
-  const target = useRef(row.select);
-  useEffect(() => {
-    target.current = row.select;
-  });
-  useEffect(
-    () => () => {
-      const hover = useStore.getState().hover;
-      if (target.current && hover && sameSelection(target.current, hover)) useStore.getState().setHover(null);
-    },
-    [],
-  );
   return (
     <button
       type="button"
@@ -190,18 +257,19 @@ function Row({ row, selected, tabStop, onFocus }: { row: ListRow; selected: bool
         if (row.select) select(row.select);
         flyTo(row.select ? { kind: 'selection' } : row.go);
       }}
-      onPointerEnter={() => setHover(row.select)}
-      onPointerLeave={() => setHover(null)}
-      onFocus={() => {
-        onFocus(row.key);
-        setHover(row.select);
+      onKeyDown={(e) => {
+        // The listbox's own key (ARIA): the button's Space activates it, a click; play and pause stay with the page.
+        if (e.key === ' ') e.stopPropagation();
       }}
-      onBlur={() => setHover(null)}
+      onPointerEnter={() => onPointer(true)}
+      onPointerLeave={() => onPointer(false)}
+      onFocus={(e) => onFocus(row, e.currentTarget)}
+      onBlur={onBlur}
     >
       <RowMark icon={row.icon} />
       <span className={row.mono ? 'name mono' : 'name'}>{row.name}</span>
       <span className={row.attention ? 'status attention' : 'status'}>{row.status}</span>
-      {row.truth !== null && <span className="truth">{row.truth}</span>}
+      {row.truth !== null && <span className="evaluator">{row.truth}</span>}
       <span className="aside">{row.aside}</span>
     </button>
   );

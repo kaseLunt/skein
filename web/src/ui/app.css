@@ -171,7 +171,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .list-row[aria-selected='true'] { background: var(--panel-raised); box-shadow: inset var(--line-rule) 0 0 var(--selection); }
 .list-row .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .list-row .status.attention { color: var(--attention); }
-.list-row .aside, .list-row .truth { font-size: 12px; line-height: 16px; color: var(--muted); }
+/* The age, and Truth's evaluator column (`V4` or a dash). */
+.list-row .aside, .list-row .evaluator { font-size: 12px; line-height: 16px; color: var(--muted); }
 .list-note { margin: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ramp set on the element. */
 .glyph.friendly { color: var(--friendly); }

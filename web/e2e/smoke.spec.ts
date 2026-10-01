@@ -2945,10 +2945,11 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8)', async ({ page }) => {
-  // About 54.0 s here at its slowest of three (50.5–54.0 s, one worker, CPU at 26–84 %): the load and one seek, then
-  // flies and drags in a paused scene, each drag settled, the Tracks list (about 6 s: a hover and its still window, a
-  // click's fly, a search, the arrows), a switch to 3D and a fly there, and five still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(54_000)));
+  // About 64.2 s here at its slowest of three (62.8–64.2 s, one worker, CPU at 23–84 %): the load and one seek, then
+  // flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a hover and its still window, a
+  // click's fly, a search, the arrows, a regroup and back, Space), a switch to 3D and a fly there, the list scrolled in a
+  // short window (about 5.5 s), and six still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(64_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3061,6 +3062,13 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(0);
   expect((await rows.first().boundingBox())!.height).toBe(28);
   expect(await slot.locator('.list-group h3').first().textContent()).toMatch(/^(Needs attention|Held|Not yet held) \d+$/);
+  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`.
+  const agree = async () => {
+    const hud = Number(/^(\d+)\//.exec((await page.getByTestId('custody').innerText()).trim())?.[1]);
+    const statuses = await slot.locator('.list-row .status').allTextContents();
+    return { hud, list: statuses.filter((t) => t !== 'unheld').length };
+  };
+  await expect.poll(async () => { const a = await agree(); return a.hud === a.list && a.hud > 0; }, poll).toBe(true);
   // Hover: a ring on the map, nothing selected. It draws its frame, then nothing more while the list refreshes at 1 Hz.
   const hoverFrom = await framesDrawn(page);
   await rows.first().hover();
@@ -3089,9 +3097,11 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect.poll(trackOffCentre, poll).toBeLessThan(2);
   await expect(slot.locator(`[data-key="${key}"]`)).toHaveAttribute('aria-selected', 'true', poll);
   // `/`, then the identity finds that row; its number does too; Esc clears the search, then the selection.
+  // Typed straight after `/`, with no wait: every key reaches the search, none the view's shortcuts (review m-4).
   await page.keyboard.press('/');
-  await expect(page.getByTestId('list-search')).toBeFocused(poll);
   await page.keyboard.type(`${sel.origin}.${sel.seq}`);
+  await expect(page.getByTestId('list-search')).toBeFocused();
+  await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq}`);
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
   await page.getByTestId('list-search').fill(key.replace('track:', ''));
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
@@ -3099,12 +3109,53 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(page.getByTestId('list-search')).toHaveValue('');
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
-  // The down arrow moves the focus through the rows; Enter selects.
+  // The down arrow moves the focus through the rows; Enter selects. The pointer rests off the list, on the banner, so the
+  // ring follows the keyboard alone.
+  await page.mouse.move(800, 890);
   await rows.first().focus();
   await page.keyboard.press('ArrowDown');
   await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).not.toHaveAttribute('data-selected', 'none', poll);
+  // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's links taken out of a
+  // frame send it to Needs attention, and the frame given back returns it to Held.
+  const moved = (await rows.nth(1).getAttribute('data-key'))!;
+  const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
+  const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
+  const kept = () => page.evaluate(() => ({ focus: document.activeElement?.getAttribute('data-key'), hover: window.__skeinStore.getState().hover }));
+  const startGroup = await groupOf();
+  await page.evaluate(([o, s]) => {
+    const st = window.__skeinStore.getState();
+    const c = st.curr!;
+    const links = c.links.filter((_, i) => {
+      const at = i - (i % 4);
+      return !(c.links[at + 1] === o && c.links[at + 2] === s);
+    });
+    (window as unknown as { __t4Frame: unknown }).__t4Frame = c;
+    st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+  }, [own.origin, own.seq]);
+  await expect.poll(groupOf, poll).toBe('list-group-attention');
+  expect(await kept()).toEqual({ focus: moved, hover: own });
+  await page.evaluate(() => {
+    const st = window.__skeinStore.getState();
+    const c = (window as unknown as { __t4Frame: { stats: object } }).__t4Frame;
+    st.receiveFrame({ ...c, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+  });
+  await expect.poll(groupOf, poll).toBe(startGroup);
+  expect(await kept()).toEqual({ focus: moved, hover: own });
+  // Space on a focused row selects it, as an option of a listbox does, and plays nothing; elsewhere it plays and pauses
+  // (review m-1).
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${own.origin}.${own.seq}`, poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(false);
+  await framesSettled(page);
   // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
   // a pixel or two beyond the map's 2 for the frame's own rounding (review I-2). Then the canvas draws nothing.
   await page.keyboard.press('p');
@@ -3140,6 +3191,26 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   };
   await expect.poll(offCentre3d, poll).toBeLessThan(4);
   expect(await framesWhileStill(page, frame), 'frames paused, once the 3D fly has flown').toBe(0);
+  // A list that overflows (a short window): a scroll asks the canvas for no frame, its group's head sticks at the top, and
+  // a focused row keeps the focus and the ring (review: the scroll check).
+  await page.setViewportSize({ width: 1600, height: 520 });
+  const listBody = slot.locator('.list-body');
+  await expect.poll(() => listBody.evaluate((el) => el.scrollHeight > el.clientHeight + 28), poll).toBe(true);
+  await page.mouse.move(800, 510);
+  await rows.first().focus();
+  const ringed = await kept();
+  await framesSettled(page);
+  const scrollFrom = await framesDrawn(page);
+  await listBody.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect.poll(() => listBody.evaluate((el) => el.scrollTop), poll).toBeGreaterThan(0);
+  const sticky = await listBody.evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    return [...el.querySelectorAll('.list-group h3')].some((h) => Math.abs(h.getBoundingClientRect().top - top) < 0.5);
+  });
+  expect(sticky, "a group's head stands at the top of the scrolled list").toBe(true);
+  expect(await framesWhileStill(page, frame), 'frames paused, the list scrolled').toBe(0);
+  expect((await framesDrawn(page)) - scrollFrom, 'frames the scroll drew').toBe(0);
+  expect(await kept()).toEqual(ringed);
 });
 
 /** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */

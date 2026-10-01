@@ -63,7 +63,8 @@ const SEARCH_MOUNT_FRAMES = 10;
 
 /**
  * `/` (design §5): the open list's search, Tracks when no list is open. At the laptop's size a card in the list slot gives
- * way to it, as its back control does. The search is focused once it has mounted, a frame or two after the panel opens.
+ * way to it, as its back control does. The search is focused at once when it stands open, so the keys typed next reach it
+ * (review m-4), else once it has mounted, a frame or two after the panel opens.
  */
 export function focusListSearch(): void {
   const s = useStore.getState();
@@ -76,7 +77,7 @@ export function focusListSearch(): void {
     if (input) input.focus();
     else if (++frames < SEARCH_MOUNT_FRAMES) requestAnimationFrame(focus);
   };
-  requestAnimationFrame(focus);
+  focus();
 }
 
 /** While the keys list is open only these act: it is a modal dialog (design §5; M1's carried item). */
