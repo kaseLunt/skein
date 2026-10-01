@@ -1,4 +1,5 @@
-import { type Frame, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { holdersOf } from '../scene/holders';
+import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 
 /** The selected track as the track panel shows it, read from the latest engine frame. */
 export interface TrackSnapshot {
@@ -36,16 +37,12 @@ const NONE: TrackSnapshot = { found: false, number: 0, speed: 0, heading: 0, age
 export function trackSnapshot(frame: Frame | null, origin: number, seq: number): TrackSnapshot {
   if (!frame) return NONE;
   const t = frame.tracks;
-  const l = frame.links;
   for (let o = 0; o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
     if (t[o + TRACK.origin] !== origin || t[o + TRACK.seq] !== seq) continue;
-    const holders: string[] = [];
-    const handing: string[] = [];
-    for (let i = 0; i + LINK_STRIDE <= l.length; i += LINK_STRIDE) {
-      if (l[i + LINK.origin] !== origin || l[i + LINK.seq] !== seq) continue;
-      if (l[i + LINK.kind] === 1) handing.push(`D${l[i + LINK.drone]} handing over`);
-      else holders.push(`D${l[i + LINK.drone]}`);
-    }
+    // The one holder rule's partition (`holdersOf`): the custodians, then the drones handing over.
+    const h = holdersOf(frame.links, origin, seq);
+    const holders = h.custody.map((d) => `D${d}`);
+    const handing = h.handover.map((d) => `D${d} handing over`);
     const ve = t[o + TRACK.ve];
     const vn = t[o + TRACK.vn];
     return {

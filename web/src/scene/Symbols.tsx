@@ -6,8 +6,6 @@ import {
   DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
-  LINK,
-  LINK_STRIDE,
   TRACK,
   TRACK_STRIDE,
   VEHICLE,
@@ -21,6 +19,7 @@ import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
+import { heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
@@ -150,12 +149,8 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     }
   }
 
-  // Tracks: held when a custody link reaches them (spec §7.2).
-  s.held.fill(0, 0, c.trackCount);
-  for (let i = 0; i + LINK_STRIDE <= c.links.length; i += LINK_STRIDE) {
-    const t = findTrack(c.tracks, c.trackCount, c.links[i + LINK.origin], c.links[i + LINK.seq]);
-    if (t >= 0) s.held[t] = 1;
-  }
+  // Tracks: held when any custody link reaches them, a handover included (spec §7.2): the one rule (`heldInto`).
+  heldInto(s.held, c.tracks, c.trackCount, c.links);
   for (let i = 0; i < c.trackCount; i++) {
     const o = i * TRACK_STRIDE;
     const age = c.tracks[o + TRACK.age];

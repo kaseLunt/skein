@@ -1,0 +1,40 @@
+import { LINK, LINK_STRIDE } from '../transport/frame';
+import { findTrack } from './linkSegments';
+
+/*
+ * Who holds an operator track: one rule for every view of custody (Task 4 review I-1). The map's symbol and its label
+ * (`Symbols`), the HUD's custody figure (`hudMath`), the track card (`trackSnapshot`) and the lists (`lists`) all read it
+ * here, so no two parts of the display disagree about a track. The links are drone state in every lens (plan departure
+ * 5); under View as, the claims the viewed drone knows.
+ */
+
+/** The drones whose custody links reach a track, by kind, in link order: its custodians, and the drones handing it over. */
+export interface Holders {
+  custody: number[];
+  handover: number[];
+}
+
+/** The drones holding track (origin, seq) by `links`: a link of kind 1 is a drone handing over, any other a custodian. */
+export function holdersOf(links: Float32Array, origin: number, seq: number): Holders {
+  const out: Holders = { custody: [], handover: [] };
+  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
+    if (links[i + LINK.origin] !== origin || links[i + LINK.seq] !== seq) continue;
+    (links[i + LINK.kind] === 1 ? out.handover : out.custody).push(links[i + LINK.drone]);
+  }
+  return out;
+}
+
+/**
+ * Which of `tracks` (its first `count`, ascending by identity, as every frame holds them) are held, 1 in `out`: a track is
+ * held while any custody link reaches it, a drone handing over included. Under make-before-break the drone handing over
+ * still watches until the next custodian has the track (spec §7.2), so the map draws it held, the HUD counts it held and
+ * the list puts it in Held. The one place that rule is written. Allocates nothing.
+ */
+export function heldInto(out: Uint8Array, tracks: Float32Array, count: number, links: Float32Array): Uint8Array {
+  out.fill(0, 0, count);
+  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
+    const t = findTrack(tracks, count, links[i + LINK.origin], links[i + LINK.seq]);
+    if (t >= 0) out[t] = 1;
+  }
+  return out;
+}
