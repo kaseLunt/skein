@@ -143,6 +143,8 @@ impl Arm {
     }
 
     /// How a summary names the arm; `None` for the scenario as written.
+    /// The name records the switches asked for, not what they changed: `--channel radio` on a radio
+    /// scenario, or `--mast off` on one without a mast, is still named.
     pub fn name(&self) -> Option<String> {
         let on = [
             (self.ideal, "ideal"),
