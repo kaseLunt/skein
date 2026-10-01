@@ -1,4 +1,6 @@
-use skein_autonomy::{DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain};
+use skein_autonomy::{
+    CustodyBrain, DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain,
+};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::CellGrid;
 use skein_model::msg::{
@@ -309,4 +311,86 @@ fn the_station_heartbeats_once_a_second_on_its_own_phase() {
     };
     assert_eq!(beats(40), 1);
     assert_eq!(beats(41), 0);
+}
+
+#[test]
+fn heard_station_comes_only_from_station_messages_in_the_inbox() {
+    let w = world();
+    let station = |sent_tick| Message {
+        from: GROUND_STATION,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::PatrolArea {
+            area: w.mission.initial_patrol,
+            seq: 1,
+        },
+    };
+    // Both drone policies heartbeat through `contact::heartbeat`, each with its own contact.
+    let mut patrol = PatrolBrain::new(w.mission.initial_patrol);
+    let mut custody = CustodyBrain::new(&w.mission.grid);
+    let brains: [(&str, &mut dyn DroneAutonomy); 2] =
+        [("patrol", &mut patrol), ("custody", &mut custody)];
+    for (name, brain) in brains {
+        // Drone 7 heartbeats at ticks ≡ 3 mod HEARTBEAT_PERIOD_TICKS.
+        let mut heard = |tick, inbox: &[Message]| {
+            let mut out = Intents::default();
+            brain.decide(&view(&w, tick, 7, Vec2::new(500.0, 500.0), inbox), &mut out);
+            out.outbox
+                .iter()
+                .find_map(|o| match &o.payload {
+                    Payload::Heartbeat(h) => Some(h.heard_station),
+                    _ => None,
+                })
+                .expect("a heartbeat on the drone's phase")
+        };
+        assert_eq!(
+            heard(43, &[]),
+            None,
+            "{name}: nothing heard yet, whatever the tick"
+        );
+        assert_eq!(
+            heard(53, &[station(27)]),
+            Some(27),
+            "{name}: an off-schedule station message, heard in this tick's inbox"
+        );
+        assert_eq!(
+            heard(63, &[]),
+            Some(27),
+            "{name}: nothing heard since: unchanged"
+        );
+    }
+}
+
+#[test]
+fn the_station_never_takes_its_own_heartbeat_for_a_drone() {
+    let w = world();
+    let own = Message {
+        from: GROUND_STATION,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick: 10,
+        payload: Payload::Heartbeat(Heartbeat {
+            pos: Vec3::new(500.0, 500.0, 500.0),
+            vel: Vec3::ZERO,
+            activity: Activity::Idle,
+            held: None,
+            heard_station: None,
+        }),
+    };
+    let mut station = StationBrain::default();
+    let view = StationView {
+        tick: 11,
+        dt: 0.1,
+        inbox: &[own],
+        operator_inputs: &[],
+        map: PublicMap {
+            terrain: &w.terrain,
+            roads: &w.roads,
+        },
+        mission: &w.mission,
+        tracking: &w.tracking,
+    };
+    station.decide(&view, &mut StationIntents::default());
+    assert!(station.fleet().is_empty(), "{:?}", station.fleet());
 }

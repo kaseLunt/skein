@@ -1203,7 +1203,13 @@ mod tests {
     #[test]
     fn heartbeats_carry_activity_the_held_slot_and_what_was_heard_from_the_station() {
         let mut s = custody_sim(3);
-        let mut checked = 0;
+        // Off-schedule station messages, patrol areas that custody drones ignore, each arriving on
+        // one drone's heartbeat tick: drone 6's at 204, drone 5's at 405, …, drone 1's at 1209.
+        // The station's heartbeats arrive on ticks ≡ 1 mod 10, when none of the six heartbeats.
+        for tick in [203, 404, 605, 806, 1007, 1208] {
+            let input = area(600.0, 600.0);
+            s.schedule(ScheduledInput { tick, input }).unwrap();
+        }
         // The slot as the drone's own duty and track estimate give it after its decision, which
         // nothing after its heartbeat changes.
         let own_held = |d: &DroneSlot| match &d.brain {
@@ -1214,36 +1220,59 @@ mod tests {
             }),
             DroneBrain::Patrol(_) => None,
         };
-        for _ in 0..1200 {
+        // The station's message count, and the newest tick it sent on.
+        let (mut station_sent, mut station_newest) = (0, None);
+        type Sent = (
+            NodeId,
+            u64,
+            Activity,
+            Option<SlotId>,
+            Option<Held>,
+            Option<u64>,
+        );
+        let mut sent: Vec<Sent> = Vec::new();
+        let (ticks, mut checked) = (2400, 0);
+        for _ in 0..ticks {
             s.step();
             let t = s.tick();
-            // The drones whose heartbeat went out this tick; the station has it after the next step.
-            let sent: Vec<(NodeId, Activity, Option<SlotId>, Option<Held>)> = s
-                .drones()
-                .iter()
-                .filter(|d| (t + u64::from(d.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS))
-                .map(|d| (d.id, d.record.activity, d.record.slot, own_held(d)))
-                .collect();
-            s.step();
-            for (id, activity, slot, held) in sent {
+            // Last tick's heartbeats, which the station received in this step.
+            for (id, at, activity, slot, held, newest) in std::mem::take(&mut sent) {
                 let e = s.station_fleet()[&id];
                 assert_eq!(
                     (e.reported_tick, e.activity, e.held.map(|h| h.slot)),
-                    (t, activity, slot)
+                    (at, activity, slot)
                 );
-                assert_eq!(e.held, held, "{id} at {t}");
-                // After the station's first heartbeat, a drone has always heard it within 11 ticks.
+                assert_eq!(e.held, held, "{id} at {at}");
+                // The ideal channel delivers every station message the tick after it is sent, so
+                // a heartbeat reports the newest one sent before it: from the station's first
+                // heartbeat on, strictly earlier and at most a heartbeat period old.
+                assert_eq!(e.heard_station, newest, "{id} at {at}");
                 assert!(
-                    t <= HEARTBEAT_PERIOD_TICKS + 1
+                    at <= HEARTBEAT_PERIOD_TICKS
                         || e.heard_station
-                            .is_some_and(|h| t - h <= HEARTBEAT_PERIOD_TICKS + 1),
-                    "{id}: {:?}",
+                            .is_some_and(|h| h < at && at - h <= HEARTBEAT_PERIOD_TICKS),
+                    "{id} at {at}: {:?}",
                     e.heard_station
                 );
                 checked += 1;
             }
+            // This tick's heartbeats, on odd and even ticks alike.
+            sent = s
+                .drones()
+                .iter()
+                .filter(|d| (t + u64::from(d.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS))
+                .map(|d| {
+                    let r = &d.record;
+                    (d.id, t, r.activity, r.slot, own_held(d), station_newest)
+                })
+                .collect();
+            if s.metrics().sent_by_node[0] > station_sent {
+                station_sent = s.metrics().sent_by_node[0];
+                station_newest = Some(t);
+            }
         }
-        assert!(checked > 500);
+        let every = s.drones().len() as u64 * ticks / HEARTBEAT_PERIOD_TICKS;
+        assert_eq!(checked, every, "every drone's heartbeats");
     }
 
     #[test]
