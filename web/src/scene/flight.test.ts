@@ -2,7 +2,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, TILT_3D, distanceForMpp } from './cameraMath';
 import { MIN_MPP } from './controls';
-import { MID_TIER_MPP, aimAt, flightScale, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, screenOffset, stageTarget } from './flight';
+import { LIMIT_MARGIN, MID_TIER_MPP, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, scaleAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -155,5 +155,35 @@ describe("a 3D fly's focus level keeps the goal below the camera (review R-1)", 
   test('a goal well below the camera, and a ground point, leave the focus on the ground', () => {
     expect(focusLevel(120, 120 + 250, 500)).toBe(120);
     expect(focusLevel(120, 120, 258)).toBe(120);
+  });
+});
+
+describe("a fly's last scale and 3D distance (review C-1 (a); m-3)", () => {
+  const H = 744;
+
+  test('at its end a fly stands exactly on its scale, never an ulp beside it; between, eased', () => {
+    expect(scaleAt(0.96, MIN_MPP, 1)).toBe(MIN_MPP);
+    expect(scaleAt(15.4, 7.7, 1)).toBe(7.7);
+    expect(scaleAt(15.4, 7.7, 0)).toBe(15.4);
+    const half = scaleAt(15.4, 7.7, 0.5);
+    expect(half).toBeGreaterThan(7.7);
+    expect(half).toBeLessThan(15.4);
+  });
+
+  test("its 3D distance is its scale's, kept LIMIT_MARGIN inside the orbit's limits, where the controls never clamp it", () => {
+    const [near, far] = [distanceForMpp(MIN_MPP, H), distanceForMpp(19.768, H)];
+    expect(LIMIT_MARGIN).toBe(1e-9);
+    // Within the limits, exactly the scale's distance.
+    expect(flyDistance(3.85, H, near, far)).toBe(distanceForMpp(3.85, H));
+    // At the nearest limit (a zoom to MIN_MPP) and an ulp past it, the margin inside: never under the controls' limit.
+    for (const mpp of [MIN_MPP, MIN_MPP * (1 - 2 ** -52), 0.4]) {
+      const d = flyDistance(mpp, H, near, far);
+      expect(d).toBe(near * (1 + LIMIT_MARGIN));
+      expect(d).toBeGreaterThan(near);
+    }
+    // At the farthest, likewise inside.
+    const d = flyDistance(19.768, H, near, far);
+    expect(d).toBe(far * (1 - LIMIT_MARGIN));
+    expect(d).toBeLessThan(far);
   });
 });

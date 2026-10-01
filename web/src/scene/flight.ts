@@ -1,7 +1,7 @@
 import { type Camera, type PerspectiveCamera, Vector3 } from 'three';
 import { tierOf } from '../ui/labels';
 import type { StageRect } from '../ui/layout';
-import { FIT_INSET } from './cameraMath';
+import { FIT_INSET, distanceForMpp, easeOutQuart } from './cameraMath';
 
 /** An operator-requested camera move lasts at most this long, ms, eased out (design §4.12, F33; main §9 rule 8). */
 export const FLY_MS = 400;
@@ -132,4 +132,23 @@ export function groundAtPixel(camera: Camera, x: number, y: number, level: numbe
  */
 export function focusLevel(ground: number, goalU: number, cameraOverFocus: number): number {
   return Math.max(ground, goalU - FOCUS_REACH * cameraOverFocus);
+}
+
+/**
+ * A fly ends this far (relative) inside the orbit's distance limits: the controls' update measures the distance afresh
+ * from the camera's position, and one an ulp past a limit is clamped back, and announced, on every update (review C-1).
+ */
+export const LIMIT_MARGIN = 1e-9;
+
+/** A fly's scale at `t` (0 to 1 of its time), m/px, eased out from `fromMpp`: exactly `toMpp` at its end, never an ulp beside it. */
+export function scaleAt(fromMpp: number, toMpp: number, t: number): number {
+  return t >= 1 ? toMpp : fromMpp * (toMpp / fromMpp) ** easeOutQuart(t);
+}
+
+/**
+ * The 3D camera's distance from its focus for a fly's scale `mpp` on a `height` px canvas: that scale's (`distanceForMpp`),
+ * kept `LIMIT_MARGIN` inside the orbit's `[near, far]`, where its update never clamps it (review C-1).
+ */
+export function flyDistance(mpp: number, height: number, near: number, far: number): number {
+  return Math.min(far * (1 - LIMIT_MARGIN), Math.max(near * (1 + LIMIT_MARGIN), distanceForMpp(mpp, height)));
 }
