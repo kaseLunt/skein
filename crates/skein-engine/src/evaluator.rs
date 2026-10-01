@@ -9,6 +9,11 @@
 //! gate of its associated operator track. That truncates the overconfident tail, so the reported
 //! NEES is conditioned on custody and biased low. The samples left out are the sample ticks
 //! without custody, so the truncated share is bounded by 1 − custody fraction.
+//!
+//! Contact and age (M2 spec §13): after every tick it also samples whether the station hears each
+//! drone (`mesh_contact`), how old the station's picture is (`picture_age`, Age of Information) and
+//! the custody held per 10 s (`custody_by_10s`). All are integer counts in the state, so they
+//! survive a snapshot.
 
 use serde::{Deserialize, Serialize};
 use skein_autonomy::Track;
@@ -79,6 +84,12 @@ pub const CROWDED_M: f64 = 100.0;
 /// Upper edges of the age (s) and position-error (m) histogram bins; a last bin holds the rest.
 pub const AGE_EDGES_S: [f64; 6] = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0];
 pub const ERROR_EDGES_M: [f64; 6] = [5.0, 10.0, 20.0, 50.0, 100.0, 200.0];
+/// Ages at or above this many ticks (60 s) share `AgeCounts`' last bin: a percentile that falls
+/// there is not reported, while the mean and the maximum stay exact.
+pub const AOI_CAP_TICKS: u64 = 600;
+/// Custody over time is binned by this many ticks (10 s; M2 spec §13): bin `b` covers ticks
+/// `100·b + 1 ..= 100·(b + 1)`, and the last bin the ticks run so far.
+pub const SERIES_BIN_TICKS: u64 = 100;
 
 /// Churn windows (the churn investigation, `docs/perf/m2a/custody-churn-investigation.md`), over
 /// `gap`, the ticks since the same track's previous transfer:
@@ -252,6 +263,72 @@ impl Histogram {
     }
 }
 
+/// Ages in whole ticks. `counts[a]` holds the samples `a` ticks old, and the last bin every age of
+/// at least `AOI_CAP_TICKS`; `samples`, `sum` and `max` stay exact whatever the cap. Integer counts
+/// only, so the summary is the same however the samples were split across a snapshot.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct AgeCounts {
+    counts: Vec<u64>,
+    samples: u64,
+    sum: u64,
+    max: u64,
+}
+
+impl AgeCounts {
+    /// Account one sample `ticks` old.
+    pub fn add(&mut self, ticks: u64) {
+        if self.counts.is_empty() {
+            self.counts = vec![0; AOI_CAP_TICKS as usize + 1];
+        }
+        self.counts[ticks.min(AOI_CAP_TICKS) as usize] += 1;
+        (self.samples, self.sum, self.max) =
+            (self.samples + 1, self.sum + ticks, self.max.max(ticks));
+    }
+
+    /// The samples in seconds at `dt` s per tick. The 95th percentile is the nearest rank: the
+    /// smallest age with at least ⌈0.95·n⌉ of the n samples at or below it.
+    pub fn summary(&self, dt: f64) -> AgeSummary {
+        let n = self.samples;
+        let (need, mut seen) = ((n * 95).div_ceil(100), 0);
+        let p95 = self.counts.iter().position(|&c| {
+            seen += c;
+            seen >= need
+        });
+        AgeSummary {
+            samples: n,
+            mean_s: (n > 0).then(|| self.sum as f64 / n as f64 * dt),
+            p95_s: p95
+                .filter(|&a| n > 0 && (a as u64) < AOI_CAP_TICKS)
+                .map(|a| a as f64 * dt),
+            max_s: (n > 0).then_some(self.max as f64 * dt),
+        }
+    }
+}
+
+/// Age of Information (Kaul, Yates & Gruteser 2012) over one kind of report: at each sample, the
+/// time since the newest report the station holds was generated, s. `mean_s` and `max_s` are exact;
+/// `p95_s` is the nearest-rank 95th percentile, `None` when it falls at or past `AOI_CAP_TICKS`
+/// (60 s). All three are `None` with no samples.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct AgeSummary {
+    pub samples: u64,
+    pub mean_s: Option<f64>,
+    pub p95_s: Option<f64>,
+    pub max_s: Option<f64>,
+}
+
+/// How old the station's picture is, sampled after every tick (M2 spec §13):
+/// - `track`: per operator track, the time since its newest contributing measurement
+///   (`now − meas_tick`), one sample per track per tick;
+/// - `heartbeat`: per drone, the time since the newest heartbeat the station has received from it
+///   was sent (`now − reported_tick`), or since the run began while none has arrived, one sample
+///   per drone per tick.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct PictureAge {
+    pub track: AgeSummary,
+    pub heartbeat: AgeSummary,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Evaluator {
     ticks: u64,
@@ -266,6 +343,15 @@ pub struct Evaluator {
     error: Histogram,
     age: Histogram,
     churn: Churn,
+    /// Drone-ticks the station heard each drone by its contact rule, out of `drone_ticks`.
+    heard_ticks: u64,
+    drone_ticks: u64,
+    /// Ages of the operator tracks' newest measurements and of the drones' newest heartbeats, in
+    /// ticks, one sample per track or drone per tick (`PictureAge`).
+    track_aoi: AgeCounts,
+    heartbeat_aoi: AgeCounts,
+    /// Vehicle-ticks held under the custody rule per `SERIES_BIN_TICKS` from tick 1.
+    held_by_bin: Vec<u64>,
 }
 
 impl Default for CustodyRule {
@@ -352,6 +438,11 @@ impl Evaluator {
             }
         }
         let pairs = Self::pairs(self.rule, tick, dt, truth, picture);
+        let bin = (tick.saturating_sub(1) / SERIES_BIN_TICKS) as usize;
+        if self.held_by_bin.len() <= bin {
+            self.held_by_bin.resize(bin + 1, 0);
+        }
+        self.held_by_bin[bin] += pairs.iter().filter(|p| p.is_some()).count() as u64;
         for (v, rec) in self.vehicles.iter_mut().enumerate() {
             let now = truth[v];
             if now.in_area && rec.first_in_area_tick.is_none() {
@@ -421,9 +512,43 @@ impl Evaluator {
         for t in picture {
             self.age
                 .add(&AGE_EDGES_S, tick.saturating_sub(t.meas_tick) as f64 * dt);
+            self.track_aoi.add(tick.saturating_sub(t.meas_tick));
         }
         self.last_vehicle
             .retain(|id, _| picture.binary_search_by(|t| t.id.cmp(id)).is_ok());
+    }
+
+    /// Account one tick of the station's contact (M2 spec §13). `heartbeat_ages[i]` is the age in
+    /// ticks of the newest heartbeat the station holds from drone i + 1, counted from when it was
+    /// sent (the tick itself if none has arrived); `heard` is how many drones it hears by its
+    /// contact rule (§7.2).
+    pub fn contact(&mut self, heartbeat_ages: &[u64], heard: u64) {
+        heartbeat_ages
+            .iter()
+            .for_each(|&a| self.heartbeat_aoi.add(a));
+        self.drone_ticks += heartbeat_ages.len() as u64;
+        self.heard_ticks += heard;
+    }
+
+    /// The share of vehicles held in each `SERIES_BIN_TICKS` bin: its held vehicle-ticks over the
+    /// vehicles times the ticks it has run so far (a full 100 but for the last).
+    fn custody_series(&self) -> Vec<f64> {
+        let v = self.vehicles.len() as f64;
+        self.held_by_bin
+            .iter()
+            .enumerate()
+            .map(|(b, &held)| {
+                let ticks = self
+                    .ticks
+                    .saturating_sub(b as u64 * SERIES_BIN_TICKS)
+                    .min(SERIES_BIN_TICKS);
+                if ticks == 0 || v == 0.0 {
+                    0.0
+                } else {
+                    held as f64 / (v * ticks as f64)
+                }
+            })
+            .collect()
     }
 
     /// The results as reported by `skein run` (spec §6.8).
@@ -488,6 +613,13 @@ impl Evaluator {
             churn: self
                 .churn
                 .summary(self.vehicles.iter().map(|v| v.held_ticks).sum(), dt),
+            mesh_contact: (self.drone_ticks > 0)
+                .then(|| self.heard_ticks as f64 / self.drone_ticks as f64),
+            picture_age: PictureAge {
+                track: self.track_aoi.summary(dt),
+                heartbeat: self.heartbeat_aoi.summary(dt),
+            },
+            custody_by_10s: self.custody_series(),
             vehicles,
         }
     }
@@ -600,6 +732,14 @@ pub struct Evaluation {
     /// Age of every operator track since its last contributing measurement, s.
     pub track_age_s: HistogramSummary,
     pub churn: ChurnSummary,
+    /// Drone-seconds the station heard (M2 spec §7.2: the drone's newest heartbeat at most
+    /// `radio.contact_s` old) over drone-seconds, sampled after every tick; `None` before a tick.
+    pub mesh_contact: Option<f64>,
+    /// Age of Information of the operator tracks and of the drones' heartbeats, s.
+    pub picture_age: PictureAge,
+    /// The share of vehicles in custody per 10 s (`SERIES_BIN_TICKS`), from tick 1; the last bin
+    /// covers the ticks run so far.
+    pub custody_by_10s: Vec<f64>,
     pub vehicles: Vec<VehicleSummary>,
 }
 
@@ -1138,6 +1278,96 @@ mod tests {
         c.rename(t2, t3);
         c.rename(t1, t2);
         assert_eq!(c.last.keys().copied().collect::<Vec<_>>(), vec![t2]);
+    }
+
+    #[test]
+    fn age_counts_give_the_mean_the_95th_percentile_and_the_max() {
+        let mut a = AgeCounts::default();
+        for t in 1..=100 {
+            a.add(t);
+        }
+        let s = a.summary(DT);
+        assert_eq!(s.samples, 100);
+        assert!((s.mean_s.unwrap() - 5.05).abs() < 1e-12);
+        assert_eq!((s.p95_s, s.max_s), (Some(9.5), Some(10.0)));
+        a.add(5000);
+        assert_eq!(a.summary(DT).max_s, Some(500.0));
+        let mut late = AgeCounts::default();
+        late.add(AOI_CAP_TICKS);
+        assert_eq!(
+            late.summary(DT).p95_s,
+            None,
+            "at or past the cap it is no percentile"
+        );
+        assert_eq!(AgeCounts::default().summary(DT).mean_s, None);
+    }
+
+    #[test]
+    fn picture_age_samples_each_track_and_drone_and_mesh_contact_counts_drone_ticks_heard() {
+        let mut ev = Evaluator::new(1);
+        let s = ev.summary(DT);
+        assert_eq!((s.mesh_contact, s.picture_age.track.samples), (None, 0));
+        assert_eq!(s.custody_by_10s, Vec::<f64>::new());
+        // At tick 100: tracks last measured 5 and 100 ticks ago; drones heard 3 and 7 ticks ago,
+        // one heard by the contact rule.
+        let picture = [
+            track(id(1, 0), Vec2::new(103.0, 0.0), Vec2::ZERO, 95),
+            track(id(2, 0), Vec2::new(5000.0, 0.0), Vec2::ZERO, 0),
+        ];
+        ev.update(100, DT, &[truth(100.0, 0.0)], &picture, &[false]);
+        ev.contact(&[3, 7], 1);
+        // At tick 101: a third drone never heard (its age is the tick), and none heard.
+        ev.update(101, DT, &[truth(100.0, 0.0)], &picture, &[false]);
+        ev.contact(&[4, 8, 101], 0);
+        // At 1 s a tick, so that the ages read in whole ticks.
+        let s = ev.summary(1.0);
+        assert_eq!(s.mesh_contact, Some(0.2));
+        let (t, h) = (&s.picture_age.track, &s.picture_age.heartbeat);
+        // Track ages 5, 100, 6, 101 ticks; heartbeat ages 3, 7, 4, 8, 101.
+        assert_eq!(
+            (t.samples, t.mean_s, t.p95_s, t.max_s),
+            (4, Some(53.0), Some(101.0), Some(101.0))
+        );
+        assert_eq!(
+            (h.samples, h.mean_s, h.p95_s, h.max_s),
+            (5, Some(24.6), Some(101.0), Some(101.0))
+        );
+        assert_eq!(ev.summary(DT).picture_age.track.mean_s, Some(53.0 * DT));
+        // The 95th percentile is the nearest rank, ⌈0.95·n⌉: the 19th of 20 samples, the 20th of 21.
+        let mut a = AgeCounts::default();
+        (1..=20).for_each(|t| a.add(t));
+        assert_eq!(a.summary(1.0).p95_s, Some(19.0));
+        a.add(21);
+        assert_eq!(a.summary(1.0).p95_s, Some(20.0));
+        // Below the cap the percentile is reported; at or past it, not.
+        let mut a = AgeCounts::default();
+        a.add(AOI_CAP_TICKS - 1);
+        assert_eq!(a.summary(1.0).p95_s, Some((AOI_CAP_TICKS - 1) as f64));
+        a.add(AOI_CAP_TICKS + 1);
+        assert_eq!(a.summary(1.0).p95_s, None);
+        assert_eq!(a.summary(1.0).max_s, Some((AOI_CAP_TICKS + 1) as f64));
+    }
+
+    #[test]
+    fn custody_over_time_bins_from_tick_one_and_the_last_bin_covers_the_ticks_run() {
+        // One vehicle, held on ticks 1–100, 151–160, 201–225 and 301, and not otherwise. Bin b
+        // covers ticks 100·b + 1 to 100·(b + 1).
+        let mut ev = Evaluator::new(1);
+        let v = [truth(100.0, 0.0)];
+        let step = |ev: &mut Evaluator, tick: u64| {
+            let held = [1..=100, 151..=160, 201..=225, 301..=301]
+                .iter()
+                .any(|r| r.contains(&tick));
+            let at = if held { 100.0 } else { 5000.0 };
+            let picture = [track(id(1, 0), Vec2::new(at, 0.0), Vec2::ZERO, tick)];
+            ev.update(tick, DT, &v, &picture, &[false]);
+        };
+        (1..=250).for_each(|t| step(&mut ev, t));
+        // The third bin has run 50 ticks, 25 of them held.
+        assert_eq!(ev.summary(DT).custody_by_10s, vec![1.0, 0.1, 0.5]);
+        (251..=301).for_each(|t| step(&mut ev, t));
+        // Tick 301 opens a fourth bin of one tick, held.
+        assert_eq!(ev.summary(DT).custody_by_10s, vec![1.0, 0.1, 0.25, 1.0]);
     }
 
     #[test]

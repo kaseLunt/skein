@@ -11,6 +11,7 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::station::Contact;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
@@ -221,6 +222,9 @@ pub struct Sim {
     picture_before: Vec<TrackId>,
     /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
     positions: Vec<Vec3>,
+    /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
+    /// refilled every tick.
+    heartbeat_ages: Vec<u64>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -312,6 +316,7 @@ impl Sim {
             vehicle_truth: Vec::with_capacity(vehicle_count),
             picture_before: Vec::new(),
             positions: Vec::new(),
+            heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -638,6 +643,20 @@ impl Sim {
             st.station.picture(),
             &self.detected,
         );
+        // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
+        let contact = TrackingParams::ticks(sc.radio.contact_s, DT);
+        self.heartbeat_ages.clear();
+        let mut heard = 0;
+        for d in &st.drones {
+            match st.station.fleet().get(&d.id) {
+                Some(e) => {
+                    heard += u64::from(e.contact(t, contact) == Contact::Heard);
+                    self.heartbeat_ages.push(t - e.reported_tick);
+                }
+                None => self.heartbeat_ages.push(t),
+            }
+        }
+        st.evaluator.contact(&self.heartbeat_ages, heard);
 
         // Inboxes are consumed.
         for inbox in &mut self.inboxes {
@@ -717,7 +736,7 @@ impl Sim {
 /// flight, link cache and stats), the station's display groups of the drones it does not hear
 /// (`StationBrain::silent_groups`; whether the station hears a drone, `station::Contact`, derives
 /// from `FleetEntry.reported_tick` and is not stored, nor is the groups' link memo) and evaluator
-/// series).
+/// series (custody per 10 s, and the counts behind mesh contact and picture age)).
 const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -1131,6 +1150,18 @@ mod tests {
             b.state.evaluator = Evaluator::new(b.vehicles().len());
         }
         assert!(a.evaluation().custody_fraction > 0.0);
+        let mut wiped = a.state.clone();
+        wiped.evaluator = b.state.evaluator.clone();
+        assert_eq!(wiped, b.state);
+        // The same on the radio channel through a cut, where the evaluator also samples the
+        // station's contact and the heartbeats' ages.
+        let (mut a, mut b) = (Sim::new(cut_world(), 1), Sim::new(cut_world(), 1));
+        for _ in 0..600 {
+            a.step();
+            b.step();
+            b.state.evaluator = Evaluator::new(b.vehicles().len());
+        }
+        assert!(a.evaluation().mesh_contact.unwrap() < 0.9);
         let mut wiped = a.state.clone();
         wiped.evaluator = b.state.evaluator.clone();
         assert_eq!(wiped, b.state);
@@ -2409,6 +2440,107 @@ mod tests {
             );
             assert_eq!(direct.digest(), resumed.digest());
         }
+    }
+
+    #[test]
+    fn custody_over_time_averages_to_the_custody_fraction() {
+        let mut s = custody_sim(1);
+        for _ in 0..1250 {
+            s.step();
+        }
+        let e = s.evaluation();
+        assert_eq!(e.custody_by_10s.len(), 13);
+        let weighted: f64 = e
+            .custody_by_10s
+            .iter()
+            .enumerate()
+            .map(|(b, c)| c * (1250 - 100 * b as u64).min(100) as f64)
+            .sum::<f64>()
+            / 1250.0;
+        assert!(
+            (weighted - e.custody_fraction).abs() < 1e-12,
+            "{weighted} vs {}",
+            e.custody_fraction
+        );
+    }
+
+    /// The cut world with `bench-links`' levers pinned (`radio_world`), so the expectations below
+    /// hold whatever the defaults become.
+    fn pinned_cut_world() -> Arc<ScenarioBundle> {
+        radio_world(|b| b.scenario.link_cuts = vec![cut(vec![5, 6], 20.0, 50.0)])
+    }
+
+    #[test]
+    fn mesh_contact_and_heartbeat_age_follow_the_stations_contact() {
+        let (mut ideal, mut cut_off) = (custody_sim(1), Sim::new(pinned_cut_world(), 1));
+        for _ in 0..600 {
+            ideal.step();
+            cut_off.step();
+        }
+        let (a, b) = (ideal.evaluation(), cut_off.evaluation());
+        assert!(a.mesh_contact.unwrap() > 0.98 && a.picture_age.heartbeat.p95_s.unwrap() <= 1.0);
+        let m = b.mesh_contact.unwrap();
+        assert!((0.80..0.90).contains(&m), "{m}");
+        assert!(b.picture_age.heartbeat.max_s.unwrap() >= 30.0);
+        // Exactly: of 3,600 drone-ticks, the ideal world loses the 39 before the first heartbeats
+        // land (drone i's at tick 11 − i), and the cut world those 39 and the 520 while drones 5 and
+        // 6 are silent, from ticks 246 and 245 until the station hears them at 506 and 505. Their
+        // last reports before the cut, sent at 195 and 194, are 310 ticks old at 505 and 504, and
+        // each of the two takes every age from 1 to 310 once. Every other sample is at most 10
+        // ticks old, so the 5 % above the 95th percentile's rank (180 of 3,600) are the pair's ages
+        // above a, 2·(310 − a) ≤ 180: a = 220 ticks, 22 s.
+        assert_eq!(a.mesh_contact, Some(3561.0 / 3600.0));
+        assert_eq!(b.mesh_contact, Some(3041.0 / 3600.0));
+        let h = &b.picture_age.heartbeat;
+        assert_eq!(
+            (h.samples, h.p95_s, h.max_s),
+            (3600, Some(22.0), Some(31.0))
+        );
+        let h = &a.picture_age.heartbeat;
+        assert_eq!((h.samples, h.p95_s, h.max_s), (3600, Some(1.0), Some(1.0)));
+        // In the ideal world drone i's ages are 1 … 10 − i before its first heartbeat lands (the
+        // tick itself), then cycle 1 … 10 over its other 590 + i ticks: a sum of
+        // 3,245 + i(i + 1)/2 + (10 − i)(11 − i)/2, and 19,681 ticks over the six.
+        assert_eq!(h.mean_s, Some(19681.0 / 3600.0 * DT));
+        // At a 2.5 s contact rule (25 ticks) drones 6 and 5 fall silent at 220 and 221, 25 ticks
+        // earlier each, and are heard again as before.
+        let mut short = Sim::new(
+            radio_world(|b| {
+                b.scenario.link_cuts = vec![cut(vec![5, 6], 20.0, 50.0)];
+                b.scenario.radio.contact_s = 2.5;
+            }),
+            1,
+        );
+        for _ in 0..600 {
+            short.step();
+        }
+        assert_eq!(short.evaluation().mesh_contact, Some(2991.0 / 3600.0));
+        // Before a tick there is no contact to report, and no age.
+        let e = Sim::new(pinned_cut_world(), 1).evaluation();
+        assert_eq!((e.mesh_contact, e.picture_age.heartbeat.samples), (None, 0));
+    }
+
+    #[test]
+    fn contact_ages_and_custody_bins_survive_a_restore_inside_the_cut() {
+        // The snapshot is taken at tick 350, inside the cut and mid-bin, with drones 5 and 6 silent.
+        let mut direct = Sim::new(pinned_cut_world(), 1);
+        for _ in 0..350 {
+            direct.step();
+        }
+        let mut resumed = Sim::new(pinned_cut_world(), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert_eq!(resumed.evaluation(), direct.evaluation());
+        for _ in 0..300 {
+            direct.step();
+            resumed.step();
+        }
+        let (d, r) = (direct.evaluation(), resumed.evaluation());
+        assert_eq!(
+            (&r.mesh_contact, &r.picture_age, &r.custody_by_10s),
+            (&d.mesh_contact, &d.picture_age, &d.custody_by_10s)
+        );
+        assert_eq!(d.custody_by_10s.len(), 7);
+        assert!(d.picture_age.track.samples > 0);
     }
 
     #[test]
