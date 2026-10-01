@@ -2413,6 +2413,29 @@ mod tests {
     }
 
     #[test]
+    fn separately_cut_drones_share_a_group_by_their_reports_not_by_truth() {
+        // Each of 5 and 6 is cut from every other node, each other included: two components in
+        // truth. Their last reports lie within the 3 km Crossing, so the model links them.
+        let world = radio_world(|b| {
+            b.scenario.link_cuts = vec![cut(vec![5], 20.0, 50.0), cut(vec![6], 20.0, 50.0)];
+        });
+        let mut s = Sim::new(world, 1);
+        for _ in 0..250 {
+            s.step();
+        }
+        let links = s.radio().unwrap().links();
+        assert_eq!(
+            (links.component(5), links.component(6)),
+            (5, 6),
+            "truly apart"
+        );
+        assert_eq!(
+            s.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)])
+        );
+    }
+
+    #[test]
     fn a_restored_station_regroups_its_silent_drones_as_the_direct_run_does() {
         let mut direct = Sim::new(cut_world(), 1);
         for _ in 0..260 {
