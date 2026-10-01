@@ -3,6 +3,7 @@
 //! patrol areas (M0), and priority watch areas and high-priority tracks (M1c), which it keeps as
 //! one `MissionIntent` and broadcasts whole whenever it changes.
 
+use crate::ledger::PictureLedger;
 use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
@@ -25,6 +26,9 @@ pub struct StationBrain {
     patrol_seq: u64,
     picture: Perception,
     intent: MissionIntent,
+    /// The operator view's numbers, last measured positions and trails (M1.5 notes §2.1); no
+    /// decision reads it.
+    ledger: PictureLedger,
 }
 
 impl StationBrain {
@@ -45,6 +49,17 @@ impl StationBrain {
     /// The operator's intent as the station last broadcast it.
     pub fn intent(&self) -> &MissionIntent {
         &self.intent
+    }
+
+    /// The operator view's bookkeeping: station numbers, last measured positions and trails.
+    pub fn ledger(&self) -> &PictureLedger {
+        &self.ledger
+    }
+
+    /// Test hook: the engine's `the_ledger_is_bookkeeping_only` clears it after every step.
+    #[doc(hidden)]
+    pub fn clear_ledger(&mut self) {
+        self.ledger = PictureLedger::default();
     }
 
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
@@ -93,6 +108,9 @@ impl StationBrain {
                 payload: Payload::Intent(self.intent.clone()),
             });
         }
+        // Last, and read by nothing above: the operator view's bookkeeping.
+        self.ledger
+            .update(view.tick, self.picture.tracks(), self.picture.renames());
     }
 
     /// High priority follows a track through this step's renames in the operator picture, and

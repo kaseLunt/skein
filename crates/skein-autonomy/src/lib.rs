@@ -6,6 +6,7 @@
 pub mod auction;
 pub mod custody;
 pub mod forecast;
+pub mod ledger;
 pub mod observe;
 pub mod patrol;
 pub mod search;

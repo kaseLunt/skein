@@ -626,8 +626,8 @@ impl Sim {
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
-/// kept apart, as patches).
-const SNAPSHOT_FORMAT: u32 = 5;
+/// kept apart, as patches; 6: M1.5's station ledger: numbers, last measured positions and trails).
+const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -820,6 +820,7 @@ mod tests {
     use super::*;
     use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
+    use skein_autonomy::ledger::PictureLedger;
     use skein_autonomy::search::Coverage;
     use skein_model::geom::Vec2;
     use skein_model::msg::{PatrolArea, SlotId};
@@ -1142,6 +1143,33 @@ mod tests {
         }
         assert!(forward.drones().iter().any(|d| d.record.slot.is_some()));
         assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn the_ledger_is_bookkeeping_only() {
+        // Cleared after every step, the ledger changes nothing else: no decision reads it (M1.5
+        // notes §2.1). Crossing's custody drones, the station's picture, intent and channel, the
+        // metrics and the evaluator all stay equal, tick by tick.
+        let (mut a, mut b) = (custody_sim(2), custody_sim(2));
+        for _ in 0..1500 {
+            a.step();
+            b.step();
+            b.state.station.clear_ledger();
+            // The positive control: the hook clears (a no-op `clear_ledger` would pass the check below).
+            assert!(*b.state.station.ledger() == PictureLedger::default());
+            let mut stripped = a.state.clone();
+            stripped.station.clear_ledger();
+            assert!(
+                stripped == b.state,
+                "tick {}: the runs differ outside the ledger",
+                a.tick()
+            );
+        }
+        assert_eq!(
+            a.state.station.ledger().trail_tick(),
+            1500,
+            "the ledger was kept"
+        );
     }
 
     #[test]
@@ -2032,8 +2060,27 @@ mod tests {
         .unwrap();
         let err = custody_sim(6).load_snapshot(&old).unwrap_err().to_string();
         assert!(
-            err.contains("snapshot format 4 is not supported (expected 5)"),
+            err.contains(&format!(
+                "snapshot format 4 is not supported (expected {SNAPSHOT_FORMAT})"
+            )),
             "{err}"
         );
+        // The previous format had no station ledger: this build's snapshot relabelled to it is refused.
+        let mut older = s.snapshot();
+        assert_eq!(
+            u32::from(older[0]),
+            SNAPSHOT_FORMAT,
+            "the format leads the snapshot, a one-byte postcard varint"
+        );
+        older[0] -= 1;
+        let err = custody_sim(6)
+            .load_snapshot(&older)
+            .unwrap_err()
+            .to_string();
+        let want = format!(
+            "snapshot format {} is not supported (expected {SNAPSHOT_FORMAT})",
+            SNAPSHOT_FORMAT - 1
+        );
+        assert!(err.contains(&want), "{err}");
     }
 }
