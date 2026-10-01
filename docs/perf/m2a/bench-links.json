@@ -1,0 +1,114 @@
+{
+  "scenario": "Valley Watch — Valley of Fire, NV",
+  "at_tick": 3000,
+  "nodes": 51,
+  "pairs": 1275,
+  "culled_pairs_2db": 0,
+  "culled_pairs_0db": 0,
+  "costs": [
+    {
+      "method": "line-of-sight",
+      "step_m": 5.0,
+      "round_ms": 6.500259999999999,
+      "pair_us": 5.098243137254902,
+      "per_tick_ms_at_1s": 0.6500259999999999,
+      "per_tick_ms_at_2s": 0.32501299999999994
+    },
+    {
+      "method": "knife-edge-march",
+      "step_m": 5.0,
+      "round_ms": 8.45196,
+      "pair_us": 6.628988235294117,
+      "per_tick_ms_at_1s": 0.845196,
+      "per_tick_ms_at_2s": 0.422598
+    },
+    {
+      "method": "knife-edge-profile",
+      "step_m": 10.0,
+      "round_ms": 2.4626200000000003,
+      "pair_us": 1.9314666666666669,
+      "per_tick_ms_at_1s": 0.24626200000000004,
+      "per_tick_ms_at_2s": 0.12313100000000002
+    },
+    {
+      "method": "knife-edge-profile",
+      "step_m": 20.0,
+      "round_ms": 1.28002,
+      "pair_us": 1.0039372549019607,
+      "per_tick_ms_at_1s": 0.128002,
+      "per_tick_ms_at_2s": 0.064001
+    }
+  ],
+  "agreement": [
+    {
+      "agl_m": 60.0,
+      "pairs": 17039,
+      "line_of_sight": 0.4535477434121721,
+      "disagreement": 0.014437466987499266
+    },
+    {
+      "agl_m": 150.0,
+      "pairs": 17039,
+      "line_of_sight": 0.8631375080697224,
+      "disagreement": 0.007746933505487412
+    },
+    {
+      "agl_m": 250.0,
+      "pairs": 17039,
+      "line_of_sight": 0.9879687775104172,
+      "disagreement": 0.002054111156758026
+    }
+  ],
+  "coverage": [
+    {
+      "drone_agl_m": 150.0,
+      "antenna_m": 2.0,
+      "share": 0.5001922337562476
+    },
+    {
+      "drone_agl_m": 150.0,
+      "antenna_m": 30.0,
+      "share": 0.5742983467896963
+    },
+    {
+      "drone_agl_m": 150.0,
+      "antenna_m": 60.0,
+      "share": 0.7846020761245674
+    },
+    {
+      "drone_agl_m": 150.0,
+      "antenna_m": 90.0,
+      "share": 0.8221837754709727
+    },
+    {
+      "drone_agl_m": 150.0,
+      "antenna_m": 100.0,
+      "share": 0.8351595540176855
+    },
+    {
+      "drone_agl_m": 250.0,
+      "antenna_m": 2.0,
+      "share": 0.5401768550557478
+    },
+    {
+      "drone_agl_m": 250.0,
+      "antenna_m": 30.0,
+      "share": 0.644559784698193
+    },
+    {
+      "drone_agl_m": 250.0,
+      "antenna_m": 60.0,
+      "share": 0.8804306036139946
+    },
+    {
+      "drone_agl_m": 250.0,
+      "antenna_m": 90.0,
+      "share": 0.9081122645136486
+    },
+    {
+      "drone_agl_m": 250.0,
+      "antenna_m": 100.0,
+      "share": 0.9133986928104575
+    }
+  ]
+}

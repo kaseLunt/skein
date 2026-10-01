@@ -1,0 +1,43 @@
+{
+  "scenario": "Valley Watch — Valley of Fire, NV",
+  "nodes": 51,
+  "pairs": 1275,
+  "rounds": 20,
+  "methods": {
+    "lineOfSight": {
+      "roundMs": 7.260654999999997,
+      "pairUs": 5.694631372549018,
+      "perTickMsAt1s": 0.7260654999999997,
+      "perTickMsAt2s": 0.36303274999999985,
+      "sum": 3444773.0826994684
+    },
+    "knifeEdgeMarch": {
+      "roundMs": 9.97718500000001,
+      "pairUs": 7.825243137254908,
+      "perTickMsAt1s": 0.997718500000001,
+      "perTickMsAt2s": 0.4988592500000005,
+      "sum": 2824450.654814873
+    },
+    "knifeEdgeProfile10": {
+      "roundMs": 4.023140000000012,
+      "pairUs": 3.155403921568637,
+      "perTickMsAt1s": 0.4023140000000012,
+      "perTickMsAt2s": 0.2011570000000006,
+      "sum": 2823795.663452552
+    },
+    "knifeEdgeProfile20": {
+      "roundMs": 2.231950000000006,
+      "pairUs": 1.750549019607848,
+      "perTickMsAt1s": 0.22319500000000062,
+      "perTickMsAt2s": 0.11159750000000031,
+      "sum": 2822433.693765216
+    },
+    "knifeEdgeProfile20Cull0": {
+      "roundMs": 2.204255000000012,
+      "pairUs": 1.7288274509804016,
+      "perTickMsAt1s": 0.2204255000000012,
+      "perTickMsAt2s": 0.1102127500000006,
+      "sum": 2822433.693765216
+    }
+  }
+}
