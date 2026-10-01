@@ -331,7 +331,9 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
  * store as the lens allows. The query numbers the drone's own track 5.1 as the station's T777 (`DroneInfo.numbers`, the
  * station's knowledge). The station's log applies a watch area the drone has not heard of, `777 station log`, over a cell
  * its WHY weighs; the drone's own copy of the intent holds `Drone copy` over another. The poisoned frame gives the drone a
- * sentinel report age in the station's fleet picture, and the station links it to 777.1, numbered with a sentinel.
+ * sentinel report age in the station's fleet picture, and the station links it to 777.1, numbered with a sentinel. The
+ * drone also weighs a slot on 2.7, which the claims it knows give to D9 while the station's links put D3 on it: WHY's
+ * "held by" is the drone's reasoning in every lens, never the station's links (review m-1).
  */
 describe('the drone card shows only what the lens knows (M16; design §5)', () => {
   const box = (name: string, e0: number, priority = 2): MissionArea => ({ name, priority, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
@@ -355,6 +357,8 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
         { Hold: { slot, priority: 1, visibility: 0.72, travel: 1, continuity: 0.05, score: 0.756 } },
         { Search: { cell: 4, priority: 2, staleness_s: 30, travel_cost: 1.2, penalty: 1, score: 0.5 } },
         { Search: { cell: 8, priority: 2, staleness_s: null, travel_cost: 1.4, penalty: 1, score: 0.4 } },
+        // A teammate's slot: drone 2 takes it only by outbidding its holder, D9 by the claims it knows.
+        { Hold: { slot: { track: { origin: 2, seq: 7 }, index: 0 }, priority: 1, visibility: 0.5, travel: 0.9, continuity: 0, score: 0.45 } },
       ],
       chosen: 0,
       claims: [
@@ -379,8 +383,10 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
   const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [box('Drone copy', 4000)], high: [] } } };
   const cardSession = { tickHz: 10, forecast_s: 20, search, scenario: { areas: [box('Scenario', 0, 1)], ground_station: { e: 0, n: 0 } }, terrain };
   /** Drone 2's card as `DronePanel` reads it under `lens`, View as showing `viewDrone`. */
+  // The station's links put drone 3 on 2.7 too, where drone 2's claims say D9 (LINK_STRIDE: drone, origin, seq, kind).
+  const curr = (): Frame => ({ ...poisoned(100), links: new Float32Array([2, 777, 1, 0, 3, 778, 1, 1, 3, 2, 7, 0]) });
   const card = (lens: Lens, viewDrone: number | null, viewResult: DroneViewResult | null = heard) =>
-    droneCard(info, { lens, viewDrone, viewResult, curr: poisoned(100), events: log, pending, coordFormat: 'mgrs' }, cardSession);
+    droneCard(info, { lens, viewDrone, viewResult, curr: curr(), events: log, pending, coordFormat: 'mgrs' }, cardSession);
   const fact = (c: ReturnType<typeof droneCard>, label: string) => c.facts.find((f) => f.label === label)?.value;
 
   test('under View as no station value reaches the card: its tracks by its own identities, the areas it has heard of, no report age', () => {
@@ -392,6 +398,8 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
     expect(c.reason).toBe('Took custody of D5·#1 from D3');
     // Its WHY names a cell by the areas it has heard of: the scenario's and its own copy of the operator's.
     expect(c.options.map((r) => r.what)).toEqual(['hold D5·#1', 'search · cell 4', 'search · Drone copy']);
+    // The teammate's slot, apart, held by the drone the claims it knows name: D9, never the station's D3.
+    expect(c.held.map((r) => [r.what, r.heldBy])).toEqual([['hold D2·#7', 9]]);
     expect(c.claims).toEqual(['D5·#1 → D2 · bid 0.76', 'D2·#7 → D9 · bid 0.60']);
     // Its task from its own record; its place and motion from its query; no report age, the station's fleet picture's.
     expect(c.facts.map((f) => [f.label, f.value])).toEqual([
@@ -420,6 +428,8 @@ describe('the drone card shows only what the lens knows (M16; design §5)', () =
       // The station number of its own track (its query's `numbers`), and the station's applied area over cell 4.
       expect(c.summary).toMatch(/^Holding T777 since T\+00:09/);
       expect(c.options.map((r) => r.what)).toEqual(['hold T777', 'search · 777 station log', 'search · cell 8']);
+      // WHY is the drone's reasoning in every lens: "held by" comes from its claims (D9), not the station's links (D3).
+      expect(c.held.map((r) => [r.what, r.heldBy])).toEqual([['hold D2·#7', 9]]);
       // The task by the one holder rule over the station's links (`holders.ts`), named by the frame's (poisoned) number.
       expect(fact(c, 'Task')).toBe('holding T123456.75');
       // The report's age in the station's fleet picture (a sentinel here), in the header and the facts.
