@@ -1,13 +1,26 @@
 //! Render frames: struct-of-arrays `f32` buffers for the UI. The strides are a contract with
 //! `web/src/transport/frame.ts`. Frames are presentation only and never feed back into the state.
+//!
+//! Each layer is drawn by one lens. The Picture layers (fleet, contact, mesh, the operator tracks
+//! and their trails) are the ground station's knowledge; the Truth layers (drones, vehicles, radio
+//! links) are world truth, for the Truth lens only (M2 spec §9, D1). The custody-link layer still
+//! reads the drones' own records (M1c departure 5); M2 §9 draws Picture's custody links from the
+//! heartbeats instead, which the contact layer's held columns carry. The radio-link, contact and
+//! mesh layers stay out of `frameStrides()` until the M2a UI part adds them with the web app's
+//! strides.
 
 use crate::DT;
+use crate::links::LinkCache;
 use crate::sim::Sim;
 use crate::vehicles;
 use skein_autonomy::Duty;
+use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
 use skein_autonomy::ledger::TRAIL_SAMPLES;
+use skein_autonomy::station::Contact;
+use skein_model::geom::Vec3;
 use skein_model::msg::TrackId;
+use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
 
 /// `e, n, u, heading, speed, activity` (0 idle, 1 patrol, 2 search, 3 custody, 4 handover)
@@ -16,9 +29,57 @@ pub const DRONE_STRIDE: usize = 6;
 /// evaluator counts as holding each one under `CUSTODY_RULE` (−1, −1 when none). Truth: the
 /// Truth lens only.
 pub const VEHICLE_STRIDE: usize = 6;
-/// `id, e, n, u, age_s` — the ground station's picture of its fleet: each drone's last heartbeat,
-/// dead-reckoned to the current tick with the heartbeat's velocity, and the heartbeat's age.
+/// `id, e, n, u, age_s` — the ground station's picture of its fleet, in ascending id: each drone at
+/// the station's position for it (`Sim::picture_position`), its last heartbeat dead-reckoned with
+/// the heartbeat's velocity while the station hears the drone, for at most the contact time
+/// (`radio.contact_s`), then held where that left it while the drone is silent (M2 spec §9); and
+/// the heartbeat's age, s, which runs on. Picture lens.
 pub const FLEET_STRIDE: usize = 5;
+/// `id, contact, activity, held_origin, held_seq, held_kind, group` — the station's knowledge of
+/// each drone it has heard: one row per FLEET row, in the same order. Picture lens: built only
+/// from the station's own state (its fleet entries, its contact rule, its display groups and the
+/// operator picture). Every column is a code, never interpolated, and none chooses a colour: how
+/// silence shows (luminance, a dash, a badge; owner decision OD22) is the UI's.
+/// - `contact`: 0 heard, 1 silent (`station::Contact`).
+/// - `activity`: the last heartbeat's, as `activity_code` codes it.
+/// - `held_origin`, `held_seq`: while the station hears the drone, the operator track nearest the
+///   last heartbeat's held slot within `LINK_MATCH_M`, matched as custody links are
+///   (`Sim::picture_held_track`); else −1, −1. A silent drone's slot is shown only by its report
+///   (`held_kind`, and the card's `held`): its held position is stale while the picture moves on,
+///   so it is never matched, which also keeps M2 §9's custody links to drones the station hears.
+///   After M1.5b, tracks are named by station number (a TRACK column), and the UI maps
+///   `(origin, seq)` through the TRACK rows.
+/// - `held_kind`: 0 no held slot, 1 custody, 2 handing over, as last reported, heard or silent and
+///   whether or not a track matches.
+/// - `group`: a silent drone's display group, labeled by its lowest id (`silent_groups`); 0 when
+///   heard.
+pub const CONTACT_STRIDE: usize = 7;
+/// `a, b, sinr_ab, sinr_ba, flags` — the TRUE radio links: one row for each pair of nodes with a
+/// directed link up, `a < b` by node id (0 is the station), in ascending `(a, b)`. Truth: the Truth
+/// lens only (M2 spec D1); the station knows no link until M2c's neighbour tables. The SINRs are
+/// each direction's over the cached loss, dB, whatever the cuts. `flags` sums:
+/// - 1, a → b up, and 2, b → a up: the radio's state (`LinkCache::up`);
+/// - 4, weak: the weaker up direction below `radio.weak_below_db()`, 19 dB by default (D25);
+/// - 8, cut by a script (`LinkCache::cut`), whatever the radio's state.
+///
+/// A cut row keeps bits 1 and 2, the radio's state, though no traffic crosses it: a drawer keys on
+/// 8 before 1 and 2. Empty on the ideal channel. The bridge flag (§9) is carried to M2b and M2e.
+pub const RADIO_LINK_STRIDE: usize = 5;
+/// `heard, fleet, groups_out, longest_silent_s, station_antenna_m` — one row: the
+/// `Mesh 46/50 · 1 group out` readout and the station's mast. Picture lens: the station's state
+/// and the scenario only.
+/// - `heard`: the drones the station hears (`station::Contact::Heard`).
+/// - `fleet`: N, the scenario's fleet count, not the station's fleet entries, so a drone never
+///   heard counts in N and not in `heard`.
+/// - `groups_out`: the display groups of silent drones (`silent_groups`), counted by their labels,
+///   each its group's lowest member. A drone never heard has no report to group by, so it is in
+///   none.
+/// - `longest_silent_s`: the longest time since a silent drone's last heartbeat was sent, s; 0 when
+///   none is silent. A drone never heard counts from the run's start, once that exceeds the contact
+///   time. The readout's attention at 30 s (M2 spec §9) is the UI's rule, applied to this number.
+/// - `station_antenna_m`: the station's antenna above the ground, m: the mast's once it is up (M1.5
+///   design §4.5's mast-up badge).
+pub const MESH_STRIDE: usize = 5;
 /// `origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number` — the operator
 /// picture: the ground station's tracks in identity order, with the position covariance (m²), the
 /// age since the last contributing measurement (s), 1 when the operator set the track to high
@@ -181,19 +242,137 @@ impl Sim {
         }
     }
 
+    /// The FLEET layer (`FLEET_STRIDE`), for the Picture lens: the station's fleet entries only.
     pub fn write_fleet_picture(&self, out: &mut Vec<f32>) {
         out.clear();
         let now = self.tick();
         for (id, entry) in self.station_fleet() {
-            let age_s = now.saturating_sub(entry.reported_tick) as f64 * DT;
-            let (p, v) = (entry.pos, entry.vel);
+            let p = self.picture_position(entry);
             out.extend_from_slice(&[
                 *id as f32,
-                (p.e + v.e * age_s) as f32,
-                (p.n + v.n * age_s) as f32,
-                (p.u + v.u * age_s) as f32,
-                age_s as f32,
+                p.e as f32,
+                p.n as f32,
+                p.u as f32,
+                (now.saturating_sub(entry.reported_tick) as f64 * DT) as f32,
             ]);
+        }
+    }
+
+    /// The station's position for a drone (main spec §7.4, M2 spec §9): its last report,
+    /// dead-reckoned with the reported velocity for the report's age, at most the contact time.
+    /// The age is counted in whole ticks against the contact rule's own count, so the position moves
+    /// exactly while the station hears the drone, through an age of `contact_ticks`, and holds once
+    /// it is silent. FLEET draws a drone here, and the station's card computes its footprint here.
+    /// Picture lens: the fleet entry and the scenario's contact time only.
+    pub fn picture_position(&self, e: &FleetEntry) -> Vec3 {
+        let age = self.tick().saturating_sub(e.reported_tick);
+        e.pos + e.vel * (age.min(self.contact_ticks()) as f64 * DT)
+    }
+
+    /// The operator track a drone's reported held slot names, while the station hears the drone:
+    /// the one nearest the slot's reported position within `LINK_MATCH_M`, matched as custody links
+    /// are (`operator_track_for`). None while the drone is silent: its held position is stale while
+    /// the picture moves on, so a match could name another vehicle's track. A silent drone's slot
+    /// shows only by its report (M2 spec §9: custody links only to drones the station hears).
+    pub(crate) fn picture_held_track(&self, e: &FleetEntry) -> Option<TrackId> {
+        if e.contact(self.tick(), self.contact_ticks()) == Contact::Silent {
+            return None;
+        }
+        e.held
+            .and_then(|h| self.operator_track_for(h.slot.track, h.pos))
+    }
+
+    /// The CONTACT layer (`CONTACT_STRIDE`), for the Picture lens. It reads the station's fleet
+    /// entries, its contact rule (`FleetEntry::contact` at `contact_ticks`), its display groups and
+    /// the operator picture, never a drone's record or a link.
+    pub fn write_contact(&self, out: &mut Vec<f32>) {
+        out.clear();
+        let (now, contact) = (self.tick(), self.contact_ticks());
+        let groups = self.state.station.silent_groups();
+        for (id, e) in self.station_fleet() {
+            let (origin, seq) = self
+                .picture_held_track(e)
+                .map_or((-1.0, -1.0), |t| (t.origin as f32, t.seq as f32));
+            let kind = e.held.map_or(0.0, |h| if h.handover { 2.0 } else { 1.0 });
+            let silent = e.contact(now, contact) == Contact::Silent;
+            out.extend_from_slice(&[
+                *id as f32,
+                f32::from(u8::from(silent)),
+                f32::from(activity_code(e.activity)),
+                origin,
+                seq,
+                kind,
+                groups.get(id).map_or(0.0, |g| *g as f32),
+            ]);
+        }
+    }
+
+    /// The RADIO_LINK layer (`RADIO_LINK_STRIDE`): world truth, for the Truth lens only (M2 spec
+    /// D1). Empty on the ideal channel.
+    pub fn write_radio_links(&self, out: &mut Vec<f32>) {
+        out.clear();
+        if let Some(c) = self.radio() {
+            radio_link_rows(c.links(), &self.bundle().scenario.radio, out);
+        }
+    }
+
+    /// The MESH row (`MESH_STRIDE`), for the Picture lens. It reads the station's contact with each
+    /// drone `1..=fleet.count` (`Sim::station_contact`, the reading the evaluator's mesh contact
+    /// shares), its display groups, and from the scenario the antenna's schedule; never the drones'
+    /// truth or the evaluator.
+    pub fn write_mesh(&self, out: &mut Vec<f32>) {
+        out.clear();
+        let (now, contact) = (self.tick(), self.contact_ticks());
+        let sc = &self.bundle().scenario;
+        let heard = self.station_contact().filter(|c| c.heard).count();
+        // Each group's label is its lowest member, so each group has exactly one member labeled by
+        // its own id.
+        let groups = self
+            .state
+            .station
+            .silent_groups()
+            .iter()
+            .filter(|(id, label)| id == label)
+            .count();
+        // Each silent drone's time since its last heartbeat was sent. A drone never heard is not heard
+        // from the start, but counts as silent only once the run is longer than the contact time.
+        let longest = self
+            .station_contact()
+            .filter(|c| !c.heard && c.age > contact)
+            .map(|c| c.age)
+            .max()
+            .unwrap_or(0);
+        out.extend_from_slice(&[
+            heard as f32,
+            sc.fleet.count as f32,
+            groups as f32,
+            (longest as f64 * DT) as f32,
+            sc.antenna_m(now) as f32,
+        ]);
+    }
+}
+
+/// The RADIO_LINK rows for `links` (`RADIO_LINK_STRIDE`): world truth.
+fn radio_link_rows(links: &LinkCache, radio: &RadioParams, out: &mut Vec<f32>) {
+    out.clear();
+    let n = links.nodes();
+    for a in 0..n {
+        for b in a + 1..n {
+            let (ab, ba) = (links.up(a, b), links.up(b, a));
+            if !ab && !ba {
+                continue;
+            }
+            let (sab, sba) = (links.sinr_db(a, b, radio), links.sinr_db(b, a, radio));
+            let weakest = match (ab, ba) {
+                (true, true) => sab.min(sba),
+                (true, false) => sab,
+                _ => sba,
+            };
+            let flags = u8::from(ab)
+                | u8::from(ba) << 1
+                | u8::from(weakest < radio.weak_below_db()) << 2
+                | u8::from(links.cut(a, b)) << 3;
+            out.extend_from_slice(&[a as f32, b as f32, sab as f32, sba as f32, f32::from(flags)]);
         }
     }
 }
@@ -201,13 +380,659 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kinematics::Kinematics;
+    use crate::query;
+    use crate::scenario::{LinkCut, MastSpec};
     use crate::sim::Sim;
-    use crate::testworld::test_ridges_bundle;
-    use skein_model::geom::Vec2;
+    use crate::testworld::{crossing_bundle, radio_crossing_bundle, test_ridges_bundle};
+    use skein_model::geom::{Vec2, Vec3};
     use skein_model::mission::MissionArea;
     use skein_model::msg::OperatorInput;
+    use skein_model::radio::{self, RadioParams};
+    use skein_model::terrain::Terrain;
     use skein_model::view::Alternative;
     use std::sync::Arc;
+
+    fn cut_world() -> Sim {
+        Sim::new(
+            Arc::new(radio_crossing_bundle(vec![LinkCut {
+                nodes: vec![5, 6],
+                from_s: 20.0,
+                to_s: 50.0,
+            }])),
+            1,
+        )
+    }
+
+    #[test]
+    fn the_contact_layer_is_station_knowledge_and_a_silent_drone_stops_moving() {
+        let mut s = cut_world();
+        for _ in 0..300 {
+            s.step();
+        }
+        let (mut c, mut f) = (Vec::new(), Vec::new());
+        s.write_contact(&mut c);
+        s.write_fleet_picture(&mut f);
+        assert_eq!(c.len(), 6 * CONTACT_STRIDE);
+        let row = |id: usize| c[(id - 1) * CONTACT_STRIDE..id * CONTACT_STRIDE].to_vec();
+        assert_eq!(
+            (row(5)[1], row(5)[6], row(6)[6], row(1)[1], row(1)[6]),
+            (1.0, 5.0, 5.0, 0.0, 0.0)
+        );
+        // Drone 5 reports flying due north (`vel.e` is exactly 0), so the whole position is compared.
+        let east_north_up = 4 * FLEET_STRIDE + 1..4 * FLEET_STRIDE + 4;
+        let at_300 = f[east_north_up.clone()].to_vec();
+        for _ in 0..100 {
+            s.step();
+        }
+        s.write_fleet_picture(&mut f);
+        assert_eq!(f[east_north_up], at_300, "held after 5 s of dead reckoning");
+    }
+
+    #[test]
+    fn the_mesh_row_reads_heard_over_fleet_groups_out_and_the_antenna() {
+        let mut s = cut_world();
+        for _ in 0..300 {
+            s.step();
+        }
+        let mut m = Vec::new();
+        s.write_mesh(&mut m);
+        assert_eq!(
+            (m.len(), &m[..3], m[4]),
+            (MESH_STRIDE, &[4.0, 6.0, 1.0][..], 2.0)
+        );
+        assert!(m[3] >= 10.0, "silent for {} s", m[3]);
+    }
+
+    #[test]
+    fn radio_links_list_every_up_pair_and_flag_the_cut_ones() {
+        let (mut s, mut l) = (cut_world(), Vec::new());
+        s.step();
+        s.write_radio_links(&mut l);
+        assert_eq!(
+            l.len(),
+            21 * RADIO_LINK_STRIDE,
+            "seven nodes, every pair up"
+        );
+        assert!(
+            l.chunks(RADIO_LINK_STRIDE)
+                .all(|r| r[4] == 3.0 && r[0] < r[1])
+        );
+        for _ in 0..250 {
+            s.step();
+        }
+        s.write_radio_links(&mut l);
+        assert_eq!(
+            l.chunks(RADIO_LINK_STRIDE).filter(|r| r[4] == 11.0).count(),
+            10,
+            "each cut drone's links to the other five nodes"
+        );
+        let mut ideal = Sim::new(Arc::new(test_ridges_bundle()), 1);
+        ideal.step();
+        ideal.write_radio_links(&mut l);
+        assert!(l.is_empty());
+    }
+
+    #[test]
+    fn the_station_drone_query_holds_the_last_heartbeat_not_the_drone() {
+        let mut s = cut_world();
+        // Drone 5 heartbeats at ticks ≡ 5 mod 10: its last before the cut is tick 195.
+        for _ in 0..195 {
+            s.step();
+        }
+        let reported = s.drone(5).unwrap().kin.pos;
+        let (vel, activity) = (
+            s.drone(5).unwrap().kin.vel,
+            s.drone(5).unwrap().record.activity,
+        );
+        for _ in 0..105 {
+            s.step();
+        }
+        let info = s.station_drone_info(5).unwrap();
+        assert_eq!(
+            (info.contact, info.group, info.reported_tick, info.pos),
+            (Contact::Silent, Some(5), 195, reported)
+        );
+        // The heartbeat's fields at 195, when the station's own heartbeat of 190 was the newest it
+        // had heard; the card answers for tick 300.
+        assert_eq!(
+            (info.tick, info.vel, info.activity, info.heard_station),
+            (300, vel, activity, Some(190))
+        );
+        assert_ne!(vel, s.drone(5).unwrap().kin.vel, "the drone flies on");
+        // Silent, it is drawn where the contact time's reckoning left it, and its footprint is the
+        // ground its sensor could observe from there (main §7.4, M2 §9).
+        let held = reported + vel * (s.contact_ticks() as f64 * DT);
+        let b = s.bundle();
+        assert_eq!(
+            (info.picture_pos, &info.footprint),
+            (
+                held,
+                &query::footprint(&b.scenario.sensor, &b.terrain, &s.mission().grid, held)
+            )
+        );
+        assert!(!info.footprint.is_empty());
+        assert_eq!(serde_json::to_value(&info).unwrap()["contact"], "Silent");
+        assert!(s.station_drone_info(99).is_none());
+    }
+
+    #[test]
+    fn the_fleet_picture_dead_reckons_through_exactly_the_contact_time_then_holds() {
+        // Drone 5's last heartbeat before the cut is sent at tick 195. The station hears it while
+        // that report is at most the contact time old, so through tick 195 + contact (Task 10's
+        // rule), and the row moves until then and holds from the first silent tick.
+        for (contact_s, contact) in [(5.0, 50), (2.5, 25)] {
+            let mut b = radio_crossing_bundle(vec![LinkCut {
+                nodes: vec![5, 6],
+                from_s: 20.0,
+                to_s: 50.0,
+            }]);
+            b.scenario.radio.contact_s = contact_s;
+            let mut s = Sim::new(Arc::new(b), 1);
+            let (mut f, mut c) = (Vec::new(), Vec::new());
+            // Drone 5's FLEET row and its contact code at `tick`.
+            let mut at = |s: &mut Sim, tick: u64| {
+                while s.tick() < tick {
+                    s.step();
+                }
+                s.write_fleet_picture(&mut f);
+                s.write_contact(&mut c);
+                (
+                    f[4 * FLEET_STRIDE..5 * FLEET_STRIDE].to_vec(),
+                    c[4 * CONTACT_STRIDE + 1],
+                )
+            };
+            let heard_to = 195 + contact;
+            let (before, last_heard, first_silent) = (
+                at(&mut s, heard_to - 1),
+                at(&mut s, heard_to),
+                at(&mut s, heard_to + 1),
+            );
+            let e = s.station_fleet()[&5];
+            assert_eq!(e.reported_tick, 195);
+            let reckoned = |ticks: u64| {
+                let t = ticks as f64 * DT;
+                vec![
+                    5.0,
+                    (e.pos.e + e.vel.e * t) as f32,
+                    (e.pos.n + e.vel.n * t) as f32,
+                    (e.pos.u + e.vel.u * t) as f32,
+                    t as f32,
+                ]
+            };
+            // Heard a tick before the contact time, and at exactly it: still moving.
+            assert_eq!(before, (reckoned(contact - 1), 0.0), "{contact_s} s");
+            assert_eq!(last_heard, (reckoned(contact), 0.0), "{contact_s} s");
+            assert_ne!(before.0[1..3], last_heard.0[1..3], "it is flying");
+            // Silent from the next tick: held where the contact time left it, while its age runs on.
+            let mut held = reckoned(contact);
+            held[4] = ((contact + 1) as f64 * DT) as f32;
+            assert_eq!(first_silent, (held, 1.0), "{contact_s} s");
+            let later = at(&mut s, 400);
+            assert_eq!(later.0[1..4], first_silent.0[1..4], "{contact_s} s");
+            assert_eq!(later.0[4], (205.0 * DT) as f32);
+        }
+    }
+
+    /// A flat 60 km square, over which the loss is free space.
+    fn flat() -> Terrain {
+        Terrain::from_heights("flat", 2, 2, 60_000.0, vec![0.0; 4]).unwrap()
+    }
+    /// The distance at which free space is `l_db`.
+    fn dist_for(l_db: f64) -> f64 {
+        1000.0 * libm::pow(10.0, (l_db - radio::fspl_db(1000.0, 2400.0)) / 20.0)
+    }
+    /// The station at (30, 30) km and drones at the free-space losses `(east, north)` from it, all
+    /// 300 m up, linked from `LinkCache::new` under `cuts`.
+    fn cache(radio: &RadioParams, losses: &[(f64, f64)], cuts: &[Vec<bool>]) -> LinkCache {
+        let c = Vec2::new(30_000.0, 30_000.0);
+        let off = |l: f64| dist_for(l.abs()).copysign(l) * f64::from(u8::from(l != 0.0));
+        let pos: Vec<Vec3> = std::iter::once(c)
+            .chain(losses.iter().map(|&(e, n)| c + Vec2::new(off(e), off(n))))
+            .map(|p| p.with_up(300.0))
+            .collect();
+        LinkCache::new(&pos, &flat(), radio, cuts)
+    }
+
+    #[test]
+    fn radio_link_rows_flag_each_direction_the_weaker_ones_and_scripted_cuts() {
+        // Default radios: station → drone runs 6 dB above drone → station (143 − L against 137 − L),
+        // and a drone pair is 133 − L either way. Up at 13 dB, weak below 19.
+        // - Drone 1, 100 dB east: 43 and 37 dB, strong both ways.
+        // - Drone 2, 121 dB north: 22 dB down to it, 16 dB up from it, so weak.
+        // - Drone 3, 127 dB west: 16 dB down to it (weak), 10 dB up from it (down), one-way.
+        // - Drone 4, 100 dB south: strong, as is its 103 dB to drone 1.
+        // Every other pair is beyond 120 dB, down. A cut lifts drones 3 and 4 off the rest.
+        let r = RadioParams::default();
+        let side = vec![vec![false, false, false, true, true]];
+        let links = cache(
+            &r,
+            &[(100.0, 0.0), (0.0, 121.0), (-127.0, 0.0), (0.0, -100.0)],
+            &side,
+        );
+        let mut out = Vec::new();
+        radio_link_rows(&links, &r, &mut out);
+        let rows: Vec<[f32; 3]> = out
+            .chunks(RADIO_LINK_STRIDE)
+            .map(|x| [x[0], x[1], x[4]])
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                [0.0, 1.0, 3.0],
+                [0.0, 2.0, 7.0],
+                [0.0, 3.0, 13.0],
+                [0.0, 4.0, 11.0],
+                [1.0, 4.0, 11.0]
+            ],
+            "1 a→b up, 2 b→a up, 4 weak, 8 cut"
+        );
+        for x in out.chunks(RADIO_LINK_STRIDE) {
+            let (a, b) = (x[0] as usize, x[1] as usize);
+            assert_eq!(
+                (x[2], x[3]),
+                (
+                    links.sinr_db(a, b, &r) as f32,
+                    links.sinr_db(b, a, &r) as f32
+                )
+            );
+        }
+        // The one-way pair is cut by the script, though it is not linked either way: the flag is
+        // the script's state, not a reading of the radio's.
+        assert!(links.cut(0, 3) && !links.up(3, 0));
+        // A cut row keeps the radio's direction bits, though no traffic crosses it: (0, 4) and
+        // (1, 4) read 1 | 2 | 8, up both ways and not linked. A drawer keys on 8 before 1 | 2.
+        let mut cut_rows = 0;
+        for x in out
+            .chunks(RADIO_LINK_STRIDE)
+            .filter(|x| x[4] as u8 & 8 != 0)
+        {
+            let (a, b) = (x[0] as usize, x[1] as usize);
+            let radio = u8::from(links.up(a, b)) | u8::from(links.up(b, a)) << 1;
+            assert_eq!(x[4] as u8 & 3, radio, "({a}, {b})");
+            assert!(!links.linked(a, b), "({a}, {b}) carries nothing");
+            cut_rows += 1;
+        }
+        assert_eq!(cut_rows, 3);
+        // Weak means strictly below the threshold: at exactly it, a link is not weak. The ramp is
+        // set so the threshold equals the weaker direction's SINR bit for bit (13 + (s − 13) = s,
+        // both steps exact).
+        let links = cache(&r, &[(121.0, 0.0)], &[]);
+        let s = links.sinr_db(1, 0, &r);
+        let at = RadioParams {
+            ramp_db: s - r.sinr_up_db(),
+            ..r.clone()
+        };
+        assert_eq!(at.weak_below_db(), s);
+        radio_link_rows(&links, &at, &mut out);
+        assert_eq!(out[4], 3.0, "{s} dB is not below {} dB", at.weak_below_db());
+        // A quiet station (10 dBm: 120 − L down to a drone, 137 − L up from it) gives the reverse.
+        // - Drone 1, 110 dB east: 27 dB up only.
+        // - Drone 2, 121 dB north: 16 dB up only, weak.
+        // - Drone 3, 104 dB south: 16 dB down to it (weak), 33 dB up from it; 3.5 km from drone 1.
+        let quiet = RadioParams {
+            station_tx_dbm: 10.0,
+            ..RadioParams::default()
+        };
+        let links = cache(&quiet, &[(110.0, 0.0), (0.0, 121.0), (0.0, -104.0)], &[]);
+        radio_link_rows(&links, &quiet, &mut out);
+        let rows: Vec<[f32; 3]> = out
+            .chunks(RADIO_LINK_STRIDE)
+            .map(|x| [x[0], x[1], x[4]])
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                [0.0, 1.0, 2.0],
+                [0.0, 2.0, 6.0],
+                [0.0, 3.0, 7.0],
+                [1.0, 3.0, 3.0]
+            ]
+        );
+        // A loud station (40 dBm: 150 − L down to a drone, 137 − L up from it): a one-way link is
+        // weak by its up direction only. Drone 1, 128 dB east: 22 dB down to it, 9 dB up from it.
+        let loud = RadioParams {
+            station_tx_dbm: 40.0,
+            ..RadioParams::default()
+        };
+        radio_link_rows(&cache(&loud, &[(128.0, 0.0)], &[]), &loud, &mut out);
+        assert_eq!((out.len(), out[4]), (RADIO_LINK_STRIDE, 1.0), "{out:?}");
+    }
+
+    /// Writes one frame layer.
+    type Writer = fn(&Sim, &mut Vec<f32>);
+    /// The Picture lens's layers: the station's knowledge.
+    const PICTURE: [(&str, Writer); 3] = [
+        ("fleet", Sim::write_fleet_picture),
+        ("contact", Sim::write_contact),
+        ("mesh", Sim::write_mesh),
+    ];
+
+    #[test]
+    fn the_picture_layers_do_not_see_the_true_links() {
+        // Two worlds the station cannot tell apart: drones 5 and 6 cut off together, or each on its
+        // own. Nothing either sends reaches the station or drones 1–4 while the cuts last, so the
+        // station's state is the same in both, while in truth 5 and 6 are linked in one world only.
+        let cut = |nodes| LinkCut {
+            nodes,
+            from_s: 20.0,
+            to_s: 50.0,
+        };
+        let mut together = cut_world();
+        let mut apart = Sim::new(
+            Arc::new(radio_crossing_bundle(vec![cut(vec![5]), cut(vec![6])])),
+            1,
+        );
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        for _ in 0..300 {
+            together.step();
+            apart.step();
+            let tick = together.tick();
+            assert!(
+                together.state.station == apart.state.station,
+                "tick {tick}: the station's state"
+            );
+            for (name, write) in PICTURE {
+                write(&together, &mut a);
+                write(&apart, &mut b);
+                assert_eq!(a, b, "tick {tick}: {name}");
+            }
+        }
+        let (t, p) = (
+            together.radio().unwrap().links(),
+            apart.radio().unwrap().links(),
+        );
+        assert!(t.linked(5, 6) && !t.cut(5, 6), "together: linked");
+        assert!(!p.linked(5, 6) && p.cut(5, 6), "apart: cut from each other");
+        assert_eq!((t.component(6), p.component(6)), (5, 6));
+        // The Truth lens's layer shows the difference: the 5–6 row is cut in one world only.
+        together.write_radio_links(&mut a);
+        apart.write_radio_links(&mut b);
+        let row = |l: &[f32]| {
+            l.chunks(RADIO_LINK_STRIDE)
+                .find(|r| (r[0], r[1]) == (5.0, 6.0))
+                .unwrap()[4]
+        };
+        assert_eq!((row(&a), row(&b)), (3.0, 11.0));
+        // The station groups the silent pair by their reports, in both.
+        together.write_contact(&mut a);
+        assert_eq!(
+            (a[4 * CONTACT_STRIDE + 6], a[5 * CONTACT_STRIDE + 6]),
+            (5.0, 5.0)
+        );
+        for id in 0..=7 {
+            assert_eq!(
+                together.station_drone_info(id),
+                apart.station_drone_info(id),
+                "drone {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_picture_layers_and_the_station_card_read_no_drone_truth() {
+        let mut s = cut_world();
+        for _ in 0..300 {
+            s.step();
+        }
+        // The same world, with every drone's truth and decision record poisoned.
+        let mut poisoned = cut_world();
+        poisoned.load_snapshot(&s.snapshot()).unwrap();
+        for d in &mut poisoned.state.drones {
+            d.kin = Kinematics {
+                pos: Vec3::new(-5000.0, -5000.0, 9000.0),
+                vel: Vec3::new(40.0, -40.0, 5.0),
+            };
+            d.record.activity = Activity::Idle;
+            d.record.slot = None;
+        }
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        s.write_drones(&mut a);
+        poisoned.write_drones(&mut b);
+        assert_ne!(a, b, "the truth layer draws the poison");
+        for (name, write) in PICTURE {
+            write(&s, &mut a);
+            write(&poisoned, &mut b);
+            assert_eq!(a, b, "{name}");
+        }
+        for id in 0..=7 {
+            assert_eq!(
+                s.station_drone_info(id),
+                poisoned.station_drone_info(id),
+                "drone {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_picture_layers_and_the_station_card_read_no_true_link_or_vehicle() {
+        // The cut world at tick 300, with its whole channel replaced by an uncut world's, in which
+        // drones 5 and 6 are in the station's component, and its vehicles by another seed's at the
+        // same tick: other vehicles in other places, not the same ones reordered, so a reading
+        // that does not depend on their order is caught too.
+        let (mut s, mut uncut, mut other) = (
+            cut_world(),
+            Sim::new(Arc::new(radio_crossing_bundle(Vec::new())), 1),
+            Sim::new(Arc::new(cut_world().bundle().clone()), 2),
+        );
+        for _ in 0..300 {
+            s.step();
+            uncut.step();
+            other.step();
+        }
+        let mut poisoned = cut_world();
+        poisoned.load_snapshot(&s.snapshot()).unwrap();
+        poisoned.state.channel = uncut.state.channel.clone();
+        poisoned.state.vehicles = other.state.vehicles.clone();
+        assert_eq!(poisoned.state.vehicles.len(), s.state.vehicles.len());
+        let place = |v: &crate::vehicles::VehicleState| (v.edge, v.s.to_bits());
+        assert!(
+            s.state.vehicles.iter().all(|v| poisoned
+                .state
+                .vehicles
+                .iter()
+                .all(|w| place(w) != place(v))),
+            "no vehicle where one of the world's is"
+        );
+        let links = |s: &Sim| s.radio().unwrap().links().component(5);
+        assert_eq!((links(&s), links(&poisoned)), (5, 0));
+        let (mut a, mut b) = (Vec::new(), Vec::new());
+        let truth: [(&str, Writer); 2] = [
+            ("radio links", Sim::write_radio_links),
+            ("vehicles", Sim::write_vehicles),
+        ];
+        for (name, write) in truth {
+            write(&s, &mut a);
+            write(&poisoned, &mut b);
+            assert_ne!(a, b, "{name}: the Truth lens draws the poison");
+        }
+        for (name, write) in PICTURE {
+            write(&s, &mut a);
+            write(&poisoned, &mut b);
+            assert_eq!(a, b, "{name}");
+        }
+        for id in 0..=7 {
+            assert_eq!(
+                s.station_drone_info(id),
+                poisoned.station_drone_info(id),
+                "drone {id}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_silent_custodians_slot_shows_only_by_its_report() {
+        // Drones 1–3 are cut off over [60, 200) s, and custodians among them fall silent while the
+        // operator picture moves on. Their stale held positions must not be matched against it.
+        let mut s = Sim::new(
+            Arc::new(radio_crossing_bundle(vec![LinkCut {
+                nodes: vec![1, 2, 3],
+                from_s: 60.0,
+                to_s: 200.0,
+            }])),
+            1,
+        );
+        let mut c = Vec::new();
+        let (mut silent, mut rematchable, mut heard_matched) = (0, 0, 0);
+        while s.tick() < 1000 {
+            s.step();
+            s.write_contact(&mut c);
+            for (row, (id, e)) in c.chunks(CONTACT_STRIDE).zip(s.station_fleet()) {
+                let Some(h) = e.held else { continue };
+                let card = s.station_drone_info(*id).unwrap();
+                // The report's slot, heard or silent.
+                let kind = if h.handover { 2.0 } else { 1.0 };
+                assert_eq!((row[5], card.held), (kind, Some(h)));
+                if row[1] == 1.0 {
+                    assert_eq!(
+                        (row[3], row[4], card.held_track),
+                        (-1.0, -1.0, None),
+                        "tick {}: silent drone {id} names no operator track",
+                        s.tick()
+                    );
+                    silent += 1;
+                    rematchable += usize::from(s.operator_track_for(h.slot.track, h.pos).is_some());
+                } else {
+                    heard_matched += usize::from(row[3] >= 0.0 && card.held_track.is_some());
+                }
+            }
+        }
+        assert!(
+            rematchable > 0 && heard_matched > 0,
+            "{silent} silent rows holding a slot, {rematchable} of them near some operator track; \
+             {heard_matched} heard rows matched"
+        );
+        // The three silent drones' reports lie within the 3 km Crossing, so they are one display
+        // group: one out, of three members.
+        let mut m = Vec::new();
+        s.write_mesh(&mut m);
+        assert_eq!(
+            (&m[..3], s.state.station.silent_groups().len()),
+            (&[3.0, 6.0, 1.0][..], 3)
+        );
+    }
+
+    #[test]
+    fn the_cards_footprint_is_under_the_fleet_symbol_heard_or_silent() {
+        // At tick 300 drone 1 is heard, reckoned for its report's age; drone 5 is silent, held where
+        // the contact time's reckoning left it.
+        let mut s = cut_world();
+        for _ in 0..300 {
+            s.step();
+        }
+        let mut f = Vec::new();
+        s.write_fleet_picture(&mut f);
+        let b = s.bundle();
+        let ground =
+            |p: Vec3| query::footprint(&b.scenario.sensor, &b.terrain, &s.mission().grid, p);
+        for (id, contact) in [(1, Contact::Heard), (5, Contact::Silent)] {
+            let card = s.station_drone_info(id).unwrap();
+            let row = &f[(id as usize - 1) * FLEET_STRIDE..id as usize * FLEET_STRIDE];
+            let p = card.picture_pos;
+            assert_eq!(
+                (card.contact, [p.e as f32, p.n as f32, p.u as f32]),
+                (contact, [row[1], row[2], row[3]]),
+                "drone {id}: the card's position is the FLEET symbol's"
+            );
+            assert_eq!(card.footprint, ground(p), "drone {id}");
+            assert_ne!(
+                card.footprint,
+                ground(card.pos),
+                "drone {id}: not at its report"
+            );
+        }
+    }
+
+    #[test]
+    fn the_mesh_row_counts_the_scenarios_fleet_with_a_drone_never_heard() {
+        // Drone 6 is cut off from the start, so the station holds no entry for it; the mast goes up
+        // at 10 s.
+        let mut b = radio_crossing_bundle(vec![LinkCut {
+            nodes: vec![6],
+            from_s: 0.0,
+            to_s: 50.0,
+        }]);
+        b.scenario.mast = Some(MastSpec {
+            height_m: 90.0,
+            up_at_s: 10.0,
+        });
+        let mut s = Sim::new(Arc::new(b), 1);
+        let mut m = Vec::new();
+        let mut at = |s: &mut Sim, tick: u64| {
+            while s.tick() < tick {
+                s.step();
+            }
+            s.write_mesh(&mut m);
+            m.clone()
+        };
+        let secs = |ticks: u64| (ticks as f64 * DT) as f32;
+        // Drone 6 counts in the fleet from the start, and as silent once the contact time has run
+        // since the run began, with no report to group it by.
+        assert_eq!(at(&mut s, 50), [5.0, 6.0, 0.0, 0.0, 2.0]);
+        assert_eq!(at(&mut s, 51), [5.0, 6.0, 0.0, secs(51), 2.0]);
+        assert_eq!(at(&mut s, 99)[4], 2.0);
+        assert_eq!(at(&mut s, 100)[4], 90.0, "the mast is up");
+        assert_eq!(at(&mut s, 300), [5.0, 6.0, 0.0, secs(300), 90.0]);
+        assert!(!s.station_fleet().contains_key(&6));
+        let mut c = Vec::new();
+        s.write_contact(&mut c);
+        assert_eq!(c.len(), 5 * CONTACT_STRIDE, "a row per fleet entry");
+        assert!(s.station_drone_info(6).is_none());
+        // Heard again once the cut lifts.
+        assert_eq!(at(&mut s, 520), [6.0, 6.0, 0.0, 0.0, 90.0]);
+    }
+
+    #[test]
+    fn the_contact_layer_names_the_operator_track_each_reported_slot_matches() {
+        // Seed 3: from tick 815 a custodian's own track identity names another vehicle in the
+        // operator picture, so the held slot's identity alone would name the wrong track.
+        let mut s = Sim::new(Arc::new(crossing_bundle()), 3);
+        let mut c = Vec::new();
+        let (mut kinds, mut renamed) = ([0usize; 3], 0);
+        for _ in 0..3000 {
+            s.step();
+            s.write_contact(&mut c);
+            assert_eq!(c.len(), s.station_fleet().len() * CONTACT_STRIDE);
+            let picture = s.operator_picture();
+            for (row, (id, e)) in c.chunks(CONTACT_STRIDE).zip(s.station_fleet()) {
+                assert_eq!(row[0], *id as f32);
+                // The heartbeat's activity, not the drone's own record.
+                assert_eq!(row[2], f32::from(activity_code(e.activity)));
+                let card = s.station_drone_info(*id).unwrap();
+                let Some(h) = e.held else {
+                    assert_eq!(
+                        (&row[3..6], card.held_track),
+                        (&[-1.0, -1.0, 0.0][..], None)
+                    );
+                    kinds[0] += 1;
+                    continue;
+                };
+                assert_eq!(row[5], if h.handover { 2.0 } else { 1.0 });
+                kinds[row[5] as usize] += 1;
+                let nearest = picture
+                    .iter()
+                    .map(|t| (t.est.pos() - h.pos).norm())
+                    .fold(f64::INFINITY, f64::min);
+                match card.held_track {
+                    Some(t) => {
+                        assert_eq!((row[3], row[4]), (t.origin as f32, t.seq as f32));
+                        let op = picture.iter().find(|x| x.id == t).unwrap();
+                        let gap = (op.est.pos() - h.pos).norm();
+                        assert!(gap <= LINK_MATCH_M && gap == nearest, "{gap} m");
+                        renamed += usize::from(t != h.slot.track);
+                    }
+                    None => {
+                        assert_eq!((row[3], row[4]), (-1.0, -1.0));
+                        assert!(nearest > LINK_MATCH_M);
+                    }
+                }
+            }
+        }
+        assert!(
+            kinds.iter().all(|&k| k > 0) && renamed > 0,
+            "none, custody, handover: {kinds:?}; another identity: {renamed}"
+        );
+    }
 
     #[test]
     fn frame_arrays_match_the_simulation() {

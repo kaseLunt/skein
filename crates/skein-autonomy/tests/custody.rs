@@ -25,6 +25,7 @@ fn slot(track: TrackId) -> SlotId {
 fn claim_msg(from: u32, sent_tick: u64, s: SlotId, bid: f64) -> Message {
     Message {
         from,
+        seq: 0,
         to: Dest::Broadcast,
         sent_tick,
         payload: Payload::Allocation {

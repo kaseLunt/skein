@@ -1,0 +1,1340 @@
+{
+  "tree": "git archive 66d17b4 (bench --warm-up) into a scratch directory; there, wasm-pack build crates/skein-wasm --release --target nodejs --out-dir pkg-node --out-name skein_wasm, and cargo build --release -p skein-cli",
+  "cpu": {
+    "name": "Intel Core Ultra 7 265KF, 20 logical processors (8 P-cores, 12 E-cores; see bench-links-runs.json)"
+  },
+  "node": "v22.23.2",
+  "rust": "1.93.0 (rust-toolchain.toml)",
+  "guard": {
+    "load": "Processor(_Total)\\% Processor Time (Get-Counter), one sample a second: five pre-window samples under 15 %, and over the timed window (the whole run for wasm-tick; for the bench its last total_ms with a 2 s margin, and the sample after it ends) a mean under 15 % with no two consecutive samples at or over it. The timed process itself adds about 5 % (one of 20 logical processors).",
+    "intruders": "no cargo, rustc, chrome, chrome-headless-shell, headless_shell, msedge, playwright* or skein* process other than the timed one, at any sample in the pre-window or the timed window; idle node processes (MCP and tool hosts) are not intruders, and their load counts in the threshold.",
+    "discards": "An attempt whose pre-window was not quiet was not run; one whose timed window was not clean was discarded. Every attempt is listed.",
+    "scripts": "guard.ps1 and drive.ps1 (scratch): five rounds, each running every configuration once, round-robin, so drift spreads across configurations."
+  },
+  "runs_unpinned": "The processes were not pinned: the scheduler may place them on P- or E-cores, which the spread shows.",
+  "budget": {
+    "rule": "M2 spec §12: the engine tick in WASM is at most 3 ms, gated on Valley Watch (radio) in M2a by the Node wasm-tick.mjs mean",
+    "target_ms": 3,
+    "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+    "median_ms": 1.5442123833333334,
+    "max_ms": 1.5566024,
+    "verdict": "pass: every run is within the budget"
+  },
+  "radio_cost": {
+    "delta_ms": 0.23041241666666679,
+    "measured": "Valley Watch (radio)'s median mean tick minus Valley Watch's, both in Node's WASM (wasm-tick.mjs, the full 1,200 s at seed 1), timed in the same rounds from the same build: everything the radio arm runs that the ideal one does not, and any difference between the two runs' behaviour",
+    "spec_estimate": "M2 spec §12, Headroom, an estimate for native code: M2 adds per tick a link refresh of 0.1–0.2 ms; links, components, trees and draws ≤ 0.05 ms; jammer NI ≤ 0.01 ms; slice merges ≤ 0.05 ms; grouping and planning ≤ 0.02 ms on average, 0.2–0.35 ms in all (about 0.3–0.5 ms in headed Chromium at the measured 1.5×). M2a builds the refresh, the links, components, trees and draws, and the grouping, about 0.1–0.27 ms of it; the jammer, the slices and the planner come in later slices.",
+    "reading": "0.230 ms per tick in Node's WASM, within both the M2a parts' 0.1–0.27 ms and the whole estimate's 0.2–0.35 ms. The estimate is native and the measurement WASM, so this is a consistency check, not a like-for-like test."
+  },
+  "scenarios": [
+    {
+      "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+      "file": "scenarios/valley-watch-radio.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/valley-watch-radio.json",
+      "ticks": 12000,
+      "snapshotBytes": 292035,
+      "meanTickMs": {
+        "median": 1.5442123833333334,
+        "min": 1.544011075,
+        "max": 1.5566024,
+        "n": 5,
+        "spread_pct_of_median": 0.8153881639532274
+      },
+      "worstWindowMs": {
+        "median": 1.9754560000000014,
+        "min": 1.9398069999999985,
+        "max": 2.017418000000001,
+        "n": 5,
+        "spread_pct_of_median": 3.9287637892214495
+      },
+      "snapshotMs": {
+        "median": 1.027600000000166,
+        "min": 0.9814699999998993,
+        "max": 1.0527200000000447,
+        "n": 5,
+        "spread_pct_of_median": 6.9336317633450735
+      },
+      "loadSnapshotMs": {
+        "median": 0.7309799999999086,
+        "min": 0.6543600000000879,
+        "max": 0.7824300000000222,
+        "n": 5,
+        "spread_pct_of_median": 17.520315193295342
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "ticks": 12000,
+        "meanTickMs": 1.5442123833333334,
+        "worstWindowMs": 1.9754560000000014,
+        "snapshotBytes": 292035,
+        "snapshotMs": 1.028529999999955,
+        "loadSnapshotMs": 0.7309799999999086
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5566024,
+            "worstWindowMs": 2.017418000000001,
+            "snapshotBytes": 292035,
+            "snapshotMs": 0.9841800000001968,
+            "loadSnapshotMs": 0.6860500000002503
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 29,
+            "start": "2026-10-01T05:11:16.2363725-07:00",
+            "end": "2026-10-01T05:11:35.6434641-07:00",
+            "pre_pct": [
+              4.16,
+              1.64,
+              4.64,
+              3.67,
+              5.02
+            ],
+            "window_pct": [
+              13.33,
+              11.22,
+              8.1,
+              7.15,
+              12.03,
+              14.65,
+              8.52,
+              10.37,
+              7.43,
+              6.84,
+              9.17,
+              6.04,
+              8.71,
+              6.35,
+              7.41,
+              8.57,
+              7.69,
+              9.31,
+              4.64,
+              2.74
+            ],
+            "window_mean_pct": 8.51,
+            "window_max_pct": 14.65,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.544011075,
+            "worstWindowMs": 1.9398069999999985,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.027600000000166,
+            "loadSnapshotMs": 0.6543600000000879
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:18:01.8413818-07:00",
+            "end": "2026-10-01T05:18:21.2536987-07:00",
+            "pre_pct": [
+              1.14,
+              1.17,
+              1.61,
+              4.17,
+              3.77
+            ],
+            "window_pct": [
+              7.71,
+              6.83,
+              6.87,
+              6.56,
+              5.03,
+              7.22,
+              5.53,
+              7.89,
+              6.32,
+              11.74,
+              6.24,
+              6.54,
+              5.81,
+              7.33,
+              5.42,
+              7.96,
+              6.08,
+              7.24,
+              4.02,
+              3.42
+            ],
+            "window_mean_pct": 6.59,
+            "window_max_pct": 11.74,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5442123833333334,
+            "worstWindowMs": 1.9754560000000014,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.028529999999955,
+            "loadSnapshotMs": 0.7309799999999086
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:22:25.6132615-07:00",
+            "end": "2026-10-01T05:22:45.0555778-07:00",
+            "pre_pct": [
+              3.85,
+              1.84,
+              2.2,
+              3.03,
+              0.81
+            ],
+            "window_pct": [
+              8.79,
+              7.78,
+              9.47,
+              5.63,
+              8.37,
+              5.72,
+              9.21,
+              4.74,
+              8.3,
+              5.72,
+              7.1,
+              8.96,
+              7.58,
+              5.58,
+              7.67,
+              5.47,
+              7.8,
+              6.78,
+              3.9,
+              3.75
+            ],
+            "window_mean_pct": 6.92,
+            "window_max_pct": 9.47,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5476203750000002,
+            "worstWindowMs": 1.9806320000000006,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.0527200000000447,
+            "loadSnapshotMs": 0.741700000000128
+          },
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:26:50.2467739-07:00",
+            "end": "2026-10-01T05:27:09.6194654-07:00",
+            "pre_pct": [
+              1.65,
+              2.9,
+              1.96,
+              1.82,
+              2.87
+            ],
+            "window_pct": [
+              11.68,
+              13.31,
+              7.87,
+              8.76,
+              5.78,
+              7.04,
+              5.48,
+              7.19,
+              5.65,
+              8.14,
+              9.3,
+              8.39,
+              10.48,
+              6.1,
+              6.99,
+              6.95,
+              7.36,
+              5.87,
+              4.36,
+              3.5
+            ],
+            "window_mean_pct": 7.51,
+            "window_max_pct": 13.31,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5441160999999999,
+            "worstWindowMs": 1.942731000000001,
+            "snapshotBytes": 292035,
+            "snapshotMs": 0.9814699999998993,
+            "loadSnapshotMs": 0.7824300000000222
+          },
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:31:38.8371120-07:00",
+            "end": "2026-10-01T05:31:58.2573477-07:00",
+            "pre_pct": [
+              3.24,
+              1.56,
+              1.1,
+              3.29,
+              3.49
+            ],
+            "window_pct": [
+              8.95,
+              6.62,
+              8.59,
+              7.2,
+              7.14,
+              7.34,
+              5.68,
+              8.67,
+              8.07,
+              8.37,
+              6.58,
+              9.57,
+              5.59,
+              6.45,
+              7.03,
+              8.09,
+              6.37,
+              9.5,
+              6,
+              1.06
+            ],
+            "window_mean_pct": 7.14,
+            "window_max_pct": 9.57,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [
+        {
+          "round": 1,
+          "attempt": 1,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            4.96,
+            17.74,
+            9.98,
+            41.16,
+            11.29
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 2,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            12.33,
+            71.97,
+            16.6,
+            59.12,
+            37.36
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 3,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            70.61,
+            26.21,
+            39.94,
+            58.25,
+            9.79
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 4,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            69.61,
+            3.03,
+            2.66,
+            2.94,
+            11.96
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 5,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            4.86,
+            51.91,
+            18.1,
+            5.7,
+            16.1
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 6,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            81.66,
+            81,
+            80.94,
+            80.78,
+            68.07
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 7,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            2.46,
+            43.26,
+            83.98,
+            83.66,
+            86.45
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 8,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            18.82,
+            31.93,
+            13.33,
+            5.55,
+            3.46
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 9,
+          "verdict": "discarded",
+          "reasons": [
+            "an intruder in the timed window",
+            "the timed window's mean load 33.58 % is at or over the threshold",
+            "two consecutive samples over the threshold"
+          ],
+          "pre_pct": [
+            1.6,
+            5.25,
+            4.41,
+            2.73,
+            2.75
+          ],
+          "window_mean_pct": 33.58,
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 10,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            82.54,
+            86.66,
+            85.5,
+            86.11,
+            83.09
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 11,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            79.08,
+            80.71,
+            79.76,
+            79.15,
+            80.36
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 12,
+          "verdict": "discarded",
+          "reasons": [
+            "an intruder in the timed window",
+            "the timed window's mean load 16.82 % is at or over the threshold",
+            "two consecutive samples over the threshold"
+          ],
+          "pre_pct": [
+            8.47,
+            2.27,
+            1.83,
+            0.79,
+            2.37
+          ],
+          "window_mean_pct": 16.82,
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 13,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            81.89,
+            87.76,
+            50.52,
+            79.5,
+            79.51
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 14,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            80.65,
+            85.3,
+            80.34,
+            80.92,
+            77.89
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 15,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            84.53,
+            84.56,
+            82.97,
+            85.89,
+            80.88
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 16,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            73.78,
+            78.54,
+            77.41,
+            77.73,
+            50.83
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 17,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            40.98,
+            77.23,
+            91.65,
+            82.14,
+            83.55
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 18,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            79.75,
+            84.07,
+            42.92,
+            69.8,
+            81.82
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 19,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            81.81,
+            76.61,
+            77.53,
+            42.99,
+            76.06
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 20,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            70.62,
+            50.89,
+            74.36,
+            55.44,
+            75.41
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 21,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            4.94,
+            4.87,
+            4.74,
+            70.82,
+            54.78
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 22,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            2.3,
+            8.6,
+            3.82,
+            1.51,
+            11.8
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 23,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            73.73,
+            82.86,
+            85.2,
+            84.27,
+            79.04
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 24,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            2.02,
+            2.97,
+            2.23,
+            46.41,
+            13.79
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 25,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            53.51,
+            50.41,
+            46.41,
+            14.55,
+            32.32
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 26,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            26.11,
+            26.14,
+            21.72,
+            7.33,
+            5.76
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 27,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            37.08,
+            28.12,
+            26.95,
+            24.91,
+            4.36
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        },
+        {
+          "round": 1,
+          "attempt": 28,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            99.02,
+            93.14,
+            84.95,
+            84.81,
+            93.77
+          ],
+          "intruders": [
+            "chrome-headless-shell"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "Cut Off — Valley of Fire, NV",
+      "file": "scenarios/cut-off.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/cut-off.json",
+      "ticks": 7200,
+      "snapshotBytes": 285266,
+      "meanTickMs": {
+        "median": 1.5133799583333336,
+        "min": 1.4987502361111111,
+        "max": 1.5206886666666668,
+        "n": 5,
+        "spread_pct_of_median": 1.449631365524107
+      },
+      "worstWindowMs": {
+        "median": 1.9775319999999987,
+        "min": 1.9474379999999996,
+        "max": 1.9892330000000005,
+        "n": 5,
+        "spread_pct_of_median": 2.1134929801389277
+      },
+      "snapshotMs": {
+        "median": 1.0105499999999665,
+        "min": 0.9796299999999973,
+        "max": 1.0250500000000102,
+        "n": 5,
+        "spread_pct_of_median": 4.494582158232091
+      },
+      "loadSnapshotMs": {
+        "median": 0.6993800000000192,
+        "min": 0.674539999999979,
+        "max": 0.7097799999999552,
+        "n": 5,
+        "spread_pct_of_median": 5.038748605904546
+      },
+      "median_run": {
+        "scenario": "Cut Off — Valley of Fire, NV",
+        "ticks": 7200,
+        "meanTickMs": 1.5133799583333336,
+        "worstWindowMs": 1.9775319999999987,
+        "snapshotBytes": 285266,
+        "snapshotMs": 1.0105499999999665,
+        "loadSnapshotMs": 0.7097799999999552
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5183840277777778,
+            "worstWindowMs": 1.9892330000000005,
+            "snapshotBytes": 285266,
+            "snapshotMs": 0.9844200000001365,
+            "loadSnapshotMs": 0.6993800000000192
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:11:41.7643820-07:00",
+            "end": "2026-10-01T05:11:52.9670164-07:00",
+            "pre_pct": [
+              7.79,
+              4.25,
+              3.11,
+              2.31,
+              1.67
+            ],
+            "window_pct": [
+              7.8,
+              8.2,
+              11.01,
+              10.71,
+              6.74,
+              8.98,
+              8,
+              7.34,
+              13.01,
+              10.7,
+              11.03,
+              5.44
+            ],
+            "window_mean_pct": 9.08,
+            "window_max_pct": 13.01,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5033407916666668,
+            "worstWindowMs": 1.9604109999999992,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0208300000000237,
+            "loadSnapshotMs": 0.7019400000001041
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:18:27.3698486-07:00",
+            "end": "2026-10-01T05:18:38.6118613-07:00",
+            "pre_pct": [
+              2.16,
+              2.06,
+              1.56,
+              2.41,
+              1.99
+            ],
+            "window_pct": [
+              9.51,
+              6.83,
+              7,
+              5.99,
+              9.1,
+              7.35,
+              6.19,
+              6.86,
+              4.61,
+              7.33,
+              5.66,
+              1.18
+            ],
+            "window_mean_pct": 6.47,
+            "window_max_pct": 9.51,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5133799583333336,
+            "worstWindowMs": 1.9775319999999987,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0105499999999665,
+            "loadSnapshotMs": 0.7097799999999552
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:22:51.1735494-07:00",
+            "end": "2026-10-01T05:23:02.4198231-07:00",
+            "pre_pct": [
+              1.88,
+              5.43,
+              1.68,
+              2.79,
+              2.79
+            ],
+            "window_pct": [
+              7.9,
+              8.14,
+              6.46,
+              7.99,
+              13.1,
+              8.33,
+              9.45,
+              8.29,
+              7.18,
+              7.43,
+              7.04,
+              1.84
+            ],
+            "window_mean_pct": 7.76,
+            "window_max_pct": 13.1,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5206886666666668,
+            "worstWindowMs": 1.9790999999999985,
+            "snapshotBytes": 285266,
+            "snapshotMs": 0.9796299999999973,
+            "loadSnapshotMs": 0.674539999999979
+          },
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:27:15.7488293-07:00",
+            "end": "2026-10-01T05:27:26.9850725-07:00",
+            "pre_pct": [
+              3.49,
+              13.39,
+              3.83,
+              2.44,
+              2.89
+            ],
+            "window_pct": [
+              7.34,
+              8.8,
+              6.64,
+              11.4,
+              7.71,
+              5.86,
+              12.7,
+              9.46,
+              8.94,
+              6.26,
+              7.1,
+              2.57
+            ],
+            "window_mean_pct": 7.9,
+            "window_max_pct": 12.7,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.4987502361111111,
+            "worstWindowMs": 1.9474379999999996,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0250500000000102,
+            "loadSnapshotMs": 0.6988999999999578
+          },
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:32:04.3699976-07:00",
+            "end": "2026-10-01T05:32:15.6442260-07:00",
+            "pre_pct": [
+              3.92,
+              2.81,
+              2.23,
+              1.93,
+              2.56
+            ],
+            "window_pct": [
+              10.57,
+              6.22,
+              8.37,
+              7.66,
+              7.89,
+              6.48,
+              5.23,
+              7.74,
+              5.85,
+              8.75,
+              4.78,
+              1.56
+            ],
+            "window_mean_pct": 6.76,
+            "window_max_pct": 10.57,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": []
+    },
+    {
+      "scenario": "Valley Watch — Valley of Fire, NV",
+      "file": "scenarios/valley-watch.json",
+      "command": "node tools/perf/wasm-tick.mjs scenarios/valley-watch.json",
+      "ticks": 12000,
+      "snapshotBytes": 248353,
+      "meanTickMs": {
+        "median": 1.3137999666666667,
+        "min": 1.3091572166666667,
+        "max": 1.316502675,
+        "n": 5,
+        "spread_pct_of_median": 0.5591002070101961
+      },
+      "worstWindowMs": {
+        "median": 1.8888149999999997,
+        "min": 1.8815740000000005,
+        "max": 1.9203450000000009,
+        "n": 5,
+        "spread_pct_of_median": 2.0526626482742003
+      },
+      "snapshotMs": {
+        "median": 0.8600099999999656,
+        "min": 0.8348200000000361,
+        "max": 0.9035599999999249,
+        "n": 5,
+        "spread_pct_of_median": 7.992930314751169
+      },
+      "loadSnapshotMs": {
+        "median": 0.6500099999999293,
+        "min": 0.6032499999999346,
+        "max": 0.6750299999999697,
+        "n": 5,
+        "spread_pct_of_median": 11.042907032206115
+      },
+      "median_run": {
+        "scenario": "Valley Watch — Valley of Fire, NV",
+        "ticks": 12000,
+        "meanTickMs": 1.3137999666666667,
+        "worstWindowMs": 1.8815740000000005,
+        "snapshotBytes": 248353,
+        "snapshotMs": 0.8441899999999805,
+        "loadSnapshotMs": 0.6032499999999346
+      },
+      "runs": [
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.316502675,
+            "worstWindowMs": 1.907401,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8600099999999656,
+            "loadSnapshotMs": 0.6511099999999714
+          },
+          "guard": {
+            "round": 1,
+            "attempt": 2,
+            "start": "2026-10-01T05:12:24.2092511-07:00",
+            "end": "2026-10-01T05:12:40.5323478-07:00",
+            "pre_pct": [
+              3.55,
+              2.36,
+              0.58,
+              1.69,
+              1.99
+            ],
+            "window_pct": [
+              14.44,
+              7.34,
+              7.6,
+              7.16,
+              6.82,
+              6.52,
+              6.44,
+              8.77,
+              6.13,
+              8.6,
+              8.03,
+              10.49,
+              6.6,
+              5.62,
+              7.33,
+              7.68,
+              6.11
+            ],
+            "window_mean_pct": 7.75,
+            "window_max_pct": 14.44,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3137999666666667,
+            "worstWindowMs": 1.8815740000000005,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8441899999999805,
+            "loadSnapshotMs": 0.6032499999999346
+          },
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:18:44.7301046-07:00",
+            "end": "2026-10-01T05:19:01.0860427-07:00",
+            "pre_pct": [
+              3.49,
+              1.45,
+              4.1,
+              1.44,
+              3.65
+            ],
+            "window_pct": [
+              8.76,
+              7.13,
+              4.86,
+              7.86,
+              5.41,
+              8.58,
+              6.04,
+              8.58,
+              4.3,
+              7.77,
+              6.74,
+              7.87,
+              6.11,
+              7.79,
+              5.1,
+              5,
+              1.98
+            ],
+            "window_mean_pct": 6.46,
+            "window_max_pct": 8.76,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3132144083333332,
+            "worstWindowMs": 1.9203450000000009,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.9035599999999249,
+            "loadSnapshotMs": 0.6500099999999293
+          },
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:23:08.5377797-07:00",
+            "end": "2026-10-01T05:23:24.8658962-07:00",
+            "pre_pct": [
+              2.8,
+              2.4,
+              2.82,
+              2.58,
+              5.38
+            ],
+            "window_pct": [
+              7.79,
+              6.48,
+              7.51,
+              7.28,
+              8.21,
+              5.74,
+              7.19,
+              5.88,
+              7.75,
+              7.03,
+              6.09,
+              6.58,
+              6.86,
+              7.56,
+              7.12,
+              4.91,
+              2.35
+            ],
+            "window_mean_pct": 6.61,
+            "window_max_pct": 8.21,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3142138666666667,
+            "worstWindowMs": 1.8888149999999997,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8348200000000361,
+            "loadSnapshotMs": 0.6469499999999243
+          },
+          "guard": {
+            "round": 4,
+            "attempt": 2,
+            "start": "2026-10-01T05:27:58.2010342-07:00",
+            "end": "2026-10-01T05:28:14.5332861-07:00",
+            "pre_pct": [
+              3.86,
+              1.35,
+              1.33,
+              2.25,
+              1.67
+            ],
+            "window_pct": [
+              9.93,
+              8.12,
+              5.09,
+              9.62,
+              5.58,
+              10.38,
+              5.81,
+              9.08,
+              5.96,
+              7.64,
+              5.93,
+              6.9,
+              7.45,
+              7.58,
+              6.5,
+              8.01,
+              2.92
+            ],
+            "window_mean_pct": 7.21,
+            "window_max_pct": 10.38,
+            "intruders": []
+          }
+        },
+        {
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3091572166666667,
+            "worstWindowMs": 1.8840460000000008,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8612499999999272,
+            "loadSnapshotMs": 0.6750299999999697
+          },
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:32:21.7543535-07:00",
+            "end": "2026-10-01T05:32:38.1133968-07:00",
+            "pre_pct": [
+              2.58,
+              4.26,
+              3.74,
+              3.19,
+              2.62
+            ],
+            "window_pct": [
+              11.51,
+              5.48,
+              6.76,
+              5.78,
+              7.61,
+              5.4,
+              9.93,
+              5.91,
+              8.48,
+              6.67,
+              7.53,
+              5.99,
+              9.36,
+              5.91,
+              9.12,
+              3.54,
+              3.35
+            ],
+            "window_mean_pct": 6.96,
+            "window_max_pct": 11.51,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [
+        {
+          "round": 1,
+          "attempt": 1,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            15.05,
+            4.85,
+            2.75,
+            5.05,
+            11.64
+          ],
+          "intruders": []
+        },
+        {
+          "round": 4,
+          "attempt": 1,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            3.28,
+            1.73,
+            1.81,
+            4.88,
+            17.49
+          ],
+          "intruders": []
+        }
+      ]
+    }
+  ]
+}

@@ -527,6 +527,9 @@ static cases (`the_auction_converges_to_a_stable_conflict_free_assignment`). Wit
 is no such proof: hysteresis, the 5 % continuity bonus and 5 s leases keep it stable in practice
 ([M1b Q5](m1b-search-and-custody.md#12-questions-to-be-able-to-answer)). Q14 below is where that
 "in practice" is being tested.
+
+Measured and answered in M2a: [`docs/perf/m2a/custody-churn-investigation.md`](../perf/m2a/custody-churn-investigation.md)
+and [`docs/study/m2a-radio.md`](m2a-radio.md#2-custody-first) §2.
 </details>
 
 <details><summary><b>12. How do you predict line of sight 20 s ahead without knowing where the vehicle turns?</b></summary>
@@ -564,6 +567,9 @@ multi-hypothesis forecast.
   a handoff (NIS and covariance growth across the overlap) has not been measured.
 - **Bug or price?** Unknown, and the release note says so. Before M2's evidence plan, the
   autonomy-reviewer investigates with a churn metric (the roadmap).
+
+Measured and answered in M2a: [`docs/perf/m2a/custody-churn-investigation.md`](../perf/m2a/custody-churn-investigation.md)
+and [`docs/study/m2a-radio.md`](m2a-radio.md#2-custody-first) §2.
 </details>
 
 <details><summary><b>15. (The visitor's second question.) Where is the swarm blind, and why isn't coverage on the operator's map?</b></summary>

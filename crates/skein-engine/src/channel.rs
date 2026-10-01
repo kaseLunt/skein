@@ -1,8 +1,13 @@
 //! Message transport. M0 uses an ideal channel: everything sent during tick t arrives at t + 1.
-//! M2 adds an RF variant to `ChannelModel` without changing any decision code.
+//! M2 adds `RadioChannel` beside it (§3–§4), without changing any decision code.
 
+use crate::links::LinkCache;
 use serde::{Deserialize, Serialize};
-use skein_model::msg::{Dest, Message};
+use skein_model::geom::Vec3;
+use skein_model::msg::{Dest, Message, NodeId};
+use skein_model::radio::RadioParams;
+use skein_model::rng::{self, Stream};
+use skein_model::terrain::Terrain;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct IdealChannel {
@@ -16,6 +21,8 @@ impl IdealChannel {
 
     /// Deliver every message in flight. `inboxes[i]` belongs to node `i`.
     pub fn deliver(&mut self, _tick: u64, inboxes: &mut [Vec<Message>]) -> u64 {
+        // Inboxes are ordered by (sent_tick, from, seq), whatever the path (M2 spec §3.4, step 7).
+        self.in_flight.sort_by_key(|m| (m.sent_tick, m.from, m.seq));
         let mut delivered = 0;
         for msg in self.in_flight.drain(..) {
             match msg.to {
@@ -39,21 +46,244 @@ impl IdealChannel {
     }
 }
 
+/// What the radio channel reads from the world at step 4 (M2 spec §3.4). Only the engine builds it,
+/// and none of it reaches a view.
+/// - `pos`: the antenna positions by node id (`links::fill_positions`), empty on the ideal channel.
+/// - `stagger`: the refresh period in ticks, so a stagger-th of the pairs is refreshed each tick.
+/// - `cuts`: which nodes lie on each active cut's side.
+pub struct Air<'a> {
+    pub seed: u64,
+    pub tick: u64,
+    pub pos: &'a [Vec3],
+    pub terrain: &'a Terrain,
+    pub radio: &'a RadioParams,
+    pub stagger: u64,
+    pub cuts: &'a [Vec<bool>],
+}
+
+/// What the radio channel did with the messages it carried (M2 spec §13):
+/// - `lost_to_error`: receptions lost inside the sender's component;
+/// - `unreachable`: receivers outside it;
+/// - `max_hops`: the longest route delivered (over 10 is reported, not modeled, §3.1).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct ChannelStats {
+    pub lost_to_error: u64,
+    pub unreachable: u64,
+    pub max_hops: u32,
+}
+
+/// The M2 channel (§3.4). The radios route, so a message reaches its sender's two-way component
+/// within the tick, down a delivery tree, each hop surviving packet error. Its link cache and stats
+/// live in `SimState`, so snapshots, seek, digests and parity cover them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct RadioChannel {
+    in_flight: Vec<Message>,
+    links: LinkCache,
+    stats: ChannelStats,
+}
+
+const UNREACHED: u32 = u32::MAX;
+
+/// The uniform draw that decides the hop into `receiver` for `msg` (§3.4, step 6).
+pub(crate) fn hop_draw(seed: u64, msg: &Message, receiver: NodeId) -> f64 {
+    rng::unit(rng::draw(
+        seed,
+        Stream::Channel,
+        u64::from(msg.from),
+        msg.sent_tick,
+        (u64::from(msg.seq) << 32) | u64::from(receiver),
+    ))
+}
+
+/// One sender's delivery tree over the linked pairs (§3.4, step 5): each node's hop count and
+/// parent, and the reached nodes in (hop, id) order. Scratch, rebuilt per sender and tick; never
+/// state.
+#[derive(Default)]
+struct Tree {
+    root: Option<usize>,
+    hop: Vec<u32>,
+    parent: Vec<usize>,
+    order: Vec<usize>,
+}
+
+impl Tree {
+    /// BFS from `root` in ascending id. A node's parent is the neighbor in the previous layer with
+    /// the highest SINR into it. Ties go to the lower id, since the layer is scanned in ascending
+    /// order and only a strictly better SINR replaces.
+    fn build(&mut self, links: &LinkCache, root: usize, radio: &RadioParams) {
+        let n = links.nodes();
+        self.root = Some(root);
+        self.hop.clear();
+        self.hop.resize(n, UNREACHED);
+        self.parent.clear();
+        self.parent.resize(n, root);
+        self.order.clear();
+        self.hop[root] = 0;
+        let size = links.component_size(root);
+        let (mut layer, mut next, mut k) = (vec![root], Vec::new(), 0);
+        // Once every member is reached and its parent chosen, the rest of the search finds nothing.
+        while !layer.is_empty() && self.order.len() + 1 < size {
+            next.clear();
+            for &u in &layer {
+                for v in 0..n {
+                    if !links.linked(u, v) {
+                        continue;
+                    }
+                    if self.hop[v] == UNREACHED {
+                        (self.hop[v], self.parent[v]) = (k + 1, u);
+                        next.push(v);
+                    } else if self.hop[v] == k + 1
+                        && links.sinr_db(u, v, radio) > links.sinr_db(self.parent[v], v, radio)
+                    {
+                        self.parent[v] = u;
+                    }
+                }
+            }
+            next.sort_unstable();
+            self.order.extend_from_slice(&next);
+            std::mem::swap(&mut layer, &mut next);
+            k += 1;
+        }
+    }
+
+    /// Who receives, given whether each hop survives (`hop_ok(parent, node)`). A node receives when
+    /// its own hop and every hop above it survive (§3.4, step 6).
+    fn outcomes(&self, mut hop_ok: impl FnMut(usize, usize) -> bool) -> Vec<bool> {
+        let mut got = vec![false; self.hop.len()];
+        if let Some(root) = self.root {
+            got[root] = true;
+        }
+        for &v in &self.order {
+            got[v] = got[self.parent[v]] && hop_ok(self.parent[v], v);
+        }
+        got
+    }
+}
+
+impl RadioChannel {
+    pub fn new(links: LinkCache) -> Self {
+        Self {
+            in_flight: Vec::new(),
+            links,
+            stats: ChannelStats::default(),
+        }
+    }
+    pub fn send(&mut self, msg: Message) {
+        self.in_flight.push(msg);
+    }
+    pub fn links(&self) -> &LinkCache {
+        &self.links
+    }
+    pub fn stats(&self) -> &ChannelStats {
+        &self.stats
+    }
+
+    /// Step 4 (§3.4). Refresh the links, then deliver every message in flight, in (sent_tick, from,
+    /// seq) order, to its sender's component, where a node receives if its hop, and every hop above
+    /// it, survives packet error.
+    pub fn deliver(&mut self, air: &Air<'_>, inboxes: &mut [Vec<Message>]) -> u64 {
+        let Self {
+            in_flight,
+            links,
+            stats,
+        } = self;
+        links.refresh(
+            air.tick,
+            air.stagger,
+            air.pos,
+            air.terrain,
+            air.radio,
+            air.cuts,
+        );
+        in_flight.sort_by_key(|m| (m.sent_tick, m.from, m.seq));
+        let n = links.nodes();
+        let (mut tree, mut path, mut delivered) = (Tree::default(), Vec::new(), 0);
+        for msg in in_flight.drain(..) {
+            let from = msg.from as usize;
+            // Only a corrupt snapshot holds a message from no node: like a unicast to no node, it
+            // goes nowhere.
+            if from >= n {
+                continue;
+            }
+            if tree.root != Some(from) {
+                tree.build(links, from, air.radio);
+            }
+            let hop_ok = |p: usize, v: usize| {
+                let pe = air.radio.packet_error(links.sinr_db(p, v, air.radio));
+                pe <= 0.0 || hop_draw(air.seed, &msg, v as NodeId) >= pe
+            };
+            match msg.to {
+                Dest::Broadcast => {
+                    let got = tree.outcomes(hop_ok);
+                    for (v, inbox) in inboxes.iter_mut().enumerate().take(n) {
+                        if v == from {
+                            continue;
+                        }
+                        if tree.hop[v] == UNREACHED {
+                            stats.unreachable += 1;
+                        } else if got[v] {
+                            inbox.push(msg.clone());
+                            delivered += 1;
+                            stats.max_hops = stats.max_hops.max(tree.hop[v]);
+                        } else {
+                            stats.lost_to_error += 1;
+                        }
+                    }
+                }
+                Dest::Node(d) => {
+                    let d = d as usize;
+                    if d >= n {
+                        continue;
+                    }
+                    if tree.hop[d] == UNREACHED {
+                        stats.unreachable += 1;
+                        continue;
+                    }
+                    path.clear();
+                    let mut v = d;
+                    while v != from {
+                        path.push(v);
+                        v = tree.parent[v];
+                    }
+                    if path.iter().rev().all(|&v| hop_ok(tree.parent[v], v)) {
+                        stats.max_hops = stats.max_hops.max(tree.hop[d]);
+                        inboxes[d].push(msg.clone());
+                        delivered += 1;
+                    } else {
+                        stats.lost_to_error += 1;
+                    }
+                }
+            }
+        }
+        delivered
+    }
+}
+
+/// The channel a world runs (M2 spec §3.1). `Ideal` stays first, so an ideal state serializes, and
+/// digests, exactly as before the radio channel.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum ChannelModel {
     Ideal(IdealChannel),
+    Radio(RadioChannel),
 }
 
 impl ChannelModel {
     pub fn send(&mut self, msg: Message) {
         match self {
             Self::Ideal(c) => c.send(msg),
+            Self::Radio(c) => c.send(msg),
         }
     }
-
-    pub fn deliver(&mut self, tick: u64, inboxes: &mut [Vec<Message>]) -> u64 {
+    pub fn deliver(&mut self, air: &Air<'_>, inboxes: &mut [Vec<Message>]) -> u64 {
         match self {
-            Self::Ideal(c) => c.deliver(tick, inboxes),
+            Self::Ideal(c) => c.deliver(air.tick, inboxes),
+            Self::Radio(c) => c.deliver(air, inboxes),
+        }
+    }
+    pub fn radio(&self) -> Option<&RadioChannel> {
+        match self {
+            Self::Radio(c) => Some(c),
+            Self::Ideal(_) => None,
         }
     }
 }
@@ -61,18 +291,28 @@ impl ChannelModel {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::links::LinkCache;
+    use proptest::prelude::*;
     use skein_model::geom::Vec3;
-    use skein_model::msg::Payload;
+    use skein_model::msg::{Heartbeat, Payload};
+    use skein_model::radio::{self, RadioParams};
+    use skein_model::rng;
+    use skein_model::terrain::Terrain;
+    use skein_model::view::Activity;
 
     fn msg(from: u32, to: Dest) -> Message {
         Message {
             from,
+            seq: 0,
             to,
             sent_tick: 4,
-            payload: Payload::Heartbeat {
+            payload: Payload::Heartbeat(Heartbeat {
                 pos: Vec3::ZERO,
                 vel: Vec3::ZERO,
-            },
+                activity: Activity::Idle,
+                held: None,
+                heard_station: None,
+            }),
         }
     }
 
@@ -98,5 +338,417 @@ mod tests {
         assert_eq!(inboxes[3].len(), 1);
         let mut again = vec![Vec::new(); 4];
         assert_eq!(c.deliver(6, &mut again), 0);
+    }
+
+    #[test]
+    fn inboxes_are_in_sent_tick_sender_and_sequence_order() {
+        let mut c = IdealChannel::default();
+        for (from, seq) in [(2, 0), (0, 1), (1, 0), (0, 0)] {
+            c.send(Message {
+                seq,
+                ..msg(from, Dest::Broadcast)
+            });
+        }
+        let mut inboxes = vec![Vec::new(); 4];
+        c.deliver(5, &mut inboxes);
+        assert_eq!(
+            inboxes[3]
+                .iter()
+                .map(|m| (m.from, m.seq))
+                .collect::<Vec<_>>(),
+            vec![(0, 0), (0, 1), (1, 0), (2, 0)]
+        );
+    }
+
+    fn flat() -> Terrain {
+        Terrain::from_heights("flat", 2, 2, 60_000.0, vec![0.0; 4]).unwrap()
+    }
+    /// The radio with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step and a
+    /// 2 dB cull margin): Task 4b may retune the defaults, so these tests set them here.
+    fn spec() -> RadioParams {
+        RadioParams {
+            refresh_s: 1.0,
+            profile_step_m: 10.0,
+            cull_margin_db: 2.0,
+            ..RadioParams::default()
+        }
+    }
+    fn clean() -> RadioParams {
+        RadioParams {
+            p_edge: 0.0,
+            ..spec()
+        }
+    }
+    /// The station far off (node 0), then S (1), A (2) and R (3) in a line 8 km apart: S reaches R
+    /// only through A.
+    fn chain() -> Vec<Vec3> {
+        [
+            (59_000.0, 59_000.0),
+            (10_000.0, 10_000.0),
+            (18_000.0, 10_000.0),
+            (26_000.0, 10_000.0),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0))
+        .to_vec()
+    }
+    fn air<'a>(pos: &'a [Vec3], t: &'a Terrain, r: &'a RadioParams, seed: u64) -> Air<'a> {
+        Air {
+            seed,
+            tick: 5,
+            pos,
+            terrain: t,
+            radio: r,
+            stagger: 10,
+            cuts: &[],
+        }
+    }
+    /// Deliver one broadcast from `from` over `pos`, and say who received it.
+    fn broadcast(pos: &[Vec3], r: &RadioParams, from: u32, seq: u32, seed: u64) -> Vec<bool> {
+        let t = flat();
+        let mut c = RadioChannel::new(LinkCache::new(pos, &t, r, &[]));
+        c.send(Message {
+            seq,
+            ..msg(from, Dest::Broadcast)
+        });
+        let mut inboxes = vec![Vec::new(); pos.len()];
+        c.deliver(&air(pos, &t, r, seed), &mut inboxes);
+        inboxes.iter().map(|i| !i.is_empty()).collect()
+    }
+
+    #[test]
+    fn the_channel_stream_is_8_and_the_hop_draw_is_keyed_by_message_and_receiver() {
+        assert_eq!(Stream::Channel as u64, 8);
+        let m = Message {
+            seq: 7,
+            ..msg(3, Dest::Broadcast)
+        };
+        assert_eq!(
+            hop_draw(11, &m, 9),
+            rng::unit(rng::draw(11, Stream::Channel, 3, 4, (7 << 32) | 9))
+        );
+    }
+
+    #[test]
+    fn each_node_takes_the_best_sinr_parent_in_the_layer_before_it() {
+        // S (1) reaches A (2) and B (3), which both reach R (4); S cannot reach R.
+        let (t, r) = (flat(), clean());
+        let parent_of_r = |b: f64| {
+            let pos = [
+                (59_000.0, 59_000.0),
+                (10_000.0, 10_000.0),
+                (16_000.0, 12_000.0),
+                (b, 8_000.0),
+                (22_000.0, 10_000.0),
+            ]
+            .map(|(e, n)| Vec3::new(e, n, 300.0));
+            let mut tree = Tree::default();
+            tree.build(&LinkCache::new(&pos, &t, &r, &[]), 1, &r);
+            assert_eq!(tree.hop[4], 2);
+            tree.parent[4]
+        };
+        assert_eq!(parent_of_r(16_000.0), 2, "a tie goes to the lower id");
+        assert_eq!(
+            parent_of_r(16_500.0),
+            3,
+            "B is nearer R, so its hop is stronger"
+        );
+    }
+
+    #[test]
+    fn a_tie_goes_to_the_lower_id_in_a_layer_found_out_of_id_order() {
+        // S (1) reaches P (2) and Q (3). P alone reaches Y (5) and Q alone X (4), so the second
+        // layer is found as Y, then X. W (6) is as strong from X as from Y, and takes the lower id.
+        let (t, r) = (flat(), clean());
+        let pos = [
+            (59_000.0, 59_000.0),
+            (10_000.0, 10_000.0),
+            (18_000.0, 14_000.0),
+            (18_000.0, 6_000.0),
+            (26_000.0, 6_000.0),
+            (26_000.0, 14_000.0),
+            (34_000.0, 10_000.0),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0));
+        let links = LinkCache::new(&pos, &t, &r, &[]);
+        assert!(
+            links.linked(2, 5) && links.linked(3, 4) && !links.linked(2, 4) && !links.linked(3, 5)
+        );
+        assert_eq!(links.sinr_db(4, 6, &r), links.sinr_db(5, 6, &r));
+        let mut tree = Tree::default();
+        tree.build(&links, 1, &r);
+        assert_eq!(
+            (tree.parent[5], tree.parent[4], tree.hop[6], tree.parent[6]),
+            (2, 3, 3, 4)
+        );
+        assert_eq!(
+            tree.order,
+            vec![2, 3, 4, 5, 6],
+            "reached in (hop, id) order"
+        );
+    }
+
+    #[test]
+    fn a_drone_takes_the_station_as_parent_by_the_stronger_downlink() {
+        // From S (1), the station (0) and X (2) form layer 1, and V (3) hears both but not S. The
+        // station's downlink to V is 23 dB and X's link 20 dB, but V's uplink to the station is
+        // only 17 dB. The parent is the neighbor with the highest SINR into V (M2 spec §3.4, step
+        // 5): the station, as when a mast relays to drones beyond the others' reach.
+        let (t, r) = (flat(), clean());
+        let d = |l: f64| 1000.0 * libm::pow(10.0, (l - radio::fspl_db(1000.0, 2400.0)) / 20.0);
+        let pos = [
+            (20_000.0 - d(120.0), 20_000.0),
+            (7_000.0, 23_000.0),
+            (20_000.0 - d(113.0), 20_000.0),
+            (20_000.0, 20_000.0),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0));
+        let links = LinkCache::new(&pos, &t, &r, &[]);
+        assert!(
+            links.linked(1, 0)
+                && links.linked(1, 2)
+                && links.linked(0, 3)
+                && links.linked(2, 3)
+                && !links.linked(1, 3)
+        );
+        assert!(links.sinr_db(0, 3, &r) > links.sinr_db(2, 3, &r));
+        assert!(links.sinr_db(3, 0, &r) < links.sinr_db(3, 2, &r));
+        assert!(
+            links.loss_db(0, 3) > links.loss_db(2, 3),
+            "the station's path loses more"
+        );
+        let mut tree = Tree::default();
+        tree.build(&links, 1, &r);
+        assert_eq!((tree.hop[3], tree.parent[3]), (2, 0));
+    }
+
+    #[test]
+    fn a_loss_near_the_sender_is_shared_downstream() {
+        let (t, r) = (flat(), clean());
+        let mut tree = Tree::default();
+        tree.build(&LinkCache::new(&chain(), &t, &r, &[]), 1, &r);
+        assert_eq!((tree.hop[2], tree.hop[3], tree.parent[3]), (1, 2, 2));
+        let got = tree.outcomes(|_, v| v != 2);
+        assert_eq!(
+            (got[2], got[3]),
+            (false, false),
+            "R's own hop survived, but A's did not"
+        );
+    }
+
+    #[test]
+    fn a_loss_near_the_sender_is_shared_downstream_statistically() {
+        // S → A at 14 dB loses about 8 % of packets. A → R (3 km) is clean, and S cannot reach R
+        // (11.9 km). Whatever R receives, A did.
+        let r = spec();
+        let d_sa = 1000.0 * libm::pow(10.0, (119.0 - radio::fspl_db(1000.0, 2400.0)) / 20.0);
+        let pos = [
+            (59_000.0, 59_000.0),
+            (10_000.0, 10_000.0),
+            (10_000.0 + d_sa, 10_000.0),
+            (13_000.0 + d_sa, 10_000.0),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0));
+        let (mut a_lost, mut r_without_a) = (0, 0);
+        for seq in 0..4000 {
+            let got = broadcast(&pos, &r, 1, seq, 3);
+            a_lost += usize::from(!got[2]);
+            r_without_a += usize::from(got[3] && !got[2]);
+        }
+        let p = r.packet_error(14.0);
+        assert!(
+            (a_lost as f64 - 4000.0 * p).abs() < 4.0 * (4000.0 * p * (1.0 - p)).sqrt(),
+            "{a_lost} lost at p = {p}"
+        );
+        assert_eq!(r_without_a, 0);
+    }
+
+    #[test]
+    fn each_hop_survives_by_its_own_draw_and_every_reception_is_counted() {
+        // The station (0) 123 dB from S (1): 14 dB up to it, 20 down. A (2) 119 dB from S (14 dB
+        // both ways), R (3) 3 km past A (clean). The station reaches neither A nor R, and S not R.
+        let (t, r, seed) = (flat(), spec(), 7);
+        let d = |l: f64| 1000.0 * libm::pow(10.0, (l - radio::fspl_db(1000.0, 2400.0)) / 20.0);
+        let (s, da, off) = (10_000.0, d(119.0), d(123.0) / 2.0_f64.sqrt());
+        let pos: Vec<Vec3> = [
+            (s - off, s - off),
+            (s, s),
+            (s + da, s),
+            (s + da + 3000.0, s),
+        ]
+        .map(|(e, n)| Vec3::new(e, n, 300.0))
+        .to_vec();
+        let links = LinkCache::new(&pos, &t, &r, &[]);
+        assert!(links.linked(0, 1) && links.linked(1, 2) && links.linked(2, 3));
+        assert!(!links.linked(0, 2) && !links.linked(0, 3) && !links.linked(1, 3));
+        // The packet error of the hop into each node, in the direction it is crossed.
+        let p_up = r.packet_error(links.sinr_db(1, 0, &r));
+        let p_sa = r.packet_error(links.sinr_db(1, 2, &r));
+        let p_as = r.packet_error(links.sinr_db(2, 1, &r));
+        assert!(p_up > 0.07 && p_sa > 0.07 && p_as > 0.07);
+        assert_eq!(
+            (
+                r.packet_error(links.sinr_db(0, 1, &r)),
+                r.packet_error(links.sinr_db(3, 2, &r))
+            ),
+            (0.0, 0.0)
+        );
+        let mut c = RadioChannel::new(links);
+        let sends = |from: u32, to: Dest, seqs: std::ops::Range<u32>| {
+            seqs.map(move |seq| Message {
+                seq,
+                ..msg(from, to)
+            })
+        };
+        // Broadcasts from S and R, unicasts from S to R and from R to the station: in inbox order.
+        let sent: Vec<Message> = sends(1, Dest::Broadcast, 0..200)
+            .chain(sends(1, Dest::Node(3), 300..400))
+            .chain(sends(3, Dest::Broadcast, 0..200))
+            .chain(sends(3, Dest::Node(0), 300..400))
+            .collect();
+        for m in sent.iter().rev() {
+            c.send(m.clone());
+        }
+        // A unicast to no node, and (as only a corrupt snapshot holds) a message from none.
+        c.send(Message {
+            seq: 200,
+            ..msg(1, Dest::Node(9))
+        });
+        c.send(msg(9, Dest::Broadcast));
+        let mut inboxes = vec![Vec::new(); 4];
+        let delivered = c.deliver(&air(&pos, &t, &r, seed), &mut inboxes);
+        // From S, the station and A each take their own draw, and R takes A's. From R the tree runs
+        // R → A → S → station, and A's hop is clean. A unicast takes the same draws on its path.
+        let ok = |m: &Message, v: NodeId, p: f64| hop_draw(seed, m, v) >= p;
+        let (mut want, mut lost) = (vec![Vec::new(); 4], 0);
+        for m in &sent {
+            let got = if m.from == 1 {
+                let a = ok(m, 2, p_sa);
+                [ok(m, 0, p_up), false, a, a]
+            } else {
+                let s = ok(m, 1, p_as);
+                [s && ok(m, 0, p_up), s, true, false]
+            };
+            let receivers: Vec<usize> = match m.to {
+                Dest::Broadcast => (0..4).filter(|&v| v != m.from as usize).collect(),
+                Dest::Node(d) => vec![d as usize],
+            };
+            for v in receivers {
+                if got[v] {
+                    want[v].push(m.clone());
+                } else {
+                    lost += 1;
+                }
+            }
+        }
+        assert_eq!(inboxes, want);
+        assert_eq!(delivered, want.iter().map(Vec::len).sum::<usize>() as u64);
+        assert!(lost > 20, "{lost} receptions lost");
+        assert_eq!(
+            c.stats(),
+            &ChannelStats {
+                lost_to_error: lost,
+                unreachable: 0,
+                max_hops: 3
+            }
+        );
+        assert!(
+            c.in_flight.is_empty(),
+            "the messages to and from no node go nowhere, uncounted, and nothing waits"
+        );
+    }
+
+    #[test]
+    fn on_a_clean_mesh_the_radio_channel_fills_inboxes_as_the_ideal_one_does() {
+        let (t, r) = (flat(), clean());
+        let pos: Vec<Vec3> = (0..5)
+            .map(|i| Vec3::new(1000.0 + 700.0 * f64::from(i), 1000.0, 300.0))
+            .collect();
+        let (mut ideal, mut radio) = (
+            IdealChannel::default(),
+            RadioChannel::new(LinkCache::new(&pos, &t, &r, &[])),
+        );
+        for (from, seq) in [(4, 0), (2, 0), (2, 1), (0, 0), (3, 0)] {
+            let m = Message {
+                seq,
+                ..msg(from, Dest::Broadcast)
+            };
+            ideal.send(m.clone());
+            radio.send(m);
+        }
+        let (mut a, mut b) = (vec![Vec::new(); 5], vec![Vec::new(); 5]);
+        ideal.deliver(5, &mut a);
+        radio.deliver(&air(&pos, &t, &r, 1), &mut b);
+        assert_eq!(a, b);
+        assert_eq!(
+            radio.stats(),
+            &ChannelStats {
+                lost_to_error: 0,
+                unreachable: 0,
+                max_hops: 1
+            }
+        );
+    }
+
+    #[test]
+    fn radio_inboxes_are_in_sent_tick_sender_and_sequence_order() {
+        // Mixed sent ticks, and one sender's messages out of order: a key without any one of
+        // sent_tick, from and seq orders these differently.
+        let (t, r) = (flat(), clean());
+        let pos: Vec<Vec3> = (0..5)
+            .map(|i| Vec3::new(1000.0 + 700.0 * f64::from(i), 1000.0, 300.0))
+            .collect();
+        let (mut ideal, mut radio) = (
+            IdealChannel::default(),
+            RadioChannel::new(LinkCache::new(&pos, &t, &r, &[])),
+        );
+        for (sent_tick, from, seq) in [(4, 0, 5), (3, 2, 0), (4, 1, 3), (3, 3, 1), (4, 0, 2)] {
+            let m = Message {
+                seq,
+                sent_tick,
+                ..msg(from, Dest::Broadcast)
+            };
+            ideal.send(m.clone());
+            radio.send(m);
+        }
+        let (mut a, mut b) = (vec![Vec::new(); 5], vec![Vec::new(); 5]);
+        radio.deliver(&air(&pos, &t, &r, 1), &mut a);
+        ideal.deliver(5, &mut b);
+        assert_eq!(
+            a[4].iter()
+                .map(|m| (m.sent_tick, m.from, m.seq))
+                .collect::<Vec<_>>(),
+            vec![(3, 2, 0), (3, 3, 1), (4, 0, 2), (4, 0, 5), (4, 1, 3)]
+        );
+        assert_eq!(a, b);
+    }
+
+    #[test]
+    fn a_unicast_follows_its_tree_and_a_node_outside_the_component_is_unreachable() {
+        let (t, r, pos) = (flat(), clean(), chain());
+        let mut c = RadioChannel::new(LinkCache::new(&pos, &t, &r, &[]));
+        c.send(msg(1, Dest::Node(3)));
+        c.send(Message {
+            seq: 1,
+            ..msg(1, Dest::Node(0))
+        });
+        let mut inboxes = vec![Vec::new(); 4];
+        c.deliver(&air(&pos, &t, &r, 1), &mut inboxes);
+        assert_eq!(
+            inboxes.iter().map(Vec::len).collect::<Vec<_>>(),
+            vec![0, 0, 0, 1]
+        );
+        assert_eq!((c.stats().unreachable, c.stats().max_hops), (1, 2));
+    }
+
+    proptest! {
+        #[test]
+        fn delivery_is_exactly_the_senders_component_on_loss_free_links(xs in prop::collection::vec((0.0..40_000.0f64, 0.0..40_000.0f64), 2..10), from in 0usize..10) {
+            let pos: Vec<Vec3> = xs.iter().map(|&(e, n)| Vec3::new(e, n, 300.0)).collect();
+            let from = from % pos.len();
+            let links = LinkCache::new(&pos, &flat(), &clean(), &[]);
+            for (v, got) in broadcast(&pos, &clean(), from as u32, 0, 1).into_iter().enumerate() {
+                prop_assert_eq!(got, v != from && links.component(v) == links.component(from), "node {}", v);
+            }
+        }
     }
 }

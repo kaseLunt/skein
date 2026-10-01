@@ -35,6 +35,12 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100` — Ridge Handoff
 - `./target/release/skein handoff --ridge-height 350 --seeds 100 --min 0` — tall-ridge diagnostic (not gated)
 - `./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80`
+- `./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20` — Cut Off's silence and recovery
+- `./target/release/skein bench-links --scenario scenarios/valley-watch.json` and `node tools/perf/bench-links.mjs scenarios/valley-watch.json` — link-budget cost (after parity)
+- Arm flags on `run`, `digest` and `check-custody`: `--channel ideal|radio`, `--mast off`, `--cuts off` — a paired arm of a radio scenario
+- `./target/release/skein custody-series --scenario scenarios/cut-off.json --seed 1 --out FILE --svg FILE` — custody per 10 s and its chart
+- `node tools/metrics/arms.mjs [--check]` — the paired arms in `docs/perf/m2a/arms.json`; `node --test 'tools/metrics/*.test.mjs'` — their readings' tests
+- `./target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200` — the scale probe at steady state, after an untimed warm-up
 - `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick and snapshot size (after parity)
 - `node tools/metrics/area-pull.mjs scenarios/valley-watch.json` — the engine's search scores and drones per area (after parity)
 - `cargo run --release -p skein-cli -- web-fixtures --out web/src/transport/fixtures` — the web contract

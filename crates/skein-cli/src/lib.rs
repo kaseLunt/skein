@@ -4,17 +4,25 @@
 pub mod fixtures;
 
 use serde::Serialize;
-use skein_engine::DT;
-use skein_engine::evaluator::{CUSTODY_RULE, CustodyRule, Evaluation};
+use skein_engine::channel::ChannelStats;
+use skein_engine::evaluator::{
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS,
+};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
-use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
+use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
+use skein_engine::scenario::{
+    ChannelKind, LinkCut, Scenario, ScenarioBundle, ScenarioError, tick_of,
+};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::{
     TestWorldFiles, crossing_files, ridge_handoff_bundle_with, ridge_handoff_files,
     straight_road_files, test_ridges_files,
 };
-use skein_model::geom::Vec2;
-use skein_model::msg::ScheduledInput;
+use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
+use skein_model::geom::{Vec2, Vec3};
+use skein_model::msg::{GROUND_STATION, NodeId, ScheduledInput};
+use skein_model::params::TrackingParams;
+use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
 use std::path::{Path, PathBuf};
@@ -99,6 +107,59 @@ pub fn read_inputs(
         sim.schedule(s.clone()).map_err(|e| refused(i, &e))?;
     }
     Ok(inputs)
+}
+
+/// A paired arm of a scenario (M2 spec §13): the same scenario and seeds, differing only in the
+/// sections it switches.
+/// - `ideal` drops the radio, the mast and the cuts.
+/// - `channel_radio` switches the radio on, keeping the scenario's own sections.
+/// - `mast_off` drops the mast, and `cuts_off` the scripted link cuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Arm {
+    pub ideal: bool,
+    pub channel_radio: bool,
+    pub mast_off: bool,
+    pub cuts_off: bool,
+}
+
+impl Arm {
+    /// The arm of `bundle`: a pure transform of its scenario, validated as a loaded one is.
+    pub fn apply(&self, bundle: &ScenarioBundle) -> Result<ScenarioBundle, CliError> {
+        let mut b = bundle.clone();
+        let s = &mut b.scenario;
+        if self.ideal {
+            (s.channel, s.mast) = (ChannelKind::Ideal, None);
+            s.link_cuts.clear();
+        }
+        if self.channel_radio {
+            s.channel = ChannelKind::Radio;
+        }
+        if self.mast_off {
+            s.mast = None;
+        }
+        if self.cuts_off {
+            s.link_cuts.clear();
+        }
+        b.validate().map_err(|e| CliError(e.to_string()))?;
+        Ok(b)
+    }
+
+    /// How a summary names the arm; `None` for the scenario as written.
+    /// The name records the switches asked for, not what they changed: `--channel radio` on a radio
+    /// scenario, or `--mast off` on one without a mast, is still named.
+    pub fn name(&self) -> Option<String> {
+        let on = [
+            (self.ideal, "ideal"),
+            (self.channel_radio, "radio"),
+            (self.mast_off, "mast off"),
+            (self.cuts_off, "cuts off"),
+        ];
+        let parts: Vec<&str> = on
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
 }
 
 fn scheduled_sim(
@@ -204,6 +265,12 @@ pub struct RunSummary {
     pub metrics: Metrics,
     pub load: MessageLoad,
     pub evaluation: Evaluation,
+    /// The paired arm run (`Arm::name`); absent for the scenario as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
+    /// The radio's delivery figures (M2 spec §13); absent on the ideal channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<ChannelStats>,
 }
 
 pub fn run(
@@ -227,6 +294,8 @@ pub fn run(
         metrics: sim.metrics().clone(),
         load: message_load(sim.metrics(), ticks as f64 * DT),
         evaluation: sim.evaluation(),
+        arm: None,
+        channel: sim.radio().map(|c| c.stats().clone()),
     })
 }
 
@@ -271,6 +340,7 @@ pub fn ridge_world(height_m: f64) -> Result<ScenarioBundle, CliError> {
 pub struct SeedCustody {
     pub seed: u64,
     pub custody_fraction: f64,
+    pub churn: ChurnSummary,
 }
 
 /// The mean custody fraction over seeds `1..=seeds`, run to each scenario's full duration, under
@@ -283,6 +353,10 @@ pub struct CustodyCheck {
     pub mean: f64,
     pub threshold: f64,
     pub passed: bool,
+    /// The paired arm checked (`Arm::name`); absent for the scenario as written, so the ideal gate's
+    /// output is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
 }
 
 pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -> CustodyCheck {
@@ -293,9 +367,11 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
         for _ in 0..ticks {
             sim.step();
         }
+        let evaluation = sim.evaluation();
         SeedCustody {
             seed,
-            custody_fraction: sim.evaluation().custody_fraction,
+            custody_fraction: evaluation.custody_fraction,
+            churn: evaluation.churn,
         }
     });
     let mean = seeds.iter().map(|s| s.custody_fraction).sum::<f64>() / seeds.len().max(1) as f64;
@@ -306,7 +382,473 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
         mean,
         threshold,
         passed: mean >= threshold,
+        arm: None,
     }
+}
+
+/// The longest a drone may stay silent at the station with no scripted cut to explain it; in
+/// particular, how soon a cut drone must be heard again once its cut ends. The M2a engine's gate on
+/// Cut Off (M2 spec §14, *Slice order*: "a cut group falls silent at the station within 5 s and is
+/// heard again within 5 s of the heal").
+pub const CONTACT_BOUND_S: f64 = 5.0;
+
+/// One seed of `check-contact`, read through the station's own contact rule
+/// (`Sim::station_contact`). Over the drones that a scripted cut separates from the station, the
+/// longest:
+/// - `silent_after_s`: from the cut's start until the station marks the drone silent; `None` if
+///   one is never marked silent during its cut;
+/// - `heard_again_s`: from the cut's end until the station hears the drone again; `None` if one is
+///   not heard again within the ticks checked.
+///
+/// `stayed_silent`: no cut drone was heard during its cut once the station had marked it silent.
+///
+/// Silence no active cut explains, from tick `contact + HEARTBEAT_PERIOD_TICKS + 1` on (by then
+/// every drone the station can hear has heartbeated, and a drone heard once and then lost has had
+/// time to fall silent by the station's rule):
+/// - `other_silent_s`, its drone-seconds: a cut drone's silence after its cut ends counts here;
+/// - `longest_other_silent_s`, the longest one drone stayed silent so.
+///
+/// `other_silent_s` is a different quantity from `1 − mesh_contact` (`Evaluation`): that share
+/// counts every drone-tick not heard from tick 1, cut or not, a never-heard drone included, and so
+/// also the first second before the first heartbeats land.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SeedContact {
+    pub seed: u64,
+    pub silent_after_s: Option<f64>,
+    pub stayed_silent: bool,
+    pub heard_again_s: Option<f64>,
+    pub other_silent_s: f64,
+    pub longest_other_silent_s: f64,
+    pub max_hops: u32,
+    pub lost_to_error: u64,
+}
+
+/// `skein check-contact` (M2 spec §14, the M2a engine's gate). It passes when, in every seed:
+/// - every drone each scripted cut separates from the station falls silent there within
+///   `contact_s` of the cut's start, and stays silent until the cut ends;
+/// - no drone stays silent longer than `bound_s` with no cut to explain it: so each cut drone is
+///   heard again within `bound_s` of its cut's end.
+///
+/// Each seed runs the whole scenario. A scenario the check cannot judge is refused: one with no
+/// cut, a cut that separates no drone or lasts no longer than `contact_s`, two cuts of one drone
+/// no more than `bound_s` apart, a run ending less than `bound_s` after a cut, or no seed.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ContactCheck {
+    pub scenario: String,
+    pub contact_s: f64,
+    pub bound_s: f64,
+    pub seeds: Vec<SeedContact>,
+    pub passed: bool,
+}
+
+/// Whether `cut` separates drone `id` from the station: exactly one of the two on its cut side.
+fn separates(cut: &LinkCut, id: NodeId) -> bool {
+    cut.nodes.contains(&id) != cut.nodes.contains(&GROUND_STATION)
+}
+
+/// A drone that a scripted cut over ticks `[from, to)` separates from the station.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CutDrone {
+    from: u64,
+    to: u64,
+    id: NodeId,
+}
+
+/// One seed's contact record in ticks, a tick at a time (`SeedContact` before it is printed).
+#[derive(Debug)]
+struct ContactTally {
+    /// For each cut drone: ticks from its cut's start until silent, and from its end until heard.
+    silent_after: Vec<Option<u64>>,
+    heard_again: Vec<Option<u64>>,
+    /// A cut drone was heard during its cut after it had fallen silent.
+    leaked: bool,
+    /// Drone-ticks silent with no cut active to explain it, after the warm-up; each drone's current
+    /// run of them, and the longest run.
+    other: u64,
+    run: Vec<u64>,
+    longest: u64,
+}
+
+impl ContactTally {
+    fn new(cut_drones: usize, drones: usize) -> Self {
+        Self {
+            silent_after: vec![None; cut_drones],
+            heard_again: vec![None; cut_drones],
+            leaked: false,
+            other: 0,
+            run: vec![0; drones],
+            longest: 0,
+        }
+    }
+
+    /// Tick `t`: `silent[i]` is whether the station marks drone `i + 1` silent, and `cut[i]` whether
+    /// a cut active at `t` separates it from the station. Silence counts as unexplained only after
+    /// tick `warm_up`.
+    fn observe(
+        &mut self,
+        t: u64,
+        cut_drones: &[CutDrone],
+        silent: &[bool],
+        cut: &[bool],
+        warm_up: u64,
+    ) {
+        for (m, d) in cut_drones.iter().enumerate() {
+            let s = silent[d.id as usize - 1];
+            if (d.from..d.to).contains(&t) {
+                if s && self.silent_after[m].is_none() {
+                    self.silent_after[m] = Some(t - d.from);
+                }
+                self.leaked |= !s && self.silent_after[m].is_some();
+            } else if t >= d.to && !s && self.heard_again[m].is_none() {
+                self.heard_again[m] = Some(t - d.to);
+            }
+        }
+        if t > warm_up {
+            for ((run, &s), &c) in self.run.iter_mut().zip(silent).zip(cut) {
+                let unexplained = s && !c;
+                *run = if unexplained { *run + 1 } else { 0 };
+                self.other += u64::from(unexplained);
+                self.longest = self.longest.max(*run);
+            }
+        }
+    }
+
+    /// The longest of `each`, or `None` if one is missing.
+    fn longest_of(each: &[Option<u64>]) -> Option<u64> {
+        each.iter().try_fold(0, |most, x| x.map(|x| most.max(x)))
+    }
+
+    /// Whether the seed passes with the contact rule `contact` and the bound `bound`, in ticks.
+    fn passes(&self, contact: u64, bound: u64) -> bool {
+        Self::longest_of(&self.silent_after).is_some_and(|a| a <= contact)
+            && !self.leaked
+            && Self::longest_of(&self.heard_again).is_some_and(|h| h <= bound)
+            && self.longest <= bound
+    }
+}
+
+/// `skein check-contact` over seeds `1..=seeds` (`ContactCheck`).
+pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<ContactCheck, CliError> {
+    let sc = &bundle.scenario;
+    let refuse = |why: String| Err(CliError(format!("{}: check-contact needs {why}", sc.name)));
+    if sc.link_cuts.is_empty() {
+        return refuse("a scenario with link cuts".into());
+    }
+    let (contact, bound) = (
+        TrackingParams::ticks(sc.radio.contact_s, DT),
+        tick_of(CONTACT_BOUND_S),
+    );
+    let mut cut_drones = Vec::new();
+    for (i, c) in sc.link_cuts.iter().enumerate() {
+        let (from, to) = (tick_of(c.from_s), tick_of(c.to_s));
+        let before = cut_drones.len();
+        cut_drones.extend(
+            (1..=sc.fleet.count)
+                .filter(|&id| separates(c, id))
+                .map(|id| CutDrone { from, to, id }),
+        );
+        if cut_drones.len() == before {
+            return refuse(format!(
+                "link_cuts[{i}] to separate a drone from the station"
+            ));
+        }
+        if to - from <= contact {
+            return refuse(format!(
+                "link_cuts[{i}] to last longer than contact_s, {} s",
+                sc.radio.contact_s
+            ));
+        }
+    }
+    // A drone's next cut must not begin before its last one's bound has run out.
+    for (k, a) in cut_drones.iter().enumerate() {
+        if let Some(b) = cut_drones[k + 1..]
+            .iter()
+            .find(|b| b.id == a.id && a.from.max(b.from) <= a.to.min(b.to) + bound)
+        {
+            return refuse(format!(
+                "drone {}'s cuts more than {CONTACT_BOUND_S} s apart, found ticks [{}, {}) and [{}, {})",
+                a.id, a.from, a.to, b.from, b.to
+            ));
+        }
+    }
+    let ticks = bundle.duration_ticks();
+    if cut_drones.iter().any(|d| d.to + bound > ticks) {
+        return refuse(format!(
+            "the run to last {CONTACT_BOUND_S} s past every cut"
+        ));
+    }
+    if seeds == 0 {
+        return refuse("a seed".into());
+    }
+    let warm_up = contact + HEARTBEAT_PERIOD_TICKS;
+    let drones = sc.fleet.count as usize;
+    let list: Vec<u64> = (1..=seeds).collect();
+    let tallies = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        let mut tally = ContactTally::new(cut_drones.len(), drones);
+        let (mut silent, mut cut) = (Vec::with_capacity(drones), Vec::with_capacity(drones));
+        for _ in 0..ticks {
+            sim.step();
+            let t = sim.tick();
+            silent.clear();
+            silent.extend(sim.station_contact().map(|c| !c.heard));
+            cut.clear();
+            cut.extend(
+                (1..=sc.fleet.count)
+                    .map(|id| sc.link_cuts.iter().any(|c| c.active(t) && separates(c, id))),
+            );
+            tally.observe(t, &cut_drones, &silent, &cut, warm_up);
+        }
+        let stats = sim.radio().map(|c| c.stats().clone()).unwrap_or_default();
+        (seed, tally, stats)
+    });
+    let secs = |ticks: u64| ticks as f64 / f64::from(TICK_HZ);
+    let passed = tallies.iter().all(|(_, t, _)| t.passes(contact, bound));
+    let seeds = tallies
+        .into_iter()
+        .map(|(seed, t, stats)| SeedContact {
+            seed,
+            silent_after_s: ContactTally::longest_of(&t.silent_after).map(secs),
+            stayed_silent: !t.leaked,
+            heard_again_s: ContactTally::longest_of(&t.heard_again).map(secs),
+            other_silent_s: secs(t.other),
+            longest_other_silent_s: secs(t.longest),
+            max_hops: stats.max_hops,
+            lost_to_error: stats.lost_to_error,
+        })
+        .collect();
+    Ok(ContactCheck {
+        scenario: sc.name.clone(),
+        contact_s: sc.radio.contact_s,
+        bound_s: CONTACT_BOUND_S,
+        seeds,
+        passed,
+    })
+}
+
+/// One arm's custody over time.
+#[derive(Debug, Serialize)]
+pub struct SeriesArm {
+    pub arm: String,
+    pub custody_fraction: f64,
+    pub custody_by_10s: Vec<f64>,
+}
+
+/// Custody over time for a scenario and its ideal arm, on one seed: M2 spec §13's evidence figure,
+/// in M2a with a link cut. `windows_s` holds the scenario's scripted cut windows, s, and bin `b`
+/// of an arm covers `(b·bin_s, (b + 1)·bin_s]`.
+#[derive(Debug, Serialize)]
+pub struct CustodySeries {
+    pub scenario: String,
+    pub seed: u64,
+    pub bin_s: f64,
+    pub windows_s: Vec<[f64; 2]>,
+    pub arms: Vec<SeriesArm>,
+}
+
+/// `skein custody-series`: the scenario on the ideal channel and, if it is on the radio, as written
+/// too, each run to its full duration on `seed`. An ideal scenario has the one arm: as written it
+/// would repeat the ideal arm, since a mast or a cut acts only on the radio.
+pub fn custody_series(bundle: &Arc<ScenarioBundle>, seed: u64) -> Result<CustodySeries, CliError> {
+    let mut arms = vec![(
+        "ideal channel",
+        Arm {
+            ideal: true,
+            ..Arm::default()
+        },
+    )];
+    if !bundle.scenario.channel.is_ideal() {
+        arms.push(("radio, as scripted", Arm::default()));
+    }
+    let bundles = arms
+        .iter()
+        .map(|(_, a)| a.apply(bundle).map(Arc::new))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ks: Vec<u64> = (0..bundles.len() as u64).collect();
+    let runs = per_seed(&ks, |k| {
+        let b = &bundles[k as usize];
+        let mut sim = Sim::new(Arc::clone(b), seed);
+        for _ in 0..b.duration_ticks() {
+            sim.step();
+        }
+        sim.evaluation()
+    });
+    Ok(CustodySeries {
+        scenario: bundle.scenario.name.clone(),
+        seed,
+        bin_s: SERIES_BIN_TICKS as f64 * DT,
+        windows_s: bundle
+            .scenario
+            .link_cuts
+            .iter()
+            .map(|c| [c.from_s, c.to_s])
+            .collect(),
+        arms: arms
+            .iter()
+            .zip(runs)
+            .map(|((name, _), e)| SeriesArm {
+                arm: (*name).to_owned(),
+                custody_fraction: e.custody_fraction,
+                custody_by_10s: e.custody_by_10s,
+            })
+            .collect(),
+    })
+}
+
+/// `text` escaped for SVG character data.
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Seconds as `m:ss`.
+fn clock(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// A generous average advance for the chart's font, IBM Plex Sans at 12 px, px per character:
+/// wider than Arial's, so a label sized by it fits in either.
+const GLYPH_PX: f64 = 7.5;
+
+/// The lines of the label of a cut from `a` to `b` s, `link cut m:ss–m:ss`, for a band `band_px`
+/// wide: one line if it fits with 5 px either side, else the times on a line of their own.
+fn cut_label(a: f64, b: f64, band_px: f64) -> Vec<String> {
+    let times = format!("{}–{}", clock(a as u64), clock(b as u64));
+    let one = format!("link cut {times}");
+    if one.chars().count() as f64 * GLYPH_PX + 10.0 <= band_px {
+        vec![one]
+    } else {
+        vec!["link cut".to_owned(), times]
+    }
+}
+
+/// Custody over time as an SVG line chart, drawn without a plotting library (M2 spec §2): each
+/// arm's share of vehicles held per 10 s bin, plotted at the bin's centre on a 0–1 axis, with each
+/// scripted window shaded and labelled along its foot. The legend sits above the plot, clear of the
+/// lines and the time axis; the data is the series JSON beside it.
+/// - The ideal arm is a dashed grey reference and the scenario's arm solid blue, so identity reads
+///   by dash as well as hue.
+/// - The arms are drawn last to first, so the dashed reference lies on top and both show where
+///   they coincide (paired arms agree until the scenario's sections first act).
+pub fn custody_svg(s: &CustodySeries) -> String {
+    const W: f64 = 720.0;
+    const H: f64 = 330.0;
+    const X0: f64 = 64.0;
+    const X1: f64 = 700.0;
+    const Y0: f64 = 70.0;
+    const Y1: f64 = 270.0;
+    const INK: &str = "#1f2933";
+    const MUTED: &str = "#616e7c";
+    const GRID: &str = "#e4e7eb";
+    let bins = s
+        .arms
+        .iter()
+        .map(|a| a.custody_by_10s.len())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let span = bins as f64 * s.bin_s;
+    let x = |t: f64| X0 + (X1 - X0) * t / span;
+    let y = |c: f64| Y1 - (Y1 - Y0) * c;
+    let title = format!("Custody over time · {} · seed {}", xml(&s.scenario), s.seed);
+    let mut out = format!(
+        concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {W} {H}\" width=\"{W}\" height=\"{H}\" ",
+            "role=\"img\" font-family=\"IBM Plex Sans, Arial, sans-serif\" font-size=\"12\" fill=\"{INK}\">\n",
+            "<title>{title}</title>\n",
+            "<rect width=\"{W}\" height=\"{H}\" fill=\"#ffffff\"/>\n",
+            "<text x=\"{X0}\" y=\"22\" font-size=\"14\" font-weight=\"600\">{title}</text>\n",
+            "<text x=\"{X0}\" y=\"40\" fill=\"{MUTED}\">Share of vehicles in custody per {bin} s, ",
+            "plotted at each bin's centre</text>\n"
+        ),
+        W = W,
+        H = H,
+        X0 = X0,
+        INK = INK,
+        MUTED = MUTED,
+        title = title,
+        bin = s.bin_s,
+    );
+    for [a, b] in &s.windows_s {
+        out += &format!(
+            "<rect x=\"{:.1}\" y=\"{Y0}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#9aa5b1\" fill-opacity=\"0.22\"/>\n",
+            x(*a),
+            x(*b) - x(*a),
+            Y1 - Y0
+        );
+        let lines = cut_label(*a, *b, x(*b) - x(*a));
+        let top = Y1 - 8.0 - 14.0 * (lines.len() - 1) as f64;
+        for (i, line) in lines.iter().enumerate() {
+            out += &format!(
+                "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{MUTED}\">{line}</text>\n",
+                x(*a) + 5.0,
+                top + 14.0 * i as f64
+            );
+        }
+    }
+    for c in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        out += &format!(
+            "<line x1=\"{X0}\" x2=\"{X1}\" y1=\"{:.1}\" y2=\"{:.1}\" stroke=\"{GRID}\" stroke-width=\"1\"/>\n",
+            y(c),
+            y(c)
+        );
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{MUTED}\">{c}</text>\n",
+            X0 - 8.0,
+            y(c) + 4.0
+        );
+    }
+    // Time ticks: the finest step that keeps at most eight labels.
+    let step = [10, 30, 60, 120, 300, 600, 1200, 3600]
+        .into_iter()
+        .find(|&k| span / k as f64 <= 8.0)
+        .unwrap_or(3600);
+    for secs in (0..=span as u64).step_by(step) {
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{MUTED}\">{}</text>\n",
+            x(secs as f64),
+            Y1 + 18.0,
+            clock(secs)
+        );
+    }
+    out += &format!(
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{MUTED}\">time since the run began, m:ss</text>\n",
+        (X0 + X1) / 2.0,
+        Y1 + 40.0
+    );
+    out += &format!(
+        "<text transform=\"translate(18 {:.1}) rotate(-90)\" text-anchor=\"middle\" fill=\"{MUTED}\">share in custody</text>\n",
+        (Y0 + Y1) / 2.0
+    );
+    let styles = [("#52606d", " stroke-dasharray=\"6 4\""), ("#2a78d6", "")];
+    for (arm, (color, dash)) in s.arms.iter().zip(styles).rev() {
+        let points: Vec<String> = arm
+            .custody_by_10s
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{:.1},{:.1}", x((i as f64 + 0.5) * s.bin_s), y(*c)))
+            .collect();
+        out += &format!(
+            "<polyline fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash} points=\"{}\"/>\n",
+            points.join(" ")
+        );
+    }
+    let mut lx = X0;
+    for (arm, (color, dash)) in s.arms.iter().zip(styles) {
+        out += &format!(
+            "<line x1=\"{lx:.1}\" x2=\"{:.1}\" y1=\"56\" y2=\"56\" stroke=\"{color}\" stroke-width=\"2\"{dash}/>\n",
+            lx + 28.0
+        );
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"60\">{} · mean {:.3}</text>\n",
+            lx + 34.0,
+            xml(&arm.arm),
+            arm.custody_fraction
+        );
+        lx += 260.0;
+    }
+    out + "</svg>\n"
 }
 
 #[allow(
@@ -317,22 +859,45 @@ fn now() -> std::time::Instant {
     std::time::Instant::now()
 }
 
+/// `skein bench`: `ticks` steps timed after `warm_up_ticks` untimed ones. `final_digest` names the
+/// state the timed window ended in.
 #[derive(Debug, Serialize)]
 pub struct StepBench {
     pub scenario: String,
     pub drones: u32,
     pub vehicles: u32,
+    pub warm_up_ticks: u64,
     pub ticks: u64,
     pub total_ms: f64,
     pub mean_tick_us: f64,
+    pub final_digest: String,
 }
 
-/// Time `ticks` steps, optionally overriding the fleet size (the scale probe).
+/// Time `ticks` steps after `warm_up` untimed ones, optionally overriding the fleet size (the scale
+/// probe). The warm-up lets the timed window start past the launch, when the drones still fly within
+/// one hop of each other and a delivery tree is a single layer.
 pub fn bench_steps(
     bundle: &ScenarioBundle,
     drones: Option<u32>,
     seed: u64,
+    warm_up: u64,
     ticks: u64,
+) -> StepBench {
+    let base = now();
+    bench_steps_on(bundle, drones, seed, warm_up, ticks, |_| {
+        base.elapsed().as_secs_f64() * 1000.0
+    })
+}
+
+/// `bench_steps`, reading the time in ms from `clock`, which is handed the sim's tick at each read:
+/// once as the timed window opens, after the warm-up, and once as it closes.
+pub fn bench_steps_on(
+    bundle: &ScenarioBundle,
+    drones: Option<u32>,
+    seed: u64,
+    warm_up: u64,
+    ticks: u64,
+    mut clock: impl FnMut(u64) -> f64,
 ) -> StepBench {
     let mut b = bundle.clone();
     if let Some(n) = drones {
@@ -344,18 +909,23 @@ pub fn bench_steps(
         b.scenario.vehicles.count,
     );
     let mut sim = Sim::new(Arc::new(b), seed);
-    let start = now();
+    for _ in 0..warm_up {
+        sim.step();
+    }
+    let start = clock(sim.tick());
     for _ in 0..ticks {
         sim.step();
     }
-    let total_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let total_ms = clock(sim.tick()) - start;
     StepBench {
         scenario,
         drones: count,
         vehicles,
+        warm_up_ticks: warm_up,
         ticks,
         total_ms,
         mean_tick_us: total_ms * 1000.0 / ticks as f64,
+        final_digest: sim.digest_hex(),
     }
 }
 
@@ -421,6 +991,172 @@ pub fn bench_los(
     }
 }
 
+/// One link-budget method's cost over a whole round of pairs (M2 spec §3.5), at a tenth of the round
+/// per tick (a 1 s refresh) and a twentieth (the 2 s lever).
+#[derive(Debug, Serialize)]
+pub struct MethodCost {
+    pub method: &'static str,
+    pub step_m: f64,
+    pub round_ms: f64,
+    pub pair_us: f64,
+    pub per_tick_ms_at_1s: f64,
+    pub per_tick_ms_at_2s: f64,
+}
+
+/// Line of sight against the knife-edge among random pairs within 8 km at one altitude. `disagreement`
+/// is the share of pairs whose drone link (120 dB) one model has up and the other down.
+#[derive(Debug, Serialize)]
+pub struct Agreement {
+    pub agl_m: f64,
+    pub pairs: u64,
+    pub line_of_sight: f64,
+    pub disagreement: f64,
+}
+
+/// The share of the tile (on a 100 m grid) where a drone at `drone_agl_m` closes a two-way link with a
+/// station antenna `antenna_m` high: drone to station, the weaker way, at most 124 dB.
+#[derive(Debug, Serialize)]
+pub struct StationCoverage {
+    pub drone_agl_m: f64,
+    pub antenna_m: f64,
+    pub share: f64,
+}
+
+/// `skein bench-links` (M2 spec §3.5).
+#[derive(Debug, Serialize)]
+pub struct LinksBench {
+    pub scenario: String,
+    pub at_tick: u64,
+    pub nodes: usize,
+    pub pairs: usize,
+    pub culled_pairs_2db: usize,
+    pub culled_pairs_0db: usize,
+    pub costs: Vec<MethodCost>,
+    pub agreement: Vec<Agreement>,
+    pub coverage: Vec<StationCoverage>,
+}
+
+pub fn bench_links(
+    bundle: &Arc<ScenarioBundle>,
+    seed: u64,
+    at_tick: u64,
+    rounds: u32,
+) -> LinksBench {
+    let mut sim = Sim::new(Arc::clone(bundle), seed);
+    for _ in 0..at_tick {
+        sim.step();
+    }
+    let (t, r, rounds) = (&bundle.terrain, RadioParams::default(), rounds.max(1));
+    let nodes = bench_nodes(&sim);
+    let pairs = pair_count(nodes.len());
+    let cost = |method, name, step_m| {
+        let start = now();
+        let sum: f64 = (0..rounds)
+            .map(|_| bench_round(t, &nodes, &r, method, step_m, r.cull_margin_db))
+            .sum();
+        std::hint::black_box(sum);
+        let round_ms = start.elapsed().as_secs_f64() * 1000.0 / f64::from(rounds);
+        MethodCost {
+            method: name,
+            step_m,
+            round_ms,
+            pair_us: round_ms * 1000.0 / pairs.max(1) as f64,
+            per_tick_ms_at_1s: round_ms / 10.0,
+            per_tick_ms_at_2s: round_ms / 20.0,
+        }
+    };
+    let half = t.cell_m() * 0.5;
+    let costs = vec![
+        cost(LossMethod::LineOfSight, "line-of-sight", half),
+        cost(LossMethod::KnifeEdgeMarch, "knife-edge-march", half),
+        cost(LossMethod::KnifeEdgeProfile, "knife-edge-profile", 10.0),
+        cost(LossMethod::KnifeEdgeProfile, "knife-edge-profile", 20.0),
+    ];
+    let points: Vec<Vec2> = (0..200u64)
+        .map(|i| {
+            Vec2::new(
+                unit(draw(seed, Stream::DroneLaunch, i, 2, 0)) * t.width_m(),
+                unit(draw(seed, Stream::DroneLaunch, i, 2, 1)) * t.depth_m(),
+            )
+        })
+        .collect();
+    let agreement = [60.0, 150.0, 250.0]
+        .into_iter()
+        .map(|agl_m| {
+            let p: Vec<Vec3> = points
+                .iter()
+                .map(|&q| q.with_up(t.height_at(q) + agl_m))
+                .collect();
+            let (mut n, mut clear, mut differ) = (0u64, 0u64, 0u64);
+            for (i, &a) in p.iter().enumerate() {
+                for &b in &p[i + 1..] {
+                    if (b.horiz() - a.horiz()).norm() > 8000.0 {
+                        continue;
+                    }
+                    let los = t.line_of_sight(a, b);
+                    let los_up =
+                        los && radio::fspl_db((b - a).norm(), r.freq_mhz) <= r.drone_budget_db();
+                    (n, clear, differ) = (
+                        n + 1,
+                        clear + u64::from(los),
+                        differ + u64::from(los_up != radio::drones_linked(t, a, b, &r)),
+                    );
+                }
+            }
+            let share = |k: u64| k as f64 / n.max(1) as f64;
+            Agreement {
+                agl_m,
+                pairs: n,
+                line_of_sight: share(clear),
+                disagreement: share(differ),
+            }
+        })
+        .collect();
+    LinksBench {
+        scenario: bundle.scenario.name.clone(),
+        at_tick,
+        nodes: nodes.len(),
+        pairs,
+        culled_pairs_2db: culled_pairs(&nodes, &r, 2.0),
+        culled_pairs_0db: culled_pairs(&nodes, &r, 0.0),
+        costs,
+        agreement,
+        coverage: station_coverage(bundle),
+    }
+}
+
+/// Station coverage (M2 spec §3.3's table) at 150 and 250 m AGL for antennas of 2–100 m, with the
+/// model's loss and the default radio. The tile is sampled at the centre of each whole 100 m cell, so
+/// each sample stands for its own cell.
+pub fn station_coverage(bundle: &ScenarioBundle) -> Vec<StationCoverage> {
+    let (t, r) = (&bundle.terrain, RadioParams::default());
+    let gs = bundle.scenario.ground_station;
+    let (cols, rows) = ((t.width_m() / 100.0) as u32, (t.depth_m() / 100.0) as u32);
+    let centre = |i: u32| f64::from(i) * 100.0 + 50.0;
+    let grid: Vec<Vec2> = (0..rows)
+        .flat_map(|row| (0..cols).map(move |col| Vec2::new(centre(col), centre(row))))
+        .collect();
+    let mut coverage = Vec::new();
+    for drone_agl_m in [150.0, 250.0] {
+        for antenna_m in [2.0, 30.0, 60.0, 90.0, 100.0] {
+            let station = gs.with_up(t.height_at(gs) + antenna_m);
+            let closed = grid
+                .iter()
+                .filter(|&&q| {
+                    let drone = q.with_up(t.height_at(q) + drone_agl_m);
+                    radio::link_loss_db(t, drone, station, &r) <= r.l_max_db(1, GROUND_STATION)
+                })
+                .count();
+            coverage.push(StationCoverage {
+                drone_agl_m,
+                antenna_m,
+                share: closed as f64 / grid.len() as f64,
+            });
+        }
+    }
+    coverage
+}
+
 /// Every generated world: its name and files.
 pub fn test_worlds() -> [(&'static str, TestWorldFiles); 4] {
     [
@@ -478,4 +1214,127 @@ fn write_world(
         .map_err(|e| CliError(format!("{}: {e}", heights.display())))?;
     written.push(heights);
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Drone 1 is cut over ticks [100, 200); drone 2 never is.
+    const CUT: [CutDrone; 1] = [CutDrone {
+        from: 100,
+        to: 200,
+        id: 1,
+    }];
+
+    /// Ticks 1–`last` of two drones, `silent(t, id)` at the station, with a 60-tick warm-up.
+    fn tally_to(
+        last: u64,
+        cut_drones: &[CutDrone],
+        silent: impl Fn(u64, NodeId) -> bool,
+    ) -> ContactTally {
+        let mut tally = ContactTally::new(cut_drones.len(), 2);
+        for t in 1..=last {
+            let s: Vec<bool> = (1..=2).map(|id| silent(t, id)).collect();
+            let c: Vec<bool> = (1..=2)
+                .map(|id| {
+                    cut_drones
+                        .iter()
+                        .any(|d| d.id == id && (d.from..d.to).contains(&t))
+                })
+                .collect();
+            tally.observe(t, cut_drones, &s, &c, 60);
+        }
+        tally
+    }
+
+    /// Ticks 1–300.
+    fn tally(cut_drones: &[CutDrone], silent: impl Fn(u64, NodeId) -> bool) -> ContactTally {
+        tally_to(300, cut_drones, silent)
+    }
+
+    /// Whether the trace passes with a contact rule and a bound of 50 ticks.
+    fn passes(cut_drones: &[CutDrone], silent: impl Fn(u64, NodeId) -> bool) -> bool {
+        tally(cut_drones, silent).passes(50, 50)
+    }
+
+    /// Drone 1 falls silent 40 ticks into its cut and is heard again 5 ticks after it.
+    fn base(t: u64, id: NodeId) -> bool {
+        id == 1 && (140..205).contains(&t)
+    }
+
+    #[test]
+    fn a_cut_label_takes_two_lines_when_one_does_not_fit_its_band() {
+        // 18 characters at 7.5 px and 5 px either side take 145 px: Cut Off's 120 s band on the
+        // 720 s chart is 106 px wide, so its times go on a line of their own, of 9 characters.
+        assert_eq!(cut_label(300.0, 420.0, 106.0), ["link cut", "5:00–7:00"]);
+        assert_eq!(cut_label(20.0, 50.0, 145.0), ["link cut 0:20–0:50"]);
+        assert_eq!(cut_label(20.0, 50.0, 144.9).len(), 2);
+    }
+
+    #[test]
+    fn a_seed_passes_only_when_cut_drones_fall_silent_stay_silent_and_are_heard_again() {
+        let b = tally(&CUT, base);
+        assert_eq!(
+            (b.silent_after[0], b.heard_again[0], b.leaked),
+            (Some(40), Some(5), false)
+        );
+        assert_eq!(
+            (b.other, b.longest),
+            (5, 5),
+            "only the 5 ticks after the cut"
+        );
+        assert!(b.passes(50, 50));
+        // Silent within the contact time of the cut's start, and not later; never silent fails.
+        assert!(passes(&CUT, |t, id| id == 1 && (150..205).contains(&t)));
+        assert!(!passes(&CUT, |t, id| id == 1 && (151..205).contains(&t)));
+        assert!(!passes(&CUT, |_, _| false), "never silent");
+        // Heard during the cut once silent.
+        assert!(!passes(&CUT, |t, id| base(t, id) && t != 170));
+        // Heard again within the bound of the cut's end, and not later; never heard again fails.
+        assert!(passes(&CUT, |t, id| id == 1 && (140..250).contains(&t)));
+        assert!(!passes(&CUT, |t, id| id == 1 && (140..251).contains(&t)));
+        assert!(
+            !passes(&CUT, |t, id| id == 1 && t >= 140),
+            "never heard again"
+        );
+    }
+
+    #[test]
+    fn a_seed_fails_when_a_drone_stays_silent_longer_than_the_bound_with_no_cut_to_explain_it() {
+        // Drone 2, never cut, may be silent for the bound and not a tick longer.
+        assert!(passes(&CUT, |t, id| base(t, id)
+            || id == 2 && (230..280).contains(&t)));
+        let t = tally(&CUT, |t, id| {
+            base(t, id) || id == 2 && (230..281).contains(&t)
+        });
+        assert_eq!((t.other, t.longest), (5 + 51, 51));
+        assert!(!t.passes(50, 50));
+        // The warm-up's 60 ticks do not count: silent through tick 110 is 50 ticks, through 111 is 51.
+        assert!(passes(&CUT, |t, id| base(t, id) || id == 2 && t <= 110));
+        assert!(!passes(&CUT, |t, id| base(t, id) || id == 2 && t <= 111));
+        // Silence a cut explains never counts: drone 1 silent from the start through its cut.
+        let cut_through = tally(&CUT, |t, id| id == 1 && t < 205);
+        assert_eq!((cut_through.other, cut_through.longest), (39 + 5, 39));
+    }
+
+    #[test]
+    fn a_cut_ending_in_the_warm_up_is_still_heard_again_within_the_bound() {
+        // The cut ends at tick 55, inside the warm-up, so only its own check sees the silence before
+        // tick 61: heard again 50 ticks after the cut passes, and 52 fails.
+        let early = [CutDrone {
+            from: 1,
+            to: 55,
+            id: 1,
+        }];
+        assert!(passes(&early, |t, id| id == 1 && t < 105));
+        let late = tally(&early, |t, id| id == 1 && t < 107);
+        assert_eq!((late.heard_again[0], late.longest), (Some(52), 46));
+        assert!(!late.passes(50, 50));
+        // Never heard again in a run that ends 50 ticks after the cut: only 45 ticks count after
+        // the warm-up, but the drone was not heard again.
+        let never = tally_to(105, &early, |_, id| id == 1);
+        assert_eq!((never.heard_again[0], never.longest), (None, 45));
+        assert!(!never.passes(50, 50));
+    }
 }

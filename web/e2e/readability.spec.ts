@@ -22,7 +22,7 @@ import { decodePng } from './png';
  *   closer than `LABEL_GAP_PX` (rule 4: two pills edge to edge read as one), labels of alert
  *   priority or more that found no place, labels outside the visible stage or over the stage
  *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
- *   around one drone (rule 2); and the five-second scene.
+ *   around one drone (rule 2); and the one-unheld scene.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
  *   fallback and without it.
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
@@ -54,6 +54,10 @@ type Mode = (typeof MODES)[number];
  * 100, so about 3×. Each scene records the scale it reached.
  */
 const ZOOM_3X_WHEEL = -2150;
+/**
+ * The one-unheld scene's tick: T1.22 is unheld from 2,596 to 2,604 (OD26; docs/perf/m2a/unheld-scan.json).
+ */
+const ONE_UNHELD_TICK = 2600;
 /** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
 const SETTLE_MS = 900;
 /** The sweep's step, ticks. */
@@ -93,6 +97,7 @@ type Win = {
   __skeinStore: Store;
   __skeinMarks: Marks;
   __skeinLabelSwitches: { cover: boolean };
+  /** The visible stage, px from the stage's top left (design §3.1). */
   __skeinStage: { left: number; top: number; right: number; bottom: number };
 };
 
@@ -213,12 +218,13 @@ async function labelFacts(page: Page) {
 
 /**
  * Friendly-coloured pixels in a `CROP_PX` square about the most isolated visible drone whose crop
- * lies on the visible stage (`__skeinStage`), clear of the stage furniture, and that drone (`pick`,
- * null if none). A drone under a piece of the furniture, the zoom pair's or the chevron's, which never
- * fade (CD2, R11), or under a docked panel, the list open by default at the canvas's left (M1.5b
- * Task 4) or a card, is no measure of its symbol's ink: the crop would read the piece or the panel.
- * Each one set aside is returned (`covered`), with what covers it and whether it would have been the
- * pick, to be recorded and never gated (pre-flight L19; Task 3's ruling, extended to the list).
+ * lies on the visible stage (`__skeinStage`), clear of the stage furniture (design §3.1), and that
+ * drone (`pick`, null if none). A drone under a piece of the furniture, the scale bar's say, or the
+ * zoom pair's or the chevron's, which never fade (CD2, R11), or under a docked panel, the list open
+ * by default at the canvas's left (M1.5b Task 4) or a card, is no measure of its symbol's ink: the
+ * crop would read the piece or the panel. Each one set aside is returned (`covered`), with what
+ * covers it and whether it would have been the pick, to be recorded and never gated (pre-flight
+ * L19; Task 3's ruling, extended to the list). The measured drone is never a covered one.
  */
 async function friendlyPixels(page: Page): Promise<{ pick: { px: number; drone: number } | null; covered: Covered[] }> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
@@ -344,21 +350,21 @@ test('@readability the reference scenes', async ({ page }) => {
     }
   }
 
-  // The five-second scene: the earliest tick from 05:00 on with exactly one unheld operator track,
-  // counted as the HUD counts it.
+  // The one-unheld scene: exactly one unheld operator track, counted as the HUD counts it. Since
+  // custodians keep station with their vehicles (M2a, OD17a), the team holds every vehicle at the
+  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside T1.22's
+  // spell from 2,596 to 2,604, the longest on this seed (OD26; docs/perf/m2a/unheld-scan.json).
   await open(page, 1600, 900);
   let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
     null;
-  for (let t = 3000; t <= 6000 && pinned === null; t += 10) {
-    const c = await page.evaluate(async (tick) => {
-      const store = (window as unknown as Win).__skeinStore;
-      await store.getState().seek(tick);
-      const curr = store.getState().curr!;
-      return { tracks: Array.from(curr.tracks), links: Array.from(curr.links) };
-    }, t);
-    const unheld = unheldTracks(Float32Array.from(c.tracks), Float32Array.from(c.links));
-    if (unheld.length === 1) pinned = { tick: t, track: `T${unheld[0].origin}.${unheld[0].seq}`, custody: '' };
-  }
+  const c = await page.evaluate(async (tick) => {
+    const store = (window as unknown as Win).__skeinStore;
+    await store.getState().seek(tick);
+    const curr = store.getState().curr!;
+    return { tracks: Array.from(curr.tracks), links: Array.from(curr.links) };
+  }, ONE_UNHELD_TICK);
+  const unheld = unheldTracks(Float32Array.from(c.tracks), Float32Array.from(c.links));
+  if (unheld.length === 1) pinned = { tick: ONE_UNHELD_TICK, track: `T${unheld[0].origin}.${unheld[0].seq}`, custody: '' };
   await page.waitForTimeout(SETTLE_MS);
   await page.screenshot({ path: join(OUT, 'one-unheld.png') });
   if (pinned) {
@@ -402,7 +408,7 @@ test('@readability the reference scenes', async ({ page }) => {
   expect(map.filter((s) => s.friendlyPx === null).map(sceneName)).toEqual([]);
   // Rule 4: no two labels overlap in any reference scene, nor touch: every pair keeps at least
   // `LABEL_GAP_PX` of ground between them. And (D4) no alert is left without a place, after the
-  // cover fallback. The five-second scene too.
+  // cover fallback. The one-unheld scene too.
   expect(scenes.filter((s) => s.overlaps > 0).map(sceneName)).toEqual([]);
   const close = scenes.filter((s) => s.closePairs > 0);
   expect(close.map((s) => `${sceneName(s)}: ${s.closePairs} closer than ${LABEL_GAP_PX} px, least ${s.minGapPx}`)).toEqual([]);
@@ -410,13 +416,14 @@ test('@readability the reference scenes', async ({ page }) => {
   expect(scenes.filter((s) => s.hiddenHigh > 0).map(sceneName)).toEqual([]);
   // Every label inside the visible stage and clear of the stage furniture (design §3.1; build notes §9, item 4).
   expect(scenes.filter((s) => s.outside + s.underChrome > 0).map((s) => `${sceneName(s)}: ${s.outside} outside, ${s.underChrome} under the furniture (${s.offStage.join('; ')})`)).toEqual([]);
-  expect(pinned?.labels?.closePairs, 'labels closer than the gap in the five-second scene').toBe(0);
-  expect(pinned?.labels?.hiddenHigh, 'hidden alerts in the five-second scene').toBe(0);
+  expect(pinned?.labels?.closePairs, 'labels closer than the gap in the one-unheld scene').toBe(0);
+  expect(pinned?.labels?.hiddenHigh, 'hidden alerts in the one-unheld scene').toBe(0);
   // Rule 7: nothing under 12 px.
   expect(summary.smallestFontPx).toBeGreaterThanOrEqual(12);
   // Rule 2: a drone's symbol stays visible at every map zoom.
   expect(map.filter((s) => s.friendlyPx! < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
-  expect(pinned).not.toBeNull();
+  expect(pinned, `exactly one unheld track at tick ${ONE_UNHELD_TICK}`).not.toBeNull();
+  expect(pinned!.track).toBe('T1.22');
 });
 
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {

@@ -1,7 +1,9 @@
 use skein_cli::{
-    CliError, bench_los, bench_steps, check_custody, digest_stream, handoff, load_bundle,
-    read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
+    custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world,
+    run, write_test_world, write_web_fixtures,
 };
+use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,15 +13,23 @@ use std::sync::Arc;
 const USAGE: &str = "usage: skein <command> [--flag value …]
 
 commands:
-  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE]
-  digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
-  bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
+  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [ARM]
+  digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE [ARM]
+  bench         --scenario FILE [--seed N] [--warm-up N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
+  bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
-  check-custody --scenario FILE --seeds N --min F
+  check-custody --scenario FILE --seeds N --min F [ARM]
+  check-contact --scenario FILE --seeds N
+  custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
-  help";
+  help
+
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off]";
+
+/// The flags that pick a paired arm (`ARM` in `USAGE`).
+const ARM_FLAGS: [&str; 3] = ["channel", "mast", "cuts"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -80,6 +90,59 @@ fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string_pretty(value).expect("CLI output serializes")
 }
 
+/// The paired arm the flags pick (M2 spec §13); the default is the scenario as written.
+fn arm(flags: &Flags) -> Result<Arm, CliError> {
+    let off = |key: &str| match flags.get(key) {
+        None => Ok(false),
+        Some("off") => Ok(true),
+        Some(v) => Err(CliError(format!("--{key} takes off, found {v}"))),
+    };
+    let (ideal, channel_radio) = match flags.get("channel") {
+        None => (false, false),
+        Some("ideal") => (true, false),
+        Some("radio") => (false, true),
+        Some(v) => {
+            return Err(CliError(format!(
+                "--channel takes ideal or radio, found {v}"
+            )));
+        }
+    };
+    Ok(Arm {
+        ideal,
+        channel_radio,
+        mast_off: off("mast")?,
+        cuts_off: off("cuts")?,
+    })
+}
+
+/// The scenario `--scenario` names, as the arm the flags pick.
+fn arm_bundle(flags: &Flags, arm: &Arm) -> Result<Arc<ScenarioBundle>, CliError> {
+    Ok(Arc::new(arm.apply(&load_bundle(Path::new(
+        flags.required("scenario")?,
+    ))?)?))
+}
+
+/// `check-custody`'s result, named by its arm.
+fn custody(flags: &Flags) -> Result<CustodyCheck, CliError> {
+    flags.accept(
+        "check-custody",
+        &[&["scenario", "seeds", "min"][..], &ARM_FLAGS].concat(),
+    )?;
+    let arm = arm(flags)?;
+    let bundle = arm_bundle(flags, &arm)?;
+    let min: f64 = flags
+        .required("min")?
+        .parse()
+        .map_err(|_| CliError("--min: not a number".into()))?;
+    let seeds: u64 = flags
+        .required("seeds")?
+        .parse()
+        .map_err(|_| CliError("--seeds: not a number".into()))?;
+    let mut c = check_custody(&bundle, seeds, min);
+    c.arm = arm.name();
+    Ok(c)
+}
+
 fn cli(args: &[String]) -> Result<(), CliError> {
     let (command, rest) = args
         .split_first()
@@ -87,16 +150,23 @@ fn cli(args: &[String]) -> Result<(), CliError> {
     let flags = Flags::parse(rest)?;
     match command.as_str() {
         "run" | "digest" => {
-            flags.accept(command, &["scenario", "seed", "ticks", "inputs", "out"])?;
-            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seed", "ticks", "inputs", "out"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
             if command == "run" {
-                emit(
-                    to_json(&run(bundle, seed, ticks, &inputs)?),
-                    flags.get("out"),
-                )
+                let mut summary = run(bundle, seed, ticks, &inputs)?;
+                summary.arm = arm.name();
+                emit(to_json(&summary), flags.get("out"))
             } else {
                 let stream = digest_stream(bundle, seed, ticks, &inputs)?;
                 emit(
@@ -106,7 +176,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
         }
         "bench" => {
-            flags.accept(command, &["scenario", "seed", "ticks", "drones"])?;
+            flags.accept(command, &["scenario", "seed", "warm-up", "ticks", "drones"])?;
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
             let drones = flags
                 .get("drones")
@@ -116,6 +186,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 &bundle,
                 drones,
                 flags.number("seed", 1u64)?,
+                flags.number("warm-up", 0u64)?,
                 flags.number("ticks", 1000u64)?,
             );
             emit(to_json(&result), None)
@@ -131,6 +202,19 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 flags.number("seed", 1u64)?,
             );
             emit(to_json(&result), None)
+        }
+        "bench-links" => {
+            flags.accept(command, &["scenario", "seed", "at-tick", "rounds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            emit(
+                to_json(&bench_links(
+                    &bundle,
+                    flags.number("seed", 1u64)?,
+                    flags.number("at-tick", 3000u64)?,
+                    flags.number("rounds", 5u32)?,
+                )),
+                None,
+            )
         }
         "handoff" => {
             flags.accept(
@@ -169,25 +253,42 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             Ok(())
         }
         "check-custody" => {
-            flags.accept(command, &["scenario", "seeds", "min"])?;
-            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
-            let min: f64 = flags
-                .required("min")?
-                .parse()
-                .map_err(|_| CliError("--min: not a number".into()))?;
-            let seeds: u64 = flags
-                .required("seeds")?
-                .parse()
-                .map_err(|_| CliError("--seeds: not a number".into()))?;
-            let c = check_custody(&bundle, seeds, min);
+            let c = custody(&flags)?;
             emit(to_json(&c), None)?;
             if !c.passed {
                 return Err(CliError(format!(
-                    "mean custody fraction {} over {seeds} seeds is below the threshold {min}",
-                    c.mean
+                    "mean custody fraction {} over {} seeds is below the threshold {}",
+                    c.mean,
+                    c.seeds.len(),
+                    c.threshold
                 )));
             }
             Ok(())
+        }
+        "check-contact" => {
+            flags.accept(command, &["scenario", "seeds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let c = check_contact(&bundle, flags.number("seeds", 20u64)?)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "a cut drone did not fall silent within {} s or stay silent through its cut, or a drone stayed silent longer than {} s with no cut to explain it",
+                    c.contact_s, c.bound_s
+                )));
+            }
+            Ok(())
+        }
+        "custody-series" => {
+            flags.accept(command, &["scenario", "seed", "out", "svg"])?;
+            let (out, seed) = (flags.required("out")?, flags.number("seed", 1u64)?);
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let series = custody_series(&bundle, seed)?;
+            emit(to_json(&series), Some(out))?;
+            match flags.get("svg") {
+                Some(path) => std::fs::write(path, custody_svg(&series))
+                    .map_err(|e| CliError(format!("{path}: {e}"))),
+                None => Ok(()),
+            }
         }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
@@ -231,11 +332,35 @@ mod tests {
         list.iter().map(|s| (*s).to_owned()).collect()
     }
 
+    /// The test world, written fresh into a directory of this test process's own under the system's
+    /// temporary directory and removed when dropped: two concurrent test runs cannot share it.
+    struct World(std::path::PathBuf);
+
+    impl World {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            write_test_world(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
+    impl std::ops::Deref for World {
+        type Target = Path;
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for World {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
     #[test]
     fn handoff_refuses_a_bundle_that_is_not_the_ridge_world() {
-        let dir = std::env::temp_dir().join("skein-cli-not-ridge");
-        let _ = std::fs::remove_dir_all(&dir);
-        write_test_world(&dir).unwrap();
+        let dir = World::new("skein-cli-not-ridge");
         // The ridge world without its vehicle: the check would read vehicle 0.
         let path = dir.join("ridge-handoff.json");
         let mut json: serde_json::Value =
@@ -253,6 +378,191 @@ mod tests {
         ]))
         .unwrap_err();
         assert!(err.0.contains("not the Ridge Handoff world"), "{err}");
+    }
+
+    #[test]
+    fn the_arm_flags_pick_an_arm_and_refuse_anything_else() {
+        let pick = |list: &[&str]| arm(&Flags::parse(&args(list)).unwrap());
+        assert_eq!(pick(&[]).unwrap(), Arm::default());
+        assert_eq!(
+            pick(&["--channel", "ideal", "--mast", "off", "--cuts", "off"]).unwrap(),
+            Arm {
+                ideal: true,
+                channel_radio: false,
+                mast_off: true,
+                cuts_off: true
+            }
+        );
+        assert_eq!(
+            pick(&["--channel", "radio"]).unwrap(),
+            Arm {
+                channel_radio: true,
+                ..Arm::default()
+            }
+        );
+        let err = |list: &[&str]| pick(list).unwrap_err().0;
+        assert_eq!(
+            err(&["--channel", "radioo"]),
+            "--channel takes ideal or radio, found radioo"
+        );
+        assert_eq!(err(&["--mast", "on"]), "--mast takes off, found on");
+        assert_eq!(err(&["--cuts", "up"]), "--cuts takes off, found up");
+        // Only run, digest and check-custody take an arm.
+        let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
+        assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");
+    }
+
+    #[test]
+    fn run_digest_and_check_custody_run_the_arm_and_name_it() {
+        let dir = World::new("skein-cli-arms");
+        // Crossing, 5 s long, on the radio with a mast and a cut.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 5.0.into();
+        json["channel"] = "radio".into();
+        json["mast"] = serde_json::json!({ "height_m": 90.0, "up_at_s": 0.0 });
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5], "from_s": 1.0, "to_s": 2.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let out = dir.join("out.json");
+        let output = |command: &str, arm: &[&str]| {
+            let base = [command, "--scenario", path, "--out", out.to_str().unwrap()];
+            cli(&args(&[&base[..], arm].concat())).unwrap();
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&out).unwrap())
+                .unwrap()
+        };
+        let written = output("run", &[]);
+        assert!(written.get("arm").is_none(), "{written}");
+        assert!(written["channel"]["unreachable"].is_u64());
+        let ideal = output("run", &["--channel", "ideal"]);
+        assert_eq!(ideal["arm"], "ideal");
+        assert!(ideal.get("channel").is_none(), "the ideal arm has no radio");
+        for (arm, name) in [
+            (&["--mast", "off"][..], "mast off"),
+            (&["--cuts", "off"], "cuts off"),
+            (&["--mast", "off", "--cuts", "off"], "mast off, cuts off"),
+        ] {
+            let s = output("run", arm);
+            assert_eq!(s["arm"], name);
+            assert_ne!(s["final_digest"], written["final_digest"], "{name}");
+        }
+        // The digest stream runs the arm too.
+        let digests = |arm: &[&str]| output("digest", arm)["digests"].clone();
+        assert_eq!(digests(&[]).as_array().unwrap().len(), 50);
+        assert_ne!(digests(&["--channel", "ideal"]), digests(&[]));
+        // check-custody: the scenario as written names no arm, and so prints as before.
+        let custody = |arm: &[&str]| {
+            let base = ["--scenario", path, "--seeds", "1", "--min", "0"];
+            custody(&Flags::parse(&args(&[&base[..], arm].concat())).unwrap())
+        };
+        let written = custody(&[]).unwrap();
+        assert_eq!(written.arm, None);
+        assert!(serde_json::to_value(&written).unwrap().get("arm").is_none());
+        let c = custody(&["--channel", "ideal", "--cuts", "off"]).unwrap();
+        assert_eq!(c.arm.as_deref(), Some("ideal, cuts off"));
+        assert!(
+            custody(&["--channel", "nope"])
+                .unwrap_err()
+                .0
+                .contains("--channel takes ideal or radio")
+        );
+    }
+
+    #[test]
+    fn check_contact_fails_the_command_when_the_gate_fails() {
+        let dir = World::new("skein-cli-contact");
+        // Crossing, 60 s long, on the radio, with drones 5 and 6 cut over [20, 50) s.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 60.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5, 6], "from_s": 20.0, "to_s": 50.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = || {
+            cli(&args(&[
+                "check-contact",
+                "--scenario",
+                path,
+                "--seeds",
+                "1",
+            ]))
+        };
+        assert!(check().is_ok());
+        // A station that hears no drone fails the gate, and the command with it.
+        json["radio"] = serde_json::json!({ "station_gain_dbi": -100.0 });
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let err = check().unwrap_err();
+        assert!(
+            err.0
+                .contains("a drone stayed silent longer than 5 s with no cut to explain it"),
+            "{err}"
+        );
+        let err = cli(&args(&["check-contact", "--scenario", path, "--min", "1"])).unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --min for check-contact"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn custody_series_writes_the_series_and_its_chart() {
+        let dir = World::new("skein-cli-series");
+        // Crossing, 30 s long, on the radio, with drone 5 cut over [10, 20) s.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 30.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5], "from_s": 10.0, "to_s": 20.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let (path, out, svg) = (
+            scenario.to_str().unwrap(),
+            dir.join("series.json"),
+            dir.join("series.svg"),
+        );
+        let (out, svg) = (out.to_str().unwrap(), svg.to_str().unwrap());
+        cli(&args(&[
+            "custody-series",
+            "--scenario",
+            path,
+            "--seed",
+            "2",
+            "--out",
+            out,
+            "--svg",
+            svg,
+        ]))
+        .unwrap();
+        let s: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out).unwrap()).unwrap();
+        assert_eq!(
+            (
+                &s["seed"],
+                &s["windows_s"],
+                s["arms"].as_array().unwrap().len()
+            ),
+            (&serde_json::json!(2), &serde_json::json!([[10.0, 20.0]]), 2)
+        );
+        let chart = std::fs::read_to_string(svg).unwrap();
+        assert!(chart.starts_with("<svg") && chart.contains("link cut 0:10–0:20"));
+        // `--out` is required, and checked before anything runs: the scenario is never read.
+        let err = cli(&args(&["custody-series", "--scenario", "none.json"])).unwrap_err();
+        assert!(err.0.starts_with("missing --out"), "{err}");
+        let err = cli(&args(&[
+            "custody-series",
+            "--scenario",
+            path,
+            "--seeds",
+            "2",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --seeds for custody-series"),
+            "{err}"
+        );
     }
 
     #[test]

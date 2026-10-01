@@ -1,9 +1,10 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
-use crate::channel::{ChannelModel, IdealChannel};
+use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
-use crate::scenario::{Policy, ScenarioBundle};
+use crate::links::{self, LinkCache};
+use crate::scenario::{ChannelKind, Policy, ScenarioBundle};
 use crate::sensing::{self, SensingInput};
 use crate::snapshot::{self, Grid};
 use crate::vehicles::{self, VehicleState};
@@ -11,10 +12,12 @@ use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_autonomy::ledger::PictureLedger;
+use skein_autonomy::station::Contact;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, TrackId};
+use skein_model::params::TrackingParams;
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
@@ -102,6 +105,50 @@ impl Metrics {
     }
 }
 
+/// The next sequence number of node `from`: its own counter, not reused before it wraps.
+fn stamp(next_seq: &mut [u32], from: NodeId) -> u32 {
+    let s = &mut next_seq[from as usize];
+    // Wraps at 2^32 explicitly, so debug and release builds count alike.
+    *s = s.wrapping_add(1);
+    s.wrapping_sub(1)
+}
+
+/// The station's contact with one drone of the scenario's fleet (M2 spec §7.2), as `fleet_contact`
+/// reads it from the station's own fleet entries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct DroneContact {
+    pub id: NodeId,
+    /// Whether the station hears the drone by its rule: its newest heartbeat at most the contact time
+    /// old (`FleetEntry::contact` at `Sim::contact_ticks`). A drone it has never heard is not heard.
+    pub heard: bool,
+    /// The age of that newest heartbeat in ticks, counted from when it was sent; for a drone never
+    /// heard, the ticks since the run began.
+    pub age: u64,
+}
+
+/// The station's contact with each drone `1..=drones` at `now`, in id order: the one reading of its
+/// contact rule that the evaluator's mesh contact and picture age and the MESH row share. It reads
+/// only the station's fleet entries, never a drone or a link.
+pub fn fleet_contact(
+    fleet: &BTreeMap<NodeId, FleetEntry>,
+    drones: u32,
+    now: u64,
+    contact_ticks: u64,
+) -> impl Iterator<Item = DroneContact> + '_ {
+    (1..=drones).map(move |id| match fleet.get(&id) {
+        Some(e) => DroneContact {
+            id,
+            heard: e.contact(now, contact_ticks) == Contact::Heard,
+            age: now.saturating_sub(e.reported_tick),
+        },
+        None => DroneContact {
+            id,
+            heard: false,
+            age: now,
+        },
+    })
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SimState {
     pub(crate) tick: u64,
@@ -112,6 +159,8 @@ pub(crate) struct SimState {
     pub(crate) channel: ChannelModel,
     pub(crate) pending: Vec<ScheduledInput>,
     pub(crate) metrics: Metrics,
+    /// Each node's next message sequence number; index = node id (0 is the ground station).
+    pub(crate) next_seq: Vec<u32>,
     /// Presentation of truth, never read by steps 1–7. It lives in the state so snapshots, seek
     /// and the parity check cover it: restored metrics equal a direct run's.
     pub(crate) evaluator: Evaluator,
@@ -219,6 +268,11 @@ pub struct Sim {
     vehicle_truth: Vec<VehicleTruth>,
     /// The operator picture's identities before this tick's station step.
     picture_before: Vec<TrackId>,
+    /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
+    positions: Vec<Vec3>,
+    /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
+    /// refilled every tick.
+    heartbeat_ages: Vec<u64>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -260,6 +314,26 @@ impl Sim {
             .map(|i| vehicles::spawn(&bundle.roads, &sc.vehicles.start_edges, seed, i))
             .collect();
         let mission = MissionPublic::new(sc.ground_station, sc.patrol, sc.areas.clone(), grid);
+        let channel = match sc.channel {
+            ChannelKind::Ideal => ChannelModel::Ideal(IdealChannel::default()),
+            ChannelKind::Radio => {
+                let mut pos = Vec::new();
+                links::fill_positions(
+                    &mut pos,
+                    sc,
+                    &bundle.terrain,
+                    0,
+                    drones.iter().map(|d| d.kin.pos),
+                );
+                let cuts = sc.active_cuts(0, pos.len());
+                ChannelModel::Radio(RadioChannel::new(LinkCache::new(
+                    &pos,
+                    &bundle.terrain,
+                    &sc.radio,
+                    &cuts,
+                )))
+            }
+        };
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
         Self {
@@ -270,13 +344,14 @@ impl Sim {
                 drones,
                 vehicles,
                 station: StationBrain::default(),
-                channel: ChannelModel::Ideal(IdealChannel::default()),
+                channel,
                 pending: Vec::new(),
                 metrics: Metrics {
                     sent_by_node: vec![0; n + 1],
                     bytes_by_node: vec![0; n + 1],
                     ..Metrics::default()
                 },
+                next_seq: vec![0; n + 1],
                 evaluator: Evaluator::new(vehicle_count),
             },
             inboxes: vec![Vec::new(); n + 1],
@@ -288,6 +363,8 @@ impl Sim {
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
             picture_before: Vec::new(),
+            positions: Vec::new(),
+            heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -336,8 +413,27 @@ impl Sim {
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
     }
+    /// The station's contact rule in ticks (M2 spec §7.2): it hears a drone while its latest
+    /// heartbeat is at most this old.
+    pub fn contact_ticks(&self) -> u64 {
+        TrackingParams::ticks(self.bundle.scenario.radio.contact_s, DT)
+    }
+    /// The station's contact with each drone of the fleet as of the latest tick (`fleet_contact`).
+    pub fn station_contact(&self) -> impl Iterator<Item = DroneContact> + '_ {
+        fleet_contact(
+            self.station_fleet(),
+            self.bundle.scenario.fleet.count,
+            self.tick(),
+            self.contact_ticks(),
+        )
+    }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending
+    }
+    /// The radio channel, its links and its stats; `None` on the ideal channel. World truth: no
+    /// view reads it.
+    pub fn radio(&self) -> Option<&RadioChannel> {
+        self.state.channel.radio()
     }
     pub fn drain_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -431,6 +527,7 @@ impl Sim {
         let search = &bundle.scenario.search;
         let custody = &bundle.scenario.custody;
         let seed = self.state.seed;
+        let contact = self.contact_ticks();
         let st = &mut self.state;
 
         // 1. Operator inputs scheduled for this tick.
@@ -479,8 +576,30 @@ impl Sim {
             &mut self.detected,
         );
 
-        // 4. Deliver messages sent during the previous tick.
-        st.metrics.messages_delivered += st.channel.deliver(t, &mut self.inboxes);
+        // 4. The channel delivers what was sent during the previous tick (M2 spec §3.4), from the
+        // antennas' positions after step 2.
+        let sc = &bundle.scenario;
+        self.positions.clear();
+        if !sc.channel.is_ideal() {
+            links::fill_positions(
+                &mut self.positions,
+                sc,
+                terrain,
+                t,
+                st.drones.iter().map(|d| d.kin.pos),
+            );
+        }
+        let cuts = sc.active_cuts(t, st.drones.len() + 1);
+        let air = Air {
+            seed,
+            tick: t,
+            pos: &self.positions,
+            terrain,
+            radio: &sc.radio,
+            stagger: TrackingParams::ticks(sc.radio.refresh_s, DT),
+            cuts: &cuts,
+        };
+        st.metrics.messages_delivered += st.channel.deliver(&air, &mut self.inboxes);
 
         // 5. Every drone decides against the same frozen state.
         let map = PublicMap { terrain, roads };
@@ -524,6 +643,7 @@ impl Sim {
             for o in out.outbox.drain(..) {
                 let msg = Message {
                     from: d.id,
+                    seq: stamp(&mut st.next_seq, d.id),
                     to: o.to,
                     sent_tick: t,
                     payload: o.payload,
@@ -542,6 +662,7 @@ impl Sim {
             map,
             mission: &self.mission,
             tracking,
+            radio: &sc.radio,
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -551,6 +672,7 @@ impl Sim {
         for o in self.station_intents.outbox.drain(..) {
             let msg = Message {
                 from: GROUND_STATION,
+                seq: stamp(&mut st.next_seq, GROUND_STATION),
                 to: o.to,
                 sent_tick: t,
                 payload: o.payload,
@@ -579,6 +701,14 @@ impl Sim {
             st.station.picture(),
             &self.detected,
         );
+        // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
+        self.heartbeat_ages.clear();
+        let mut heard = 0;
+        for c in fleet_contact(st.station.fleet(), sc.fleet.count, t, contact) {
+            heard += u64::from(c.heard);
+            self.heartbeat_ages.push(c.age);
+        }
+        st.evaluator.contact(&self.heartbeat_ages, heard);
 
         // Inboxes are consumed.
         for inbox in &mut self.inboxes {
@@ -589,7 +719,9 @@ impl Sim {
     }
 
     /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
-    /// the station step and the drones' custody wins. Presentation only, like frames.
+    /// the station step and the drones' custody wins. Presentation only, like frames. Custody
+    /// transfers also feed the evaluator's churn count, which nothing reads back, after the
+    /// picture's renames, which come first in the order the picture made them.
     fn display_events(&mut self, t: u64) {
         let station = &self.state.station;
         let (picture, renames, ledger) = (
@@ -643,6 +775,18 @@ impl Sim {
                 number,
             });
         }
+        for e in &out {
+            match e.kind {
+                EventKind::TrackRenamed { old, new, .. } => self.state.evaluator.rename(old, new),
+                EventKind::Custody {
+                    drone,
+                    track,
+                    from: Some(from),
+                    ..
+                } => self.state.evaluator.transfer(t, track, from, drone),
+                _ => {}
+            }
+        }
         self.events.extend(out);
     }
 }
@@ -671,8 +815,17 @@ fn rename_events(
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
-/// kept apart, as patches; 6: M1.5's station ledger: numbers, last measured positions and trails).
-const SNAPSHOT_FORMAT: u32 = 6;
+/// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats
+/// with activity, the held slot and `heard_station` (what each drone has heard from the station,
+/// its `contact::StationContact`, and the station's `FleetEntry`), the radio channel
+/// (`ChannelModel::Radio`, after `Ideal` so an ideal state's bytes are unchanged: its messages in
+/// flight, link cache and stats), the station's display groups of the drones it does not hear
+/// (`StationBrain::silent_groups`; whether the station hears a drone, `station::Contact`, derives
+/// from `FleetEntry.reported_tick` and is not stored, nor is the groups' link memo) and evaluator
+/// series (custody per 10 s, and the counts behind mesh contact and picture age); M1.5's station
+/// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
+/// merged, M2a's state with M1.5's ledger after the station's display groups).
+const SNAPSHOT_FORMAT: u32 = 7;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -803,6 +956,32 @@ impl Sim {
         {
             return Err(foreign());
         }
+        if body.state.next_seq.len() != sc.fleet.count as usize + 1 {
+            return Err(SimError::Snapshot(format!(
+                "corrupt state: {} sequence counters for {} nodes",
+                body.state.next_seq.len(),
+                sc.fleet.count + 1
+            )));
+        }
+        // A world's ideal and radio arms share its name and sizes, so the header passes either.
+        match body.state.channel.radio() {
+            Some(_) if sc.channel.is_ideal() => {
+                return Err(SimError::Snapshot(
+                    "snapshot is for another channel: radio, not ideal".into(),
+                ));
+            }
+            None if !sc.channel.is_ideal() => {
+                return Err(SimError::Snapshot(
+                    "snapshot is for another channel: ideal, not radio".into(),
+                ));
+            }
+            Some(c) if !c.links().fits(sc.fleet.count as usize + 1) => {
+                return Err(SimError::Snapshot(
+                    "corrupt state: the link cache does not fit the fleet".into(),
+                ));
+            }
+            _ => {}
+        }
         // Count the grids before building any: `decode` copies a grid for every patch.
         let custody = body
             .state
@@ -884,13 +1063,17 @@ impl Sim {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evaluator::Churn;
     use crate::frame::LINK_MATCH_M;
-    use crate::testworld::test_ridges_bundle;
+    use crate::scenario::{LinkCut, MastSpec};
+    use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
+    use skein_autonomy::station::Contact;
+    use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
-    use skein_model::msg::{PatrolArea, SlotId};
+    use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
     use skein_model::params::TrackingParams;
-    use skein_model::view::Reason;
+    use skein_model::view::{Activity, Reason};
 
     fn sim(seed: u64) -> Sim {
         Sim::new(Arc::new(test_ridges_bundle()), seed)
@@ -1079,6 +1262,18 @@ mod tests {
         let mut wiped = a.state.clone();
         wiped.evaluator = b.state.evaluator.clone();
         assert_eq!(wiped, b.state);
+        // The same on the radio channel through a cut, where the evaluator also samples the
+        // station's contact and the heartbeats' ages.
+        let (mut a, mut b) = (Sim::new(cut_world(), 1), Sim::new(cut_world(), 1));
+        for _ in 0..600 {
+            a.step();
+            b.step();
+            b.state.evaluator = Evaluator::new(b.vehicles().len());
+        }
+        assert!(a.evaluation().mesh_contact.unwrap() < 0.9);
+        let mut wiped = a.state.clone();
+        wiped.evaluator = b.state.evaluator.clone();
+        assert_eq!(wiped, b.state);
     }
 
     #[test]
@@ -1107,12 +1302,33 @@ mod tests {
         assert_eq!(m.sent_by_node.iter().sum::<u64>(), m.messages_sent);
         assert_eq!(m.bytes_by_node.iter().sum::<u64>(), m.bytes_sent);
         assert_eq!(
-            m.sent_by_node[0], 0,
-            "the station sends nothing without operator input"
+            m.sent_by_node[0], 30,
+            "the station heartbeats once a second (M2 D4)"
         );
         let mean = m.bytes_sent as f64 / m.messages_sent as f64;
-        // Heartbeats encode to about 53 bytes and track reports to about 175.
+        // Heartbeats encode to about 60 bytes (about 80 with a held slot) and track reports to
+        // about 175.
         assert!((40.0..200.0).contains(&mean), "mean message size {mean}");
+    }
+
+    #[test]
+    fn every_message_takes_its_senders_next_sequence_number() {
+        let mut s = sim(1);
+        s.apply(area(600.0, 600.0)).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        let counters: Vec<u64> = s.state.next_seq.iter().map(|&n| u64::from(n)).collect();
+        assert_eq!(counters, s.metrics().sent_by_node);
+        assert!(counters[0] >= 1, "the station's own counter moved");
+    }
+
+    #[test]
+    fn a_nodes_counter_wraps_the_same_in_debug_and_release() {
+        let mut next_seq = vec![0, u32::MAX];
+        assert_eq!(stamp(&mut next_seq, 1), u32::MAX);
+        assert_eq!(stamp(&mut next_seq, 1), 0);
+        assert_eq!(next_seq, vec![0, 1]);
     }
 
     #[test]
@@ -1235,6 +1451,81 @@ mod tests {
             1500,
             "the ledger was kept"
         );
+    }
+
+    #[test]
+    fn heartbeats_carry_activity_the_held_slot_and_what_was_heard_from_the_station() {
+        let mut s = custody_sim(3);
+        // Off-schedule station messages, patrol areas that custody drones ignore, each arriving on
+        // one drone's heartbeat tick: drone 6's at 204, drone 5's at 405, …, drone 1's at 1209.
+        // The station's heartbeats arrive on ticks ≡ 1 mod 10, when none of the six heartbeats.
+        for tick in [203, 404, 605, 806, 1007, 1208] {
+            let input = area(600.0, 600.0);
+            s.schedule(ScheduledInput { tick, input }).unwrap();
+        }
+        // The slot as the drone's own duty and track estimate give it after its decision, which
+        // nothing after its heartbeat changes.
+        let own_held = |d: &DroneSlot| match &d.brain {
+            DroneBrain::Custody(b) => b.slot().map(|slot| Held {
+                slot,
+                pos: b.perception().track(slot.track).unwrap().est.pos(),
+                handover: matches!(b.duty(), Duty::Handover { .. }),
+            }),
+            DroneBrain::Patrol(_) => None,
+        };
+        // The station's message count, and the newest tick it sent on.
+        let (mut station_sent, mut station_newest) = (0, None);
+        type Sent = (
+            NodeId,
+            u64,
+            Activity,
+            Option<SlotId>,
+            Option<Held>,
+            Option<u64>,
+        );
+        let mut sent: Vec<Sent> = Vec::new();
+        let (ticks, mut checked) = (2400, 0);
+        for _ in 0..ticks {
+            s.step();
+            let t = s.tick();
+            // Last tick's heartbeats, which the station received in this step.
+            for (id, at, activity, slot, held, newest) in std::mem::take(&mut sent) {
+                let e = s.station_fleet()[&id];
+                assert_eq!(
+                    (e.reported_tick, e.activity, e.held.map(|h| h.slot)),
+                    (at, activity, slot)
+                );
+                assert_eq!(e.held, held, "{id} at {at}");
+                // The ideal channel delivers every station message the tick after it is sent, so
+                // a heartbeat reports the newest one sent before it: from the station's first
+                // heartbeat on, strictly earlier and at most a heartbeat period old.
+                assert_eq!(e.heard_station, newest, "{id} at {at}");
+                assert!(
+                    at <= HEARTBEAT_PERIOD_TICKS
+                        || e.heard_station
+                            .is_some_and(|h| h < at && at - h <= HEARTBEAT_PERIOD_TICKS),
+                    "{id} at {at}: {:?}",
+                    e.heard_station
+                );
+                checked += 1;
+            }
+            // This tick's heartbeats, on odd and even ticks alike.
+            sent = s
+                .drones()
+                .iter()
+                .filter(|d| (t + u64::from(d.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS))
+                .map(|d| {
+                    let r = &d.record;
+                    (d.id, t, r.activity, r.slot, own_held(d), station_newest)
+                })
+                .collect();
+            if s.metrics().sent_by_node[0] > station_sent {
+                station_sent = s.metrics().sent_by_node[0];
+                station_newest = Some(t);
+            }
+        }
+        let every = s.drones().len() as u64 * ticks / HEARTBEAT_PERIOD_TICKS;
+        assert_eq!(checked, every, "every drone's heartbeats");
     }
 
     #[test]
@@ -1635,28 +1926,85 @@ mod tests {
     #[test]
     fn a_lone_custodian_never_hands_off() {
         // Crossing with every drone but one removed: nobody exists to hand a slot to or from, so
-        // the log must never report one, however many slots the lone drone wins.
+        // the log must never report one, however many slots the lone drone wins. Seed 2: since
+        // custodians keep station (OD17a), seed 1 reaches, at tick 2900, a rename that
+        // `tally_events` refuses and this test is not about. The station starts T1.43 from a
+        // report and merges it into T1.5 in the same step, so the timeline renames an identity
+        // the operator never saw. Seeds 7 and 18 did so before (M2a Task 2's report).
         let mut bundle = crate::testworld::crossing_bundle();
         bundle.scenario.fleet.count = 1;
-        let mut s = Sim::new(Arc::new(bundle), 1);
+        let mut s = Sim::new(Arc::new(bundle), 2);
         let (kinds, handoffs) = tally_events(&mut s, 3000);
         assert!(kinds[3] > 0, "the lone drone never won a slot: {kinds:?}");
         assert_eq!(handoffs, 0);
     }
 
     #[test]
+    fn a_custodian_about_to_lose_sight_hands_over_before_it_does() {
+        // Spec §6.6, end to end. A drone outbids a custodian whose own forecast predicts losing
+        // sight of the vehicle. The custodian keeps watching until the new one reports
+        // (make-before-break), then hands over. Since custodians keep station (OD17a), no Ridge
+        // Handoff crossing in seeds 1–1,000 passes custody on: the two its summary counts are
+        // duplicate custody (M2a Task 2, fix round 1). Crossing seed 6 does: at tick 1229 D2
+        // outbids D1, which predicts the loss 14 s ahead, and D1 hands over at tick 1234.
+        let mut s = custody_sim(6);
+        let timeout = TrackingParams::ticks(s.bundle().scenario.custody.handover_timeout_s, DT);
+        // Handing over after an anticipated loss: (drone, outbid by, predicted loss s, tick).
+        let mut open: Vec<(NodeId, NodeId, f64, u64)> = Vec::new();
+        let mut episodes = Vec::new();
+        for _ in 0..1300 {
+            s.step();
+            for d in s.drones() {
+                if d.record.last_change_tick != s.tick() {
+                    continue;
+                }
+                let pending = open
+                    .iter()
+                    .position(|o| o.0 == d.id)
+                    .map(|i| open.remove(i));
+                match d.record.reason {
+                    Reason::Outbid {
+                        by,
+                        los_loss_s: Some(loss),
+                    } if d.record.activity == skein_model::view::Activity::Handover => {
+                        open.push((d.id, by, loss, s.tick()));
+                    }
+                    Reason::HandedOver { to } => {
+                        if let Some((drone, by, loss, at)) = pending.filter(|o| o.1 == to) {
+                            episodes.push((drone, by, loss, at, s.tick()));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        // The loss lay ahead, so the custodian still saw the vehicle when it was outbid, and the
+        // new custodian reported within the handover timeout.
+        assert!(
+            episodes
+                .iter()
+                .any(|&(_, _, loss, at, done)| loss > 0.0 && done - at <= timeout),
+            "{episodes:?}"
+        );
+        // If a behavior change moves this, pick a seed that still shows such a handover.
+        assert_eq!(episodes.first(), Some(&(1, 2, 14.0, 1229, 1234)));
+    }
+
+    #[test]
     fn display_events_regenerate_identically_after_a_restore() {
         // The patrol world (track events) and the custody world (Crossing: custody events and
-        // handoffs, which read the drones' records and the operator picture).
+        // handoffs, which read the drones' records and the operator picture). Crossing seed 3 is
+        // the first with a handoff after the restore since custodians keep station (OD17a); seed 1
+        // hands off only before it.
         let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
-        for (world, make) in worlds.into_iter().enumerate() {
-            let mut a = make(1);
+        for (world, (make, seed)) in worlds.into_iter().zip([1, 3]).enumerate() {
+            let mut a = make(seed);
             for _ in 0..600 {
                 a.step();
             }
             a.drain_events();
             let snap = a.snapshot();
-            let mut b = make(1);
+            let mut b = make(seed);
             b.load_snapshot(&snap).unwrap();
             let (mut ea, mut eb) = (Vec::new(), Vec::new());
             for _ in 0..2400 {
@@ -1710,9 +2058,38 @@ mod tests {
         assert!(s.pending_inputs().is_empty());
         for _ in 0..10 {
             s.step();
+            // What the station sent this step is still in flight: deliver a copy of it.
+            let mut inboxes = vec![Vec::new(); s.drones().len() + 1];
+            let b = s.bundle();
+            let air = Air {
+                seed: s.seed(),
+                tick: s.tick() + 1,
+                pos: &[],
+                terrain: &b.terrain,
+                radio: &b.scenario.radio,
+                stagger: 1,
+                cuts: &[],
+            };
+            s.state.channel.clone().deliver(&air, &mut inboxes);
+            let from_station: Vec<&Payload> = inboxes[1]
+                .iter()
+                .filter(|m| m.from == GROUND_STATION)
+                .map(|m| &m.payload)
+                .collect();
+            // The copy holds the station's heartbeat at tick 10, so it would hold an intent too.
+            assert_eq!(from_station.len(), usize::from(s.tick() == 10));
+            assert!(
+                !from_station.iter().any(|p| matches!(p, Payload::Intent(_))),
+                "the station sent no intent at tick {}: {from_station:?}",
+                s.tick()
+            );
         }
         assert_eq!(s.metrics().inputs_applied, 0);
-        assert_eq!(s.metrics().sent_by_node[0], 0);
+        assert_eq!(
+            s.metrics().sent_by_node[0],
+            1,
+            "only the station's heartbeat at tick 10"
+        );
         assert_eq!(
             s.state.station.intent(),
             &skein_model::mission::MissionIntent::default()
@@ -1793,11 +2170,12 @@ mod tests {
             }
         }
         let (old, new) = found.expect("the picture renames a track the operator could see");
-        // Crossing seed 1: the review's probe case.
+        // Crossing seed 1: the review's probe case. Since custodians keep station (OD17a), the
+        // same rename comes at tick 215, not 158.
         assert_eq!(
             (s.tick(), old, new),
             (
-                158,
+                215,
                 TrackId { origin: 5, seq: 44 },
                 TrackId { origin: 5, seq: 1 }
             )
@@ -1836,7 +2214,7 @@ mod tests {
         assert!(replay.operator_picture().is_empty());
         assert_eq!(
             replay.schedule(ScheduledInput {
-                tick: 159,
+                tick: 216,
                 input: OperatorInput::SetTrackPriority {
                     track: old,
                     high: true
@@ -2097,6 +2475,557 @@ mod tests {
         assert!(custody_sim(6).load_snapshot(&with(whole(n, cells))).is_ok());
     }
 
+    fn cut(nodes: Vec<NodeId>, from_s: f64, to_s: f64) -> LinkCut {
+        LinkCut {
+            nodes,
+            from_s,
+            to_s,
+        }
+    }
+    fn cut_world() -> Arc<ScenarioBundle> {
+        Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
+    }
+    /// Radio Crossing with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step
+    /// and a 2 dB cull margin), since Task 4b may retune the defaults, then `edit`.
+    fn radio_world(edit: impl FnOnce(&mut ScenarioBundle)) -> Arc<ScenarioBundle> {
+        let mut b = radio_crossing_bundle(Vec::new());
+        let r = &mut b.scenario.radio;
+        (r.refresh_s, r.profile_step_m, r.cull_margin_db) = (1.0, 10.0, 2.0);
+        edit(&mut b);
+        b.validate().unwrap();
+        Arc::new(b)
+    }
+
+    #[test]
+    fn vehicle_truth_is_identical_on_the_ideal_and_radio_channels() {
+        let (mut ideal, mut radio) = (
+            Sim::new(Arc::new(crate::testworld::crossing_bundle()), 2),
+            Sim::new(cut_world(), 2),
+        );
+        for _ in 0..800 {
+            ideal.step();
+            radio.step();
+            assert_eq!(ideal.vehicles(), radio.vehicles(), "tick {}", ideal.tick());
+        }
+    }
+
+    #[test]
+    fn a_radio_world_resumes_identically_from_a_snapshot_taken_during_a_cut() {
+        let mut direct = Sim::new(cut_world(), 4);
+        for _ in 0..300 {
+            direct.step();
+        }
+        let mut resumed = Sim::new(cut_world(), 4);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        for _ in 0..400 {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+        }
+        let err = custody_sim(4)
+            .load_snapshot(&direct.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("another channel"),
+            "a radio snapshot is refused by the ideal arm: {err}"
+        );
+    }
+
+    #[test]
+    fn a_cut_drone_is_unreachable_and_heard_again_after() {
+        let mut s = Sim::new(cut_world(), 1);
+        // Drone 5's component after stepping to `tick`.
+        fn component_at(s: &mut Sim, tick: u64) -> NodeId {
+            while s.tick() < tick {
+                s.step();
+            }
+            s.radio().unwrap().links().component(5)
+        }
+        // The cut holds over ticks [200, 500), whole ticks from its first to its last.
+        assert_eq!(
+            (component_at(&mut s, 199), component_at(&mut s, 200)),
+            (0, 5)
+        );
+        assert_eq!(component_at(&mut s, 450), 5);
+        assert!(
+            s.station_fleet()[&5].reported_tick < 200,
+            "no heartbeat crosses the cut"
+        );
+        assert!(s.radio().unwrap().stats().unreachable > 0);
+        assert_eq!(
+            (component_at(&mut s, 499), component_at(&mut s, 500)),
+            (5, 0)
+        );
+        assert_eq!(component_at(&mut s, 510), 0);
+        assert!(s.station_fleet()[&5].reported_tick >= 500);
+        // The station's own messages cross again too. Every Crossing hop is above 19 dB, so the radio
+        // loses nothing here and the values are exact: the station's heartbeat sent at tick 500, the
+        // first after the cut, reaches drone 5 at 501, and the drone's heartbeat at 505 says so.
+        let e = s.station_fleet()[&5];
+        assert_eq!(
+            (e.reported_tick, e.heard_station),
+            (505, Some(500)),
+            "{e:?}"
+        );
+        assert_eq!(s.radio().unwrap().stats().lost_to_error, 0);
+    }
+
+    #[test]
+    fn a_cut_pair_falls_silent_at_the_station_as_one_group_and_is_heard_again_after() {
+        // Drones 5 and 6 last report at 195 and 194, before the cut over [200, 500), so they fall
+        // silent at 246 and 245. Their next heartbeats, sent at 505 and 504, arrive a tick later.
+        // Their last reports are within the 3 km Crossing, so the model links them.
+        let mut s = Sim::new(cut_world(), 1);
+        let contact =
+            |s: &Sim, id: NodeId| s.station_fleet()[&id].contact(s.tick(), s.contact_ticks());
+        // After every tick the groups hold exactly the drones silent by the engine's contact rule;
+        // and each change of a drone's contact, with its tick.
+        let (mut last, mut changes) = (BTreeMap::new(), Vec::new());
+        let mut run = |s: &mut Sim, ticks: u64| {
+            for _ in 0..ticks {
+                s.step();
+                let now: BTreeMap<NodeId, Contact> = s
+                    .station_fleet()
+                    .keys()
+                    .map(|&id| (id, contact(s, id)))
+                    .collect();
+                let silent = now.iter().filter(|(_, c)| **c == Contact::Silent);
+                assert!(
+                    s.state
+                        .station
+                        .silent_groups()
+                        .keys()
+                        .eq(silent.map(|(id, _)| id)),
+                    "tick {}",
+                    s.tick()
+                );
+                for (id, c) in &now {
+                    if last.get(id).is_some_and(|l| l != c) {
+                        changes.push((s.tick(), *id, *c));
+                    }
+                }
+                last = now;
+            }
+        };
+        run(&mut s, 250);
+        assert_eq!(
+            (contact(&s, 5), contact(&s, 6)),
+            (Contact::Silent, Contact::Silent)
+        );
+        assert!((1..=4).all(|id| contact(&s, id) == Contact::Heard));
+        assert_eq!(
+            s.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)])
+        );
+        run(&mut s, 260);
+        assert!(
+            s.state.station.silent_groups().is_empty(),
+            "heard again by tick 510"
+        );
+        use Contact::{Heard, Silent};
+        assert_eq!(
+            changes,
+            [
+                (245, 6, Silent),
+                (246, 5, Silent),
+                (505, 6, Heard),
+                (506, 5, Heard)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_station_hears_by_the_scenarios_contact_rule() {
+        // At 2.5 s (25 ticks), drones 6 and 5, whose last reports were sent at 194 and 195, fall
+        // silent at 220 and 221.
+        let mut b = radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]);
+        b.scenario.radio.contact_s = 2.5;
+        let mut s = Sim::new(Arc::new(b), 1);
+        let groups = |s: &mut Sim| {
+            s.step();
+            s.state.station.silent_groups().clone()
+        };
+        for _ in 0..219 {
+            assert!(groups(&mut s).is_empty(), "tick {}", s.tick());
+        }
+        assert_eq!(groups(&mut s), BTreeMap::from([(6, 6)]));
+        assert_eq!(groups(&mut s), BTreeMap::from([(5, 5), (6, 5)]));
+    }
+
+    #[test]
+    fn separately_cut_drones_share_a_group_by_their_reports_not_by_truth() {
+        // Each of 5 and 6 is cut from every other node, each other included: two components in
+        // truth. Their last reports lie within the 3 km Crossing, so the model links them.
+        let world = radio_world(|b| {
+            b.scenario.link_cuts = vec![cut(vec![5], 20.0, 50.0), cut(vec![6], 20.0, 50.0)];
+        });
+        let mut s = Sim::new(world, 1);
+        for _ in 0..250 {
+            s.step();
+        }
+        let links = s.radio().unwrap().links();
+        assert_eq!(
+            (links.component(5), links.component(6)),
+            (5, 6),
+            "truly apart"
+        );
+        assert_eq!(
+            s.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)])
+        );
+    }
+
+    #[test]
+    fn a_restored_station_regroups_its_silent_drones_as_the_direct_run_does() {
+        let mut direct = Sim::new(cut_world(), 1);
+        for _ in 0..260 {
+            direct.step();
+        }
+        assert_eq!(
+            direct.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)]),
+            "the snapshot is taken while the pair is silent"
+        );
+        let mut resumed = Sim::new(cut_world(), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        // The snapshot carries the groups, and the direct run's link memo, which the snapshot
+        // leaves out, is not state.
+        assert!(
+            resumed.state == direct.state,
+            "the restored state is the state"
+        );
+        for _ in 0..40 {
+            direct.step();
+            resumed.step();
+            assert_eq!(
+                direct.state.station.silent_groups(),
+                resumed.state.station.silent_groups()
+            );
+            assert_eq!(direct.digest(), resumed.digest());
+        }
+    }
+
+    #[test]
+    fn custody_over_time_averages_to_the_custody_fraction() {
+        let mut s = custody_sim(1);
+        for _ in 0..1250 {
+            s.step();
+        }
+        let e = s.evaluation();
+        assert_eq!(e.custody_by_10s.len(), 13);
+        let weighted: f64 = e
+            .custody_by_10s
+            .iter()
+            .enumerate()
+            .map(|(b, c)| c * (1250 - 100 * b as u64).min(100) as f64)
+            .sum::<f64>()
+            / 1250.0;
+        assert!(
+            (weighted - e.custody_fraction).abs() < 1e-12,
+            "{weighted} vs {}",
+            e.custody_fraction
+        );
+    }
+
+    /// The cut world with `bench-links`' levers pinned (`radio_world`), so the expectations below
+    /// hold whatever the defaults become.
+    fn pinned_cut_world() -> Arc<ScenarioBundle> {
+        radio_world(|b| b.scenario.link_cuts = vec![cut(vec![5, 6], 20.0, 50.0)])
+    }
+
+    #[test]
+    fn mesh_contact_and_heartbeat_age_follow_the_stations_contact() {
+        let (mut ideal, mut cut_off) = (custody_sim(1), Sim::new(pinned_cut_world(), 1));
+        for _ in 0..600 {
+            ideal.step();
+            cut_off.step();
+        }
+        let (a, b) = (ideal.evaluation(), cut_off.evaluation());
+        assert!(a.mesh_contact.unwrap() > 0.98 && a.picture_age.heartbeat.p95_s.unwrap() <= 1.0);
+        let m = b.mesh_contact.unwrap();
+        assert!((0.80..0.90).contains(&m), "{m}");
+        assert!(b.picture_age.heartbeat.max_s.unwrap() >= 30.0);
+        // Exactly: of 3,600 drone-ticks, the ideal world loses the 39 before the first heartbeats
+        // land (drone i's at tick 11 − i), and the cut world those 39 and the 520 while drones 5 and
+        // 6 are silent, from ticks 246 and 245 until the station hears them at 506 and 505. Their
+        // last reports before the cut, sent at 195 and 194, are 310 ticks old at 505 and 504, and
+        // each of the two takes every age from 1 to 310 once. Every other sample is at most 10
+        // ticks old, so the 5 % above the 95th percentile's rank (180 of 3,600) are the pair's ages
+        // above a, 2·(310 − a) ≤ 180: a = 220 ticks, 22 s.
+        assert_eq!(a.mesh_contact, Some(3561.0 / 3600.0));
+        assert_eq!(b.mesh_contact, Some(3041.0 / 3600.0));
+        let h = &b.picture_age.heartbeat;
+        assert_eq!(
+            (h.samples, h.p95_s, h.max_s),
+            (3600, Some(22.0), Some(31.0))
+        );
+        let h = &a.picture_age.heartbeat;
+        assert_eq!((h.samples, h.p95_s, h.max_s), (3600, Some(1.0), Some(1.0)));
+        // In the ideal world drone i's ages are 1 … 10 − i before its first heartbeat lands (the
+        // tick itself), then cycle 1 … 10 over its other 590 + i ticks: a sum of
+        // 3,245 + i(i + 1)/2 + (10 − i)(11 − i)/2, and 19,681 ticks over the six: 19,681 tenths of
+        // a second over 3,600 samples.
+        assert_eq!(h.mean_s, Some(19681.0 / 36000.0));
+        // At a 2.5 s contact rule (25 ticks) drones 6 and 5 fall silent at 220 and 221, 25 ticks
+        // earlier each, and are heard again as before.
+        let mut short = Sim::new(
+            radio_world(|b| {
+                b.scenario.link_cuts = vec![cut(vec![5, 6], 20.0, 50.0)];
+                b.scenario.radio.contact_s = 2.5;
+            }),
+            1,
+        );
+        for _ in 0..600 {
+            short.step();
+        }
+        assert_eq!(short.evaluation().mesh_contact, Some(2991.0 / 3600.0));
+        // Before a tick there is no contact to report, and no age.
+        let e = Sim::new(pinned_cut_world(), 1).evaluation();
+        assert_eq!((e.mesh_contact, e.picture_age.heartbeat.samples), (None, 0));
+    }
+
+    #[test]
+    fn a_third_of_the_fleet_never_heard_puts_the_heartbeat_p95_past_the_cap_and_counts_it() {
+        // Drones 2 and 6 are cut off from the start to 100 s: the station never hears them over
+        // ticks 1–1000, so their heartbeat ages are the tick itself, at or past the 600-tick cap on
+        // ticks 600–1000: 2 × 401 = 802 of 6,000 samples, more than 5 %. The other four lose only
+        // the start-up ticks before their first heartbeats land, 9 + 7 + 6 + 5 = 27.
+        let mut s = Sim::new(
+            radio_world(|b| b.scenario.link_cuts = vec![cut(vec![2, 6], 0.0, 100.0)]),
+            1,
+        );
+        for _ in 0..1000 {
+            s.step();
+        }
+        let e = s.evaluation();
+        let h = &e.picture_age.heartbeat;
+        assert_eq!(
+            (h.samples, h.past_cap, h.p95_s, h.max_s),
+            (6000, 802, None, Some(100.0))
+        );
+        assert_eq!(e.mesh_contact, Some(3973.0 / 6000.0));
+    }
+
+    #[test]
+    fn contact_ages_and_custody_bins_survive_a_restore_inside_the_cut() {
+        // The snapshot is taken at tick 350, inside the cut and mid-bin, with drones 5 and 6 silent.
+        let mut direct = Sim::new(pinned_cut_world(), 1);
+        for _ in 0..350 {
+            direct.step();
+        }
+        let mut resumed = Sim::new(pinned_cut_world(), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        assert_eq!(resumed.evaluation(), direct.evaluation());
+        for _ in 0..300 {
+            direct.step();
+            resumed.step();
+        }
+        let (d, r) = (direct.evaluation(), resumed.evaluation());
+        assert_eq!(
+            (&r.mesh_contact, &r.picture_age, &r.custody_by_10s),
+            (&d.mesh_contact, &d.picture_age, &d.custody_by_10s)
+        );
+        assert_eq!(d.custody_by_10s.len(), 7);
+        assert!(d.picture_age.track.samples > 0);
+    }
+
+    #[test]
+    fn fleet_contact_reads_each_drone_by_the_stations_rule_and_never_wraps() {
+        let entry = |reported_tick| FleetEntry {
+            pos: Vec3::ZERO,
+            vel: Vec3::ZERO,
+            reported_tick,
+            activity: Activity::Idle,
+            held: None,
+            heard_station: None,
+        };
+        // At tick 100 with a 50-tick rule: drone 1 reported 50 ticks ago (heard, at the edge), drone
+        // 2 51 ago (silent), drone 3 never (not heard, as old as the run), and drone 4 at tick 120,
+        // as only a crafted snapshot could hold it: age 0, not a wrapped subtraction.
+        let fleet = BTreeMap::from([(1, entry(50)), (2, entry(49)), (4, entry(120))]);
+        let got: Vec<(NodeId, bool, u64)> = fleet_contact(&fleet, 4, 100, 50)
+            .map(|c| (c.id, c.heard, c.age))
+            .collect();
+        assert_eq!(
+            got,
+            [(1, true, 50), (2, false, 51), (3, false, 100), (4, true, 0)]
+        );
+        // The engine's own reading at a tick is the same function over its fleet and contact rule.
+        let mut s = Sim::new(pinned_cut_world(), 1);
+        for _ in 0..300 {
+            s.step();
+        }
+        let silent: Vec<NodeId> = s
+            .station_contact()
+            .filter(|c| !c.heard)
+            .map(|c| c.id)
+            .collect();
+        assert_eq!(silent, [5, 6]);
+    }
+
+    #[test]
+    fn the_radio_channel_refreshes_from_the_antennas_after_step_2_with_the_mast_as_it_stands() {
+        // At a 1 s refresh the stagger is 10: pair (0, 1), the cache's first, is refreshed at
+        // multiples of 10, and pair (0, 2) a tick before. The mast rises to 90 m at tick 610 (not a
+        // multiple of 20), whose refresh of (0, 1) must already use it, while (0, 2) keeps what it
+        // measured at tick 609.
+        let world = radio_world(|b| {
+            b.scenario.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 61.0,
+            })
+        });
+        let mut s = Sim::new(world, 1);
+        for _ in 0..609 {
+            s.step();
+        }
+        let before = links::bench_nodes(&s);
+        s.step();
+        let (b, cache, now) = (
+            s.bundle(),
+            s.radio().unwrap().links(),
+            links::bench_nodes(&s),
+        );
+        let ground = b.terrain.height_at(b.scenario.ground_station);
+        assert_eq!((before[0].u, now[0].u), (ground + 2.0, ground + 90.0));
+        let loss = |pos: &[Vec3], j| links::pair_loss(&b.terrain, pos, 0, j, &b.scenario.radio);
+        assert_eq!(
+            (cache.loss_db(0, 1), cache.loss_db(0, 2)),
+            (loss(&now, 1), loss(&before, 2))
+        );
+        assert!(
+            loss(&now, 2) != loss(&before, 2) && loss(&now, 1) != loss(&before, 1),
+            "the mast changes the losses"
+        );
+    }
+
+    #[test]
+    fn the_stagger_follows_refresh_s() {
+        // At a 2 s refresh the stagger is 20, so pair (0, 1) is refreshed at ticks 600 and 620, and
+        // at 610 still holds tick 600's loss, though the mast rose and the drones moved.
+        let world = radio_world(|b| {
+            b.scenario.radio.refresh_s = 2.0;
+            b.scenario.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 61.0,
+            });
+        });
+        let mut s = Sim::new(world, 1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let at_600 = links::bench_nodes(&s);
+        for _ in 600..610 {
+            s.step();
+        }
+        let (b, cache, now) = (
+            s.bundle(),
+            s.radio().unwrap().links(),
+            links::bench_nodes(&s),
+        );
+        let loss = |pos: &[Vec3], j| links::pair_loss(&b.terrain, pos, 0, j, &b.scenario.radio);
+        assert_ne!(loss(&now, 1), loss(&at_600, 1));
+        assert_eq!(cache.loss_db(0, 1), loss(&at_600, 1));
+    }
+
+    #[test]
+    fn the_channel_draws_on_the_worlds_seed() {
+        // A 60 dB ramp makes most Crossing hops lossy once the drones spread. Each step's delivery
+        // must be the one a copy of the channel makes with the world's seed, and not another's: a
+        // constant seed would give every run one loss pattern.
+        let mut s = Sim::new(radio_world(|b| b.scenario.radio.ramp_db = 60.0), 5);
+        for _ in 0..600 {
+            s.step();
+        }
+        let mut other_differs = false;
+        for _ in 0..50 {
+            let before = s.state.channel.clone();
+            s.step();
+            let (b, pos) = (s.bundle(), links::bench_nodes(&s));
+            let cuts = b.scenario.active_cuts(s.tick(), pos.len());
+            let stats = |seed: u64| {
+                let mut c = before.clone();
+                let air = Air {
+                    seed,
+                    tick: s.tick(),
+                    pos: &pos,
+                    terrain: &b.terrain,
+                    radio: &b.scenario.radio,
+                    stagger: TrackingParams::ticks(b.scenario.radio.refresh_s, DT),
+                    cuts: &cuts,
+                };
+                c.deliver(&air, &mut vec![Vec::new(); pos.len()]);
+                c.radio().unwrap().stats().clone()
+            };
+            let got = s.radio().unwrap().stats().clone();
+            assert_eq!(stats(s.seed()), got, "tick {}", s.tick());
+            other_differs |= stats(s.seed() + 1) != got;
+        }
+        assert!(other_differs, "another seed draws other losses");
+        assert!(s.radio().unwrap().stats().lost_to_error > 0);
+    }
+
+    #[test]
+    fn a_snapshot_from_the_other_channel_or_with_a_cache_that_does_not_fit_is_refused() {
+        // The arms share the scenario's name and sizes, so only the channel tells them apart.
+        let (mut radio, mut ideal) = (Sim::new(cut_world(), 4), custody_sim(4));
+        for _ in 0..30 {
+            radio.step();
+            ideal.step();
+        }
+        let err = Sim::new(cut_world(), 4)
+            .load_snapshot(&ideal.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("snapshot is for another channel: ideal, not radio"),
+            "{err}"
+        );
+        let err = custody_sim(4)
+            .load_snapshot(&radio.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("snapshot is for another channel: radio, not ideal"),
+            "{err}"
+        );
+        // A link cache over one node too few.
+        let (b, mut pos) = (radio.bundle(), Vec::new());
+        links::fill_positions(
+            &mut pos,
+            &b.scenario,
+            &b.terrain,
+            30,
+            radio.drones().iter().skip(1).map(|d| d.kin.pos),
+        );
+        let mut state = radio.state.clone();
+        state.channel = ChannelModel::Radio(RadioChannel::new(LinkCache::new(
+            &pos,
+            &b.terrain,
+            &b.scenario.radio,
+            &[],
+        )));
+        let sc = &b.scenario;
+        let bytes = postcard::to_allocvec(&SnapshotRef {
+            format: SNAPSHOT_FORMAT,
+            scenario: &sc.name,
+            drones: sc.fleet.count,
+            vehicles: sc.vehicles.count,
+            coverage: &[],
+            state: &state,
+        })
+        .unwrap();
+        let err = Sim::new(cut_world(), 4)
+            .load_snapshot(&bytes)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("corrupt state: the link cache does not fit the fleet"),
+            "{err}"
+        );
+    }
+
     #[test]
     fn a_custody_world_resumes_identically_from_a_snapshot() {
         let mut a = custody_sim(6);
@@ -2205,6 +3134,42 @@ mod tests {
     }
 
     #[test]
+    fn a_snapshot_carries_one_sequence_counter_per_node_or_is_refused() {
+        let mut s = sim(1);
+        s.apply(area(600.0, 600.0)).unwrap();
+        for _ in 0..50 {
+            s.step();
+        }
+        assert!(s.state.next_seq.iter().all(|&n| n > 0), "every node sent");
+        let sc = &s.bundle().scenario;
+        let nodes = sc.fleet.count as usize + 1;
+        let with_counters = |len: usize| {
+            let mut state = s.state.clone();
+            state.next_seq.resize(len, 7);
+            postcard::to_allocvec(&SnapshotRef {
+                format: SNAPSHOT_FORMAT,
+                scenario: &sc.name,
+                drones: sc.fleet.count,
+                vehicles: sc.vehicles.count,
+                coverage: &[],
+                state: &state,
+            })
+            .unwrap()
+        };
+        for len in [nodes - 1, nodes + 1] {
+            let err = sim(1).load_snapshot(&with_counters(len)).unwrap_err();
+            assert!(
+                err.to_string()
+                    .contains(&format!("{len} sequence counters for {nodes} nodes")),
+                "{err}"
+            );
+        }
+        let mut restored = sim(1);
+        restored.load_snapshot(&with_counters(nodes)).unwrap();
+        assert_eq!(restored.state.next_seq, s.state.next_seq);
+    }
+
+    #[test]
     fn a_snapshot_of_an_earlier_format_is_refused_by_its_format() {
         // Format 4 (M1c) had no coverage table: the state followed the header directly.
         #[derive(Serialize)]
@@ -2252,5 +3217,129 @@ mod tests {
             SNAPSHOT_FORMAT - 1
         );
         assert!(err.contains(&want), "{err}");
+    }
+
+    /// The timeline's events replayed into a fresh churn count, in the order they were emitted:
+    /// every transfer (a custody event with a displaced holder), and every rename if `renames`.
+    fn replay_churn(events: &[Event], renames: bool) -> Churn {
+        let mut c = Churn::default();
+        for e in events {
+            match e.kind {
+                EventKind::TrackRenamed { old, new, .. } if renames => c.rename(old, new),
+                EventKind::Custody {
+                    drone,
+                    track,
+                    from: Some(from),
+                    ..
+                } => c.transfer(e.tick, track, from, drone),
+                _ => {}
+            }
+        }
+        c
+    }
+
+    /// The vehicle-ticks held so far, which the churn summary's rate divides by.
+    fn held_ticks(s: &Sim) -> u64 {
+        s.state
+            .evaluator
+            .vehicles()
+            .iter()
+            .map(|v| v.held_ticks)
+            .sum()
+    }
+
+    #[test]
+    fn churn_is_counted_from_the_timelines_custody_events() {
+        // Valley Watch seed 13, 1,000 ticks: T30.2 changes hands at ticks 359, 540 (a flip) and
+        // 799 (a chain) among 16 transfers. A constant key would count rapid 15, flips 0 and
+        // chains 0 against 13, 2 and 1, so a key other than the operator track each event names
+        // changes the counts. Replaying the events, keyed as they name it and following its
+        // renames, must give the evaluator's count exactly. Since custodians keep station
+        // (OD17a), no Crossing seed in 1–300 flips and chains, even at full length.
+        let mut s = Sim::new(committed("valley-watch"), 13);
+        let mut events = Vec::new();
+        for _ in 0..1000 {
+            s.step();
+            events.extend(s.drain_events());
+        }
+        let held = held_ticks(&s);
+        let c = s.evaluation().churn;
+        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
+        assert_eq!(c.transfers, s.metrics().custody_transfers);
+        // If a behavior change removes these, pick a seed that still flips and chains, and whose
+        // counts a constant key changes.
+        assert!(c.flips > 0 && c.chains > 0, "{c:?}");
+        assert!(c.rapid <= c.transfers && c.chains <= c.flips && c.flips <= c.transfers);
+    }
+
+    #[test]
+    fn a_snapshot_carries_the_churn_memory_a_later_chain_reads() {
+        // Valley Watch seed 13: T30.2 flips at tick 540 and completes a chain at 799, the run's
+        // only chain in its first 1,000 ticks. A snapshot at tick 600 falls between them, so the
+        // restored run counts the chain only if the snapshot carried the churn memory. (Crossing
+        // seed 141 no longer flips since custodians keep station, OD17a.)
+        let bundle = committed("valley-watch");
+        let mut a = Sim::new(Arc::clone(&bundle), 13);
+        for _ in 0..600 {
+            a.step();
+        }
+        assert!(a.state.evaluator.churn_memory() > 0);
+        let mut b = Sim::new(bundle, 13);
+        b.load_snapshot(&a.snapshot()).unwrap();
+        assert_eq!(b.digest_hex(), a.digest_hex());
+        assert_eq!(digests(&mut b, 250), digests(&mut a, 250));
+        let c = a.evaluation().churn;
+        assert_eq!(b.evaluation().churn, c);
+        assert!(c.chains > 0, "{c:?}");
+    }
+
+    #[test]
+    fn churn_follows_the_operator_pictures_renames_through_a_snapshot() {
+        // Valley Watch seed 16. T26.3's last transfer (tick 6) moves to T1.4 when the picture
+        // renames it (tick 10). T50.2, transferred at 21, merges into T1.4 at 22 with the more
+        // recent record. T8.0 → T2.11 → T1.4 at 24 is a chain whose older record loses. D34 → D30
+        // on T1.4 at tick 40 is then rapid only through those renames. A snapshot at tick 30
+        // falls between the renames and that transfer. (No seed in 1–200 has a flip that depends
+        // on a rename in its first 2,000 ticks; the evaluator's own tests pin that case.)
+        let bundle = committed("valley-watch");
+        let mut a = Sim::new(Arc::clone(&bundle), 16);
+        let mut events = Vec::new();
+        for _ in 0..30 {
+            a.step();
+            events.extend(a.drain_events());
+        }
+        assert!(a.state.evaluator.churn_memory() > 0);
+        let mut b = Sim::new(bundle, 16);
+        b.load_snapshot(&a.snapshot()).unwrap();
+        for _ in 0..70 {
+            a.step();
+            b.step();
+            events.extend(a.drain_events());
+            b.drain_events();
+        }
+        assert_eq!(b.digest_hex(), a.digest_hex());
+        let c = a.evaluation().churn;
+        assert_eq!(b.evaluation().churn, c);
+        let held = held_ticks(&a);
+        assert_eq!(c, replay_churn(&events, true).summary(held, DT));
+        // Ignoring the renames counts differently, so the run exercises them.
+        assert_ne!(c, replay_churn(&events, false).summary(held, DT));
+    }
+
+    #[test]
+    fn churn_applies_a_ticks_renames_before_its_transfers() {
+        // Crossing seed 727: D4 → D3 on T4.4 at tick 7. At tick 9 the picture renames T4.4 to T2.3
+        // and D3 → D1 takes T2.3. That transfer follows the renamed record by 2 ticks, rapid and
+        // sub-second, only if the tick's renames are applied before its transfers. (If a behavior
+        // change moves this, find a run where a rename and a transfer that reads it share a tick.)
+        let mut s = custody_sim(727);
+        let mut events = Vec::new();
+        for _ in 0..10 {
+            s.step();
+            events.extend(s.drain_events());
+        }
+        let c = s.evaluation().churn;
+        assert_eq!(c, replay_churn(&events, true).summary(held_ticks(&s), DT));
+        assert_eq!((c.transfers, c.rapid, c.sub_second), (2, 1, 1), "{c:?}");
     }
 }

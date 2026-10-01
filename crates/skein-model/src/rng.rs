@@ -28,6 +28,9 @@ pub enum Stream {
     DroneLaunch = 5,
     SensorDetect = 6,
     SensorNoise = 7,
+    /// Per-packet error: one draw per (message, receiver), keyed (from, sent_tick, seq << 32 |
+    /// receiver) (M2 spec §3.4, step 6). 9 is reserved for M2b's radio measurements.
+    Channel = 8,
     Autonomy = 100,
 }
 

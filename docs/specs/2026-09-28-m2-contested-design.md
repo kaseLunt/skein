@@ -123,9 +123,10 @@ In the hysteresis band below 13 dB, p rises to at most 0.13.
 
 On the ≈ 10 × 10 km tile, terrain and jamming decide connectivity, not range or the radio horizon: the
 horizon, `4.12(√h1 + √h2)` km, is 71 km from a 2 m antenna to a drone at 250 m AGL (11.7 km between two
-2 m antennas). **(scratch)** Within 8 km, drone pairs have line of sight 98.6 % of the time at 250 m
-AGL, 85.3 % at 150 m and 44.7 % at 60 m, so terrain barely partitions drones at search altitude. The
-contest comes from jammer placement and power, low custodians and the mast-off baseline.
+2 m antennas). Within 8 km, drone pairs have line of sight 98.80 % of the time at 250 m AGL, 86.31 %
+at 150 m and 45.35 % at 60 m (`skein bench-links`' `agreement`, 200 random points on Valley Watch), so
+terrain barely partitions drones at search altitude. The contest comes from jammer placement and
+power, low custodians and the mast-off baseline.
 
 ### 3.3 Parameters and the mast
 
@@ -148,15 +149,19 @@ scenario-overridable in a new `radio` section.
 **The mast is the station's antenna height, not a node:** the tether carries power and data
 (Elistair; Hoverfly with MPU5). The default is 90 m (Elistair Orion HL), where main §5.3 says "about
 100 m". `mast: { height_m, up_at_s }` puts the antenna at 2 m before `up_at_s` and at `height_m` after;
-without the section there is no mast. The height switches at once and the cache follows within 1 s;
-the climb is not modeled.
+without the section there is no mast. The height switches at once and the cache follows within one
+refresh (2 s, §3.4); the climb is not modeled.
 
-**(scratch)** Share of the tile (100 m grid) with a closed two-way station link at 124 dB:
+Share of Valley Watch's tile (the centres of its 100 m cells) with a closed two-way station link at
+124 dB, by the model's loss (`skein bench-links`; `station_coverage_on_valley_watch_is_the_specs_table`):
 
 | Station antenna | 2 m | 30 m | 60 m | 90 m | 100 m |
 |---|---|---|---|---|---|
-| Drones at 150 m AGL | 50.8 % | 58.7 % | 78.7 % | 82.5 % | 83.8 % |
-| Drones at 250 m AGL | 54.9 % | 65.7 % | 88.2 % | 90.9 % | 91.4 % |
+| Drones at 150 m AGL | 50.0 % | 57.4 % | 78.5 % | 82.2 % | 83.5 % |
+| Drones at 250 m AGL | 54.0 % | 64.5 % | 88.0 % | 90.8 % | 91.3 % |
+
+Earlier figures came from a scratch run with a bilinear 10 m profile, which reads 0.1–1.3 points higher
+(most at antennas of 2–30 m); the model takes the nearest DEM sample (§3.2).
 
 The gain is terrain clearance near the station, with diminishing returns above about 60 m. This is
 *direct* coverage. In a routed mesh, a drone outside it stays connected to the station through any
@@ -167,8 +172,9 @@ custodians in the station's radio shadow. The M2a demo is designed for that case
 
 **The link cache.** The nodes are the station (node 0) and drones 1..N; 51 nodes make 1,275 pairs,
 each caching its reciprocal path loss L. Pair k (fixed order) is recomputed when
-`(k + tick) mod 10 == 0`: a tenth of the pairs each tick, every pair once a second, all of them at
-`Sim::new`; L lags the geometry by ≤ 1 s (≤ 20 m of travel). **Range culling:** a pair whose FSPL
+`(k + tick) mod S == 0`, with the stagger S = `refresh_s` / 0.1 s = 20 (a 2 s refresh, lever 1 of
+§3.5): a twentieth of the pairs each tick, every pair every 2 s, all of them at `Sim::new`; L lags the
+geometry by ≤ 2 s (≤ 40 m of travel). **Range culling:** a pair whose FSPL
 alone exceeds L_max + 2 dB (the down threshold's loss, step 2) in its stronger direction skips the
 profile and caches FSPL; it is down either way, and interference only lowers the threshold. The cache (~1,300 × 16 bytes) and each directed pair's up
 state (for hysteresis) live in `SimState`, so snapshots, seek, digests and parity cover them;
@@ -202,10 +208,10 @@ jammer-to-node losses sit beside them on the same stagger, filled whole when a j
 `skein bench-links` extends `skein bench-los` (4.04 µs per pair at 5 km, M0). It reports µs per pair,
 native and in Node's WASM, for binary line of sight (the M0 half-cell march), the knife-edge on that
 march and the knife-edge on the 10 m nearest-sample profile; the full-round and per-tick stagger cost
-on Valley Watch (radio); how often line of sight and the knife-edge disagree (**(scratch)** 0.1 % of
-pairs at 250 m AGL, 0.6 % at 150 m, 1.3 % at 60 m); station coverage at 150 and 250 m AGL for
-antennas of 2–100 m; and a jammer probe (footprint and longest closable link) at 250 m and 400 m AGL,
-the relay and climb altitude.
+on Valley Watch (radio); how often line of sight and the knife-edge disagree (0.21 % of pairs at
+250 m AGL, 0.77 % at 150 m, 1.44 % at 60 m: `bench-links`' `agreement`); station coverage at 150 and
+250 m AGL for antennas of 2–100 m; and a jammer probe (footprint and longest closable link) at 250 m
+and 400 m AGL, the relay and climb altitude.
 
 **Decision rule.** The knife-edge is locked when its per-tick refresh costs ≤ 0.4 ms in Node's WASM
 (**(est.)** 1–2 µs per pair, 0.1–0.2 ms per tick native). If it misses, levers that keep the model are
@@ -216,6 +222,14 @@ the owner prefers cliff edges (*proposed*, D16). The knife-edge earns its place 
 changes connectivity: it costs the same (98 % of pairs have line of sight, so the binary test's early
 exit rarely fires), it grades margins at ridge edges, and a ground jammer reaches over crests at
 small ν.
+
+**Measured, and the lock** (`docs/perf/m2a/bench-links.json` and `bench-links-wasm.json`: Valley Watch
+at tick 3000, 51 nodes and 1,275 pairs, the median of five guarded runs each). The 10 m profile costs
+1.93 µs per pair native and 3.16 µs in Node's WASM: 0.402 ms per tick at a 1 s refresh in WASM, just
+over the bar, and 0.201 ms at 2 s. Lever 1 holds, so `refresh_s` is 2. Binary line of sight on the
+half-cell march costs 5.05 µs per pair native and 5.69 µs in WASM, the knife-edge on that march 6.63
+and 7.83 µs, and the 20 m profile 1.00 and 1.71 µs. No pair on Valley Watch's tile is culled, so
+lever 3 changes nothing there.
 
 ### 3.6 One model, three kinds of knowledge; tick order; simplifications
 
@@ -705,7 +719,7 @@ station for 10 s ranks itself and the drones it heard in the last 5 s by their h
 it ranks lowest (ties to the lower id), it climbs to 400 m AGL, sets its `climbed` flag and carries on
 with its task. Every further 20 s without the station, the next-lowest climbs too, up to half the
 drones it hears, so custodians climb last (timings *proposed*, D5). Altitude is the cheapest relay:
-**(scratch)** line of sight among drones rises from 44.7 % at 60 m AGL to 98.6 % at 250 m. A climbed
+line of sight among drones rises from 45.35 % at 60 m AGL to 98.80 % at 250 m (§3.2). A climbed
 drone descends only when the station releases it (§7.3), and never within 30 s of climbing
 (*proposed*, D5); one that is never reconnected stays climbed.
 
@@ -747,7 +761,7 @@ no two drone states share a stroke or modifier.
 
 | Element | Picture lens (station knowledge) | From |
 |---|---|---|
-| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity (amber by 30 s), with a `last 0:42` label and a no-contact modifier. Handover is the north-west role modifier (M1.5 design §4.5, TR1), and dashed marks no symbol (D15). Never removed; it snaps to its reported position when heard again | M2a |
+| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity, keeping its friendly hue (OD22, below), with a `last 0:42` label and an amber no-contact badge, a modifier, not a hue. Handover is the north-west role modifier (M1.5 design §4.5, TR1) unless M1.5c's standards rulings change it, and dashed marks no symbol (D15). Never removed; it snaps to its reported position when heard again | M2a |
 | Selected silent drone | Its footprint is drawn at the station's position for it; its panel is frozen at the last heartbeat's fields (activity, held, `heard_station`, level) under the banner `Out of contact · last 0:42 — as last heard at the station`. Its live record shows only in View as (*proposed*, D12) | M2a |
 | Activity, custody links | From heartbeats (`activity`, `held`), matched to operator tracks within 100 m; links drawn only while the drone is heard. **Retires M1c departure 5** | M2a |
 | Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
@@ -758,6 +772,15 @@ no two drone states share a stroke or modifier.
 | Interference (measured) | A hatched neutral outline of the raised cells (§6.5), labeled | M2c |
 | Relays | A relay modifier from the heartbeat's `Relay` activity, and a climbed modifier from its `climbed` flag. "Why?" shows the relay option and `RelayWon`, `Climbed` or `Bridge` | M2d |
 | Truth lens | Grey evaluator styling: true links in `--truth` (3.3:1), with the Comms layer's three cues (weak dotted, one-way with a chevron, bridges at 3 px; same filter as Picture), never drawn with Picture's station-known links (M1.5 design §6, F41); the jammer ghost and its true footprint, labeled "at 250 m AGL" | M2a, M2c |
+
+**Amended at M2a's engine close-out (2026-10-01): OD22** (owner, 2026-09-30). A silent or ageing
+friendly drone keeps a constant blue hue (MIL-STD-2525D §5.5b). It ages by a ×0.78 tone and carries
+an amber no-contact badge, a modifier, not a hue; no drone takes an amber identity. This supersedes
+M1.5a's "amber by 30 s" for silent drones in the drone-contact row above. The HUD's `Mesh` readout
+keeps its amber: a status caution, not an identity (controller ruling, M2a Task 12). **At the merge
+of `main` (2026-10-01),** the row's handover follows M1.5a's slot map: the north-west role modifier,
+with dashed marking no symbol, replacing this branch's "dashed stays handover", unless M1.5c's
+standards rulings change it.
 
 For a heard drone, the panel stays the drone's own record, as in M1c. It gains a radio section:
 when it last heard the station; from M2c, its level, classification and neighbor count; from M2d, its
@@ -873,7 +896,7 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 | Relay non-oscillation | The world is static from round R0; within 90 rounds of R0 (*proposed*, D5), no drone changes task or climbed state for the next 100 rounds. The window covers the release pipeline for k helpers, 10 s trigger + 10·(k − 1) s stagger + 30 s decay ≤ 90 for k ≤ 6, so the worlds start with at most six helpers already in place | Property test, random static partitioned worlds with parallel relays and a relay beside a climbed drone | **Gate**; report task and climb switches per drone in Stranded | M2d |
 | Measured region (D24) | A *raise* is any report whose rounded `noise_dbm` is ≥ N + 6 dB. It is *explained* when the largest of the three true NI rises at the reporter's true positions and altitudes, over the measurements behind it, is ≥ 1 dB. Only a raise that is not explained can be *noise-explained*: each of its three measurement errors exceeds 5.5 dB minus that measurement's true rise. Explained takes precedence, since a strong real rise also meets the noise condition (5 dB needs errors above 0.5 dB, Q(0.25)³ ≈ 0.064). A raise that is neither is *unexplained*. Noise alone clears the 1 dB bar with probability at most 1.8 × 10⁻⁶ per report (a 3 dB bar would trip on correct reports near the footprint's edge), and quiet reports give about 0.03 expected noise-explained raises per 20-seed arm. Conditions: with no jammer on and none in the last 60 s, no raised cell other than a noise-explained one; with a jammer on, ≥ 1 raised cell within 60 s of switch-on | Valley Watch (radio), 1–20; Valley Watch (contested), 1–20 | **Gate:** those conditions, no unexplained raise, and at most one noise-explained raise per arm. Report noise-explained raises and raised cells against the true footprint at 250 m AGL | M2c |
 | Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age | All new scenarios | Report | M2a |
-| Mesh contact; mast coverage | Drone-seconds heard (§7.2) over drone-seconds, mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (**scratch:** 54.9 % → 90.9 % at 250 m) | M2a |
+| Mesh contact; mast coverage | Drone-seconds heard (§7.2) over drone-seconds, mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (54.0 % → 90.8 % at 250 m, §3.3) | M2a |
 | Delivery by class; jam classification | Sent, delivered, shed, lost to error and unreachable, per class; drone-seconds classified jammed inside and outside the true footprint | Valley Watch (contested), 1–20 | Report | M2c |
 | Budget; parity | The WASM tick (§12); native against WASM digests, including snapshot resume with a jammer on | Every case | **Gate** at every sub-milestone | — |
 
@@ -881,7 +904,9 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 
 The order is **break, then heal**. Partitions (M2a) already cause the identity and intent failures,
 so M2b fixes them before jamming would bury them, and relays come last. Each sub-milestone ships a
-local demo, a release note and a study note modeled on `docs/study/m1a-sense-and-track.md`.
+local demo, a release note and a study note modeled on `docs/study/m1a-sense-and-track.md`. The
+owner re-ordered the slices demo-first on 2026-09-29/30. *Slice order, demo-first* (below, before
+M2a) gives the order that binds.
 
 **Standing gates** at every sub-milestone: the ideal Valley Watch gate (≥ 0.80); parity; the WASM
 tick (§12); `cargo test`, clippy, `check_boundary.py`, the web tests, smoke, the metrics check and the
@@ -905,12 +930,144 @@ its own launch center, radius and policy.
 | `valley-watch-contested.json` | The headline: a valley jammer on from 5:00 to 15:00, at a site and power chosen from `bench-links` so that a group partitions but not the whole tile; a committed input log carries the demo's identity-free order (an `AddWatchArea`) |
 | `stranded.json` | A canyon subteam (fleet group 1) and a jammer that stays on, designed with the 400 m jammer probe |
 
+### Slice order, demo-first (owner decisions OD7, OD14, 2026-09-29/30)
+
+This subsection re-orders M2. It supersedes the "break, then heal" order above and the letters of
+the four sub-milestone sections below. Those sections stay the source for scope, exit criteria and
+gates, and the list below says where each part now lands. Nothing else in this spec changes.
+- **OD7, demo-first.** The visible contested story comes first:
+  - terrain-blocked links;
+  - drones going silent and ageing, and the `Mesh 46/50 · k groups out` readout;
+  - a jammer placed live, and a drone climbing to relay;
+  - intent landing when the mesh heals.
+
+  The multi-hop relay-chain planner (D8's heavy part) is the last slice, and whether to build it is
+  decided when it is reached. A central-controller-with-fallback arm joins the evidence, to answer
+  "why decentralized?".
+- **OD14, the engine now.** Each slice has two parts:
+  - an **engine part**, which needs no new UI and can start at once, beside M1.5's UI work;
+  - a **UI part**, which builds into the M1.5 frame's slots (M1.5 design §6). It waits for M1.5b (the
+    list rail, the card, station track numbers and trails) and M1.5c (alerts, the orders log, the
+    Layers panel, and the slot maps with M2's reserved silent, deaf, relay and climbed slots).
+
+**M2a Radio.**
+- *Engine, starting now* (plan `docs/plans/2026-09-30-m2a-radio-engine.md`):
+  - `bench-links` for cost and coverage (the jammer probe moves to M2b, where its results are used);
+  - `skein-model::radio`, the link cache, scripted link cuts and the mast;
+  - `RadioChannel`: components, delivery trees, packet error, `(from, seq)` and sorted inboxes;
+  - heartbeats with `activity`, `held` and `heard_station`; the station's 1 Hz heartbeat, and its
+    contact knowledge (heard, silent, the display groups);
+  - first, the custody-churn metrics the roadmap asks for, and the keep-station custodian planner
+    (OD17a), so every M2 baseline is measured on the new custody behavior;
+  - picture age, mesh contact and custody over time;
+  - Valley Watch (radio), and Cut Off as the break only (its scripted order pends until M2c);
+  - the frame and WASM contract for the UI part.
+- *UI, after M1.5c:* silent drones in the slot map (the no-contact badge, the ramp, `last 0:42`); the
+  Drones list's *Out of contact* group and the card's "as last heard" banner; `Mesh` in the status
+  strip; the group outlines; the Comms layer in Truth; activity and custody links in Picture from
+  heartbeats, retiring M1c departure 5; the poison tests and the silence alert. Its engine front is
+  fleet groups (D23) and Far Valleys, designed from the engine part's coverage maps (§17, item 1,
+  which no longer holds up the engine plan), with D2's mast headline.
+- *Headlines:* for the engine, "a cut group falls silent at the station within 5 s and is heard
+  again within 5 s of the heal", with the release note's measured figures; for the UI, D2's.
+- **Amended at the engine part's close-out (2026-10-01).** Measured: silent 4.9 s after the cut
+  starts and heard 0.9 s after the heal, on all 20 seeds (`docs/perf/m2a/check-contact.json`;
+  [release note](../releases/m2a-radio-engine.md)). **Cut Off does not show the mast relaying**
+  (moment 4). Its partition is a scripted link cut, which downs every link crossing it whatever the
+  antenna (§3.4, step 3), so neither the mast nor a relay can heal it; it shows the break and the heal
+  (moments 3 and 5). Moment 4 is Far Valleys' (the mast, in the M2a UI part, OD18) and M2c's (the
+  climb, on a jammer partition).
+
+**M2b Jamming** (was M2c).
+- *Engine, after M2a's engine part* (it may overlap M1.5c–d):
+  - the barrage jammer and SINR per receiver;
+  - directed links, two-way routing and one-way receptions;
+  - exercise inputs (`PlaceJammer`, `LiftJammer`) in the input log, and the WASM `inject`;
+  - radio observations (the boundary change), jam classification and deafness;
+  - the measured region and the jammer probe;
+  - Valley Watch (contested).
+
+  The capacity budget (§4.4), with its shed-order test and delivery by class, joins M2b if its plan
+  stays within 14 tasks. Otherwise it moves to M2e (D11's rule, re-based).
+- *UI, after M1.5c:* the exercise panel (`X`) and its lane; the degraded modifier and the card's
+  RADIO section; the measured region; the Comms layer in Picture; the Truth lens's jammer ghost and
+  footprint.
+- *Headline:* "Place a jammer live: links fail, drones fall silent, and the team outlines the region."
+
+**M2c Heal** (was M2b's delivery half, and M2d's climb).
+- *Engine:*
+  - the version rule, intent anti-entropy with the re-send backoff (D17), the 10 s re-broadcast and
+    receipt;
+  - coverage slices;
+  - the stranded-side climb (§7.4), with §7.3's release checks for climbed drones: one at a time,
+    and the climber's own link;
+  - Stranded, with fleet groups.
+- *UI:* `RECEIVED n/m → DONE` in the orders log; the climbed chevron; the "back in contact" and
+  "order done" alerts.
+- *Headline:* "A cut-off drone climbs to relay, and the order lands when the mesh heals."
+
+**M2d Identity, and why decentralized** (was M2b's identity half; the comparison is new).
+- *Engine:*
+  - position-carrying claims, high-priority references, originator authority, the report age gate
+    and the enforced fixture guard. The M1 identity baseline still lands first, as a commit on the M1
+    release code;
+  - the central-with-fallback arm (below);
+  - the five-beat behavior test, with the climb as beat 4's help;
+  - the evidence figure, and the M2 release and study notes.
+- *UI:* nothing new; the readability re-audit and the cold visitor's five-second test.
+- *Headline:* "After the heal one vehicle keeps one custodian, and under partition the decentralized
+  team holds more vehicles than a central controller with fallback", with the measured difference.
+
+**M2e Relay chains** (was M2d's relay-task half; last, and decided when reached).
+- *Engine:* relay tasks, the chain planner with standing plans, bridges and relay release; the id
+  and non-oscillation tests; the capacity budget, if M2b did not take it.
+- *UI:* the relay `R` badge, and WHY's relay option.
+- *Headline:* the old M2d headline.
+
+**The comparison arm** (OD7; about two tasks, in M2d). The station allocates custody centrally. At
+each 1 Hz round it assigns drones to slots over its own picture and its fleet's heartbeat positions,
+with the drones' scoring and an optimal assignment (Kuhn 1955), and broadcasts the assignment. A
+drone follows the newest assignment it has heard. Once it has not heard the station for 10 s (D27),
+it falls back to the decentralized custody brain with its last intent, and it follows again when an
+assignment reaches it. The arm is a `DroneBrain` variant, never the default, and is run on the same
+scenarios and seeds as the decentralized arms.
+
+**The evidence, re-homed** (§13's rows keep their definitions).
+- **M2a** reports picture age, mesh contact (mast up and down) and mast coverage, and custody over
+  time on Cut Off, ideal against radio. It gates Cut Off's silence and recovery. The churn metrics
+  join the reports, with keep-station's before and after, and Ridge Handoff stays gated at ≥ 95 %.
+- **M2b** gates the measured region. It reports delivery by class and jam classification.
+- **M2c** gates intent delivery (Cut Off, seeds 1–34), and time to reconnect on the climb arm
+  (Stranded, seeds 1–100: no help against climb).
+- **M2d** gates the identity reduction and heal convergence. It measures custody under contest in
+  five paired arms on Valley Watch (contested), seeds 1–20:
+  - ideal, radio, and radio + jammer;
+  - radio + jammer + climb, the gated arm, set from its first baseline;
+  - central with fallback on radio + jammer.
+
+  It reports the paired deltas, decentralized minus central among them, and draws the evidence
+  figure with the climb arm.
+- **M2e** gates the group and task ids and non-oscillation. It re-sets the reconnect gate on climb +
+  relay tasks, and adds relay tasks to the gated custody arm.
+- **Everywhere:** the standing gates above.
+
+**Coordination with M1.5.** Engine branches and M1.5's branches both change digests and
+`SNAPSHOT_FORMAT`. M1.5b takes the format from 5 to 6 and `TRACK_STRIDE` from 13 to 14, and M2a's
+engine part also takes the format to 6. The later-merged branch merges `main` in **one merge
+commit**, not a rebase, and that commit re-bumps `SNAPSHOT_FORMAT` (to 7) and regenerates the
+committed summaries, asserting every other figure unchanged (`tools/metrics/unchanged.mjs` with
+`--may-change final_digest`; amended 2026-10-01 to the project's rule). An engine part never edits
+`web/`'s application. Its new frame layers join `frameStrides()` and the web's `STRIDES` in its UI
+part. (M2a's engine part changed one smoke test, whose scene keep-station had changed, so that CI's
+web job stays green: controller ruling, 2026-10-01.)
+
 ### M2a Radio
 
-**Headline:** "Raise the mast and the station's direct reach grows from 55 % to 91 % of the tile at
-250 m AGL; in Far Valleys the group in its radio shadow comes back into contact" (*proposed*, D2). The percentages are
-**(scratch)** until `bench-links` measures them. The M2a plan cannot be finalized until Far Valleys'
-geometry exists (§17).
+**Headline:** "Raise the mast and the station's direct reach grows from 54 % to 91 % of the tile at
+250 m AGL; in Far Valleys the group in its radio shadow comes back into contact" (*proposed*, D2). The
+percentages are §3.3's, measured by `bench-links` (54.0 % → 90.8 % with a 90 m mast;
+`station_coverage_on_valley_watch_is_the_specs_table`). The M2a plan cannot be finalized until Far
+Valleys' geometry exists (§17).
 
 **Scope:** `bench-links` first; `skein-model::radio`; `RadioChannel` (component delivery, the two-way
 up rule with hysteresis, best-SINR delivery trees, packet error, `(from, seq)`, sorted inboxes, link
@@ -1022,7 +1179,7 @@ departs from this spec.
 |---|---|
 | The browser tick budget: 1.90 of 3 ms is already used in headed Chromium | `bench-links` and its levers first (D16); 10 m nearest-sample profiles; the 1 Hz stagger; planning only while a drone is cut off; the tick gated at every sub-milestone |
 | Cached link state breaks exact restore | Every channel structure in `SimState` (§11); snapshot-resume parity with a jammer on and a group cut off |
-| A demo that barely changes: realistic parameters keep the mesh connected, and teammates bridge the mast's shadow (**scratch:** 98.6 % line of sight at 250 m AGL) | The contest comes from jammer placement, low custodians and the mast-off baseline, chosen from `bench-links`; the mast headline measures direct coverage, and Far Valleys is designed for the sparse case (§3.3) |
+| A demo that barely changes: realistic parameters keep the mesh connected, and teammates bridge the mast's shadow (98.80 % line of sight at 250 m AGL, §3.2) | The contest comes from jammer placement, low custodians and the mast-off baseline, chosen from `bench-links`; the mast headline measures direct coverage, and Far Valleys is designed for the sparse case (§3.3) |
 | Scope creep into a network simulator | The radios route; one airtime budget; barrage only; the simplifications published (§3.6) |
 | The identity rework ripples through fusion, claims and intent, and every digest changes | Done alone in M2b; 20 paired seeds; `autonomy-reviewer` and cross-model review |
 | Custody regresses on a contested channel | The ideal gate stays; contested gates come from their own baselines |
@@ -1105,7 +1262,7 @@ or by D-number where first introduced.
 | # | Choice | Status |
 |---|---|---|
 | D1 | Comms layer: M2a draws true links in the Truth lens only; station-known links arrive with M2c's neighbor tables, keeping the one boundary change in M2c | Confirmed |
-| D2 | M2a headline as direct station coverage (55 % → 91 % at 250 m AGL), with contact restored in Far Valleys (rewords the brief's "~90 % of the tile comes back into contact") | Confirmed |
+| D2 | M2a headline as direct station coverage (55 % → 91 % at 250 m AGL) (measured 54.0 → 90.8, §3.3), with contact restored in Far Valleys (rewords the brief's "~90 % of the tile comes back into contact") | Confirmed |
 | D3 | One-way direct receptions in M2c, from the original sender only, at no extra airtime | Confirmed |
 | D4 | A 1 Hz station heartbeat from M2a, so `heard_station` and deafness are meaningful | Confirmed |
 | D5 | Numeric defaults: p_edge 0.10 over Δ 6 dB; σ_m 2 dB; jammed = robust level ≥ N + 6 dB and delivery ratio < 0.5; 500 m / 60 s grid; σ_c ≈ 20 m at the claim's tick; relay weight 1.0; bridge 0.25; ladder top rung 11.8 Mbps; climb at 10 s then every 20 s; 30 s minimum climb; 30 s decay; 10 s release stagger; 5 s contact; 5 s suppression; planner lattice 250 m × five lanes; planner budget 80 evaluations per tick, shared by groups largest first, and 2,000 per group run (refined from a single-tick cap of 400); non-oscillation settle window 90 rounds (for up to six helpers) | Confirmed; refined |
@@ -1118,7 +1275,7 @@ or by D-number where first introduced.
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
 | D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
-| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined |
+| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined; the hue stays friendly blue (OD22, §9) |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
 | D17 | Re-send backoff counted on **bursts heard** (the copies sent in one tick, at most the ~5 holders sharing a phase), per (stale advertiser, version), a burst counting against every advertiser it answers: two bursts, then one per cycle 30 s and 60 s after the cycle's last burst, doubling; reset by a fresher `heard_station`; the station never re-sends on stale heartbeats, and its 10 s re-broadcast is exempt as the floor; a component-level test (refines the approved re-send) | Confirmed; refined |
 | D18 | Intent delivery gated on eventual delivery plus a p90 gate on one sample per seed (the seed's slowest cut-off drone) over Cut Off seeds 1–34, at the baseline's 34th of 34; the 12 s design bound reported (replaces the brief's "100 % within T of the heal" as a hard gate) | Confirmed; refined |

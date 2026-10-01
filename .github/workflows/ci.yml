@@ -36,11 +36,15 @@ jobs:
         run: bash tools/parity/parity.sh
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
+      - name: The paired arms' readings (tools/metrics/arms-lib.mjs)
+        run: node --test 'tools/metrics/*.test.mjs'
       - name: Ridge Handoff, 100 seeds (spec §13)
         run: ./target/release/skein handoff --scenario scenarios/ridge-handoff.json --seeds 100
       # Owner decision (M1b plan review, 2026-09-25): the threshold, set from the first baseline.
       - name: Valley Watch custody over 20 seeds (spec §13)
         run: ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80
+      - name: Cut Off, 20 seeds (M2a engine gate)
+        run: ./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20
 
   # The browser suites run in two shards, one runner each (M1.5a Task 10): on one runner they would take about 30 min
   # (5.6 min on one worker on the desktop, and frames drawn in software run about 5.5× slower here). Every check still
