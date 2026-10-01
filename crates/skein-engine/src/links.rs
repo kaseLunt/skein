@@ -499,13 +499,49 @@ mod tests {
     }
 
     #[test]
-    fn every_pair_is_refreshed_once_a_second() {
-        // A stagger of 10 at 10 Hz is a 1 s refresh: 51 nodes make 1,275 pairs.
+    fn due_picks_each_pair_once_per_stagger() {
+        // Over any 10 ticks a stagger of 10 picks each of 51 nodes' 1,275 pairs once.
         for k in 0..1275 {
             assert_eq!((0..10u64).filter(|&t| due(k, t, 10)).count(), 1, "pair {k}");
         }
         // A stagger of 1, or a degenerate 0, refreshes every pair at every tick.
         assert!((0..50).all(|k| (0..5u64).all(|t| due(k, t, EVERY_TICK) && due(k, t, 0))));
+    }
+
+    #[test]
+    fn each_pair_caches_its_own_loss_and_takes_the_new_one_at_its_due_tick() {
+        // Five nodes whose ten pair distances all differ, so a loss in another pair's slot shows.
+        // Two or three nodes cannot tell row-major storage from column-major; five can.
+        let (t, r) = (flat(), radio_1s());
+        let xs = [0.0, 1_000.0, 3_000.0, 7_000.0, 15_000.0];
+        let old: Vec<Vec3> = xs.iter().map(|&x| at(1000.0 + x, 1000.0)).collect();
+        let new: Vec<Vec3> = xs
+            .iter()
+            .enumerate()
+            .map(|(k, &x)| at(1000.0 + x, 1000.0 + 500.0 * (k as f64 + 1.0)))
+            .collect();
+        let loss = |p: &[Vec3], i: usize, j: usize| pair_loss(&t, p, i, j, &r);
+        let mut c = LinkCache::new(&old, &t, &r, &[]);
+        for i in 0..5 {
+            for j in i + 1..5 {
+                assert_eq!(c.loss_db(i, j), loss(&old, i, j), "({i}, {j}) at new");
+            }
+        }
+        for tick in 1..=10u64 {
+            c.refresh(tick, 10, &new, &t, &r, &[]);
+            for i in 0..5 {
+                for j in i + 1..5 {
+                    let k = pair_index(5, i, j);
+                    let due_at = (1..=10u64).find(|&d| due(k, d, 10)).unwrap();
+                    let want = if tick >= due_at {
+                        loss(&new, i, j)
+                    } else {
+                        loss(&old, i, j)
+                    };
+                    assert_eq!(c.loss_db(i, j), want, "({i}, {j}), pair {k}, tick {tick}");
+                }
+            }
+        }
     }
 
     #[test]
