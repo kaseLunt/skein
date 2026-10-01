@@ -167,8 +167,20 @@ impl Scenario {
         }
     }
 
-    /// For each link cut active at `tick`, which of `nodes` nodes lie on its cut side.
+    /// For each link cut active at `tick`, which nodes lie on its cut side, indexed by node id.
+    /// - `nodes` is `fleet.count + 1`: index 0 is the station, and 1..=N the drones. Validation then
+    ///   guarantees that every id a cut names fits.
+    /// - A shorter `nodes` would drop ids and give another partition, so a debug build refuses one
+    ///   that any cut, active or not, overruns.
     pub fn active_cuts(&self, tick: u64, nodes: usize) -> Vec<Vec<bool>> {
+        debug_assert!(
+            self.link_cuts
+                .iter()
+                .flat_map(|c| &c.nodes)
+                .all(|&n| (n as usize) < nodes),
+            "active_cuts takes fleet.count + 1 = {} nodes, found {nodes}, which drops a cut's node",
+            u64::from(self.fleet.count) + 1
+        );
         self.link_cuts
             .iter()
             .filter(|c| c.active(tick))
@@ -447,6 +459,16 @@ mod tests {
         let side = &s.active_cuts(200, 9)[0];
         assert!(side[7] && side[8] && side.iter().filter(|&&x| x).count() == 2);
         assert_eq!(s.active_cuts(499, 9).len(), 1);
+    }
+
+    #[test]
+    #[cfg(debug_assertions)]
+    #[should_panic(expected = "active_cuts takes fleet.count + 1 = 9 nodes, found 8")]
+    fn a_debug_build_refuses_active_cuts_too_short_for_the_nodes_cut() {
+        // Passing fleet.count (8) would drop node 8, giving another partition; the station makes
+        // it 9. The call is refused at any tick, before the cut starts too.
+        let b = radio(|s| s.link_cuts = vec![cut(vec![7, 8], 20.0, 50.0)]).unwrap();
+        b.scenario.active_cuts(0, 8);
     }
 
     #[test]
