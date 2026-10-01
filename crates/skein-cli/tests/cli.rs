@@ -1,7 +1,7 @@
 use skein_cli::{
-    Arm, CONTACT_BOUND_S, bench_links, bench_los, check_contact, check_custody, digest_stream,
-    handoff, load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds,
-    write_test_world,
+    Arm, CONTACT_BOUND_S, bench_links, bench_los, check_contact, check_custody, custody_series,
+    custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world, run,
+    station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
 use skein_engine::testworld::{
@@ -382,6 +382,59 @@ fn cut_world_with(cuts: Vec<LinkCut>) -> skein_engine::ScenarioBundle {
     let mut b = radio_crossing_bundle(cuts);
     b.scenario.duration_s = 60.0;
     b
+}
+
+#[test]
+fn the_custody_chart_draws_each_arm_and_shades_each_cut() {
+    let mut b = cut_world();
+    b.scenario.duration_s = 60.0;
+    let b = Arc::new(b);
+    let s = custody_series(&b, 1).unwrap();
+    assert_eq!(
+        s.arms.iter().map(|a| a.arm.as_str()).collect::<Vec<_>>(),
+        vec!["ideal channel", "radio, as scripted"]
+    );
+    assert_eq!((s.bin_s, s.windows_s.clone()), (10.0, vec![[20.0, 50.0]]));
+    // Each arm is its own whole run: the ideal arm, then the scenario as written.
+    let ideal = Arm {
+        ideal: true,
+        ..Arm::default()
+    };
+    for (arm, bundle) in s
+        .arms
+        .iter()
+        .zip([Arc::new(ideal.apply(&b).unwrap()), Arc::clone(&b)])
+    {
+        let e = run(bundle, 1, b.duration_ticks(), &[]).unwrap().evaluation;
+        assert_eq!(
+            (arm.custody_fraction, &arm.custody_by_10s),
+            (e.custody_fraction, &e.custody_by_10s),
+            "{}",
+            arm.arm
+        );
+        assert_eq!(arm.custody_by_10s.len(), 6);
+    }
+    let svg = custody_svg(&s);
+    assert!(svg.starts_with("<svg") && svg.trim_end().ends_with("</svg>"));
+    assert_eq!(svg.matches("link cut").count(), 1);
+    let lines: Vec<&str> = svg.lines().filter(|l| l.starts_with("<polyline")).collect();
+    assert_eq!(lines.len(), 2);
+    // Drawn last arm first, so the ideal arm's dashed line lies on top.
+    assert!(lines[1].contains("stroke-dasharray") && !lines[0].contains("stroke-dasharray"));
+    for (line, arm) in lines.iter().zip(s.arms.iter().rev()) {
+        let points = line
+            .split("points=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        assert_eq!(
+            points.split(' ').count(),
+            arm.custody_by_10s.len(),
+            "one point per 10 s bin"
+        );
+    }
 }
 
 #[test]

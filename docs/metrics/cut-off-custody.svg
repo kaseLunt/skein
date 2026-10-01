@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 720 330" width="720" height="330" role="img" font-family="IBM Plex Sans, Arial, sans-serif" font-size="12" fill="#1f2933">
+<title>Custody over time · Cut Off — Valley of Fire, NV · seed 1</title>
+<rect width="720" height="330" fill="#ffffff"/>
+<text x="64" y="22" font-size="14" font-weight="600">Custody over time · Cut Off — Valley of Fire, NV · seed 1</text>
+<text x="64" y="40" fill="#616e7c">Share of vehicles in custody per 10 s, plotted at each bin's centre</text>
+<rect x="329.0" y="70" width="106.0" height="200.0" fill="#9aa5b1" fill-opacity="0.22"/>
+<text x="334.0" y="262.0" fill="#616e7c">link cut 5:00–7:00</text>
+<line x1="64" x2="700" y1="270.0" y2="270.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="274.0" text-anchor="end" fill="#616e7c">0</text>
+<line x1="64" x2="700" y1="220.0" y2="220.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="224.0" text-anchor="end" fill="#616e7c">0.25</text>
+<line x1="64" x2="700" y1="170.0" y2="170.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="174.0" text-anchor="end" fill="#616e7c">0.5</text>
+<line x1="64" x2="700" y1="120.0" y2="120.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="124.0" text-anchor="end" fill="#616e7c">0.75</text>
+<line x1="64" x2="700" y1="70.0" y2="70.0" stroke="#e4e7eb" stroke-width="1"/>
+<text x="56.0" y="74.0" text-anchor="end" fill="#616e7c">1</text>
+<text x="64.0" y="288.0" text-anchor="middle" fill="#616e7c">0:00</text>
+<text x="170.0" y="288.0" text-anchor="middle" fill="#616e7c">2:00</text>
+<text x="276.0" y="288.0" text-anchor="middle" fill="#616e7c">4:00</text>
+<text x="382.0" y="288.0" text-anchor="middle" fill="#616e7c">6:00</text>
+<text x="488.0" y="288.0" text-anchor="middle" fill="#616e7c">8:00</text>
+<text x="594.0" y="288.0" text-anchor="middle" fill="#616e7c">10:00</text>
+<text x="700.0" y="288.0" text-anchor="middle" fill="#616e7c">12:00</text>
+<text x="382.0" y="310.0" text-anchor="middle" fill="#616e7c">time since the run began, m:ss</text>
+<text transform="translate(18 170.0) rotate(-90)" text-anchor="middle" fill="#616e7c">share in custody</text>
+<polyline fill="none" stroke="#2a78d6" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" points="68.4,254.2 77.2,253.3 86.1,235.5 94.9,211.0 103.8,204.0 112.6,203.3 121.4,189.8 130.2,181.3 139.1,170.2 147.9,170.0 156.8,170.0 165.6,170.0 174.4,170.2 183.2,170.0 192.1,158.3 200.9,141.8 209.8,136.8 218.6,138.2 227.4,140.0 236.2,137.2 245.1,141.8 253.9,132.8 262.8,120.3 271.6,120.0 280.4,115.2 289.2,105.5 298.1,95.7 306.9,90.3 315.8,88.0 324.6,86.7 333.4,99.5 342.2,115.2 351.1,104.8 359.9,106.5 368.8,103.3 377.6,103.5 386.4,104.5 395.2,103.3 404.1,104.7 412.9,98.5 421.8,88.8 430.6,87.3 439.4,73.3 448.2,71.2 457.1,70.3 465.9,71.7 474.8,70.0 483.6,70.7 492.4,70.8 501.2,70.0 510.1,71.5 518.9,71.8 527.8,70.5 536.6,71.2 545.4,71.2 554.2,70.8 563.1,72.5 571.9,70.5 580.8,70.0 589.6,70.0 598.4,71.5 607.2,72.5 616.1,71.5 624.9,71.0 633.8,71.2 642.6,70.3 651.4,71.2 660.2,70.5 669.1,70.3 677.9,70.0 686.8,70.0 695.6,71.7"/>
+<polyline fill="none" stroke="#52606d" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="6 4" points="68.4,254.2 77.2,253.3 86.1,235.5 94.9,211.0 103.8,204.0 112.6,203.3 121.4,189.8 130.2,181.3 139.1,170.2 147.9,170.0 156.8,170.0 165.6,170.0 174.4,170.2 183.2,170.0 192.1,158.3 200.9,141.8 209.8,136.8 218.6,138.2 227.4,140.0 236.2,137.2 245.1,141.8 253.9,132.8 262.8,120.3 271.6,120.0 280.4,115.2 289.2,105.5 298.1,95.7 306.9,90.3 315.8,88.0 324.6,86.7 333.4,86.7 342.2,88.7 351.1,87.7 359.9,89.5 368.8,87.3 377.6,86.8 386.4,87.3 395.2,86.2 404.1,72.3 412.9,71.0 421.8,73.7 430.6,70.8 439.4,73.0 448.2,70.5 457.1,70.3 465.9,71.7 474.8,70.0 483.6,70.7 492.4,70.8 501.2,70.0 510.1,71.7 518.9,71.8 527.8,70.5 536.6,71.2 545.4,73.0 554.2,72.2 563.1,72.5 571.9,71.0 580.8,70.0 589.6,71.2 598.4,70.5 607.2,70.8 616.1,72.7 624.9,71.0 633.8,70.7 642.6,71.3 651.4,70.5 660.2,70.3 669.1,70.3 677.9,70.0 686.8,70.0 695.6,72.8"/>
+<line x1="64.0" x2="92.0" y1="56" y2="56" stroke="#52606d" stroke-width="2" stroke-dasharray="6 4"/>
+<text x="98.0" y="60">ideal channel · mean 0.807</text>
+<line x1="324.0" x2="352.0" y1="56" y2="56" stroke="#2a78d6" stroke-width="2"/>
+<text x="358.0" y="60">radio, as scripted · mean 0.791</text>
+</svg>

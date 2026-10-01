@@ -1,7 +1,7 @@
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    digest_stream, handoff, load_bundle, read_inputs, ridge_world, run, write_test_world,
-    write_web_fixtures,
+    custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world,
+    run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -21,6 +21,7 @@ commands:
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
+  custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -276,6 +277,18 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
             Ok(())
         }
+        "custody-series" => {
+            flags.accept(command, &["scenario", "seed", "out", "svg"])?;
+            let (out, seed) = (flags.required("out")?, flags.number("seed", 1u64)?);
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let series = custody_series(&bundle, seed)?;
+            emit(to_json(&series), Some(out))?;
+            match flags.get("svg") {
+                Some(path) => std::fs::write(path, custody_svg(&series))
+                    .map_err(|e| CliError(format!("{path}: {e}"))),
+                None => Ok(()),
+            }
+        }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
             for path in write_test_world(Path::new(flags.required("out")?))? {
@@ -489,6 +502,64 @@ mod tests {
         let err = cli(&args(&["check-contact", "--scenario", path, "--min", "1"])).unwrap_err();
         assert!(
             err.0.starts_with("unknown flag --min for check-contact"),
+            "{err}"
+        );
+    }
+
+    #[test]
+    fn custody_series_writes_the_series_and_its_chart() {
+        let dir = World::new("skein-cli-series");
+        // Crossing, 30 s long, on the radio, with drone 5 cut over [10, 20) s.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 30.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5], "from_s": 10.0, "to_s": 20.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let (path, out, svg) = (
+            scenario.to_str().unwrap(),
+            dir.join("series.json"),
+            dir.join("series.svg"),
+        );
+        let (out, svg) = (out.to_str().unwrap(), svg.to_str().unwrap());
+        cli(&args(&[
+            "custody-series",
+            "--scenario",
+            path,
+            "--seed",
+            "2",
+            "--out",
+            out,
+            "--svg",
+            svg,
+        ]))
+        .unwrap();
+        let s: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(out).unwrap()).unwrap();
+        assert_eq!(
+            (
+                &s["seed"],
+                &s["windows_s"],
+                s["arms"].as_array().unwrap().len()
+            ),
+            (&serde_json::json!(2), &serde_json::json!([[10.0, 20.0]]), 2)
+        );
+        let chart = std::fs::read_to_string(svg).unwrap();
+        assert!(chart.starts_with("<svg") && chart.contains("link cut 0:10–0:20"));
+        // `--out` is required, and checked before anything runs: the scenario is never read.
+        let err = cli(&args(&["custody-series", "--scenario", "none.json"])).unwrap_err();
+        assert!(err.0.starts_with("missing --out"), "{err}");
+        let err = cli(&args(&[
+            "custody-series",
+            "--scenario",
+            path,
+            "--seeds",
+            "2",
+        ]))
+        .unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --seeds for custody-series"),
             "{err}"
         );
     }

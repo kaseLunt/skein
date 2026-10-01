@@ -5,7 +5,9 @@ pub mod fixtures;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
-use skein_engine::evaluator::{CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation};
+use skein_engine::evaluator::{
+    CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation, SERIES_BIN_TICKS,
+};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
 use skein_engine::scenario::{
@@ -622,6 +624,211 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         seeds,
         passed,
     })
+}
+
+/// One arm's custody over time.
+#[derive(Debug, Serialize)]
+pub struct SeriesArm {
+    pub arm: String,
+    pub custody_fraction: f64,
+    pub custody_by_10s: Vec<f64>,
+}
+
+/// Custody over time for a scenario and its ideal arm, on one seed: M2 spec §13's evidence figure,
+/// in M2a with a link cut. `windows_s` holds the scenario's scripted cut windows, s, and bin `b`
+/// of an arm covers `(b·bin_s, (b + 1)·bin_s]`.
+#[derive(Debug, Serialize)]
+pub struct CustodySeries {
+    pub scenario: String,
+    pub seed: u64,
+    pub bin_s: f64,
+    pub windows_s: Vec<[f64; 2]>,
+    pub arms: Vec<SeriesArm>,
+}
+
+/// `skein custody-series`: the scenario on the ideal channel, then as written, each run to its
+/// full duration on `seed`.
+pub fn custody_series(bundle: &Arc<ScenarioBundle>, seed: u64) -> Result<CustodySeries, CliError> {
+    let arms = [
+        (
+            "ideal channel",
+            Arm {
+                ideal: true,
+                ..Arm::default()
+            },
+        ),
+        ("radio, as scripted", Arm::default()),
+    ];
+    let bundles = arms
+        .iter()
+        .map(|(_, a)| a.apply(bundle).map(Arc::new))
+        .collect::<Result<Vec<_>, _>>()?;
+    let runs = per_seed(&[0, 1], |k| {
+        let b = &bundles[k as usize];
+        let mut sim = Sim::new(Arc::clone(b), seed);
+        for _ in 0..b.duration_ticks() {
+            sim.step();
+        }
+        sim.evaluation()
+    });
+    Ok(CustodySeries {
+        scenario: bundle.scenario.name.clone(),
+        seed,
+        bin_s: SERIES_BIN_TICKS as f64 * DT,
+        windows_s: bundle
+            .scenario
+            .link_cuts
+            .iter()
+            .map(|c| [c.from_s, c.to_s])
+            .collect(),
+        arms: arms
+            .iter()
+            .zip(runs)
+            .map(|((name, _), e)| SeriesArm {
+                arm: (*name).to_owned(),
+                custody_fraction: e.custody_fraction,
+                custody_by_10s: e.custody_by_10s,
+            })
+            .collect(),
+    })
+}
+
+/// `text` escaped for SVG character data.
+fn xml(text: &str) -> String {
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+}
+
+/// Seconds as `m:ss`.
+fn clock(secs: u64) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// Custody over time as an SVG line chart, drawn without a plotting library (M2 spec §2): each
+/// arm's share of vehicles held per 10 s bin, plotted at the bin's centre on a 0–1 axis, with each
+/// scripted window shaded and labelled along its foot. The legend sits above the plot, clear of the
+/// lines and the time axis; the data is the series JSON beside it.
+/// - The ideal arm is a dashed grey reference and the scenario's arm solid blue, so identity reads
+///   by dash as well as hue.
+/// - The arms are drawn last to first, so the dashed reference lies on top and both show where
+///   they coincide (paired arms agree until the scenario's sections first act).
+pub fn custody_svg(s: &CustodySeries) -> String {
+    const W: f64 = 720.0;
+    const H: f64 = 330.0;
+    const X0: f64 = 64.0;
+    const X1: f64 = 700.0;
+    const Y0: f64 = 70.0;
+    const Y1: f64 = 270.0;
+    const INK: &str = "#1f2933";
+    const MUTED: &str = "#616e7c";
+    const GRID: &str = "#e4e7eb";
+    let bins = s
+        .arms
+        .iter()
+        .map(|a| a.custody_by_10s.len())
+        .max()
+        .unwrap_or(1)
+        .max(1);
+    let span = bins as f64 * s.bin_s;
+    let x = |t: f64| X0 + (X1 - X0) * t / span;
+    let y = |c: f64| Y1 - (Y1 - Y0) * c;
+    let title = format!("Custody over time · {} · seed {}", xml(&s.scenario), s.seed);
+    let mut out = format!(
+        concat!(
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {W} {H}\" width=\"{W}\" height=\"{H}\" ",
+            "role=\"img\" font-family=\"IBM Plex Sans, Arial, sans-serif\" font-size=\"12\" fill=\"{INK}\">\n",
+            "<title>{title}</title>\n",
+            "<rect width=\"{W}\" height=\"{H}\" fill=\"#ffffff\"/>\n",
+            "<text x=\"{X0}\" y=\"22\" font-size=\"14\" font-weight=\"600\">{title}</text>\n",
+            "<text x=\"{X0}\" y=\"40\" fill=\"{MUTED}\">Share of vehicles in custody per {bin} s, ",
+            "plotted at each bin's centre</text>\n"
+        ),
+        W = W,
+        H = H,
+        X0 = X0,
+        INK = INK,
+        MUTED = MUTED,
+        title = title,
+        bin = s.bin_s,
+    );
+    for [a, b] in &s.windows_s {
+        out += &format!(
+            "<rect x=\"{:.1}\" y=\"{Y0}\" width=\"{:.1}\" height=\"{:.1}\" fill=\"#9aa5b1\" fill-opacity=\"0.22\"/>\n",
+            x(*a),
+            x(*b) - x(*a),
+            Y1 - Y0
+        );
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" fill=\"{MUTED}\">link cut {}–{}</text>\n",
+            x(*a) + 5.0,
+            Y1 - 8.0,
+            clock(*a as u64),
+            clock(*b as u64)
+        );
+    }
+    for c in [0.0, 0.25, 0.5, 0.75, 1.0] {
+        out += &format!(
+            "<line x1=\"{X0}\" x2=\"{X1}\" y1=\"{:.1}\" y2=\"{:.1}\" stroke=\"{GRID}\" stroke-width=\"1\"/>\n",
+            y(c),
+            y(c)
+        );
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"end\" fill=\"{MUTED}\">{c}</text>\n",
+            X0 - 8.0,
+            y(c) + 4.0
+        );
+    }
+    // Time ticks: the finest step that keeps at most eight labels.
+    let step = [10, 30, 60, 120, 300, 600, 1200, 3600]
+        .into_iter()
+        .find(|&k| span / k as f64 <= 8.0)
+        .unwrap_or(3600);
+    for secs in (0..=span as u64).step_by(step) {
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{MUTED}\">{}</text>\n",
+            x(secs as f64),
+            Y1 + 18.0,
+            clock(secs)
+        );
+    }
+    out += &format!(
+        "<text x=\"{:.1}\" y=\"{:.1}\" text-anchor=\"middle\" fill=\"{MUTED}\">time since the run began, m:ss</text>\n",
+        (X0 + X1) / 2.0,
+        Y1 + 40.0
+    );
+    out += &format!(
+        "<text transform=\"translate(18 {:.1}) rotate(-90)\" text-anchor=\"middle\" fill=\"{MUTED}\">share in custody</text>\n",
+        (Y0 + Y1) / 2.0
+    );
+    let styles = [("#52606d", " stroke-dasharray=\"6 4\""), ("#2a78d6", "")];
+    for (arm, (color, dash)) in s.arms.iter().zip(styles).rev() {
+        let points: Vec<String> = arm
+            .custody_by_10s
+            .iter()
+            .enumerate()
+            .map(|(i, c)| format!("{:.1},{:.1}", x((i as f64 + 0.5) * s.bin_s), y(*c)))
+            .collect();
+        out += &format!(
+            "<polyline fill=\"none\" stroke=\"{color}\" stroke-width=\"2\" stroke-linejoin=\"round\" stroke-linecap=\"round\"{dash} points=\"{}\"/>\n",
+            points.join(" ")
+        );
+    }
+    let mut lx = X0;
+    for (arm, (color, dash)) in s.arms.iter().zip(styles) {
+        out += &format!(
+            "<line x1=\"{lx:.1}\" x2=\"{:.1}\" y1=\"56\" y2=\"56\" stroke=\"{color}\" stroke-width=\"2\"{dash}/>\n",
+            lx + 28.0
+        );
+        out += &format!(
+            "<text x=\"{:.1}\" y=\"60\">{} · mean {:.3}</text>\n",
+            lx + 34.0,
+            xml(&arm.arm),
+            arm.custody_fraction
+        );
+        lx += 260.0;
+    }
+    out + "</svg>\n"
 }
 
 #[allow(
