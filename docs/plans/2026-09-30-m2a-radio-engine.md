@@ -828,6 +828,11 @@ mod tests {
 ```
 Run: `cargo test -p skein-model -- radio nearest_height`. Expected: compile errors.
 
+*Superseded by Task 3's review (m3; `741ea4f`, 2026-09-30). `validate` requires `profile_step_m` to be
+at least 1 m (`MIN_PROFILE_STEP_M`), since a step near 0 hangs the profile. The committed
+`params_are_validated_by_name` refuses 0.999 and 1e-9 and accepts 1.0; the `0.0` case above is the
+plan's original bound, "positive".*
+
 - [ ] **Step 2: Implement**
 
 In `terrain.rs`, after `height_at`:
@@ -1010,6 +1015,10 @@ pub fn drones_linked(terrain: &Terrain, a: Vec3, b: Vec3, radio: &RadioParams) -
     link_loss_db(terrain, a, b, radio) <= radio.drone_budget_db()
 }
 ```
+
+*Superseded in two places (2026-09-30). `validate` checks `profile_step_m` on its own, at least 1 m,
+not in the `positive` list above (Task 3's review, m3; `741ea4f`). `refresh_s` defaults to 2, not 1
+(Task 4b took `bench-links`' lever 1; `cc79907`). The committed `radio.rs` is the reference.*
 
 - [ ] **Step 3: Run, lint and commit**
 
