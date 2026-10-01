@@ -779,19 +779,33 @@ mod tests {
     #[test]
     fn the_picture_layers_and_the_station_card_read_no_true_link_or_vehicle() {
         // The cut world at tick 300, with its whole channel replaced by an uncut world's, in which
-        // drones 5 and 6 are in the station's component, and its vehicles shuffled.
-        let (mut s, mut uncut) = (
+        // drones 5 and 6 are in the station's component, and its vehicles by another seed's at the
+        // same tick: other vehicles in other places, not the same ones reordered, so a reading
+        // that does not depend on their order is caught too.
+        let (mut s, mut uncut, mut other) = (
             cut_world(),
             Sim::new(Arc::new(radio_crossing_bundle(Vec::new())), 1),
+            Sim::new(Arc::new(cut_world().bundle().clone()), 2),
         );
         for _ in 0..300 {
             s.step();
             uncut.step();
+            other.step();
         }
         let mut poisoned = cut_world();
         poisoned.load_snapshot(&s.snapshot()).unwrap();
         poisoned.state.channel = uncut.state.channel.clone();
-        poisoned.state.vehicles.reverse();
+        poisoned.state.vehicles = other.state.vehicles.clone();
+        assert_eq!(poisoned.state.vehicles.len(), s.state.vehicles.len());
+        let place = |v: &crate::vehicles::VehicleState| (v.edge, v.s.to_bits());
+        assert!(
+            s.state.vehicles.iter().all(|v| poisoned
+                .state
+                .vehicles
+                .iter()
+                .all(|w| place(w) != place(v))),
+            "no vehicle where one of the world's is"
+        );
         let links = |s: &Sim| s.radio().unwrap().links().component(5);
         assert_eq!((links(&s), links(&poisoned)), (5, 0));
         let (mut a, mut b) = (Vec::new(), Vec::new());
