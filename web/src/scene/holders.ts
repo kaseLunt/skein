@@ -24,6 +24,25 @@ export function holdersOf(links: Float32Array, origin: number, seq: number): Hol
   return out;
 }
 
+/** The track a drone's custody link reaches, and whether the drone is handing it over. */
+export interface Holding {
+  origin: number;
+  seq: number;
+  handover: boolean;
+}
+
+/**
+ * What drone `drone` holds by `links`, the same links `holdersOf` reads the other way: the track of its first link in
+ * link order (a link of kind 1 handing it over), or null when no link leaves it. The Drones list names a drone's task
+ * by it, so a drone holds a track exactly when it is among that track's holders.
+ */
+export function holdingOf(links: Float32Array, drone: number): Holding | null {
+  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
+    if (links[i + LINK.drone] === drone) return { origin: links[i + LINK.origin], seq: links[i + LINK.seq], handover: links[i + LINK.kind] === 1 };
+  }
+  return null;
+}
+
 /**
  * Which of `tracks` (its first `count`, ascending by identity, as every frame holds them) are held, 1 in `out`: a track is
  * held while any custody link reaches it, a drone handing over included. Under make-before-break the drone handing over

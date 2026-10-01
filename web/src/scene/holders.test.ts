@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { TRACK_STRIDE } from '../transport/frame';
-import { heldInto, holdersOf } from './holders';
+import { heldInto, holdersOf, holdingOf } from './holders';
 
 /** Operator tracks (origin, seq), ascending by identity, as the frame holds them. */
 const tracks = (...ids: [number, number][]) => {
@@ -18,4 +18,20 @@ test('one rule: a track is held while any custody link reaches it, a drone handi
   expect(holdersOf(links, 1, 0)).toEqual({ custody: [3], handover: [6] });
   expect(holdersOf(links, 2, 7)).toEqual({ custody: [], handover: [40] });
   expect(holdersOf(links, 4, 1)).toEqual({ custody: [], handover: [] });
+});
+
+test('the same rule read from the drone: what a drone holds is the track whose holders name it (the Drones list, Task 5)', () => {
+  const links = new Float32Array([3, 1, 0, 0, 6, 1, 0, 1, 40, 2, 7, 1, 8, 9, 9, 0]);
+  expect([holdingOf(links, 3), holdingOf(links, 6), holdingOf(links, 40), holdingOf(links, 5)]).toEqual([
+    { origin: 1, seq: 0, handover: false },
+    { origin: 1, seq: 0, handover: true },
+    { origin: 2, seq: 7, handover: true },
+    null,
+  ]);
+  // Both readings agree on every link: a drone holds a track exactly when it is among that track's holders, by its kind.
+  for (const drone of [3, 6, 8, 40]) {
+    const h = holdingOf(links, drone)!;
+    const of = holdersOf(links, h.origin, h.seq);
+    expect((h.handover ? of.handover : of.custody).includes(drone)).toBe(true);
+  }
 });

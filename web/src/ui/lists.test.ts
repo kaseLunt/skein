@@ -1,9 +1,11 @@
 import { describe, expect, test } from 'vitest';
 import { type FrameCache, newFrameCache } from '../scene/frameCache';
-import { trackCell } from '../scene/symbolGeometry';
-import { TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
+import { holdersOf } from '../scene/holders';
+import { droneCell, trackCell } from '../scene/symbolGeometry';
+import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
+import type { SimEvent } from '../transport/types';
 import { heldTracks, unheldTracks } from './hudMath';
-import { focusAfter, stepRows, trackModel } from './lists';
+import { type ListModel, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
 
 /** A display frame of `tracks` (each a frame row), custody `links` and truth `vehicles`. */
 function cache(tracks: number[][], links: number[][] = [], vehicles: number[][] = []): FrameCache {
@@ -12,6 +14,14 @@ function cache(tracks: number[][], links: number[][] = [], vehicles: number[][] 
   vehicles.forEach((v, i) => c.vehicles.set(v, i * VEHICLE_STRIDE));
   Object.assign(c, { trackCount: tracks.length, vehicleCount: vehicles.length, links: new Float32Array(links.flat()) });
   return c;
+}
+
+/** The fleet picture's rows (`FLEET_STRIDE` each), their heights above the ground, and the drones' activity codes by id from 1. */
+function setFleet(c: FrameCache, fleet: number[][], agl: number[], activity: number[]): void {
+  fleet.forEach((f, i) => c.fleet.set(f, i * FLEET_STRIDE));
+  activity.forEach((a, i) => (c.drones[i * DRONE_STRIDE + DRONE.activity] = a));
+  c.fleetAgl.set(agl);
+  Object.assign(c, { fleetCount: fleet.length, droneCount: activity.length });
 }
 
 /** A track row: (origin, seq), its station number, `age` s since measured, and its slots. */
@@ -103,5 +113,57 @@ describe('the keyboard focus across a list that changes under it (review I-2)', 
     expect(focusAfter(keys, 'track:9', 1)).toBe('track:4');
     expect(focusAfter(keys, 'track:9', 7)).toBe('track:2');
     expect(focusAfter([], 'track:9', 0)).toBeNull();
+  });
+});
+
+describe('the Drones and Areas lists (design §4.8, F23)', () => {
+  const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
+
+  test('drones by what needs the operator, then custody, searching, idle; each with its task and height', () => {
+    const c = cache([track(2, 0, 3, 1)], [[1, 2, 0, 0]]);
+    setFleet(c, [[1, 100, 100, 400, 0.2], [2, 900, 900, 400, 0.2], [3, 50, 50, 300, 0.2]], [250, 180, 0], [ACTIVITY_CODE.Custody, ACTIVITY_CODE.Search, ACTIVITY_CODE.Idle]);
+    const guard: SimEvent = { tick: 950, kind: { ClearanceGuard: { drone: 2 } } };
+    const m = droneModel(c, [guard], 1000, 10);
+    expect(rowsOf(m)).toEqual([
+      ['Needs attention', ['D2 guard 5 s ago · searching 180 m']],
+      ['Custody', ['D1 holding T003 250 m']],
+      ['Idle', ['D3 idle 0 m']],
+    ]);
+    expect(m.count).toBe(3);
+    // A row selects its drone, whose card opens on its WHY, and flies to it; its mark is the map's, in the friendly token.
+    const d1 = m.groups[1].rows[0];
+    expect([d1.select, d1.go, d1.icon, d1.mono, d1.attention]).toEqual([{ kind: 'drone', id: 1 }, { kind: 'selection' }, { cell: droneCell('custody'), ink: 'friendly' }, true, false]);
+    expect(m.groups[0].rows[0].attention).toBe(true);
+    // A guard 60 s back no longer counts, nor one after the tick shown (a seek back).
+    expect(droneModel(c, [{ ...guard, tick: 400 }], 1000, 10).groups[0].title).toBe('Custody');
+    expect(droneModel(c, [{ ...guard, tick: 1010 }], 1000, 10).groups[0].title).toBe('Custody');
+  });
+
+  test("a drone's task names the track its link reaches by the one holder rule (holders.ts): held, handed over, or unnumbered", () => {
+    // D1 holds T003 and D4 hands it over (make-before-break); D5 holds (7, 2), which the station has not numbered yet.
+    const c = cache([track(2, 0, 3, 1), track(7, 2, 0, 1)], [[1, 2, 0, 0], [4, 2, 0, 1], [5, 7, 2, 0]]);
+    const code = ACTIVITY_CODE;
+    setFleet(c, [[1, 0, 0, 400, 0], [4, 0, 0, 400, 0], [5, 0, 0, 400, 0]], [200, 210, 220], [code.Custody, code.Idle, code.Idle, code.Handover, code.Custody]);
+    const m = droneModel(c, [], 1000, 10);
+    expect(rowsOf(m)).toEqual([['Custody', ['D1 holding T003 200 m', 'D4 handing over T003 210 m', 'D5 holding D7·#2 220 m']]]);
+    expect(m.groups[0].rows[1].icon).toEqual({ cell: droneCell('handover'), ink: 'friendly' });
+    // The map, the HUD and the Tracks list read the same links: each drone is among its track's holders.
+    expect([holdersOf(c.links, 2, 0), holdersOf(c.links, 7, 2)]).toEqual([{ custody: [1], handover: [4] }, { custody: [5], handover: [] }]);
+  });
+
+  test("areas: the operator's newest first, then the scenario's, with their rank, the drones inside, and a box to fly to", () => {
+    const c = cache([]);
+    setFleet(c, [[1, 150, 150, 400, 0], [2, 900, 900, 400, 0]], [0, 0], [0, 0]);
+    const square = (name: string, priority: number, x: number) => ({ name, priority, polygon: [{ e: x, n: 0 }, { e: x + 300, n: 0 }, { e: x + 300, n: 300 }, { e: x, n: 300 }] });
+    const m = areaModel([{ area: square('Valley', 1, 0), state: 'scenario' }, { area: square('Ridge watch', 2, 0), state: 'applied' }, { area: square('Wash', 2, 600), state: 'pending' }], c);
+    expect(rowsOf(m)).toEqual([
+      ['Operator', ['Wash pending 0 inside', 'Ridge watch P1 1 inside']],
+      ['Scenario', ['Valley P2 1 inside']],
+    ]);
+    expect(m.count).toBe(3);
+    // An area selects nothing: its row flies to frame it. Its swatch is the map's outline: its weight, dashed while pending.
+    const [wash, valley] = [m.groups[0].rows[0], m.groups[1].rows[0]];
+    expect([valley.select, valley.go, valley.icon, valley.mono]).toEqual([null, { kind: 'box', e0: 0, n0: 0, e1: 300, n1: 300 }, { weight: 1, pending: false }, false]);
+    expect(wash.icon).toEqual({ weight: 2, pending: true });
   });
 });

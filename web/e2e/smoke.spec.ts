@@ -2944,13 +2944,14 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
   await framesSettled(page);
 }
 
-test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8)', async ({ page }) => {
-  // About 73.2 s here at its slowest of three (64.7–73.2 s, one worker, CPU at 12–100 %: the slowest under full load):
+test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", async ({ page }) => {
+  // About 76.0 s here at its slowest of three (75.7–76.0 s, one worker, CPU at 27–50 %; about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
-  // hover and its still window, a click's fly, a search, the arrows, a regroup and back, Space), a switch to 3D and a fly
-  // there, the list scrolled in a short window (about 5.5 s), the list collapsed and replaced by a card at the laptop's
-  // size, and seven still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(73_200)));
+  // hover and its still window, a click's fly, a search, the arrows, a regroup and back, Space), the Drones and Areas
+  // lists, Truth's column and View as (9.2–10.8 s: a WHY opened and an area framed, each with its still window, and three
+  // lens switches), a switch to 3D and a fly there, the list scrolled in a short window (about 5.5 s), the list collapsed
+  // and replaced by a card at the laptop's size, and nine still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(76_000)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3156,6 +3157,46 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
   await page.keyboard.press(' ');
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(false);
+  // The Drones list (F23): every drone, grouped as the HUD's fleet words count them (no guard in Valley Watch by T+05:10);
+  // a row's click opens its WHY, and the canvas then draws nothing. No name overflows its column (M8).
+  await page.keyboard.press('Escape');
+  const overflow = () => slot.locator('.list-row .name').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).length);
+  await page.getByRole('button', { name: 'Drones', exact: true }).click();
+  await expect(slot).toHaveAttribute('data-panel', 'drones', poll);
+  await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(50);
+  const fleetWords = /^(\d+) custody · (\d+) search$/.exec(await page.getByTestId('fleet').innerText())!;
+  expect(await slot.locator('.list-group h3').allTextContents()).toEqual(expect.arrayContaining([`Custody ${fleetWords[1]}`, `Searching ${fleetWords[2]}`]));
+  await slot.locator('button.list-row', { hasText: /holding T\d{3,}/ }).first().click();
+  await expect(page.getByTestId('reason')).toBeVisible(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, the Drones list open, a row focused and its WHY shown').toBe(0);
+  // The Areas list: each area's rank and the drones inside; a click frames one, and the fly settles to no frame.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Areas', exact: true }).click();
+  await expect(slot.locator('.list-row .status').first()).toHaveText(/^(P1|P2|pending)$/, poll);
+  await expect(slot.locator('.list-row .aside').first()).toHaveText(/^\d+ inside$/, poll);
+  expect(await overflow()).toBe(0);
+  const framedFrom = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await slot.locator('button.list-row').last().click();
+  await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, framedFrom), poll).toBe(true);
+  expect(await framesWhileStill(page, frame), 'frames paused, an area framed, its row focused').toBe(0);
+  // Truth: the evaluator's column.
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.keyboard.press('2');
+  await expect.poll(() => slot.locator('.list-row .evaluator').count(), poll).toBeGreaterThan(0);
+  await expect(slot.locator('.list-row .evaluator').first()).toHaveText(/^(V\d+|—)$/, poll);
+  // View as a drone holding a track: its own record (F37, M16). Its Drones list holds itself alone, holding its own track
+  // by its own name; its Tracks list, its own tracks, never a T name.
+  await page.keyboard.press('1');
+  await page.getByRole('button', { name: 'Drones', exact: true }).click();
+  await slot.locator('button.list-row', { hasText: /holding T/ }).first().click();
+  await page.keyboard.press('3');
+  await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(1);
+  await expect(slot.locator('.list-row .status')).toHaveText(/^holding (D\d+|GS)·#\d+$/, poll);
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
+  for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
+  expect(await overflow()).toBe(0);
+  await page.keyboard.press('1');
   await framesSettled(page);
   // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
   // a pixel or two beyond the map's 2 for the frame's own rounding (review I-2). Then the canvas draws nothing.

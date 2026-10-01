@@ -3,6 +3,8 @@ import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { areaSources, stageAreas } from '../ui/intent';
+import { modelOf } from '../ui/ListPanel';
+import type { ListModel } from '../ui/lists';
 import { newFocus, trackRelated, droneRelated } from './focus';
 import { displayFrame, newFrameCache } from './frameCache';
 import { coverageFreshness } from './terrainMaterial';
@@ -132,15 +134,15 @@ function leaks(a: ArrayLike<number>, n: number): number[] {
 
 /**
  * One display frame of `lens`, halfway between two poisoned frames (ticks 99 and 100), or on a seek
- * frame at tick `seekTo` (the store keeps a seek frame as both frames).
+ * frame at tick `seekTo` (the store keeps a seek frame as both frames); each frame through `edit`.
  */
-function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number) {
+function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selection | null = { kind: 'drone', id: 2 }, seekTo?: number, edit = (f: Frame) => f) {
   const c = newFrameCache();
   const f = newFocus();
   const v = viewLayers();
-  const seek = seekTo === undefined ? null : poisoned(seekTo, 0);
-  const prev = seek ?? poisoned(99);
-  const curr = seek ?? poisoned(100);
+  const seek = seekTo === undefined ? null : edit(poisoned(seekTo, 0));
+  const prev = seek ?? edit(poisoned(99));
+  const curr = seek ?? edit(poisoned(100));
   displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
   return { c, f };
 }
@@ -243,6 +245,68 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     const truth = show('truth', result);
     expect(truth.c.vehicleCount).toBe(1);
     expect(leaks(truth.c.vehicles, VEHICLE_STRIDE).length).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * The lists' information boundary (F37; build notes §7; M2 §10): every row of the three lists comes through `modelOf`, the
+ * one path the list slot reads, from the display frame the lens filled and from the store as the lens allows. Besides
+ * the poisoned frame layers, the station's log numbers the drone's own track 5.1 (T777) and its 777.1 (T778), holds a
+ * watch area the drone has not heard of, and hears teammates' clearance guards; the operator has an area pending.
+ */
+describe('the lists show only what the lens knows (F37; build notes §7, M2 §10)', () => {
+  const area = (name: string, e0: number): MissionArea => ({ name, priority: 2, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
+  const log: SimEvent[] = [
+    { tick: 90, kind: { TrackConfirmed: { track: { origin: 5, seq: 1 }, number: 777 } } },
+    { tick: 90, kind: { TrackConfirmed: { track: { origin: 777, seq: 1 }, number: 778 } } },
+    { tick: 92, kind: { OperatorInput: { AddWatchArea: area('777 station log', 0) } } },
+    { tick: 95, kind: { ClearanceGuard: { drone: 1 } } },
+    { tick: 95, kind: { ClearanceGuard: { drone: 2 } } },
+    { tick: 95, kind: { ClearanceGuard: { drone: 3 } } },
+  ];
+  const pending = [{ id: 1, sent: 100, tick: 101, input: { AddWatchArea: area('778 pending', 2000) } }];
+  const listSession = { tickHz: 10, vehicles: 12, scenario: { areas: [area('Scenario', 0)] } };
+  // Drone 2 has heard of one operator area: its own copy of the intent.
+  const heard: DroneViewResult = { ...result, view: { ...result.view, intent: { version: 4, areas: [area('Drone copy', 0)], high: [] } } };
+
+  /** The Tracks, Drones and Areas lists of a display frame of `lens`, read as the list slot reads them under lens `readAs`. */
+  function lists(lens: Lens, viewResult: DroneViewResult | null, readAs: Lens = lens, edit?: (f: Frame) => Frame): ListModel[] {
+    const viewDrone = lens === 'view' ? 2 : null;
+    const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
+    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: poisoned(100) };
+    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
+  }
+  const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
+
+  test("under View as no station or truth value reaches a row: the drone's own tracks, itself alone, the areas it has heard of", () => {
+    const [tracks, drones, areas] = lists('view', heard);
+    // No sentinel, no station number (a T name) and no vehicle (a V) in any field of any row.
+    expect(JSON.stringify([tracks, drones, areas])).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}|"V\d/);
+    // What they hold instead. Its own tracks by its own names, and who it knows claims them. Itself alone, at its
+    // navigation solution, holding its own track by its own name, with its own guard (it fired it): no teammate, whose
+    // place and guards are the station's. The scenario's areas and its own copy of the operator's, with itself inside.
+    expect(rowsOf(tracks)).toEqual([['Known to D2', ['D2·#7 claimed by D9 0 s', 'D5·#1 claimed by D2 0 s']]]);
+    expect(rowsOf(drones)).toEqual([['Needs attention', ['D2 guard 0 s ago · holding D5·#1 800 m']]]);
+    expect(drones.count).toBe(1);
+    expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
+  });
+
+  test('the View-as check is not vacuous: in Picture the station\'s knowledge reaches the rows', () => {
+    const text = JSON.stringify(lists('picture', heard));
+    // The station's numbers, its fleet picture, its log's watch area and the operator's pending one.
+    expect(text).toMatch(/\bT\d{3}/);
+    expect(text).toMatch(/"name":"D3"/);
+    expect(text).toMatch(/777 station log/);
+    expect(text).toMatch(/778 pending/);
+  });
+
+  test("under Picture the display frame holds no truth for a row to show, and poisoned truth changes no row; Truth's does (a positive control)", () => {
+    // Read as Truth would read it, so the check is on the Picture frame's data, not on the lens switch in the rows (M2).
+    expect(JSON.stringify(lists('picture', null, 'truth'))).not.toMatch(/"truth":"V|not in picture/);
+    // Poisoning the vehicle layer changes no row (notes §7): the rows are those of a frame with no vehicle at all.
+    const clean = (f: Frame): Frame => ({ ...f, vehicles: new Float32Array(0) });
+    expect(JSON.stringify(lists('picture', null))).toBe(JSON.stringify(lists('picture', null, 'picture', clean)));
+    expect(JSON.stringify(lists('truth', null))).toMatch(/"truth":"V1"/);
   });
 });
 

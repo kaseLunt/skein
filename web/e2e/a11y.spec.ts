@@ -53,11 +53,11 @@ interface Scene {
   done?: () => Promise<void>;
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks list, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
-  // About 20.4 s here alone with its nine scenes (M1.5b Task 4 added the Tracks list's), more beside the
-  // probe (the 'after' project runs both at once when it has two workers); CI, one worker, runs a test
-  // that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 20.4 s × 5.5 × 1.6 =
-  // 180 s, inside the 240 s kept here.
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
+  // About 18.5 s here alone at its slowest of three (18.1–18.5 s) with its eleven scenes (M1.5b Task 4 added the Tracks
+  // list's, Task 5 the Drones and Areas lists'; nine took 20.4 s before), more beside the probe (the 'after' project runs
+  // both at once when it has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5×
+  // slower (`smoke.spec.ts`): 18.5 s × 5.5 × 1.6 = 163 s, inside the 240 s kept here.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -129,6 +129,44 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await page.getByTestId('list-search').press('Escape');
         await expect(page.getByTestId('list-search')).toHaveValue('');
         await page.mouse.move(800, 890);
+      },
+    },
+    {
+      // The Drones list (design §4.8, F23): a custodian's row selected on its raised ground, another row hovered.
+      name: 'Drones list: a row selected, one hovered',
+      // It checked 73 when added (M1.5b Task 5): the floor is ten under, as a new scene's is. The rows scrolled out of the
+      // list's view are those axe leaves unread.
+      floor: 63,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        await page.getByRole('button', { name: 'Drones', exact: true }).click();
+        const slot = page.getByTestId('list-slot');
+        await expect(slot).toHaveAttribute('data-panel', 'drones');
+        await page.evaluate((drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          s.select({ kind: 'drone', id: s.curr!.links[drone] });
+        }, LINK.drone);
+        await expect(slot.locator('.list-row[aria-selected="true"]')).toHaveCount(1);
+        await slot.locator('.list-row[aria-selected="false"]').first().hover();
+      },
+      done: () => page.mouse.move(800, 890),
+    },
+    {
+      // The Areas list: each area's swatch, name, rank and the drones inside.
+      name: 'Areas list',
+      // It checked 20 when added (M1.5b Task 5): the floor is ten under, as a new scene's is.
+      floor: 10,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        await page.getByRole('button', { name: 'Areas', exact: true }).click();
+        await expect(page.getByTestId('list-slot').locator('.list-row .aside').first()).toHaveText(/^\d+ inside$/);
+      },
+      // The Tracks list again, as the scenes after this one were written for.
+      done: async () => {
+        await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+        await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
       },
     },
     {

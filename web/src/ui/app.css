@@ -159,8 +159,13 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .list-group h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; height: 24px; margin: 0; padding: 4px 12px; background: var(--panel); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 /* A row scrolled or focused into view stands clear of its group's sticky head. */
 .list-row { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; height: 28px; padding: 0 12px; border: none; background: none; color: var(--text); text-align: left; font-size: 13px; line-height: 18px; cursor: pointer; scroll-margin-top: 24px; }
-/* The name column (M8): 48 px holds T1204 and D50; a drone's own names (D12·#28) need 64 px; an area's name takes the room. */
-.list-slot[data-lens='view'] .list-row { grid-template-columns: 20px 64px minmax(0, 1fr) auto auto; }
+/*
+ * The name column (M8): 48 px holds T1204 and D50; a drone's own names (D12·#28) need 64 px in the Tracks list; an area's
+ * name takes the room. The Drones list has no evaluator column, and a drone's name (D100, 33 px) leaves its task the room:
+ * 133 px holds every task, `handing over D12·#28` the longest.
+ */
+.list-slot[data-lens='view'][data-panel='tracks'] .list-row { grid-template-columns: 20px 64px minmax(0, 1fr) auto auto; }
+.list-slot[data-panel='drones'] .list-row { grid-template-columns: 20px 34px minmax(0, 1fr) auto; }
 .list-slot[data-panel='areas'] .list-row { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
 .list-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list-row > svg { display: block; }

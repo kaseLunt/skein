@@ -5,8 +5,8 @@ import { useCompact } from './layout';
 import { moveFocusIn } from './ListPanel';
 import type { ListPanel } from './lists';
 
-/** The list slot's panels on the rail, top down (design §3.1): Task 5 adds Drones and Areas. */
-const PANELS: ListPanel[] = ['tracks'];
+/** The list slot's panels on the rail, top down (design §3.1). */
+const PANELS: ListPanel[] = ['tracks', 'drones', 'areas'];
 const PANEL: Record<ListPanel, { name: string; icon: ReactNode }> = {
   tracks: { name: 'Tracks', icon: <TracksIcon size={20} /> },
   drones: { name: 'Drones', icon: <DronesIcon size={20} /> },
