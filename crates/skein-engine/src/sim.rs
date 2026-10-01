@@ -2202,6 +2202,16 @@ mod tests {
     fn cut_world() -> Arc<ScenarioBundle> {
         Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
     }
+    /// Radio Crossing with `bench-links`' levers at the spec's values (a 1 s refresh, a 10 m step
+    /// and a 2 dB cull margin), since Task 4b may retune the defaults, then `edit`.
+    fn radio_world(edit: impl FnOnce(&mut ScenarioBundle)) -> Arc<ScenarioBundle> {
+        let mut b = radio_crossing_bundle(Vec::new());
+        let r = &mut b.scenario.radio;
+        (r.refresh_s, r.profile_step_m, r.cull_margin_db) = (1.0, 10.0, 2.0);
+        edit(&mut b);
+        b.validate().unwrap();
+        Arc::new(b)
+    }
 
     #[test]
     fn vehicle_truth_is_identical_on_the_ideal_and_radio_channels() {
@@ -2266,14 +2276,16 @@ mod tests {
         );
         assert_eq!(component_at(&mut s, 510), 0);
         assert!(s.station_fleet()[&5].reported_tick >= 500);
-        // The station's own messages cross again too: the drone's newest heartbeat reports one sent
-        // after the cut, before it (a bound, not the ideal channel's exact value).
+        // The station's own messages cross again too. Every Crossing hop is above 19 dB, so the radio
+        // loses nothing here and the values are exact: the station's heartbeat sent at tick 500, the
+        // first after the cut, reaches drone 5 at 501, and the drone's heartbeat at 505 says so.
         let e = s.station_fleet()[&5];
-        assert!(
-            e.heard_station
-                .is_some_and(|h| (500..e.reported_tick).contains(&h)),
+        assert_eq!(
+            (e.reported_tick, e.heard_station),
+            (505, Some(500)),
             "{e:?}"
         );
+        assert_eq!(s.radio().unwrap().stats().lost_to_error, 0);
     }
 
     #[test]
@@ -2282,14 +2294,13 @@ mod tests {
         // multiples of 10, and pair (0, 2) a tick before. The mast rises to 90 m at tick 610 (not a
         // multiple of 20), whose refresh of (0, 1) must already use it, while (0, 2) keeps what it
         // measured at tick 609.
-        let mut b = radio_crossing_bundle(Vec::new());
-        b.scenario.radio.refresh_s = 1.0;
-        b.scenario.mast = Some(MastSpec {
-            height_m: 90.0,
-            up_at_s: 61.0,
+        let world = radio_world(|b| {
+            b.scenario.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 61.0,
+            })
         });
-        b.validate().unwrap();
-        let mut s = Sim::new(Arc::new(b), 1);
+        let mut s = Sim::new(world, 1);
         for _ in 0..609 {
             s.step();
         }
@@ -2311,6 +2322,72 @@ mod tests {
             loss(&now, 2) != loss(&before, 2) && loss(&now, 1) != loss(&before, 1),
             "the mast changes the losses"
         );
+    }
+
+    #[test]
+    fn the_stagger_follows_refresh_s() {
+        // At a 2 s refresh the stagger is 20, so pair (0, 1) is refreshed at ticks 600 and 620, and
+        // at 610 still holds tick 600's loss, though the mast rose and the drones moved.
+        let world = radio_world(|b| {
+            b.scenario.radio.refresh_s = 2.0;
+            b.scenario.mast = Some(MastSpec {
+                height_m: 90.0,
+                up_at_s: 61.0,
+            });
+        });
+        let mut s = Sim::new(world, 1);
+        for _ in 0..600 {
+            s.step();
+        }
+        let at_600 = links::bench_nodes(&s);
+        for _ in 600..610 {
+            s.step();
+        }
+        let (b, cache, now) = (
+            s.bundle(),
+            s.radio().unwrap().links(),
+            links::bench_nodes(&s),
+        );
+        let loss = |pos: &[Vec3], j| links::pair_loss(&b.terrain, pos, 0, j, &b.scenario.radio);
+        assert_ne!(loss(&now, 1), loss(&at_600, 1));
+        assert_eq!(cache.loss_db(0, 1), loss(&at_600, 1));
+    }
+
+    #[test]
+    fn the_channel_draws_on_the_worlds_seed() {
+        // A 60 dB ramp makes most Crossing hops lossy once the drones spread. Each step's delivery
+        // must be the one a copy of the channel makes with the world's seed, and not another's: a
+        // constant seed would give every run one loss pattern.
+        let mut s = Sim::new(radio_world(|b| b.scenario.radio.ramp_db = 60.0), 5);
+        for _ in 0..600 {
+            s.step();
+        }
+        let mut other_differs = false;
+        for _ in 0..50 {
+            let before = s.state.channel.clone();
+            s.step();
+            let (b, pos) = (s.bundle(), links::bench_nodes(&s));
+            let cuts = b.scenario.active_cuts(s.tick(), pos.len());
+            let stats = |seed: u64| {
+                let mut c = before.clone();
+                let air = Air {
+                    seed,
+                    tick: s.tick(),
+                    pos: &pos,
+                    terrain: &b.terrain,
+                    radio: &b.scenario.radio,
+                    stagger: TrackingParams::ticks(b.scenario.radio.refresh_s, DT),
+                    cuts: &cuts,
+                };
+                c.deliver(&air, &mut vec![Vec::new(); pos.len()]);
+                c.radio().unwrap().stats().clone()
+            };
+            let got = s.radio().unwrap().stats().clone();
+            assert_eq!(stats(s.seed()), got, "tick {}", s.tick());
+            other_differs |= stats(s.seed() + 1) != got;
+        }
+        assert!(other_differs, "another seed draws other losses");
+        assert!(s.radio().unwrap().stats().lost_to_error > 0);
     }
 
     #[test]
