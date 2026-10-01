@@ -1,14 +1,16 @@
 //! Queries the operator view makes on demand (spec §4.3: the selected drone is "fetched on demand
-//! through query"): what one drone knows, for the "View as" lens (§7.3), and the ground its sensor
-//! could observe now. Presentation only: nothing here feeds back into the state.
+//! through query"): what one drone knows, for the "View as" lens (§7.3), the ground its sensor
+//! could observe now, and what the station last heard from it (M2 spec §9). Presentation only:
+//! nothing here feeds back into the state.
 
 use crate::DT;
 use crate::evaluator::{CUSTODY_GATE, CUSTODY_RULE, CustodyRule};
 use crate::sim::Sim;
 use serde::Serialize;
+use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
 use skein_model::mission::{CellGrid, MissionIntent};
-use skein_model::msg::{Claim, NodeId, TrackId};
+use skein_model::msg::{Claim, Held, NodeId, TrackId};
 use skein_model::params::SensorParams;
 use skein_model::sensor::{TARGET_HEIGHT_M, observable};
 use skein_model::terrain::Terrain;
@@ -63,6 +65,34 @@ pub fn footprint(sensor: &SensorParams, terrain: &Terrain, grid: &CellGrid, pos:
     grid.cells_within(pos.horiz(), sensor.max_range_m, &mut cells);
     cells.retain(|&c| observable(sensor, terrain, pos, grid.center(c)).is_some());
     cells
+}
+
+/// What the station last heard from one drone: the card of a drone out of contact (M2 spec §9,
+/// D12). Picture lens: station knowledge only. These are its last heartbeat's fields as the
+/// station holds them (`FleetEntry`), never its live record, so no field is world truth.
+/// - `tick`: the tick it answers for; `reported_tick`, the heartbeat's `sent_tick`, from which the
+///   card's age (`last 0:42`) runs.
+/// - `contact`: `"Heard"` or `"Silent"` by the station's rule; `group`, a silent drone's display
+///   group (its lowest member's id), `null` while heard.
+/// - `pos` and `vel`: as reported, not dead-reckoned.
+/// - `held`: `{slot: {track: {origin, seq}, index}, pos: {e, n}, handover}`, the reported slot.
+/// - `held_track`: the operator track `held` matches, as the contact layer matches it.
+/// - `heard_station`: the `sent_tick` of the newest station message the drone had heard.
+/// - `footprint`: the cells its sensor could observe from the reported position, in cell order.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct StationDroneInfo {
+    pub id: NodeId,
+    pub tick: u64,
+    pub reported_tick: u64,
+    pub contact: Contact,
+    pub group: Option<NodeId>,
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub activity: Activity,
+    pub held: Option<Held>,
+    pub held_track: Option<TrackId>,
+    pub heard_station: Option<u64>,
+    pub footprint: Vec<u32>,
 }
 
 /// The sensor limits the footprint is cut by (`skein_model::sensor::observable`): the operator
@@ -152,6 +182,30 @@ impl Sim {
             claims: d.record.claims.clone(),
             intent_version: intent.version,
             intent,
+        })
+    }
+
+    /// The station's card for drone `id` (`StationDroneInfo`), for the Picture lens; `None` for a
+    /// drone the station has never heard. It reads the station's fleet entry, contact rule, display
+    /// groups and operator picture, and the public terrain and sensor for the footprint.
+    pub fn station_drone_info(&self, id: NodeId) -> Option<StationDroneInfo> {
+        let e = *self.station_fleet().get(&id)?;
+        let (b, now) = (self.bundle(), self.tick());
+        Some(StationDroneInfo {
+            id,
+            tick: now,
+            reported_tick: e.reported_tick,
+            contact: e.contact(now, self.contact_ticks()),
+            group: self.state.station.silent_groups().get(&id).copied(),
+            pos: e.pos,
+            vel: e.vel,
+            activity: e.activity,
+            held: e.held,
+            held_track: e
+                .held
+                .and_then(|h| self.operator_track_for(h.slot.track, h.pos)),
+            heard_station: e.heard_station,
+            footprint: footprint(&b.scenario.sensor, &b.terrain, &self.mission().grid, e.pos),
         })
     }
 

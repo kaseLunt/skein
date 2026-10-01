@@ -168,6 +168,38 @@ impl WasmSim {
         js_sys::Float32Array::from(self.scratch.as_slice())
     }
 
+    /// The station's knowledge of each drone it has heard, one row per `fleetPicture` row
+    /// (`skein_engine::frame::CONTACT_STRIDE`, 7 codes a row). Picture lens.
+    pub fn contact(&mut self) -> js_sys::Float32Array {
+        self.sim.write_contact(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    /// The TRUE radio links (`skein_engine::frame::RADIO_LINK_STRIDE`, 5 floats a row): world
+    /// truth, for the Truth lens only (M2 spec D1). Empty on the ideal channel.
+    #[wasm_bindgen(js_name = radioLinks)]
+    pub fn radio_links(&mut self) -> js_sys::Float32Array {
+        self.sim.write_radio_links(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    /// The mesh readout and the station's antenna height, one row
+    /// (`skein_engine::frame::MESH_STRIDE`, 5 floats). Picture lens.
+    pub fn mesh(&mut self) -> js_sys::Float32Array {
+        self.sim.write_mesh(&mut self.scratch);
+        js_sys::Float32Array::from(self.scratch.as_slice())
+    }
+
+    /// What the station last heard from drone `id`, the card of a drone out of contact (JSON;
+    /// `skein_engine::query::StationDroneInfo`); `undefined` for a drone it has never heard.
+    /// Picture lens.
+    #[wasm_bindgen(js_name = stationDroneJson)]
+    pub fn station_drone_json(&self, id: u32) -> Option<String> {
+        self.sim
+            .station_drone_info(id)
+            .and_then(|info| serde_json::to_string(&info).ok())
+    }
+
     #[wasm_bindgen(js_name = drainEventsJson)]
     pub fn drain_events_json(&mut self) -> String {
         serde_json::to_string(&self.sim.drain_events()).unwrap_or_else(|_| "[]".to_owned())
@@ -307,6 +339,54 @@ mod tests {
                 "{step} m, {margin} dB"
             );
         }
+    }
+
+    #[test]
+    fn the_station_drone_card_is_json_with_the_contracts_fields() {
+        let f = test_ridges_files();
+        let built = WasmSim::new(
+            &f.scenario_json,
+            &f.terrain_header_json,
+            &f.heights,
+            &f.roads_json,
+            1,
+        );
+        let Ok(mut sim) = built else {
+            panic!("Test Ridges builds")
+        };
+        assert!(sim.station_drone_json(1).is_none(), "not heard yet");
+        sim.step_n(30);
+        let json = sim.station_drone_json(1).expect("drone 1 is heard");
+        let v: serde_json::Value = serde_json::from_str(&json).unwrap();
+        let mut keys: Vec<&str> = v.as_object().unwrap().keys().map(String::as_str).collect();
+        keys.sort_unstable();
+        assert_eq!(
+            keys,
+            [
+                "activity",
+                "contact",
+                "footprint",
+                "group",
+                "heard_station",
+                "held",
+                "held_track",
+                "id",
+                "pos",
+                "reported_tick",
+                "tick",
+                "vel"
+            ]
+        );
+        assert_eq!(
+            (&v["id"], &v["tick"], &v["contact"], &v["group"]),
+            (
+                &serde_json::json!(1),
+                &serde_json::json!(30),
+                &serde_json::json!("Heard"),
+                &serde_json::Value::Null
+            )
+        );
+        assert!(sim.station_drone_json(0).is_none() && sim.station_drone_json(99).is_none());
     }
 
     #[test]
