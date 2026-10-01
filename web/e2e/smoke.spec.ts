@@ -2945,11 +2945,12 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8)', async ({ page }) => {
-  // About 64.2 s here at its slowest of three (62.8–64.2 s, one worker, CPU at 23–84 %): the load and one seek, then
-  // flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a hover and its still window, a
-  // click's fly, a search, the arrows, a regroup and back, Space), a switch to 3D and a fly there, the list scrolled in a
-  // short window (about 5.5 s), and six still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(64_200)));
+  // About 73.2 s here at its slowest of three (64.7–73.2 s, one worker, CPU at 12–100 %: the slowest under full load):
+  // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
+  // hover and its still window, a click's fly, a search, the arrows, a regroup and back, Space), a switch to 3D and a fly
+  // there, the list scrolled in a short window (about 5.5 s), the list collapsed and replaced by a card at the laptop's
+  // size, and seven still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(73_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3211,6 +3212,24 @@ test('lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await framesWhileStill(page, frame), 'frames paused, the list scrolled').toBe(0);
   expect((await framesDrawn(page)) - scrollFrom, 'frames the scroll drew').toBe(0);
   expect(await kept()).toEqual(ringed);
+  // A list that goes takes its ring with it (review N-1): collapsed from the rail with a row focused, and, at the laptop's
+  // size, replaced by the card a row's click opens. Each removal draws the frame that clears the ring, then nothing.
+  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
+  expect(await hoverNow()).not.toBeNull();
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(slot).toHaveCount(0);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  await rows.first().hover();
+  await expect.poll(hoverNow, poll).not.toBeNull();
+  await rows.first().click();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(slot).toHaveCount(0);
+  await expect.poll(hoverNow, poll).toBeNull();
+  expect(await framesWhileStill(page, frame), 'frames paused, the list gone and its ring cleared').toBe(0);
 });
 
 /** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */

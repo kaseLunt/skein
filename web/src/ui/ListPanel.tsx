@@ -142,18 +142,41 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     setActive(row.key);
     ring();
   };
+  /** The focus has left the list for good: nothing to restore, and the ring follows the pointer alone. */
+  const leave = () => {
+    focused.current = null;
+    ring();
+  };
   const onBlurRow = (e: FocusEvent<HTMLElement>) => {
     const to = e.relatedTarget;
     // To another row: its focus moves the ring, in one step and one frame (review m-2).
     if (to instanceof HTMLElement && to.classList.contains('list-row') && body.current?.contains(to)) return;
     const el = e.currentTarget;
-    // Left for good once the row still stands a frame on; a row mounted again elsewhere is refocused above.
+    // To anything else that takes the focus (the search, the rail, the card): left at once (review n-1).
+    if (to !== null) {
+      if (focused.current?.el === el) leave();
+      return;
+    }
+    // To nothing: a row mounted again elsewhere (refocused above), or a press on ground that takes no focus, which the
+    // press below already counted; left for good once the row still stands a frame on.
     requestAnimationFrame(() => {
-      if (focused.current?.el !== el || !el.isConnected) return;
-      focused.current = null;
-      ring();
+      if (focused.current?.el === el && el.isConnected) leave();
     });
   };
+  // A press outside the rows ends the focus memory before the focus moves, so a row that regroups in the next frame never
+  // pulls the focus back from the map (review n-1). The list gone (collapsed, or a card in its place below 1500 px), its
+  // ring goes with it: `hover` is drawn, so its going asks the one frame that clears it (review N-1).
+  useEffect(() => {
+    const press = (e: PointerEvent) => {
+      if (focused.current !== null && !(e.target instanceof Node && body.current?.contains(e.target))) leave();
+    };
+    document.addEventListener('pointerdown', press, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      useStore.getState().setHover(null);
+    };
+    // Mounted once: `leave` and `ring` read only refs and the store.
+  }, []);
   const title = TITLES[panel];
   return (
     <section className="list-slot" data-testid="list-slot" data-panel={panel} data-lens={lens} aria-label={title}>
