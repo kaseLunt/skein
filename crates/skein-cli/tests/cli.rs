@@ -1,6 +1,7 @@
 use skein_cli::{
-    Arm, bench_links, bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs,
-    ridge_world, run, station_coverage, test_worlds, write_test_world,
+    Arm, CONTACT_BOUND_S, bench_links, bench_los, check_contact, check_custody, digest_stream,
+    handoff, load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds,
+    write_test_world,
 };
 use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec};
 use skein_engine::testworld::{
@@ -353,6 +354,150 @@ fn cut_world() -> skein_engine::ScenarioBundle {
         from_s: 20.0,
         to_s: 50.0,
     }])
+}
+
+/// `cut_world` 60 s long, with `cuts` instead of its own.
+fn cut_world_with(cuts: Vec<LinkCut>) -> skein_engine::ScenarioBundle {
+    let mut b = radio_crossing_bundle(cuts);
+    b.scenario.duration_s = 60.0;
+    b
+}
+
+#[test]
+fn check_contact_passes_when_a_cut_pair_falls_silent_and_is_heard_again() {
+    let mut b = cut_world();
+    b.scenario.duration_s = 60.0;
+    let c = check_contact(&Arc::new(b), 2).unwrap();
+    assert!(c.passed, "{c:?}");
+    assert_eq!(
+        (c.contact_s, c.bound_s, c.seeds.len()),
+        (5.0, CONTACT_BOUND_S, 2)
+    );
+    // The cut spans ticks [200, 500), on a loss-free flat world. Drones 5 and 6 heartbeat at ticks
+    // ending in 5 and 4: last heard from ticks 195 and 194, silent at 246 and 245 (4.6 s); heard
+    // again from ticks 505 and 504, at 506 and 505 (0.6 s). That second, 6 + 5 ticks, is the only
+    // silence no cut explains.
+    for s in &c.seeds {
+        assert_eq!(
+            (
+                s.silent_after_s,
+                s.stayed_silent,
+                s.heard_again_s,
+                s.other_silent_s,
+                s.longest_other_silent_s
+            ),
+            (Some(4.6), true, Some(0.6), 1.1, 0.6),
+            "{s:?}"
+        );
+        assert!(s.max_hops >= 1, "{s:?}");
+    }
+    assert!(
+        check_contact(&Arc::new(crossing_bundle()), 1)
+            .unwrap_err()
+            .0
+            .contains("check-contact needs a scenario with link cuts"),
+        "it needs a cut"
+    );
+}
+
+#[test]
+fn a_cut_naming_the_station_separates_the_drones_it_does_not_name() {
+    // The station keeps 5 and 6; drones 1–4 are cut off. Drone 1's heartbeat sent at tick 199
+    // meets the cut at 200, so it is last heard from 189 and silent at 240; drone 2's, sent at 198,
+    // lands, so it is silent at 249 (4.9 s). Drone 1's sent at 499 lands at 500, as the cut ends;
+    // drone 2's sent at 498 does not, and it is heard again from 508, at 509 (0.9 s).
+    let c = check_contact(
+        &Arc::new(cut_world_with(vec![LinkCut {
+            nodes: vec![0, 5, 6],
+            from_s: 20.0,
+            to_s: 50.0,
+        }])),
+        1,
+    )
+    .unwrap();
+    assert!(c.passed, "{c:?}");
+    let s = &c.seeds[0];
+    assert_eq!(
+        (s.silent_after_s, s.heard_again_s, s.other_silent_s),
+        (Some(4.9), Some(0.9), 2.4),
+        "{s:?}"
+    );
+}
+
+#[test]
+fn check_contact_fails_a_world_whose_drones_are_silent_with_no_cut_to_explain_it() {
+    // The station's antenna loses 106 dB: it hears no drone, cut or not, though the drones still
+    // hear each other.
+    let mut b = cut_world_with(cut_world().scenario.link_cuts);
+    b.scenario.radio.station_gain_dbi = -100.0;
+    b.validate().unwrap();
+    let c = check_contact(&Arc::new(b), 1).unwrap();
+    assert!(!c.passed, "{c:?}");
+    // Drones 1–4 are silent from tick 61, after the warm-up, to 600: 54 s each. Drones 5 and 6 are
+    // silent before their cut, from 61 to 199, and after it, from 500 to 600: 24 s each, and
+    // never heard again.
+    let s = &c.seeds[0];
+    assert_eq!(
+        (
+            s.silent_after_s,
+            s.stayed_silent,
+            s.heard_again_s,
+            s.other_silent_s,
+            s.longest_other_silent_s
+        ),
+        (Some(0.0), true, None, 264.0, 54.0),
+        "{s:?}"
+    );
+}
+
+#[test]
+fn check_contact_refuses_a_scenario_it_cannot_judge() {
+    let cut = |nodes: Vec<u32>, from_s, to_s| LinkCut {
+        nodes,
+        from_s,
+        to_s,
+    };
+    let refusal = |cuts: Vec<LinkCut>, seeds| {
+        check_contact(&Arc::new(cut_world_with(cuts)), seeds)
+            .unwrap_err()
+            .0
+    };
+    let every_node = (0..=6).collect();
+    for (cuts, seeds, why) in [
+        (
+            vec![cut(every_node, 20.0, 50.0)],
+            1,
+            "link_cuts[0] to separate a drone from the station",
+        ),
+        (
+            vec![cut(vec![5], 20.0, 50.0), cut(vec![6], 20.0, 25.0)],
+            1,
+            "link_cuts[1] to last longer than contact_s, 5 s",
+        ),
+        (
+            vec![cut(vec![5], 10.0, 20.0), cut(vec![4, 5], 25.0, 40.0)],
+            1,
+            "drone 5's cuts more than 5 s apart, found ticks [100, 200) and [250, 400)",
+        ),
+        (
+            vec![cut(vec![5], 20.0, 55.1)],
+            1,
+            "the run to last 5 s past every cut",
+        ),
+        (vec![cut(vec![5], 20.0, 50.0)], 0, "a seed"),
+    ] {
+        let err = refusal(cuts, seeds);
+        assert!(err.contains(why), "{why}: {err}");
+    }
+    // A drone's cuts more than the bound apart are judged one by one, and a cut may end the bound
+    // before the run does.
+    for cuts in [
+        vec![cut(vec![5], 10.0, 20.0), cut(vec![5], 25.1, 40.0)],
+        vec![cut(vec![5], 20.0, 55.0)],
+    ] {
+        let c = check_contact(&Arc::new(cut_world_with(cuts)), 1).unwrap();
+        assert!(c.passed, "{c:?}");
+    }
 }
 
 #[test]

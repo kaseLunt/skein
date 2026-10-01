@@ -41,6 +41,8 @@ jobs:
       # Owner decision (M1b plan review, 2026-09-25): the threshold, set from the first baseline.
       - name: Valley Watch custody over 20 seeds (spec §13)
         run: ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80
+      - name: Cut Off, 20 seeds (M2a engine gate)
+        run: ./target/release/skein check-contact --scenario scenarios/cut-off.json --seeds 20
 
   web:
     runs-on: ubuntu-latest

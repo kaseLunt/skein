@@ -1,6 +1,7 @@
 use skein_cli::{
-    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_custody, digest_stream,
-    handoff, load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
+    digest_stream, handoff, load_bundle, read_inputs, ridge_world, run, write_test_world,
+    write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -19,6 +20,7 @@ commands:
   bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
+  check-contact --scenario FILE --seeds N
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -261,6 +263,19 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             }
             Ok(())
         }
+        "check-contact" => {
+            flags.accept(command, &["scenario", "seeds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let c = check_contact(&bundle, flags.number("seeds", 20u64)?)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "a cut drone did not fall silent within {} s or stay silent through its cut, or a drone stayed silent longer than {} s with no cut to explain it",
+                    c.contact_s, c.bound_s
+                )));
+            }
+            Ok(())
+        }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
             for path in write_test_world(Path::new(flags.required("out")?))? {
@@ -415,6 +430,46 @@ mod tests {
                 .unwrap_err()
                 .0
                 .contains("--channel takes ideal or radio")
+        );
+    }
+
+    #[test]
+    fn check_contact_fails_the_command_when_the_gate_fails() {
+        let dir = std::env::temp_dir().join("skein-cli-contact");
+        let _ = std::fs::remove_dir_all(&dir);
+        write_test_world(&dir).unwrap();
+        // Crossing, 60 s long, on the radio, with drones 5 and 6 cut over [20, 50) s.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 60.0.into();
+        json["channel"] = "radio".into();
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5, 6], "from_s": 20.0, "to_s": 50.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = || {
+            cli(&args(&[
+                "check-contact",
+                "--scenario",
+                path,
+                "--seeds",
+                "1",
+            ]))
+        };
+        assert!(check().is_ok());
+        // A station that hears no drone fails the gate, and the command with it.
+        json["radio"] = serde_json::json!({ "station_gain_dbi": -100.0 });
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let err = check().unwrap_err();
+        assert!(
+            err.0
+                .contains("a drone stayed silent longer than 5 s with no cut to explain it"),
+            "{err}"
+        );
+        let err = cli(&args(&["check-contact", "--scenario", path, "--min", "1"])).unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --min for check-contact"),
+            "{err}"
         );
     }
 

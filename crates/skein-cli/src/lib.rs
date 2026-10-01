@@ -4,19 +4,22 @@
 pub mod fixtures;
 
 use serde::Serialize;
-use skein_engine::DT;
 use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
-use skein_engine::scenario::{ChannelKind, Scenario, ScenarioBundle, ScenarioError};
+use skein_engine::scenario::{
+    ChannelKind, LinkCut, Scenario, ScenarioBundle, ScenarioError, tick_of,
+};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::{
     TestWorldFiles, crossing_files, ridge_handoff_bundle_with, ridge_handoff_files,
     straight_road_files, test_ridges_files,
 };
+use skein_engine::{DT, HEARTBEAT_PERIOD_TICKS, TICK_HZ};
 use skein_model::geom::{Vec2, Vec3};
-use skein_model::msg::{GROUND_STATION, ScheduledInput};
+use skein_model::msg::{GROUND_STATION, NodeId, ScheduledInput};
+use skein_model::params::TrackingParams;
 use skein_model::radio::{self, RadioParams};
 use skein_model::rng::{Stream, draw, unit};
 use skein_model::terrain::{TerrainError, TerrainHeader};
@@ -379,6 +382,246 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
     }
 }
 
+/// The longest a drone may stay silent at the station with no scripted cut to explain it; in
+/// particular, how soon a cut drone must be heard again once its cut ends. The M2a engine's gate on
+/// Cut Off (M2 spec §14, *Slice order*: "a cut group falls silent at the station within 5 s and is
+/// heard again within 5 s of the heal").
+pub const CONTACT_BOUND_S: f64 = 5.0;
+
+/// One seed of `check-contact`, read through the station's own contact rule
+/// (`Sim::station_contact`). Over the drones that a scripted cut separates from the station, the
+/// longest:
+/// - `silent_after_s`: from the cut's start until the station marks the drone silent; `None` if
+///   one is never marked silent during its cut;
+/// - `heard_again_s`: from the cut's end until the station hears the drone again; `None` if one is
+///   not heard again within the ticks checked.
+///
+/// `stayed_silent`: no cut drone was heard during its cut once the station had marked it silent.
+///
+/// Silence no active cut explains, from tick `contact + HEARTBEAT_PERIOD_TICKS + 1` on (by then
+/// every drone the station can hear has heartbeated, and a drone heard once and then lost has had
+/// time to fall silent by the station's rule):
+/// - `other_silent_s`, its drone-seconds: a cut drone's silence after its cut ends counts here;
+/// - `longest_other_silent_s`, the longest one drone stayed silent so.
+///
+/// `other_silent_s` is a different quantity from `1 − mesh_contact` (`Evaluation`): that share
+/// counts every drone-tick not heard from tick 1, cut or not, a never-heard drone included, and so
+/// also the first second before the first heartbeats land.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct SeedContact {
+    pub seed: u64,
+    pub silent_after_s: Option<f64>,
+    pub stayed_silent: bool,
+    pub heard_again_s: Option<f64>,
+    pub other_silent_s: f64,
+    pub longest_other_silent_s: f64,
+    pub max_hops: u32,
+    pub lost_to_error: u64,
+}
+
+/// `skein check-contact` (M2 spec §14, the M2a engine's gate). It passes when, in every seed:
+/// - every drone each scripted cut separates from the station falls silent there within
+///   `contact_s` of the cut's start, and stays silent until the cut ends;
+/// - no drone stays silent longer than `bound_s` with no cut to explain it: so each cut drone is
+///   heard again within `bound_s` of its cut's end.
+///
+/// Each seed runs the whole scenario. A scenario the check cannot judge is refused: one with no
+/// cut, a cut that separates no drone or lasts no longer than `contact_s`, two cuts of one drone
+/// no more than `bound_s` apart, a run ending less than `bound_s` after a cut, or no seed.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct ContactCheck {
+    pub scenario: String,
+    pub contact_s: f64,
+    pub bound_s: f64,
+    pub seeds: Vec<SeedContact>,
+    pub passed: bool,
+}
+
+/// Whether `cut` separates drone `id` from the station: exactly one of the two on its cut side.
+fn separates(cut: &LinkCut, id: NodeId) -> bool {
+    cut.nodes.contains(&id) != cut.nodes.contains(&GROUND_STATION)
+}
+
+/// A drone that a scripted cut over ticks `[from, to)` separates from the station.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct CutDrone {
+    from: u64,
+    to: u64,
+    id: NodeId,
+}
+
+/// One seed's contact record in ticks, a tick at a time (`SeedContact` before it is printed).
+#[derive(Debug)]
+struct ContactTally {
+    /// For each cut drone: ticks from its cut's start until silent, and from its end until heard.
+    silent_after: Vec<Option<u64>>,
+    heard_again: Vec<Option<u64>>,
+    /// A cut drone was heard during its cut after it had fallen silent.
+    leaked: bool,
+    /// Drone-ticks silent with no cut active to explain it, after the warm-up; each drone's current
+    /// run of them, and the longest run.
+    other: u64,
+    run: Vec<u64>,
+    longest: u64,
+}
+
+impl ContactTally {
+    fn new(cut_drones: usize, drones: usize) -> Self {
+        Self {
+            silent_after: vec![None; cut_drones],
+            heard_again: vec![None; cut_drones],
+            leaked: false,
+            other: 0,
+            run: vec![0; drones],
+            longest: 0,
+        }
+    }
+
+    /// Tick `t`: `silent[i]` is whether the station marks drone `i + 1` silent, and `cut[i]` whether
+    /// a cut active at `t` separates it from the station. Silence counts as unexplained only after
+    /// tick `warm_up`.
+    fn observe(
+        &mut self,
+        t: u64,
+        cut_drones: &[CutDrone],
+        silent: &[bool],
+        cut: &[bool],
+        warm_up: u64,
+    ) {
+        for (m, d) in cut_drones.iter().enumerate() {
+            let s = silent[d.id as usize - 1];
+            if (d.from..d.to).contains(&t) {
+                if s && self.silent_after[m].is_none() {
+                    self.silent_after[m] = Some(t - d.from);
+                }
+                self.leaked |= !s && self.silent_after[m].is_some();
+            } else if t >= d.to && !s && self.heard_again[m].is_none() {
+                self.heard_again[m] = Some(t - d.to);
+            }
+        }
+        if t > warm_up {
+            for ((run, &s), &c) in self.run.iter_mut().zip(silent).zip(cut) {
+                let unexplained = s && !c;
+                *run = if unexplained { *run + 1 } else { 0 };
+                self.other += u64::from(unexplained);
+                self.longest = self.longest.max(*run);
+            }
+        }
+    }
+
+    /// The longest of `each`, or `None` if one is missing.
+    fn longest_of(each: &[Option<u64>]) -> Option<u64> {
+        each.iter().try_fold(0, |most, x| x.map(|x| most.max(x)))
+    }
+
+    /// Whether the seed passes with the contact rule `contact` and the bound `bound`, in ticks.
+    fn passes(&self, contact: u64, bound: u64) -> bool {
+        Self::longest_of(&self.silent_after).is_some_and(|a| a <= contact)
+            && !self.leaked
+            && Self::longest_of(&self.heard_again).is_some_and(|h| h <= bound)
+            && self.longest <= bound
+    }
+}
+
+/// `skein check-contact` over seeds `1..=seeds` (`ContactCheck`).
+pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<ContactCheck, CliError> {
+    let sc = &bundle.scenario;
+    let refuse = |why: String| Err(CliError(format!("{}: check-contact needs {why}", sc.name)));
+    if sc.link_cuts.is_empty() {
+        return refuse("a scenario with link cuts".into());
+    }
+    let (contact, bound) = (
+        TrackingParams::ticks(sc.radio.contact_s, DT),
+        tick_of(CONTACT_BOUND_S),
+    );
+    let mut cut_drones = Vec::new();
+    for (i, c) in sc.link_cuts.iter().enumerate() {
+        let (from, to) = (tick_of(c.from_s), tick_of(c.to_s));
+        let before = cut_drones.len();
+        cut_drones.extend(
+            (1..=sc.fleet.count)
+                .filter(|&id| separates(c, id))
+                .map(|id| CutDrone { from, to, id }),
+        );
+        if cut_drones.len() == before {
+            return refuse(format!(
+                "link_cuts[{i}] to separate a drone from the station"
+            ));
+        }
+        if to - from <= contact {
+            return refuse(format!(
+                "link_cuts[{i}] to last longer than contact_s, {} s",
+                sc.radio.contact_s
+            ));
+        }
+    }
+    // A drone's next cut must not begin before its last one's bound has run out.
+    for (k, a) in cut_drones.iter().enumerate() {
+        if let Some(b) = cut_drones[k + 1..]
+            .iter()
+            .find(|b| b.id == a.id && a.from.max(b.from) <= a.to.min(b.to) + bound)
+        {
+            return refuse(format!(
+                "drone {}'s cuts more than {CONTACT_BOUND_S} s apart, found ticks [{}, {}) and [{}, {})",
+                a.id, a.from, a.to, b.from, b.to
+            ));
+        }
+    }
+    let ticks = bundle.duration_ticks();
+    if cut_drones.iter().any(|d| d.to + bound > ticks) {
+        return refuse(format!(
+            "the run to last {CONTACT_BOUND_S} s past every cut"
+        ));
+    }
+    if seeds == 0 {
+        return refuse("a seed".into());
+    }
+    let warm_up = contact + HEARTBEAT_PERIOD_TICKS;
+    let drones = sc.fleet.count as usize;
+    let list: Vec<u64> = (1..=seeds).collect();
+    let tallies = per_seed(&list, |seed| {
+        let mut sim = Sim::new(Arc::clone(bundle), seed);
+        let mut tally = ContactTally::new(cut_drones.len(), drones);
+        let (mut silent, mut cut) = (Vec::with_capacity(drones), Vec::with_capacity(drones));
+        for _ in 0..ticks {
+            sim.step();
+            let t = sim.tick();
+            silent.clear();
+            silent.extend(sim.station_contact().map(|c| !c.heard));
+            cut.clear();
+            cut.extend(
+                (1..=sc.fleet.count)
+                    .map(|id| sc.link_cuts.iter().any(|c| c.active(t) && separates(c, id))),
+            );
+            tally.observe(t, &cut_drones, &silent, &cut, warm_up);
+        }
+        let stats = sim.radio().map(|c| c.stats().clone()).unwrap_or_default();
+        (seed, tally, stats)
+    });
+    let secs = |ticks: u64| ticks as f64 / f64::from(TICK_HZ);
+    let passed = tallies.iter().all(|(_, t, _)| t.passes(contact, bound));
+    let seeds = tallies
+        .into_iter()
+        .map(|(seed, t, stats)| SeedContact {
+            seed,
+            silent_after_s: ContactTally::longest_of(&t.silent_after).map(secs),
+            stayed_silent: !t.leaked,
+            heard_again_s: ContactTally::longest_of(&t.heard_again).map(secs),
+            other_silent_s: secs(t.other),
+            longest_other_silent_s: secs(t.longest),
+            max_hops: stats.max_hops,
+            lost_to_error: stats.lost_to_error,
+        })
+        .collect();
+    Ok(ContactCheck {
+        scenario: sc.name.clone(),
+        contact_s: sc.radio.contact_s,
+        bound_s: CONTACT_BOUND_S,
+        seeds,
+        passed,
+    })
+}
+
 #[allow(
     clippy::disallowed_methods,
     reason = "benchmark timing is measurement, not simulation"
@@ -714,4 +957,118 @@ fn write_world(
         .map_err(|e| CliError(format!("{}: {e}", heights.display())))?;
     written.push(heights);
     Ok(written)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Drone 1 is cut over ticks [100, 200); drone 2 never is.
+    const CUT: [CutDrone; 1] = [CutDrone {
+        from: 100,
+        to: 200,
+        id: 1,
+    }];
+
+    /// Ticks 1–`last` of two drones, `silent(t, id)` at the station, with a 60-tick warm-up.
+    fn tally_to(
+        last: u64,
+        cut_drones: &[CutDrone],
+        silent: impl Fn(u64, NodeId) -> bool,
+    ) -> ContactTally {
+        let mut tally = ContactTally::new(cut_drones.len(), 2);
+        for t in 1..=last {
+            let s: Vec<bool> = (1..=2).map(|id| silent(t, id)).collect();
+            let c: Vec<bool> = (1..=2)
+                .map(|id| {
+                    cut_drones
+                        .iter()
+                        .any(|d| d.id == id && (d.from..d.to).contains(&t))
+                })
+                .collect();
+            tally.observe(t, cut_drones, &s, &c, 60);
+        }
+        tally
+    }
+
+    /// Ticks 1–300.
+    fn tally(cut_drones: &[CutDrone], silent: impl Fn(u64, NodeId) -> bool) -> ContactTally {
+        tally_to(300, cut_drones, silent)
+    }
+
+    /// Whether the trace passes with a contact rule and a bound of 50 ticks.
+    fn passes(cut_drones: &[CutDrone], silent: impl Fn(u64, NodeId) -> bool) -> bool {
+        tally(cut_drones, silent).passes(50, 50)
+    }
+
+    /// Drone 1 falls silent 40 ticks into its cut and is heard again 5 ticks after it.
+    fn base(t: u64, id: NodeId) -> bool {
+        id == 1 && (140..205).contains(&t)
+    }
+
+    #[test]
+    fn a_seed_passes_only_when_cut_drones_fall_silent_stay_silent_and_are_heard_again() {
+        let b = tally(&CUT, base);
+        assert_eq!(
+            (b.silent_after[0], b.heard_again[0], b.leaked),
+            (Some(40), Some(5), false)
+        );
+        assert_eq!(
+            (b.other, b.longest),
+            (5, 5),
+            "only the 5 ticks after the cut"
+        );
+        assert!(b.passes(50, 50));
+        // Silent within the contact time of the cut's start, and not later; never silent fails.
+        assert!(passes(&CUT, |t, id| id == 1 && (150..205).contains(&t)));
+        assert!(!passes(&CUT, |t, id| id == 1 && (151..205).contains(&t)));
+        assert!(!passes(&CUT, |_, _| false), "never silent");
+        // Heard during the cut once silent.
+        assert!(!passes(&CUT, |t, id| base(t, id) && t != 170));
+        // Heard again within the bound of the cut's end, and not later; never heard again fails.
+        assert!(passes(&CUT, |t, id| id == 1 && (140..250).contains(&t)));
+        assert!(!passes(&CUT, |t, id| id == 1 && (140..251).contains(&t)));
+        assert!(
+            !passes(&CUT, |t, id| id == 1 && t >= 140),
+            "never heard again"
+        );
+    }
+
+    #[test]
+    fn a_seed_fails_when_a_drone_stays_silent_longer_than_the_bound_with_no_cut_to_explain_it() {
+        // Drone 2, never cut, may be silent for the bound and not a tick longer.
+        assert!(passes(&CUT, |t, id| base(t, id)
+            || id == 2 && (230..280).contains(&t)));
+        let t = tally(&CUT, |t, id| {
+            base(t, id) || id == 2 && (230..281).contains(&t)
+        });
+        assert_eq!((t.other, t.longest), (5 + 51, 51));
+        assert!(!t.passes(50, 50));
+        // The warm-up's 60 ticks do not count: silent through tick 110 is 50 ticks, through 111 is 51.
+        assert!(passes(&CUT, |t, id| base(t, id) || id == 2 && t <= 110));
+        assert!(!passes(&CUT, |t, id| base(t, id) || id == 2 && t <= 111));
+        // Silence a cut explains never counts: drone 1 silent from the start through its cut.
+        let cut_through = tally(&CUT, |t, id| id == 1 && t < 205);
+        assert_eq!((cut_through.other, cut_through.longest), (39 + 5, 39));
+    }
+
+    #[test]
+    fn a_cut_ending_in_the_warm_up_is_still_heard_again_within_the_bound() {
+        // The cut ends at tick 55, inside the warm-up, so only its own check sees the silence before
+        // tick 61: heard again 50 ticks after the cut passes, and 52 fails.
+        let early = [CutDrone {
+            from: 1,
+            to: 55,
+            id: 1,
+        }];
+        assert!(passes(&early, |t, id| id == 1 && t < 105));
+        let late = tally(&early, |t, id| id == 1 && t < 107);
+        assert_eq!((late.heard_again[0], late.longest), (Some(52), 46));
+        assert!(!late.passes(50, 50));
+        // Never heard again in a run that ends 50 ticks after the cut: only 45 ticks count after
+        // the warm-up, but the drone was not heard again.
+        let never = tally_to(105, &early, |_, id| id == 1);
+        assert_eq!((never.heard_again[0], never.longest), (None, 45));
+        assert!(!never.passes(50, 50));
+    }
 }
