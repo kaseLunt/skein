@@ -761,7 +761,7 @@ no two drone states share a stroke or modifier.
 
 | Element | Picture lens (station knowledge) | From |
 |---|---|---|
-| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity (amber by 30 s), with a `last 0:42` label and a no-contact modifier. Dashed stays M1c's handover (*proposed*, D15). Never removed; it snaps to its reported position when heard again | M2a |
+| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity, keeping its friendly hue (OD22, below), with a `last 0:42` label and a no-contact modifier. Dashed stays M1c's handover (*proposed*, D15). Never removed; it snaps to its reported position when heard again | M2a |
 | Selected silent drone | Its footprint is drawn at the station's position for it; its panel is frozen at the last heartbeat's fields (activity, held, `heard_station`, level) under the banner `Out of contact · last 0:42 — as last heard at the station`. Its live record shows only in View as (*proposed*, D12) | M2a |
 | Activity, custody links | From heartbeats (`activity`, `held`), matched to operator tracks within 100 m; links drawn only while the drone is heard. **Retires M1c departure 5** | M2a |
 | Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
@@ -772,6 +772,12 @@ no two drone states share a stroke or modifier.
 | Interference (measured) | A hatched neutral outline of the raised cells (§6.5), labeled | M2c |
 | Relays | A relay modifier from the heartbeat's `Relay` activity, and a climbed modifier from its `climbed` flag. "Why?" shows the relay option and `RelayWon`, `Climbed` or `Bridge` | M2d |
 | Truth lens | Grey evaluator styling: true links (two-way solid, one-way dotted, weak dashed, bridges heavier; same filter as Picture), the jammer ghost and its true footprint, labeled "at 250 m AGL" | M2a, M2c |
+
+**Amended at M2a's engine close-out (2026-10-01): OD22** (owner, 2026-09-30). A silent or ageing
+friendly drone keeps a constant blue hue (MIL-STD-2525D §5.5b). It ages by a ×0.78 tone and carries
+an amber no-contact badge, a modifier, not a hue; no drone takes an amber identity. This replaces
+"amber by 30 s" in the drone-contact row above. The HUD's `Mesh` readout keeps its amber: a status
+caution, not an identity (controller ruling, M2a Task 12).
 
 For a heard drone, the panel stays the drone's own record, as in M1c. It gains a radio section:
 when it last heard the station; from M2c, its level, classification and neighbor count; from M2d, its
@@ -961,6 +967,13 @@ gates, and the list below says where each part now lands. Nothing else in this s
   which no longer holds up the engine plan), with D2's mast headline.
 - *Headlines:* for the engine, "a cut group falls silent at the station within 5 s and is heard
   again within 5 s of the heal", with the release note's measured figures; for the UI, D2's.
+- **Amended at the engine part's close-out (2026-10-01).** Measured: silent 4.9 s after the cut
+  starts and heard 0.9 s after the heal, on all 20 seeds (`docs/perf/m2a/check-contact.json`;
+  [release note](../releases/m2a-radio-engine.md)). **Cut Off does not show the mast relaying**
+  (moment 4). Its partition is a scripted link cut, which downs every link crossing it whatever the
+  antenna (§3.4, step 3), so neither the mast nor a relay can heal it; it shows the break and the heal
+  (moments 3 and 5). Moment 4 is Far Valleys' (the mast, in the M2a UI part, OD18) and M2c's (the
+  climb, on a jammer partition).
 
 **M2b Jamming** (was M2c).
 - *Engine, after M2a's engine part* (it may overlap M1.5c–d):
@@ -1255,7 +1268,7 @@ refined one, it is marked "Confirmed; refined". No entry is pending. All are app
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
 | D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
-| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; dashed stays handover (replaces the brief's "dashed after 5 s") | Confirmed |
+| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; dashed stays handover (replaces the brief's "dashed after 5 s") | Confirmed; the hue stays friendly blue (OD22, §9) |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
 | D17 | Re-send backoff counted on **bursts heard** (the copies sent in one tick, at most the ~5 holders sharing a phase), per (stale advertiser, version), a burst counting against every advertiser it answers: two bursts, then one per cycle 30 s and 60 s after the cycle's last burst, doubling; reset by a fresher `heard_station`; the station never re-sends on stale heartbeats, and its 10 s re-broadcast is exempt as the floor; a component-level test (refines the approved re-send) | Confirmed; refined |
 | D18 | Intent delivery gated on eventual delivery plus a p90 gate on one sample per seed (the seed's slowest cut-off drone) over Cut Off seeds 1–34, at the baseline's 34th of 34; the 12 s design bound reported (replaces the brief's "100 % within T of the heal" as a hard gate) | Confirmed; refined |
