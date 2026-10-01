@@ -304,8 +304,11 @@ function Row({
     >
       <RowMark icon={row.icon} />
       <span className={row.mono ? 'name mono' : 'name'}>{row.name}</span>
-      {/* Its whole text on hover: a guard's reason comes first, so the narrow list cuts the task the glyph also shows. */}
-      <span className={row.attention ? 'status attention' : 'status'} title={row.status}>
+      {/*
+       * A guard's reason comes first, so the narrow list cuts the task the glyph also shows. An attention row carries its
+       * whole status as a title: the pointer's tooltip, and the line a keyboard focus shows below a Drones row (review m-2).
+       */}
+      <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
         {row.status}
       </span>
       {row.truth !== null && <span className="evaluator">{row.truth}</span>}

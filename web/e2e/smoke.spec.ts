@@ -3164,6 +3164,9 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.getByRole('button', { name: 'Drones', exact: true }).click();
   await expect(slot).toHaveAttribute('data-panel', 'drones', poll);
   await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(50);
+  // Its own columns (a 34 px name, review m-3) cut no name.
+  await expect.poll(overflow, poll).toBe(0);
+  // Read once, safely only because the scene is paused: the HUD's words and the heads cannot move between the reads.
   const fleetWords = /^(\d+) custody · (\d+) search$/.exec(await page.getByTestId('fleet').innerText())!;
   expect(await slot.locator('.list-group h3').allTextContents()).toEqual(expect.arrayContaining([`Custody ${fleetWords[1]}`, `Searching ${fleetWords[2]}`]));
   await slot.locator('button.list-row', { hasText: /holding T\d{3,}/ }).first().click();
