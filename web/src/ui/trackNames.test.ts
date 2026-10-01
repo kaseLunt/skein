@@ -47,4 +47,18 @@ describe('track names (F38)', () => {
     expect(branched).not.toBe(before);
     expect([branched.at({ origin: 2, seq: 1 }, 30), branched.at({ origin: 3, seq: 1 }, 30)]).toEqual([null, 2]);
   });
+
+  test('a log shorter than the last, its own first events kept (a seek back that cut the log), is indexed afresh (Task 2 review m3)', () => {
+    const confirmed = (tick: number, origin: number, number: number): SimEvent => ({ tick, kind: { TrackConfirmed: { track: { origin, seq: 1 }, number } } });
+    const events = [confirmed(10, 1, 1), confirmed(20, 2, 2), confirmed(30, 3, 3)];
+    const long = numberIndex(events);
+    expect([long.at({ origin: 3, seq: 1 }, 40), long.first.get(3)]).toEqual([3, 30]);
+    // The same event objects, fewer of them: nothing past the cut stays in the index.
+    const short = numberIndex(events.slice(0, 2));
+    expect(short).not.toBe(long);
+    expect([short.at({ origin: 2, seq: 1 }, 40), short.at({ origin: 3, seq: 1 }, 40), short.first.has(3), short.identities.has(3)]).toEqual([2, null, false, false]);
+    // And it grows again from there, extended rather than rebuilt.
+    expect(numberIndex(events)).toBe(short);
+    expect(short.at({ origin: 3, seq: 1 }, 40)).toBe(3);
+  });
 });
