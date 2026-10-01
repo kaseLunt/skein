@@ -1,12 +1,14 @@
-//! What a drone has heard from the ground station, and the heartbeat that reports it (M2 spec
+//! What THIS drone has heard from the ground station, and the heartbeat that reports it (M2 spec
 //! §4.1). Every drone policy heartbeats through `heartbeat`, so the station reads the same fields
 //! from each. A drone knows it heard the station only from station messages in its own inbox.
+//! The other direction, whether the station hears a drone, is the station's own knowledge.
 
 use serde::{Deserialize, Serialize};
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, Message, Payload};
 use skein_model::view::{Activity, LocalView, Outgoing};
 
-/// The newest `sent_tick` among the messages this node has received from node 0.
+/// What THIS drone has heard from the station: the newest `sent_tick` among the messages from
+/// node 0 in its own inbox. Not whether the station hears this drone.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StationContact {
     heard: Option<u64>,

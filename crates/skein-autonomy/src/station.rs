@@ -103,7 +103,8 @@ impl StationBrain {
             });
         }
         // The station heartbeats at 1 Hz on node 0's phase, so a connected drone's `heard_station`
-        // is at most about 1 s old (M2 spec §4.1, D4).
+        // is at most about 1 s old (M2 spec §4.1, D4). It reports the station's ground position,
+        // not its antenna's: the antenna height waits for ruling R7.
         if view.tick.is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
             let gs = view.mission.ground_station;
             let hb = Heartbeat {

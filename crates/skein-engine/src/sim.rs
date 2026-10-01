@@ -651,8 +651,9 @@ impl Sim {
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
 /// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats
-/// with activity, the held slot and `heard_station` (each drone's `StationContact`, the station's
-/// `FleetEntry`), the link cache, station contact and evaluator series).
+/// with activity, the held slot and `heard_station` (what each drone has heard from the station,
+/// its `contact::StationContact`, and the station's `FleetEntry`), the link cache, whether the
+/// station hears each drone (`station::Contact`) and evaluator series).
 const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
