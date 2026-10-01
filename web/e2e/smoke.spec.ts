@@ -2450,8 +2450,31 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   await expect(label).toHaveAttribute('data-priority', String(PRIORITY.boundary));
   // Not an identifier, so in Sans, 12 px on a 16 px line, as every map label (design §4.2).
   const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
-  // Polled: the label layer re-pools and refreshes its labels on the canvas's frames. A fallback font never passes.
-  await expect.poll(() => platformFonts(page, selector), { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
+  // Paused, so the label stands still: on CI's software-drawing runners the font list read empty on two runs of three,
+  // with the drones moving (PR #6). Polled, and an empty read logs what the node held. A fallback font never passes.
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const fonts = async () => {
+    const found = await platformFonts(page, selector);
+    if (found.length === 0) {
+      const seen = await page.evaluate((sel) => {
+        const el = document.querySelector(sel);
+        if (!el) return { matches: 0 };
+        const style = (e: Element) => `${getComputedStyle(e).display}/${getComputedStyle(e).visibility}/${getComputedStyle(e).opacity}`;
+        return {
+          matches: document.querySelectorAll(sel).length,
+          text: el.textContent,
+          nodes: Array.from(el.childNodes, (n) => n.nodeType),
+          l1: style(el),
+          label: style(el.parentElement!),
+          box: el.getBoundingClientRect().toJSON(),
+          fontsReady: document.fonts.status,
+        };
+      }, selector);
+      console.log(`boundary label: no platform fonts read; ${JSON.stringify(seen)}`);
+    }
+    return found;
+  };
+  await expect.poll(fonts, { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });
 
