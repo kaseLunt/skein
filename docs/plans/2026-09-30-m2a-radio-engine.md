@@ -24,7 +24,8 @@ The UI comes later, into the M1.5 frame, in the M2a UI part (spec §14, *Slice o
 **Architecture.**
 - **Custody first** (Tasks 1, 2).
   - Task 1 counts churn in the evaluator, keyed by operator track: flips, chains, sub-second and
-    same-tick wins, rapid transfers, and transfers per held vehicle-minute.
+    same-tick wins, rapid transfers, and transfers per held vehicle-minute. Task 1b makes each
+    track's history follow the operator picture's renames.
   - Task 2 gives the observation planner a keep-station candidate: the drone's offset from the
     forecast's start point (the track snapped to its road), carried to the forecast's mid-horizon
     point, flown at `max_speed` as measured, with no speed matching (CD-M2a-1). The churn
@@ -504,6 +505,8 @@ cargo build --release -p skein-cli
 node tools/metrics/same-custody.mjs target/custody-m1.json docs/perf/m2a/churn-m1.json
 ```
 `docs/perf/m2a/churn-m1.json` is the M1 behavior's churn over 20 seeds. Task 2 compares against it.
+Task 1b re-measured it at 62d1693 with churn following the picture's renames (4125161), as
+`docs/perf/m2a/churn-m1.md` records; transfers are unchanged at 3,921, flips are 268 and chains 44.
 
 - [ ] **Step 5: Lint and commit**
 

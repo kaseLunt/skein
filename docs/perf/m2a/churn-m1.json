@@ -12,8 +12,8 @@
       "churn": {
         "transfers": 262,
         "per_held_vehicle_minute": 1.2597567034763515,
-        "rapid": 176,
-        "sub_second": 33,
+        "rapid": 171,
+        "sub_second": 34,
         "same_tick": 16,
         "flips": 20,
         "chains": 3
@@ -25,7 +25,7 @@
       "churn": {
         "transfers": 163,
         "per_held_vehicle_minute": 0.8645456715256843,
-        "rapid": 92,
+        "rapid": 94,
         "sub_second": 17,
         "same_tick": 10,
         "flips": 8,
@@ -38,7 +38,7 @@
       "churn": {
         "transfers": 220,
         "per_held_vehicle_minute": 1.0722553917387596,
-        "rapid": 137,
+        "rapid": 128,
         "sub_second": 26,
         "same_tick": 12,
         "flips": 11,
@@ -51,7 +51,7 @@
       "churn": {
         "transfers": 169,
         "per_held_vehicle_minute": 0.8924956431425703,
-        "rapid": 94,
+        "rapid": 95,
         "sub_second": 16,
         "same_tick": 4,
         "flips": 6,
@@ -64,11 +64,11 @@
       "churn": {
         "transfers": 223,
         "per_held_vehicle_minute": 1.0602722791891848,
-        "rapid": 139,
-        "sub_second": 9,
+        "rapid": 128,
+        "sub_second": 10,
         "same_tick": 12,
-        "flips": 8,
-        "chains": 2
+        "flips": 7,
+        "chains": 1
       }
     },
     {
@@ -91,7 +91,7 @@
         "transfers": 196,
         "per_held_vehicle_minute": 0.9555925730305124,
         "rapid": 121,
-        "sub_second": 12,
+        "sub_second": 13,
         "same_tick": 5,
         "flips": 9,
         "chains": 1
@@ -103,8 +103,8 @@
       "churn": {
         "transfers": 147,
         "per_held_vehicle_minute": 0.7532345531406124,
-        "rapid": 84,
-        "sub_second": 12,
+        "rapid": 83,
+        "sub_second": 13,
         "same_tick": 7,
         "flips": 8,
         "chains": 1
@@ -117,7 +117,7 @@
         "transfers": 223,
         "per_held_vehicle_minute": 1.1107329343106898,
         "rapid": 145,
-        "sub_second": 23,
+        "sub_second": 24,
         "same_tick": 13,
         "flips": 15,
         "chains": 3
@@ -142,7 +142,7 @@
       "churn": {
         "transfers": 233,
         "per_held_vehicle_minute": 1.1525904428981302,
-        "rapid": 149,
+        "rapid": 151,
         "sub_second": 11,
         "same_tick": 9,
         "flips": 24,
@@ -155,7 +155,7 @@
       "churn": {
         "transfers": 191,
         "per_held_vehicle_minute": 1.0151115205413928,
-        "rapid": 111,
+        "rapid": 112,
         "sub_second": 18,
         "same_tick": 9,
         "flips": 14,
@@ -168,11 +168,11 @@
       "churn": {
         "transfers": 186,
         "per_held_vehicle_minute": 0.9827404015498414,
-        "rapid": 116,
+        "rapid": 115,
         "sub_second": 10,
         "same_tick": 6,
-        "flips": 23,
-        "chains": 3
+        "flips": 25,
+        "chains": 4
       }
     },
     {
@@ -181,7 +181,7 @@
       "churn": {
         "transfers": 198,
         "per_held_vehicle_minute": 0.965186659625462,
-        "rapid": 127,
+        "rapid": 125,
         "sub_second": 15,
         "same_tick": 4,
         "flips": 15,
@@ -194,7 +194,7 @@
       "churn": {
         "transfers": 186,
         "per_held_vehicle_minute": 0.9145516975751267,
-        "rapid": 116,
+        "rapid": 112,
         "sub_second": 7,
         "same_tick": 6,
         "flips": 14,
@@ -207,7 +207,7 @@
       "churn": {
         "transfers": 200,
         "per_held_vehicle_minute": 1.0399694942281692,
-        "rapid": 122,
+        "rapid": 118,
         "sub_second": 10,
         "same_tick": 11,
         "flips": 16,
@@ -220,7 +220,7 @@
       "churn": {
         "transfers": 183,
         "per_held_vehicle_minute": 0.9696477299822495,
-        "rapid": 106,
+        "rapid": 104,
         "sub_second": 12,
         "same_tick": 8,
         "flips": 11,
@@ -233,7 +233,7 @@
       "churn": {
         "transfers": 134,
         "per_held_vehicle_minute": 0.7215745402654747,
-        "rapid": 70,
+        "rapid": 71,
         "sub_second": 12,
         "same_tick": 7,
         "flips": 12,
@@ -246,7 +246,7 @@
       "churn": {
         "transfers": 209,
         "per_held_vehicle_minute": 1.0489685978619108,
-        "rapid": 137,
+        "rapid": 138,
         "sub_second": 13,
         "same_tick": 8,
         "flips": 10,
@@ -259,8 +259,8 @@
       "churn": {
         "transfers": 175,
         "per_held_vehicle_minute": 0.921885563272079,
-        "rapid": 100,
-        "sub_second": 15,
+        "rapid": 104,
+        "sub_second": 16,
         "same_tick": 3,
         "flips": 8,
         "chains": 1

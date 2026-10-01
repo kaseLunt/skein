@@ -3,10 +3,10 @@
     "valley_watch_20_seeds": {
       "mean": 0.828374652777778,
       "transfers": 3921,
-      "rapid": 2397,
-      "sub_second": 292,
+      "rapid": 2370,
+      "sub_second": 298,
       "same_tick": 176,
-      "flips": 267,
+      "flips": 268,
       "chains": 44,
       "per_held_vehicle_minute": 0.9861178118630062
     },
@@ -696,10 +696,10 @@
     "valley_watch_20_seeds": {
       "mean": 0.8329614583333333,
       "transfers": 1193,
-      "rapid": 677,
-      "sub_second": 227,
+      "rapid": 675,
+      "sub_second": 234,
       "same_tick": 146,
-      "flips": 37,
+      "flips": 36,
       "chains": 7,
       "per_held_vehicle_minute": 0.2983831534822414
     },
