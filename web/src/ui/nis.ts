@@ -1,6 +1,6 @@
 /*
  * The NIS readout's reference (cold visitor #12). A drone's filter measures a track's position in
- * two dimensions (`kf::update`), so while the filter's uncertainty is right, the normalised
+ * two dimensions (`kf::update`), so while the filter's uncertainty is right, the normalized
  * innovation squared (NIS) of each measurement follows chi-square with 2 degrees of freedom. That
  * distribution is exponential with mean 2: P(NIS ≤ q) = 1 − exp(−q / 2), so the value 95 % of
  * measurements stay below is q = −2 ln(1 − 0.95) = −2 ln 0.05 ≈ 5.99. One NIS above it now and then
@@ -23,7 +23,7 @@ export function nisTitle(nis: number | null): string {
   const value =
     nis === null ? 'none yet; ' : `${nis.toFixed(1)}, ${nis > NIS_95 ? 'above' : 'within'} `;
   return (
-    `Normalised innovation squared of the latest measurement: ${value}` +
+    `Normalized innovation squared of the latest measurement: ${value}` +
     `${nis === null ? 'its' : 'the'} 95 % bound ${nis === null ? 'is' : 'of'} ${BOUND} (χ², 2 degrees of freedom). ` +
     'Above it, the track moved more than its filter expected'
   );

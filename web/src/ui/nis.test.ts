@@ -12,10 +12,10 @@ describe("the NIS readout's reference: the 95 % chi-square bound for 2 degrees o
   test('the words say what the bound means, and whether the value is past it', () => {
     expect(nisBoundText()).toBe('Shaded: below 5.99, where 95 % of values fall while the filter is consistent (χ², 2 degrees of freedom)');
     expect(nisTitle(0.5)).toBe(
-      'Normalised innovation squared of the latest measurement: 0.5, within the 95 % bound of 5.99 (χ², 2 degrees of freedom). Above it, the track moved more than its filter expected',
+      'Normalized innovation squared of the latest measurement: 0.5, within the 95 % bound of 5.99 (χ², 2 degrees of freedom). Above it, the track moved more than its filter expected',
     );
-    expect(nisTitle(7.5)).toMatch(/^Normalised innovation squared of the latest measurement: 7\.5, above the 95 % bound of 5\.99 /);
-    expect(nisTitle(null)).toMatch(/^Normalised innovation squared of the latest measurement: none yet; /);
+    expect(nisTitle(7.5)).toMatch(/^Normalized innovation squared of the latest measurement: 7\.5, above the 95 % bound of 5\.99 /);
+    expect(nisTitle(null)).toMatch(/^Normalized innovation squared of the latest measurement: none yet; /);
   });
 
   test('the sparkline scales to the bound at least, so the band always shows, and draws it from 0 to the bound', () => {
