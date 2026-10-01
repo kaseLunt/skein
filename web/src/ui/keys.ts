@@ -105,17 +105,49 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && !NO_TEXT.test(target.type);
 }
 
+/** The controls Space presses or toggles (WAI-ARIA APG): buttons, a disclosure's summary, links, checkboxes and their kin. */
+const PRESSED_BY_SPACE =
+  'button, [role="button"], summary, a[href], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="image"]';
+
+/**
+ * Whether Space belongs to the focused control rather than to play and pause (Task 6 review m-2): a button, a summary, a
+ * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions and the rail's
+ * buttons. A control the mouse clicked keeps the focus, and there Space still plays and pauses, as on the map and the
+ * page. (Chromium's `:focus-visible` cannot tell the two apart here: a key pressed on a clicked button makes it match.) A
+ * list row handles its own Space (it selects, Task 4 review m-1) and stops it before this. The timeline's slider and the
+ * laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
+ */
+export function pressesSpace(target: EventTarget | null, byKey: boolean): boolean {
+  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE);
+}
+
+/** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */
+const focusFrom = { key: false, byKey: false };
+
 /** Route key presses on the page to the operator view's shortcuts. */
 export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      if (e.key === ' ' && pressesSpace(e.target, focusFrom.byKey)) return;
       const hit = shortcutFor(e.key, useStore.getState().keysOpen);
       if (!hit) return;
       e.preventDefault();
       hit.run();
     };
+    // Captured before any element's own handler (a list's arrows stop theirs), so every key and press is seen.
+    const keyed = () => (focusFrom.key = true);
+    const pointed = () => (focusFrom.key = false);
+    const focused = () => (focusFrom.byKey = focusFrom.key);
+    window.addEventListener('keydown', keyed, true);
+    window.addEventListener('pointerdown', pointed, true);
+    window.addEventListener('focusin', focused, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', keyed, true);
+      window.removeEventListener('pointerdown', pointed, true);
+      window.removeEventListener('focusin', focused, true);
+    };
   }, []);
 }

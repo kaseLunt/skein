@@ -8,7 +8,7 @@ import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, shortcutFor, shortcuts, typing } from './keys';
+import { KEY_PLAN, pressesSpace, shortcutFor, shortcuts, typing } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -211,5 +211,26 @@ describe('every key means one thing (design §5, F36)', () => {
     menu.dataset.operatorKeys = 'true';
     const range = Object.assign(new Input(), { type: 'range' });
     expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
+  });
+
+  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
+    // No DOM here: an element stood in for, which matches a selector list by its own selector.
+    class El extends EventTarget {
+      constructor(readonly self: string) {
+        super();
+      }
+      matches(selector: string): boolean {
+        return selector.split(/,\s*/).includes(this.self);
+      }
+    }
+    vi.stubGlobal('HTMLElement', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const controls = ['button', '[role="button"]', 'summary', 'a[href]', 'input[type="checkbox"]'];
+    expect(controls.map((k) => pressesSpace(new El(k), true))).toEqual([true, true, true, true, true]);
+    // A button the mouse clicked, the slider, the page: Space plays and pauses.
+    expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
+    expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
   });
 });

@@ -2947,6 +2947,19 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('.card-head h2')).toHaveText(`D${two[1]}`, poll);
   await expect(card.locator('.factors').first()).toBeVisible(poll);
   expect(await framesWhileStill(page, frame), 'frames paused, the next drone card open, its factors shown').toBe(0);
+  // Space on a control the keyboard reached presses it and plays nothing (review m-2): the card's Show factors, reached by
+  // Tab from its heading, then the rail's Drones.
+  const playing = () => page.evaluate(() => window.__skeinStore.getState().playing);
+  await card.locator('.card-head h2').focus();
+  await page.keyboard.press('Tab');
+  await expect(card.getByTestId('show-factors')).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(card.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'false', poll);
+  expect(await playing()).toBe(false);
+  await page.getByRole('button', { name: 'Drones', exact: true }).focus();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'drones', poll);
+  expect(await playing()).toBe(false);
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
@@ -2957,6 +2970,20 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
   await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
   await release();
+  // A button the mouse clicked keeps the focus, and Space still plays and pauses there, as after a click on the map.
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks', poll);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(false);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const ground = (await openGround(page))!;
+  await page.mouse.click(stage.x + ground.x, stage.y + ground.y);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(false);
 });
 
 /** The visible stage's inset centre, px in the stage: the point a fly centres. */
