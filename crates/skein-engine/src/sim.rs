@@ -101,11 +101,12 @@ impl Metrics {
     }
 }
 
-/// The next sequence number of node `from`: its own counter, never reused.
+/// The next sequence number of node `from`: its own counter, not reused before it wraps.
 fn stamp(next_seq: &mut [u32], from: NodeId) -> u32 {
     let s = &mut next_seq[from as usize];
-    *s += 1;
-    *s - 1
+    // Wraps at 2^32 explicitly, so debug and release builds count alike.
+    *s = s.wrapping_add(1);
+    s.wrapping_sub(1)
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -1091,6 +1092,14 @@ mod tests {
         let counters: Vec<u64> = s.state.next_seq.iter().map(|&n| u64::from(n)).collect();
         assert_eq!(counters, s.metrics().sent_by_node);
         assert!(counters[0] >= 1, "the station's own counter moved");
+    }
+
+    #[test]
+    fn a_nodes_counter_wraps_the_same_in_debug_and_release() {
+        let mut next_seq = vec![0, u32::MAX];
+        assert_eq!(stamp(&mut next_seq, 1), u32::MAX);
+        assert_eq!(stamp(&mut next_seq, 1), 0);
+        assert_eq!(next_seq, vec![0, 1]);
     }
 
     #[test]
