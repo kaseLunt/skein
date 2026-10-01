@@ -333,7 +333,12 @@ pub struct AgeSummary {
 
 /// How old the station's picture is, sampled after every tick (M2 spec §13):
 /// - `track`: per operator track, the time since its newest contributing measurement
-///   (`now − meas_tick`), one sample per track per tick;
+///   (`now − meas_tick`), one sample per track per tick. A track the station drops after
+///   `tracking.station_drop_s` (30 s) without a measurement stops being sampled, so the age is cut
+///   off there, and **losing a track lowers the mean**: read it beside custody. It samples exactly
+///   the track-ticks of M1's `Evaluation::track_age_s`; this summary is the canonical track age from
+///   M2 on, with the exact mean and a percentile, and `track_age_s` keeps M1's histogram of the same
+///   samples.
 /// - `heartbeat`: per drone, the time since the newest heartbeat the station has received from it
 ///   was sent (`now − reported_tick`), or since the run began while none has arrived, one sample
 ///   per drone per tick.
@@ -743,11 +748,15 @@ pub struct Evaluation {
     pub nees_maneuvering: NeesSummary,
     /// Position error of held vehicles' tracks, m.
     pub position_error_m: HistogramSummary,
-    /// Age of every operator track since its last contributing measurement, s.
+    /// Age of every operator track since its last contributing measurement, s: M1's histogram. The
+    /// same samples' canonical summary is `picture_age.track`.
     pub track_age_s: HistogramSummary,
     pub churn: ChurnSummary,
     /// Drone-seconds the station heard (M2 spec §7.2: the drone's newest heartbeat at most
     /// `radio.contact_s` old) over drone-seconds, sampled after every tick; `None` before a tick.
+    /// A drone the station has never heard counts as not heard, so an ideal run reads just under 1:
+    /// Valley Watch, seed 1, reads 0.99954 for the first second, before each drone's first heartbeat
+    /// lands (`docs/metrics/valley-watch.json`).
     pub mesh_contact: Option<f64>,
     /// Age of Information of the operator tracks and of the drones' heartbeats, s.
     pub picture_age: PictureAge,
