@@ -10,6 +10,7 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::ledger::PictureLedger;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
@@ -598,19 +599,8 @@ impl Sim {
         );
         let mut out = Vec::new();
         let mut push = |kind| out.push(Event { tick: t, kind });
-        for (i, &(old, new)) in renames.iter().enumerate() {
-            // The survivor's number at the end of the step, through the step's later renames.
-            let last = renames[i + 1..]
-                .iter()
-                .fold(new, |id, &(o, n)| if o == id { n } else { id });
-            let number = ledger.number(last).unwrap_or(0);
-            let retired = ledger.retired().get(i).copied().flatten();
-            push(EventKind::TrackRenamed {
-                old,
-                new,
-                number,
-                retired,
-            });
+        for kind in rename_events(renames, ledger) {
+            push(kind);
         }
         let has = |id: &TrackId| picture.binary_search_by(|t| t.id.cmp(id)).is_ok();
         for id in &self.picture_before {
@@ -655,6 +645,27 @@ impl Sim {
         }
         self.events.extend(out);
     }
+}
+
+/// The timeline's `TrackRenamed` events for one station step, from its identity changes in order
+/// (`picture_renames`) and the ledger after the step. Each names the number its survivor holds at
+/// the end of the step, followed through the step's later renames (a chain `A → B`, `B → C` names
+/// C's number on both events), and the number a merge retired. Presentation only.
+fn rename_events(
+    renames: &[(TrackId, TrackId)],
+    ledger: &PictureLedger,
+) -> impl Iterator<Item = EventKind> {
+    renames.iter().enumerate().map(|(i, &(old, new))| {
+        let last = renames[i + 1..]
+            .iter()
+            .fold(new, |id, &(o, n)| if o == id { n } else { id });
+        EventKind::TrackRenamed {
+            old,
+            new,
+            number: ledger.number(last).unwrap_or(0),
+            retired: ledger.retired().get(i).copied().flatten(),
+        }
+    })
 }
 
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
@@ -711,6 +722,8 @@ pub struct DroneInfo {
     pub footprint: Vec<u32>,
     /// Each of its own tracks that links to an operator track (the custody links' rule,
     /// `operator_track_for`), with that track's station number: how the view names them (F38).
+    /// Station knowledge, not the drone's: for the Picture and Truth lenses only, never under View
+    /// as, where the drone's own names stand (M1.5b pre-flight M16).
     pub numbers: Vec<TrackNumber>,
 }
 
@@ -873,7 +886,6 @@ mod tests {
     use super::*;
     use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
-    use skein_autonomy::ledger::PictureLedger;
     use skein_autonomy::search::Coverage;
     use skein_model::geom::Vec2;
     use skein_model::msg::{PatrolArea, SlotId};
@@ -1573,6 +1585,51 @@ mod tests {
             renamed > 0 && numbered > 0,
             "renames {renamed}, numbered custody wins {numbered}"
         );
+    }
+
+    #[test]
+    fn a_rename_chain_names_the_survivors_number_at_the_end_of_the_step() {
+        // Review Minor 1: no chain happens in the test runs, so a fold that ignored the step's
+        // later renames would pass them; these steps pin it on a hand-built ledger.
+        use skein_autonomy::track::kf::Estimate;
+        let id = |seq| TrackId { origin: 1, seq };
+        let at = |t: TrackId| {
+            let est = Estimate {
+                x: [0.0; 4],
+                p: skein_model::linalg::diag([16.0, 16.0, 9.0, 9.0]),
+            };
+            Track::confirmed(t, est, 1)
+        };
+        // Each event's (number, retired).
+        let named =
+            |renames: &[(TrackId, TrackId)], l: &PictureLedger| -> Vec<(u32, Option<u32>)> {
+                rename_events(renames, l)
+                    .map(|k| match k {
+                        EventKind::TrackRenamed {
+                            number, retired, ..
+                        } => (number, retired),
+                        other => panic!("not a rename: {other:?}"),
+                    })
+                    .collect()
+            };
+        let (a, b, c, d, e) = (id(1), id(2), id(3), id(4), id(5));
+        // a (number 1) becomes b, then e, with c (number 2) renamed to d between the two links.
+        let mut l = PictureLedger::default();
+        l.update(1, &[at(a), at(c)], &[]);
+        let chain = [(a, b), (c, d), (b, e)];
+        l.update(2, &[at(d), at(e)], &chain);
+        assert_eq!((l.number(e), l.number(d)), (Some(1), Some(2)));
+        assert_eq!(named(&chain, &l), [(1, None), (2, None), (1, None)]);
+        // A chain ending in a merge: x (number 1) is older than a (number 2); a becomes b, then
+        // merges into x. Both events name the survivor's number, 1, not a's own 2, and the merge
+        // retires 2.
+        let x = TrackId { origin: 0, seq: 9 };
+        let mut l = PictureLedger::default();
+        l.update(1, &[at(x), at(a)], &[]);
+        assert_eq!((l.number(x), l.number(a)), (Some(1), Some(2)));
+        let merge = [(a, b), (b, x)];
+        l.update(2, &[at(x)], &merge);
+        assert_eq!(named(&merge, &l), [(1, None), (1, Some(2))]);
     }
 
     #[test]
