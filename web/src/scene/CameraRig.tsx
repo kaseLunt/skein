@@ -36,7 +36,7 @@ import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleCont
 import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
-import { FLY_MS, type FlyGoal, type Jacobian, flightScale, groundOffset, insetCentre, insetRect, stageTarget } from './flight';
+import { FLY_MS, type FlyGoal, aimAt, flightScale, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, stageTarget } from './flight';
 import { findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
 
@@ -71,14 +71,16 @@ export const flight = {
   goal: null as FlyGoal | null,
   start: 0,
   ms: 0,
-  /** Where the camera looked, and its scale, when the move began. */
+  /** Where the camera looked (its focus, and the focus's level), and its scale, when the move began. */
   fromE: 0,
   fromN: 0,
+  fromU: 0,
   fromMpp: 1,
   toMpp: 1,
-  /** A zoom's or a fit's ground point, fixed at its start. */
+  /** A zoom's or a fit's point, fixed at its start: the ground under the inset centre at the focus's level, or the tile's centre. */
   pointE: 0,
   pointN: 0,
+  pointU: 0,
   /** When the latest move ended (`performance.now()`), for the tests. */
   doneAt: 0,
 };
@@ -408,28 +410,6 @@ function showCamera(state: RootState, camera: THREE.OrthographicCamera | THREE.P
 }
 
 const P0 = new Vector3();
-const P1 = new Vector3();
-const P2 = new Vector3();
-
-/** Screen px per metre east and north at ground (e, n, u) through `camera` (matrices current). */
-function jacobianAt(camera: THREE.Camera, e: number, n: number, u: number, width: number, height: number): Jacobian {
-  P0.set(e, u, -n).project(camera);
-  P1.set(e + 1, u, -n).project(camera);
-  P2.set(e, u, -n - 1).project(camera);
-  const [sx, sy] = [width / 2, -height / 2];
-  return [(P1.x - P0.x) * sx, (P1.y - P0.y) * sy, (P2.x - P0.x) * sx, (P2.y - P0.y) * sy];
-}
-
-/**
- * How far, px, a point `u` m high stands on screen from the same ground point at the focus's level `level`, through
- * `camera`, times `scale`: its height's parallax, nothing looking straight down on the map, which the fly corrects for on
- * a tilted map and in 3D (pre-flight L8).
- */
-function parallax(camera: THREE.Camera, e: number, n: number, u: number, level: number, width: number, height: number, scale: number): { x: number; y: number } {
-  P0.set(e, u, -n).project(camera);
-  P1.set(e, level, -n).project(camera);
-  return { x: ((P0.x - P1.x) * width * scale) / 2, y: ((P1.y - P0.y) * height * scale) / 2 };
-}
 
 /** Where the goal stands now, and its height (NaN for a ground point); null once the selection has left the display frame. */
 function goalPoint(goal: FlyGoal): { e: number; n: number; u: number } | null {
@@ -448,7 +428,12 @@ function goalPoint(goal: FlyGoal): { e: number; n: number; u: number } | null {
   return t < 0 ? null : { e: c.tracks[o + TRACK.e], n: c.tracks[o + TRACK.n], u: c.tracks[o + TRACK.u] };
 }
 
-/** One frame of a fly (F35): begin one asked for, then ease toward the goal, re-read so a moving entity ends centred. */
+/**
+ * One frame of a fly (F35): begin one asked for, then ease toward the goal, re-read every frame so a moving entity ends
+ * centred. The frame's scale (and in 3D the focus's level) goes first; then the target that stands the goal at the inset
+ * centre at that scale (`aimAt`, exact on the map and in 3D: review I-2) is eased in from where the move began. A zoom
+ * holds its pivot at the inset centre every frame, so the ground there never drifts (review m-4).
+ */
 function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, width: number, height: number): void {
   // No move asked for or running: the frame costs nothing more (the frame loop allocates nothing).
   if (!flight.asked && !flight.goal) return;
@@ -456,16 +441,27 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
   camera.updateMatrixWorld();
   const onMap = camera === rig.ortho;
   const controls = onMap ? rig.map! : rig.orbit!;
+  const target = controls.target;
+  const ground = rig.tile!.ground;
   const mpp = onMap ? 1 / rig.ortho.zoom : mppAtDistance(rig.orbit!.getDistance(), height);
-  const [te, tn, u] = [controls.target.x, -controls.target.z, controls.target.y];
   const { dx, dy } = insetCentre(width, height, stageBounds);
   if (flight.asked) {
     const goal = flight.asked;
     const inset = insetRect(stageBounds);
     const tile = rig.tile!;
-    const fit = fitPose({ e: tile.center[0], n: -tile.center[2] }, tile.size, width, height, stageBounds, rig.maxMpp);
+    const centre = { e: tile.center[0], n: -tile.center[2] };
+    const fit = fitPose(centre, tile.size, width, height, stageBounds, rig.maxMpp);
     const drone = useStore.getState().selection?.kind === 'drone';
-    const here = groundOffset(jacobianAt(camera, te, tn, u, width, height), dx, dy);
+    const [te, tn] = [target.x, -target.z];
+    // A zoom holds the ground under the inset centre at the focus's level (that pixel's ray met there); a fit centres the
+    // tile at its ground.
+    const under = () => {
+      const at = groundAtPixel(camera, dx, dy, target.y, width, height);
+      if (at) return at;
+      const here = groundOffset(jacobianAt(camera, te, tn, target.y, width, height), dx, dy);
+      return { e: te + here.de, n: tn + here.dn };
+    };
+    const point = goal.kind === 'fit' ? centre : under();
     Object.assign(flight, {
       asked: null,
       goal,
@@ -473,37 +469,50 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
       ms: reducedMotion() ? 0 : FLY_MS,
       fromE: te,
       fromN: tn,
+      fromU: target.y,
       fromMpp: mpp,
       toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: rig.maxMpp }),
-      // A zoom holds the ground at the inset centre; a fit centres the tile.
-      pointE: goal.kind === 'fit' ? tile.center[0] : te + here.de,
-      pointN: goal.kind === 'fit' ? -tile.center[2] : tn + here.dn,
+      pointE: point.e,
+      pointN: point.n,
+      pointU: goal.kind === 'fit' ? ground.height(centre.e, centre.n) : target.y,
     });
   }
   if (!flight.goal) return;
-  const p = goalPoint(flight.goal);
+  const goal = flight.goal;
+  const p = goalPoint(goal);
   const t = flight.ms === 0 ? 1 : Math.min(1, (performance.now() - flight.start) / flight.ms);
   if (p) {
     const k = easeOutQuart(t);
-    // Screen px per metre at the end's scale: the camera's at the focus, scaled.
-    const scale = mpp / flight.toMpp;
-    const a = jacobianAt(camera, te, tn, u, width, height).map((v) => v * scale) as Jacobian;
-    const h = Number.isNaN(p.u) ? { x: 0, y: 0 } : parallax(camera, p.e, p.n, p.u, u, width, height, scale);
-    const to = stageTarget(p, a, dx - h.x, dy - h.y);
+    // The goal's own height: an entity's; a zoom's or a fit's fixed at its start; an area's or a ghost's ground.
+    const u = !Number.isNaN(p.u) ? p.u : goal.kind === 'zoom' || goal.kind === 'fit' ? flight.pointU : ground.height(p.e, p.n);
+    // This frame's scale, about the focus. In 3D the focus's level eases to the ground under the goal too, the camera rising
+    // with it, so a goal over a ridge never stands above the camera; the map looks down from far above, where the level
+    // shows nothing, and keeps it.
     const next = flight.fromMpp * (flight.toMpp / flight.fromMpp) ** k;
-    const de = flight.fromE + (to.e - flight.fromE) * k - te;
-    const dn = flight.fromN + (to.n - flight.fromN) * k - tn;
-    controls.target.x += de;
-    controls.target.z -= dn;
-    camera.position.x += de;
-    camera.position.z -= dn;
     if (onMap) {
       rig.ortho.zoom = 1 / next;
       rig.ortho.updateProjectionMatrix();
     } else {
-      P0.subVectors(camera.position, controls.target).multiplyScalar(next / mpp);
-      camera.position.copy(controls.target).add(P0);
+      if (goal.kind !== 'zoom') {
+        const lift = flight.fromU + (ground.height(p.e, p.n) - flight.fromU) * k - target.y;
+        target.y += lift;
+        camera.position.y += lift;
+      }
+      P0.subVectors(camera.position, target).multiplyScalar(next / mpp);
+      camera.position.copy(target).add(P0);
     }
+    camera.updateMatrixWorld();
+    // Where the camera must look, at this scale, for the goal to stand at the inset centre; at the focus's linearization
+    // for the frame where none exists (a goal above the camera).
+    const [te, tn] = [target.x, -target.z];
+    const to = aimAt(camera, { e: te, n: tn }, { e: p.e, n: p.n, u }, dx, dy, width, height) ?? stageTarget(p, jacobianAt(camera, te, tn, target.y, width, height), dx, dy);
+    const w = goal.kind === 'zoom' ? 1 : k;
+    const de = flight.fromE + (to.e - flight.fromE) * w - te;
+    const dn = flight.fromN + (to.n - flight.fromN) * w - tn;
+    target.x += de;
+    target.z -= dn;
+    camera.position.x += de;
+    camera.position.z -= dn;
     camera.updateMatrixWorld();
   }
   if (t === 1 || !p) {

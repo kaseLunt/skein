@@ -1,6 +1,7 @@
+import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
-import { FIT_INSET } from './cameraMath';
-import { MID_TIER_MPP, flightScale, groundOffset, insetCentre, stageTarget } from './flight';
+import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, TILT_3D, distanceForMpp } from './cameraMath';
+import { MID_TIER_MPP, aimAt, flightScale, groundAtPixel, groundOffset, insetCentre, jacobianAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -29,5 +30,89 @@ describe('flying the camera (design §5 F35)', () => {
     expect(flightScale({ kind: 'box', e0: 0, n0: 0, e1: 900, n1: 330 }, at)).toBe(1.25);
     expect(flightScale({ kind: 'fit' }, at)).toBe(15.4);
     expect([flightScale({ kind: 'zoom', factor: 2 }, at), flightScale({ kind: 'zoom', factor: 0.5 }, at)]).toEqual([10, 23]);
+  });
+});
+
+describe("the fly's solve: the inset centre's ray met at the goal's own height (F35; review I-2)", () => {
+  const [W, H] = [1552, 744];
+  /** The inset centre, px from the canvas's: the card open at 1600 px. */
+  const [dx, dy] = [-160, 16];
+
+  /** Stand `camera` `distance` from `target`, `polar` from straight up, turned `azimuth`, looking at it. */
+  function look(camera: PerspectiveCamera | OrthographicCamera, target: Vector3, distance: number, polar: number, azimuth: number): void {
+    camera.position.setFromSphericalCoords(distance, polar, azimuth).add(target);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+  }
+
+  /** Move the camera with its target over the ground to `to`, as a fly does. */
+  function shift(camera: PerspectiveCamera | OrthographicCamera, target: Vector3, to: { e: number; n: number }): void {
+    const [de, dn] = [to.e - target.x, to.n + target.z];
+    target.x += de;
+    target.z -= dn;
+    camera.position.x += de;
+    camera.position.z -= dn;
+    camera.updateMatrixWorld();
+  }
+
+  test("in 3D at 0.96 m/px, a drone 120 m up stands at the inset centre in one step, where the focus's linearization settles tens of px off", () => {
+    const fresh = () => {
+      const camera = new PerspectiveCamera(FOV_DEG, W / H, PERSP_NEAR_M, 200_000);
+      const target = new Vector3(0, 0, 0);
+      look(camera, target, distanceForMpp(0.96, H), TILT_3D, 0.3);
+      return { camera, target };
+    };
+    const goal = { e: 700, n: 500, u: 120 };
+    const miss = (camera: PerspectiveCamera) => {
+      const s = screenOffset(camera, goal.e, goal.n, goal.u, W, H)!;
+      return Math.hypot(s.x - dx, s.y - dy);
+    };
+    const { camera, target } = fresh();
+    expect(miss(camera)).toBeGreaterThan(500);
+    shift(camera, target, aimAt(camera, { e: target.x, n: -target.z }, goal, dx, dy, W, H)!);
+    expect(miss(camera)).toBeLessThan(1e-6);
+    // The solve this replaces: linearized at the focus, the goal taken at the focus's level. Re-solved, it settles there.
+    const old = fresh();
+    for (let i = 0; i < 3; i++) shift(old.camera, old.target, stageTarget(goal, jacobianAt(old.camera, old.target.x, -old.target.z, old.target.y, W, H), dx, dy));
+    expect(miss(old.camera)).toBeGreaterThan(20);
+  });
+
+  test("on a tilted, turned map (orthographic, so affine) one step is exact, the goal's height included", () => {
+    const camera = new OrthographicCamera(-W / 2, W / 2, H / 2, -H / 2, 100, 2 * MAP_HEIGHT_M);
+    camera.zoom = 1 / 7.7;
+    camera.updateProjectionMatrix();
+    const target = new Vector3(5000, 300, -5000);
+    look(camera, target, MAP_HEIGHT_M, Math.PI / 6, 0.8);
+    const goal = { e: 9100, n: 2600, u: 650 };
+    shift(camera, target, aimAt(camera, { e: target.x, n: -target.z }, goal, dx, dy, W, H)!);
+    const s = screenOffset(camera, goal.e, goal.n, goal.u, W, H)!;
+    expect(Math.hypot(s.x - dx, s.y - dy)).toBeLessThan(1e-6);
+  });
+
+  test('a goal behind a perspective camera, which has no screen offset, is solved in one step too; one above the camera, looking down, has none', () => {
+    const camera = new PerspectiveCamera(FOV_DEG, W / H, PERSP_NEAR_M, 200_000);
+    const target = new Vector3(0, 0, 0);
+    look(camera, target, 900, TILT_3D, 0);
+    // The camera stands about 740 m south of the target (three.js +z) and 516 m up; this goal stands 2 km south, behind it.
+    const behind = { e: 0, n: -2000, u: 60 };
+    expect(screenOffset(camera, behind.e, behind.n, behind.u, W, H)).toBeNull();
+    shift(camera, target, aimAt(camera, { e: 0, n: 0 }, behind, dx, dy, W, H)!);
+    const s = screenOffset(camera, behind.e, behind.n, behind.u, W, H)!;
+    expect(Math.hypot(s.x - dx, s.y - dy)).toBeLessThan(1e-6);
+    // A goal above the camera cannot stand below the horizon at any place of it: the caller solves at the focus.
+    expect(aimAt(camera, { e: target.x, n: -target.z }, { e: 0, n: 0, u: 900 }, dx, dy, W, H)).toBeNull();
+  });
+
+  test("a zoom's pivot is the ground under the inset centre: the pixel's ray met at the focus's level", () => {
+    const camera = new PerspectiveCamera(FOV_DEG, W / H, PERSP_NEAR_M, 200_000);
+    const target = new Vector3(100, 40, -200);
+    look(camera, target, 1500, TILT_3D, -0.4);
+    const round = (v: number) => Math.round(v * 1e6) / 1e6;
+    const pivot = groundAtPixel(camera, dx, dy, 40, W, H)!;
+    const s = screenOffset(camera, pivot.e, pivot.n, 40, W, H)!;
+    expect([round(s.x), round(s.y)]).toEqual([dx, dy]);
+    // The canvas's centre is the target itself.
+    const centre = groundAtPixel(camera, 0, 0, 40, W, H)!;
+    expect([round(centre.e), round(centre.n)]).toEqual([100, 200]);
   });
 });

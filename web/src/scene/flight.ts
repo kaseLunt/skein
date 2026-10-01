@@ -1,3 +1,4 @@
+import { type Camera, type PerspectiveCamera, Vector3 } from 'three';
 import { tierOf } from '../ui/labels';
 import type { StageRect } from '../ui/layout';
 import { FIT_INSET } from './cameraMath';
@@ -61,4 +62,62 @@ export function flightScale(
     case 'zoom':
       return clamp(at.mpp / goal.factor);
   }
+}
+
+const V0 = new Vector3();
+const V1 = new Vector3();
+const V2 = new Vector3();
+
+/** Screen px per metre east and north at (e, n, u) through `camera` (its matrices current). */
+export function jacobianAt(camera: Camera, e: number, n: number, u: number, width: number, height: number): Jacobian {
+  V0.set(e, u, -n).project(camera);
+  V1.set(e + 1, u, -n).project(camera);
+  V2.set(e, u, -n - 1).project(camera);
+  const [sx, sy] = [width / 2, -height / 2];
+  return [(V1.x - V0.x) * sx, (V1.y - V0.y) * sy, (V2.x - V0.x) * sx, (V2.y - V0.y) * sy];
+}
+
+/**
+ * Where (e, n, u) stands on screen through `camera` (matrices current), px from the canvas's centre; null behind a
+ * perspective camera, where the projection is mirrored through the centre.
+ */
+export function screenOffset(camera: Camera, e: number, n: number, u: number, width: number, height: number): { x: number; y: number } | null {
+  V0.set(e, u, -n);
+  if ((camera as PerspectiveCamera).isPerspectiveCamera && V1.copy(V0).applyMatrix4(camera.matrixWorldInverse).z >= 0) return null;
+  V0.project(camera);
+  return { x: (V0.x * width) / 2, y: (-V0.y * height) / 2 };
+}
+
+/**
+ * A fly's solve (F35; review I-2): where the camera must look, moved over the ground with its target (its height, heading
+ * and lens kept), for `goal` (at its own height) to stand (dx, dy) px from the canvas's centre. Translating the camera
+ * slides every pixel's ray with it, so the goal stands on that pixel exactly when the camera moves by the goal less the
+ * point where the pixel's ray now meets the goal's height (`groundAtPixel`): one step, exact on the map and in 3D, a goal
+ * behind the camera included. Null where that ray never meets the goal's height in front of the camera (a goal above
+ * the camera, looking down), which the caller solves at the focus for that frame.
+ */
+export function aimAt(
+  camera: Camera,
+  target: { e: number; n: number },
+  goal: { e: number; n: number; u: number },
+  dx: number,
+  dy: number,
+  width: number,
+  height: number,
+): { e: number; n: number } | null {
+  const at = groundAtPixel(camera, dx, dy, goal.u, width, height);
+  return at && { e: target.e + goal.e - at.e, n: target.n + goal.n - at.n };
+}
+
+/**
+ * The ground at height `level` under the pixel (x, y), px from the canvas's centre, through `camera`: the pixel's ray met
+ * at that level (a zoom's pivot, F16). Null where the ray never meets it in front of the camera (above the horizon).
+ */
+export function groundAtPixel(camera: Camera, x: number, y: number, level: number, width: number, height: number): { e: number; n: number } | null {
+  const [nx, ny] = [(2 * x) / width, (-2 * y) / height];
+  V0.set(nx, ny, -1).unproject(camera);
+  V1.set(nx, ny, 1).unproject(camera);
+  const f = (level - V0.y) / (V1.y - V0.y);
+  if (!Number.isFinite(f) || f < 0) return null;
+  return { e: V0.x + (V1.x - V0.x) * f, n: -(V0.z + (V1.z - V0.z) * f) };
 }
