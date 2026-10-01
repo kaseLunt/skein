@@ -35,15 +35,16 @@ export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario:
 /**
  * A panel's rows (design §4.8), read from display frame `c`, which the lens filled (`frameCache`), so the lenses drive them
  * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks (under View as
- * `trackModel` reads none); its clearance guards mark the drones the frame holds (under View as the drone alone); the areas
- * are those the lens draws (`stageAreas`: under View as the drone's own copy of the intent). The store's part is typed to
- * what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16); `viewLens.test.ts` poisons the
- * rest, through this function, in every lens.
+ * `trackModel` reads none); its clearance guards mark the drones in Picture and Truth, and none under View as: the engine
+ * logs a guard from the world's kinematics, and the drone's query holds none (review I-1; a drone-side source waits for
+ * M2a's heartbeat). The areas are those the lens draws (`stageAreas`: under View as the drone's own copy of the intent).
+ * The store's part is typed to what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16);
+ * `viewLens.test.ts` poisons the rest, through this function, in every lens.
  */
 export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache): ListModel {
   const tick = s.curr?.tick ?? 0;
   if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles);
-  if (panel === 'drones') return droneModel(c, s.events, tick, session.tickHz);
+  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
   return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
 }
 

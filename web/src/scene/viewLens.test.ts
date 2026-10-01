@@ -252,7 +252,8 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
  * The lists' information boundary (F37; build notes §7; M2 §10): every row of the three lists comes through `modelOf`, the
  * one path the list slot reads, from the display frame the lens filled and from the store as the lens allows. Besides
  * the poisoned frame layers, the station's log numbers the drone's own track 5.1 (T777) and its 777.1 (T778), holds a
- * watch area the drone has not heard of, and hears teammates' clearance guards; the operator has an area pending.
+ * watch area the drone has not heard of, and logs a clearance guard for every drone, the viewed one's included; the
+ * operator has an area pending.
  */
 describe('the lists show only what the lens knows (F37; build notes §7, M2 §10)', () => {
   const area = (name: string, e0: number): MissionArea => ({ name, priority: 2, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
@@ -283,19 +284,21 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // No sentinel, no station number (a T name) and no vehicle (a V) in any field of any row.
     expect(JSON.stringify([tracks, drones, areas])).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}|"V\d/);
     // What they hold instead. Its own tracks by its own names, and who it knows claims them. Itself alone, at its
-    // navigation solution, holding its own track by its own name, with its own guard (it fired it): no teammate, whose
-    // place and guards are the station's. The scenario's areas and its own copy of the operator's, with itself inside.
+    // navigation solution, holding its own track by its own name: no teammate, whose place is the station's. No guard,
+    // its own in the log included: the engine logs a guard from the world's kinematics, and the drone's query holds none
+    // (review I-1). The scenario's areas and its own copy of the operator's, with itself inside.
     expect(rowsOf(tracks)).toEqual([['Known to D2', ['D2·#7 claimed by D9 0 s', 'D5·#1 claimed by D2 0 s']]]);
-    expect(rowsOf(drones)).toEqual([['Needs attention', ['D2 guard 0 s ago · holding D5·#1 800 m']]]);
+    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m']]]);
     expect(drones.count).toBe(1);
     expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
   });
 
   test('the View-as check is not vacuous: in Picture the station\'s knowledge reaches the rows', () => {
     const text = JSON.stringify(lists('picture', heard));
-    // The station's numbers, its fleet picture, its log's watch area and the operator's pending one.
+    // The station's numbers, its fleet picture, its log's guards, its log's watch area and the operator's pending one.
     expect(text).toMatch(/\bT\d{3}/);
     expect(text).toMatch(/"name":"D3"/);
+    expect(text).toMatch(/"status":"guard 0 s ago · /);
     expect(text).toMatch(/777 station log/);
     expect(text).toMatch(/778 pending/);
   });

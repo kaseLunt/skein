@@ -178,7 +178,9 @@ export const GUARD_WINDOW_S = 60;
  * ground. The task names the track the drone's link reaches by the one holder rule (`holdingOf`), by the frame's station
  * number, or by its own identity where the frame has none: under View as always, since the View-as frame numbers nothing
  * (M16). Under View as the frame holds the viewed drone alone, so the list is its own record: its place, activity and
- * claim from its query, and its own guards (it fired them); no teammate, whose place is the station's knowledge.
+ * claim from its query; no teammate, whose place is the station's knowledge. `events` is the operator's log, whose guards
+ * come from the world's kinematics: the list slot passes none under View as, since the drone's query holds no guard
+ * (`modelOf`, review I-1).
  */
 export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: number): ListModel {
   // Each drone's latest guard at or before the tick shown, within the window: the log is in tick order, read from its end.
