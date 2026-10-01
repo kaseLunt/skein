@@ -10,6 +10,7 @@ import { ChosenEarlierIcon, ChosenIcon } from './icons';
 import { FIGURE_HZ } from './rates';
 import { type Choice, type WhyRow, agoText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
+import { droneCardNames } from './trackNames';
 import { useSampled } from './useSampled';
 
 const CHIP: Record<Activity, string> = {
@@ -51,7 +52,8 @@ function OptionRow({ row, choice, best }: { row: WhyRow; choice: Choice; best: n
  * then the rest best first, and apart those another drone holds (`whyRows`, cold visitor #3); the
  * claims it knows; and its filter's NIS since
  * the selection. The activity is the drone's own record, drone state rather than station
- * knowledge (plan departure 5). Figures change at the query's 2 Hz.
+ * knowledge (plan departure 5). Its tracks are named by the station number each links to (F38),
+ * and under View as by the drone's own identities alone (M16). Figures change at the query's 2 Hz.
  */
 export function DronePanel({ id }: { id: number }) {
   // The query only at the tick it answers for (`usableInfo`); after a seek, "asking…" until it lands.
@@ -60,7 +62,7 @@ export function DronePanel({ id }: { id: number }) {
   const session = useStore((s) => s.session)!;
   const showFootprint = useStore((s) => s.showFootprint);
   const toggleFootprint = useStore((s) => s.toggleFootprint);
-  // The View-as stage draws the drone query alone, so no footprint there to show.
+  // The View-as stage draws the drone query alone, so no footprint there to show, and no station number to name a track.
   const viewing = useStore((s) => s.lens === 'view');
   // The tick and the event log at 2 Hz: a frame carrying events does not re-render the panel.
   const tick = useSampled(() => useStore.getState().curr?.tick ?? 0, FIGURE_HZ);
@@ -76,12 +78,13 @@ export function DronePanel({ id }: { id: number }) {
     );
   }
   const r = info.record;
-  const choice = choiceOf(r);
+  const name = droneCardNames(viewing, info);
+  const choice = choiceOf(r, name);
   const where = (cell: number) => areaAt(areas, cellCenter(cell, session.search)) ?? `cell ${cell}`;
   const best = Math.max(1e-9, ...r.alternatives.map(scoreOf));
   const speed = speedText(info);
   const place = { where, center: (cell: number) => cellCenter(cell, session.search), from: { e: info.pos.e, n: info.pos.n } };
-  const { options, held } = whyRows(r, id, choice, place);
+  const { options, held } = whyRows(r, id, choice, place, name);
   return (
     <>
       <header className="panel-head">
@@ -91,7 +94,7 @@ export function DronePanel({ id }: { id: number }) {
         </span>
       </header>
       <p className="facts">
-        {r.slot && <span>{slotName(r.slot)}</span>}
+        {r.slot && <span>{slotName(r.slot, name)}</span>}
         <span>{Math.round(info.agl)} m AGL</span>
         <span data-testid="speed" title={speed.title ?? undefined}>
           {speed.text}
@@ -100,7 +103,7 @@ export function DronePanel({ id }: { id: number }) {
       <section>
         <h3>Why?</h3>
         <p data-testid="reason">
-          {reasonText(r.reason, r.activity)}{' '}
+          {reasonText(r.reason, r.activity, name)}{' '}
           <span className="muted">
             · {agoText((tick - r.last_change_tick) / session.tickHz)} ({formatClock(r.last_change_tick, session.tickHz)})
           </span>
@@ -140,7 +143,7 @@ export function DronePanel({ id }: { id: number }) {
           <ul className="claims">
             {r.claims.map((c, i) => (
               <li key={i}>
-                {c.slot ? slotName(c.slot) : 'no slot'} → D{c.holder} · bid {c.bid.toFixed(2)}
+                {c.slot ? slotName(c.slot, name) : 'no slot'} → D{c.holder} · bid {c.bid.toFixed(2)}
               </li>
             ))}
           </ul>

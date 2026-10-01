@@ -10,10 +10,10 @@ import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS } from '../src/ui/rates';
-import { THUMB_PX, markOf, stripX, tipLeft } from '../src/ui/timelineMath';
+import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, droneAt, furnitureProblems, labelsOutside, openGround } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -136,6 +136,19 @@ async function platformFonts(page: Page, selector: string): Promise<string[]> {
   const { fonts } = await cdp.send('CSS.getPlatformFontsForNode', { nodeId });
   await cdp.detach();
   return fonts.map((f) => f.familyName);
+}
+
+/** Valley Watch, seed 1, at `width × height` (1600 × 900 by default), paused at T+05:10, drawn. */
+async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/?lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await framesSettled(page);
 }
 
 declare global {
@@ -351,10 +364,11 @@ test("the strip's hover tip and the jump notice never show together in their sha
   await page.evaluate(() => {
     const s = window.__skeinStore;
     const end = s.getState().session!.durationTicks;
-    s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } }] });
+    s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }] });
   });
   const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX));
-  await expect(tip).toHaveText(/ · T99\.99 confirmed$/);
+  // Named by its station number (F38).
+  await expect(tip).toHaveText(/ · T099 confirmed$/);
   expect(last.meets).toEqual([]);
   expect(Math.abs(last.right - last.strip)).toBeLessThanOrEqual(1);
 });
@@ -400,7 +414,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
-    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
+    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } };
     s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
@@ -780,7 +794,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
         close,
         hiddenHigh: layer.dataset.hiddenHigh,
         tier: layer.dataset.tier,
-        tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
+        // Named by station number (F38): `T039`.
+        tracks: texts.filter((t) => /^T\d{3,}/.test(t)).length,
         badges: texts.filter((t) => /searching|custody/.test(t)).length,
         ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
@@ -1196,7 +1211,8 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, trackPriorityInput({ origin: 999, seq: 999 }, true));
   expect(gone).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped');
+  // A station identity the log never numbered reads as its own, never as the engine's `T999.999` (F38, H5).
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped');
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
@@ -2152,7 +2168,7 @@ test('a neutral notice keeps to one line up to the visible stage less 32 px, the
   const oneLine = 18 + 2 * 8;
   // A long refusal in the engine's words: wider than half the visible stage, where the pill once wrapped, yet one line.
   await page.evaluate(() =>
-    window.__skeinStore.getState().showToast('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped'),
+    window.__skeinStore.getState().showToast('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped'),
   );
   await expect(toast).toBeVisible();
   const long = (await toast.boundingBox())!;
@@ -2849,4 +2865,36 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   await expect.poll(ground, FRAME_WAIT).toBeGreaterThan(bare + 8);
   expect(await framesDrawn(page)).toBeGreaterThan(before);
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
+});
+
+test('the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2)', async ({ page }) => {
+  // (est.) 12 s here: the load, one seek, then a card and a jump in a paused scene.
+  test.setTimeout(onCi(ciTimeout(12_000)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const release = await holdNotices(page);
+  const first = await page.evaluate(
+    ([stride, at]) => {
+      const t = window.__skeinStore.getState().curr!.tracks;
+      const numbers = Array.from({ length: t.length / stride }, (_, i) => t[i * stride + at.number]);
+      return { numbers, origin: t[at.origin], seq: t[at.seq] };
+    },
+    [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
+  );
+  expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
+  const labels = page.locator(`.label[data-key^="${keyPrefix('track')}"]:not([hidden])`);
+  await expect.poll(() => labels.count(), poll).toBeGreaterThan(0);
+  for (const text of await labels.allTextContents()) expect(text).toMatch(/^T\d{3,}/);
+  await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
+  await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
+  // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
+  // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
+  const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
+  const to = prevEvent(events, 3100, 10);
+  expect(to).not.toBeNull();
+  await page.keyboard.press('[');
+  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10), poll);
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
+  await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
+  await release();
 });

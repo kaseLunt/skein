@@ -6,6 +6,7 @@ import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { FIGURE_HZ } from './rates';
 import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX, tipLeft } from './timelineMath';
+import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
 /** The strip's height and each mark's, CSS px. */
@@ -140,7 +141,9 @@ export function EventStrip() {
         const h = hit(e);
         if (!h) setTip(null);
         else if (h.event.tick !== tip?.tick || h.x !== tip.x) {
-          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event)}` });
+          // Its track by station number, from the log the hover read (F38).
+          const at = numberIndex(useStore.getState().events).at;
+          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event, at)}` });
         }
       }}
       onMouseLeave={() => setTip(null)}

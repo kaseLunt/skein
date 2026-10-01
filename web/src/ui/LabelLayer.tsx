@@ -7,6 +7,7 @@ import { requestFrame } from '../scene/demand';
 import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
+import { frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
 import { DIM, trackColorInto } from '../scene/palette';
@@ -69,9 +70,14 @@ export interface LabelState {
   /** Each label's priority before the selection dims it, and 1 where it is dimmed. */
   base: Float32Array;
   dim: Uint8Array;
-  /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge). */
+  /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge), and at once for a new lens. */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
+  /**
+   * The lens the cached texts were made for (`collectLabels`' `drawn`): a track's text depends on its station number,
+   * which View as never shows, so a switch drops them (M4).
+   */
+  drawn: string;
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
@@ -115,6 +121,7 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     dim: new Uint8Array(MAX_LABELS),
     cache: new Map(),
     refreshedAt: -Infinity,
+    drawn: '',
     measure,
     memory: new SlotMemory(),
     dropped: 0,
@@ -234,14 +241,29 @@ const EVERYWHERE: StageRect = { left: -Infinity, top: -Infinity, right: Infinity
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7). Symbols under a docked panel, outside `inside`,
- * are out of sight: neither obstacles nor labelled. Allocates nothing but the texts it makes on a
- * tick or for a new label.
+ * change at most twice a second (spec §9 rule 7); `drawn` names the lens the marks were drawn for
+ * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
+ * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
+ * neither obstacles nor labelled. Allocates nothing but the texts it makes on a tick or for a new label.
  */
-export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, now: number, width: number, height: number, inside: StageRect = EVERYWHERE): void {
+export function collectLabels(
+  st: LabelState,
+  m: Marks,
+  tier: Tier,
+  f: Focus,
+  now: number,
+  width: number,
+  height: number,
+  inside: StageRect = EVERYWHERE,
+  drawn = '',
+): void {
   const b = st.b;
   const selection = f.selection;
   const focused = selection !== null;
+  if (drawn !== st.drawn) {
+    st.drawn = drawn;
+    st.cache.clear();
+  }
   if (now - st.refreshedAt >= FIGURE_MS) {
     st.refreshedAt = now;
     st.cache.clear();
@@ -281,7 +303,7 @@ export function collectLabels(st: LabelState, m: Marks, tier: Tier, f: Focus, no
       let text = st.cache.get(key);
       if (!text) {
         const flags = m.state[k];
-        text = trackLabel(a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
+        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
         st.cache.set(key, text);
       }
       // At the far tier only the tracks that need the operator keep a label.
@@ -875,6 +897,11 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     // The furniture that comes, goes or resizes with no change to the store behind it (the draw popover and its banner, the
     // probe's pill) still gets a frame: the canvas renders on demand (Task 8b).
     const unwatch = stage ? watchChrome(stage, requestFrame) : () => {};
+    // The lens the display frame was filled for (`frameCache.lens`, M3), as `collectLabels`' `drawn` (M4): its words made
+    // again only when it changes, so a frame allocates none.
+    let drawnLens: string | null = null;
+    let drawnDrone: number | null = null;
+    let drawn = '';
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
@@ -894,7 +921,11 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds);
+      if (frameCache.lens !== drawnLens || frameCache.viewDrone !== drawnDrone) {
+        [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
+        drawn = `${drawnLens}:${drawnDrone}`;
+      }
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);

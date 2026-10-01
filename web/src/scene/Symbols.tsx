@@ -135,12 +135,12 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
     const n = c.tracks[o + TRACK.n];
     const u = c.tracks[o + TRACK.u] + LIFT_M;
     const held = s.held[i] === 1;
-    // The label layer reads the flags and the age from the mark.
+    // The label layer reads the flags, the age and the station number (F38; 0 under View as) from the mark.
     const flags = (held ? TRACK_HELD : 0) | (c.tracks[o + TRACK.high] === 1 ? TRACK_HIGH : 0);
     const cell = trackCellAt(c, i, held);
     const origin = c.tracks[o + TRACK.origin];
     const seq = c.tracks[o + TRACK.seq];
-    w.put(e, u, -n, cell, s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age);
+    w.put(e, u, -n, cell, s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age, c.tracks[o + TRACK.number]);
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its

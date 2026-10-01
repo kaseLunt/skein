@@ -1,5 +1,6 @@
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
+import { type NumberAt, numberIndex, numberName, trackName } from './trackNames';
 
 /*
  * The timeline's events (spec §7.5): which events get a mark on the strip and what each stands for,
@@ -86,28 +87,42 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
  * The notice for a jump to `tick` (previous or next event, C6): `Jumped to`, the time and the first
  * marked event there, and how many more share the tick. The prefix keeps it from reading as the
  * strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
+ * Its tracks are named by station number, from the log's (`numberIndex`).
  */
 export function jumpNotice(events: SimEvent[], tick: number, tickHz: number): string {
   const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
   if (at.length === 0) return `Jumped to ${formatClock(tick, tickHz)}`;
   const more = at.length > 1 ? ` (and ${at.length - 1} more)` : '';
-  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0])}${more}`;
+  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at)}${more}`;
 }
 
-/** One line describing an event for the strip's tooltip. */
-export function describe(e: SimEvent): string {
+/**
+ * One line describing an event for the strip's tooltip, naming a track as the operator does (F38): a track event's by
+ * the number it carries (none for a drone's own track: its own identity), a priority input's by the number `at` gives
+ * its track at the input's tick. A rename says what became of the number; the fused identity stays the track card's
+ * Origin fact (M6).
+ */
+export function describe(e: SimEvent, at: NumberAt): string {
   const k = e.kind;
-  const t = (id: { origin: number; seq: number }) => `T${id.origin}.${id.seq}`;
-  if ('TrackConfirmed' in k) return `${t(k.TrackConfirmed.track)} confirmed`;
-  if ('TrackDropped' in k) return `${t(k.TrackDropped.track)} dropped`;
-  if ('Custody' in k) return k.Custody.from === null ? `D${k.Custody.drone} took ${t(k.Custody.track)}` : `D${k.Custody.from} → D${k.Custody.drone} · ${t(k.Custody.track)}`;
+  if ('TrackConfirmed' in k) return `${trackName(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
+  if ('TrackDropped' in k) return `${trackName(k.TrackDropped.track, k.TrackDropped.number)} dropped`;
+  if ('Custody' in k) {
+    const { drone, from, track, number } = k.Custody;
+    return from === null ? `D${drone} took ${trackName(track, number)}` : `D${from} → D${drone} · ${trackName(track, number)}`;
+  }
   if ('OperatorInput' in k) {
     const i = k.OperatorInput;
     if ('AddWatchArea' in i) return `Watch area: ${i.AddWatchArea.name}`;
-    if ('SetTrackPriority' in i) return `${t(i.SetTrackPriority.track)} ${i.SetTrackPriority.high ? 'set to' : 'cleared from'} high priority`;
+    if ('SetTrackPriority' in i) {
+      const { track, high } = i.SetTrackPriority;
+      return `${trackName(track, at(track, e.tick))} ${high ? 'set to' : 'cleared from'} high priority`;
+    }
     return 'Patrol area';
   }
-  if ('TrackRenamed' in k) return `${t(k.TrackRenamed.old)} is now ${t(k.TrackRenamed.new)}`;
+  if ('TrackRenamed' in k) {
+    const r = k.TrackRenamed;
+    return r.retired === null ? `${numberName(r.number)} took a new identity` : `${numberName(r.retired)} merged into ${numberName(r.number)}`;
+  }
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }
 

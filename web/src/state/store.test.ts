@@ -391,6 +391,17 @@ describe('the store', () => {
     expect(useStore.getState().toast).toBe('High priority refused: no simulation is loaded');
   });
 
+  test('a refused priority names its track as the operator does: the station number the log gave it, or its own identity (F38)', async () => {
+    const s = useStore.getState();
+    const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))), events: [], curr: frame(3100, []) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: D2·#3 is not in the operator picture; it may have been renamed or dropped');
+    useStore.setState({ events: [{ tick: 3000, kind: { TrackConfirmed: { track: { origin: 2, seq: 3 }, number: 39 } } }] });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+  });
+
   test('a branch discards the pending inputs it discards from the timeline; one not yet scheduled stays', async () => {
     const s = useStore.getState();
     useStore.setState({ transport: transportWith(() => Promise.resolve(3101)) });

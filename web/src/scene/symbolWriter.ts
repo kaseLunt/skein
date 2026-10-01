@@ -59,7 +59,7 @@ export class SymbolWriter {
   /**
    * Draw atlas cell `cell` at world (x, y, z) in `color` at opacity `alpha`. A symbol of `kind`
    * (not 0) is also recorded in the marks, identified by (a, b), with its cell and its label data
-   * (`state`, `value`: see `marks`). Beyond the capacity, nothing.
+   * (`state`, `value`, and a track's station number `num`: see `marks`). Beyond the capacity, nothing.
    */
   put(
     x: number,
@@ -73,6 +73,7 @@ export class SymbolWriter {
     b = 0,
     state = 0,
     value = 0,
+    num = 0,
   ): void {
     const k = this.count;
     if (k >= this.capacity) return;
@@ -92,6 +93,7 @@ export class SymbolWriter {
     m.cell[i] = cell;
     m.state[i] = state;
     m.value[i] = value;
+    m.num[i] = num;
     m.x[i] = ((v.x + 1) / 2) * this.width;
     m.y[i] = ((1 - v.y) / 2) * this.height;
     m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;

@@ -29,6 +29,8 @@ export function newMarks() {
     state: new Uint8Array(MAX_MARKS),
     /** A drone's height above ground, m; a track's age, s. */
     value: new Float32Array(MAX_MARKS),
+    /** A track's station number, which names its label (F38); 0 for none (under View as) and for every other mark. */
+    num: new Float64Array(MAX_MARKS),
   };
 }
 

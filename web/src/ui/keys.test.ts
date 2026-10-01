@@ -68,12 +68,19 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ selection: null, toast: null });
     press('h');
     expect(useStore.getState().toast).toBe('High priority needs a selected track');
-    // A track the picture no longer holds at this tick: nothing sent, and the notice names it.
+    // A track the picture no longer holds at this tick: nothing sent, and the notice names it, by its own identity while
+    // the log has numbered it nothing.
     useStore.setState({ selection: { kind: 'track', origin: 9, seq: 9 }, toast: null });
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
     // In the operator's words: the time shown, not a tick (#10).
-    expect(useStore.getState().toast).toBe('High priority refused: T9.9 is not in the operator picture at the time shown');
+    expect(useStore.getState().toast).toBe('High priority refused: D9·#9 is not in the operator picture at the time shown');
+    // Once the log has given it a station number, by that number (F38).
+    const confirmed: SimEvent = { tick: 3000, kind: { TrackConfirmed: { track: { origin: 9, seq: 9 }, number: 9 } } };
+    useStore.setState({ events: [confirmed], toast: null });
+    press('h');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().toast).toBe('High priority refused: T009 is not in the operator picture at the time shown');
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
@@ -83,7 +90,7 @@ describe('the operator input keys (spec §7.5)', () => {
 });
 
 describe('the event keys say where they land, in the timeline, not over the stage (C6)', () => {
-  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: null } } }];
+  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: 3 } } }];
   beforeEach(() => {
     const session = { tickHz: 10, durationTicks: 12_000 } as unknown as SessionInfo;
     useStore.setState({ session, transport: null, curr: frameWith(100, false), seekTo: null, seekSince: null, events, horizon: 1000, toast: null, jumpNote: null });
@@ -93,7 +100,7 @@ describe('the event keys say where they land, in the timeline, not over the stag
   test('] jumps to the next event and says what it landed on in the jump line; the stage notice stays clear', () => {
     press(']');
     expect(useStore.getState().seekTo).toBe(400);
-    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
+    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T003');
     expect(useStore.getState().toast).toBeNull();
   });
 

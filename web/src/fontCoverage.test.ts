@@ -10,6 +10,7 @@ import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
 import { timeStateText, timeStateWords } from './ui/hudMath';
 import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
+import { numberName, ownName } from './ui/trackNames';
 import { readoutText, utmFrameOf } from './ui/mgrs';
 
 /*
@@ -226,13 +227,17 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       timeStateWords({ kind: 'replay', head: 4600 }, 10).head!,
       // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
       droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
-      trackLabel(12, 3, 0, true, false).line1,
+      trackLabel(39, 12, 3, 0, true, false).line1,
       ghostLabel(11).line1,
       newLabelState(() => 0).station.line1,
+      // A station number of four digits, and a node's own identity, a drone's and the ground station's (F38).
+      numberName(1204),
+      ownName({ origin: 12, seq: 26 }),
+      ownName({ origin: 0, seq: 5 }),
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T12.3', 'V12', 'GS']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T039', 'V12', 'GS', 'T1204', 'D12·#26', 'GS·#5']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));

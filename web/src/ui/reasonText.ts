@@ -1,19 +1,20 @@
-import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, Vec2 } from '../transport/types';
+import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, TrackId, Vec2 } from '../transport/types';
+import { ownName } from './trackNames';
 
 /*
  * The words of the "Why?" panel (spec §6.7, §7.4): each decision-record reason as a sentence, each
  * option as a row with its factors, and how the options stand against what the drone does now.
- * Pure, so every wording is unit-tested against the record's variants.
+ * Pure, so every wording is unit-tested against the record's variants. Each names a track as `name` does: the drone's
+ * own identity by default (`D12·#3`), or as its card names them (`droneCardNames`: the station number, `T039`, outside
+ * View as).
  */
 
-/** A drone's own name for a track: `T12.3` is origin drone 12, sequence 3. */
-export function trackName(slot: SlotId): string {
-  return `T${slot.track.origin}.${slot.track.seq}`;
-}
+/** How a sentence names a track. */
+export type TrackNamer = (id: TrackId) => string;
 
-/** A slot's name: the track, and `slot 1` for a high-priority track's second slot. */
-export function slotName(slot: SlotId): string {
-  return slot.index === 0 ? trackName(slot) : `${trackName(slot)} slot ${slot.index}`;
+/** A slot's name: the track's, and `slot 1` for a high-priority track's second slot. */
+export function slotName(slot: SlotId, name: TrackNamer = ownName): string {
+  return slot.index === 0 ? name(slot.track) : `${name(slot.track)} slot ${slot.index}`;
 }
 
 const sameSlot = (a: SlotId, b: SlotId) => a.index === b.index && a.track.origin === b.track.origin && a.track.seq === b.track.seq;
@@ -23,7 +24,7 @@ const sameSlot = (a: SlotId, b: SlotId) => a.index === b.index && a.track.origin
  * records the same `Outbid` whether the drone hands its slot over or lets it go straight away, and
  * keeps it as the reason while it searches, so only a drone handing over is said to be watching.
  */
-export function reasonText(r: Reason, activity: Activity): string {
+export function reasonText(r: Reason, activity: Activity, name: TrackNamer = ownName): string {
   if (typeof r === 'string') {
     switch (r) {
       case 'None':
@@ -45,7 +46,7 @@ export function reasonText(r: Reason, activity: Activity): string {
   if ('Won' in r) {
     const { slot, from } = r.Won;
     // No one else: a drone handing a slot over can take it back (make-before-break).
-    return from === null ? `Took custody of ${slotName(slot)}, which nobody else held` : `Took custody of ${slotName(slot)} from D${from}`;
+    return from === null ? `Took custody of ${slotName(slot, name)}, which nobody else held` : `Took custody of ${slotName(slot, name)} from D${from}`;
   }
   if ('Outbid' in r) {
     const { by, los_loss_s } = r.Outbid;
@@ -57,8 +58,8 @@ export function reasonText(r: Reason, activity: Activity): string {
     // Task 2 pinned it: a timed-out handover releases the slot rather than retaking it.
     return `D${r.HandoverTimedOut.to} never reported; the handover timed out, so it released the slot and returned to search`;
   }
-  if ('LeaseExpired' in r) return `Took ${slotName(r.LeaseExpired.slot)}, whose claim had lapsed`;
-  return `${slotName(r.SlotRetired.slot)} retired: its track is no longer high priority; back to search`;
+  if ('LeaseExpired' in r) return `Took ${slotName(r.LeaseExpired.slot, name)}, whose claim had lapsed`;
+  return `${slotName(r.SlotRetired.slot, name)} retired: its track is no longer high priority; back to search`;
 }
 
 /** How long ago, in whole seconds up to two minutes, then whole minutes. */
@@ -142,11 +143,11 @@ export function searchUrgency(s: SearchOption): number | null {
  * weight, named so rather than "priority": the areas display ranks, where P1 is the highest weight
  * (`priorityLabel`, cold visitor #11), and "priority 2.0" beside "P1" would read backwards.
  */
-export function alternativeText(alt: Alternative, where: (cell: number) => string): { what: string; factors: string } {
+export function alternativeText(alt: Alternative, where: (cell: number) => string, name: TrackNamer = ownName): { what: string; factors: string } {
   if ('Hold' in alt) {
     const h = alt.Hold;
     return {
-      what: `hold ${slotName(h.slot)}`,
+      what: `hold ${slotName(h.slot, name)}`,
       factors: `weight ${h.priority.toFixed(1)} × visibility ${h.visibility.toFixed(2)} × travel ${h.travel.toFixed(2)} × (1 + ${h.continuity.toFixed(2)})`,
     };
   }
@@ -176,7 +177,7 @@ export interface Choice {
  * than contradict itself. A custodian whose rebid scored 0 chose nothing this round (Task 3): no row
  * is marked, and the panel says so.
  */
-export function choiceOf(record: DecisionRecord): Choice {
+export function choiceOf(record: DecisionRecord, name: TrackNamer = ownName): Choice {
   const { chosen, alternatives, slot } = record;
   if (chosen === null || chosen >= alternatives.length) {
     return { index: null, current: true, note: alternatives.length === 0 ? 'No options weighed yet' : 'No option chosen this round' };
@@ -185,7 +186,7 @@ export function choiceOf(record: DecisionRecord): Choice {
   const held = 'Hold' in alt ? alt.Hold.slot : null;
   const agrees = held === null ? slot === null : slot !== null && sameSlot(held, slot);
   if (agrees) return { index: chosen, current: true, note: null };
-  return { index: chosen, current: false, note: `Changed since that round: it now holds ${slot ? slotName(slot) : 'no slot'}` };
+  return { index: chosen, current: false, note: `Changed since that round: it now holds ${slot ? slotName(slot, name) : 'no slot'}` };
 }
 
 /**
@@ -245,9 +246,15 @@ export interface CellPlace {
  * rows that would read the same, the same area, name what tells them apart: where the cell lies from
  * the drone and how stale it is (`search · Junction watch · 680 m N, 157 s stale`).
  */
-export function whyRows(record: DecisionRecord, me: number, choice: Choice, place: CellPlace): { options: WhyRow[]; held: WhyRow[] } {
+export function whyRows(
+  record: DecisionRecord,
+  me: number,
+  choice: Choice,
+  place: CellPlace,
+  name: TrackNamer = ownName,
+): { options: WhyRow[]; held: WhyRow[] } {
   const all: WhyRow[] = record.alternatives.map((alt, index) => {
-    const text = alternativeText(alt, place.where);
+    const text = alternativeText(alt, place.where, name);
     return { index, ...text, score: scoreOf(alt), chosen: index === choice.index, heldBy: heldBy(alt, record.claims, me) };
   });
   const alike = all.filter((row) => all.filter((r) => r.what === row.what).length > 1);

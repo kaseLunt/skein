@@ -4,6 +4,7 @@ import { decodeDroneInfo, decodeReason } from '../transport/decode';
 import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
 import { cellCenter } from '../scene/searchGrid';
 import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
+import { namesOf, ownName } from './trackNames';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
 
@@ -21,21 +22,36 @@ describe('reasonText', () => {
       'Took a new patrol area from the operator',
       'Its search cell was observed; chose the next',
       'Another cell outscored its goal by the switching margin; re-routed',
-      'Took custody of T12.3 from D7',
-      'Took custody of T12.3, which nobody else held',
+      'Took custody of D12·#3 from D7',
+      'Took custody of D12·#3, which nobody else held',
       'Outbid by D7: line of sight predicted lost in 14 s; watching until D7 reports',
       'Outbid by D7 on score; watching until D7 reports',
       'Handed over to D7; back to search',
       'D7 never reported; the handover timed out, so it released the slot and returned to search',
-      'Took T12.3, whose claim had lapsed',
+      'Took D12·#3, whose claim had lapsed',
       'Lost its track; back to search',
-      'T12.3 retired: its track is no longer high priority; back to search',
+      'D12·#3 retired: its track is no longer high priority; back to search',
     ]);
   });
 
   test('names a second slot', () => {
-    expect(slotName({ ...slot, index: 1 })).toBe('T12.3 slot 1');
-    expect(reasonText({ Won: { slot: { ...slot, index: 1 }, from: null } }, 'Custody')).toBe('Took custody of T12.3 slot 1, which nobody else held');
+    expect(slotName({ ...slot, index: 1 })).toBe('D12·#3 slot 1');
+    expect(reasonText({ Won: { slot: { ...slot, index: 1 }, from: null } }, 'Custody')).toBe('Took custody of D12·#3 slot 1, which nobody else held');
+  });
+
+  test("names a track by the namer it is given: the drone's own identity by default, or the station number its track links to (F38)", () => {
+    const station = namesOf({ numbers: [{ track: { origin: 12, seq: 3 }, number: 39 }] });
+    expect([slotName(slot), slotName(slot, ownName), slotName(slot, station), slotName({ ...slot, index: 1 }, station)]).toEqual([
+      'D12·#3',
+      'D12·#3',
+      'T039',
+      'T039 slot 1',
+    ]);
+    expect(reasonText({ Won: { slot, from: 7 } }, 'Custody', station)).toBe('Took custody of T039 from D7');
+    expect(reasonText({ LeaseExpired: { slot } }, 'Custody', station)).toBe('Took T039, whose claim had lapsed');
+    expect(reasonText({ SlotRetired: { slot } }, 'Search', station)).toBe('T039 retired: its track is no longer high priority; back to search');
+    // A track the station numbers nothing for keeps the drone's own identity.
+    expect(reasonText({ Won: { slot: { track: { origin: 4, seq: 1 }, index: 0 }, from: null } }, 'Custody', station)).toBe('Took custody of D4·#1, which nobody else held');
   });
 
   test('says an outbid drone is watching only while it hands over; one that let go is back to search (I2)', () => {
@@ -64,7 +80,8 @@ describe('alternatives: every row shows its factors (D12)', () => {
   test('a slot shows its factors, whose product is the score', () => {
     const hold = { slot, priority: 2, visibility: 0.8, travel: 0.9, continuity: 0.05, score: 1.512 };
     const row = alternativeText({ Hold: hold }, () => '');
-    expect(row).toEqual({ what: 'hold T12.3', factors: 'weight 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
+    expect(row).toEqual({ what: 'hold D12·#3', factors: 'weight 2.0 × visibility 0.80 × travel 0.90 × (1 + 0.05)' });
+    expect(alternativeText({ Hold: hold }, () => '', () => 'T039').what).toBe('hold T039');
     expect(hold.priority * hold.visibility * hold.travel * (1 + hold.continuity)).toBeCloseTo(hold.score, 12);
   });
 
@@ -103,7 +120,7 @@ describe('alternatives: every row shows its factors (D12)', () => {
   });
 });
 
-/** The Rust-generated drone query: a custodian of T12.3 slot 0 whose chosen option is holding it. */
+/** The Rust-generated drone query: a custodian of track (12, 3) slot 0, station number 39, whose chosen option is holding it. */
 function info(): DroneInfo {
   const raw = JSON.parse(readFileSync(new URL('../transport/fixtures/drone-info.json', import.meta.url), 'utf8')) as unknown;
   return decodeDroneInfo(raw);
@@ -158,7 +175,7 @@ describe('the chosen option against the drone now', () => {
   });
 
   test('the options are a round old: a handover or rename since then is said, not contradicted', () => {
-    // Chosen at the round: hold T12.3. Since then it handed the slot over (every tick updates the slot).
+    // Chosen at the round: hold (12, 3). Since then it handed the slot over (every tick updates the slot).
     expect(choiceOf(record({ activity: 'Search', slot: null }))).toEqual({
       index: 0,
       current: false,
@@ -168,14 +185,16 @@ describe('the chosen option against the drone now', () => {
     expect(choiceOf(record({ slot: { track: { origin: 3, seq: 4 }, index: 0 } }))).toEqual({
       index: 0,
       current: false,
-      note: 'Changed since that round: it now holds T3.4',
+      note: 'Changed since that round: it now holds D3·#4',
     });
     // Chose a search cell, then took a slot whose claim had lapsed before the next round.
     expect(choiceOf(record({ alternatives: [searchCell, holdOther], chosen: 0 }))).toEqual({
       index: 0,
       current: false,
-      note: 'Changed since that round: it now holds T12.3',
+      note: 'Changed since that round: it now holds D12·#3',
     });
+    // By the station number its track links to, where the card names tracks so (the Picture and Truth lenses).
+    expect(choiceOf(record({ alternatives: [searchCell, holdOther], chosen: 0 }), namesOf(info())).note).toBe('Changed since that round: it now holds T039');
   });
 });
 
@@ -189,8 +208,8 @@ describe('the WHY list: the choice first, options another drone holds set apart,
   // A 100 m grid, 103 columns, as Valley Watch's; the drone stands where D31 stood at 10:54.
   const grid = { cols: 103, rows: 103, cell_m: 100 };
   const place = { where: () => 'Junction watch', center: (cell: number) => cellCenter(cell, grid), from: { e: 2620.5, n: 4682.5 } };
-  const rows = (r: DecisionRecord, me: number) => {
-    const { options, held } = whyRows(r, me, choiceOf(r), place);
+  const rows = (r: DecisionRecord, me: number, name = ownName) => {
+    const { options, held } = whyRows(r, me, choiceOf(r, name), place, name);
     const line = (w: WhyRow) => `${w.chosen ? '▸ ' : ''}${w.what}${w.heldBy === null ? '' : ` · held by D${w.heldBy}`} ${w.score.toFixed(2)}`;
     return { options: options.map(line), held: held.map(line) };
   };
@@ -204,9 +223,22 @@ describe('the WHY list: the choice first, options another drone holds set apart,
       claims: [claim(1, t(30, 4)), claim(37, t(15, 0))],
     });
     expect(rows(r, 37)).toEqual({
-      options: ['▸ hold T15.0 0.66', 'search · Junction watch 0.65'],
-      held: ['hold T30.4 · held by D1 0.89'],
+      options: ['▸ hold D15·#0 0.66', 'search · Junction watch 0.65'],
+      held: ['hold D30·#4 · held by D1 0.89'],
     });
+  });
+
+  test("the card names each slot as its namer does: by station number in the Picture, by the drone's own identity under View as (M16)", () => {
+    const r = record({
+      activity: 'Custody',
+      slot: t(15, 0),
+      alternatives: [hold(t(30, 4), 0.89), hold(t(15, 0), 0.66)],
+      chosen: 1,
+      claims: [claim(1, t(30, 4)), claim(37, t(15, 0))],
+    });
+    const station = namesOf({ numbers: [{ track: { origin: 15, seq: 0 }, number: 39 }, { track: { origin: 30, seq: 4 }, number: 41 }] });
+    expect(rows(r, 37, station)).toEqual({ options: ['▸ hold T039 0.66'], held: ['hold T041 · held by D1 0.89'] });
+    expect(rows(r, 37, ownName)).toEqual({ options: ['▸ hold D15·#0 0.66'], held: ['hold D30·#4 · held by D1 0.89'] });
   });
 
   test('D31 at 10:54: two search rows in one area name their place and staleness; the slot D7 holds stands apart', () => {
@@ -219,7 +251,7 @@ describe('the WHY list: the choice first, options another drone holds set apart,
     });
     expect(rows(r, 31)).toEqual({
       options: ['▸ search · Junction watch · 680 m N, 157 s stale 0.10', 'search · Junction watch · 610 m N, 147 s stale 0.10'],
-      held: ['hold T12.28 slot 1 · held by D7 1.27'],
+      held: ['hold D12·#28 slot 1 · held by D7 1.27'],
     });
   });
 
@@ -231,7 +263,7 @@ describe('the WHY list: the choice first, options another drone holds set apart,
       chosen: 1,
       claims: [claim(8, t(12, 3))],
     });
-    expect(rows(r, 5)).toEqual({ options: ['▸ hold T12.3 · held by D8 0.50', 'search · Junction watch 0.90', 'hold T4.4 0.70'], held: [] });
+    expect(rows(r, 5)).toEqual({ options: ['▸ hold D12·#3 · held by D8 0.50', 'search · Junction watch 0.90', 'hold D4·#4 0.70'], held: [] });
     // Nothing chosen this round: best first.
     expect(rows({ ...r, chosen: null }, 5).options[0]).toBe('search · Junction watch 0.90');
   });

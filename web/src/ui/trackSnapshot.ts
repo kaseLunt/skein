@@ -3,6 +3,8 @@ import { type Frame, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE } from '../transport
 /** The selected track as the track panel shows it, read from the latest engine frame. */
 export interface TrackSnapshot {
   found: boolean;
+  /** Its station number, the operator's name for it (F38); 0 when not found. */
+  number: number;
   /** Ground speed, m/s, and heading, degrees clockwise from north. */
   speed: number;
   heading: number;
@@ -20,7 +22,7 @@ export interface TrackSnapshot {
   slots: number;
 }
 
-const NONE: TrackSnapshot = { found: false, speed: 0, heading: 0, age: 0, cee: 0, cen: 0, cnn: 0, high: false, custodians: '', holding: 0, slots: 1 };
+const NONE: TrackSnapshot = { found: false, number: 0, speed: 0, heading: 0, age: 0, cee: 0, cen: 0, cnn: 0, high: false, custodians: '', holding: 0, slots: 1 };
 
 /**
  * Track (origin, seq) in `frame`, with its custodians from the custody links. The links come from
@@ -48,6 +50,7 @@ export function trackSnapshot(frame: Frame | null, origin: number, seq: number):
     const vn = t[o + TRACK.vn];
     return {
       found: true,
+      number: t[o + TRACK.number],
       speed: Math.hypot(ve, vn),
       heading: ((Math.atan2(ve, vn) * 180) / Math.PI + 360) % 360,
       age: Math.floor(t[o + TRACK.age] * 10) / 10,

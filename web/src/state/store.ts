@@ -7,6 +7,7 @@ import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
+import { numberIndex, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 
@@ -196,8 +197,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // A new session dropped it already, and its old transport's refusal is no news.
       if (!get().pending.some((p) => p.id === id)) return;
       set({ pending: get().pending.filter((p) => p.id !== id) });
-      // The engine's reason in the operator's words: no ticks, no input or field names (#10).
-      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e))}`);
+      // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
+      // operator names it, by the station number the log gave it (F38).
+      const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
+      const name = track ? trackName(track, numberIndex(get().events).at(track, get().curr?.tick ?? 0)) : undefined;
+      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e), name)}`);
     }
   },
   drawing: false,

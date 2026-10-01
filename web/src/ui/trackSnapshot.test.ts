@@ -4,12 +4,14 @@ import { custodyText, trackSnapshot } from './trackSnapshot';
 
 /**
  * One operator track (origin, seq) moving at (ve, vn) m/s: `high` when the operator set it to high
- * priority, with the slots the engine gives it (two when high, or inside a priority-2 area).
+ * priority, with the slots the engine gives it (two when high, or inside a priority-2 area). Its
+ * station number is `origin × 10 + seq` here.
  */
 function track(origin: number, seq: number, ve: number, vn: number, high: boolean, age = 1.25, slots = high ? 2 : 1): number[] {
   const t = new Array<number>(TRACK_STRIDE).fill(0);
   t[TRACK.origin] = origin;
   t[TRACK.seq] = seq;
+  t[TRACK.number] = origin * 10 + seq;
   t[TRACK.ve] = ve;
   t[TRACK.vn] = vn;
   t[TRACK.cee] = 16;
@@ -34,14 +36,15 @@ function frame(tracks: number[][], links: number[]): Frame {
   };
 }
 
-// T2.1 is high priority: D7 holds it, D4 hands its slot over to D7. T2.2 has one slot, held by D9.
-// T2.3 has one slot and nobody holds it. Links are (drone, origin, seq, kind).
+// Track (2, 1), T021, is high priority: D7 holds it, D4 hands its slot over to D7. (2, 2), T022, has one slot, held by
+// D9. (2, 3), T023, has one slot and nobody holds it. Links are (drone, origin, seq, kind).
 const f = frame([track(2, 1, 3, 4, true), track(2, 2, 0, -2, false), track(2, 3, 0, 0, false)], [4, 2, 1, 1, 7, 2, 1, 0, 9, 2, 2, 0]);
 
 describe('the track panel reads the latest frame', () => {
-  test('its motion, covariance, age and priority', () => {
+  test('its station number, motion, covariance, age and priority', () => {
     const t = trackSnapshot(f, 2, 1);
-    expect(t).toMatchObject({ found: true, speed: 5, age: 1.2, cee: 16, cen: 0, cnn: 9, high: true });
+    expect(t).toMatchObject({ found: true, number: 21, speed: 5, age: 1.2, cee: 16, cen: 0, cnn: 9, high: true });
+    expect([trackSnapshot(f, 2, 3).number, trackSnapshot(f, 5, 5).number]).toEqual([23, 0]);
     expect(t.heading).toBeCloseTo((Math.atan2(3, 4) * 180) / Math.PI, 4);
     expect(trackSnapshot(f, 2, 2).heading).toBeCloseTo(180, 9);
     expect(trackSnapshot(f, 5, 5).found).toBe(false);

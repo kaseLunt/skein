@@ -1,5 +1,5 @@
 import { useFrame } from '@react-three/fiber';
-import { type SkeinState, useStore } from '../state/store';
+import { type Lens, type SkeinState, useStore } from '../state/store';
 import {
   DRONE,
   DRONE_STRIDE,
@@ -37,6 +37,13 @@ export function newFrameCache() {
      */
     at: 0,
     tick: 0,
+    /**
+     * The lens the display frame was filled for, and the drone it views (null outside View as), written by `FrameDriver`
+     * after `displayFrame` (M3). What reads the frame tells by these whose knowledge it holds: the labels drop texts made
+     * for another lens (M4), so a station number never names a track under View as.
+     */
+    lens: 'picture' as Lens,
+    viewDrone: null as number | null,
     /**
      * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
      * the Picture and Truth lenses take the symbol state from here (plan departure 5). Under View
@@ -230,7 +237,8 @@ const viewCache: ViewLayers = viewLayers();
 
 /**
  * Fills `frameCache` for the lens, and the selection's `focus` from its links, before any layer
- * draws: it runs first in the frame loop, before the camera rig.
+ * draws: it runs first in the frame loop, before the camera rig. Then stamps the lens it filled
+ * it for (`frameCache.lens`, `viewDrone`).
  */
 export function FrameDriver({ session }: { session: SessionInfo }) {
   useFrame(() => {
@@ -238,6 +246,8 @@ export function FrameDriver({ session }: { session: SessionInfo }) {
     const now = performance.now();
     frameCache.at = now;
     displayFrame(frameCache, focus, viewCache, s, alphaAt(now, s.prevAt, s.currAt), session);
+    frameCache.lens = s.lens;
+    frameCache.viewDrone = s.viewDrone;
   }, -2);
   return null;
 }

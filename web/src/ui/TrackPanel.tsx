@@ -10,6 +10,7 @@ import { pendingForTrack, priorityButton } from './intent';
 import { NIS_95, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
 import { trackHistory } from './trackHistory';
+import { numberIndex, trackName } from './trackNames';
 import { custodyText, trackHigh, trackSnapshot } from './trackSnapshot';
 import { shallowEqual, useSampled } from './useSampled';
 
@@ -18,7 +19,8 @@ import { shallowEqual, useSampled } from './useSampled';
  * custody slots), by the flag the latest frame shows. Sent through the ground station and pending
  * until it applies it; while one is pending for the track, nothing more is sent (the button says
  * Pending…). Without a selected track, or with one the picture does not hold at the time shown,
- * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10).
+ * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10), naming
+ * the track by the station number the log gave it (F38).
  */
 export function toggleHighPriority(): void {
   const s = useStore.getState();
@@ -30,7 +32,8 @@ export function toggleHighPriority(): void {
   if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
   const high = trackHigh(curr, selection.origin, selection.seq);
   if (high === null) {
-    s.showToast(`High priority refused: T${selection.origin}.${selection.seq} is not in the operator picture at the time shown`);
+    const name = trackName(selection, numberIndex(s.events).at(selection, curr.tick));
+    s.showToast(`High priority refused: ${name} is not in the operator picture at the time shown`);
     return;
   }
   if (runEnded(s)) {
@@ -81,7 +84,8 @@ function EllipseGlyph({ cee, cen, cnn }: { cee: number; cen: number; cnn: number
  * rather than "contributing drones": the fusion sources are not exported (design direction,
  * Appendix A.6). The custodians come from the custody links, drone state in every lens (plan
  * departure 5). At its foot, the operator's high priority for the track (§7.5): set or cleared
- * with the button or `H`, pending until the ground station applies it. Figures change at 2 Hz.
+ * with the button or `H`, pending until the ground station applies it. Named by its station number (F38); one the
+ * picture no longer holds, by the number the log last gave it, or its own identity. Figures change at 2 Hz.
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
@@ -97,8 +101,8 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
   const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
   const session = useStore((s) => s.session)!;
-  const name = `T${origin}.${seq}`;
-  const history = useMemo(() => trackHistory(events, { origin, seq }, 6, tick), [events, origin, seq, tick]);
+  const name = trackName({ origin, seq }, t.found ? t.number : numberIndex(events).at({ origin, seq }, tick));
+  const history = useMemo(() => trackHistory(events, t.number, 6, tick), [events, t.number, tick]);
   if (!t.found) {
     return (
       <>

@@ -54,6 +54,8 @@ interface Mark {
   cell: number;
   state?: number;
   value?: number;
+  /** A track's station number (0, or left out: none, as under View as). */
+  num?: number;
 }
 
 function drone(id: number, x: number, y: number, activity: number, agl = 184): Mark {
@@ -64,6 +66,9 @@ function track(origin: number, seq: number, x: number, y: number, held: boolean,
   const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0);
   return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell(held, age > 5, high), state: flags, value: age };
 }
+
+/** `mark` with station number `num`: a track of the operator picture. */
+const numbered = (num: number, mark: Mark): Mark => ({ ...mark, num });
 
 function scene(list: Mark[]): Marks {
   const m = newMarks();
@@ -78,6 +83,7 @@ function scene(list: Mark[]): Marks {
     m.cell[i] = k.cell;
     m.state[i] = k.state ?? 0;
     m.value[i] = k.value ?? 0;
+    m.num[i] = k.num ?? 0;
   });
   return m;
 }
@@ -407,9 +413,14 @@ describe('the altitude figure (D20, spec §7.2)', () => {
 describe('tiers', () => {
   test('at the far tier only the tracks that need the operator, and the selection, keep a label', () => {
     const st = newLabelState(measure);
-    const m = scene([track(1, 1, 200, 200, true), track(1, 2, 300, 200, false), track(1, 3, 400, 200, true, false, 12), track(1, 4, 500, 200, true)]);
+    const m = scene([
+      numbered(1, track(1, 1, 200, 200, true)),
+      numbered(2, track(1, 2, 300, 200, false)),
+      numbered(3, track(1, 3, 400, 200, true, false, 12)),
+      numbered(4, track(1, 4, 500, 200, true)),
+    ]);
     frame(st, m, 'far', 0, { kind: 'track', origin: 1, seq: 4 });
-    expect(labelsOf(st, 'track').map((l) => l.text.line1)).toEqual(['T1.2', 'T1.3', 'T1.4']);
+    expect(labelsOf(st, 'track').map((l) => l.text.line1)).toEqual(['T002', 'T003', 'T004']);
     frame(st, m, 'mid', 1);
     expect(labelsOf(st, 'track')).toHaveLength(4);
   });
@@ -431,8 +442,8 @@ describe('tiers', () => {
       return 7 * text.length;
     });
     const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
-    frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]), 'near', 0);
-    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T2.17 mono', 'unheld sans']));
+    frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), numbered(39, track(2, 17, 200, 400, false))]), 'near', 0);
+    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T039 mono', 'unheld sans']));
   });
 
   test('a width is measured once per text and face, kept by the text itself: the same frame again builds no key and measures nothing', () => {
@@ -441,10 +452,10 @@ describe('tiers', () => {
     const widths = labelWidths(probeSpan(reads, 7), probeSpan(reads, 10));
     const st = newLabelState(widths.measure);
     const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
-    const m = scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]);
+    const m = scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), numbered(39, track(2, 17, 200, 400, false))]);
     frame(st, m, 'near', 0);
     // One map per face, keyed by the label's own text: a lookup concatenates nothing.
-    expect(Object.fromEntries(widths.mono)).toEqual({ GS: 20, D3: 20, 'T2.17': 50 });
+    expect(Object.fromEntries(widths.mono)).toEqual({ GS: 20, D3: 20, T039: 40 });
     expect(Object.fromEntries(widths.sans)).toEqual({ '180 m': 35, unheld: 42 });
     expect(reads.n).toBe(5);
     frame(st, m, 'near', 1);
@@ -454,13 +465,41 @@ describe('tiers', () => {
     frame(st, m, 'near', 2);
     expect(reads.n).toBe(10);
   });
+
+  test("a lens switch drops the cached texts, so View as never shows a station number's label (M4)", () => {
+    const st = newLabelState(measure);
+    const m = scene([track(12, 28, 400, 300, true)]);
+    m.num[0] = 39;
+    collectLabels(st, m, 'mid', newFocus(), 0, 800, 600, undefined, 'picture:null');
+    expect(labelsOf(st, 'track')[0].text.line1).toBe('T039');
+    m.num[0] = 0;
+    collectLabels(st, m, 'mid', newFocus(), 100, 800, 600, undefined, 'view:12');
+    expect(labelsOf(st, 'track')[0].text.line1).toBe('D12·#28');
+  });
+
+  test('within one lens the text keeps to its 500 ms tick; a lens switch drops it at once', () => {
+    const st = newLabelState(measure);
+    const m = scene([track(12, 28, 400, 300, true)]);
+    m.num[0] = 39;
+    collectLabels(st, m, 'mid', newFocus(), 0, 800, 600, undefined, 'picture:null');
+    m.num[0] = 40;
+    collectLabels(st, m, 'mid', newFocus(), 100, 800, 600, undefined, 'picture:null');
+    expect(labelsOf(st, 'track')[0].text.line1).toBe('T039');
+    collectLabels(st, m, 'mid', newFocus(), 200, 800, 600, undefined, 'truth:null');
+    expect(labelsOf(st, 'track')[0].text.line1).toBe('T040');
+  });
 });
 
 describe('focus and context in the labels (spec §9 rule 6)', () => {
-  // D5 holds T2.1, D6 holds T2.2 (links are drone, origin, seq, kind).
+  // D5 holds track (2, 1), station number 7; D6 holds (2, 2), number 8 (links are drone, origin, seq, kind).
   const links = new Float32Array([5, 2, 1, 0, 6, 2, 2, 0]);
   const m = () =>
-    scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(6, 500, 200, ACTIVITY_CODE.Custody), track(2, 1, 300, 400, true), track(2, 2, 600, 400, true)]);
+    scene([
+      drone(5, 200, 200, ACTIVITY_CODE.Custody),
+      drone(6, 500, 200, ACTIVITY_CODE.Custody),
+      numbered(7, track(2, 1, 300, 400, true)),
+      numbered(8, track(2, 2, 600, 400, true)),
+    ]);
   const shown = (st: LabelState) =>
     Array.from({ length: st.b.count }, (_, i) => [st.texts[i]!.line1, st.b.priority[i], st.dim[i] === 1]).sort((a, b) =>
       String(a[0]).localeCompare(String(b[0])),
@@ -472,23 +511,23 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
     expect(shown(st)).toEqual([
       ['D5', PRIORITY.held, false],
       ['D6', PRIORITY.held, false],
-      ['T2.1', PRIORITY.held, false],
-      ['T2.2', PRIORITY.held, false],
+      ['T007', PRIORITY.held, false],
+      ['T008', PRIORITY.held, false],
     ]);
     frame(st, m(), 'mid', 1, { kind: 'drone', id: 5 }, 800, 600, links);
     expect(shown(st)).toEqual([
       ['D5', PRIORITY.selected, false],
       ['D6', PRIORITY.held - 2, true],
-      ['T2.1', PRIORITY.held, false],
-      ['T2.2', PRIORITY.held - 2, true],
+      ['T007', PRIORITY.held, false],
+      ['T008', PRIORITY.held - 2, true],
     ]);
     // A selected track: its custodian stays; the rest dims.
     frame(st, m(), 'mid', 2, { kind: 'track', origin: 2, seq: 2 }, 800, 600, links);
     expect(shown(st).map(([name, , dim]) => [name, dim])).toEqual([
       ['D5', true],
       ['D6', false],
-      ['T2.1', true],
-      ['T2.2', false],
+      ['T007', true],
+      ['T008', false],
     ]);
   });
 

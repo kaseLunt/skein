@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { Selection } from '../state/store';
+import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
@@ -138,6 +139,7 @@ describe('writeSymbols', () => {
       c.tracks[o + TRACK.seq] = i + 1;
       c.tracks[o + TRACK.age] = 3 + 10 * i;
       c.tracks[o + TRACK.high] = i;
+      c.tracks[o + TRACK.number] = 39 + i;
     }
     // Drone 1 holds track 1.1.
     c.links = new Float32Array([1, 1, 1, 0]);
@@ -153,11 +155,14 @@ describe('writeSymbols', () => {
     const t2 = at(MARK.track, 1, 2);
     expect([marks.state[t1], marks.value[t1], marks.cell[t1]]).toEqual([TRACK_HELD, 3, trackCell(true, false, false)]);
     expect([marks.state[t2], marks.value[t2], marks.cell[t2]]).toEqual([TRACK_HIGH, 13, trackCell(false, true, true)]);
+    // Each track's station number, which names its label (F38); every other mark carries none.
+    expect([marks.num[t1], marks.num[t2]]).toEqual([39, 40]);
     const d1 = at(MARK.drone, 1);
     const d2 = at(MARK.drone, 2);
     expect([marks.state[d1], marks.value[d1], marks.cell[d1]]).toEqual([3, 310, droneCell('custody')]);
     expect([marks.state[d2], marks.value[d2], marks.cell[d2]]).toEqual([2, 309, droneCell('search')]);
     expect(marks.cell[at(MARK.station, 0)]).toBe(cellOf('ground-station'));
+    expect([marks.num[d1], marks.num[d2], marks.num[at(MARK.station, 0)]]).toEqual([0, 0, 0]);
   });
 
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {
@@ -184,8 +189,9 @@ describe('writeSymbols', () => {
       c.tracks[i * TRACK_STRIDE + TRACK.origin] = 1;
       c.tracks[i * TRACK_STRIDE + TRACK.seq] = i + 1;
       c.tracks[i * TRACK_STRIDE + TRACK.e] = 100 * i;
+      c.tracks[i * TRACK_STRIDE + TRACK.number] = 11 + i;
     }
-    // Drone 1 holds track 1.1, drone 2 hands it over; drone 3 holds track 1.2.
+    // Drone 1 holds track 1.1 (T011), drone 2 hands it over; drone 3 holds track 1.2 (T012).
     c.links = new Float32Array([1, 1, 1, 0, 2, 1, 1, 1, 3, 1, 2, 0]);
     /** Each marked symbol's opacity. Looking straight down no foot is drawn, so symbol k is mark k. */
     const alphas = (selection: Selection | null) => {
@@ -196,16 +202,16 @@ describe('writeSymbols', () => {
       const out: Record<string, number> = {};
       for (let i = 0; i < marks.count; i++) {
         const kind = marks.kind[i];
-        const name = kind === MARK.station ? 'station' : kind === MARK.drone ? `D${marks.a[i]}` : `T${marks.a[i]}.${marks.b[i]}`;
+        const name = kind === MARK.station ? 'station' : kind === MARK.drone ? `D${marks.a[i]}` : numberName(marks.num[i]);
         out[name] = w.alpha.getX(i);
       }
       return out;
     };
     // The alpha attribute holds 32-bit floats.
     const dim = Math.fround(DIM);
-    expect(alphas(null)).toEqual({ station: 1, 'T1.1': 1, 'T1.2': 1, D1: 1, D2: 1, D3: 1 });
-    expect(alphas({ kind: 'drone', id: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: dim, D3: dim });
+    expect(alphas(null)).toEqual({ station: 1, T011: 1, T012: 1, D1: 1, D2: 1, D3: 1 });
+    expect(alphas({ kind: 'drone', id: 1 })).toEqual({ station: dim, T011: 1, T012: dim, D1: 1, D2: dim, D3: dim });
     // A selected track: every drone linked to it, the one handing over included.
-    expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: 1, D3: dim });
+    expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, T011: 1, T012: dim, D1: 1, D2: 1, D3: dim });
   });
 });

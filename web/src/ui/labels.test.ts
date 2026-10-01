@@ -38,16 +38,20 @@ describe('the altitude figure (spec §7.2)', () => {
 });
 
 describe('track labels', () => {
-  test('name the provenance and flag only exceptions', () => {
-    expect(trackLabel(12, 3, 0.4, true, false)).toEqual({ line1: 'T12.3', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
-    expect(trackLabel(12, 3, 0.4, false, false)).toEqual({ line1: 'T12.3', mono: true, line2: 'unheld', tone: 'attention', priority: PRIORITY.alert });
-    expect(trackLabel(12, 3, 14.7, true, false)).toEqual({ line1: 'T12.3', mono: true, line2: 'stale 14 s', tone: 'ramp', priority: PRIORITY.alert, rampS: 14.7 });
-    expect(trackLabel(12, 3, 1, true, true)).toEqual({ line1: 'T12.3', mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high });
+  test('name the track by its station number (F38) and flag only exceptions', () => {
+    expect(trackLabel(39, 12, 3, 0.4, true, false)).toEqual({ line1: 'T039', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
+    expect(trackLabel(39, 12, 3, 0.4, false, false)).toEqual({ line1: 'T039', mono: true, line2: 'unheld', tone: 'attention', priority: PRIORITY.alert });
+    expect(trackLabel(39, 12, 3, 14.7, true, false)).toEqual({ line1: 'T039', mono: true, line2: 'stale 14 s', tone: 'ramp', priority: PRIORITY.alert, rampS: 14.7 });
+    expect(trackLabel(39, 12, 3, 1, true, true)).toEqual({ line1: 'T039', mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high });
+  });
+
+  test("a track with no station number (a drone's own, under View as) reads its own identity, never a T name", () => {
+    expect(trackLabel(0, 12, 3, 0.4, true, false)).toEqual({ line1: 'D12·#3', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
   });
 
   test('a high-priority track keeps its HIGH mark with any exception', () => {
-    expect(trackLabel(4, 1, 0.4, false, true)).toEqual({ line1: 'T4.1', mono: true, line2: 'unheld · HIGH', tone: 'attention', priority: PRIORITY.high });
-    expect(trackLabel(4, 1, 9.2, true, true)).toEqual({ line1: 'T4.1', mono: true, line2: 'stale 9 s · HIGH', tone: 'ramp', priority: PRIORITY.high, rampS: 9.2 });
+    expect(trackLabel(7, 4, 1, 0.4, false, true)).toEqual({ line1: 'T007', mono: true, line2: 'unheld · HIGH', tone: 'attention', priority: PRIORITY.high });
+    expect(trackLabel(7, 4, 1, 9.2, true, true)).toEqual({ line1: 'T007', mono: true, line2: 'stale 9 s · HIGH', tone: 'ramp', priority: PRIORITY.high, rampS: 9.2 });
   });
 
   test('outrank each other as selected > high priority > alerts > the rest', () => {

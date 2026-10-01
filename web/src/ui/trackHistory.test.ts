@@ -5,39 +5,45 @@ import { trackHistory } from './trackHistory';
 const t = (origin: number, seq: number) => ({ origin, seq });
 
 describe('trackHistory', () => {
+  // Number 1 is first (7, 1), then (3, 4) from a rename at 300; number 2 is (9, 0). D6's own track at 460 links to no
+  // operator track, so it carries no number.
   const events: SimEvent[] = [
     { tick: 100, kind: { TrackConfirmed: { track: t(7, 1), number: 1 } } },
-    { tick: 120, kind: { Custody: { drone: 7, track: t(7, 1), from: null, number: null } } },
-    { tick: 130, kind: { TrackConfirmed: { track: t(9, 0), number: 1 } } },
+    { tick: 120, kind: { Custody: { drone: 7, track: t(7, 1), from: null, number: 1 } } },
+    { tick: 130, kind: { TrackConfirmed: { track: t(9, 0), number: 2 } } },
     { tick: 300, kind: { TrackRenamed: { old: t(7, 1), new: t(3, 4), number: 1, retired: null } } },
-    { tick: 420, kind: { Custody: { drone: 12, track: t(3, 4), from: 7, number: null } } },
-    { tick: 450, kind: { Custody: { drone: 5, track: t(9, 0), from: null, number: null } } },
+    { tick: 420, kind: { Custody: { drone: 12, track: t(3, 4), from: 7, number: 1 } } },
+    { tick: 450, kind: { Custody: { drone: 5, track: t(9, 0), from: null, number: 2 } } },
+    { tick: 460, kind: { Custody: { drone: 6, track: t(6, 6), from: null, number: null } } },
   ];
 
-  test('follows the track back through its renames, newest first', () => {
-    expect(trackHistory(events, t(3, 4))).toEqual([
+  test('a station number keeps its history through a new identity, newest first (F38)', () => {
+    expect(trackHistory(events, 1)).toEqual([
       { tick: 420, text: 'D7 → D12 handoff' },
-      { tick: 300, text: 'renamed from T7.1' },
       { tick: 120, text: 'D7 took custody' },
       { tick: 100, text: 'first confirmed' },
     ]);
   });
 
-  test("keeps another track's events out, and caps the list", () => {
-    expect(trackHistory(events, t(9, 0))).toEqual([
+  test("keeps another number's events out, and caps the list", () => {
+    expect(trackHistory(events, 2)).toEqual([
       { tick: 450, text: 'D5 took custody' },
       { tick: 130, text: 'first confirmed' },
     ]);
-    expect(trackHistory(events, t(3, 4), 2)).toEqual([
+    expect(trackHistory(events, 1, 2)).toEqual([
       { tick: 420, text: 'D7 → D12 handoff' },
-      { tick: 300, text: 'renamed from T7.1' },
+      { tick: 120, text: 'D7 took custody' },
     ]);
   });
 
   test('stops at the tick shown: a track seen after a seek back has no future', () => {
-    expect(trackHistory(events, t(7, 1), 6, 200)).toEqual([
+    expect(trackHistory(events, 1, 6, 200)).toEqual([
       { tick: 120, text: 'D7 took custody' },
       { tick: 100, text: 'first confirmed' },
     ]);
+  });
+
+  test("no number, no history: a drone's own track that links to none is never matched", () => {
+    expect(trackHistory(events, 0)).toEqual([]);
   });
 });
