@@ -863,6 +863,22 @@ pub fn bench_steps(
     warm_up: u64,
     ticks: u64,
 ) -> StepBench {
+    let base = now();
+    bench_steps_on(bundle, drones, seed, warm_up, ticks, |_| {
+        base.elapsed().as_secs_f64() * 1000.0
+    })
+}
+
+/// `bench_steps`, reading the time in ms from `clock`, which is handed the sim's tick at each read:
+/// once as the timed window opens, after the warm-up, and once as it closes.
+pub fn bench_steps_on(
+    bundle: &ScenarioBundle,
+    drones: Option<u32>,
+    seed: u64,
+    warm_up: u64,
+    ticks: u64,
+    mut clock: impl FnMut(u64) -> f64,
+) -> StepBench {
     let mut b = bundle.clone();
     if let Some(n) = drones {
         b.scenario.fleet.count = n;
@@ -876,11 +892,11 @@ pub fn bench_steps(
     for _ in 0..warm_up {
         sim.step();
     }
-    let start = now();
+    let start = clock(sim.tick());
     for _ in 0..ticks {
         sim.step();
     }
-    let total_ms = start.elapsed().as_secs_f64() * 1000.0;
+    let total_ms = clock(sim.tick()) - start;
     StepBench {
         scenario,
         drones: count,
