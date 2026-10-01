@@ -2,7 +2,9 @@
 //! drones' track reports into the operator picture (M1a) and relays operator intent to the fleet:
 //! patrol areas (M0), and priority watch areas and high-priority tracks (M1c), which it keeps as
 //! one `MissionIntent` and broadcasts whole whenever it changes. Since M2a it heartbeats at 1 Hz,
-//! so each drone can tell how recently it heard the station.
+//! so each drone can tell how recently it heard the station; and it knows which drones IT hears
+//! (`Contact`), grouping the silent ones by the links the model predicts between their last
+//! reports (M2 spec §7.2, §9).
 
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::track::{Perception, Track};
@@ -10,6 +12,8 @@ use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::mission::MissionIntent;
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, NodeId, OperatorInput, Payload};
+use skein_model::params::TrackingParams;
+use skein_model::radio;
 use skein_model::view::{Activity, Outgoing, StationIntents, StationView};
 use std::collections::BTreeMap;
 
@@ -26,12 +30,63 @@ pub struct FleetEntry {
     pub heard_station: Option<u64>,
 }
 
+/// Whether THE STATION hears a drone (M2 spec §7.2): heard while the latest heartbeat it received
+/// from the drone is at most `radio.contact_s` old, silent after. The station's own knowledge. The
+/// other direction, what a drone has heard from the station, is `contact::StationContact`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Contact {
+    Heard,
+    Silent,
+}
+
+impl FleetEntry {
+    /// Whether the station hears this drone at `now`: heard while `now - reported_tick` is at most
+    /// `contact_ticks`, silent after. It reads only the report's tick, never the drone's link.
+    pub fn contact(&self, now: u64, contact_ticks: u64) -> Contact {
+        if now.saturating_sub(self.reported_tick) > contact_ticks {
+            Contact::Silent
+        } else {
+            Contact::Heard
+        }
+    }
+}
+
+/// The station's link predictions for pairs of silent drones, by (lower id, higher id). A
+/// prediction is reused only for the very positions it was made from, and the terrain and radio are
+/// the run's constants, so it is a pure function of the last reports and cannot change a result.
+/// The memo stays out of the snapshot and the digest: a restored station rebuilds it on demand (M2
+/// spec §11), and two memos always compare equal.
+#[derive(Clone, Debug, Default)]
+struct LinkMemo(BTreeMap<(NodeId, NodeId), Prediction>);
+
+impl PartialEq for LinkMemo {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// Whether the model links two reports, and their positions, lower id first, bit for bit.
+#[derive(Clone, Copy, Debug)]
+struct Prediction {
+    from: [[u64; 3]; 2],
+    linked: bool,
+}
+
+fn bits(p: Vec3) -> [u64; 3] {
+    [p.e.to_bits(), p.n.to_bits(), p.u.to_bits()]
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct StationBrain {
     fleet: BTreeMap<NodeId, FleetEntry>,
     patrol_seq: u64,
     picture: Perception,
     intent: MissionIntent,
+    /// Each silent drone's display group (§9), labeled by its lowest member's id; recomputed every
+    /// step from the fleet's reports.
+    groups: BTreeMap<NodeId, NodeId>,
+    #[serde(skip)]
+    memo: LinkMemo,
 }
 
 impl StationBrain {
@@ -52,6 +107,12 @@ impl StationBrain {
     /// The operator's intent as the station last broadcast it.
     pub fn intent(&self) -> &MissionIntent {
         &self.intent
+    }
+
+    /// The display groups of the drones the station does not hear (§9): each silent drone, and
+    /// its group's label, the group's lowest id.
+    pub fn silent_groups(&self) -> &BTreeMap<NodeId, NodeId> {
+        &self.groups
     }
 
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
@@ -75,6 +136,7 @@ impl StationBrain {
                 self.fleet.insert(msg.from, entry);
             }
         }
+        self.regroup(view);
         let before = self.intent.clone();
         for input in view.operator_inputs {
             match input {
@@ -119,6 +181,56 @@ impl StationBrain {
                 payload: Payload::Heartbeat(hb),
             });
         }
+    }
+
+    /// Single linkage over the silent drones (§9). Two share a group when the model predicts a
+    /// two-way drone link at the noise floor between their last reported positions, over the public
+    /// terrain. Breadth-first in ascending id, so each group is labeled by its lowest id.
+    fn regroup(&mut self, view: &StationView<'_>) {
+        let contact = TrackingParams::ticks(view.radio.contact_s, view.dt);
+        let silent: Vec<NodeId> = self
+            .fleet
+            .iter()
+            .filter(|(_, e)| e.contact(view.tick, contact) == Contact::Silent)
+            .map(|(&id, _)| id)
+            .collect();
+        let mut groups = BTreeMap::new();
+        let mut queue = Vec::new();
+        for &first in &silent {
+            if groups.contains_key(&first) {
+                continue;
+            }
+            groups.insert(first, first);
+            queue.clear();
+            queue.push(first);
+            let mut head = 0;
+            while let Some(&u) = queue.get(head) {
+                head += 1;
+                for &v in &silent {
+                    if !groups.contains_key(&v) && self.predicted_link(u, v, view) {
+                        groups.insert(v, first);
+                        queue.push(v);
+                    }
+                }
+            }
+        }
+        self.groups = groups;
+    }
+
+    /// Whether the model links the last reports of drones `a` and `b` (`radio::drones_linked`),
+    /// through the memo.
+    fn predicted_link(&mut self, a: NodeId, b: NodeId, view: &StationView<'_>) -> bool {
+        let key = (a.min(b), a.max(b));
+        let (lo, hi) = (self.fleet[&key.0].pos, self.fleet[&key.1].pos);
+        let from = [bits(lo), bits(hi)];
+        if let Some(p) = self.memo.0.get(&key)
+            && p.from == from
+        {
+            return p.linked;
+        }
+        let linked = radio::drones_linked(view.map.terrain, lo, hi, view.radio);
+        self.memo.0.insert(key, Prediction { from, linked });
+        linked
     }
 
     /// High priority follows a track through this step's renames in the operator picture, and

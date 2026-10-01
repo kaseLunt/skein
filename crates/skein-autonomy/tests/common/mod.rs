@@ -5,6 +5,7 @@ use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::CellGrid;
 use skein_model::msg::{Dest, Message, PatrolArea, Payload, TrackId, TrackReport};
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use skein_model::radio::RadioParams;
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::sensor::Detection;
@@ -23,6 +24,7 @@ pub struct World {
     pub tracking: TrackingParams,
     pub search: SearchParams,
     pub custody: CustodyParams,
+    pub radio: RadioParams,
 }
 
 /// 3,000 m square, flat at 500 m.
@@ -45,6 +47,7 @@ pub fn world() -> World {
         tracking: TrackingParams::default(),
         search: SearchParams::default(),
         custody: CustodyParams::default(),
+        radio: RadioParams::default(),
     }
 }
 
@@ -93,6 +96,7 @@ pub fn station_view<'a>(w: &'a World, tick: u64, inbox: &'a [Message]) -> Statio
         },
         mission: &w.mission,
         tracking: &w.tracking,
+        radio: &w.radio,
     }
 }
 

@@ -7,6 +7,7 @@ use skein_model::msg::{
     Dest, GROUND_STATION, Heartbeat, Message, OperatorInput, PatrolArea, Payload,
 };
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
+use skein_model::radio::RadioParams;
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::terrain::Terrain;
@@ -198,6 +199,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
     let mut station = StationBrain::default();
     let mut out = StationIntents::default();
     let inbox = [beat(20, 2.0), beat(10, 1.0)];
+    let radio = RadioParams::default();
     let first = OperatorInput::SetPatrolArea(PatrolArea {
         center: Vec2::new(1.0, 1.0),
         radius: 10.0,
@@ -216,6 +218,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
             map,
             mission: &w.mission,
             tracking: &w.tracking,
+            radio: &radio,
         },
         &mut out,
     );
@@ -283,6 +286,7 @@ fn the_station_heartbeats_once_a_second_on_its_own_phase() {
         roads: &w.roads,
     };
     let mut station = StationBrain::default();
+    let radio = RadioParams::default();
     let mut beats = |tick| {
         let mut out = StationIntents::default();
         let view = StationView {
@@ -293,6 +297,7 @@ fn the_station_heartbeats_once_a_second_on_its_own_phase() {
             map,
             mission: &w.mission,
             tracking: &w.tracking,
+            radio: &radio,
         };
         station.decide(&view, &mut out);
         out.outbox
@@ -379,6 +384,7 @@ fn the_station_never_takes_its_own_heartbeat_for_a_drone() {
         }),
     };
     let mut station = StationBrain::default();
+    let radio = RadioParams::default();
     let view = StationView {
         tick: 11,
         dt: 0.1,
@@ -390,6 +396,7 @@ fn the_station_never_takes_its_own_heartbeat_for_a_drone() {
         },
         mission: &w.mission,
         tracking: &w.tracking,
+        radio: &radio,
     };
     station.decide(&view, &mut StationIntents::default());
     assert!(station.fleet().is_empty(), "{:?}", station.fleet());

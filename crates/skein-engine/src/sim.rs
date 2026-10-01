@@ -360,6 +360,11 @@ impl Sim {
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
     }
+    /// The station's contact rule in ticks (M2 spec §7.2): it hears a drone while its latest
+    /// heartbeat is at most this old.
+    pub fn contact_ticks(&self) -> u64 {
+        TrackingParams::ticks(self.bundle.scenario.radio.contact_s, DT)
+    }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending
     }
@@ -594,6 +599,7 @@ impl Sim {
             map,
             mission: &self.mission,
             tracking,
+            radio: &sc.radio,
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -708,8 +714,10 @@ impl Sim {
 /// with activity, the held slot and `heard_station` (what each drone has heard from the station,
 /// its `contact::StationContact`, and the station's `FleetEntry`), the radio channel
 /// (`ChannelModel::Radio`, after `Ideal` so an ideal state's bytes are unchanged: its messages in
-/// flight, link cache and stats), whether the station hears each drone (`station::Contact`) and
-/// evaluator series).
+/// flight, link cache and stats), the station's display groups of the drones it does not hear
+/// (`StationBrain::silent_groups`; whether the station hears a drone, `station::Contact`, derives
+/// from `FleetEntry.reported_tick` and is not stored, nor is the groups' link memo) and evaluator
+/// series).
 const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -932,6 +940,7 @@ mod tests {
     use crate::scenario::{LinkCut, MastSpec};
     use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
+    use skein_autonomy::station::Contact;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
     use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
@@ -2288,6 +2297,118 @@ mod tests {
             "{e:?}"
         );
         assert_eq!(s.radio().unwrap().stats().lost_to_error, 0);
+    }
+
+    #[test]
+    fn a_cut_pair_falls_silent_at_the_station_as_one_group_and_is_heard_again_after() {
+        // Drones 5 and 6 last report at 195 and 194, before the cut over [200, 500), so they fall
+        // silent at 246 and 245. Their next heartbeats, sent at 505 and 504, arrive a tick later.
+        // Their last reports are within the 3 km Crossing, so the model links them.
+        let mut s = Sim::new(cut_world(), 1);
+        let contact =
+            |s: &Sim, id: NodeId| s.station_fleet()[&id].contact(s.tick(), s.contact_ticks());
+        // After every tick the groups hold exactly the drones silent by the engine's contact rule;
+        // and each change of a drone's contact, with its tick.
+        let (mut last, mut changes) = (BTreeMap::new(), Vec::new());
+        let mut run = |s: &mut Sim, ticks: u64| {
+            for _ in 0..ticks {
+                s.step();
+                let now: BTreeMap<NodeId, Contact> = s
+                    .station_fleet()
+                    .keys()
+                    .map(|&id| (id, contact(s, id)))
+                    .collect();
+                let silent = now.iter().filter(|(_, c)| **c == Contact::Silent);
+                assert!(
+                    s.state
+                        .station
+                        .silent_groups()
+                        .keys()
+                        .eq(silent.map(|(id, _)| id)),
+                    "tick {}",
+                    s.tick()
+                );
+                for (id, c) in &now {
+                    if last.get(id).is_some_and(|l| l != c) {
+                        changes.push((s.tick(), *id, *c));
+                    }
+                }
+                last = now;
+            }
+        };
+        run(&mut s, 250);
+        assert_eq!(
+            (contact(&s, 5), contact(&s, 6)),
+            (Contact::Silent, Contact::Silent)
+        );
+        assert!((1..=4).all(|id| contact(&s, id) == Contact::Heard));
+        assert_eq!(
+            s.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)])
+        );
+        run(&mut s, 260);
+        assert!(
+            s.state.station.silent_groups().is_empty(),
+            "heard again by tick 510"
+        );
+        use Contact::{Heard, Silent};
+        assert_eq!(
+            changes,
+            [
+                (245, 6, Silent),
+                (246, 5, Silent),
+                (505, 6, Heard),
+                (506, 5, Heard)
+            ]
+        );
+    }
+
+    #[test]
+    fn the_station_hears_by_the_scenarios_contact_rule() {
+        // At 2.5 s (25 ticks), drones 6 and 5, whose last reports were sent at 194 and 195, fall
+        // silent at 220 and 221.
+        let mut b = radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]);
+        b.scenario.radio.contact_s = 2.5;
+        let mut s = Sim::new(Arc::new(b), 1);
+        let groups = |s: &mut Sim| {
+            s.step();
+            s.state.station.silent_groups().clone()
+        };
+        for _ in 0..219 {
+            assert!(groups(&mut s).is_empty(), "tick {}", s.tick());
+        }
+        assert_eq!(groups(&mut s), BTreeMap::from([(6, 6)]));
+        assert_eq!(groups(&mut s), BTreeMap::from([(5, 5), (6, 5)]));
+    }
+
+    #[test]
+    fn a_restored_station_regroups_its_silent_drones_as_the_direct_run_does() {
+        let mut direct = Sim::new(cut_world(), 1);
+        for _ in 0..260 {
+            direct.step();
+        }
+        assert_eq!(
+            direct.state.station.silent_groups(),
+            &BTreeMap::from([(5, 5), (6, 5)]),
+            "the snapshot is taken while the pair is silent"
+        );
+        let mut resumed = Sim::new(cut_world(), 1);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        // The snapshot carries the groups, and the direct run's link memo, which the snapshot
+        // leaves out, is not state.
+        assert!(
+            resumed.state == direct.state,
+            "the restored state is the state"
+        );
+        for _ in 0..40 {
+            direct.step();
+            resumed.step();
+            assert_eq!(
+                direct.state.station.silent_groups(),
+                resumed.state.station.silent_groups()
+            );
+            assert_eq!(direct.digest(), resumed.digest());
+        }
     }
 
     #[test]
