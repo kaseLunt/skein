@@ -5,10 +5,11 @@ pub mod fixtures;
 
 use serde::Serialize;
 use skein_engine::DT;
+use skein_engine::channel::ChannelStats;
 use skein_engine::evaluator::{CUSTODY_RULE, ChurnSummary, CustodyRule, Evaluation};
 use skein_engine::handoff::{HandoffSummary, ridge_crossing};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round, culled_pairs, pair_count};
-use skein_engine::scenario::{Scenario, ScenarioBundle, ScenarioError};
+use skein_engine::scenario::{ChannelKind, Scenario, ScenarioBundle, ScenarioError};
 use skein_engine::sim::{Metrics, Sim};
 use skein_engine::testworld::{
     TestWorldFiles, crossing_files, ridge_handoff_bundle_with, ridge_handoff_files,
@@ -101,6 +102,57 @@ pub fn read_inputs(
         sim.schedule(s.clone()).map_err(|e| refused(i, &e))?;
     }
     Ok(inputs)
+}
+
+/// A paired arm of a scenario (M2 spec §13): the same scenario and seeds, differing only in the
+/// sections it switches.
+/// - `ideal` drops the radio, the mast and the cuts.
+/// - `channel_radio` switches the radio on, keeping the scenario's own sections.
+/// - `mast_off` drops the mast, and `cuts_off` the scripted link cuts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Arm {
+    pub ideal: bool,
+    pub channel_radio: bool,
+    pub mast_off: bool,
+    pub cuts_off: bool,
+}
+
+impl Arm {
+    /// The arm of `bundle`: a pure transform of its scenario, validated as a loaded one is.
+    pub fn apply(&self, bundle: &ScenarioBundle) -> Result<ScenarioBundle, CliError> {
+        let mut b = bundle.clone();
+        let s = &mut b.scenario;
+        if self.ideal {
+            (s.channel, s.mast) = (ChannelKind::Ideal, None);
+            s.link_cuts.clear();
+        }
+        if self.channel_radio {
+            s.channel = ChannelKind::Radio;
+        }
+        if self.mast_off {
+            s.mast = None;
+        }
+        if self.cuts_off {
+            s.link_cuts.clear();
+        }
+        b.validate().map_err(|e| CliError(e.to_string()))?;
+        Ok(b)
+    }
+
+    /// How a summary names the arm; `None` for the scenario as written.
+    pub fn name(&self) -> Option<String> {
+        let on = [
+            (self.ideal, "ideal"),
+            (self.channel_radio, "radio"),
+            (self.mast_off, "mast off"),
+            (self.cuts_off, "cuts off"),
+        ];
+        let parts: Vec<&str> = on
+            .into_iter()
+            .filter_map(|(on, name)| on.then_some(name))
+            .collect();
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
 }
 
 fn scheduled_sim(
@@ -206,6 +258,12 @@ pub struct RunSummary {
     pub metrics: Metrics,
     pub load: MessageLoad,
     pub evaluation: Evaluation,
+    /// The paired arm run (`Arm::name`); absent for the scenario as written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
+    /// The radio's delivery figures (M2 spec §13); absent on the ideal channel.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub channel: Option<ChannelStats>,
 }
 
 pub fn run(
@@ -229,6 +287,8 @@ pub fn run(
         metrics: sim.metrics().clone(),
         load: message_load(sim.metrics(), ticks as f64 * DT),
         evaluation: sim.evaluation(),
+        arm: None,
+        channel: sim.radio().map(|c| c.stats().clone()),
     })
 }
 
@@ -286,6 +346,10 @@ pub struct CustodyCheck {
     pub mean: f64,
     pub threshold: f64,
     pub passed: bool,
+    /// The paired arm checked (`Arm::name`); absent for the scenario as written, so the ideal gate's
+    /// output is unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub arm: Option<String>,
 }
 
 pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -> CustodyCheck {
@@ -311,6 +375,7 @@ pub fn check_custody(bundle: &Arc<ScenarioBundle>, seeds: u64, threshold: f64) -
         mean,
         threshold,
         passed: mean >= threshold,
+        arm: None,
     }
 }
 

@@ -1,9 +1,11 @@
 use skein_cli::{
-    bench_links, bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs,
+    Arm, bench_links, bench_los, check_custody, digest_stream, handoff, load_bundle, read_inputs,
     ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
+use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec};
 use skein_engine::testworld::{
-    crossing_bundle, ridge_handoff_bundle, straight_road_bundle, test_ridges_bundle,
+    crossing_bundle, radio_crossing_bundle, ridge_handoff_bundle, straight_road_bundle,
+    test_ridges_bundle,
 };
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -343,4 +345,162 @@ fn check_custody_reports_churn_per_seed() {
             .all(|s| s.churn.rapid <= s.churn.transfers && s.churn.flips <= s.churn.transfers)
     );
     assert!(serde_json::to_value(&c).unwrap()["seeds"][0]["churn"]["chains"].is_u64());
+}
+
+fn cut_world() -> skein_engine::ScenarioBundle {
+    radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 20.0,
+        to_s: 50.0,
+    }])
+}
+
+#[test]
+fn the_radio_scenarios_are_valley_watch_with_their_radio_sections() {
+    let dir = repo().join("scenarios");
+    let base = load_bundle(&dir.join("valley-watch.json"))
+        .unwrap()
+        .scenario;
+    for (file, duration_s, cuts) in [
+        ("valley-watch-radio.json", 1200.0, 0),
+        ("cut-off.json", 720.0, 1),
+    ] {
+        let s = load_bundle(&dir.join(file)).unwrap().scenario;
+        assert_eq!(
+            (
+                s.channel,
+                s.mast.unwrap().height_m,
+                s.duration_s,
+                s.link_cuts.len()
+            ),
+            (ChannelKind::Radio, 90.0, duration_s, cuts)
+        );
+        assert_eq!(
+            (&s.areas, &s.fleet, &s.vehicles, s.ground_station),
+            (
+                &base.areas,
+                &base.fleet,
+                &base.vehicles,
+                base.ground_station
+            )
+        );
+    }
+}
+
+#[test]
+fn an_arm_switches_only_its_sections_and_stays_valid() {
+    let ideal = Arm {
+        ideal: true,
+        ..Arm::default()
+    }
+    .apply(&cut_world())
+    .unwrap()
+    .scenario;
+    assert_eq!(
+        (ideal.channel, ideal.mast, ideal.link_cuts.len()),
+        (ChannelKind::Ideal, None, 0)
+    );
+    let uncut = Arm {
+        cuts_off: true,
+        ..Arm::default()
+    }
+    .apply(&cut_world())
+    .unwrap()
+    .scenario;
+    assert_eq!(
+        (uncut.channel, uncut.link_cuts.len()),
+        (ChannelKind::Radio, 0)
+    );
+    assert_eq!(
+        Arm {
+            channel_radio: true,
+            ..Arm::default()
+        }
+        .apply(&test_ridges_bundle())
+        .unwrap()
+        .scenario
+        .channel,
+        ChannelKind::Radio
+    );
+    assert_eq!(
+        (
+            Arm::default().name(),
+            Arm {
+                ideal: true,
+                ..Arm::default()
+            }
+            .name()
+            .as_deref()
+        ),
+        (None, Some("ideal"))
+    );
+}
+
+#[test]
+fn a_radio_run_reports_its_channel() {
+    let s = run(Arc::new(cut_world()), 1, 600, &[]).unwrap();
+    let ch = s.channel.as_ref().unwrap();
+    assert!(ch.unreachable > 0 && ch.max_hops >= 1);
+    assert!(serde_json::to_value(&s).unwrap()["evaluation"]["mesh_contact"].is_f64());
+    assert!(
+        serde_json::to_value(run(Arc::new(test_ridges_bundle()), 1, 10, &[]).unwrap())
+            .unwrap()
+            .get("channel")
+            .is_none()
+    );
+}
+
+#[test]
+fn the_mast_and_cut_arms_each_leave_the_other_section_and_the_radio() {
+    let mut masted = cut_world();
+    masted.scenario.mast = Some(MastSpec {
+        height_m: 90.0,
+        up_at_s: 0.0,
+    });
+    let arm = |a: Arm| a.apply(&masted).unwrap().scenario;
+    let no_mast = arm(Arm {
+        mast_off: true,
+        ..Arm::default()
+    });
+    assert_eq!(
+        (no_mast.channel, no_mast.mast, &no_mast.link_cuts),
+        (ChannelKind::Radio, None, &masted.scenario.link_cuts)
+    );
+    let uncut = arm(Arm {
+        cuts_off: true,
+        ..Arm::default()
+    });
+    assert_eq!(
+        (uncut.channel, uncut.mast, uncut.link_cuts.len()),
+        (ChannelKind::Radio, masted.scenario.mast, 0)
+    );
+    // The scenario as written is itself, and an arm touches nothing but its sections.
+    assert_eq!(arm(Arm::default()), masted.scenario);
+    let mut back = uncut.clone();
+    back.link_cuts = masted.scenario.link_cuts.clone();
+    assert_eq!(back, masted.scenario);
+    assert_eq!(
+        Arm {
+            mast_off: true,
+            cuts_off: true,
+            ..Arm::default()
+        }
+        .name()
+        .as_deref(),
+        Some("mast off, cuts off")
+    );
+    // An arm is validated as a loaded scenario is: the radio takes at most 1,000 drones.
+    let mut big = test_ridges_bundle();
+    big.scenario.fleet.count = 1001;
+    let radio = Arm {
+        channel_radio: true,
+        ..Arm::default()
+    };
+    assert!(
+        radio
+            .apply(&big)
+            .unwrap_err()
+            .0
+            .contains("the radio channel takes at most 1000 drones")
+    );
 }

@@ -1,0 +1,190 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Cut Off — Valley of Fire, NV",
+  "terrain": "tiles/valley-of-fire/tile.json",
+  "roads": "tiles/valley-of-fire/roads.json",
+  "duration_s": 720,
+  "ground_station": {
+    "e": 5115,
+    "n": 5115
+  },
+  "fleet": {
+    "count": 50,
+    "launch_center": {
+      "e": 5115,
+      "n": 5115
+    },
+    "launch_radius": 300,
+    "policy": "custody"
+  },
+  "vehicles": {
+    "count": 12
+  },
+  "patrol": {
+    "center": {
+      "e": 5115,
+      "n": 5115
+    },
+    "radius": 4500
+  },
+  "areas": [
+    {
+      "name": "Highway corridor",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 0,
+          "n": 1900
+        },
+        {
+          "e": 6200,
+          "n": 1900
+        },
+        {
+          "e": 10230,
+          "n": 3700
+        },
+        {
+          "e": 10230,
+          "n": 5600
+        },
+        {
+          "e": 6200,
+          "n": 5500
+        },
+        {
+          "e": 3700,
+          "n": 5600
+        },
+        {
+          "e": 1300,
+          "n": 4600
+        },
+        {
+          "e": 0,
+          "n": 3200
+        }
+      ]
+    },
+    {
+      "name": "North road",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 3900,
+          "n": 5500
+        },
+        {
+          "e": 6100,
+          "n": 5500
+        },
+        {
+          "e": 6100,
+          "n": 8300
+        },
+        {
+          "e": 5100,
+          "n": 10230
+        },
+        {
+          "e": 3900,
+          "n": 10230
+        }
+      ]
+    },
+    {
+      "name": "Northwest spur",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 2700,
+          "n": 5500
+        },
+        {
+          "e": 3700,
+          "n": 5500
+        },
+        {
+          "e": 3700,
+          "n": 7800
+        },
+        {
+          "e": 2700,
+          "n": 7800
+        }
+      ]
+    },
+    {
+      "name": "Northeast basin",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 8200,
+          "n": 8400
+        },
+        {
+          "e": 10230,
+          "n": 8400
+        },
+        {
+          "e": 10230,
+          "n": 10230
+        },
+        {
+          "e": 8200,
+          "n": 10230
+        }
+      ]
+    },
+    {
+      "name": "Junction watch",
+      "priority": 2,
+      "polygon": [
+        {
+          "e": 2700,
+          "n": 4400
+        },
+        {
+          "e": 3800,
+          "n": 4400
+        },
+        {
+          "e": 3800,
+          "n": 5500
+        },
+        {
+          "e": 2700,
+          "n": 5500
+        }
+      ]
+    }
+  ],
+  "channel": "radio",
+  "mast": {
+    "height_m": 90,
+    "up_at_s": 0
+  },
+  "link_cuts": [
+    {
+      "nodes": [
+        36,
+        37,
+        38,
+        39,
+        40,
+        41,
+        42,
+        43,
+        44,
+        45,
+        46,
+        47,
+        48,
+        49,
+        50
+      ],
+      "from_s": 300,
+      "to_s": 420
+    }
+  ]
+}

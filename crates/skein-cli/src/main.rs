@@ -1,7 +1,8 @@
 use skein_cli::{
-    CliError, bench_links, bench_los, bench_steps, check_custody, digest_stream, handoff,
-    load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_custody, digest_stream,
+    handoff, load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
+use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,16 +12,21 @@ use std::sync::Arc;
 const USAGE: &str = "usage: skein <command> [--flag value …]
 
 commands:
-  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE]
-  digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE
+  run           --scenario FILE --seed N [--ticks N] [--inputs FILE] [--out FILE] [ARM]
+  digest        --scenario FILE --seed N --ticks N [--inputs FILE] --out FILE [ARM]
   bench         --scenario FILE [--seed N] [--ticks N] [--drones N]
   bench-los     --scenario FILE [--seed N] [--drones N] [--range M] [--rounds N]
   bench-links   --scenario FILE [--seed N] [--at-tick N] [--rounds N]
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
-  check-custody --scenario FILE --seeds N --min F
+  check-custody --scenario FILE --seeds N --min F [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
-  help";
+  help
+
+ARM, a paired arm of the scenario: [--channel ideal|radio] [--mast off] [--cuts off]";
+
+/// The flags that pick a paired arm (`ARM` in `USAGE`).
+const ARM_FLAGS: [&str; 3] = ["channel", "mast", "cuts"];
 
 struct Flags(BTreeMap<String, String>);
 
@@ -81,6 +87,59 @@ fn to_json<T: serde::Serialize>(value: &T) -> String {
     serde_json::to_string_pretty(value).expect("CLI output serializes")
 }
 
+/// The paired arm the flags pick (M2 spec §13); the default is the scenario as written.
+fn arm(flags: &Flags) -> Result<Arm, CliError> {
+    let off = |key: &str| match flags.get(key) {
+        None => Ok(false),
+        Some("off") => Ok(true),
+        Some(v) => Err(CliError(format!("--{key} takes off, found {v}"))),
+    };
+    let (ideal, channel_radio) = match flags.get("channel") {
+        None => (false, false),
+        Some("ideal") => (true, false),
+        Some("radio") => (false, true),
+        Some(v) => {
+            return Err(CliError(format!(
+                "--channel takes ideal or radio, found {v}"
+            )));
+        }
+    };
+    Ok(Arm {
+        ideal,
+        channel_radio,
+        mast_off: off("mast")?,
+        cuts_off: off("cuts")?,
+    })
+}
+
+/// The scenario `--scenario` names, as the arm the flags pick.
+fn arm_bundle(flags: &Flags, arm: &Arm) -> Result<Arc<ScenarioBundle>, CliError> {
+    Ok(Arc::new(arm.apply(&load_bundle(Path::new(
+        flags.required("scenario")?,
+    ))?)?))
+}
+
+/// `check-custody`'s result, named by its arm.
+fn custody(flags: &Flags) -> Result<CustodyCheck, CliError> {
+    flags.accept(
+        "check-custody",
+        &[&["scenario", "seeds", "min"][..], &ARM_FLAGS].concat(),
+    )?;
+    let arm = arm(flags)?;
+    let bundle = arm_bundle(flags, &arm)?;
+    let min: f64 = flags
+        .required("min")?
+        .parse()
+        .map_err(|_| CliError("--min: not a number".into()))?;
+    let seeds: u64 = flags
+        .required("seeds")?
+        .parse()
+        .map_err(|_| CliError("--seeds: not a number".into()))?;
+    let mut c = check_custody(&bundle, seeds, min);
+    c.arm = arm.name();
+    Ok(c)
+}
+
 fn cli(args: &[String]) -> Result<(), CliError> {
     let (command, rest) = args
         .split_first()
@@ -88,16 +147,23 @@ fn cli(args: &[String]) -> Result<(), CliError> {
     let flags = Flags::parse(rest)?;
     match command.as_str() {
         "run" | "digest" => {
-            flags.accept(command, &["scenario", "seed", "ticks", "inputs", "out"])?;
-            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seed", "ticks", "inputs", "out"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
             let seed = flags.number("seed", 1u64)?;
             let ticks = flags.number("ticks", bundle.duration_ticks())?;
             let inputs = read_inputs(flags.get("inputs").map(Path::new), &bundle)?;
             if command == "run" {
-                emit(
-                    to_json(&run(bundle, seed, ticks, &inputs)?),
-                    flags.get("out"),
-                )
+                let mut summary = run(bundle, seed, ticks, &inputs)?;
+                summary.arm = arm.name();
+                emit(to_json(&summary), flags.get("out"))
             } else {
                 let stream = digest_stream(bundle, seed, ticks, &inputs)?;
                 emit(
@@ -183,22 +249,14 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             Ok(())
         }
         "check-custody" => {
-            flags.accept(command, &["scenario", "seeds", "min"])?;
-            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
-            let min: f64 = flags
-                .required("min")?
-                .parse()
-                .map_err(|_| CliError("--min: not a number".into()))?;
-            let seeds: u64 = flags
-                .required("seeds")?
-                .parse()
-                .map_err(|_| CliError("--seeds: not a number".into()))?;
-            let c = check_custody(&bundle, seeds, min);
+            let c = custody(&flags)?;
             emit(to_json(&c), None)?;
             if !c.passed {
                 return Err(CliError(format!(
-                    "mean custody fraction {} over {seeds} seeds is below the threshold {min}",
-                    c.mean
+                    "mean custody fraction {} over {} seeds is below the threshold {}",
+                    c.mean,
+                    c.seeds.len(),
+                    c.threshold
                 )));
             }
             Ok(())
@@ -267,6 +325,97 @@ mod tests {
         ]))
         .unwrap_err();
         assert!(err.0.contains("not the Ridge Handoff world"), "{err}");
+    }
+
+    #[test]
+    fn the_arm_flags_pick_an_arm_and_refuse_anything_else() {
+        let pick = |list: &[&str]| arm(&Flags::parse(&args(list)).unwrap());
+        assert_eq!(pick(&[]).unwrap(), Arm::default());
+        assert_eq!(
+            pick(&["--channel", "ideal", "--mast", "off", "--cuts", "off"]).unwrap(),
+            Arm {
+                ideal: true,
+                channel_radio: false,
+                mast_off: true,
+                cuts_off: true
+            }
+        );
+        assert_eq!(
+            pick(&["--channel", "radio"]).unwrap(),
+            Arm {
+                channel_radio: true,
+                ..Arm::default()
+            }
+        );
+        let err = |list: &[&str]| pick(list).unwrap_err().0;
+        assert_eq!(
+            err(&["--channel", "radioo"]),
+            "--channel takes ideal or radio, found radioo"
+        );
+        assert_eq!(err(&["--mast", "on"]), "--mast takes off, found on");
+        assert_eq!(err(&["--cuts", "up"]), "--cuts takes off, found up");
+        // Only run, digest and check-custody take an arm.
+        let err = cli(&args(&["bench", "--scenario", "x.json", "--mast", "off"])).unwrap_err();
+        assert!(err.0.starts_with("unknown flag --mast for bench"), "{err}");
+    }
+
+    #[test]
+    fn run_digest_and_check_custody_run_the_arm_and_name_it() {
+        let dir = std::env::temp_dir().join("skein-cli-arms");
+        let _ = std::fs::remove_dir_all(&dir);
+        write_test_world(&dir).unwrap();
+        // Crossing, 5 s long, on the radio with a mast and a cut.
+        let scenario = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&scenario).unwrap()).unwrap();
+        json["duration_s"] = 5.0.into();
+        json["channel"] = "radio".into();
+        json["mast"] = serde_json::json!({ "height_m": 90.0, "up_at_s": 0.0 });
+        json["link_cuts"] = serde_json::json!([{ "nodes": [5], "from_s": 1.0, "to_s": 2.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let out = dir.join("out.json");
+        let output = |command: &str, arm: &[&str]| {
+            let base = [command, "--scenario", path, "--out", out.to_str().unwrap()];
+            cli(&args(&[&base[..], arm].concat())).unwrap();
+            serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&out).unwrap())
+                .unwrap()
+        };
+        let written = output("run", &[]);
+        assert!(written.get("arm").is_none(), "{written}");
+        assert!(written["channel"]["unreachable"].is_u64());
+        let ideal = output("run", &["--channel", "ideal"]);
+        assert_eq!(ideal["arm"], "ideal");
+        assert!(ideal.get("channel").is_none(), "the ideal arm has no radio");
+        for (arm, name) in [
+            (&["--mast", "off"][..], "mast off"),
+            (&["--cuts", "off"], "cuts off"),
+            (&["--mast", "off", "--cuts", "off"], "mast off, cuts off"),
+        ] {
+            let s = output("run", arm);
+            assert_eq!(s["arm"], name);
+            assert_ne!(s["final_digest"], written["final_digest"], "{name}");
+        }
+        // The digest stream runs the arm too.
+        let digests = |arm: &[&str]| output("digest", arm)["digests"].clone();
+        assert_eq!(digests(&[]).as_array().unwrap().len(), 50);
+        assert_ne!(digests(&["--channel", "ideal"]), digests(&[]));
+        // check-custody: the scenario as written names no arm, and so prints as before.
+        let custody = |arm: &[&str]| {
+            let base = ["--scenario", path, "--seeds", "1", "--min", "0"];
+            custody(&Flags::parse(&args(&[&base[..], arm].concat())).unwrap())
+        };
+        let written = custody(&[]).unwrap();
+        assert_eq!(written.arm, None);
+        assert!(serde_json::to_value(&written).unwrap().get("arm").is_none());
+        let c = custody(&["--channel", "ideal", "--cuts", "off"]).unwrap();
+        assert_eq!(c.arm.as_deref(), Some("ideal, cuts off"));
+        assert!(
+            custody(&["--channel", "nope"])
+                .unwrap_err()
+                .0
+                .contains("--channel takes ideal or radio")
+        );
     }
 
     #[test]

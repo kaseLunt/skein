@@ -5,3 +5,5 @@ valley-watch-m0 scenarios/valley-watch-m0.json 1
 ridge-handoff scenarios/ridge-handoff.json 1
 crossing scenarios/crossing.json 1
 valley-watch scenarios/valley-watch.json 1
+valley-watch-radio scenarios/valley-watch-radio.json 1
+cut-off scenarios/cut-off.json 1
