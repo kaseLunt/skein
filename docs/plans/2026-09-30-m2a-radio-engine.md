@@ -213,7 +213,8 @@ The seven failures most likely to hurt, and the tests that pin each:
    - Task 9's `vehicle_truth_is_identical_on_the_ideal_and_radio_channels`, the common random
      numbers.
 7. **The cache lags or flaps, or the tick budget is blown.** Pinned by:
-   - Task 8's `every_pair_is_refreshed_once_a_second`,
+   - Task 8's `due_picks_each_pair_once_per_stagger`,
+     `each_pair_caches_its_own_loss_and_takes_the_new_one_at_its_due_tick`,
      `a_moved_node_keeps_its_links_until_its_pair_is_due`,
      `a_link_comes_up_at_13_db_and_goes_down_below_11` and
      `at_a_cull_margin_below_the_hysteresis_a_culled_pair_is_down`;
@@ -1318,8 +1319,9 @@ On the WASM file, stop at the first rule that holds:
    kept.
 2. `knifeEdgeProfile10.perTickMsAt2s ≤ 0.4`: lever 1. Set `refresh_s: 2.0` in `Default` and in
    `the_defaults_are_…`.
-   - Rename Task 8's `every_pair_is_refreshed_once_a_second` to `…_once_per_refresh`, testing a
-     stagger of 20.
+   - No Task 8 test changes: `due_picks_each_pair_once_per_stagger` takes its stagger as an
+     argument, and the cache's tests set `refresh_s`, `profile_step_m` and `cull_margin_db`
+     explicitly (Task 8, fix round 1).
    - Review Focus 7, and the release and study notes, then state the lag as ≤ 2 s.
 3. `knifeEdgeProfile20.perTickMsAt2s ≤ 0.4`: lever 2. Also set `profile_step_m: 20.0`.
 4. `knifeEdgeProfile20Cull0.perTickMsAt2s ≤ 0.4`: lever 3. Also set `cull_margin_db: 0.0`, so culled
