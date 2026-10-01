@@ -117,6 +117,10 @@ const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
 
 /** The platform fonts that drew the text of the element `selector` (CDP `CSS.getPlatformFontsForNode`). */
 async function platformFonts(page: Page, selector: string): Promise<string[]> {
+  // `CSS.getPlatformFontsForNode` reads the layout as it stands and does not run one. Text set or a
+  // label un-hidden since the last layout has no glyph runs yet and reads as no fonts at all, which
+  // a CI runner drawing in software, its frames far apart, can catch. So lay the page out first.
+  await page.locator(selector).first().evaluate((el) => el.getBoundingClientRect());
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('DOM.enable');
   await cdp.send('CSS.enable');
@@ -2373,7 +2377,7 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   expect([Math.abs(Number(e) - 2231) <= 1, Math.abs(Number(n) - 3450) <= 1]).toEqual([true, true]);
   // A coordinate, so set in Plex Mono, and drawn in it (design §4.2).
   await page.evaluate(() => document.fonts.ready);
-  expect(await platformFonts(page, '[data-testid="cursor-readout"] span')).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
+  await expect.poll(() => platformFonts(page, '[data-testid="cursor-readout"] span'), { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
   await readout.click();
   await station();
   await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m$/);
@@ -2439,7 +2443,8 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   await expect(label).toHaveAttribute('data-priority', String(PRIORITY.boundary));
   // Not an identifier, so in Sans, 12 px on a 16 px line, as every map label (design §4.2).
   const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
-  expect(await platformFonts(page, selector)).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
+  // Polled: the label layer re-pools and refreshes its labels on the canvas's frames. A fallback font never passes.
+  await expect.poll(() => platformFonts(page, selector), { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Sans/)]);
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });
 
