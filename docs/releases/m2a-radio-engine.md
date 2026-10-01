@@ -195,8 +195,10 @@ after a 6 s warm-up: a different quantity from 1 − mesh contact.
     (`a_silent_custodians_slot_shows_only_by_its_report`). The lens tests now vary the true links, and
     the footprint is drawn where the station draws the drone (D12). The re-review approved it, its
     probe finding 0 silent rows naming a track.
-  - Task 13: approved. Task 14: approved. Task 15: small fixes: the bench timer unpinned, and the
-    moment-3 headline was a whole-run figure; it is now the paired in-window one.
+  - Task 13: approved. Its reviewer's own WASM runs of Cut Off, resumed at the cut's start, inside
+    it, at the heal and off the stagger boundary, all matched native.
+  - Task 14: approved. Task 15: small fixes: the bench timer unpinned, and the moment-3 headline
+    was a whole-run figure; it is now the paired in-window one.
 - **The Codex cross-model review** (OD16), on `68b7d7a..3edf67c` with gpt-6-astra (OD21). One
   Important finding: churn ignored operator-track renames, understating flips. Fixed as Task 1b and
   both baselines re-measured; the transfer headline did not change. A note that intent sent only on

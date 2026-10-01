@@ -384,6 +384,7 @@ heartbeat schedule and the 5 s rule. What the 20 seeds test is that nothing else
 | No MAC, no capacity budget | One component shares the tick | §4.4's airtime budget with priority shedding | M2b or M2e |
 | Delivery within one tick | ≤ 10 hops fit at ≤ 10 ms a hop; M2a's runs need ≤ 2 | Per-hop latency | If routes exceed 10 hops |
 | Delivery trees grow as n³ in the worst case | 511 thousand / 7.0 million checks a tick at 200 / 500 drones | Test the hop before the link, or adjacency lists once a tick; skip the regroup when nothing changed | M4 |
+| Labelling the components is n² a tick, the same order as relinking every pair and the due check | 2,601 / 40,401 / 251,001 iterations a tick at 51 / 201 / 501 nodes (`bench.json`) | Adjacency lists, with the trees | M4 |
 | The regroup is O(S²) in silent drones | 0.065 ms at 50, 1.41 ms at 200, 42 ms at 1,000 (the Task 10 review's probe) | Skip it when no report changed | M4 |
 | A scripted cut ignores antennas | `links.rs`, `relink` | Far Valleys' terrain shadow, and M2c's jammer partition with the climb | UI part, M2c |
 | The cut group is by id (36–50) | The plan's R10 | Fleet groups (D23) | UI part |
