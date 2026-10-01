@@ -9,13 +9,15 @@ else. **Every gate passes.** This page is the summary; the evidence follows it.
 
 **Links follow the terrain. On Cut Off a scripted cut splits the mesh: the station marks the cut
 group silent within 4.9 s and hears it again within 0.9 s of the heal, on all 20 seeds** (gated in
-CI). The UI part will draw it: silent drones dead-reckoned for 5 s and then held, with the
-no-contact badge; `Mesh 35/50` and the groups out; and in Far Valleys the mast bringing a shadowed
-group back.
+CI). Those two figures are set by the heartbeat schedule (1 Hz phases and the 5 s contact rule), so
+they are the same on every seed; what the 20 seeds test is that nothing leaks across the cut and
+nothing else falls silent. The UI part will draw it: silent drones dead-reckoned for 5 s and then
+held, with the no-contact badge; `Mesh 35/50` and the groups out; and in Far Valleys the mast
+bringing a shadowed group back.
 
 | What | Result | Source |
 |---|---|---|
-| Cut Off: silent after the cut starts; heard after the heal; other silence | 4.9 s; 0.9 s; at most 0.9 s, on all 20 seeds | [`check-contact.json`](../perf/m2a/check-contact.json) |
+| Cut Off: silent after the cut starts; heard after the heal; other silence | 4.9 s; 0.9 s; at most 0.9 s, on all 20 seeds, fixed by the heartbeat schedule | [`check-contact.json`](../perf/m2a/check-contact.json) |
 | Custody inside the cut, (300, 420] s, 20 seeds | 0.726 with the cut, 0.751 ideal: paired −0.0244 (SE 0.0081), 12 of 20 seeds lower | [`arms.json`](../perf/m2a/arms.json) |
 | Keep-station (OD17a), Valley Watch, 20 seeds | Transfers 3,921 → 1,193 (−69.6 %); flips 268 → 36; custody 0.8284 → 0.8330 | [`keep-station.json`](../perf/m2a/keep-station.json) |
 | Ridge Handoff (gate ≥ 95 %); tall ridge, 1,000 seeds | 100 of 100 in view; 953 → 999 | [`keep-station.json`](../perf/m2a/keep-station.json) |
@@ -30,12 +32,14 @@ group back.
 Valleys and M2c; inside the cut the custody cost is about 3 standard errors on average, and 8 of 20
 seeds keep more; 200 drones or more miss the 3 ms tick. And since custodians now follow their
 vehicles, Ridge Handoff almost never hands off: "hand off when you must", with moment 2's demo left
-to M7 (OD17a, OD20). [Honest limits](#honest-limits) lists the rest.
+to M7 (OD17a, OD20). Unheld tracks became rare too, so the five-second test's "which one is in
+trouble" needs the owner's call at the merge. [Honest limits](#honest-limits) lists the rest, and
+[The merge](#the-merge) the steps the merge must take.
 
 Sections below: [Custody first](#custody-first-od17a) · [What landed](#what-landed) ·
 [The model and its lock](#the-model-and-its-lock) · [Metrics](#metrics) ·
 [The ideal channel](#the-ideal-channel) · [Reviews](#reviews) · [Gates](#gates) ·
-[Honest limits](#honest-limits) · [Carried forward](#carried-forward).
+[Honest limits](#honest-limits) · [Carried forward](#carried-forward) · [The merge](#the-merge).
 
 ## Custody first (OD17a)
 
@@ -62,6 +66,12 @@ before side is M1's behaviour, re-measured with churn following renames
 | Ridge Handoff, 1,000 seeds: in view; handoffs counted | 1,000; 504 | 1,000; 2 |
 | Tall ridge (350 m), 100 seeds: in view; missed ticks | 97; 140 | 100; 0 |
 | Tall ridge, 1,000 seeds: in view; handoffs counted; missed ticks | 953; 282; 3,698 | 999; 3; 87 |
+
+Same-tick and sub-second transfers barely moved (176 → 146, 298 → 234). They come from round timing,
+not drift: drones that share a phase win one slot in the same tick, and cascades happen within a
+second (the investigation's §2). Same-tick double wins are now about 12 % of transfers, counted twice
+and reported apart (the plan's R2). They go with M2d's custody and identity work, beside duplicate
+custody.
 
 **Why custodians churned.** They hovered. The planner offered "stay here" at travel 1.0 and every
 other point at about 0.5–0.6, so 93.9 % of custodian rounds stayed put while the vehicle drove away.
@@ -161,7 +171,9 @@ Custody falls from 0.917 in the 10 s before the cut to 0.774 at (310, 320] s, an
 
 **Reading the headline honestly.** Inside the cut, custody costs about 3 standard errors on average,
 but not on every seed: 8 of 20 keep more custody with the cut than without. Over the whole run the
-cost is −0.0052, diluted six-fold, since the cut lasts 120 s of 720. Cut Off shows the mesh splitting,
+cost is −0.0052, about 4.7× smaller than in the window rather than the 6× that 120 s of 720 would
+give: about a fifth of it (−0.0011) falls outside the window. The cut and uncut arms are identical
+until the cut starts, so that part most likely follows the heal. Cut Off shows the mesh splitting,
 the cut-off drones carrying on, and the mesh healing (moments 3 and 5). It cannot show the mast
 relaying (moment 4): a scripted cut downs every link crossing it, whatever the antenna
 ([`links.rs`](../../crates/skein-engine/src/links.rs), `relink`). Moment 4 needs Far Valleys (the mast,
@@ -176,7 +188,9 @@ a never-heard drone counting as not heard. An ideal run reads 0.9995 on Valley W
 unheard share is the first second, before each drone's first heartbeat lands. Picture age is the
 Age of Information of operator tracks and heartbeats; a p95 past the 60 s cap prints as "≥ 60 s"
 with the share of samples there. `check-contact`'s `other_silent_s` is silence no active cut explains,
-after a 6 s warm-up: a different quantity from 1 − mesh contact.
+after a 6 s warm-up: a different quantity from 1 − mesh contact. Its 6.0 drone-s on every Cut Off
+seed is the fixed tail after the heal: until each of the 15 cut drones next heartbeats, their phases
+add up to 60 drone-ticks.
 
 ## The ideal channel
 - Tasks 1, 2, 5, 6, 10 and 11 changed the state's layout or behaviour. Each regenerated
@@ -246,7 +260,8 @@ change only documents, `ci.yml` and one smoke test.
   and 6,000 showed neither alert once custodians kept station. Keep-station is the only change on
   this branch that moved Valley Watch's behavioural figures (`unchanged.mjs` after every later
   layout change). A scan of seed 1 every 10 ticks, read from the app's own frame, found unheld tracks
-  at only five ticks, each spell under 1 s. The test now uses tick 310 (D21 hands over from 259 to
+  at only five ticks, each spell under 1 s ([`unheld-scan.json`](../perf/m2a/unheld-scan.json),
+  [provenance](../perf/m2a/unheld-scan.md)). The test now uses tick 310 (D21 hands over from 259 to
   369) and tick 2,600 (T1.22 is unheld from 2,596 to 2,604, as long as any unheld spell lasts),
   beside 3,100. Its checks are unchanged.
 
@@ -267,16 +282,23 @@ change only documents, `ci.yml` and one smoke test.
   tracks the delivery trees, 511 thousand and 7.0 million link checks a tick. The remedy is known and
   routed to M4. A snapshot at 500 drones is 9.2–10.6 MB, so about 6 fit in the 64 MiB session budget.
 - **State growth:** custody's 10 s bins grow with run length (at most 240 B at committed lengths).
-- **CI grows** by about 3 minutes in the parity job and 1 minute in the rust job (est.). Here the
-  parity script took 383 s, unguarded, with another checkout's Playwright running, against M1's
-  2 min 16.444 s on a quiet machine.
+- **CI grows** by about 4 minutes in the parity job, by this machine's runs: the parity script took
+  383 s here (unguarded, with another checkout's Playwright running) against M1's 2 min 16.444 s on
+  a quiet machine, and 394 s in the final review. The rust job grows by about 1 minute (est.).
+  GitHub's runners are unmeasured; the first PR run will give the figure.
+- **`bench-links` times the default radio,** not a scenario's `radio` section (native and WASM).
+  That is right for Valley Watch, which has none, but a scenario that overrides the radio would be
+  timed with the defaults.
 - **The opt-in web suites were not run** (`@capture`, `@readability`; not in CI). Three of their
   scenes assume M1's custody: `capture.spec.ts` captures an unheld track at tick 4,200, which has
   none now; `readability.spec.ts`'s first tick from 05:00 with exactly one unheld track moves, by the
   same scan, to 5,230 (T39.0, unheld for 0.2 s); and `capture-m1d.spec.ts:113` expects D37 hovering
   at 03:48.
-- **Unheld tracks are now rare and brief** on Valley Watch seed 1 (five sampled ticks of 1,200, each
-  spell under 1 s), so the operator view's attention mark for an unheld track is seldom on screen.
+- **Unheld tracks are now rare and brief** on Valley Watch seed 1: at 5 of 1,200 sampled ticks, each
+  spell under 1 s, and none at the five-second test's ticks, T+01:00 and T+05:10
+  ([`unheld-scan.json`](../perf/m2a/unheld-scan.json), [provenance](../perf/m2a/unheld-scan.md)).
+  So the attention mark is seldom on screen, and north-star moment 1's "which one is in trouble"
+  reads "nothing flagged" at both reference ticks (a merge item, below).
 - **The laptop and phone rows:** the owner's decision (OD5), not measured.
 
 ## Carried forward
@@ -285,9 +307,6 @@ change only documents, `ci.yml` and one smoke test.
   keys); never-heard drones (counted in N, with no row); custody links from CONTACT's held columns,
   only where contact is 0 (retiring departure 5, an M2a exit criterion); the HUD's `last 0:42` ageing
   from `reported_tick`; OD22's silent-drone styling; headed Chromium for the tick (D10).
-- **To the merge's `@capture` and `@readability` re-run:** the three opt-in scenes above that assume
-  M1's custody (`capture.spec.ts` at 4,200, `readability.spec.ts`'s one-unheld scene,
-  `capture-m1d.spec.ts:113`).
 - **To M2b:** the jammer probe, `Stream::RadioMeasure`, and RADIO_LINK's bridge flag.
 - **To M2c:** intent under loss (re-broadcast or version gossip, the Codex note; §4.2); a committed
   Cut Off input log for its gate.
@@ -297,8 +316,48 @@ change only documents, `ci.yml` and one smoke test.
   tick) and skipping the regroup when nothing changed, with Task 15's numbers as the baseline.
 - **To M7:** north-star moment 2's demo treatment, "hand off when you must", for example a keep-out
   area (OD20); CoT export (OD24).
-- **The merge with M1.5b:** both branches are at `SNAPSHOT_FORMAT` 6, so the later-merged branch
-  merges `main` in one merge commit, re-bumps to 7 and regenerates the summaries
-  (`unchanged.mjs … --may-change final_digest`). Expect conflicts in `station.rs`, `sim.rs`, `lib.rs`
-  and `frame.rs`, `CLAUDE.md` and the roadmap. Re-run parity, the web suite, `@capture` and
-  `@readability` after it.
+
+## The merge
+
+Whichever of M2a and M1.5b merges into `main` second carries these steps. If M2a goes first, its
+merge touches only documents, and the code conflicts move to M1.5b's merge.
+
+1. **One merge commit, not a rebase** (M2 spec §14). Both branches are at `SNAPSHOT_FORMAT` 6, so
+   that commit:
+   - re-bumps the format to 7, keeping M2a's constant-form refusal test;
+   - regenerates `docs/metrics/` with `bash tools/metrics/summaries.sh`, then checks
+     `node tools/metrics/unchanged.mjs OLD NEW --may-change final_digest`, with OLD the side that
+     carries M2a's figures;
+   - **regenerates `docs/perf/m2a/arms.json`** with `node tools/metrics/arms.mjs`. The file embeds six
+     `final_digest`s, and M1.5b's layout change invalidates them, so the merge must show that only
+     the digests moved. CI does not run `arms.mjs --check`, so nothing else would catch a stale file.
+2. **Conflicts.**
+   - Against `main` (`a64ffb2`), only `docs/roadmap.md` and the M2 spec conflict. `ci.yml`,
+     `CLAUDE.md` and `smoke.spec.ts` merge cleanly.
+   - Against M1.5b (`f1b5f96`), these conflict: `station.rs`, `frame.rs`, `sim.rs`, the WASM crate's
+     `lib.rs`, the six `docs/metrics/*.json`, the roadmap and the M2 spec.
+3. **The M2 spec conflict needs judgment** (§9's drone-contact row, and D15).
+   - OD22, a constant friendly hue plus an amber no-contact badge, supersedes M1.5a's "amber by
+     30 s" for silent drones.
+   - The handover modifier follows M1.5a's slot map, unless M1.5c's standards rulings change it. That
+     slot map makes handover the north-west role modifier, and dashed marks no symbol. It replaces
+     this branch's "dashed stays handover".
+4. **The five-second test (north-star moment 1) needs the owner.** Under keep-station, Valley Watch
+   has an unheld track at only 5 of 1,200 sampled ticks, and none at the five-second ticks, T+01:00
+   (600) and T+05:10 (3,100) ([`unheld-scan.json`](../perf/m2a/unheld-scan.json)).
+   - Main's five-second capture scenes (`capture-m1-5.spec.ts`, `a-five-seconds-*`) are pinned at
+     tick 3,100, so the test's "which one is in trouble" will read "nothing flagged".
+   - The owner decides the approach at the merge. The options: re-pick the ticks; accept "nothing
+     flagged" as the expected answer; or let M2a's UI part make "trouble" mean silent drones or a
+     split mesh.
+   - Either way, re-run the five-second test at both ticks, and main's five-second capture scenes.
+5. **Run the full web suite on the merge result**, the sharded smoke run included, before pushing.
+   Main added about 1,380 smoke-test lines (M1.5a) that have never run against keep-station, and
+   many of their scenes sit at tick 3,100.
+6. **Then the opt-in suites**, `@capture` and `@readability`, fixing the three scenes that assume M1's
+   custody:
+   - `capture.spec.ts` at tick 4,200;
+   - `readability.spec.ts`'s one-unheld scene, which moves to 5,230;
+   - `capture-m1d.spec.ts:113`, D37 hovering.
+7. **Re-run parity.** Update the roadmap's status line, since "landed on `m2a-engine`" goes stale at
+   the merge. Re-pin the study note's `sim.rs` and `station.rs` line anchors.
