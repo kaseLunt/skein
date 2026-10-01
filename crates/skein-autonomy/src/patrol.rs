@@ -2,14 +2,13 @@
 //! Since M1a the drone also tracks what its sensor sees and reports its tracks at 2 Hz.
 
 use crate::DroneAutonomy;
+use crate::contact::{StationContact, heartbeat};
 use crate::track::{Perception, Role};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec2;
-use skein_model::msg::{Dest, GROUND_STATION, PatrolArea, Payload};
-use skein_model::view::{
-    Activity, DecisionRecord, Intents, LocalView, MotionCommand, Outgoing, Reason,
-};
+use skein_model::msg::{GROUND_STATION, PatrolArea, Payload};
+use skein_model::view::{Activity, DecisionRecord, Intents, LocalView, MotionCommand, Reason};
 
 pub const ARRIVAL_RADIUS_M: f64 = 40.0;
 pub const HEARTBEAT_PERIOD_TICKS: u64 = 10;
@@ -22,6 +21,8 @@ pub struct PatrolBrain {
     waypoint: Option<Vec2>,
     record: DecisionRecord,
     perception: Perception,
+    /// What this drone has heard from the ground station, for its heartbeat.
+    contact: StationContact,
 }
 
 impl PatrolBrain {
@@ -32,6 +33,7 @@ impl PatrolBrain {
             waypoint: None,
             record: DecisionRecord::default(),
             perception: Perception::new(Role::Drone),
+            contact: StationContact::default(),
         }
     }
 
@@ -56,6 +58,7 @@ impl PatrolBrain {
 
 impl DroneAutonomy for PatrolBrain {
     fn decide(&mut self, view: &LocalView<'_>, out: &mut Intents) {
+        self.contact.hear(view.inbox);
         for msg in view.inbox {
             if msg.from != GROUND_STATION {
                 continue;
@@ -102,13 +105,8 @@ impl DroneAutonomy for PatrolBrain {
         });
 
         if (view.tick + u64::from(view.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
-            out.outbox.push(Outgoing {
-                to: Dest::Broadcast,
-                payload: Payload::Heartbeat {
-                    pos: view.nav.pos,
-                    vel: view.nav.vel,
-                },
-            });
+            out.outbox
+                .push(heartbeat(view, self.record.activity, None, self.contact));
         }
         self.perception.step_drone(view);
         // Without custody allocation (M1b) every drone reports every track it observes.

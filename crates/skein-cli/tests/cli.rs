@@ -196,7 +196,10 @@ fn run_summary_reports_tracking_quality_and_message_load() {
     let load = &summary.load;
     assert!(load.drone_mean.messages_per_s > 1.0, "{load:?}");
     assert!(load.drone_max.bytes_per_s >= load.drone_mean.bytes_per_s);
-    assert_eq!(load.station.messages_per_s, 0.0);
+    assert!(
+        (load.station.messages_per_s - 1.0).abs() < 1e-9,
+        "one heartbeat a second: {load:?}"
+    );
     let json = serde_json::to_value(&summary).unwrap();
     assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
 }

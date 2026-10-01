@@ -64,7 +64,8 @@ impl ChannelModel {
 mod tests {
     use super::*;
     use skein_model::geom::Vec3;
-    use skein_model::msg::Payload;
+    use skein_model::msg::{Heartbeat, Payload};
+    use skein_model::view::Activity;
 
     fn msg(from: u32, to: Dest) -> Message {
         Message {
@@ -72,10 +73,13 @@ mod tests {
             seq: 0,
             to,
             sent_tick: 4,
-            payload: Payload::Heartbeat {
+            payload: Payload::Heartbeat(Heartbeat {
                 pos: Vec3::ZERO,
                 vel: Vec3::ZERO,
-            },
+                activity: Activity::Idle,
+                held: None,
+                heard_station: None,
+            }),
         }
     }
 

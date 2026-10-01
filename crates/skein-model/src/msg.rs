@@ -2,6 +2,7 @@
 
 use crate::geom::{Vec2, Vec3};
 use crate::mission::{MissionArea, MissionIntent};
+use crate::view::Activity;
 use serde::{Deserialize, Serialize};
 
 pub type NodeId = u32;
@@ -62,10 +63,32 @@ pub struct Claim {
     pub tick: u64,
 }
 
+/// The custody slot a drone holds or hands over, as its heartbeat reports it (M2 spec §4.1). `pos`
+/// is the drone's own estimate of the track's position at the heartbeat's tick; `handover` is true
+/// while it hands the slot over.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Held {
+    pub slot: SlotId,
+    pub pos: Vec2,
+    pub handover: bool,
+}
+
+/// A node's own-state report at 1 Hz (M2 spec §4.1). The station's picture of its fleet comes only
+/// from these. `heard_station` is the `sent_tick` of the newest message this node has received from
+/// the ground station.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Heartbeat {
+    pub pos: Vec3,
+    pub vel: Vec3,
+    pub activity: Activity,
+    pub held: Option<Held>,
+    pub heard_station: Option<u64>,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Payload {
-    /// A drone's own-state report at 1 Hz. The operator's picture of its fleet comes only from these.
-    Heartbeat { pos: Vec3, vel: Vec3 },
+    /// A node's own-state report at 1 Hz: every drone's, and since M2a the ground station's.
+    Heartbeat(Heartbeat),
     /// Operator intent relayed by the ground station. Higher `seq` supersedes lower.
     PatrolArea { area: PatrolArea, seq: u64 },
     /// A confirmed track, broadcast at 2 Hz by its custodians and by drones observing a track
@@ -285,6 +308,32 @@ mod tests {
             to: Dest::Broadcast,
             sent_tick: 100,
             payload: Payload::TrackReport(report),
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), msg);
+    }
+
+    #[test]
+    fn a_heartbeat_survives_a_round_trip() {
+        let msg = Message {
+            from: 3,
+            seq: 17,
+            to: Dest::Broadcast,
+            sent_tick: 41,
+            payload: Payload::Heartbeat(Heartbeat {
+                pos: Vec3::new(1.0, 2.0, 3.0),
+                vel: Vec3::new(-4.0, 5.0, 0.0),
+                activity: Activity::Handover,
+                held: Some(Held {
+                    slot: SlotId {
+                        track: TrackId { origin: 2, seq: 9 },
+                        index: 1,
+                    },
+                    pos: Vec2::new(10.0, 20.0),
+                    handover: true,
+                }),
+                heard_station: Some(40),
+            }),
         };
         let json = serde_json::to_string(&msg).unwrap();
         assert_eq!(serde_json::from_str::<Message>(&json).unwrap(), msg);

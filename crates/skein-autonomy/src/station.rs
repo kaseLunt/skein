@@ -1,22 +1,29 @@
 //! The ground station: builds the operator's picture of its own fleet from heartbeats, fuses the
 //! drones' track reports into the operator picture (M1a) and relays operator intent to the fleet:
 //! patrol areas (M0), and priority watch areas and high-priority tracks (M1c), which it keeps as
-//! one `MissionIntent` and broadcasts whole whenever it changes.
+//! one `MissionIntent` and broadcasts whole whenever it changes. Since M2a it heartbeats at 1 Hz,
+//! so each drone can tell how recently it heard the station.
 
+use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
 use skein_model::mission::MissionIntent;
-use skein_model::msg::{Dest, NodeId, OperatorInput, Payload};
-use skein_model::view::{Outgoing, StationIntents, StationView};
+use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, NodeId, OperatorInput, Payload};
+use skein_model::view::{Activity, Outgoing, StationIntents, StationView};
 use std::collections::BTreeMap;
 
-/// The latest heartbeat received from one drone.
+/// The latest heartbeat received from one drone: its navigation state at `reported_tick` (the
+/// heartbeat's `sent_tick`), what it was doing, the slot it held and what it had heard from the
+/// station, all as the drone reported them.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct FleetEntry {
     pub pos: Vec3,
     pub vel: Vec3,
     pub reported_tick: u64,
+    pub activity: Activity,
+    pub held: Option<Held>,
+    pub heard_station: Option<u64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -50,20 +57,22 @@ impl StationBrain {
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
         self.picture.step_station(view);
         for msg in view.inbox {
-            if let Payload::Heartbeat { pos, vel } = msg.payload
+            if let Payload::Heartbeat(hb) = &msg.payload
+                && msg.from != GROUND_STATION
                 && self
                     .fleet
                     .get(&msg.from)
                     .is_none_or(|e| msg.sent_tick >= e.reported_tick)
             {
-                self.fleet.insert(
-                    msg.from,
-                    FleetEntry {
-                        pos,
-                        vel,
-                        reported_tick: msg.sent_tick,
-                    },
-                );
+                let entry = FleetEntry {
+                    pos: hb.pos,
+                    vel: hb.vel,
+                    reported_tick: msg.sent_tick,
+                    activity: hb.activity,
+                    held: hb.held,
+                    heard_station: hb.heard_station,
+                };
+                self.fleet.insert(msg.from, entry);
             }
         }
         let before = self.intent.clone();
@@ -91,6 +100,22 @@ impl StationBrain {
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
                 payload: Payload::Intent(self.intent.clone()),
+            });
+        }
+        // The station heartbeats at 1 Hz on node 0's phase, so a connected drone's `heard_station`
+        // is at most about 1 s old (M2 spec §4.1, D4).
+        if view.tick.is_multiple_of(HEARTBEAT_PERIOD_TICKS) {
+            let gs = view.mission.ground_station;
+            let hb = Heartbeat {
+                pos: gs.with_up(view.map.terrain.height_at(gs)),
+                vel: Vec3::ZERO,
+                activity: Activity::Idle,
+                held: None,
+                heard_station: None,
+            };
+            out.outbox.push(Outgoing {
+                to: Dest::Broadcast,
+                payload: Payload::Heartbeat(hb),
             });
         }
     }

@@ -650,8 +650,9 @@ impl Sim {
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
 /// snapshot encodes it (2: M1a's tracking state; 3: M1b's custody brain, track identity state and
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
-/// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats,
-/// the link cache, station contact and evaluator series).
+/// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats
+/// with activity, the held slot and `heard_station` (each drone's `StationContact`, the station's
+/// `FleetEntry`), the link cache, station contact and evaluator series).
 const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -854,10 +855,11 @@ mod tests {
     use crate::frame::LINK_MATCH_M;
     use crate::testworld::test_ridges_bundle;
     use skein_autonomy::search::Coverage;
+    use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
-    use skein_model::msg::{PatrolArea, SlotId};
+    use skein_model::msg::{Held, PatrolArea, Payload, SlotId};
     use skein_model::params::TrackingParams;
-    use skein_model::view::Reason;
+    use skein_model::view::{Activity, Reason};
 
     fn sim(seed: u64) -> Sim {
         Sim::new(Arc::new(test_ridges_bundle()), seed)
@@ -1074,11 +1076,12 @@ mod tests {
         assert_eq!(m.sent_by_node.iter().sum::<u64>(), m.messages_sent);
         assert_eq!(m.bytes_by_node.iter().sum::<u64>(), m.bytes_sent);
         assert_eq!(
-            m.sent_by_node[0], 0,
-            "the station sends nothing without operator input"
+            m.sent_by_node[0], 30,
+            "the station heartbeats once a second (M2 D4)"
         );
         let mean = m.bytes_sent as f64 / m.messages_sent as f64;
-        // Heartbeats encode to about 53 bytes and track reports to about 175.
+        // Heartbeats encode to about 60 bytes (about 80 with a held slot) and track reports to
+        // about 175.
         assert!((40.0..200.0).contains(&mean), "mean message size {mean}");
     }
 
@@ -1195,6 +1198,52 @@ mod tests {
         }
         assert!(forward.drones().iter().any(|d| d.record.slot.is_some()));
         assert_eq!(forward.state, reversed.state);
+    }
+
+    #[test]
+    fn heartbeats_carry_activity_the_held_slot_and_what_was_heard_from_the_station() {
+        let mut s = custody_sim(3);
+        let mut checked = 0;
+        // The slot as the drone's own duty and track estimate give it after its decision, which
+        // nothing after its heartbeat changes.
+        let own_held = |d: &DroneSlot| match &d.brain {
+            DroneBrain::Custody(b) => b.slot().map(|slot| Held {
+                slot,
+                pos: b.perception().track(slot.track).unwrap().est.pos(),
+                handover: matches!(b.duty(), Duty::Handover { .. }),
+            }),
+            DroneBrain::Patrol(_) => None,
+        };
+        for _ in 0..1200 {
+            s.step();
+            let t = s.tick();
+            // The drones whose heartbeat went out this tick; the station has it after the next step.
+            let sent: Vec<(NodeId, Activity, Option<SlotId>, Option<Held>)> = s
+                .drones()
+                .iter()
+                .filter(|d| (t + u64::from(d.id)).is_multiple_of(HEARTBEAT_PERIOD_TICKS))
+                .map(|d| (d.id, d.record.activity, d.record.slot, own_held(d)))
+                .collect();
+            s.step();
+            for (id, activity, slot, held) in sent {
+                let e = s.station_fleet()[&id];
+                assert_eq!(
+                    (e.reported_tick, e.activity, e.held.map(|h| h.slot)),
+                    (t, activity, slot)
+                );
+                assert_eq!(e.held, held, "{id} at {t}");
+                // After the station's first heartbeat, a drone has always heard it within 11 ticks.
+                assert!(
+                    t <= HEARTBEAT_PERIOD_TICKS + 1
+                        || e.heard_station
+                            .is_some_and(|h| t - h <= HEARTBEAT_PERIOD_TICKS + 1),
+                    "{id}: {:?}",
+                    e.heard_station
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked > 500);
     }
 
     #[test]
@@ -1622,9 +1671,28 @@ mod tests {
         assert!(s.pending_inputs().is_empty());
         for _ in 0..10 {
             s.step();
+            // What the station sent this step is still in flight: deliver a copy of it.
+            let mut inboxes = vec![Vec::new(); s.drones().len() + 1];
+            s.state.channel.clone().deliver(s.tick() + 1, &mut inboxes);
+            let from_station: Vec<&Payload> = inboxes[1]
+                .iter()
+                .filter(|m| m.from == GROUND_STATION)
+                .map(|m| &m.payload)
+                .collect();
+            // The copy holds the station's heartbeat at tick 10, so it would hold an intent too.
+            assert_eq!(from_station.len(), usize::from(s.tick() == 10));
+            assert!(
+                !from_station.iter().any(|p| matches!(p, Payload::Intent(_))),
+                "the station sent no intent at tick {}: {from_station:?}",
+                s.tick()
+            );
         }
         assert_eq!(s.metrics().inputs_applied, 0);
-        assert_eq!(s.metrics().sent_by_node[0], 0);
+        assert_eq!(
+            s.metrics().sent_by_node[0],
+            1,
+            "only the station's heartbeat at tick 10"
+        );
         assert_eq!(
             s.state.station.intent(),
             &skein_model::mission::MissionIntent::default()

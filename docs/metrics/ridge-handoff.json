@@ -2,17 +2,17 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "a336d8c4653434e99c910c550698e3c61a16d61524190bbb28d294ef9eb90858",
+  "final_digest": "9c9a376961dde47b08606ae5fe8ab8e334be56998d9b4e83516ebd28b9470d2f",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
     "clearance_interventions": 0,
-    "messages_sent": 6800,
-    "messages_delivered": 33995,
+    "messages_sent": 7200,
+    "messages_delivered": 35990,
     "inputs_applied": 0,
-    "bytes_sent": 553856,
+    "bytes_sent": 594846,
     "sent_by_node": [
-      0,
+      400,
       1200,
       1200,
       1200,
@@ -20,27 +20,27 @@
       2000
     ],
     "bytes_by_node": [
-      0,
-      82395,
-      87206,
-      85622,
-      80942,
-      217691
+      23060,
+      84381,
+      89192,
+      87608,
+      82928,
+      227677
     ],
     "custody_transfers": 0
   },
   "load": {
     "station": {
-      "messages_per_s": 0.0,
-      "bytes_per_s": 0.0
+      "messages_per_s": 1.0,
+      "bytes_per_s": 57.65
     },
     "drone_mean": {
       "messages_per_s": 3.4,
-      "bytes_per_s": 276.928
+      "bytes_per_s": 285.893
     },
     "drone_max": {
       "messages_per_s": 5.0,
-      "bytes_per_s": 544.2275
+      "bytes_per_s": 569.1925
     },
     "busiest_drone": 5
   },

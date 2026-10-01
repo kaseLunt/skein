@@ -4,6 +4,7 @@
 //! decision uses arrives through a `LocalView` or a `StationView`.
 
 pub mod auction;
+pub mod contact;
 pub mod custody;
 pub mod forecast;
 pub mod observe;

@@ -1,13 +1,16 @@
 use skein_autonomy::{DroneAutonomy, HEARTBEAT_PERIOD_TICKS, PatrolBrain, StationBrain};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::CellGrid;
-use skein_model::msg::{Dest, GROUND_STATION, Message, OperatorInput, PatrolArea, Payload};
+use skein_model::msg::{
+    Dest, GROUND_STATION, Heartbeat, Message, OperatorInput, PatrolArea, Payload,
+};
 use skein_model::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use skein_model::rng::AgentKey;
 use skein_model::roads::RoadGraph;
 use skein_model::terrain::Terrain;
 use skein_model::view::{
-    Intents, LocalView, MissionPublic, NavState, PublicMap, Reason, StationIntents, StationView,
+    Activity, Intents, LocalView, MissionPublic, NavState, PublicMap, Reason, StationIntents,
+    StationView,
 };
 
 struct World {
@@ -164,7 +167,7 @@ fn heartbeat_once_per_period() {
         beats += out
             .outbox
             .iter()
-            .filter(|o| matches!(o.payload, Payload::Heartbeat { .. }))
+            .filter(|o| matches!(o.payload, Payload::Heartbeat(_)))
             .count();
     }
     assert_eq!(beats as u64, 100 / HEARTBEAT_PERIOD_TICKS);
@@ -182,10 +185,13 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
         seq: 0,
         to: Dest::Broadcast,
         sent_tick,
-        payload: Payload::Heartbeat {
+        payload: Payload::Heartbeat(Heartbeat {
             pos: Vec3::new(e, 0.0, 0.0),
             vel: Vec3::ZERO,
-        },
+            activity: Activity::Patrol,
+            held: None,
+            heard_station: Some(sent_tick - 1),
+        }),
     };
     let mut station = StationBrain::default();
     let mut out = StationIntents::default();
@@ -213,6 +219,7 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
     );
     let entry = station.fleet()[&4];
     assert_eq!((entry.reported_tick, entry.pos.e), (20, 2.0));
+    assert_eq!(entry.heard_station, Some(19));
     let seqs: Vec<u64> = out
         .outbox
         .iter()
@@ -223,4 +230,83 @@ fn station_keeps_the_newest_heartbeat_and_relays_operator_intent() {
         .collect();
     assert_eq!(seqs, vec![1, 2]);
     assert!(out.outbox.iter().all(|o| o.to == Dest::Broadcast));
+}
+
+#[test]
+fn a_drones_heartbeat_reports_the_newest_message_it_heard_from_the_station() {
+    let w = world();
+    let mut brain = PatrolBrain::new(w.mission.initial_patrol);
+    let from = |from, sent_tick| Message {
+        from,
+        seq: 0,
+        to: Dest::Broadcast,
+        sent_tick,
+        payload: Payload::PatrolArea {
+            area: w.mission.initial_patrol,
+            seq: 1,
+        },
+    };
+    let mut out = Intents::default();
+    // Drone 7 heartbeats at ticks ≡ 3 mod HEARTBEAT_PERIOD_TICKS.
+    brain.decide(
+        &view(
+            &w,
+            33,
+            7,
+            Vec2::new(500.0, 500.0),
+            &[from(GROUND_STATION, 30), from(4, 32)],
+        ),
+        &mut out,
+    );
+    let beats: Vec<Heartbeat> = out
+        .outbox
+        .iter()
+        .filter_map(|o| match &o.payload {
+            Payload::Heartbeat(h) => Some(*h),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(beats.len(), 1);
+    assert_eq!(
+        (beats[0].heard_station, beats[0].activity, beats[0].held),
+        (Some(30), Activity::Patrol, None)
+    );
+}
+
+#[test]
+fn the_station_heartbeats_once_a_second_on_its_own_phase() {
+    let w = world();
+    let map = PublicMap {
+        terrain: &w.terrain,
+        roads: &w.roads,
+    };
+    let mut station = StationBrain::default();
+    let mut beats = |tick| {
+        let mut out = StationIntents::default();
+        let view = StationView {
+            tick,
+            dt: 0.1,
+            inbox: &[],
+            operator_inputs: &[],
+            map,
+            mission: &w.mission,
+            tracking: &w.tracking,
+        };
+        station.decide(&view, &mut out);
+        out.outbox
+            .iter()
+            .filter(|o| {
+                matches!(
+                    o.payload,
+                    Payload::Heartbeat(Heartbeat {
+                        held: None,
+                        heard_station: None,
+                        ..
+                    })
+                )
+            })
+            .count()
+    };
+    assert_eq!(beats(40), 1);
+    assert_eq!(beats(41), 0);
 }
