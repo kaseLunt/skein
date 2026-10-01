@@ -55,7 +55,8 @@ type Mode = (typeof MODES)[number];
  */
 const ZOOM_3X_WHEEL = -2150;
 /**
- * The one-unheld scene's tick: T1.22 is unheld from 2,596 to 2,604 (OD26; docs/perf/m2a/unheld-scan.json).
+ * The one-unheld scene's tick: T1.22, T010 on screen, is unheld from 2,596 to 2,604 (OD26;
+ * docs/perf/m2a/unheld-scan.json).
  */
 const ONE_UNHELD_TICK = 2600;
 /** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
@@ -351,9 +352,10 @@ test('@readability the reference scenes', async ({ page }) => {
   }
 
   // The one-unheld scene: exactly one unheld operator track, counted as the HUD counts it. Since
-  // custodians keep station with their vehicles (M2a, OD17a), the team holds every vehicle at the
-  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside T1.22's
-  // spell from 2,596 to 2,604, the longest on this seed (OD26; docs/perf/m2a/unheld-scan.json).
+  // custodians keep station with their vehicles (M2a, OD17a), every operator track is held at the
+  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside the
+  // spell of T1.22 (T010 on screen) from 2,596 to 2,604, the longest on this seed (OD26;
+  // docs/perf/m2a/unheld-scan.json).
   await open(page, 1600, 900);
   let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
     null;

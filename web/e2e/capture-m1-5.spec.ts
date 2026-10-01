@@ -98,6 +98,11 @@ test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 9
   // stands for yet. The trouble scene moves to the contested world: Cut Off at its cut, with M2a's UI part.
   await expect(page.getByTestId('custody')).toHaveText('11/12 held');
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 untracked');
+  // The Tracks list, open by default (M1.5b), says the same: every track in Held, none in Needs attention, and the vehicle
+  // no track stands for in its note.
+  const list = page.getByTestId('list-slot');
+  await expect(list.locator('.list-group h3')).toHaveText(['Held 11']);
+  await expect(list.locator('.list-note')).toHaveText('At least 1 declared vehicle has no track');
   await shot(page, 'a-five-seconds-1600');
 });
 
@@ -105,6 +110,9 @@ for (const [name, height] of [['a-five-seconds-1366', 768], ['a-five-seconds-136
   test(`@capture ${name}: the laptop layout at 1366 × ${height}, a custodian's card in the list slot`, async ({ page }) => {
     test.setTimeout(120_000);
     await openAt(page, 1366, height, 3100);
+    // The same honest state as at 1600 × 900 (OD26): every operator track held, the figure short by one untracked vehicle.
+    await expect(page.getByTestId('custody')).toHaveText('11/12 held');
+    await expect(page.getByTestId('custody-breakdown')).toHaveText('1 untracked');
     await selectCustodian(page);
     await shot(page, name);
   });

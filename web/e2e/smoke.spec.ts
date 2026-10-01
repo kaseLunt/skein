@@ -818,8 +818,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
   // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
   // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
-  // D21 hands over from 259 to 369, and T1.22 is unheld from 2,596 to 2,604, as long as any unheld
-  // spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
+  // D21 hands over from 259 to 369, and T1.22 (T010 on screen) is unheld from 2,596 to 2,604, as long
+  // as any unheld spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
   const alerts: string[] = [];
   for (const tick of [310, 2600, 3100]) {
     await at(tick);
@@ -3194,6 +3194,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
   const kept = () => page.evaluate(() => ({ focus: document.activeElement?.getAttribute('data-key'), hover: window.__skeinStore.getState().hover }));
   const startGroup = await groupOf();
+  // At T+05:10 every operator track is held (OD26: custodians keep station, M2a), so the row starts in Held.
+  expect(startGroup).toBe('list-group-held');
   await page.evaluate(([o, s]) => {
     const st = window.__skeinStore.getState();
     const c = st.curr!;
