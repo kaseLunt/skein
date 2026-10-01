@@ -73,7 +73,9 @@ impl Default for RadioParams {
             p_edge: 0.10,
             ramp_db: 6.0,
             profile_step_m: 10.0,
-            refresh_s: 1.0,
+            // bench-links' lever 1 (§3.5): the 10 m profile costs 0.402 ms a tick at a 1 s refresh in
+            // Node's WASM, over the 0.4 ms budget, and 0.201 ms at 2 s (docs/perf/m2a/bench-links-wasm.json).
+            refresh_s: 2.0,
             cull_margin_db: 2.0,
             contact_s: 5.0,
         }
@@ -313,11 +315,11 @@ mod tests {
             (r.station_antenna_m, r.p_edge, r.ramp_db, r.contact_s),
             (2.0, 0.10, 6.0, 5.0)
         );
-        // bench-links' levers (§3.5), at the spec's defaults. Task 4 may retune them, and then it
-        // updates this test and the defaults together.
+        // bench-links' levers (§3.5) as Task 4 locked them: lever 1, a 2 s refresh, with the 10 m
+        // step and the 2 dB cull margin kept.
         assert_eq!(
             (r.profile_step_m, r.refresh_s, r.cull_margin_db),
-            (10.0, 1.0, 2.0)
+            (10.0, 2.0, 2.0)
         );
     }
 
