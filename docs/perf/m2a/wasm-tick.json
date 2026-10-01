@@ -20,6 +20,12 @@
     "max_ms": 1.5566024,
     "verdict": "pass: every run is within the budget"
   },
+  "radio_cost": {
+    "delta_ms": 0.23041241666666679,
+    "measured": "Valley Watch (radio)'s median mean tick minus Valley Watch's, both in Node's WASM (wasm-tick.mjs, the full 1,200 s at seed 1), timed in the same rounds from the same build: everything the radio arm runs that the ideal one does not, and any difference between the two runs' behaviour",
+    "spec_estimate": "M2 spec §12, Headroom, an estimate for native code: M2 adds per tick a link refresh of 0.1–0.2 ms; links, components, trees and draws ≤ 0.05 ms; jammer NI ≤ 0.01 ms; slice merges ≤ 0.05 ms; grouping and planning ≤ 0.02 ms on average, 0.2–0.35 ms in all (about 0.3–0.5 ms in headed Chromium at the measured 1.5×). M2a builds the refresh, the links, components, trees and draws, and the grouping, about 0.1–0.27 ms of it; the jammer, the slices and the planner come in later slices.",
+    "reading": "0.230 ms per tick in Node's WASM, within both the M2a parts' 0.1–0.27 ms and the whole estimate's 0.2–0.35 ms. The estimate is native and the measurement WASM, so this is a consistency check, not a like-for-like test."
+  },
   "scenarios": [
     {
       "scenario": "Valley Watch (radio) — Valley of Fire, NV",
@@ -66,8 +72,15 @@
       },
       "runs": [
         {
-          "meanTickMs": 1.5566024,
-          "worstWindowMs": 2.017418000000001,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5566024,
+            "worstWindowMs": 2.017418000000001,
+            "snapshotBytes": 292035,
+            "snapshotMs": 0.9841800000001968,
+            "loadSnapshotMs": 0.6860500000002503
+          },
           "guard": {
             "round": 1,
             "attempt": 29,
@@ -108,8 +121,15 @@
           }
         },
         {
-          "meanTickMs": 1.544011075,
-          "worstWindowMs": 1.9398069999999985,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.544011075,
+            "worstWindowMs": 1.9398069999999985,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.027600000000166,
+            "loadSnapshotMs": 0.6543600000000879
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -150,8 +170,15 @@
           }
         },
         {
-          "meanTickMs": 1.5442123833333334,
-          "worstWindowMs": 1.9754560000000014,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5442123833333334,
+            "worstWindowMs": 1.9754560000000014,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.028529999999955,
+            "loadSnapshotMs": 0.7309799999999086
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -192,8 +219,15 @@
           }
         },
         {
-          "meanTickMs": 1.5476203750000002,
-          "worstWindowMs": 1.9806320000000006,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5476203750000002,
+            "worstWindowMs": 1.9806320000000006,
+            "snapshotBytes": 292035,
+            "snapshotMs": 1.0527200000000447,
+            "loadSnapshotMs": 0.741700000000128
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -234,8 +268,15 @@
           }
         },
         {
-          "meanTickMs": 1.5441160999999999,
-          "worstWindowMs": 1.942731000000001,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.5441160999999999,
+            "worstWindowMs": 1.942731000000001,
+            "snapshotBytes": 292035,
+            "snapshotMs": 0.9814699999998993,
+            "loadSnapshotMs": 0.7824300000000222
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -782,8 +823,15 @@
       },
       "runs": [
         {
-          "meanTickMs": 1.5183840277777778,
-          "worstWindowMs": 1.9892330000000005,
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5183840277777778,
+            "worstWindowMs": 1.9892330000000005,
+            "snapshotBytes": 285266,
+            "snapshotMs": 0.9844200000001365,
+            "loadSnapshotMs": 0.6993800000000192
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -816,8 +864,15 @@
           }
         },
         {
-          "meanTickMs": 1.5033407916666668,
-          "worstWindowMs": 1.9604109999999992,
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5033407916666668,
+            "worstWindowMs": 1.9604109999999992,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0208300000000237,
+            "loadSnapshotMs": 0.7019400000001041
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -850,8 +905,15 @@
           }
         },
         {
-          "meanTickMs": 1.5133799583333336,
-          "worstWindowMs": 1.9775319999999987,
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5133799583333336,
+            "worstWindowMs": 1.9775319999999987,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0105499999999665,
+            "loadSnapshotMs": 0.7097799999999552
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -884,8 +946,15 @@
           }
         },
         {
-          "meanTickMs": 1.5206886666666668,
-          "worstWindowMs": 1.9790999999999985,
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.5206886666666668,
+            "worstWindowMs": 1.9790999999999985,
+            "snapshotBytes": 285266,
+            "snapshotMs": 0.9796299999999973,
+            "loadSnapshotMs": 0.674539999999979
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -918,8 +987,15 @@
           }
         },
         {
-          "meanTickMs": 1.4987502361111111,
-          "worstWindowMs": 1.9474379999999996,
+          "output": {
+            "scenario": "Cut Off — Valley of Fire, NV",
+            "ticks": 7200,
+            "meanTickMs": 1.4987502361111111,
+            "worstWindowMs": 1.9474379999999996,
+            "snapshotBytes": 285266,
+            "snapshotMs": 1.0250500000000102,
+            "loadSnapshotMs": 0.6988999999999578
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -999,8 +1075,15 @@
       },
       "runs": [
         {
-          "meanTickMs": 1.316502675,
-          "worstWindowMs": 1.907401,
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.316502675,
+            "worstWindowMs": 1.907401,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8600099999999656,
+            "loadSnapshotMs": 0.6511099999999714
+          },
           "guard": {
             "round": 1,
             "attempt": 2,
@@ -1038,8 +1121,15 @@
           }
         },
         {
-          "meanTickMs": 1.3137999666666667,
-          "worstWindowMs": 1.8815740000000005,
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3137999666666667,
+            "worstWindowMs": 1.8815740000000005,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8441899999999805,
+            "loadSnapshotMs": 0.6032499999999346
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -1077,8 +1167,15 @@
           }
         },
         {
-          "meanTickMs": 1.3132144083333332,
-          "worstWindowMs": 1.9203450000000009,
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3132144083333332,
+            "worstWindowMs": 1.9203450000000009,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.9035599999999249,
+            "loadSnapshotMs": 0.6500099999999293
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -1116,8 +1213,15 @@
           }
         },
         {
-          "meanTickMs": 1.3142138666666667,
-          "worstWindowMs": 1.8888149999999997,
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3142138666666667,
+            "worstWindowMs": 1.8888149999999997,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8348200000000361,
+            "loadSnapshotMs": 0.6469499999999243
+          },
           "guard": {
             "round": 4,
             "attempt": 2,
@@ -1155,8 +1259,15 @@
           }
         },
         {
-          "meanTickMs": 1.3091572166666667,
-          "worstWindowMs": 1.8840460000000008,
+          "output": {
+            "scenario": "Valley Watch — Valley of Fire, NV",
+            "ticks": 12000,
+            "meanTickMs": 1.3091572166666667,
+            "worstWindowMs": 1.8840460000000008,
+            "snapshotBytes": 248353,
+            "snapshotMs": 0.8612499999999272,
+            "loadSnapshotMs": 0.6750299999999697
+          },
           "guard": {
             "round": 5,
             "attempt": 1,

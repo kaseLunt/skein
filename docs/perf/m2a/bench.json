@@ -44,8 +44,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 1327.8527,
-          "total_ms": 2655.7054,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 2000,
+            "total_ms": 2655.7054,
+            "mean_tick_us": 1327.8527,
+            "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -70,8 +78,16 @@
           }
         },
         {
-          "mean_tick_us": 1333.0456,
-          "total_ms": 2666.0912,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 2000,
+            "total_ms": 2666.0912,
+            "mean_tick_us": 1333.0456,
+            "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -96,8 +112,16 @@
           }
         },
         {
-          "mean_tick_us": 1330.08865,
-          "total_ms": 2660.1773,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 2000,
+            "total_ms": 2660.1773,
+            "mean_tick_us": 1330.08865,
+            "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -122,8 +146,16 @@
           }
         },
         {
-          "mean_tick_us": 1334.418,
-          "total_ms": 2668.836,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 2000,
+            "total_ms": 2668.836,
+            "mean_tick_us": 1334.418,
+            "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -148,8 +180,16 @@
           }
         },
         {
-          "mean_tick_us": 1324.904,
-          "total_ms": 2649.808,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 2000,
+            "total_ms": 2649.808,
+            "mean_tick_us": 1324.904,
+            "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -237,8 +277,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 6236.643666666666,
-          "total_ms": 1870.9931,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 300,
+            "total_ms": 1870.9931,
+            "mean_tick_us": 6236.643666666666,
+            "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -262,8 +310,16 @@
           }
         },
         {
-          "mean_tick_us": 6040.136333333333,
-          "total_ms": 1812.0409,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 300,
+            "total_ms": 1812.0409,
+            "mean_tick_us": 6040.136333333333,
+            "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -287,8 +343,16 @@
           }
         },
         {
-          "mean_tick_us": 6056.249333333332,
-          "total_ms": 1816.8747999999998,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 300,
+            "total_ms": 1816.8747999999998,
+            "mean_tick_us": 6056.249333333332,
+            "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -312,8 +376,16 @@
           }
         },
         {
-          "mean_tick_us": 6104.252333333333,
-          "total_ms": 1831.2757,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 300,
+            "total_ms": 1831.2757,
+            "mean_tick_us": 6104.252333333333,
+            "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -337,8 +409,16 @@
           }
         },
         {
-          "mean_tick_us": 6163.323333333334,
-          "total_ms": 1848.997,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 300,
+            "total_ms": 1848.997,
+            "mean_tick_us": 6163.323333333334,
+            "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -425,8 +505,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 26112.394,
-          "total_ms": 2611.2394,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 100,
+            "total_ms": 2611.2394,
+            "mean_tick_us": 26112.394,
+            "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -451,8 +539,16 @@
           }
         },
         {
-          "mean_tick_us": 25662.065,
-          "total_ms": 2566.2065,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 100,
+            "total_ms": 2566.2065,
+            "mean_tick_us": 25662.065,
+            "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -477,8 +573,16 @@
           }
         },
         {
-          "mean_tick_us": 25580.061,
-          "total_ms": 2558.0061,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 100,
+            "total_ms": 2558.0061,
+            "mean_tick_us": 25580.061,
+            "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -503,8 +607,16 @@
           }
         },
         {
-          "mean_tick_us": 25408.362,
-          "total_ms": 2540.8362,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 100,
+            "total_ms": 2540.8362,
+            "mean_tick_us": 25408.362,
+            "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -529,8 +641,16 @@
           }
         },
         {
-          "mean_tick_us": 25572.713,
-          "total_ms": 2557.2713,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 0,
+            "ticks": 100,
+            "total_ms": 2557.2713,
+            "mean_tick_us": 25572.713,
+            "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -618,8 +738,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 1277.77805,
-          "total_ms": 2555.5561,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 2000,
+            "total_ms": 2555.5561,
+            "mean_tick_us": 1277.77805,
+            "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+          },
           "guard": {
             "round": 1,
             "attempt": 5,
@@ -646,8 +774,16 @@
           }
         },
         {
-          "mean_tick_us": 1277.1378,
-          "total_ms": 2554.2756,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 2000,
+            "total_ms": 2554.2756,
+            "mean_tick_us": 1277.1378,
+            "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -674,8 +810,16 @@
           }
         },
         {
-          "mean_tick_us": 1274.9976000000001,
-          "total_ms": 2549.9952000000003,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 2000,
+            "total_ms": 2549.9952000000003,
+            "mean_tick_us": 1274.9976000000001,
+            "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -702,8 +846,16 @@
           }
         },
         {
-          "mean_tick_us": 1272.4703,
-          "total_ms": 2544.9406,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 2000,
+            "total_ms": 2544.9406,
+            "mean_tick_us": 1272.4703,
+            "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -730,8 +882,16 @@
           }
         },
         {
-          "mean_tick_us": 1269.46245,
-          "total_ms": 2538.9249,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 50,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 2000,
+            "total_ms": 2538.9249,
+            "mean_tick_us": 1269.46245,
+            "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -886,8 +1046,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 8978.465666666667,
-          "total_ms": 2693.5397000000003,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 300,
+            "total_ms": 2693.5397000000003,
+            "mean_tick_us": 8978.465666666667,
+            "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -914,8 +1082,16 @@
           }
         },
         {
-          "mean_tick_us": 9045.969000000001,
-          "total_ms": 2713.7907,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 300,
+            "total_ms": 2713.7907,
+            "mean_tick_us": 9045.969000000001,
+            "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -942,8 +1118,16 @@
           }
         },
         {
-          "mean_tick_us": 8924.072666666667,
-          "total_ms": 2677.2218,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 300,
+            "total_ms": 2677.2218,
+            "mean_tick_us": 8924.072666666667,
+            "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -970,8 +1154,16 @@
           }
         },
         {
-          "mean_tick_us": 8906.743333333334,
-          "total_ms": 2672.023,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 300,
+            "total_ms": 2672.023,
+            "mean_tick_us": 8906.743333333334,
+            "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -998,8 +1190,16 @@
           }
         },
         {
-          "mean_tick_us": 8935.820333333331,
-          "total_ms": 2680.7461,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 200,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 300,
+            "total_ms": 2680.7461,
+            "mean_tick_us": 8935.820333333331,
+            "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
@@ -1089,8 +1289,16 @@
       },
       "runs": [
         {
-          "mean_tick_us": 47802.376,
-          "total_ms": 4780.2375999999995,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 100,
+            "total_ms": 4780.2375999999995,
+            "mean_tick_us": 47802.376,
+            "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+          },
           "guard": {
             "round": 1,
             "attempt": 1,
@@ -1119,8 +1327,16 @@
           }
         },
         {
-          "mean_tick_us": 47677.992999999995,
-          "total_ms": 4767.7993,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 100,
+            "total_ms": 4767.7993,
+            "mean_tick_us": 47677.992999999995,
+            "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+          },
           "guard": {
             "round": 2,
             "attempt": 1,
@@ -1149,8 +1365,16 @@
           }
         },
         {
-          "mean_tick_us": 47861.914,
-          "total_ms": 4786.1914,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 100,
+            "total_ms": 4786.1914,
+            "mean_tick_us": 47861.914,
+            "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+          },
           "guard": {
             "round": 3,
             "attempt": 1,
@@ -1179,8 +1403,16 @@
           }
         },
         {
-          "mean_tick_us": 47784.708,
-          "total_ms": 4778.4708,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 100,
+            "total_ms": 4778.4708,
+            "mean_tick_us": 47784.708,
+            "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+          },
           "guard": {
             "round": 4,
             "attempt": 1,
@@ -1209,8 +1441,16 @@
           }
         },
         {
-          "mean_tick_us": 47573.952000000005,
-          "total_ms": 4757.3952,
+          "output": {
+            "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+            "drones": 500,
+            "vehicles": 12,
+            "warm_up_ticks": 3000,
+            "ticks": 100,
+            "total_ms": 4757.3952,
+            "mean_tick_us": 47573.952000000005,
+            "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+          },
           "guard": {
             "round": 5,
             "attempt": 1,
