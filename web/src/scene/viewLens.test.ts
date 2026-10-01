@@ -337,7 +337,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
  */
 describe('the drone card shows only what the lens knows (M16; design §5)', () => {
   const box = (name: string, e0: number, priority = 2): MissionArea => ({ name, priority, polygon: [{ e: e0, n: 0 }, { e: e0 + 1000, n: 0 }, { e: e0 + 1000, n: 1000 }, { e: e0, n: 1000 }] });
-  // Ten 500 m cells in a row: cell 4's centre (2250, 250) lies in the station's area, cell 8's (4250, 250) in the drone's copy.
+  // Ten 500 m cells in a row: cell 4's center (2250, 250) lies in the station's area, cell 8's (4250, 250) in the drone's copy.
   const search = { cell_m: 500, cols: 10, rows: 1 };
   const own = { origin: 5, seq: 1 };
   const slot = { track: own, index: 0 };

@@ -18,7 +18,7 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
-    { key: 'f', label: 'Fly to the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
+    { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
     // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the selection. A search
     // the card hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it.
     {

@@ -234,7 +234,7 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       numberName(1204),
       ownName({ origin: 12, seq: 26 }),
       ownName({ origin: 0, seq: 5 }),
-      // The drone card's Position fact, a coordinate (F8): MGRS, latitude and longitude, or a tile's own metres.
+      // The drone card's Position fact, a coordinate (F8): MGRS, latitude and longitude, or a tile's own meters.
       gridText(5115, 5115, utmFrameOf(valley)!, 'mgrs'),
       gridText(5115, 5115, utmFrameOf(valley)!, 'latlon'),
       localText(10230, 10230),

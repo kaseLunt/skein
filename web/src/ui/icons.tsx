@@ -66,8 +66,8 @@ export const ChevronLeftIcon = stroked(<path d="M10 3.5 5.5 8l4.5 4.5" />);
 export const ChevronRightIcon = stroked(<path d="m6 3.5 4.5 4.5L6 12.5" />);
 export const ZoomInIcon = stroked(<path d="M8 3.5v9M3.5 8h9" />);
 export const ZoomOutIcon = stroked(<path d="M3.5 8h9" />);
-/** Fly to: a navigation arrow, never a target box or reticle (F7, design §4.12). */
-export const FlyToIcon = stroked(<path d="M13.5 2.5 2.5 7l4.75 1.75L9 13.5z" />);
+/** Center on (F35's camera move): a navigation arrow, never a target box or reticle (F7, design §4.12). */
+export const CenterOnIcon = stroked(<path d="M13.5 2.5 2.5 7l4.75 1.75L9 13.5z" />);
 /** Tracks: the unknown ground frame, a quatrefoil. */
 export const TracksIcon = stroked(<path d="M8 2.25a2.6 2.6 0 0 1 2.75 2.9 2.6 2.6 0 0 1 2.9 2.85 2.6 2.6 0 0 1-2.9 2.85A2.6 2.6 0 0 1 8 13.75a2.6 2.6 0 0 1-2.75-2.9A2.6 2.6 0 0 1 2.35 8a2.6 2.6 0 0 1 2.9-2.85A2.6 2.6 0 0 1 8 2.25z" />);
 /** Drones: the friendly air frame, an arch on its base. */

@@ -9,7 +9,7 @@ import type { Activity, DroneInfo, SessionInfo, TerrainHeader } from '../transpo
 import { CardActions, CardHead, CardSection, type Fact, Facts } from './Card';
 import { agoFact, altitudeFact, droneSummary, fromGsText, motionText } from './cardText';
 import { formatClock } from './format';
-import { ChosenEarlierIcon, ChosenIcon, FlyToIcon } from './icons';
+import { ChosenEarlierIcon, ChosenIcon, CenterOnIcon } from './icons';
 import { appliedAreas, areaSources, stageAreas } from './intent';
 import { heldName, taskText } from './lists';
 import { gridText, localText, utmFrameOf } from './mgrs';
@@ -158,7 +158,7 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
  * report is), a summary that says plainly what it does and why, six facts, then WHY (F21): the reason for its last change,
  * and the options it weighed at its latest allocation round, its choice first and marked, the rest best first, those another
  * drone holds apart (`whyRows`, cold visitor #3); each option's math under Show factors, which stays open for the next
- * drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Fly to, Footprint.
+ * drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Center on, Footprint.
  * Its words and facts come from `droneCard`, as the lens allows; its figures change at 2 Hz (`FIGURE_HZ`).
  */
 export function DronePanel({ id }: { id: number }) {
@@ -258,13 +258,14 @@ export function DronePanel({ id }: { id: number }) {
           {nisBoundText()}
         </p>
       </CardSection>
-      {/* Sensing and supervision only: see as the drone sees, look at it, show what its sensor covers. None sends an input. */}
+      {/* Sensing and supervision only: see as the drone sees, bring it into view, show what its sensor covers. None sends an input. */}
       <CardActions>
         <button type="button" className="btn quiet" aria-pressed={viewingThis} data-testid="view-as" title="Its own knowledge on the stage (3)" onClick={() => setLens(viewingThis ? 'picture' : 'view')}>
           View as D{id}
         </button>
-        <button type="button" className="btn quiet" data-testid="fly-to" title="Fly to (F)" onClick={() => flyTo({ kind: 'selection' })}>
-          <FlyToIcon /> Fly to
+        {/* "Center on", the C2 word for moving the view (Task 6 review m-6): on a drone's card "Fly to" could read as an order. */}
+        <button type="button" className="btn quiet" data-testid="center-on" aria-label={`Center on D${id}`} title={`Center the view on D${id} (F)`} onClick={() => flyTo({ kind: 'selection' })}>
+          <CenterOnIcon /> Center on
         </button>
         <button
           type="button"

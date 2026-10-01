@@ -3109,7 +3109,7 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // Its moves ask frames of their own (`requestFrame`); once it stands still, nothing more is drawn.
   expect(await framesWhileStill(page, frame), 'frames paused, the chevron shown').toBe(0);
   // By its accessible name, as assistive technology finds it.
-  await page.getByRole('button', { name: 'Fly to the selection (F)' }).click();
+  await page.getByRole('button', { name: 'Center on the selection (F)' }).click();
   await expect.poll(() => inSight(d.id), poll).toBe(true);
   await expect(page.getByTestId('offscreen-chevron')).toBeHidden(poll);
   expect(await framesWhileStill(page, frame), 'frames paused, once the chevron has flown').toBe(0);

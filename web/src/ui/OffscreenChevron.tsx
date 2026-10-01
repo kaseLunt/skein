@@ -101,8 +101,8 @@ export function OffscreenChevron() {
       data-testid="offscreen-chevron"
       data-chrome
       hidden
-      aria-label="Fly to the selection (F)"
-      title="Fly to the selection (F)"
+      aria-label="Center on the selection (F)"
+      title="Center on the selection (F)"
       onClick={() => flyTo({ kind: 'selection' })}
     >
       <ChevronRightIcon />

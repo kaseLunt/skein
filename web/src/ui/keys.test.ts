@@ -154,7 +154,7 @@ describe('every key means one thing (design §5, F36)', () => {
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
-  test('F flies to the selection, or fits the exercise area with nothing selected (F35)', () => {
+  test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {
     onTestFinished(() => {
       flight.asked = null;
     });
