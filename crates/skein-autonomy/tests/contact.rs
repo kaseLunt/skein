@@ -46,9 +46,14 @@ fn contact_ticks(w: &World) -> u64 {
     TrackingParams::ticks(w.radio.contact_s, 0.1)
 }
 
+/// A heartbeat from 250 m up.
 fn beat(from: u32, sent_tick: u64, e: f64, n: f64) -> Message {
+    beat_at(from, sent_tick, Vec3::new(e, n, 250.0))
+}
+
+fn beat_at(from: u32, sent_tick: u64, pos: Vec3) -> Message {
     let hb = Heartbeat {
-        pos: Vec3::new(e, n, 250.0),
+        pos,
         vel: Vec3::ZERO,
         activity: Activity::Search,
         held: None,
@@ -197,6 +202,29 @@ fn a_link_prediction_is_reused_only_for_the_positions_it_was_made_from() {
     assert_eq!(s.silent_groups(), &BTreeMap::from([(1, 1), (2, 2)]));
 }
 
+#[test]
+fn a_link_prediction_follows_a_report_that_changes_only_its_altitude() {
+    // 9.9 km apart, both 250 m up: free space is 119.96 dB, inside the 120 dB drone budget. With
+    // drone 2 raised 1,500 m the slant is 10.01 km and 120.06 dB, beyond it. Over flat ground the
+    // knife-edge adds nothing either way.
+    let (w, mut s) = (world(), StationBrain::default());
+    step(
+        &w,
+        &mut s,
+        11,
+        &[beat(1, 10, 1000.0, 1000.0), beat(2, 10, 10_900.0, 1000.0)],
+    );
+    step(&w, &mut s, 70, &[]);
+    assert_eq!(s.silent_groups(), &BTreeMap::from([(1, 1), (2, 1)]));
+    step(
+        &w,
+        &mut s,
+        71,
+        &[beat_at(2, 10, Vec3::new(10_900.0, 1000.0, 1750.0))],
+    );
+    assert_eq!(s.silent_groups(), &BTreeMap::from([(1, 1), (2, 2)]));
+}
+
 /// The display groups from scratch at `now`: single linkage by `drones_linked` over the silent
 /// drones' last reports, each labeled by its lowest id, with no memo.
 fn groups_from_scratch(w: &World, s: &StationBrain, now: u64) -> BTreeMap<u32, u32> {
@@ -235,13 +263,17 @@ fn groups_from_scratch(w: &World, s: &StationBrain, now: u64) -> BTreeMap<u32, u
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
-    /// Drones report from random places at random gaps, some longer than the contact rule, so
-    /// they fall silent and are heard again. After every step the station's groups are those
+    /// Drones report from random places and altitudes at random gaps, some longer than the contact
+    /// rule, so they fall silent and are heard again. In a 12 km box between 100 and 2,500 m up,
+    /// some pairs' links turn on altitude. After every step the station's groups are those
     /// computed from scratch from its reports, so its memo never changes a result.
     #[test]
     fn the_groups_are_always_those_computed_from_scratch_from_the_reports(
         reports in proptest::collection::vec(
-            proptest::collection::vec((1u64..=90, 0.0f64..12_000.0, 0.0f64..12_000.0), 1..=4),
+            proptest::collection::vec(
+                (1u64..=90, 0.0f64..12_000.0, 0.0f64..12_000.0, 100.0f64..2500.0),
+                1..=4,
+            ),
             2..=6,
         ),
     ) {
@@ -251,9 +283,10 @@ proptest! {
         let mut inboxes: BTreeMap<u64, Vec<Message>> = BTreeMap::new();
         for (d, list) in reports.iter().enumerate() {
             let mut sent = 0;
-            for &(gap, e, n) in list {
+            for &(gap, e, n, u) in list {
                 sent += gap;
-                inboxes.entry(sent + 1).or_default().push(beat(d as u32 + 1, sent, e, n));
+                let msg = beat_at(d as u32 + 1, sent, Vec3::new(e, n, u));
+                inboxes.entry(sent + 1).or_default().push(msg);
             }
         }
         let mut s = StationBrain::default();
