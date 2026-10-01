@@ -1,0 +1,315 @@
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { brotliDecompressSync } from 'node:zlib';
+import { describe, expect, test } from 'vitest';
+import { ACTIVITY_CODE } from './transport/frame';
+import type { TerrainHeader } from './transport/types';
+import { newLabelState } from './ui/LabelLayer';
+import { formatClock, formatSpan } from './ui/format';
+import { type Face, faceChars, outsideFace } from './ui/glyphs';
+import { timeStateText, timeStateWords } from './ui/hudMath';
+import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
+import { readoutText, utmFrameOf } from './ui/mgrs';
+
+/*
+ * Font coverage (design §4.2; build notes §6, I-5): every character the view shows as text is one its IBM Plex face draws,
+ * so no text falls back to a system font. The committed WOFF2 files are read with Node's Brotli.
+ */
+
+const SRC = fileURLToPath(new URL('.', import.meta.url));
+const FONTS = join(SRC, 'fonts');
+const CSS = readFileSync(join(SRC, 'ui/app.css'), 'utf8');
+/** Valley of Fire's header, whose UTM frame the cursor readout writes grid references in. */
+const valley = JSON.parse(readFileSync(join(SRC, '../../scenarios/tiles/valley-of-fire/tile.json'), 'utf8')) as TerrainHeader;
+
+/** WOFF2's known table tags, by the index a table directory entry's flags carry (WOFF2, table 1). */
+const KNOWN_TAGS = ('cmap head hhea hmtx maxp name OS/2 post cvt_ fpgm glyf loca prep CFF_ VORG EBDT EBLC gasp hdmx kern LTSH PCLT VDMX vhea vmtx ' +
+  'BASE GDEF GPOS GSUB EBSC JSTF MATH CBDT CBLC COLR CPAL SVG_ sbix acnt avar bdat bloc bsln cvar fdsc feat fmtx fvar gvar hsty just lcar mort ' +
+  'morx opbd prop trak Zapf Silf Glat Gloc Feat Sill').split(' ').map((t) => t.replace('_', ' '));
+
+interface Table {
+  data: DataView;
+  transformed: boolean;
+}
+
+/** A WOFF2 file's tables, decompressed, each with whether WOFF2 stored it transformed. */
+function woff2(file: string): Map<string, Table> {
+  const bytes = readFileSync(join(FONTS, file));
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0) !== 0x774f4632 || view.getUint32(4) === 0x74746366) throw new Error(`${file}: not a single WOFF2 font`);
+  let p = 48;
+  const base128 = (): number => {
+    let v = 0;
+    for (let i = 0; i < 5; i++) {
+      const b = bytes[p++];
+      v = v * 128 + (b & 0x7f);
+      if ((b & 0x80) === 0) return v;
+    }
+    throw new Error(`${file}: a UIntBase128 longer than 5 bytes`);
+  };
+  const entries: { tag: string; length: number; transformed: boolean }[] = [];
+  for (let t = 0; t < view.getUint16(12); t++) {
+    const flags = bytes[p++];
+    let tag = KNOWN_TAGS[flags & 0x3f];
+    if ((flags & 0x3f) === 63) {
+      tag = bytes.toString('latin1', p, p + 4);
+      p += 4;
+    }
+    const original = base128();
+    // glyf and loca are transformed at version 0; every other table only at a non-zero version.
+    const transformed = tag === 'glyf' || tag === 'loca' ? flags >> 6 === 0 : flags >> 6 !== 0;
+    entries.push({ tag, length: transformed ? base128() : original, transformed });
+  }
+  // The tables follow one another in directory order, unpadded, in one Brotli stream.
+  const data = brotliDecompressSync(bytes.subarray(p, p + view.getUint32(20)));
+  const tables = new Map<string, Table>();
+  let at = 0;
+  for (const e of entries) {
+    tables.set(e.tag, { data: new DataView(data.buffer, data.byteOffset + at, e.length), transformed: e.transformed });
+    at += e.length;
+  }
+  return tables;
+}
+
+function table(tables: Map<string, Table>, tag: string): DataView {
+  const t = tables.get(tag);
+  if (!t) throw new Error(`no ${tag} table`);
+  return t.data;
+}
+
+/** The glyph a code point maps to in a `cmap`, format 12 or 4 in a Unicode encoding; 0 for none. */
+function glyphOf(cmap: DataView): (cp: number) => number {
+  let f12 = -1;
+  let f4 = -1;
+  for (let i = 0; i < cmap.getUint16(2); i++) {
+    const [platform, encoding, offset] = [cmap.getUint16(4 + i * 8), cmap.getUint16(6 + i * 8), cmap.getUint32(8 + i * 8)];
+    if (!(platform === 0 || (platform === 3 && (encoding === 1 || encoding === 10)))) continue;
+    if (cmap.getUint16(offset) === 12) f12 = offset;
+    if (cmap.getUint16(offset) === 4) f4 = offset;
+  }
+  if (f12 >= 0) {
+    return (cp) => {
+      for (let g = 0; g < cmap.getUint32(f12 + 12); g++) {
+        const o = f12 + 16 + g * 12;
+        if (cp >= cmap.getUint32(o) && cp <= cmap.getUint32(o + 4)) return cmap.getUint32(o + 8) + (cp - cmap.getUint32(o));
+      }
+      return 0;
+    };
+  }
+  if (f4 < 0) throw new Error('no Unicode cmap');
+  const segs = cmap.getUint16(f4 + 6) / 2;
+  const [ends, starts] = [f4 + 14, f4 + 16 + segs * 2];
+  const [deltas, offsets] = [starts + segs * 2, starts + segs * 4];
+  return (cp) => {
+    for (let s = 0; s < segs; s++) {
+      if (cp > cmap.getUint16(ends + s * 2)) continue;
+      const start = cmap.getUint16(starts + s * 2);
+      if (cp < start) return 0;
+      const [delta, range] = [cmap.getInt16(deltas + s * 2), cmap.getUint16(offsets + s * 2)];
+      if (range === 0) return (cp + delta) & 0xffff;
+      const g = cmap.getUint16(offsets + s * 2 + range + (cp - start) * 2);
+      return g === 0 ? 0 : (g + delta) & 0xffff;
+    }
+    return 0;
+  };
+}
+
+/** Whether `GSUB` lists `tnum`, or the digits 0–9 share one advance width: figures tabular either way. */
+function tabular(tables: Map<string, Table>): boolean {
+  const gsub = tables.get('GSUB')?.data;
+  if (gsub) {
+    const list = gsub.getUint16(6);
+    for (let i = 0; i < gsub.getUint16(list); i++) {
+      const o = list + 2 + i * 6;
+      if (String.fromCharCode(...[0, 1, 2, 3].map((k) => gsub.getUint8(o + k))) === 'tnum') return true;
+    }
+  }
+  const glyph = glyphOf(table(tables, 'cmap'));
+  const metrics = table(tables, 'hhea').getUint16(34);
+  const hmtx = tables.get('hmtx')!;
+  // A transformed hmtx is a flags byte, then the advances alone; otherwise (advance, lsb) pairs.
+  const advance = (g: number) => (hmtx.transformed ? hmtx.data.getUint16(1 + Math.min(g, metrics - 1) * 2) : hmtx.data.getUint16(Math.min(g, metrics - 1) * 4));
+  return new Set([...'0123456789'].map((c) => advance(glyph(c.codePointAt(0)!)))).size === 1;
+}
+
+interface Declared {
+  family: string;
+  weight: number;
+  /** The WOFF2 file under fonts/, or null for a local fallback. */
+  file: string | null;
+  range: [number, number][];
+  block: string;
+}
+
+/** Every `@font-face` in app.css. */
+function declared(): Declared[] {
+  return [...CSS.matchAll(/@font-face\s*{([^}]*)}/g)].map(([, block]) => ({
+    family: /font-family:\s*'([^']+)'/.exec(block)![1],
+    weight: Number(/font-weight:\s*(\d+)/.exec(block)![1]),
+    file: /url\('\.\.\/fonts\/([^']+)'\)/.exec(block)?.[1] ?? null,
+    range: (/unicode-range:\s*([^;]+);/.exec(block)?.[1] ?? 'U+0-10FFFF').split(',').map((part): [number, number] => {
+      const [a, b] = part.trim().replace(/^U\+/i, '').split('-');
+      return [parseInt(a, 16), parseInt(b ?? a, 16)];
+    }),
+    block,
+  }));
+}
+
+const ROLE: Record<string, Face> = { 'IBM Plex Sans': 'sans', 'IBM Plex Mono': 'mono' };
+const hex = (cp: number) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+const claims = (f: Declared, cp: number) => f.range.some(([a, b]) => cp >= a && cp <= b);
+
+describe('the Plex faces draw every character their role shows (design §4.2)', () => {
+  const faces = declared().filter((f) => f.file !== null);
+
+  test('the faces are Sans 400 and 600 and Mono 400 and 600, from committed files, every file declared', () => {
+    expect([...new Set(faces.map((f) => `${f.family} ${f.weight}`))].sort()).toEqual(['IBM Plex Mono 400', 'IBM Plex Mono 600', 'IBM Plex Sans 400', 'IBM Plex Sans 600']);
+    const files = [...new Set(faces.map((f) => f.file!))].sort();
+    expect(readdirSync(FONTS).filter((n) => n.endsWith('.woff2')).sort()).toEqual(files);
+    for (const f of files) expect(statSync(join(FONTS, f)).size, f).toBeGreaterThan(0);
+  });
+
+  test("each face draws its role's characters, each from a file whose unicode-range claims it", () => {
+    const missing: string[] = [];
+    for (const key of new Set(faces.map((f) => `${f.family}|${f.weight}`))) {
+      const [family, weight] = key.split('|');
+      const files = faces.filter((f) => f.family === family && String(f.weight) === weight).map((f) => ({ f, glyph: glyphOf(table(woff2(f.file!), 'cmap')) }));
+      for (const cp of faceChars(ROLE[family])) {
+        if (!files.some(({ f, glyph }) => claims(f, cp) && glyph(cp) !== 0)) missing.push(`${family} ${weight}: ${hex(cp)} ${String.fromCodePoint(cp)}`);
+      }
+    }
+    expect(missing).toEqual([]);
+    // The reader tells a glyph from none, so the check above cannot pass vacuously: the pointer ▸ is in no
+    // file, and σ is in the Greek split alone.
+    const [latin1, greek] = ['IBMPlexSans-Regular-Latin1.woff2', 'IBMPlexSans-Regular-Greek.woff2'].map((f) => glyphOf(table(woff2(f), 'cmap')));
+    expect([latin1(0x25b8), latin1(0x3c3)]).toEqual([0, 0]);
+    expect(greek(0x3c3)).toBeGreaterThan(0);
+  });
+
+  test("Plex Sans keeps tabular figures after IBM's split", () => {
+    const withDigits = faces.filter((f) => f.family === 'IBM Plex Sans' && claims(f, 0x30));
+    expect(withDigits.length).toBe(2);
+    for (const f of withDigits) expect(tabular(woff2(f.file!)), f.file!).toBe(true);
+  });
+});
+
+describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
+  const sources = (dir = ''): string[] =>
+    readdirSync(join(SRC, dir)).flatMap((name) => {
+      const path = dir ? `${dir}/${name}` : name;
+      if (statSync(join(SRC, path)).isDirectory()) return name === 'wasm' || name === 'fixtures' ? [] : sources(path);
+      return /\.(ts|tsx|css)$/.test(name) && !/\.test\.ts$/.test(name) ? [path] : [];
+    });
+
+  /** A source's text without its comments. */
+  const code = (path: string) => readFileSync(join(SRC, path), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
+
+  test('every non-ASCII character in the source is one Plex Sans draws: every other mark is an icon', () => {
+    const found: string[] = [];
+    for (const path of sources()) {
+      const odd = outsideFace([...code(path)].filter((c) => c.codePointAt(0)! > 0x7e).join(''), 'sans');
+      if (odd.length > 0) found.push(`${path}: ${odd.map((c) => `${hex(c.codePointAt(0)!)} ${c}`).join(', ')}`);
+    }
+    expect(found).toEqual([]);
+  });
+
+  test('the text set in Plex Mono draws in Plex Mono: the clocks and the identifiers', () => {
+    // The Mono list is a subset of the Sans list, so the scan above passes a → or a σ in text set in Mono, which
+    // Plex Mono's file does not draw. So every text set in Mono is made here, by the code that makes it:
+    const shown = [
+      // The HUD's clock, a moment in mission time (`T+`), and the timeline's, "elapsed / duration".
+      formatClock(3100, 10),
+      `${formatClock(3100, 10)} / ${formatSpan(12_000, 10)}`,
+      formatClock(599_990, 10),
+      // The time chip's head in replay, a clock too (`REPLAY · head T+07:40`), set in Mono beside the HUD's.
+      timeStateWords({ kind: 'replay', head: 4600 }, 10).head!,
+      // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
+      droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
+      trackLabel(12, 3, 0, true, false).line1,
+      ghostLabel(11).line1,
+      newLabelState(() => 0).station.line1,
+    ];
+    expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
+    // The texts are the ones the view shows.
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T12.3', 'V12', 'GS']);
+    // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
+    // face, so the Mono list covers all the chip and the clock beside it use.
+    const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
+    expect(chip).toEqual(['AT HEAD', 'REPLAY · head T+999:59', 'RUN COMPLETE']);
+    expect(chip.flatMap((t) => [...outsideFace(t, 'sans'), ...outsideFace(t, 'mono')])).toEqual([]);
+    // Nothing else is set in Mono: a new use of the `mono` class or of `LabelText.mono` adds its text above. Counted per
+    // file, so a new use in a file that already sets Mono is seen too.
+    const setsMono = /className=["'`][^"'`]*\bmono\b|'l1 mono'|\bmono: true\b|\.mono\s*\{/g;
+    const uses = Object.fromEntries(
+      sources()
+        .map((p): [string, number] => [p, code(p).match(setsMono)?.length ?? 0])
+        .filter(([, n]) => n > 0)
+        .sort(([a], [b]) => (a < b ? -1 : 1)),
+    );
+    expect(uses).toEqual({
+      // The readout's two forms, the grid reference and the local one (below).
+      'ui/CursorReadout.tsx': 2,
+      // The drone panel's title, open and closing.
+      'ui/DronePanel.tsx': 2,
+      // The time chip's head and the clock.
+      'ui/Hud.tsx': 2,
+      // The station's label, a label's first line, and the probe that measures it.
+      'ui/LabelLayer.tsx': 3,
+      // The clock.
+      'ui/Timeline.tsx': 1,
+      // The track panel's title, open and closing.
+      'ui/TrackPanel.tsx': 2,
+      'ui/app.css': 1,
+      // The drone, track and ghost labels' first lines.
+      'ui/labels.ts': 7,
+    });
+  });
+
+  test('the cursor readout draws in Plex Mono: the grid reference, latitude and longitude, the local metres and the dash (F12)', () => {
+    const frame = utmFrameOf(valley)!;
+    const texts = [
+      readoutText(5115, 5115, 612.4, frame, 'mgrs'),
+      readoutText(5115, 5115, 612.4, frame, 'latlon'),
+      // The far corners of the context ring, south-west and north-east, and a four-figure elevation.
+      readoutText(-10225, -10225, 1234.4, frame, 'latlon'),
+      readoutText(20455, 20455, 1234.4, frame, 'mgrs'),
+      readoutText(10230, 10230, 1234.4, null, 'mgrs'),
+      readoutText(0, 0, Number.NaN, frame, 'mgrs'),
+    ];
+    expect(texts.flatMap((t) => outsideFace(t, 'mono').map((c) => `${t}: ${c}`))).toEqual([]);
+    // Every mark the readout sets beside letters, digits, spaces and points: the separator, the degree sign and the dash.
+    expect([...new Set([...texts.join('')].filter((c) => !/[0-9A-Za-z .]/.test(c)))].sort()).toEqual(['·', '°', '—'].sort());
+  });
+
+  test('the scenario, area and tile names the chrome shows draw in Plex Sans', () => {
+    const root = join(SRC, '../../scenarios');
+    const names: string[] = [];
+    for (const f of readdirSync(root).filter((n) => n.endsWith('.json'))) {
+      const s = JSON.parse(readFileSync(join(root, f), 'utf8')) as { name: string; areas?: { name: string }[] };
+      names.push(s.name, ...(s.areas ?? []).map((a) => a.name));
+    }
+    for (const d of readdirSync(join(root, 'tiles'))) names.push((JSON.parse(readFileSync(join(root, 'tiles', d, 'tile.json'), 'utf8')) as { name: string }).name);
+    expect(names.flatMap((n) => outsideFace(n, 'sans').map((c) => `${n}: ${c}`))).toEqual([]);
+  });
+});
+
+test("each metric-matched fallback's ascent, descent and line gap are Plex's own at its size-adjust (design §4.2)", () => {
+  const fallbacks = declared().filter((f) => f.file === null);
+  // Sans and Mono, 400 and 600: an empty list would pass the checks below vacuously.
+  expect(fallbacks.map((f) => `${f.family} ${f.weight}`).sort()).toEqual(['Plex Mono Fallback 400', 'Plex Mono Fallback 600', 'Plex Sans Fallback 400', 'Plex Sans Fallback 600']);
+  const off: string[] = [];
+  for (const fb of fallbacks) {
+    const family = fb.family === 'Plex Sans Fallback' ? 'IBM Plex Sans' : 'IBM Plex Mono';
+    const t = woff2(declared().find((f) => f.family === family && f.weight === fb.weight && claims(f, 0x41))!.file!);
+    const [upm, hhea] = [table(t, 'head').getUint16(18), table(t, 'hhea')];
+    const adjust = Number(/size-adjust:\s*([\d.]+)%/.exec(fb.block)![1]) / 100;
+    const want = { ascent: hhea.getInt16(4), descent: -hhea.getInt16(6), 'line-gap': hhea.getInt16(8) };
+    for (const [k, units] of Object.entries(want)) {
+      const v = (100 * units) / upm / adjust;
+      const got = Number(new RegExp(`${k}-override:\\s*([\\d.]+)%`).exec(fb.block)?.[1]);
+      if (!(Math.abs(got - v) <= 0.05)) off.push(`${fb.family} ${fb.weight}: ${k}-override: ${v.toFixed(2)}%, not ${got}%`);
+    }
+  }
+  expect(off).toEqual([]);
+});

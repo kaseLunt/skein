@@ -1,31 +1,31 @@
-import { Suspense, lazy, useEffect, useState } from 'react';
-import { noteFirstFrame, probeRequested } from './probe/observe';
+import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
+import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
+import { startParams } from './startParams';
 import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
+import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
-import { KeysOverlay, Loading, Toast } from './ui/Overlays';
+import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
+import { ToolRail } from './ui/ToolRail';
 import { useShortcuts } from './ui/keys';
-
-export const DEFAULT_SCENARIO = '/valley-watch.json';
-
-/** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`). */
-const ProbePanel = lazy(() => import('./probe/ProbePanel'));
-
-function startParams(): { scenario: string; seed: bigint } {
-  const q = new URLSearchParams(window.location.search);
-  return { scenario: q.get('scenario') ?? DEFAULT_SCENARIO, seed: BigInt(q.get('seed') ?? '1') };
-}
+import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
 
 export function App() {
   const session = useStore((s) => s.session);
   const error = useStore((s) => s.error);
   const [stage, setStage] = useState<LoadStage | null>(null);
-  const [probe] = useState(() => probeRequested(window.location.search));
+  const selected = useStore((s) => s.selection !== null);
+  const { width, height } = useViewport();
+  // The frame (design §3): the list slot opens with M1.5b's lists; the card with a selection.
+  const layout = frameLayout(width, height, { list: false, card: selected });
+  const v = layout.visible;
+  useLayoutEffect(() => publishStage({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }), [v.left, v.top, v.right, v.bottom]);
+  const vars = frameVars(layout) as CSSProperties;
   useShortcuts();
 
   useEffect(() => {
@@ -34,9 +34,15 @@ export function App() {
     let active = true;
     // `?lookahead=0` and `?snapshotBudget=<MiB>`, for tests and devices (`workerOptions`).
     const transport = WorkerTransport.create(workerOptions(window.location.search));
+    // The first frame is marked: the context ring waits for it, and the smoke test times the ring's fetch against it.
+    let firstFrame = true;
     const offFrame = transport.onFrame((f) => {
       useStore.getState().receiveFrame(f, performance.now());
       noteFirstFrame();
+      if (firstFrame) {
+        firstFrame = false;
+        performance.mark('skein-first-frame');
+      }
     });
     const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
@@ -73,29 +79,31 @@ export function App() {
     };
   }, []);
 
-  if (error) {
+  if (error || !session) {
     return (
-      <div className="error" role="alert">
-        Could not start the simulation: {error}
+      <div className="shell" style={vars}>
+        <Banner edge="top" />
+        {error ? (
+          <div className="error" role="alert">
+            Could not start the simulation: {error}
+          </div>
+        ) : (
+          <Loading stage={stage} />
+        )}
+        <Banner edge="bottom" />
       </div>
     );
   }
-  if (!session) return <Loading stage={stage} />;
   return (
-    <div className="app">
+    <div className="app" style={vars}>
+      <Banner edge="top" />
       <Hud />
-      <main className="body">
-        <Scene session={session} />
-        <Panel />
-      </main>
+      <ToolRail />
+      <Scene session={session} />
+      <Panel slot={layout.card} />
       <Timeline />
-      <Toast />
+      <Banner edge="bottom" />
       <KeysOverlay />
-      {probe !== null && (
-        <Suspense fallback={null}>
-          <ProbePanel mode={probe} />
-        </Suspense>
-      )}
     </div>
   );
 }

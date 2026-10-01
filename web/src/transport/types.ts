@@ -21,6 +21,30 @@ export type OperatorInput =
   | { AddWatchArea: MissionArea }
   | { SetTrackPriority: { track: TrackId; high: boolean } };
 
+/** Where a real tile sits on the earth (`tools/terrain/build_tile.py`): its UTM frame and its sources. */
+export interface UtmProvenance {
+  elevation: string;
+  roads: string;
+  /** The UTM zone's EPSG code: 326zz, north. */
+  epsg: number;
+  /** UTM easting and northing of sample (0, 0), m: ENU (e, n) is (easting − this, northing − this). */
+  origin_easting: number;
+  origin_northing: number;
+  center_lat: number;
+  center_lon: number;
+}
+
+/** A synthetic test world's (`skein_engine::testworld`): made, not measured, with no place on the earth. */
+export interface GeneratedProvenance {
+  generator: string;
+}
+
+/**
+ * Where a tile comes from. Only a real tile has a UTM frame; the tile file is read as JSON and never checked, so
+ * `utmFrameOf` (ui/mgrs.ts) is how the view asks for one.
+ */
+export type TileProvenance = UtmProvenance | GeneratedProvenance;
+
 export interface TerrainHeader {
   format: string;
   name: string;
@@ -30,6 +54,8 @@ export interface TerrainHeader {
   height_scale_m: number;
   height_offset_m: number;
   heights: string;
+  /** Where the tile comes from: a real tile's UTM frame, or the generator of a synthetic one. */
+  provenance?: TileProvenance;
 }
 
 export type RoadClass = 'primary' | 'secondary' | 'local' | 'trail';
@@ -98,7 +124,8 @@ export interface SessionInfo extends ViewConfig {
   durationTicks: number;
   drones: number;
   vehicles: number;
-  terrain: { header: TerrainHeader; heights: Uint16Array };
+  /** The tile: its header, its heights, and the header's URL as the worker resolved it, beside which the context ring lies. */
+  terrain: { header: TerrainHeader; heights: Uint16Array; url: string };
   roads: RoadsFile;
   /** Floats per entity in each frame layer, as the engine reports them. */
   frameStrides: Record<string, number>;

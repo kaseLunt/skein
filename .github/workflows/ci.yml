@@ -42,8 +42,16 @@ jobs:
       - name: Valley Watch custody over 20 seeds (spec §13)
         run: ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80
 
+  # The browser suites run in two shards, one runner each (M1.5a Task 10): on one runner they would take about 30 min
+  # (5.6 min on one worker on the desktop, and frames drawn in software run about 5.5× slower here). Every check still
+  # runs: the unit checks once, in the first shard, and every browser test in exactly one shard.
   web:
+    name: web (shard ${{ matrix.shard }} of 2)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     defaults:
       run:
         working-directory: web
@@ -62,8 +70,19 @@ jobs:
       - run: npm ci
       - run: npm run wasm
       - run: npm run lint
+        if: matrix.shard == 1
       - run: npm run typecheck
+        if: matrix.shard == 1
       - run: npm test
+        if: matrix.shard == 1
       - run: npm run build
       - run: npx playwright install --with-deps chromium
-      - run: npm run smoke
+      # The smoke tests, split test by test (`--fully-parallel`: without it a shard takes whole files, and they are one
+      # file), each runner running its part one test at a time (`--workers=1`: frames drawn in software, side by side,
+      # push a Valley Watch seek past its timeout, and a 4-vCPU runner would default to two workers). Only the `chromium`
+      # project is sharded: the `after` project depends on it, and a shard holding an `after` test would run the whole of
+      # `chromium` first.
+      - run: npm run smoke -- --project=chromium --fully-parallel --shard=${{ matrix.shard }}/2 --workers=1
+      # Then the axe and probe specs, after the smoke tests on the same runner, as the `after` project runs them locally.
+      - run: npm run smoke -- --project=after --no-deps --workers=1
+        if: matrix.shard == 2

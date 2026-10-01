@@ -10,20 +10,24 @@ import { unheldTracks } from '../src/ui/hudMath';
 import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
+import { bannerCovered, labelsOutside } from './frame';
 import { decodePng } from './png';
 
 /*
  * The readability checks of spec §9 that need the running app (opt-in; the readability auditor
  * runs them):  READABILITY=1 npx playwright test --grep @readability
  * Valley Watch, seed 1.
- * - The reference scenes: five ticks × three viewports × three camera setups. In each, the least
- *   space between any two labels and the pairs closer than `LABEL_GAP_PX` (rule 4: two pills edge
- *   to edge read as one), labels of alert priority or more that found no place, the smallest label
- *   type (rule 7) and the friendly-coloured pixels around one drone (rule 2); and the five-second
- *   scene.
+ * - The reference scenes: five ticks × five viewports (1366 × 768 and 1366 × 630: a laptop, design
+ *   §3.2) × three camera setups. In each, the least space between any two labels and the pairs
+ *   closer than `LABEL_GAP_PX` (rule 4: two pills edge to edge read as one), labels of alert
+ *   priority or more that found no place, labels outside the visible stage or over the stage
+ *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
+ *   around one drone (rule 2); and the five-second scene.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
  *   fallback and without it.
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
+ * - The classification banner at both edges, never covered, and every text drawn in IBM Plex (OD10;
+ *   design §4.2), with the font bytes a session fetches from a cold cache (design §7).
  * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
  * display's frame rate) go to web/captures/readability/, which git ignores.
  */
@@ -38,6 +42,8 @@ const RESULTS = join(OUT, 'results.json');
 const TICKS = [600, 3100, 4200, 6000, 11000];
 const VIEWPORTS = [
   { width: 1280, height: 720 },
+  { width: 1366, height: 768 },
+  { width: 1366, height: 630 },
   { width: 1600, height: 900 },
   { width: 1920, height: 1080 },
 ];
@@ -105,6 +111,11 @@ interface Scene {
   minFontPx: number;
   friendlyPx: number | null;
   friendlyDrone: number | null;
+  /** Labels outside the visible stage, and labels over the stage furniture (design §3.1). */
+  outside: number;
+  underChrome: number;
+  /** Which labels those are, by key and text. */
+  offStage: string[];
 }
 
 const sceneName = (s: { tick: number; viewport: string; mode: string }) => `${s.tick} ${s.viewport} ${s.mode}`;
@@ -140,7 +151,9 @@ async function mpp(page: Page): Promise<number> {
  * smallest type, px.
  */
 async function labelFacts(page: Page) {
-  return page.evaluate((minGap) => {
+  // Labels outside the visible stage or over the furniture, from the one copy of that check (pre-flight L9).
+  const offStage = await labelsOutside(page);
+  const facts = await page.evaluate((minGap) => {
     const els = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])'));
     const boxes = els.map((el) => el.getBoundingClientRect());
     let overlaps = 0;
@@ -171,6 +184,12 @@ async function labelFacts(page: Page) {
       minFontPx: fonts.length ? Math.min(...fonts) : 0,
     };
   }, LABEL_GAP_PX);
+  return {
+    ...facts,
+    outside: offStage.filter((s) => s.endsWith(' outside')).length,
+    underChrome: offStage.filter((s) => s.endsWith(' under the furniture')).length,
+    offStage,
+  };
 }
 
 /**
@@ -229,7 +248,8 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  test.setTimeout(1_200_000);
+  // An opt-in suite: five viewports, 75 scenes.
+  test.setTimeout(2_000_000);
   mkdirSync(OUT, { recursive: true });
   const scenes: Scene[] = [];
   let decoder: { node: string; browser: string } | null = null;
@@ -299,6 +319,8 @@ test('@readability the reference scenes', async ({ page }) => {
   const summary = {
     scenes: scenes.length,
     overlaps: scenes.reduce((a, s) => a + s.overlaps, 0),
+    outside: scenes.reduce((a, s) => a + s.outside, 0),
+    underChrome: scenes.reduce((a, s) => a + s.underChrome, 0),
     minGapPx: Math.min(...gaps),
     closePairs: scenes.reduce((a, s) => a + s.closePairs, 0),
     hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
@@ -323,6 +345,8 @@ test('@readability the reference scenes', async ({ page }) => {
   expect(close.map((s) => `${sceneName(s)}: ${s.closePairs} closer than ${LABEL_GAP_PX} px, least ${s.minGapPx}`)).toEqual([]);
   expect(summary.minGapPx).toBeGreaterThanOrEqual(LABEL_GAP_PX);
   expect(scenes.filter((s) => s.hiddenHigh > 0).map(sceneName)).toEqual([]);
+  // Every label inside the visible stage and clear of the stage furniture (design §3.1; build notes §9, item 4).
+  expect(scenes.filter((s) => s.outside + s.underChrome > 0).map((s) => `${sceneName(s)}: ${s.outside} outside, ${s.underChrome} under the furniture (${s.offStage.join('; ')})`)).toEqual([]);
   expect(pinned?.labels?.closePairs, 'labels closer than the gap in the five-second scene').toBe(0);
   expect(pinned?.labels?.hiddenHigh, 'hidden alerts in the five-second scene').toBe(0);
   // Rule 7: nothing under 12 px.
@@ -515,4 +539,92 @@ test('@readability changing figures update at a limited rate', async ({ page, he
       expect(n, `${t.tier} ${k}`).toBeLessThanOrEqual(k.startsWith('clock:') ? limits.clocks : limits.others);
     }
   }
+});
+
+/** Every font file the page has fetched so far: its bytes on the wire and its body, from resource timing. */
+async function fontsFetched(page: Page): Promise<{ files: string[]; transferBytes: number; bodyBytes: number }> {
+  return page.evaluate(() => {
+    const fonts = (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).filter((r) => r.name.endsWith('.woff2'));
+    return {
+      files: fonts.map((r) => r.name.slice(r.name.lastIndexOf('/') + 1)),
+      transferBytes: fonts.reduce((n, r) => n + r.transferSize, 0),
+      bodyBytes: fonts.reduce((n, r) => n + r.encodedBodySize, 0),
+    };
+  });
+}
+
+test('@readability the banner at both edges, never covered, and every text drawn in IBM Plex (OD10; design §4.2)', async ({ page }) => {
+  // About 19 s here: two viewports, three states each, a CDP call per text node. Opt-in, so no CI factor.
+  test.setTimeout(300_000);
+  type State = { banner: string[]; nodes: number; outside: string[] };
+  const results: Record<string, Record<string, State>> = {};
+  let fonts: Awaited<ReturnType<typeof fontsFetched>> | null = null;
+  for (const vp of [
+    { width: 1600, height: 900 },
+    { width: 1366, height: 630 },
+  ]) {
+    await open(page, vp.width, vp.height);
+    await seek(page, 3100);
+    await page.waitForTimeout(SETTLE_MS);
+    const check = async (): Promise<State> => {
+      // The marking's words, colours, height and tooltip at each edge (build notes §9, item 2), then where it is covered.
+      const banner = await page.evaluate(() =>
+        ['top', 'bottom'].flatMap((edge) => {
+          const el = document.querySelector<HTMLElement>(`[data-testid="banner-${edge}"]`)!;
+          const [r, style] = [el.getBoundingClientRect(), getComputedStyle(el)];
+          const faults = el.textContent === 'UNCLASSIFIED // EXERCISE — SIMULATED DATA' ? [] : [`${edge}: text`];
+          if (style.backgroundColor !== 'rgb(0, 122, 51)' || style.color !== 'rgb(255, 255, 255)' || r.height !== 20) faults.push(`${edge}: style`);
+          if (el.title !== 'Simulation on public data · no classified information · independent project') faults.push(`${edge}: tooltip`);
+          return faults;
+        }),
+      );
+      banner.push(...(await bannerCovered(page)));
+      // Every element that holds text, and the faces the browser drew it in (build notes §6: the runtime check).
+      const cdp = await page.context().newCDPSession(page);
+      await cdp.send('DOM.enable');
+      await cdp.send('CSS.enable');
+      type DomNode = { nodeId: number; nodeType: number; nodeValue?: string; children?: DomNode[] };
+      const { root } = await cdp.send('DOM.getDocument', { depth: -1 });
+      const parents = new Set<number>();
+      const walk = (n: DomNode, parent: number): void => {
+        if (n.nodeType === 3 && (n.nodeValue ?? '').trim() !== '') parents.add(parent);
+        for (const c of n.children ?? []) walk(c, n.nodeId);
+      };
+      walk(root as DomNode, root.nodeId);
+      const outside: string[] = [];
+      for (const nodeId of parents) {
+        for (const f of (await cdp.send('CSS.getPlatformFontsForNode', { nodeId })).fonts) if (!f.familyName.startsWith('IBM Plex')) outside.push(`${nodeId}: ${f.familyName}`);
+      }
+      await cdp.detach();
+      return { banner, nodes: parents.size, outside };
+    };
+    const states: Record<string, State> = { map: await check() };
+    const id = await page.evaluate(() => {
+      const s = (window as unknown as { __skeinStore: { getState(): { curr: { links: Float32Array } | null; select(x: { kind: 'drone'; id: number }): void } } }).__skeinStore.getState();
+      const d = s.curr!.links[0];
+      s.select({ kind: 'drone', id: d });
+      return d;
+    });
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${id}`);
+    await page.waitForTimeout(SETTLE_MS);
+    states.card = await check();
+    await page.keyboard.press('?');
+    await expect(page.getByTestId('keys')).toBeVisible();
+    states.keys = await check();
+    await page.keyboard.press('?');
+    results[`${vp.width}x${vp.height}`] = states;
+    // The font bytes a session fetches, a card and the keys list shown (design §7: about 120 KB, est.; ≤ 250 KB), read
+    // before the page is opened again: this test's browser context is new, so the first page met a cold cache
+    // (pre-flight M10). The bytes on the wire, and the files' bodies.
+    fonts ??= await fontsFetched(page);
+  }
+  record({ bannerAndFonts: results, fontsFetched: fonts, fontsFetchedBytes: fonts!.transferBytes });
+  console.log(JSON.stringify({ fontsFetchedBytes: fonts!.transferBytes, fonts }));
+  for (const [vp, states] of Object.entries(results)) {
+    for (const [state, r] of Object.entries(states)) expect({ banner: r.banner, outside: r.outside, read: r.nodes > 20 }, `${vp} ${state}`).toEqual({ banner: [], outside: [], read: true });
+  }
+  // Fetched over the network, not from a cache (each file's bytes on the wire at least its body), and within the budget.
+  expect(fonts!.bodyBytes).toBeGreaterThan(0);
+  expect(fonts!.transferBytes).toBeGreaterThanOrEqual(fonts!.bodyBytes);
+  expect(fonts!.transferBytes).toBeLessThanOrEqual(250_000);
 });

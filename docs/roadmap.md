@@ -19,8 +19,8 @@ Every milestone plan is checked against the sentence and the five moments (owner
 2026-09-28).
 
 Status: **M1 Custody closed. Its exit criteria are met except two: the laptop's §8.2 rows (not
-measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is next, then M2
-Contested.**
+measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is in progress (M1.5a
+done), then M2 Contested.**
 
 Links:
 - [System design](specs/2026-09-24-skein-design.md)
@@ -34,7 +34,8 @@ Links:
 - M1d: [plan](plans/2026-09-27-m1d-release.md) · [M1 release note](releases/m1.md) ·
   [M1 study note](study/m1-custody.md)
 - M1.5: [design](specs/2026-09-29-m1-5-c2-frame-design.md) ·
-  [build notes](specs/2026-09-29-m1-5-c2-frame-build-notes.md)
+  [build notes](specs/2026-09-29-m1-5-c2-frame-build-notes.md) ·
+  M1.5a: [plan](plans/2026-09-29-m1-5a-canvas-and-chrome.md) · [release note](releases/m1-5a.md)
 - M2: [spec](specs/2026-09-28-m2-contested-design.md)
 
 Every milestone ships a working local demo, a one-page release note and a study note that
@@ -45,7 +46,7 @@ when the previous one is nearly done; this table keeps all of them in view until
 |---|---|---|---|---|
 | M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
 | M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Closed 2026-09-29: exit criteria met except the laptop's §8.2 rows (not measured, OD5) and the five-second test (a partial pass). See the [M1 release note](releases/m1.md) | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
-| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | Next: design approved (OD13, 2026-09-29); the plan comes next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
+| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | In progress: M1.5a Canvas and chrome done ([release note](releases/m1-5a.md)); M1.5b next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator orders pend. Its UI builds into the M1.5 frame | — (spec approved; demo-first plan after M1.5, OD7) | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured. M1c: operator intent is a versioned message the station broadcasts whole; position-matched custody links and events. M1.5: the frame's reserved slots for Mesh, Comms and exercise control |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — (after M2) | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule. M1c: engine-validated inputs (`checkInput`), the draw tool, the timeline's branch notice. M1.5: escalation cards and order chips placed in the frame |
 | M4 | Attrition | A realistic unarmed fleet — quadcopters, nano multirotors, hand-launched and catapult-launched fixed-wing, VTOL hybrids and small helicopters (spec §5.3) — with drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — (narrowing to 2–3 airframe classes: decided at M4 planning) | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric; `DroneBrain` enum for per-type policies. M1c: symbol frames built by affiliation; the drone query reports the navigation solution |
@@ -65,6 +66,22 @@ Open:
   planning (2026-09-28).
 - **First public URL:** at M7, with the application-ready release (owner decision, 2026-09-27;
   no showing before M7, OD6).
+
+Decided during M1.5a (2026-09-30; details in the [M1.5a release note](releases/m1-5a.md) and the
+M1.5a plan's ledger):
+- ~~M2's engine work in parallel~~ — OD14: M2's engine work starts in parallel with M1.5, in a
+  separate worktree and branch (`m2a-engine`).
+- ~~The review loop~~ — OD15: a lighter loop:
+  - no re-review after a fix round whose findings are all Minor;
+  - sonnet reviewers for small tasks, opus for significant ones.
+- ~~A cross-model review~~ — OD16: a Codex cross-model review is allowed for M2.
+- ~~Custody churn~~ — OD17: fixed in M2a, gated. OD17a, on the owner's "we just want the best
+  outcome": M2a adopts the keep-station custodian planner the investigation measured.
+- ~~Far Valleys, fleet groups and the D2 headline~~ — OD18: they move to M2a's UI part.
+- ~~The central-with-fallback comparison arm~~ — OD19: it goes in M2d.
+- ~~A showing before M7~~ — OD20: nothing changes for a showing before M7 (OD6 reaffirmed). How the
+  demo shows north-star moment 2, the handoff, now that custodians keep station, is decided with the
+  M7 demo scenarios.
 
 Decided in M1d (details in the [M1 release note](releases/m1.md) and the M1d plan's ledger):
 - ~~Seek ahead of simulated time misses 500 ms; snapshots are 1,114,015 bytes; the scrub misses
@@ -139,14 +156,15 @@ the honest custody figure, "Why?", exact seek, the keyboard and collision-free l
 center.
 
 Four slices (design §8), in the order that changes the first screenshot most:
-1. **M1.5a Canvas and chrome:** the full-bleed map, boundary and context terrain, banner, status strip,
-   tokens, Plex and icons, the laptop layout.
+1. **M1.5a Canvas and chrome** (done, [release note](releases/m1-5a.md)): the full-bleed map, boundary
+   and context terrain, banner, status strip, tokens, Plex and icons, the laptop layout.
 2. **M1.5b Lists and cards:** station track numbers and trail history (the one engine change), the
    list rail, the card, trails, the footprint and event jumps.
 3. **M1.5c Alerts, orders and legend:** the display events, alerts, orders, Layers, slot maps for
    every symbol, Truth salience, the lanes.
 4. **M1.5d Imagery and close:** NAIP, the grid, the budgets, the readability re-audit, the cold
-   visitor, the design review, the notes.
+   visitor, the design review, the notes: M1.5d's release note and the M1.5 study note
+   (`docs/study/m1-5-c2-frame.md`).
 
 M1.5 passes when four checks pass (design §1):
 - the nine readability rules;
@@ -191,7 +209,7 @@ readability audit.
 | **M3** | Hardening the worker's start against a seek arriving mid-load, before in-app restart or share-link load (final review, M1d). Removing a watch area (selecting an area, and a new input the station applies). A per-track NIS history. Validating a snapshot's pending inputs when it is loaded, before share links load sessions. The HUD's figures while a seek settles: they show the drawn frame while the clock shows the target (audit). The held figure's tooltip (C8, or M7). The end-of-run summary (C13). The draw popover over the outline being drawn. "Why?" discoverable only by clicking a drone, and a first screen that reads empty (OD6; M3's guided opening, then M7) |
 | **M4** | The drone query's position from the drone's own navigation state; per-class symbols |
 | **M5** | Transit-aware positioning for tall ridges (or later). The evaluator's in-area weighting for operator areas. Whether a weight-1 area should wait four minutes before a searcher picks it (C4's tuning question; the M1 release note) |
-| **M7** | Gating the test hooks (`window.__skein*`) out of production builds. The public URL and hosting. The README with a GIF and one architecture diagram, and a `docs/plans` index. The "About the model" panel. The spec §1 rewording (OD6). Mission-area prominence with the area fill. Badge hysteresis (world-anchored buckets), and the drones left unlabelled at the middle tier. Label placement: zone labels that come and go, and the area leader ending at an empty centroid (C3, C9, C12). Label obstacles: stalk feet, and boxes that are rectangles round rounded frames. The five-second scene's overlapping `T12.26` and `T12.28` symbols, which the M1 visitor guessed at "if forced". 3D framing, terrain collision, a focus behind a ridge, and the jump at the clamp limits (C10). The timeline thumb's alignment in browsers other than Chromium. Imagery tuning, motion, per-entity history (TR7) |
+| **M7** | Gating the test hooks (`window.__skein*`) out of production builds. The public URL and hosting. The README with a GIF and one architecture diagram, and a `docs/plans` index. The "About the model" panel. The spec §1 rewording (OD6). Mission-area prominence with the area fill. Badge hysteresis (world-anchored buckets), and the drones left unlabelled at the middle tier. Label placement: zone labels that come and go, and the area leader ending at an empty centroid (C3, C9, C12). Label obstacles: stalk feet, and boxes that are rectangles round rounded frames. The five-second scene's overlapping `T12.26` and `T12.28` symbols, which the M1 visitor guessed at "if forced". 3D framing, terrain collision, a focus behind a ridge, and the jump at the clamp limits (C10). The timeline thumb's alignment in browsers other than Chromium. Imagery tuning, motion, per-entity history (TR7). North-star moment 2's demo treatment ("hand off when you must", for example a keep-out area), OD20 |
 | **M9 (optional)** | Airframe models at the near tier, lighting and atmosphere (from M1c's M7 list; OD8) |
 | **Not scheduled** | Identity swaps between close vehicles (JPDA or MHT) and maneuvering NEES (IMM): upgrade triggers, spec §6.10. `skein run --ticks` past a scenario's duration, a debug affordance nothing committed uses. |
 

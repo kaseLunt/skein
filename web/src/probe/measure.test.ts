@@ -10,6 +10,7 @@ import {
   lookAheadPace,
   percentile,
   probeOptions,
+  ringLoad,
   summarize,
   throttling,
   timeToInteractive,
@@ -54,6 +55,32 @@ describe('the probe arithmetic', () => {
     expect(interactiveIfObserved(['layout-shift', 'largest-contentful-paint'], 400, [], 6000)).toBeNull();
     expect(interactiveIfObserved(['longtask'], 400, [], 6000)).toBe(400);
     expect(interactiveIfObserved(['longtask'], 400, [{ start: 1500, end: 1600 }], 6000)).toBeNull();
+  });
+
+  test("the context ring's arrival: its build, the long task that held it, the long tasks just after, and whether time to interactive fell there", () => {
+    const build = { start: 900.4, duration: 38.2 };
+    const tasks = [
+      { start: 200, end: 300 },
+      // Holds the build (the long-task API reports whole milliseconds), then the frame that first draws the ring.
+      { start: 900, end: 961 },
+      { start: 975, end: 1040 },
+      // More than a second after it: not the ring's.
+      { start: 2100, end: 2200 },
+    ];
+    expect(ringLoad(build, ['longtask'], tasks, 1040)).toEqual({
+      arrivedMs: 900.4,
+      buildMs: 38.2,
+      longTasksObserved: true,
+      taskMs: 61,
+      laterTasksMs: [65],
+      interactiveAfter: true,
+    });
+    // A build in a task under 50 ms is no long task; time to interactive before it was not moved by it.
+    expect(ringLoad(build, ['longtask'], [{ start: 200, end: 300 }], 300)).toMatchObject({ taskMs: null, laterTasksMs: [], interactiveAfter: false });
+    // A browser that reports no long tasks: the task figures prove nothing, and there is no time to interactive.
+    expect(ringLoad(build, [], tasks, null)).toMatchObject({ longTasksObserved: false, taskMs: null, laterTasksMs: [], interactiveAfter: null });
+    // Not arrived.
+    expect(ringLoad(null, ['longtask'], tasks, 1040)).toBeNull();
   });
 
   test('a browser that reports no layout shifts gives no layout shift: null, never a perfect 0', () => {

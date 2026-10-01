@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
 import type { TerrainHeader } from '../transport/types';
-import { clampToTile, downsampleFactor, enuToThree, headingToYaw, heightAt } from './coords';
+import { clampToTile, downsampleFactor, enuToThree, headingToYaw, heightAt, onTile } from './coords';
 
 const header: TerrainHeader = {
   format: 'skein-terrain-v1', name: 't', cols: 2, rows: 2, cell_m: 10,
@@ -27,6 +27,13 @@ describe('coords', () => {
     expect(clampToTile(header, { e: 5, n: 7 })).toEqual({ e: 5, n: 7 });
     expect(clampToTile(header, { e: -3, n: 12 })).toEqual({ e: 0, n: 10 });
     expect(clampToTile(header, { e: 40, n: -0.5 })).toEqual({ e: 10, n: 0 });
+  });
+
+  test('onTile holds from edge to edge, both edges on it, and nowhere past them (the cursor readout: off the map, a dash)', () => {
+    // A 2 x 2 grid of 10 m cells: the tile runs 0 to 10 m each way.
+    expect([onTile(header, 0, 0), onTile(header, 10, 10), onTile(header, 5, 7)]).toEqual([true, true, true]);
+    expect([onTile(header, -0.01, 5), onTile(header, 10.01, 5), onTile(header, 5, -0.01), onTile(header, 5, 10.01)]).toEqual([false, false, false, false]);
+    expect(onTile(header, Number.NaN, 5)).toBe(false);
   });
 
   test('heightAt interpolates like the engine and clamps', () => {

@@ -1,3 +1,26 @@
+/*
+ * IBM Plex (design §4.2, OD11): self-hosted from IBM's release under the OFL (fonts/OFL.txt), the Latin-1 split of each
+ * face with the Pi and Greek splits the Sans words need, each with the release's own `unicode-range` (fonts/README.md).
+ * `fontCoverage.test.ts` reads every file's character table against the characters its role shows. Sans 400 and 600 and
+ * Mono 400 are preloaded.
+ */
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Latin1.woff2') format('woff2'); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Pi.woff2') format('woff2'); unicode-range: U+0E3F, U+2000-200D, U+2015, U+2028-2029, U+202F, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+ECE0, U+EFCC, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexSans-Regular-Greek.woff2') format('woff2'); unicode-range: U+037E, U+0386-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Latin1.woff2') format('woff2'); unicode-range: U+0000, U+000D, U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Pi.woff2') format('woff2'); unicode-range: U+0E3F, U+2000-200D, U+2015, U+2028-2029, U+202F, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2113, U+2116, U+2126, U+212E, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2202, U+2206, U+220F, U+2211, U+2215, U+221A, U+221E, U+222B, U+2248, U+2260, U+2264-2265, U+25CA, U+2713, U+274C, U+2B0E-2B11, U+ECE0, U+EFCC, U+FEFF, U+FFFD; }
+@font-face { font-family: 'IBM Plex Sans'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexSans-SemiBold-Greek.woff2') format('woff2'); unicode-range: U+037E, U+0386-038A, U+038C, U+038E-03A1, U+03A3-03CE; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 400; font-display: swap; src: url('../fonts/IBMPlexMono-Regular-Latin1.woff2') format('woff2'); unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+@font-face { font-family: 'IBM Plex Mono'; font-weight: 600; font-display: swap; src: url('../fonts/IBMPlexMono-SemiBold-Latin1.woff2') format('woff2'); unicode-range: U+0020-007E, U+00A0-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC, U+2013-2014, U+2018-201A, U+201C-201E, U+2020-2022, U+2026, U+2030, U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+FB01-FB02; }
+/*
+ * Metric-matched fallbacks (design §4.2): the platform's Arial or Courier New (Liberation, Arimo or Cousine on Linux),
+ * scaled to Plex's widths (`size-adjust`, measured by the smoke test "the fallback faces keep Plex's widths") and set on
+ * Plex's ascent, descent and line gap at that size (`fontCoverage.test.ts`), so the swap to Plex moves nothing.
+ */
+@font-face { font-family: 'Plex Sans Fallback'; font-weight: 400; src: local('Arial'), local('ArialMT'), local('Liberation Sans'), local('LiberationSans'), local('Arimo'); size-adjust: 101.84%; ascent-override: 100.65%; descent-override: 27.00%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Sans Fallback'; font-weight: 600; src: local('Arial Bold'), local('Arial-BoldMT'), local('Liberation Sans Bold'), local('LiberationSans-Bold'), local('Arimo Bold'); size-adjust: 100.92%; ascent-override: 101.57%; descent-override: 27.25%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Mono Fallback'; font-weight: 400; src: local('Courier New'), local('CourierNewPSMT'), local('Liberation Mono'), local('LiberationMono'), local('Cousine'); size-adjust: 99.98%; ascent-override: 102.52%; descent-override: 27.51%; line-gap-override: 0%; }
+@font-face { font-family: 'Plex Mono Fallback'; font-weight: 600; src: local('Courier New Bold'), local('CourierNewPS-BoldMT'), local('Liberation Mono Bold'), local('LiberationMono-Bold'), local('Cousine Bold'); size-adjust: 99.98%; ascent-override: 102.52%; descent-override: 27.51%; line-gap-override: 0%; }
 :root {
   color-scheme: dark;
   --bg: #0b0f14;
@@ -27,29 +50,69 @@
   --stage-bottom: #111821;
   /* The stage chrome's rules, the scale bar and the compass ring: whole pixels, at least 2 (see scene/lineWidths.ts). */
   --line-rule: 2px;
-  font-family: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  /* A raised neutral ground (design §4.1, F6): hover, chip grounds, the neutral notice. */
+  --panel-raised: #182230;
+  /* The classification marking (OD10): a marking, never a state (spec §9 rule 1). White on it reads 5.5:1. */
+  --banner: #007a33;
+  --banner-ink: #ffffff;
+  /* One type family, IBM Plex (design §4.2, F8): Sans for words, Mono for identifiers, clocks and coordinates. */
+  --font-sans: 'IBM Plex Sans', 'Plex Sans Fallback', sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Plex Mono Fallback', monospace;
+  font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1.3;
+  line-height: 18px;
   font-variant-numeric: tabular-nums;
 }
 * { box-sizing: border-box; }
 html, body, #root { height: 100%; margin: 0; background: var(--bg); color: var(--text); }
 button, input, select { font: inherit; color: inherit; accent-color: var(--control); }
-/* Words for assistive technology only, where the screen says it with a mark (the WHY list's ▸). */
+/* Identifiers, clocks, coordinates and the timeline readout (design §4.2, F8). */
+.mono { font-family: var(--font-mono); }
+/* An icon of the hand-built set (design §4.12, TR4): strokes stay 1.5 px at 16 and 20 px. */
+.icon * { vector-effect: non-scaling-stroke; }
+/* Words for assistive technology only, where the screen says it with a mark (the WHY list's chosen icon). */
 .visually-hidden { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; border: 0; overflow: hidden; clip: rect(0 0 0 0); clip-path: inset(50%); white-space: nowrap; }
-.app { display: grid; grid-template-rows: 44px minmax(0, 1fr) 56px; height: 100%; }
-.hud { display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); white-space: nowrap; }
+/*
+ * The C2 frame (design §3): the banner at both edges, the status strip, the tool rail, one canvas under the list slot and
+ * the inspector, and the timeline band. Sizes come from ui/layout.ts as custom properties, so CSS and code agree.
+ */
+.app, .shell { display: grid; height: 100%; grid-template-rows: var(--banner-h) var(--strip-h) minmax(0, 1fr) var(--timeline-h) var(--banner-h); }
+.app { grid-template-columns: var(--rail-w) minmax(0, var(--slot-w)) minmax(0, 1fr) minmax(0, var(--card-w)); }
+.shell { grid-template-rows: var(--banner-h) minmax(0, 1fr) var(--banner-h); }
+/* The classification marking (OD10): above everything, so nothing ever covers it. */
+.banner { grid-column: 1 / -1; position: relative; z-index: 40; display: grid; place-items: center; overflow: hidden; background: var(--banner); color: var(--banner-ink); font-size: 12px; line-height: 16px; font-weight: 600; white-space: nowrap; }
+.banner.top { grid-row: 1; }
+.banner.bottom { grid-row: -2; }
+.status-strip { grid-column: 1 / -1; grid-row: 2; display: flex; gap: 24px; align-items: center; padding: 0 16px; background: var(--panel); border-bottom: var(--line-rule) solid var(--line); white-space: nowrap; }
 .brand { letter-spacing: 0.18em; font-weight: 600; }
-.hud .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
-.hud .clock { font-size: 15px; }
-.hud .spacer { flex: 1; }
+.status-strip .exercise { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+.status-strip .clock { font-size: 15px; line-height: 20px; }
+.status-strip .spacer { flex: 1; }
+/*
+ * The mission clock (TR2) with its play state and rate, and the time chip (F9): one group, each on the type ramp. The
+ * chip is 12/16 type, 20 px tall with its padding: quiet at the head and at the end, in full ink when it can be clicked.
+ * Only its capitals are tracked; the head's time is in Mono, as the clock beside it.
+ */
+.status-strip .mission-time { display: inline-flex; gap: 12px; align-items: center; font-size: 13px; line-height: 18px; }
+.time-chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: none; border-radius: 2px; background: var(--panel-raised); color: var(--muted); font-size: 12px; line-height: 16px; cursor: default; }
+.time-chip .caps { letter-spacing: 0.08em; }
+.time-chip.replay { color: var(--text); cursor: pointer; }
+.time-chip.replay:hover { background: var(--line); }
+/* The tool rail (design §3.1): 20 px icons in 40 px buttons, quiet until pressed; its type on the ramp for M1.5c's badges. */
+.tool-rail { grid-column: 1; grid-row: 3; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 0; background: var(--panel); border-right: var(--line-rule) solid var(--line); font-size: 12px; line-height: 16px; }
+.rail-button, .icon-button { display: grid; place-items: center; padding: 0; border: none; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
+.rail-button { width: 40px; height: 40px; }
+.icon-button { width: 28px; height: 28px; }
+.rail-button:hover, .icon-button:hover { background: var(--panel-raised); color: var(--text); }
+.rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+.rail-button:disabled { opacity: 0.5; cursor: default; }
 .rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .rate-chip svg { width: 12px; height: 12px; }
 /* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
-.custody-figure { border: none; background: none; padding: 0; font-size: 20px; font-weight: 600; cursor: pointer; }
+.custody-figure { border: none; background: none; padding: 0; font-size: 20px; line-height: 24px; font-weight: 600; cursor: pointer; }
 .custody-figure[aria-disabled='true'] { cursor: default; }
 .custody-figure > span { display: inline-block; padding: 0 6px; border-radius: 4px; }
-.custody-figure .dot { color: var(--friendly); }
+.custody-figure .dot { display: inline-flex; margin-right: 6px; vertical-align: 1px; color: var(--friendly); }
 .custody-figure.short, .custody-figure.short .dot { color: var(--attention); }
 .custody-figure.truth, .custody-figure.truth .dot { color: var(--truth); }
 /* The one pulse when it falls (spec §9 rule 8): amber, since red is kept for a track dropped. */
@@ -72,19 +135,24 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .fleet-bar .custody { background: var(--friendly); }
 .fleet-bar .handover { background: repeating-linear-gradient(135deg, var(--friendly) 0 2px, transparent 2px 4px); }
 .fleet-bar .idle { background: var(--muted); }
-/* The stage and, beside it, the selection panel (spec §7.1, §7.4); the stage shrinks to make room. */
-.body { display: grid; grid-template-columns: minmax(0, 1fr) 320px; min-height: 0; }
-.stage { position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
-.panel { min-height: 0; overflow-y: auto; padding: 16px; background: var(--panel); }
-.panel h2 { margin: 0; font-size: 15px; font-weight: 600; }
-.panel .panel-lens { margin: 0 0 8px; font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+/* One canvas under the list slot and the inspector (F2): the docked panels cover `--vs-left` and `--vs-right` of it. */
+.stage { grid-column: 2 / 5; grid-row: 3; position: relative; min-height: 0; overflow: hidden; background: linear-gradient(var(--bg), var(--stage-bottom)); }
+/* The visible stage: the furniture's box, which lets the pointer through to the map but for its controls. */
+.visible-stage { position: absolute; top: 0; bottom: 0; left: var(--vs-left); right: var(--vs-right); pointer-events: none; }
+.visible-stage button, .visible-stage [role='group'], .visible-stage [role='dialog'] { pointer-events: auto; }
+.panel { min-height: 0; overflow-y: auto; padding: 12px; background: var(--panel); }
+/* The inspector (design §3.1): docked at the right, or in the list slot below 1500 px (F3). */
+.inspector { grid-row: 3; z-index: 2; }
+.inspector[data-slot='right'] { grid-column: 4; border-left: var(--line-rule) solid var(--line); }
+.inspector[data-slot='slot'] { grid-column: 2; border-right: var(--line-rule) solid var(--line); }
+.inspector-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: -4px 0 4px; }
+.panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
+.panel .panel-lens { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel p { margin: 8px 0; }
 .panel .muted { color: var(--muted); }
 .panel .small { font-size: 12px; }
-.panel .empty { display: grid; place-content: center; height: 100%; text-align: center; color: var(--muted); }
-.panel .empty p { margin: 4px 0; }
 .panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
 .panel .facts { display: flex; gap: 16px; flex-wrap: wrap; }
 .panel .attention { color: var(--attention); }
@@ -95,7 +163,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
 .alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
 .alternatives li.chosen { color: var(--text); }
-.alternatives .mark { display: inline-block; width: 16px; }
+.alternatives .mark { display: inline-block; width: 16px; vertical-align: -3px; }
 .alternatives .score { grid-column: 2; grid-row: 1; }
 .alternatives .bar { grid-column: 1 / span 2; height: 6px; border-radius: 1px; background: var(--muted); }
 .alternatives li.chosen .bar { background: var(--friendly); }
@@ -115,45 +183,54 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
 .panel-foot { margin-top: 24px; }
 .scene { width: 100%; height: 100%; }
-.compass { position: absolute; right: 16px; bottom: 56px; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
-.compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 1; transform: translate(0, -6px); }
-.scalebar { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; pointer-events: none; }
+.compass { position: relative; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
+.compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 16px; transform: translate(0, -6px); }
+.scalebar { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; pointer-events: none; }
 .scalebar .bar { height: 6px; border: var(--line-rule) solid var(--muted); border-top: none; }
 .segmented { display: inline-flex; border-radius: 4px; overflow: hidden; background: var(--pill); }
 .segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
-.mode-switch { position: absolute; top: 16px; right: 16px; }
+.mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
+/* The furniture (design §3.1): bottom right the compass and scale (M1.5b adds zoom); bottom centre a seek's status, the probe's pill above it. */
+.instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+.stage-bottom { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 /*
- * Operator inputs (spec §7.5): the Watch area button; while drawing, a frame round the stage in the
- * intent colour, a banner, the dashed outline (its width from LINE_PX, set in DrawTool.tsx) and the
- * place popover. The overlay lets the pointer through to the map, so it still pans and zooms.
+ * Operator inputs (spec §7.5), started from the tool rail's Draw: while drawing, a frame round the
+ * stage in the intent colour, a banner, the dashed outline (its width from LINE_PX, set in
+ * DrawTool.tsx) and the place popover. The overlay lets the pointer through to the map, so it still
+ * pans and zooms.
  */
-.draw-button { position: absolute; top: 16px; right: 112px; border: none; border-radius: 4px; background: var(--pill); padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
-.draw-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 /* The drawing's frame stands 4 px in, inside a lens frame at the edge, so both show. */
 .draw-tool { position: absolute; inset: 0; pointer-events: none; }
-.draw-frame { position: absolute; inset: 4px; border: var(--line-rule) solid var(--intent); }
-.draw-banner { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--intent); white-space: nowrap; }
+.draw-frame { position: absolute; top: 4px; bottom: 4px; left: calc(var(--vs-left) + 4px); right: calc(var(--vs-right) + 4px); border: var(--line-rule) solid var(--intent); }
+.draw-banner { position: absolute; top: 16px; left: calc(var(--vs-left) + (100% - var(--vs-left) - var(--vs-right)) / 2); transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--intent); white-space: nowrap; }
 .draw-outline { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--intent); }
 .draw-outline rect { fill: var(--intent); stroke: none; }
 .draw-popover { position: absolute; display: flex; gap: 8px; align-items: center; padding: 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); pointer-events: auto; }
 .draw-popover input { width: 140px; padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 2px; background: var(--bg); }
+/*
+ * Why the name is refused (`nameProblem`), in a live region kept mounted and empty until then, so a screen reader
+ * announces the text when it arrives (N-1). Empty, it takes no room: the margin gives back the popover's gap.
+ */
+.draw-popover .field-problem { max-width: 220px; font-size: 12px; line-height: 16px; color: var(--attention); white-space: normal; }
+.draw-popover .field-problem:empty { margin-left: -8px; }
 .draw-popover button[type='submit'], .panel-foot.priority button { border: var(--line-rule) solid var(--control); border-radius: 4px; background: none; color: var(--control); padding: 4px 8px; cursor: pointer; }
 .panel-foot.priority p { margin: 0 0 8px; }
 .panel-foot.priority button:disabled { border-color: var(--muted); color: var(--muted); cursor: default; }
-/* The lenses (spec §7.3): the tag is always on; the two lenses that are not the picture frame the stage in its colour. */
-.lens-switch { position: absolute; left: 16px; bottom: 16px; }
+/* The lens bar (design §4.3, F11): switch and tag in one pill; the two lenses that are not the picture frame the visible stage in their colour. */
+.lens-bar { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; align-items: center; padding-right: 8px; border-radius: 4px; background: var(--pill); line-height: 16px; }
+.lens-bar .segmented { background: none; }
 .lens-switch button:disabled { cursor: default; opacity: 0.6; }
-.lens-tag { position: absolute; top: 16px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; letter-spacing: 0.08em; color: var(--muted); pointer-events: none; }
+.lens-tag { font-size: 12px; line-height: 16px; letter-spacing: 0.08em; color: var(--muted); white-space: nowrap; }
 .lens-tag.truth { color: var(--truth); }
 .lens-tag.view { color: var(--friendly); }
-/* Under the lens tag, in its box's style: what View as's lighter ground means. */
-.coverage-legend { position: absolute; top: 48px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; color: var(--text); pointer-events: none; }
+/* Under the lens bar, in its pill's style, until the Layers panel takes it (M1.5c): what View as's lighter ground means. */
+.coverage-legend { position: absolute; top: 52px; left: 16px; padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--text); pointer-events: none; }
 .lens-frame { position: absolute; inset: 0; border: var(--line-rule) solid var(--truth); pointer-events: none; }
 .lens-frame.view { border-color: var(--friendly); }
-/* A long seek's status: neutral text, bottom centre, between the lens switch and the scale bar. */
-.settle-status { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; white-space: nowrap; pointer-events: none; }
+/* A long seek's status: neutral text, bottom centre of the visible stage. */
+.settle-status { padding: 4px 8px; border-radius: 4px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; }
 .labels { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
 .labels .leaders { position: absolute; inset: 0; width: 100%; height: 100%; stroke: var(--text); }
 .label, .label-probe { font-size: 12px; line-height: 16px; white-space: nowrap; }
@@ -171,7 +248,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 .label.dim:not(.truth) .l1, .label.dim .l2:not(.attention):not(.ramp) { opacity: var(--label-dim-words); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
-.timeline { display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); }
+.timeline { grid-column: 1 / -1; grid-row: 4; display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: var(--line-rule) solid var(--line); }
 .timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
 .timeline > button:disabled { opacity: 0.4; cursor: default; }
 .scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
@@ -184,30 +261,48 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .scrub input[type='range']::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; width: var(--thumb); height: var(--thumb); margin-top: calc(2px - var(--thumb) / 2); border-radius: 50%; background: var(--control); }
 .scrub input[type='range']::-moz-range-track { height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--control) var(--played), var(--line) var(--played)); }
 .scrub input[type='range']::-moz-range-thumb { width: var(--thumb); height: var(--thumb); border: none; border-radius: 50%; background: var(--control); }
+/* In replay, the head on the slider (build notes §4.1): a mark, a rule wide (`--line-rule`), where the latest tick played stands. */
+.scrub .head-mark { position: absolute; top: 14px; width: var(--line-rule); height: var(--thumb); left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--head) - var(--line-rule) / 2); background: var(--control); pointer-events: none; }
 /* The event strip: the simulated span as a band, the marks over it. */
 .event-strip { position: relative; height: 12px; }
 .event-strip.over-mark { cursor: pointer; }
 .event-strip .simulated { position: absolute; left: calc(var(--thumb) / 2); top: 0; bottom: 0; width: calc((100% - var(--thumb)) * var(--simulated)); border-radius: 1px; background: var(--line); }
 .event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
-.strip-tip { position: absolute; top: calc(12px + 2px + var(--thumb) + 2px); transform: translateX(-50%); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+.strip-tip { position: absolute; top: calc(12px + 2px + var(--thumb) + 2px); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
+/* Below 1500 px the rates fold into one menu (design §3.2). */
+.rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }
 /*
- * The jump line under the slider (`JumpNote`): its height kept whether or not it shows, so a notice
- * moves nothing; the event strip's hover tip shows in the same line, at its mark. Neither reaches the stage.
- * The two never show together (readability rule 4): while a tip shows (`over-mark`), the notice is
- * hidden, keeping its place, and comes back when the pointer leaves the mark.
+ * The cursor readout (F12): at the timeline's right, as wide as its longest words (latitude and longitude with a
+ * four-figure elevation), so a click moves nothing. Not one of the band's square buttons (`.timeline > button`).
+ */
+.timeline > .cursor-readout { flex: none; display: block; width: auto; min-width: 264px; height: auto; padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--text); font-size: 12px; line-height: 16px; text-align: right; white-space: nowrap; }
+.timeline > button.cursor-readout { cursor: pointer; }
+.timeline > button.cursor-readout:hover { background: var(--panel-raised); }
+/*
+ * The notice line under the slider (`JumpNote`, design §4.3): a jump's notice, why there was none, or the branch notice,
+ * its height kept whether or not it shows, so a notice moves nothing. The event strip's hover tip shows in the same line,
+ * at its mark and held on the strip (`tipLeft`). Neither reaches the stage. The two never show together (readability
+ * rule 4, D1): while a tip shows (`over-mark`), the notice is hidden, keeping its place, and comes back when the pointer
+ * leaves the mark.
  */
 .jump-note { height: 16px; font-size: 12px; line-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .event-strip.over-mark ~ .jump-note { visibility: hidden; }
-.probe { position: fixed; z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; }
-.probe.running { bottom: 72px; left: 50%; transform: translateX(-50%); padding: 6px 12px; }
-.probe.done { top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
+.probe { z-index: 20; background: var(--panel); border: var(--line-rule) solid var(--line); border-radius: 4px; pointer-events: auto; }
+.probe.running { padding: 6px 12px; font-size: 12px; line-height: 16px; }
+.probe.done { position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); width: min(720px, 92vw); padding: 12px 16px; }
 .probe-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 8px; }
 .probe-head button { padding: 4px 12px; border: none; border-radius: 4px; background: var(--line); cursor: pointer; }
 .probe textarea { width: 100%; height: min(60vh, 520px); box-sizing: border-box; font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; color: var(--text); background: var(--bg); border: var(--line-rule) solid var(--line); }
 /* The result, selected ready to copy, in the control accent rather than the browser's own highlight. */
 .probe textarea::selection { background: var(--control); color: var(--bg); }
-.toast { position: fixed; top: 60px; left: 50%; z-index: 10; transform: translateX(-50%); padding: 8px 16px; border-radius: 4px; background: var(--line); }
-.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
+/*
+ * A neutral notice (F45): feedback that is no alert, top centre, under a drawing's banner. Body text, on the ramp's 13/18.
+ * As wide as its words (`max-content`), so it keeps to one line up to the visible stage less 16 px a side, and wraps
+ * only there: from `left: 50%` an automatic width would wrap at half the stage.
+ */
+.toast { position: absolute; top: 16px; left: 50%; z-index: 3; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 4px; background: var(--panel-raised); color: var(--text); font-size: 13px; line-height: 18px; }
+.stage:has(.draw-banner) .toast { top: 52px; }
+.keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
 .keys-overlay:focus { outline: none; }
 .keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }
 .keys-overlay h2 { margin: 0; font-size: 15px; }

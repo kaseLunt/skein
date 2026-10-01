@@ -1,12 +1,13 @@
-import { useFrame } from '@react-three/fiber';
+import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { usableInfo } from '../state/queryRule';
 import { useStore } from '../state/store';
-import type { SessionInfo } from '../transport/types';
+import type { DroneInfo, SessionInfo } from '../transport/types';
 import { drapedLoop } from './areaLines';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
+import { sameAnswer } from './pace';
 import { COLORS, premixed } from './palette';
 import { cellCenter, fieldOfRegardM } from './searchGrid';
 import { disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
@@ -32,6 +33,7 @@ const RING_ALPHA = 0.6;
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
+  const invalidate = useThree((s) => s.invalidate);
   // The query only with a frame at or after the tick it answers for (`usableInfo`, `answersFor`),
   // and a seek drops it: the footprint waits for the query asked again rather than trail the
   // drone's old position.
@@ -51,6 +53,9 @@ export function Footprint({ session }: { session: SessionInfo }) {
       }),
       obj: new THREE.Object3D(),
       segments: 0,
+      /** The answer drawn, and for which session (undefined: none yet). */
+      drawn: undefined as DroneInfo | null | undefined,
+      drawnFor: null as SessionInfo | null,
     }),
     [],
   );
@@ -63,10 +68,14 @@ export function Footprint({ session }: { session: SessionInfo }) {
     [res],
   );
 
-  // Rebuilt when a query lands (2 Hz) or the footprint is hidden, never per frame.
+  // Rebuilt when a query lands (2 Hz) or the footprint is hidden, never per frame, and drawn at once: the canvas renders
+  // on demand (Task 8b). An answer again for the same drone and tick, as the paused poller's are, shows what is drawn, so
+  // nothing is rebuilt and no frame is asked for (`sameAnswer`).
   useEffect(() => {
     const mesh = cells.current;
-    if (!mesh) return;
+    if (!mesh || (sameAnswer(info, res.drawn) && res.drawnFor === session)) return;
+    res.drawn = info;
+    res.drawnFor = session;
     const { header, heights } = session.terrain;
     const grid = session.search;
     const list = info?.footprint ?? [];
@@ -92,7 +101,8 @@ export function Footprint({ session }: { session: SessionInfo }) {
       res.ring.positions.set(segs.subarray(0, res.segments * 6));
       uploadWideLines(res.ring, res.segments);
     }
-  }, [info, res, session]);
+    invalidate();
+  }, [info, res, session, invalidate]);
 
   useFrame((state) => showWideLines(res.ring, res.segments, state.size.width, state.size.height));
 

@@ -1,14 +1,18 @@
+import * as THREE from 'three';
 import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
 import { PENDING_DASH_PX, areaStyle } from './Areas';
+import { BOUNDARY_STYLE } from './Boundary';
 import { LINK_STYLES } from './Links';
 import { ROAD_STYLE } from './Roads';
 import { STALK_STYLE } from './Stalks';
 import { SYMBOL_RENDER_ORDER } from './Symbols';
 import { TRACK_STYLES } from './Tracks';
+import { RING_RENDER_ORDER } from './contextRing';
 import { LINE_PX } from './lineWidths';
 import { COLORS, MASK_INK } from './palette';
-import { type WideLines, scaleDashes, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
+import { contextMaterial, terrainMaterial } from './terrainMaterial';
+import { type WideLines, followView, scaleDashes, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
 
 const style = { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false };
 
@@ -134,5 +138,31 @@ describe('wideLines', () => {
     const order = [road, p1, stalk, custody, outline, leader].map((w) => w.line.renderOrder);
     order.push(SYMBOL_RENDER_ORDER);
     for (let i = 1; i < order.length; i++) expect(order[i], `layer ${i}`).toBeGreaterThan(order[i - 1]);
+    // The exercise boundary draws with the roads: after the opaque terrain, before the areas and all above them.
+    const boundary = wideLines(1, BOUNDARY_STYLE);
+    expect([boundary.material.transparent, boundary.line.renderOrder]).toEqual([true, road.line.renderOrder]);
+    expect(boundary.line.renderOrder).toBeLessThan(p1.line.renderOrder);
+    // The context ring draws first in that pass, after the opaque tile's own pass: under the roads, and under the boundary
+    // over its seam and ticks (CD7).
+    const ring = contextMaterial(new THREE.DataTexture(), { e0: 0, n0: 0, e1: 1, n1: 1 }, { origin_e: 0, origin_n: 0, cols: 1, rows: 1, cell_m: 40 });
+    expect([ring.transparent, terrainMaterial().transparent]).toEqual([true, false]);
+    expect([RING_RENDER_ORDER < road.line.renderOrder, RING_RENDER_ORDER < BOUNDARY_STYLE.renderOrder]).toEqual([true, true]);
+  });
+
+  test('a line on the ground follows the camera that draws: in the map in paint order, in 3D depth-tested (CD7)', () => {
+    const w = wideLines(1, BOUNDARY_STYLE);
+    const version = w.material.version;
+    const [map, view3d] = [new THREE.OrthographicCamera(), new THREE.PerspectiveCamera()];
+    const flags = () => [w.material.depthTest, w.material.polygonOffset];
+    // Seen straight down nothing stands between the camera and the line, so a depth test could only take pixels away.
+    followView(w, map);
+    expect(flags()).toEqual([false, false]);
+    // In 3D nearer ground hides it, as it would a line on the ground, and it is pulled forward off the mesh it lies on.
+    followView(w, view3d);
+    expect(flags()).toEqual([true, true]);
+    followView(w, map);
+    expect(flags()).toEqual([false, false]);
+    // Render state three reads at every draw (`WebGLState.setMaterial`): no new program, so nothing to compile.
+    expect(w.material.version).toBe(version);
   });
 });

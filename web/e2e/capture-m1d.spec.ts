@@ -93,7 +93,7 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   const release = await holdNotices(page);
   await page.keyboard.press('[');
   // In the timeline's own line, under the slider beside the event buttons, clear of the stage.
-  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to \d\d:\d\d · /);
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
   await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });

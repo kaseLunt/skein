@@ -1,15 +1,18 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
-import { useClockTick } from './clock';
+import { useClockTick, useTimeState } from './clock';
 import { formatClock } from './format';
 import {
   type FigureSample,
   type FleetCounts,
+  HEAD_AT,
   type MessageHistory,
+  type TimeState,
   custodyBreakdown,
   custodyFigure,
   evaluatorHeld,
+  exerciseName,
   fell,
   fleetCounts,
   fleetSummary,
@@ -20,9 +23,11 @@ import {
   newMessageHistory,
   nextUnheld,
   recordMessages,
+  timeStateWords,
   unheldTracks,
 } from './hudMath';
-import { PauseIcon, PlayIcon } from './icons';
+import { ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
+import { useCompact } from './layout';
 import { FIGURE_HZ } from './rates';
 import { shallowEqual, useSampled } from './useSampled';
 
@@ -67,11 +72,12 @@ function readFigures(history: MessageHistory, jumps: number): HudFigures {
   };
 }
 
-function FleetBar({ counts, total }: { counts: FleetCounts; total: number }) {
+/** The fleet bar and its counts; below 1500 px its tooltip carries the message rate too (`rate`, design §3.2). */
+function FleetBar({ counts, total, rate }: { counts: FleetCounts; total: number; rate?: string }) {
   const w = (n: number) => `${(BAR_PX * n) / Math.max(1, total)}px`;
   const { text, title } = fleetSummary(counts);
   return (
-    <span className="fleet" title={title}>
+    <span className="fleet" title={rate ? `${title} · ${rate}` : title}>
       {/* Empty segments are left out, so no two gaps stand together. */}
       <span className="fleet-bar" aria-hidden="true">
         {counts.custody > 0 && <span className="custody" style={{ width: w(counts.custody) }} />}
@@ -118,10 +124,49 @@ export function selectNextUnheld(): void {
   s.select({ kind: 'track', origin: t.origin, seq: t.seq });
 }
 
+/** What the time chip's tooltip says in each state. */
+const CHIP_TITLE: Readonly<Record<TimeState['kind'], string>> = {
+  head: 'At the head: the latest tick played',
+  replay: 'Back to the head, the latest tick played',
+  complete: 'The run is complete: its last tick is played',
+};
+
 /**
- * The HUD (spec §7.6): the exercise, mission clock and playback rate, the custody summary, the
- * fleet by activity and the message rate: the first half of the five-second test, how many vehicles
- * are held. The custody figure is set in the largest type (20 px); amber when short; in the Truth lens
+ * The time chip (design §4.3, F9): `AT HEAD` while the playhead is at the head, the latest tick played; `REPLAY · head
+ * T+07:40` behind it, a click returning there; `RUN COMPLETE` at the end. Its state is the clock's (`useTimeState`),
+ * read in the same sample as the clock beside it, so the two never contradict each other, and the chip never flickers to
+ * REPLAY while playback runs at the head. One button in every state, `aria-disabled` but behind the head, as the custody
+ * figure is when inert: going back to the head changes its words in place, and the keyboard focus stays on it. The
+ * state is in capitals, tracked; the head's time, a clock, is set in Mono as the clock beside it.
+ */
+function TimeChip() {
+  const hz = useStore((s) => s.session?.tickHz ?? 10);
+  const state = useTimeState();
+  const words = timeStateWords(state, hz);
+  const replay = state.kind === 'replay';
+  const back = () => {
+    if (state.kind === 'replay') void useStore.getState().seek(state.head);
+  };
+  return (
+    <button type="button" className={`time-chip ${state.kind}`} data-testid="time-chip" aria-disabled={!replay} title={CHIP_TITLE[state.kind]} onClick={back}>
+      <span>
+        <span className="caps">{words.state}</span>
+        {words.head !== null && (
+          <>
+            {HEAD_AT}
+            <span className="mono">{words.head}</span>
+          </>
+        )}
+      </span>
+      {replay && <ChevronRightIcon />}
+    </button>
+  );
+}
+
+/**
+ * The status strip (design §4.3; main §7.6): the wordmark and exercise, the mission clock with its play state, rate and
+ * time chip, the custody summary, the fleet, the message rate and the keys: the first half of the five-second test, how
+ * many vehicles are held. The custody figure is set in the largest type (20 px); amber when short; in the Truth lens
  * the evaluator's count, styled as the evaluator's and saying so. When it falls short as the
  * timeline plays, it pulses once in amber. A click selects the next unheld track, cycling.
  */
@@ -130,6 +175,7 @@ export function Hud() {
   const lens = useStore((s) => s.lens);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
+  const compact = useCompact();
   // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
   const tick = useClockTick();
   const history = useRef<MessageHistory>(newMessageHistory());
@@ -171,16 +217,24 @@ export function Hud() {
   const breakdown = custodyBreakdown({ lens, held: f.held, unheld: f.unheld, declared });
   // Nothing to select in Truth (the figure counts vehicles) or with every track held.
   const inert = truth || f.unheld === 0;
+  const exercise = exerciseName(session.scenario.name, compact);
+  const [rateText, rateTitle] = [messageRateText(f.perDrone), messageRateTitle(f.perDrone)];
+  const toggleKeys = () => useStore.getState().setKeysOpen(!useStore.getState().keysOpen);
   return (
-    <header className="hud">
+    <header className="status-strip">
       <strong className="brand">SKEIN</strong>
-      <span className="muted">{session.scenario.name}</span>
-      <span className="clock" data-testid="clock">
-        {formatClock(tick, session.tickHz)}
+      <span className="exercise" title={exercise.title}>
+        {exercise.text}
       </span>
-      <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
-        {playing ? <PlayIcon /> : <PauseIcon />}
-        {rate / session.tickHz}×
+      <span className="mission-time">
+        <span className="clock mono" data-testid="clock">
+          {formatClock(tick, session.tickHz)}
+        </span>
+        <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
+          {playing ? <PlayIcon /> : <PauseIcon />}
+          {rate / session.tickHz}×
+        </span>
+        <TimeChip />
       </span>
       <span className="spacer" />
       <span className="custody-summary">
@@ -194,7 +248,10 @@ export function Hud() {
           style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}
         >
           <span key={pulse.count} className={pulse.on ? 'fell' : undefined}>
-            <span className="dot">●</span> {figure.text}
+            <span className="dot">
+              <DotIcon />
+            </span>
+            {figure.text}
           </span>
         </button>
         {breakdown && (
@@ -203,14 +260,16 @@ export function Hud() {
           </span>
         )}
       </span>
-      <FleetBar counts={f} total={session.drones} />
-      <span
-        className="message-rate"
-        data-testid="message-rate"
-        title={messageRateTitle(f.perDrone)}
-      >
-        {messageRateText(f.perDrone)}
+      {/* M2a's `Mesh 46/50 · 1 group out` and M3's authority take their slots here (design §6). */}
+      <FleetBar counts={f} total={session.drones} rate={compact ? `${rateText}: ${rateTitle}` : undefined} />
+      {/* Below 1500 px the rate moves into the fleet bar's tooltip (design §3.2); it is still read out. */}
+      <span className={compact ? 'message-rate visually-hidden' : 'message-rate'} data-testid="message-rate" title={rateTitle}>
+        {rateText}
       </span>
+      {/* M1.5c's alerts bell stands here. */}
+      <button type="button" className="icon-button" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
+        <KeysIcon />
+      </button>
     </header>
   );
 }

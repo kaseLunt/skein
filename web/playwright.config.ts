@@ -17,6 +17,9 @@ const AFTER = /(a11y|probe)\.spec\.ts$/;
 export default defineConfig({
   testDir: 'e2e',
   timeout: 60_000,
+  // On CI, a wait for the page to reach a state allows 15 s, not 5: frames drawn in software, on runners that vary
+  // about 2× between runs, can take more than a second each (PR #6). It only bounds a wait; no test measures speed with it.
+  expect: { timeout: process.env.CI ? 15_000 : 5_000 },
   grepInvert: skipped.length > 0 ? new RegExp(skipped.join('|')) : undefined,
   use: { baseURL: 'http://localhost:5190' },
   webServer: { command: 'npm run preview', url: 'http://localhost:5190', reuseExistingServer: !process.env.CI, timeout: 60_000 },

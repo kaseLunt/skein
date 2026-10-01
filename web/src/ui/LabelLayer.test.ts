@@ -8,24 +8,42 @@ import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
+  type BoundaryAnchor,
   type LabelState,
   type Pooled,
   addAreaLabels,
+  addBoundaryLabel,
   clickTarget,
   collectLabels,
+  labelFrameDue,
   labelSwitches,
   labelTarget,
+  labelWidths,
   newLabelState,
   placeLabels,
   pooled,
+  readsFurniture,
   writeLabels,
 } from './LabelLayer';
 import { KEY, KEY_SPAN } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
+import { FIGURE_MS } from './rates';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
+
+/** A stand-in for a probe span, `px` wide per character, counting each read of its box (a forced layout in the DOM). */
+function probeSpan(reads: { n: number }, px: number): HTMLElement {
+  const span = {
+    textContent: '',
+    getBoundingClientRect: () => {
+      reads.n++;
+      return { width: px * span.textContent.length };
+    },
+  };
+  return span as unknown as HTMLElement;
+}
 
 interface Mark {
   kind: number;
@@ -215,6 +233,25 @@ describe('what the label layer keeps clear (D17)', () => {
     frame(st, m, 'mid', 1, { kind: 'drone', id: 5 });
     expect(box(0)).toEqual([184, 184, 216, 216]);
   });
+
+  // Under a docked panel a symbol is out of sight (design §3.1): nothing to keep clear, name or count. At the panel's
+  // edge, within EDGE_PX, part of it still shows, so its box is kept clear.
+  test('a symbol 40 px outside the visible stage is no obstacle, has no label and counts in no badge; one 10 px outside, within the 16 px band, is still an obstacle', () => {
+    const st = newLabelState(measure);
+    const inside = { left: 320, top: 0, right: 800, bottom: 600 };
+    // A custodian, labelled at the middle tier, and three searchers, a badge's worth, all 40 px left of the visible stage.
+    const at = (x: number) => [drone(1, x, 200, ACTIVITY_CODE.Custody), ...[2, 3, 4].map((id) => drone(id, x, 300 + 12 * (id - 2), ACTIVITY_CODE.Search))];
+    collectLabels(st, scene(at(280)), 'mid', newFocus(), 0, 800, 600, inside);
+    expect(st.b.obstacles).toBe(0);
+    expect(labelsOf(st, 'drone')).toEqual([]);
+    expect(labelsOf(st, 'badge')).toEqual([]);
+    // The same four 10 px left of it: each an obstacle at its drawn extent, the custodian labelled, the searchers counted.
+    collectLabels(st, scene(at(310)), 'mid', newFocus(), 1, 800, 600, inside);
+    expect(st.b.obstacles).toBe(4);
+    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([298, 190, 322, 210]);
+    expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D1']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+  });
 });
 
 describe('badge figures (D5, spec §9 rule 7)', () => {
@@ -258,6 +295,64 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(refreshes.length).toBeGreaterThanOrEqual(6);
     for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(500);
     for (const t of changes) expect(refreshes).toContain(t);
+  });
+
+  // Rendering on demand (Task 8b): a frame that did not refresh the figures, or read the furniture, leaves them for a frame
+  // that may never come. The layer asks for one when they are next due, and none once a frame refreshed both.
+  test('a frame that left the figures or the furniture unread asks for one more when they fall due; one that read both asks for none', () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
+    frame(st, scene(six), 'mid', 1000);
+    // Read at 1000 ms, figures and furniture alike: nothing is owed.
+    expect(labelFrameDue(st.refreshedAt, 1000, 1000)).toBeNull();
+    // A seek lands 200 ms later: its figures wait for the 500 ms tick, so a frame is owed then.
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1200);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 searching');
+    expect(labelFrameDue(st.refreshedAt, 1000, 1200)).toBe(1000 + FIGURE_MS);
+    // That frame shows the landed figures, and owes nothing.
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1000 + FIGURE_MS);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 searching');
+    expect(labelFrameDue(st.refreshedAt, 1000 + FIGURE_MS, 1000 + FIGURE_MS)).toBeNull();
+    // The furniture read earlier than the figures: the frame is owed when the first of the two falls due.
+    expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + FIGURE_MS);
+    expect(labelFrameDue(1450, 1100, 1450)).toBe(1100 + FIGURE_MS);
+    expect(labelFrameDue(1100, 1450, 1450)).toBe(1100 + FIGURE_MS);
+  });
+
+  /**
+   * The label layer's cadence as its driver runs it: each frame reads the furniture when `readsFurniture` says, refreshes
+   * the figures on their 500 ms tick (`collectLabels`), then owes the frame `labelFrameDue` names. Replays `frames` (each
+   * a time and whether the visible stage moved), then only the owed frames, each drawn `latency` ms after it falls due:
+   * the owed frames drawn, 100 at most.
+   */
+  function owedAfter(frames: [number, boolean][], latency: number): number {
+    let [refreshedAt, chromeAt] = [-Infinity, -Infinity];
+    let due: number | null = null;
+    const draw = (now: number, stageMoved: boolean) => {
+      if (readsFurniture(refreshedAt, chromeAt, now, stageMoved)) chromeAt = now;
+      if (now - refreshedAt >= FIGURE_MS) refreshedAt = now;
+      due = labelFrameDue(refreshedAt, chromeAt, now);
+    };
+    for (const [t, moved] of frames) draw(t, moved);
+    let owed = 0;
+    while (due !== null && owed < 100) {
+      owed++;
+      draw(due + latency, false);
+    }
+    return owed;
+  }
+
+  // Task 8b review C1: a stage change reads the furniture at once, off the figures' 500 ms tick. Read apart, the two owed
+  // frames by turns, one reading each, for ever: a paused canvas drew about 4 frames a second.
+  test('the furniture is read whenever the figures are, so a stage change off their tick owes one frame at most, paused or after playing', () => {
+    // Paused: a frame reads both at 0; a card opens (or closes, Esc) 200 ms later.
+    for (const latency of [16, 200, 1100]) expect(owedAfter([[0, false], [200, true]], latency), `paused, ${latency} ms a frame`).toBeLessThanOrEqual(1);
+    // Playing at 60 Hz: a click opens the card at some point of the figures' tick, then the run is paused at 2 s.
+    for (let click = 1000; click < 1500; click += 37) {
+      const frames: [number, boolean][] = [];
+      for (let t = 0; t <= 2000; t += 1000 / 60) frames.push([t, Math.abs(t - click) < 1000 / 120]);
+      for (const latency of [16, 200]) expect(owedAfter(frames, latency), `click at ${click} ms, ${latency} ms a frame`).toBeLessThanOrEqual(1);
+    }
   });
 
   test('stand for the drones the tier leaves unlabelled: searchers at the middle tier, every drone at the far tier', () => {
@@ -327,6 +422,37 @@ describe('tiers', () => {
     expect(st.b.count).toBe(MAX_LABELS);
     expect(labelsOf(st, 'station').map((l) => l.text.line1)).toEqual(['GS']);
     expect(st.keys.subarray(0, st.b.count)).toContain(KEY.drone + MAX_LABELS + 20);
+  });
+
+  test("each line is measured in its own face: an identifier in Plex Mono, the words under it in Sans (design §4.2)", () => {
+    const asked = new Set<string>();
+    const st = newLabelState((text, mono) => {
+      asked.add(`${text} ${mono ? 'mono' : 'sans'}`);
+      return 7 * text.length;
+    });
+    const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
+    frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]), 'near', 0);
+    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T2.17 mono', 'unheld sans']));
+  });
+
+  test('a width is measured once per text and face, kept by the text itself: the same frame again builds no key and measures nothing', () => {
+    const reads = { n: 0 };
+    // Mono 10 px a character, Sans 7, so each width shows the probe it came from.
+    const widths = labelWidths(probeSpan(reads, 7), probeSpan(reads, 10));
+    const st = newLabelState(widths.measure);
+    const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
+    const m = scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), track(2, 17, 200, 400, false)]);
+    frame(st, m, 'near', 0);
+    // One map per face, keyed by the label's own text: a lookup concatenates nothing.
+    expect(Object.fromEntries(widths.mono)).toEqual({ GS: 20, D3: 20, 'T2.17': 50 });
+    expect(Object.fromEntries(widths.sans)).toEqual({ '180 m': 35, unheld: 42 });
+    expect(reads.n).toBe(5);
+    frame(st, m, 'near', 1);
+    expect([reads.n, widths.mono.size, widths.sans.size]).toEqual([5, 3, 2]);
+    // A face loads (`loadingdone`): every width is measured again, in it.
+    widths.clear();
+    frame(st, m, 'near', 2);
+    expect(reads.n).toBe(10);
   });
 });
 
@@ -464,7 +590,7 @@ describe('truth ghost labels (spec §7.3)', () => {
   test('name the true vehicle in truth grey at the lowest priority, and leave the far tier to the alerts', () => {
     const st = newLabelState(measure);
     frame(st, scene([ghost(2, 400, 300)]), 'mid', 0);
-    expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
+    expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
     frame(st, scene([ghost(2, 400, 300)]), 'far', 1000);
     expect(labelsOf(st, 'ghost')).toEqual([]);
   });
@@ -557,6 +683,26 @@ describe('writing the labels (D8)', () => {
     frame(st, scene([drone(7, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 20);
     writeLabels(st, pool, host, 'mid');
     expect(pool[0].el.dataset.key).toBe(String(KEY.drone + 7));
+  });
+
+  test("an identifier's line 1 takes the mono class, written only when an element changes face (design §4.2)", () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const badge = [0, 1, 2, 3].map((k) => drone(k + 1, 400 + 14 * k, 300, ACTIVITY_CODE.Search));
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 0);
+    writeLabels(st, pool, host, 'mid');
+    expect(pool[0].l1.className).toBe('l1 mono');
+    writes.n = 0;
+    frame(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', 10);
+    writeLabels(st, pool, host, 'mid');
+    expect(writes.n).toBe(0);
+    // The same element now shows a badge: words, in Sans.
+    frame(st, scene(badge), 'far', 20);
+    writeLabels(st, pool, host, 'far');
+    expect(labelsOf(st, 'badge')).toHaveLength(1);
+    expect(pool[0].l1.className).toBe('l1');
   });
 
   test('an alert with no free slot covers a symbol rather than hide; with the fallback switched off it hides and counts', () => {
@@ -661,5 +807,77 @@ describe('mission area labels (spec §7.5)', () => {
     expect(applied).toBe(PRIORITY.area);
     expect(pending).toBeGreaterThan(PRIORITY.area);
     expect(pending).toBeLessThan(PRIORITY.alert);
+  });
+});
+
+describe("the exercise boundary's label (design §4.4 F15)", () => {
+  /** A map camera straight down over (500, 500), 1 m per px, on an 800 × 600 stage. */
+  function mapCamera(): THREE.OrthographicCamera {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 10_000);
+    camera.position.set(500, 5000, -500);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(500, 0, -500);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+  const label: LabelText = { line1: 'EXERCISE AREA · 10.24 KM', line2: '', tone: 'plain', priority: PRIORITY.boundary };
+  /** The tile's north-west corner at (150, 750), 50 px in from the stage's top left. */
+  const corner: BoundaryAnchor = { label, x: 150, y: 0, z: -750 };
+  const at = (st: LabelState, key: number) => {
+    for (let i = 0; i < st.b.count; i++) if (st.keys[i] === key) return i;
+    return -1;
+  };
+
+  test('stands beside the corner as the camera sees it, along the north edge; none while the corner is off the stage', () => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+    placeLabels(st, 800, 600);
+    const i = at(st, KEY.boundary);
+    expect(labelsOf(st, 'boundary').map((l) => l.text)).toEqual([label]);
+    expect([st.b.ax[i], st.b.ay[i]].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([50, 50]);
+    // Its first place: right of the corner, centred on the edge line, so it reads along the north edge from the corner.
+    expect([st.b.slot[i], st.b.x[i], st.b.y[i]]).toEqual([0, 56, 50 - 9]);
+    collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
+    addBoundaryLabel(st, { ...corner, x: 5000 }, mapCamera(), 800, 600);
+    expect(labelsOf(st, 'boundary')).toEqual([]);
+  });
+
+  test("yields to an area label: with room for one label there, the area's takes it, whichever is added first", () => {
+    for (const boundaryFirst of [true, false]) {
+      const st = newLabelState(measure);
+      collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+      const area = () => addAreaLabels(st, [{ text: 'Junction watch · P1', e: 150, n: 750, u: 0, pending: false }], mapCamera(), 800, 600);
+      const boundary = () => addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+      // Added first, the boundary label would take the place on a tie (the solver keeps the order of equal priorities).
+      if (boundaryFirst) {
+        boundary();
+        area();
+      } else {
+        area();
+        boundary();
+      }
+      // A strip 40 px high from the corner's column rightward: one label's row, and only right of the anchor.
+      placeLabels(st, 800, 600, { left: 50, top: 30, right: 800, bottom: 70 });
+      expect([st.b.slot[at(st, KEY.area)], st.b.slot[at(st, KEY.boundary)]], boundaryFirst ? 'boundary added first' : 'area added first').toEqual([0, -1]);
+    }
+  });
+
+  test('ranks below every label the layer adds, one the selection dims too, so it hides first', () => {
+    const st = newLabelState(measure);
+    const f = newFocus();
+    // A selection that relates to nothing on the stage: the ghost's, the drone's and the station's labels dim.
+    updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
+    const ghost: Mark = { kind: MARK.ghost, a: 0, x: 200, y: 300, cell: cellOf('ghost'), state: 0 };
+    const station: Mark = { kind: MARK.station, a: 0, x: 400, y: 200, cell: cellOf('ground-station') };
+    collectLabels(st, scene([ghost, station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
+    addAreaLabels(st, [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }], mapCamera(), 800, 600);
+    addBoundaryLabel(st, corner, mapCamera(), 800, 600);
+    const i = at(st, KEY.boundary);
+    expect(Array.from(st.dim.subarray(0, 3))).toEqual([1, 1, 1]);
+    expect(st.b.count).toBe(5);
+    for (let k = 0; k < st.b.count; k++) if (k !== i) expect(st.b.priority[k], String(st.keys[k])).toBeGreaterThan(st.b.priority[i]);
+    // Never dimmed itself: it is the map's structure, as an area's label is.
+    expect(st.dim[i]).toBe(0);
   });
 });

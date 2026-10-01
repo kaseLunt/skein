@@ -5,6 +5,7 @@ import type { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type ViewMode, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { stageBounds } from '../ui/layout';
 import {
   MAP_HEIGHT_M,
   type Pose,
@@ -15,7 +16,7 @@ import {
   distanceForMpp,
   easeInOutCubic,
   easeOutQuart,
-  fitZoom,
+  fitPose,
   frameStage,
   lerpPoseInto,
   matchScale,
@@ -30,6 +31,7 @@ import {
   standardLens,
 } from './cameraMath';
 import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls } from './controls';
+import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 
 /** Map → 3D is an arrival; 3D → map a soft return (design direction §8). */
@@ -40,6 +42,8 @@ const TO_MAP_MS = 350;
 export const view = {
   /** The camera drawing: the map, or perspective (3D and every transition). */
   mode: 'map' as ViewMode,
+  /** A switch between the modes runs, drawn frame by frame: the canvas, which renders on demand, keeps drawing (`keepRendering`). */
+  moving: false,
   /** Metres per CSS pixel at the focus: exact on the map, at the orbit target in perspective. */
   mpp: 10,
   /** The view's azimuth (see `Pose.azimuth`): north on screen stands this many radians clockwise from up. */
@@ -48,6 +52,11 @@ export const view = {
   camera: null as THREE.Camera | null,
   width: 1,
   height: 1,
+  /**
+   * On the map, the ground under the canvas's four corners (`footprintInto`: e, n from the bottom left, anticlockwise) at
+   * the lowest level the ground reaches, then at its highest: kept inside the context ring (R5), tilted or turned.
+   */
+  footprint: new Float64Array(16),
 };
 
 function reducedMotion(): boolean {
@@ -105,6 +114,7 @@ function poseOf(out: Pose, controls: OrbitControls, distance: number): Pose {
 export function CameraRig({ session }: { session: SessionInfo }) {
   const gl = useThree((s) => s.gl);
   const set = useThree((s) => s.set);
+  const invalidate = useThree((s) => s.invalidate);
   const rig = useMemo(() => {
     const { ortho, persp } = stageCameras();
     // Both frustums follow the stage in the frame loop, through `frameStage`; r3f keeps its hands off.
@@ -135,6 +145,14 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       pose: newPose(),
       /** Where the map stands when a switch to 3D starts. */
       scratch: newPose(),
+      /** The context ring's square: the map never shows past it (R5). */
+      ring: null as Square | null,
+      /** The farthest zoom-out, m per px, for the stage size the frustums were last fitted to. */
+      maxMpp: Infinity,
+      clamp: { scale: 1, de: 0, dn: 0 },
+      /** The lowest and highest ground the map shows, m: the tile's, and the ring's once it has loaded. */
+      low: 0,
+      high: 0,
     };
   }, []);
   const tile = useMemo((): Tile => {
@@ -153,6 +171,15 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     };
     return { center: tileCenter(header, heights), size, maxMpp: size / MIN_TILE_PX, ground };
   }, [session]);
+  const ring = useMemo(() => ringSquare(session.terrain.header), [session]);
+  const ctx = useStore((s) => s.context);
+  useEffect(() => {
+    const r = ctx ? contextRange(ctx) : null;
+    rig.low = Math.min(tile.ground.min, r?.min ?? Infinity);
+    rig.high = Math.max(tile.ground.max, r?.max ?? -Infinity);
+    // The ring's ground widens what the map must keep inside it: clamped again in a frame of its own (on demand).
+    invalidate();
+  }, [ctx, rig, tile, invalidate]);
 
   // Draw through the map camera from the first frame on.
   useLayoutEffect(() => set({ camera: rig.ortho }), [rig, set]);
@@ -171,23 +198,32 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       orbit.update();
     };
     orbit.addEventListener('end', onOrbitEnd);
+    // The canvas renders on demand (Task 8b): every move of either camera by its controls, a pan, a turn, the wheel, draws.
+    const moved = () => invalidate();
+    map.addEventListener('change', moved);
+    orbit.addEventListener('change', moved);
     rig.map = map;
     rig.orbit = orbit;
     rig.tile = tile;
+    rig.ring = ring;
     // New controls start from the whole tile, with the stage (and the orbit's limits) fitted afresh.
     rig.shown = null;
     rig.width = 0;
     rig.height = 0;
     rig.transition.running = false;
+    invalidate();
     return () => {
       orbit.removeEventListener('end', onOrbitEnd);
+      map.removeEventListener('change', moved);
+      orbit.removeEventListener('change', moved);
       map.dispose();
       orbit.dispose();
       rig.map = null;
       rig.orbit = null;
       rig.tile = null;
+      rig.ring = null;
     };
-  }, [gl, rig, tile]);
+  }, [gl, rig, tile, ring, invalidate]);
 
   useFrame((state) => {
     const { ortho, persp, map, orbit, tile, transition: tr, pose } = rig;
@@ -199,18 +235,23 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       rig.height = height;
       // The perspective limits match the map's in m per px at the focus, so a return never jumps.
       orbit.minDistance = distanceForMpp(MIN_MPP, height);
-      orbit.maxDistance = distanceForMpp(tile.maxMpp, height);
+      // The farthest zoom-out: the canvas's longer side spans the context ring (R5).
+      rig.maxMpp = rig.ring ? ringMaxMpp(rig.ring, width, height) : tile.maxMpp;
+      map.minZoom = 1 / rig.maxMpp;
+      orbit.maxDistance = distanceForMpp(rig.maxMpp, height);
     }
     if (rig.shown === null) {
-      // First frame: the whole tile, north up.
-      pose.target[0] = tile.center[0];
-      pose.target[1] = tile.center[1];
-      pose.target[2] = tile.center[2];
+      // First frame: the whole tile, north up, fitted to the visible stage clear of the lens bar's row (design §3.1), and
+      // never past the farthest zoom-out, so the ring covers the canvas (at 1366 × 630 that binds: pre-flight M7).
+      const fit = fitPose({ e: tile.center[0], n: -tile.center[2] }, tile.size, width, height, stageBounds, rig.maxMpp);
+      pose.target[0] = fit.e;
+      pose.target[1] = tile.ground.height(fit.e, fit.n);
+      pose.target[2] = -fit.n;
       pose.distance = MAP_HEIGHT_M;
       pose.polar = TOP_DOWN;
       pose.azimuth = 0;
-      map.target.set(...tile.center);
-      placeMap(ortho, pose, 1 / fitZoom(tile.size, width, height));
+      map.target.set(pose.target[0], pose.target[1], pose.target[2]);
+      placeMap(ortho, pose, fit.mpp);
       map.update();
       map.enabled = true;
       orbit.enabled = false;
@@ -277,6 +318,12 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       }
     }
     if (!tr.running) settleControls(rig.shown === 'map' ? map : orbit);
+    if (!tr.running && rig.shown === 'map' && rig.ring) {
+      // The canvas never shows past the context ring (R5): zoom in, then move back, as far as it must, for the ground under
+      // its corners at the lowest and the highest level it reaches (a tilted map sees them apart), fitted in this frame.
+      // A move draws once more (on demand), where the controls settle on it (Task 8 review M2).
+      if (clampToRing(ortho, map.target, rig.ring, rig.low, rig.high, view.footprint, rig.clamp)) state.invalidate();
+    }
     const onMap = rig.shown === 'map' && !tr.running;
     const camera = onMap ? ortho : persp;
     // Current this frame, for anything that projects through `view.camera` before the render.
@@ -295,6 +342,7 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     view.camera = camera;
     view.width = width;
     view.height = height;
+    view.moving = tr.running;
   }, -1);
 
   return null;

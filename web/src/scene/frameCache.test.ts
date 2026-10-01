@@ -7,6 +7,7 @@ import { findFleet, newFrameCache, updateFrameCache } from './frameCache';
 const terrain = {
   header: { format: 't', name: 'ramp', cols: 2, rows: 2, cell_m: 100, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader,
   heights: new Uint16Array([0, 100, 0, 100]),
+  url: 'http://x/tiles/ramp/tile.json',
 };
 
 function frame(tick: number, layers: Partial<Pick<Frame, 'drones' | 'fleet' | 'tracks' | 'vehicles' | 'links'>>): Frame {

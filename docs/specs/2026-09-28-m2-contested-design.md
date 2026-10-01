@@ -747,17 +747,17 @@ no two drone states share a stroke or modifier.
 
 | Element | Picture lens (station knowledge) | From |
 |---|---|---|
-| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity (amber by 30 s), with a `last 0:42` label and a no-contact modifier. Dashed stays M1c's handover (*proposed*, D15). Never removed; it snaps to its reported position when heard again | M2a |
+| Drone contact | A drone is heard with a heartbeat within 5 s, and silent after 5 s without one (§7.2; *proposed*, D5). It is dead-reckoned for at most 5 s past its last heartbeat, then held; it ages on the **one** staleness ramp by luminance and opacity (amber by 30 s), with a `last 0:42` label and a no-contact modifier. Handover is the north-west role modifier (M1.5 design §4.5, TR1), and dashed marks no symbol (D15). Never removed; it snaps to its reported position when heard again | M2a |
 | Selected silent drone | Its footprint is drawn at the station's position for it; its panel is frozen at the last heartbeat's fields (activity, held, `heard_station`, level) under the banner `Out of contact · last 0:42 — as last heard at the station`. Its live record shows only in View as (*proposed*, D12) | M2a |
 | Activity, custody links | From heartbeats (`activity`, `held`), matched to operator tracks within 100 m; links drawn only while the drone is heard. **Retires M1c departure 5** | M2a |
 | Out-of-contact groups | A neutral 1.5 px outline round each display group of silent drones, with a count label at priority 6 (`4 out · last 0:42`). Single linkage: two silent drones share a group when the planning model (§3.6) predicts a two-way link between their last reported positions at the noise floor, cached per pair until a report changes. This display grouping is not §7.2's planning grouping, which also takes deaf drones | M2a |
 | HUD | `Mesh 46/50 · 1 group out`: drones heard, over the fleet; "groups out" counts the display groups of silent drones. Amber while any drone has been silent ≥ 30 s | M2a |
-| Comms layer (`C`, off by default) | **M2a:** true links, in the Truth lens only (*proposed*, D1). **From M2c:** in Picture, station-known links from neighbor summaries and the station's own table. It draws weak links (station-known SINR below SINR_up + Δ = 19 dB, where packet error is non-zero) dashed; a link's station-known SINR is the listing end's reported received power minus that end's `noise_dbm`, the weaker direction for a two-way link; one-way links dotted and bridges at 3 px, plus the selected drone's neighbors (the station's copy in Picture, its own table in View as); the ~1,200 healthy links of a well-connected mesh are not drawn (*proposed*, D25). Neutral 1.5 px lines; at the far zoom tier, links inside one count badge are omitted | M2a, M2c |
+| Comms layer (`C`, off by default) | **M2a:** true links, in the Truth lens only (*proposed*, D1). **From M2c:** in Picture, station-known links from neighbor summaries and the station's own table. It draws weak links (station-known SINR below SINR_up + Δ = 19 dB, where packet error is non-zero) dotted, else solid; a link's station-known SINR is the listing end's reported received power minus that end's `noise_dbm`, the weaker direction for a two-way link; a one-way link with a chevron, a weak one-way link dotted with its chevron, and bridges at 3 px, else 1.5 px (M1.5 design §6, F41), plus the selected drone's neighbors (the station's copy in Picture, its own table in View as); the ~1,200 healthy links of a well-connected mesh are not drawn (*proposed*, D25). Station-known links in the neutral `--link` (6.3:1 on lit terrain), never drawn with Truth's true links; at the far zoom tier, links inside one count badge are omitted | M2a, M2c |
 | Pending orders | `Applied at station → Received by N of M → done`. N counts heartbeats at or above the order's version. Hover lists the drones not yet confirmed, with their last-heard ages. Neutral: nothing in M2 blocks on receipt | M2b |
 | Comms-degraded drone | A degraded modifier, distinct from the no-contact one, on a heard drone whose last heartbeat reports `jammed` or a `heard_station` more than 10 s old (deaf). Amber only if a held track depends on it (it is the sole heard custodian of an operator track) | M2c |
 | Interference (measured) | A hatched neutral outline of the raised cells (§6.5), labeled | M2c |
 | Relays | A relay modifier from the heartbeat's `Relay` activity, and a climbed modifier from its `climbed` flag. "Why?" shows the relay option and `RelayWon`, `Climbed` or `Bridge` | M2d |
-| Truth lens | Grey evaluator styling: true links (two-way solid, one-way dotted, weak dashed, bridges heavier; same filter as Picture), the jammer ghost and its true footprint, labeled "at 250 m AGL" | M2a, M2c |
+| Truth lens | Grey evaluator styling: true links in `--truth` (3.3:1), with the Comms layer's three cues (weak dotted, one-way with a chevron, bridges at 3 px; same filter as Picture), never drawn with Picture's station-known links (M1.5 design §6, F41); the jammer ghost and its true footprint, labeled "at 250 m AGL" | M2a, M2c |
 
 For a heard drone, the panel stays the drone's own record, as in M1c. It gains a radio section:
 when it last heard the station; from M2c, its level, classification and neighbor count; from M2d, its
@@ -1098,8 +1098,9 @@ departs from this spec.
 The owner confirmed D1–D22 on 2026-09-28. The re-review's refinements are applied to them as
 controller rulings, keeping each choice's intent; the rows below state the refined form. The owner
 confirmed D23–D29, writer's choices found later, on 2026-09-28 as proposed; where a later review
-refined one, it is marked "Confirmed; refined". No entry is pending. All are applied in the text, marked
-*proposed* or by D-number where first introduced.
+refined one, it is marked "Confirmed; refined". M1.5's design refined D15 and D25 on 2026-09-29
+(TR1, F41), marked the same way. No entry is pending. All are applied in the text, marked *proposed*
+or by D-number where first introduced.
 
 | # | Choice | Status |
 |---|---|---|
@@ -1117,7 +1118,7 @@ refined one, it is marked "Confirmed; refined". No entry is pending. All are app
 | D12 | A selected silent drone in Picture: footprint at the station's position, panel frozen at the last heartbeat under an "as last heard at the station" banner | Confirmed |
 | D13 | Three reconnect arms (no help / climb only / climb + relay tasks), gating the full arm, with each reconnection attributed (refines the brief's relays-on / relays-off) | Confirmed |
 | D14 | The report age gate kept as defence in depth, since it never fires in M2 | Confirmed |
-| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; dashed stays handover (replaces the brief's "dashed after 5 s") | Confirmed |
+| D15 | Silent drones age by luminance and opacity with `last 0:42` and a no-contact modifier; handover is the north-west role modifier, and dashed marks no symbol (M1.5 design §4.5, TR1; replaces the brief's "dashed after 5 s") | Confirmed; refined |
 | D16 | `bench-links` levers: a 2 s refresh, then a 20 m profile step, then a tighter cull; binary line of sight only if preferred | Confirmed |
 | D17 | Re-send backoff counted on **bursts heard** (the copies sent in one tick, at most the ~5 holders sharing a phase), per (stale advertiser, version), a burst counting against every advertiser it answers: two bursts, then one per cycle 30 s and 60 s after the cycle's last burst, doubling; reset by a fresher `heard_station`; the station never re-sends on stale heartbeats, and its 10 s re-broadcast is exempt as the floor; a component-level test (refines the approved re-send) | Confirmed; refined |
 | D18 | Intent delivery gated on eventual delivery plus a p90 gate on one sample per seed (the seed's slowest cut-off drone) over Cut Off seeds 1–34, at the baseline's 34th of 34; the 12 s design bound reported (replaces the brief's "100 % within T of the heal" as a hard gate) | Confirmed; refined |
@@ -1127,7 +1128,7 @@ refined one, it is marked "Confirmed; refined". No entry is pending. All are app
 | D22 | Capacity details: airtime summed over a message's transmitters, the whole tick as budget, admission filling in priority order | Confirmed |
 | D23 | Fleet groups: a scenario's fleet may be a list of groups (count, launch area, policy); the single-object `fleet` stays valid as one group, so existing scenarios and digests are unchanged; ids run in group order, launch draws stay keyed by drone id, groups are named by 0-based index, and a drone runs its own group's policy | Confirmed |
 | D24 | The measured-region gate: a raise is any report whose rounded `noise_dbm` is ≥ N + 6 dB; each raise is explained (the largest of its three true rises ≥ 1 dB), else noise-explained (explained takes precedence), else unexplained; no unexplained raise and at most one noise-explained raise per arm; no raised cell other than a noise-explained one while no jammer is on and none was in the last 60 s; a raised cell within 60 s of switch-on; the 250 m footprint comparison reported | Confirmed; refined |
-| D25 | The Comms layer draws only weak, one-way and bridge links plus the selected drone's neighbors, not every healthy link; a link is weak when its station-known SINR (the listing end's reported power minus its `noise_dbm`, the weaker direction for a two-way link) is below 19 dB | Confirmed |
+| D25 | The Comms layer draws only weak, one-way and bridge links plus the selected drone's neighbors, not every healthy link; a link is weak when its station-known SINR (the listing end's reported power minus its `noise_dbm`, the weaker direction for a two-way link) is below 19 dB. Three independent cues (M1.5 design §6, F41): the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px); a weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain), Truth draws true links in `--truth` (3.3:1), never both at once | Confirmed; refined |
 | D26 | At most 4 jammers at once (scripted, in or out of their windows, plus placed); lifting a scripted jammer removes it for the rest of the run and frees its place; exercise-control presets 1 W and 10 W | Confirmed |
 | D27 | A drone is deaf when its `heard_station` is more than 10 s old | Confirmed |
 | D28 | `report_max_age_s` = 2 s (the memo's "~2 s") | Confirmed |
@@ -1149,8 +1150,8 @@ Each item has a default in this spec; the plan confirms or measures it.
    `--helpers none | climb | full`) and checks (`check-reconnect`, `check-intent`, `check-identity`),
    and whether long evidence runs join CI.
 6. **The mast as an operator input:** an M3 command-layer question; M2 scripts it.
-7. **Keys, frame strides, `SNAPSHOT_FORMAT` steps:** `C` and `X` are free today; each plan fixes the
-   rest.
+7. **Keys, frame strides, `SNAPSHOT_FORMAT` steps:** `C` and `X` are reserved for M2 (M1.5 design
+   §5; `web/src/ui/keys.ts`'s `KEY_PLAN`, held by its test); each plan fixes the rest.
 
 ## 18. Sources
 

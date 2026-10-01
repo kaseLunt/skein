@@ -8,6 +8,20 @@ Writes <out>/<id>/tile.json, height.u16, roads.json, preview.png and stats.json.
 
     python tools/terrain/build_tile.py --id red-rock --name "Red Rock, NV" --lat 36.14 --lon -115.47 --out build/tiles
     python tools/terrain/build_tile.py --candidates tools/terrain/candidates.json --out build/tiles
+
+Writes GDAL's latitude and longitude of points over a tile's context ring, which web/src/ui/mgrs.ts is tested against:
+
+    python tools/terrain/build_tile.py --reference-points scenarios/tiles/valley-of-fire/tile.json --out web/src/ui/fixtures/utm-reference.json
+
+Writes a tile's display-only context ring, context.u16 and context.json beside tile.json (M1.5 design §4.4, TR6), from one
+3DEP request whose every parameter is pinned (`dem_params`); context.json records the request, the day and the SHA-256:
+
+    python tools/terrain/build_tile.py --context scenarios/tiles/valley-of-fire/tile.json
+
+The committed Valley of Fire ring came from that command on 2026-09-30, one request to
+https://elevation.nationalmap.gov/arcgis/rest/services/3DEPElevation/ImageServer/exportImage with
+bbox=706950.0,4019140.0,737670.0,4049860.0 (EPSG:32611) at 768 × 768: context.u16, 1,179,648 B,
+SHA-256 2cec6a7c0fb3ad99d086bd3d6a6807893321051ae6b7c94e649ca4aa03cdb0be (test_build_tile.py checks it against context.json).
 """
 from __future__ import annotations
 
@@ -34,6 +48,8 @@ ROAD_COLORS = {"primary": (255, 214, 102), "secondary": (240, 190, 90), "local":
 MIN_COMPONENT_M = 1000.0
 SNAP_M = 1.0
 USER_AGENT = "skein-terrain-pipeline/0.1"
+CONTEXT_CELL_M = 40.0
+CONTEXT_SIZE = 768  # 30.72 km of 40 m cells: three tiles wide (M1.5 design §4.4, TR6)
 
 
 def utm_epsg(lat: float, lon: float) -> tuple[int, int]:
@@ -68,27 +84,32 @@ def fetch(url: str, params: dict) -> bytes:
         return response.read()
 
 
-def fetch_dem(frame: dict) -> np.ndarray:
-    """Elevation in meters, shape (SIZE, SIZE), row 0 at the south edge."""
-    from rasterio.io import MemoryFile
-
-    data = fetch(DEM_URL, {
+def dem_params(frame: dict, size: int = SIZE) -> dict:
+    """The 3DEP exportImage request for `frame` at `size` × `size` pixels: every parameter pinned (CD3)."""
+    return {
         "bbox": f"{frame['x0']},{frame['y0']},{frame['x1']},{frame['y1']}",
         "bboxSR": frame["epsg"],
         "imageSR": frame["epsg"],
-        "size": f"{SIZE},{SIZE}",
+        "size": f"{size},{size}",
         "format": "tiff",
         "pixelType": "F32",
         "interpolation": "RSP_BilinearInterpolation",
         "f": "image",
-    })
+    }
+
+
+def fetch_dem(frame: dict, size: int = SIZE) -> np.ndarray:
+    """Elevation in meters, shape (size, size), row 0 at the south edge."""
+    from rasterio.io import MemoryFile
+
+    data = fetch(DEM_URL, dem_params(frame, size))
     if data[:1] == b"{":
         raise RuntimeError(f"3DEP returned an error: {data[:300]!r}")
     with MemoryFile(data) as mem, mem.open() as ds:
         arr = ds.read(1).astype(np.float64)
         nodata = ds.nodata
-    if arr.shape != (SIZE, SIZE):
-        raise RuntimeError(f"expected a {SIZE}x{SIZE} DEM, got {arr.shape}")
+    if arr.shape != (size, size):
+        raise RuntimeError(f"expected a {size}x{size} DEM, got {arr.shape}")
     if nodata is not None and bool((arr == nodata).any()):
         raise RuntimeError("DEM contains nodata cells; choose a tile fully inside 3DEP coverage")
     if not bool(np.isfinite(arr).all()):
@@ -303,6 +324,73 @@ def stats(heights: np.ndarray, graph: dict) -> dict:
     }
 
 
+def ring_half_m(tile: dict) -> float:
+    """Half the context ring's side between its outermost samples, m: 1.5 tiles less half a ring cell."""
+    return 1.5 * tile["cols"] * tile["cell_m"] - CONTEXT_CELL_M / 2.0
+
+
+def reference_points(tile: dict) -> list[dict]:
+    """ENU points over the context ring with GDAL's latitude and longitude: web/src/ui/mgrs.ts is tested against them."""
+    from rasterio.warp import transform
+
+    prov = tile["provenance"]
+    half, centre = ring_half_m(tile), (tile["cols"] - 1) * tile["cell_m"] / 2.0
+    steps = (-1.0, -0.5, 0.0, 0.5, 1.0)
+    points = [(centre + de * half, centre + dn * half) for de in steps for dn in steps]
+    lons, lats = transform(f"EPSG:{prov['epsg']}", "EPSG:4326",
+                           [prov["origin_easting"] + e for e, _ in points], [prov["origin_northing"] + n for _, n in points])
+    return [{"e": e, "n": n, "lat": lat, "lon": lon} for (e, n), lat, lon in zip(points, lats, lons)]
+
+
+def reference_versions() -> dict:
+    """The libraries that computed the reference points (Task 6 review M8): another PROJ can move their last digits, and
+    the fixture then says why."""
+    import rasterio
+
+    return {"rasterio": rasterio.__version__, "gdal": rasterio.__gdal_version__, "proj": rasterio.__proj_version__}
+
+
+def context_frame(tile: dict) -> dict:
+    """The context ring's frame (M1.5 design §4.4, TR6): 768 cells of 40 m, three tiles wide, centred on the tile."""
+    prov, side = tile["provenance"], tile["cols"] * tile["cell_m"]
+    x0 = prov["origin_easting"] - tile["cell_m"] / 2.0 - side
+    y0 = prov["origin_northing"] - tile["cell_m"] / 2.0 - side
+    return {"epsg": prov["epsg"], "x0": x0, "y0": y0, "x1": x0 + 3.0 * side, "y1": y0 + 3.0 * side}
+
+
+def build_context(tile_json: Path) -> dict:
+    """Write context.u16 and context.json beside tile.json: display-only terrain the engine never reads.
+
+    context.json records where the heights came from (the service, the request's every parameter, the day) and the
+    SHA-256 of context.u16, so the committed file can be traced to its request and checked against it (CD3).
+    """
+    import datetime
+    import hashlib
+
+    tile = json.loads(tile_json.read_text(encoding="utf-8"))
+    frame, prov = context_frame(tile), tile["provenance"]
+    heights = fetch_dem(frame, CONTEXT_SIZE)
+    offset, blob = quantize(heights)
+    digest = hashlib.sha256(blob).hexdigest()
+    header = {
+        "format": "skein-context-v1", "cols": CONTEXT_SIZE, "rows": CONTEXT_SIZE, "cell_m": CONTEXT_CELL_M,
+        "height_scale_m": HEIGHT_SCALE_M, "height_offset_m": offset, "heights": "context.u16",
+        "origin_e": frame["x0"] + CONTEXT_CELL_M / 2.0 - prov["origin_easting"],
+        "origin_n": frame["y0"] + CONTEXT_CELL_M / 2.0 - prov["origin_northing"],
+        "provenance": {
+            "elevation": "USGS 3DEP 1/3 arc-second via 3DEPElevation ImageServer, resampled to 40 m (public domain)",
+            "epsg": frame["epsg"],
+            "source": {"url": DEM_URL, "params": dem_params(frame, CONTEXT_SIZE),
+                       "fetched": datetime.datetime.now(datetime.timezone.utc).date().isoformat()},
+            "sha256": digest,
+        },
+    }
+    (tile_json.parent / "context.u16").write_bytes(blob)
+    # LF on any platform: committed as generated.
+    (tile_json.parent / "context.json").write_text(json.dumps(header, indent=2) + "\n", encoding="utf-8", newline="\n")
+    return {"bytes": len(blob), "min_m": round(float(heights.min()), 1), "max_m": round(float(heights.max()), 1), "sha256": digest}
+
+
 def build(tile_id: str, name: str, lat: float, lon: float, out_dir: Path) -> dict:
     frame = tile_frame(lat, lon)
     heights = fetch_dem(frame)
@@ -362,13 +450,30 @@ def write_summary(out_dir: Path, results: list[dict]) -> Path:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--candidates", type=Path)
     parser.add_argument("--id")
     parser.add_argument("--name")
     parser.add_argument("--lat", type=float)
     parser.add_argument("--lon", type=float)
+    parser.add_argument("--reference-points", type=Path, metavar="TILE_JSON",
+                        help="write GDAL's latitude and longitude of points over the tile's context ring to --out (a JSON file)")
+    parser.add_argument("--context", type=Path, metavar="TILE_JSON", help="write the display-only context ring beside TILE_JSON")
     args = parser.parse_args(argv)
+    if args.context:
+        print(json.dumps(build_context(args.context)), flush=True)
+        return 0
+    if args.reference_points:
+        if args.out is None:
+            parser.error("--reference-points needs --out FILE")
+        tile = json.loads(args.reference_points.read_text(encoding="utf-8"))
+        doc = {"epsg": tile["provenance"]["epsg"], "source": "rasterio.warp.transform (GDAL), tools/terrain/build_tile.py --reference-points",
+               "versions": reference_versions(), "points": reference_points(tile)}
+        # LF on any platform: the fixture is committed as generated.
+        args.out.write_text(json.dumps(doc, indent=2) + "\n", encoding="utf-8", newline="\n")
+        return 0
+    if args.out is None:
+        parser.error("give --out")
     if args.candidates:
         entries = json.loads(args.candidates.read_text(encoding="utf-8"))
     elif args.id and args.lat is not None and args.lon is not None:
