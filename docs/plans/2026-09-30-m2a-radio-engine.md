@@ -1332,6 +1332,10 @@ more than 5 points off before committing:
 - line of sight 98.6 / 85.3 / 44.7 %;
 - disagreement 0.1 / 0.6 / 1.3 %.
 
+*Superseded by the controller's rulings B and C in Task 4 (2026-09-30). Coverage is measured on the
+centres of the 100 m cells, and the M2 spec now carries the model's own figures in place of these
+scratch ones: coverage in §3.3, line of sight in §3.2, disagreement in §3.5.*
+
 - [ ] **Step 6: Lint and commit**
 
 ```bash
