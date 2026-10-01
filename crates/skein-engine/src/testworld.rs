@@ -9,7 +9,8 @@
 //! - `ridge-handoff`: a 4 × 2 km tile split by a ridge 150 m high that one road crosses, one
 //!   vehicle and five custody drones: custody must stay in sight across the ridge (spec §8.1).
 //! - `crossing`: a flat 3 km square with two roads crossing at its center, four vehicles and six
-//!   custody drones: identity swaps where vehicles meet (spec §8.1).
+//!   custody drones: identity swaps where vehicles meet (spec §8.1). `radio_crossing_bundle` runs
+//!   it on the radio channel with scripted cuts.
 
 use crate::scenario::{
     ChannelKind, FleetSpec, Policy, SCENARIO_FORMAT, Scenario, ScenarioBundle, VehicleSpec,
@@ -423,4 +424,13 @@ pub fn crossing_files() -> TestWorldFiles {
 
 pub fn crossing_bundle() -> ScenarioBundle {
     bundle(&crossing_files())
+}
+
+/// Crossing on the radio channel with `cuts` (M2 spec §3.4). Its flat 3 km square leaves every pair
+/// in free space and well inside range, so only a cut breaks a link.
+pub fn radio_crossing_bundle(cuts: Vec<crate::scenario::LinkCut>) -> ScenarioBundle {
+    let mut b = crossing_bundle();
+    (b.scenario.channel, b.scenario.link_cuts) = (ChannelKind::Radio, cuts);
+    b.validate().expect("the radio crossing world is valid");
+    b
 }

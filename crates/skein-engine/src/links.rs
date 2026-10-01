@@ -67,8 +67,8 @@ const HIGH_TO_LOW: u8 = 2;
 const UNLABELED: NodeId = NodeId::MAX;
 
 /// For each pair: its reciprocal loss, its directed up states, and whether it is linked. For each
-/// node: its component (§3.4). It lives in `SimState`, so snapshots, seek, digests and parity cover
-/// it.
+/// node: its component (§3.4). A radio world keeps it in `SimState`, inside its `RadioChannel`, so
+/// snapshots, seek, digests and parity cover it.
 /// - `up` holds `LOW_TO_HIGH` while the link from the lower id is up, and `HIGH_TO_LOW` for the
 ///   reverse.
 /// - `linked` means both directions are up and no cut lies between.
@@ -195,6 +195,15 @@ impl LinkCache {
 
     pub fn nodes(&self) -> usize {
         self.nodes
+    }
+
+    /// Whether the cache holds exactly `nodes` nodes and their pairs, as a restored snapshot must
+    /// before a refresh indexes it.
+    pub fn fits(&self, nodes: usize) -> bool {
+        let pairs = pair_count(nodes);
+        self.nodes == nodes
+            && self.component.len() == nodes
+            && [self.loss_db.len(), self.up.len(), self.linked.len()] == [pairs; 3]
     }
 
     /// The cached loss between i and j, either way round, dB.
@@ -332,14 +341,18 @@ pub fn culled_pairs(pos: &[Vec3], radio: &RadioParams, margin_db: f64) -> usize 
     n
 }
 
-/// The nodes `bench-links` times: the station's antenna at the default 2 m, then every drone.
+/// The nodes `bench-links` times: the station's antenna as the scenario raises it, then every
+/// drone.
 pub fn bench_nodes(sim: &Sim) -> Vec<Vec3> {
-    let gs = sim.mission().ground_station;
-    let station =
-        gs.with_up(sim.bundle().terrain.height_at(gs) + RadioParams::default().station_antenna_m);
-    std::iter::once(station)
-        .chain(sim.drones().iter().map(|d| d.kin.pos))
-        .collect()
+    let (b, mut pos) = (sim.bundle(), Vec::new());
+    fill_positions(
+        &mut pos,
+        &b.scenario,
+        &b.terrain,
+        sim.tick(),
+        sim.drones().iter().map(|d| d.kin.pos),
+    );
+    pos
 }
 
 #[cfg(test)]
@@ -527,6 +540,24 @@ mod tests {
                 tick < due_tick,
                 "tick {tick}, due at {due_tick}"
             );
+        }
+    }
+
+    #[test]
+    fn a_cache_fits_only_its_own_nodes_and_pairs() {
+        let (t, r) = (flat(), radio_1s());
+        let pos = [at(1000.0, 1000.0), at(2000.0, 1000.0), at(3000.0, 1000.0)];
+        let c = LinkCache::new(&pos, &t, &r, &[]);
+        assert!(c.fits(3) && !c.fits(2) && !c.fits(4));
+        let shorten: [fn(&mut LinkCache) -> bool; 4] = [
+            |c| c.loss_db.pop().is_some(),
+            |c| c.up.pop().is_some(),
+            |c| c.linked.pop().is_some(),
+            |c| c.component.pop().is_some(),
+        ];
+        for (i, shorten) in shorten.iter().enumerate() {
+            let mut short = c.clone();
+            assert!(shorten(&mut short) && !short.fits(3), "field {i}");
         }
     }
 

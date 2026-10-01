@@ -1,9 +1,10 @@
 //! The deterministic simulation: world truth, the fixed tick loop and operator inputs.
 
-use crate::channel::{ChannelModel, IdealChannel};
+use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::kinematics::{self, Kinematics};
-use crate::scenario::{Policy, ScenarioBundle};
+use crate::links::{self, LinkCache};
+use crate::scenario::{ChannelKind, Policy, ScenarioBundle};
 use crate::sensing::{self, SensingInput};
 use crate::snapshot::{self, Grid};
 use crate::vehicles::{self, VehicleState};
@@ -14,6 +15,7 @@ use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, Stati
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, area_priority};
 use skein_model::msg::{GROUND_STATION, Message, NodeId, OperatorInput, ScheduledInput, TrackId};
+use skein_model::params::TrackingParams;
 use skein_model::rng::{self, AgentKey, Stream};
 use skein_model::sensor::Detection;
 use skein_model::view::{
@@ -217,6 +219,8 @@ pub struct Sim {
     vehicle_truth: Vec<VehicleTruth>,
     /// The operator picture's identities before this tick's station step.
     picture_before: Vec<TrackId>,
+    /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
+    positions: Vec<Vec3>,
     events: Vec<Event>,
     /// Test hook: run decisions in reverse order to prove order independence.
     pub(crate) decide_reversed: bool,
@@ -258,6 +262,26 @@ impl Sim {
             .map(|i| vehicles::spawn(&bundle.roads, &sc.vehicles.start_edges, seed, i))
             .collect();
         let mission = MissionPublic::new(sc.ground_station, sc.patrol, sc.areas.clone(), grid);
+        let channel = match sc.channel {
+            ChannelKind::Ideal => ChannelModel::Ideal(IdealChannel::default()),
+            ChannelKind::Radio => {
+                let mut pos = Vec::new();
+                links::fill_positions(
+                    &mut pos,
+                    sc,
+                    &bundle.terrain,
+                    0,
+                    drones.iter().map(|d| d.kin.pos),
+                );
+                let cuts = sc.active_cuts(0, pos.len());
+                ChannelModel::Radio(RadioChannel::new(LinkCache::new(
+                    &pos,
+                    &bundle.terrain,
+                    &sc.radio,
+                    &cuts,
+                )))
+            }
+        };
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
         Self {
@@ -268,7 +292,7 @@ impl Sim {
                 drones,
                 vehicles,
                 station: StationBrain::default(),
-                channel: ChannelModel::Ideal(IdealChannel::default()),
+                channel,
                 pending: Vec::new(),
                 metrics: Metrics {
                     sent_by_node: vec![0; n + 1],
@@ -287,6 +311,7 @@ impl Sim {
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
             picture_before: Vec::new(),
+            positions: Vec::new(),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
@@ -337,6 +362,11 @@ impl Sim {
     }
     pub fn pending_inputs(&self) -> &[ScheduledInput] {
         &self.state.pending
+    }
+    /// The radio channel, its links and its stats; `None` on the ideal channel. World truth: no
+    /// view reads it.
+    pub fn radio(&self) -> Option<&RadioChannel> {
+        self.state.channel.radio()
     }
     pub fn drain_events(&mut self) -> Vec<Event> {
         std::mem::take(&mut self.events)
@@ -478,8 +508,30 @@ impl Sim {
             &mut self.detected,
         );
 
-        // 4. Deliver messages sent during the previous tick.
-        st.metrics.messages_delivered += st.channel.deliver(t, &mut self.inboxes);
+        // 4. The channel delivers what was sent during the previous tick (M2 spec §3.4), from the
+        // antennas' positions after step 2.
+        let sc = &bundle.scenario;
+        self.positions.clear();
+        if !sc.channel.is_ideal() {
+            links::fill_positions(
+                &mut self.positions,
+                sc,
+                terrain,
+                t,
+                st.drones.iter().map(|d| d.kin.pos),
+            );
+        }
+        let cuts = sc.active_cuts(t, st.drones.len() + 1);
+        let air = Air {
+            seed,
+            tick: t,
+            pos: &self.positions,
+            terrain,
+            radio: &sc.radio,
+            stagger: TrackingParams::ticks(sc.radio.refresh_s, DT),
+            cuts: &cuts,
+        };
+        st.metrics.messages_delivered += st.channel.deliver(&air, &mut self.inboxes);
 
         // 5. Every drone decides against the same frozen state.
         let map = PublicMap { terrain, roads };
@@ -652,8 +704,10 @@ impl Sim {
 /// decision records; 4: M1c's decision-record choice and operator intent; 5: M1d's coverage grids
 /// kept apart, as patches; 6: M2a's churn count, keep-station, message sequence numbers, heartbeats
 /// with activity, the held slot and `heard_station` (what each drone has heard from the station,
-/// its `contact::StationContact`, and the station's `FleetEntry`), the link cache, whether the
-/// station hears each drone (`station::Contact`) and evaluator series).
+/// its `contact::StationContact`, and the station's `FleetEntry`), the radio channel
+/// (`ChannelModel::Radio`, after `Ideal` so an ideal state's bytes are unchanged: its messages in
+/// flight, link cache and stats), whether the station hears each drone (`station::Contact`) and
+/// evaluator series).
 const SNAPSHOT_FORMAT: u32 = 6;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
@@ -780,6 +834,25 @@ impl Sim {
                 sc.fleet.count + 1
             )));
         }
+        // A world's ideal and radio arms share its name and sizes, so the header passes either.
+        match body.state.channel.radio() {
+            Some(_) if sc.channel.is_ideal() => {
+                return Err(SimError::Snapshot(
+                    "snapshot is for another channel: radio, not ideal".into(),
+                ));
+            }
+            None if !sc.channel.is_ideal() => {
+                return Err(SimError::Snapshot(
+                    "snapshot is for another channel: ideal, not radio".into(),
+                ));
+            }
+            Some(c) if !c.links().fits(sc.fleet.count as usize + 1) => {
+                return Err(SimError::Snapshot(
+                    "corrupt state: the link cache does not fit the fleet".into(),
+                ));
+            }
+            _ => {}
+        }
         // Count the grids before building any: `decode` copies a grid for every patch.
         let custody = body
             .state
@@ -854,7 +927,8 @@ mod tests {
     use super::*;
     use crate::evaluator::Churn;
     use crate::frame::LINK_MATCH_M;
-    use crate::testworld::test_ridges_bundle;
+    use crate::scenario::{LinkCut, MastSpec};
+    use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
     use skein_autonomy::{Duty, HEARTBEAT_PERIOD_TICKS};
     use skein_model::geom::Vec2;
@@ -1703,7 +1777,17 @@ mod tests {
             s.step();
             // What the station sent this step is still in flight: deliver a copy of it.
             let mut inboxes = vec![Vec::new(); s.drones().len() + 1];
-            s.state.channel.clone().deliver(s.tick() + 1, &mut inboxes);
+            let b = s.bundle();
+            let air = Air {
+                seed: s.seed(),
+                tick: s.tick() + 1,
+                pos: &[],
+                terrain: &b.terrain,
+                radio: &b.scenario.radio,
+                stagger: 1,
+                cuts: &[],
+            };
+            s.state.channel.clone().deliver(&air, &mut inboxes);
             let from_station: Vec<&Payload> = inboxes[1]
                 .iter()
                 .filter(|m| m.from == GROUND_STATION)
@@ -2106,6 +2190,187 @@ mod tests {
         let err = refused(with_state(&s.state, whole(n, cells)));
         assert!(err.contains("grid is already in the state"), "{err}");
         assert!(custody_sim(6).load_snapshot(&with(whole(n, cells))).is_ok());
+    }
+
+    fn cut(nodes: Vec<NodeId>, from_s: f64, to_s: f64) -> LinkCut {
+        LinkCut {
+            nodes,
+            from_s,
+            to_s,
+        }
+    }
+    fn cut_world() -> Arc<ScenarioBundle> {
+        Arc::new(radio_crossing_bundle(vec![cut(vec![5, 6], 20.0, 50.0)]))
+    }
+
+    #[test]
+    fn vehicle_truth_is_identical_on_the_ideal_and_radio_channels() {
+        let (mut ideal, mut radio) = (
+            Sim::new(Arc::new(crate::testworld::crossing_bundle()), 2),
+            Sim::new(cut_world(), 2),
+        );
+        for _ in 0..800 {
+            ideal.step();
+            radio.step();
+            assert_eq!(ideal.vehicles(), radio.vehicles(), "tick {}", ideal.tick());
+        }
+    }
+
+    #[test]
+    fn a_radio_world_resumes_identically_from_a_snapshot_taken_during_a_cut() {
+        let mut direct = Sim::new(cut_world(), 4);
+        for _ in 0..300 {
+            direct.step();
+        }
+        let mut resumed = Sim::new(cut_world(), 4);
+        resumed.load_snapshot(&direct.snapshot()).unwrap();
+        for _ in 0..400 {
+            direct.step();
+            resumed.step();
+            assert_eq!(direct.digest(), resumed.digest(), "tick {}", direct.tick());
+        }
+        let err = custody_sim(4)
+            .load_snapshot(&direct.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("another channel"),
+            "a radio snapshot is refused by the ideal arm: {err}"
+        );
+    }
+
+    #[test]
+    fn a_cut_drone_is_unreachable_and_heard_again_after() {
+        let mut s = Sim::new(cut_world(), 1);
+        // Drone 5's component after stepping to `tick`.
+        fn component_at(s: &mut Sim, tick: u64) -> NodeId {
+            while s.tick() < tick {
+                s.step();
+            }
+            s.radio().unwrap().links().component(5)
+        }
+        // The cut holds over ticks [200, 500), whole ticks from its first to its last.
+        assert_eq!(
+            (component_at(&mut s, 199), component_at(&mut s, 200)),
+            (0, 5)
+        );
+        assert_eq!(component_at(&mut s, 450), 5);
+        assert!(
+            s.station_fleet()[&5].reported_tick < 200,
+            "no heartbeat crosses the cut"
+        );
+        assert!(s.radio().unwrap().stats().unreachable > 0);
+        assert_eq!(
+            (component_at(&mut s, 499), component_at(&mut s, 500)),
+            (5, 0)
+        );
+        assert_eq!(component_at(&mut s, 510), 0);
+        assert!(s.station_fleet()[&5].reported_tick >= 500);
+        // The station's own messages cross again too: the drone's newest heartbeat reports one sent
+        // after the cut, before it (a bound, not the ideal channel's exact value).
+        let e = s.station_fleet()[&5];
+        assert!(
+            e.heard_station
+                .is_some_and(|h| (500..e.reported_tick).contains(&h)),
+            "{e:?}"
+        );
+    }
+
+    #[test]
+    fn the_radio_channel_refreshes_from_the_antennas_after_step_2_with_the_mast_as_it_stands() {
+        // At a 1 s refresh the stagger is 10: pair (0, 1), the cache's first, is refreshed at
+        // multiples of 10, and pair (0, 2) a tick before. The mast rises to 90 m at tick 610 (not a
+        // multiple of 20), whose refresh of (0, 1) must already use it, while (0, 2) keeps what it
+        // measured at tick 609.
+        let mut b = radio_crossing_bundle(Vec::new());
+        b.scenario.radio.refresh_s = 1.0;
+        b.scenario.mast = Some(MastSpec {
+            height_m: 90.0,
+            up_at_s: 61.0,
+        });
+        b.validate().unwrap();
+        let mut s = Sim::new(Arc::new(b), 1);
+        for _ in 0..609 {
+            s.step();
+        }
+        let before = links::bench_nodes(&s);
+        s.step();
+        let (b, cache, now) = (
+            s.bundle(),
+            s.radio().unwrap().links(),
+            links::bench_nodes(&s),
+        );
+        let ground = b.terrain.height_at(b.scenario.ground_station);
+        assert_eq!((before[0].u, now[0].u), (ground + 2.0, ground + 90.0));
+        let loss = |pos: &[Vec3], j| links::pair_loss(&b.terrain, pos, 0, j, &b.scenario.radio);
+        assert_eq!(
+            (cache.loss_db(0, 1), cache.loss_db(0, 2)),
+            (loss(&now, 1), loss(&before, 2))
+        );
+        assert!(
+            loss(&now, 2) != loss(&before, 2) && loss(&now, 1) != loss(&before, 1),
+            "the mast changes the losses"
+        );
+    }
+
+    #[test]
+    fn a_snapshot_from_the_other_channel_or_with_a_cache_that_does_not_fit_is_refused() {
+        // The arms share the scenario's name and sizes, so only the channel tells them apart.
+        let (mut radio, mut ideal) = (Sim::new(cut_world(), 4), custody_sim(4));
+        for _ in 0..30 {
+            radio.step();
+            ideal.step();
+        }
+        let err = Sim::new(cut_world(), 4)
+            .load_snapshot(&ideal.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("snapshot is for another channel: ideal, not radio"),
+            "{err}"
+        );
+        let err = custody_sim(4)
+            .load_snapshot(&radio.snapshot())
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("snapshot is for another channel: radio, not ideal"),
+            "{err}"
+        );
+        // A link cache over one node too few.
+        let (b, mut pos) = (radio.bundle(), Vec::new());
+        links::fill_positions(
+            &mut pos,
+            &b.scenario,
+            &b.terrain,
+            30,
+            radio.drones().iter().skip(1).map(|d| d.kin.pos),
+        );
+        let mut state = radio.state.clone();
+        state.channel = ChannelModel::Radio(RadioChannel::new(LinkCache::new(
+            &pos,
+            &b.terrain,
+            &b.scenario.radio,
+            &[],
+        )));
+        let sc = &b.scenario;
+        let bytes = postcard::to_allocvec(&SnapshotRef {
+            format: SNAPSHOT_FORMAT,
+            scenario: &sc.name,
+            drones: sc.fleet.count,
+            vehicles: sc.vehicles.count,
+            coverage: &[],
+            state: &state,
+        })
+        .unwrap();
+        let err = Sim::new(cut_world(), 4)
+            .load_snapshot(&bytes)
+            .unwrap_err()
+            .to_string();
+        assert!(
+            err.contains("corrupt state: the link cache does not fit the fleet"),
+            "{err}"
+        );
     }
 
     #[test]
