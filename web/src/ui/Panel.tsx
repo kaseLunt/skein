@@ -3,6 +3,7 @@ import { flyTo } from '../scene/CameraRig';
 import { selectionKey } from '../state/selection';
 import { type Lens, type Selection, useStore } from '../state/store';
 import { DronePanel } from './DronePanel';
+import { CARD_CAPTION_ID } from './Card';
 import { ChevronLeftIcon, CloseIcon } from './icons';
 import { MOVE_KEYS, TITLES, modelOf } from './ListPanel';
 import { type ListPanel, stepRows } from './lists';
@@ -47,6 +48,18 @@ function noteSelections(card: () => HTMLElement | null): () => void {
     if (s.selectSeq === prev.selectSeq || s.selection === null || cardFocus.had) return;
     opener.el = at instanceof HTMLElement && at !== document.body && !at.classList.contains('list-row') ? at : null;
   });
+}
+
+/**
+ * Whether the card's heading takes the keyboard's focus after a commit that shows a card (`slot`, the right or the list
+ * slot): at the laptop, when the operator selected (a row, a step, the map, the HUD), for the card replaced the list and
+ * the row with it, or when the window narrowed with the focus on a row the card replaced; at either size, when the focus
+ * was in the card and fell to the page as the card came back keyed anew (a rename, which is no selection: review I-2, the
+ * re-review's n-1). Never otherwise, so a focus the operator put elsewhere stays. Pure.
+ */
+export function headingTakesFocus(n: { slot: 'right' | 'slot'; wasSlot: 'right' | 'slot' | null; selected: boolean; fell: boolean; inCard: boolean }): boolean {
+  const laptop = n.slot === 'slot';
+  return (laptop && n.selected) || (n.fell && (n.inCard || (laptop && n.wasSlot !== 'slot')));
 }
 
 /** The list a card steps through with ↑ ↓ at the laptop (F3): its own entity's, Drones for a drone, Tracks for a track. */
@@ -99,16 +112,14 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   useSelectionQuery();
   const key = selection ? selectionKey(selection) : null;
   useEffect(() => noteSelections(() => aside.current), []);
-  // In the list slot the card replaced the list, and the row that had the focus with it: the card's heading takes the focus
-  // when the operator selects (a row, a step, the map, the HUD). A rename moves the selection with no selection (review
-  // I-2): the card comes back keyed anew, and only a focus that was in it, and fell to the page with it, follows to the new
-  // heading; as does a row's focus that the card replaced as the window narrowed below 1500 px.
+  // The card's heading takes the focus as `headingTakesFocus` says: the operator's selections at the laptop, and at either
+  // size a focus that fell from the card when a rename keyed it anew, so it never lands on the page.
   useEffect(() => {
     const was = seen.current;
     seen.current = { seq: selectSeq, slot };
-    if (key === null || slot !== 'slot') return;
+    if (key === null || slot === null) return;
     const fell = document.activeElement === null || document.activeElement === document.body;
-    if (selectSeq !== was.seq || (fell && (slot !== was.slot || cardFocus.had))) aside.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    if (headingTakesFocus({ slot, wasSlot: was.slot, selected: selectSeq !== was.seq, fell, inCard: cardFocus.had })) aside.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
   }, [key, slot, selectSeq]);
   // A closed card hands the focus back once the list it gave way to is back (this commit's), then nothing more.
   useEffect(() => {
@@ -140,7 +151,14 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
     closeCard();
     if (listPanel === null) setListPanel('tracks');
   };
-  const captionEl = caption ? <p className="panel-lens" data-testid="panel-lens">{caption}</p> : <span />;
+  // The caption describes the card's heading (`aria-describedby`), so the focus handed to it says whose knowledge it is.
+  const captionEl = caption ? (
+    <p className="panel-lens" id={CARD_CAPTION_ID} data-testid="panel-lens">
+      {caption}
+    </p>
+  ) : (
+    <span />
+  );
   return (
     <aside ref={aside} className="panel inspector" data-testid="panel" data-selected={key} data-slot={slot ?? 'right'} onKeyDown={onKeyDown}>
       <div className="inspector-head">

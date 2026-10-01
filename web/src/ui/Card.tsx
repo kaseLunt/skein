@@ -5,6 +5,12 @@ import type { ReactNode } from 'react';
  * facts grid, sections and an action bar, which the drone card and the track card share. Its words come from `cardText.ts`.
  */
 
+/**
+ * The id of the inspector's caption (`Operator picture`, `D12's own record`; `Panel`), which describes every card's heading:
+ * a screen reader hears whose knowledge the card shows when the focus is handed to it.
+ */
+export const CARD_CAPTION_ID = 'card-caption';
+
 /** One fact of the grid: a 12 px label over a 13 px value (design §4.7). */
 export interface Fact {
   label: string;
@@ -33,7 +39,7 @@ export function CardHead({ glyph, name, eyebrow, chips, fresh }: { glyph: ReactN
       <span className="card-glyph" aria-hidden="true">
         {glyph}
       </span>
-      <h2 className="mono" tabIndex={-1}>
+      <h2 className="mono" tabIndex={-1} aria-describedby={CARD_CAPTION_ID}>
         {name}
       </h2>
       <span className="chips">{chips}</span>

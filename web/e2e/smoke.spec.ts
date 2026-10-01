@@ -2944,6 +2944,7 @@ test("the cards: a track is named by its station number in its label, its card a
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
   await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();
   // The card draws nothing on the paused canvas: open, its factors closed, then open on the next drone's (render on demand).
@@ -2974,6 +2975,8 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
   await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
+  // The caption describes the heading, so the focus handed to it says whose knowledge the card shows.
+  await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   // The Filter fact across both columns, its custodian's answer and the 95 % bound on one line (review m-3).
   const filter = card.locator('[data-fact="Filter"] dd');
   await expect(filter).toHaveText(/^NIS (\d+\.\d|—) at D\d+ · 95 % bound 5\.99$/, poll);
@@ -3292,6 +3295,7 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await ownRow.click();
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!, poll);
   await expect(page.getByTestId('panel-lens')).toHaveText(/^D\d+'s own record$/, poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toHaveAccessibleDescription(/^d\d+'s own record$/i);
   await expect(page.getByTestId('high-priority')).toHaveCount(0);
   // Pressed from the keyboard, it hands the focus to the card's heading, never leaving it on the button that turns into Set
   // high priority: a second Enter or Space sends no order (the controller's ruling).
@@ -3299,6 +3303,7 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
   await expect(page.getByTestId('panel').locator('.card-head h2')).toBeFocused(poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await page.keyboard.press('Enter');
   await page.keyboard.press(' ');
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -3507,10 +3512,10 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
 });
 
 test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus (F3; review I-1, I-2, m-2, m-5)", async ({ page }) => {
-  // About 24.6 s here at its slowest of three (20.6–24.6 s, one worker; Task 7's fix round 1 added the focus checks and the
-  // rename, about 4 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
-  // three short seeks to a rename of the selected track.
-  test.setTimeout(onCi(ciTimeout(24_600)));
+  // About 26.0 s here at its slowest of three (24.9–26.0 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more): the load, one seek, keys and clicks in a paused scene at
+  // 1366 × 768 with two still windows, then three short seeks to a rename of the selected track, and two more at 1600 × 900.
+  test.setTimeout(onCi(ciTimeout(26_000)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page, 1366, 768);
   const rows = page.getByTestId('list-slot').locator('button.list-row');
@@ -3610,4 +3615,18 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   await expect(panel).not.toHaveAttribute('data-selected', 'none');
   await twoFrames();
   expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
+  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
+  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  const heading = panel.locator('.card-head h2');
+  await heading.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await twoFrames();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
 });

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cardList, panelCaption } from './Panel';
+import { cardList, headingTakesFocus, panelCaption } from './Panel';
 
 describe("the panel's caption", () => {
   test('says whose knowledge the card shows, by lens: the drone its own record under View as alone, the operator picture else (M6; Task 6 review m-4)', () => {
@@ -17,6 +17,17 @@ describe("the panel's caption", () => {
 
   test("under View as the track card is the viewed drone's own record of the track (design §5; Task 2 review m1)", () => {
     expect(panelCaption({ kind: 'track', origin: 4, seq: 7 }, 'view', 12)).toBe("D12's own record");
+  });
+
+  test('the heading takes the focus for the operator at the laptop, and from a card a rename keyed anew at either size; never from elsewhere (review I-2, n-1)', () => {
+    const at = (slot: 'right' | 'slot', o: Partial<{ wasSlot: 'right' | 'slot' | null; selected: boolean; fell: boolean; inCard: boolean }> = {}) =>
+      headingTakesFocus({ slot, wasSlot: slot, selected: false, fell: false, inCard: false, ...o });
+    // The laptop: the operator's selection; the window narrowed with the focus fallen from a row the card replaced.
+    expect([at('slot', { selected: true }), at('slot', { wasSlot: 'right', fell: true }), at('slot', { wasSlot: null, fell: true })]).toEqual([true, true, true]);
+    // A rename at either size: the focus that was in the card and fell with it comes back to the new heading (n-1).
+    expect([at('slot', { fell: true, inCard: true }), at('right', { fell: true, inCard: true })]).toEqual([true, true]);
+    // Never a focus the operator put elsewhere, nor one on the page from a press on the map, nor a desktop selection.
+    expect([at('slot', { inCard: true }), at('right', { fell: true }), at('slot', { fell: true }), at('right', { selected: true }), at('right', { wasSlot: 'slot', fell: true })]).toEqual([false, false, false, false, false]);
   });
 
   test("a slot card steps through its own entity's list: a drone's the Drones list, a track's the Tracks list (review m-5)", () => {

@@ -122,7 +122,8 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await expect(page.getByTestId('track-nis')).toHaveText(/^NIS /);
       },
       // Its facts grid a description list, its sections' headings named, its filled and quiet buttons named.
-      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'empty-heading'] },
+      // The heading's description is the caption (`aria-describedby`), a valid reference.
+      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading'] },
     },
     {
       // The Tracks list (design §4.8), open by default: the selected track's row on its raised ground, another row
