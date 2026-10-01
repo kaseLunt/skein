@@ -84,10 +84,12 @@ Decided during M2a's engine part and M1.5b (2026-09-30 and 2026-10-01; details i
 - ~~The merge order~~ — OD25: M2a's engine part merges into `main` now, by a PR merged on green.
   M1.5b merges `main` after its Task 6, as one dedicated step: the engine conflicts, the re-bump to
   `SNAPSHOT_FORMAT` 7, the regenerated summaries, `arms.json` and fixtures, and the full suite.
-- ~~The five-second test's "trouble"~~ — OD26: under keep-station the team holds every vehicle at
-  the test's reference ticks, so "which one is in trouble" moves to the contested world. M1.5
-  records "all held" there honestly; the readability unheld scene pins the rare tick 2,600; once
-  M2a's UI part lands, the five-second trouble scene is Cut Off at the cut, a silent group.
+- ~~The five-second test's "trouble"~~ — OD26: under keep-station a drone holds every operator
+  track at the test's reference ticks (the figure reads 5/12 held at T+01:00 and 11/12 at T+05:10,
+  short only by vehicles no track stands for yet), so "which one is in trouble" moves to the
+  contested world. M1.5 records "all held" there honestly; the readability unheld scene pins the
+  rare tick 2,600; once M2a's UI part lands, the five-second trouble scene is Cut Off at the cut, a
+  silent group.
 
 Decided during M1.5a (2026-09-30; details in the [M1.5a release note](releases/m1-5a.md) and the
 M1.5a plan's ledger):
@@ -190,8 +192,8 @@ Four slices (design §8), in the order that changes the first screenshot most:
 
 M1.5 passes when four checks pass (design §1):
 - the nine readability rules;
-- the extended five-second test, at T+01:00 and T+05:10, where under keep-station the honest
-  answer to "which one is in trouble" is "all held" (OD26);
+- the extended five-second test, at T+01:00 and T+05:10, where under keep-station every operator
+  track is held, so the honest answer to "which one is in trouble" is "none: all held" (OD26);
 - the cold-visitor items routed to it;
 - a design review against the Lattice-class traits (design Appendix A).
 

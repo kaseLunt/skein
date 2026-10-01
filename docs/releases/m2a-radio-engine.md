@@ -2,8 +2,9 @@
 
 M2a's engine part is done on branch `m2a-engine`: keep-station custody, the radio channel, scripted
 partitions and the station's knowledge of whom it hears. Its UI part follows M1.5c (M2 spec §14,
-*Slice order, demo-first*; OD14). On the web side it changes one smoke test's scene ticks, nothing
-else. **Every gate passes.** This page is the summary; the evidence follows it.
+*Slice order, demo-first*; OD14). On the web side it changes one smoke test's scene ticks, and at
+the merge with `main` it re-pins the opt-in scenes that assumed M1's custody (OD26). **Every gate
+passes.** This page is the summary; the evidence follows it.
 
 ## Summary
 
@@ -25,16 +26,17 @@ bringing a shadowed group back.
 | The model's lock (§3.5, ≤ 0.4 ms a tick in Node's WASM) | 0.4023 ms at a 1 s refresh: missed by 0.6 %. Lever 1: a 2 s refresh, 0.2012 ms | [`bench-links-wasm.json`](../perf/m2a/bench-links-wasm.json), [runs](../perf/m2a/bench-links-runs.json) |
 | WASM tick, Valley Watch (radio) (gate ≤ 3 ms) | 1.544 ms [1.544–1.557], 51 % of the budget | [`wasm-tick.json`](../perf/m2a/wasm-tick.json) |
 | The ideal channel | Valley Watch's 20-seed custody byte-identical to Task 2's baseline; ideal figures byte-equal across every layout change | `same-custody.mjs`, `unchanged.mjs` |
-| Parity; tests | 8 of 8, Cut Off resuming inside its cut; 420 Rust tests; web 441 unit tests and 34 of 34 smoke | [Gates](#gates) |
+| Parity; tests | 8 of 8, Cut Off resuming inside its cut; 420 Rust tests; web 441 unit tests and 34 of 34 smoke. Merged with `main`: 534 and 57 of 57; `@capture` 27 of 27, `@readability` 4 of 4 | [Gates](#gates) |
 | Reviews | `autonomy-reviewer` on every task; Task 2's was a gate. The Codex cross-model review found one Important issue, fixed | [Reviews](#reviews) |
 
 **The limits that matter most:** Cut Off cannot show the mast relaying (moment 4), which needs Far
 Valleys and M2c; inside the cut the custody cost is about 3 standard errors on average, and 8 of 20
 seeds keep more; 200 drones or more miss the 3 ms tick. And since custodians now follow their
 vehicles, Ridge Handoff almost never hands off: "hand off when you must", with moment 2's demo left
-to M7 (OD17a, OD20). Unheld tracks became rare too, so the five-second test's "which one is in
-trouble" needs the owner's call at the merge. [Honest limits](#honest-limits) lists the rest, and
-[The merge](#the-merge) the steps the merge must take.
+to M7 (OD17a, OD20). Unheld tracks became rare too, so at the five-second test's ticks no track is
+unheld: the owner moved its "which one is in trouble" to the contested world (OD26).
+[Honest limits](#honest-limits) lists the rest, and [The merge](#the-merge) the steps the merge
+takes.
 
 Sections below: [Custody first](#custody-first-od17a) · [What landed](#what-landed) ·
 [The model and its lock](#the-model-and-its-lock) · [Metrics](#metrics) ·
@@ -265,6 +267,33 @@ change only documents, `ci.yml` and one smoke test.
   369) and tick 2,600 (T1.22 is unheld from 2,596 to 2,604, as long as any unheld spell lasts),
   beside 3,100. Its checks are unchanged.
 
+**Merged with `main`** (`a64ffb2`, M1.5a; merge commit `86f91e2`, 2026-10-01). `main` changed no Rust
+code and no dependency (outside `web/`, a context terrain tile and its tool), so the engine and its
+figures are as above.
+- Every Rust gate above, re-run on the merge: the same results, `custody-keep.json` and
+  `check-contact.json` byte-identical, `arms.mjs --check` current, parity 8 of 8.
+- **Web.** The fixtures regenerate byte for byte. `npm run lint` and `tsc` are clean; `npm test` gives
+  534 passed in 64 files; `npm run build` succeeds. The smoke suite as CI runs it (on port 5297, with
+  a scratch config, since another checkout held 5190): shard 1 of 2, 28 passed; shard 2, 27 passed;
+  the `after` project, 2 passed. All 57 pass, M1.5a's tests included, with no change to the smoke
+  suite beyond this branch's re-pin above.
+- **The opt-in suites, re-pinned** (OD26):
+  - `capture.spec.ts`: the unheld track's HUD and alert line at 2,600 (T1.22, `10/12 held · 1
+    unheld · 1 untracked`), not 4,200, which now reads `12/12 held`;
+  - `capture-m1d.spec.ts`: the hovering custodian is D18 at 03:48, holding T1.19 while its vehicle
+    drives on (D37 now follows its own track, T1.13, which the NIS scene now inspects);
+  - `capture-m1-5.spec.ts`: the T+05:10 scene checks what it shows, `11/12 held · 1 untracked`, every
+    operator track held;
+  - `readability.spec.ts`: the one-unheld scene is pinned at 2,600 (T1.22), not found by a scan from
+    05:00. Rule 2's crop now skips drones under the stage furniture: at 11,000, 1366 × 630, zoomed 3×,
+    the most isolated drone, D33, sat under the scale bar and measured 0 px.
+  - `@capture`: 27 of 27. `@readability`: 4 of 4, the reference scenes on a second run, after the
+    crop fix. Its 75 reference scenes: 0 overlaps, 0 pairs closer than 2 px, 0 hidden alerts, 0
+    labels outside the visible stage or under its furniture, type 12 px or more, and 76 friendly px
+    or more round the measured drone (floor 40). The one-unheld scene: 0 overlaps, least gap 5 px.
+    The sweep, every 100 ticks: no hidden alert with the cover fallback, and 2 (at 300 and 7,200)
+    without it.
+
 ## Honest limits
 - **§3.6's simplifications:** no shadowing, and no fading beyond the packet-error ramp; one
   dominant knife-edge, not delta-Bullington or Deygout; min-hop routing with the best-SINR parent;
@@ -289,16 +318,15 @@ change only documents, `ci.yml` and one smoke test.
 - **`bench-links` times the default radio,** not a scenario's `radio` section (native and WASM).
   That is right for Valley Watch, which has none, but a scenario that overrides the radio would be
   timed with the defaults.
-- **The opt-in web suites were not run** (`@capture`, `@readability`; not in CI). Three of their
-  scenes assume M1's custody: `capture.spec.ts` captures an unheld track at tick 4,200, which has
-  none now; `readability.spec.ts`'s first tick from 05:00 with exactly one unheld track moves, by the
-  same scan, to 5,230 (T39.0, unheld for 0.2 s); and `capture-m1d.spec.ts:113` expects D37 hovering
-  at 03:48.
+- **The opt-in web suites** (`@capture`, `@readability`; not in CI) ran only at the merge with
+  `main`, after re-pinning the scenes that assumed M1's custody ([Gates](#gates)). They are not
+  re-run in CI, so the next change that moves custody can unpin them again unnoticed.
 - **Unheld tracks are now rare and brief** on Valley Watch seed 1: at 5 of 1,200 sampled ticks, each
   spell under 1 s, and none at the five-second test's ticks, T+01:00 and T+05:10
   ([`unheld-scan.json`](../perf/m2a/unheld-scan.json), [provenance](../perf/m2a/unheld-scan.md)).
   So the attention mark is seldom on screen, and north-star moment 1's "which one is in trouble"
-  reads "nothing flagged" at both reference ticks (a merge item, below).
+  reads "nothing flagged" at both reference ticks. The owner's call (OD26): M1.5 records "all held"
+  there, and the trouble scene becomes Cut Off at its cut, with M2a's UI part.
 - **The laptop and phone rows:** the owner's decision (OD5), not measured.
 
 ## Carried forward
@@ -322,6 +350,12 @@ change only documents, `ci.yml` and one smoke test.
 Whichever of M2a and M1.5b merges into `main` second carries these steps. If M2a goes first, its
 merge touches only documents, and the code conflicts move to M1.5b's merge.
 
+**M2a goes first (OD25).** `main` (`a64ffb2`, M1.5a) was merged into `m2a-engine` in one merge
+commit, `86f91e2`, on 2026-10-01: items 2 (against `main`) to 6 are done, as [Gates](#gates)
+records; parity re-ran, 8 of 8, and the roadmap's status line is updated. No code conflicted, so the
+format stays at 6 and the metrics, `arms.json`, the fixtures and the study note's anchors are
+unchanged. Items 1, 2 (against M1.5b) and 7 remain for M1.5b's merge of `main`, after its Task 6.
+
 1. **One merge commit, not a rebase** (M2 spec §14). Both branches are at `SNAPSHOT_FORMAT` 6, so
    that commit:
    - re-bumps the format to 7, keeping M2a's constant-form refusal test;
@@ -342,22 +376,21 @@ merge touches only documents, and the code conflicts move to M1.5b's merge.
    - The handover modifier follows M1.5a's slot map, unless M1.5c's standards rulings change it. That
      slot map makes handover the north-west role modifier, and dashed marks no symbol. It replaces
      this branch's "dashed stays handover".
-4. **The five-second test (north-star moment 1) needs the owner.** Under keep-station, Valley Watch
+4. **The five-second test (north-star moment 1): decided, OD26.** Under keep-station, Valley Watch
    has an unheld track at only 5 of 1,200 sampled ticks, and none at the five-second ticks, T+01:00
    (600) and T+05:10 (3,100) ([`unheld-scan.json`](../perf/m2a/unheld-scan.json)).
    - Main's five-second capture scenes (`capture-m1-5.spec.ts`, `a-five-seconds-*`) are pinned at
      tick 3,100, so the test's "which one is in trouble" will read "nothing flagged".
-   - The owner decides the approach at the merge. The options: re-pick the ticks; accept "nothing
-     flagged" as the expected answer; or let M2a's UI part make "trouble" mean silent drones or a
-     split mesh.
-   - Either way, re-run the five-second test at both ticks, and main's five-second capture scenes.
+   - The owner's call: M1.5 records "all held" at both ticks, and M2a's UI part makes the trouble
+     scene Cut Off at its cut, a silent group. The T+05:10 capture now checks what it shows: every
+     operator track held, `11/12 held · 1 untracked`.
 5. **Run the full web suite on the merge result**, the sharded smoke run included, before pushing.
    Main added about 1,380 smoke-test lines (M1.5a) that have never run against keep-station, and
    many of their scenes sit at tick 3,100.
 6. **Then the opt-in suites**, `@capture` and `@readability`, fixing the three scenes that assume M1's
    custody:
    - `capture.spec.ts` at tick 4,200;
-   - `readability.spec.ts`'s one-unheld scene, which moves to 5,230;
+   - `readability.spec.ts`'s one-unheld scene, pinned at 2,600 (OD26), not the scan's 5,230;
    - `capture-m1d.spec.ts:113`, D37 hovering.
 7. **Re-run parity.** Update the roadmap's status line, since "landed on `m2a-engine`" goes stale at
    the merge. Re-pin the study note's `sim.rs` and `station.rs` line anchors.
