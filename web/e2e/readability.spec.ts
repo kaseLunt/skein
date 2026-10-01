@@ -194,7 +194,9 @@ async function labelFacts(page: Page) {
 
 /**
  * Friendly-coloured pixels in a `CROP_PX` square about the most isolated visible drone whose crop
- * lies on the stage, and that drone; null if none.
+ * lies on the stage, clear of the stage furniture, and that drone; null if none. A drone under a piece
+ * of the furniture, the zoom pair's or the chevron's, which never fade (CD2, R11), is no measure of its
+ * symbol's ink: the crop would read the piece (pre-flight L19 records those symbols, ungated).
  */
 async function friendlyPixels(page: Page): Promise<{ px: number; drone: number } | null> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
@@ -202,10 +204,17 @@ async function friendlyPixels(page: Page): Promise<{ px: number; drone: number }
   const at = await page.evaluate(
     ({ w, h, half, drone }) => {
       const m = (window as unknown as Win).__skeinMarks;
+      const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      const chrome = [...document.querySelectorAll('[data-chrome]')]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
       let best: { x: number; y: number; gap: number; id: number } | null = null;
       for (let i = 0; i < m.count; i++) {
         if (m.kind[i] !== drone || !m.visible[i]) continue;
         if (m.x[i] < half || m.y[i] < half || m.x[i] > w - half || m.y[i] > h - half) continue;
+        const [x0, y0, x1, y1] = [m.x[i] - half, m.y[i] - half, m.x[i] + half, m.y[i] + half];
+        if (chrome.some((c) => x0 < c.r && x1 > c.l && y0 < c.b && y1 > c.t)) continue;
         let gap = Infinity;
         for (let j = 0; j < m.count; j++) if (j !== i && m.visible[j]) gap = Math.min(gap, Math.hypot(m.x[j] - m.x[i], m.y[j] - m.y[i]));
         if (!best || gap > best.gap) best = { x: m.x[i], y: m.y[i], gap, id: m.a[i] };
