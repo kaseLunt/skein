@@ -1050,10 +1050,13 @@ scenarios and seeds as the decentralized arms.
 
 **Coordination with M1.5.** Engine branches and M1.5's branches both change digests and
 `SNAPSHOT_FORMAT`. M1.5b takes the format from 5 to 6 and `TRACK_STRIDE` from 13 to 14, and M2a's
-engine part also takes the format to 6. The later-merged branch rebases, bumps the format once more,
-and regenerates the committed summaries, asserting every other figure unchanged. An engine part
-never edits `web/`. Its new frame layers join `frameStrides()` and the web's `STRIDES` in its UI
-part.
+engine part also takes the format to 6. The later-merged branch merges `main` in **one merge
+commit**, not a rebase, and that commit re-bumps `SNAPSHOT_FORMAT` (to 7) and regenerates the
+committed summaries, asserting every other figure unchanged (`tools/metrics/unchanged.mjs` with
+`--may-change final_digest`; amended 2026-10-01 to the project's rule). An engine part never edits
+`web/`'s application. Its new frame layers join `frameStrides()` and the web's `STRIDES` in its UI
+part. (M2a's engine part changed one smoke test, whose scene keep-station had changed, so that CI's
+web job stays green: controller ruling, 2026-10-01.)
 
 ### M2a Radio
 
