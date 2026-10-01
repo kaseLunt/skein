@@ -26,22 +26,32 @@ export function panelCaption(selection: Selection | null, lens: Lens, viewDrone:
 
 /**
  * The control outside the card and the lists that the card was last opened from (the HUD's unheld cycle, a timeline
- * control): a closed card hands the focus back there (R10). Null when the card was opened from the map (the focus was on
- * the page) or from a list row, whose row is found by its selection key instead (a row the card replaced is gone).
+ * control): Esc and the close control hand the focus back there (R10, the controller's focus ruling). Null when the card
+ * was opened from the map (the focus was on the page) or from a list row, whose row is found by its selection key instead
+ * (a row the card replaced is gone). The back control forgets it: back goes to the list.
  */
 const opener: { el: HTMLElement | null } = { el: null };
+/** Whether the keyboard's focus was in the card when the selection last changed: a rename remounts the card under it. */
+const cardFocus = { had: false };
 
 /**
- * Note where each new selection is made from, at the moment it is made (`select`, before React removes anything): stepping
- * from inside the card (its ↑ ↓) keeps the opener. Returns what stops it.
+ * Note, at the moment the selection changes (`select`, or a rename the store follows, before React removes anything),
+ * whether the focus is in the card, and where each new selection is made from: stepping from inside the card (its ↑ ↓)
+ * keeps the opener, and a rename is no selection. Returns what stops it.
  */
-function followOpeners(card: () => HTMLElement | null): () => void {
+function noteSelections(card: () => HTMLElement | null): () => void {
   return useStore.subscribe((s, prev) => {
-    if (s.selectSeq === prev.selectSeq || s.selection === null) return;
+    if (s.selection === prev.selection) return;
     const at = document.activeElement;
-    if (at instanceof HTMLElement && card()?.contains(at)) return;
+    cardFocus.had = at instanceof HTMLElement && (card()?.contains(at) ?? false);
+    if (s.selectSeq === prev.selectSeq || s.selection === null || cardFocus.had) return;
     opener.el = at instanceof HTMLElement && at !== document.body && !at.classList.contains('list-row') ? at : null;
   });
+}
+
+/** The list a card steps through with ↑ ↓ at the laptop (F3): its own entity's, Drones for a drone, Tracks for a track. */
+export function cardList(kind: Selection['kind']): ListPanel {
+  return kind === 'drone' ? 'drones' : 'tracks';
 }
 
 /** Whether `el` can take the focus now: still in the page, shown and enabled. */
@@ -69,8 +79,10 @@ function handBack(key: string, listPanel: ListPanel | null): void {
  * or `track:12.3`; a caption says whose knowledge it shows (`panelCaption`).
  * - Its close control, and Esc, close the card (`closeCard`), and the focus goes back where the card came from (`handBack`).
  * - In the list slot (the laptop) the close control is a back control to the list, named by the open panel (Tracks when
- *   none is open, which it opens); the card's heading takes the focus as each card opens; and ↑ ↓ Home End step through
- *   the open list's entities, as its search filters them, selecting each and flying to it (F3).
+ *   none is open, which it opens), which hands the focus to the row of what the card showed; the card's heading takes the
+ *   focus as the operator selects (never at a rename the store follows, review I-2); and ↑ ↓ Home End step through the
+ *   card's own list, Drones for a drone and Tracks for a track (review m-5), as the open list's search filters it, selecting
+ *   each and flying to it (F3).
  */
 export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const selection = useStore((s) => s.selection);
@@ -81,14 +93,23 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const closeCard = useStore((s) => s.closeCard);
   const setListPanel = useStore((s) => s.setListPanel);
   const session = useStore((s) => s.session);
+  const selectSeq = useStore((s) => s.selectSeq);
   const aside = useRef<HTMLElement>(null);
+  const seen = useRef({ seq: selectSeq, slot });
   useSelectionQuery();
   const key = selection ? selectionKey(selection) : null;
-  useEffect(() => followOpeners(() => aside.current), []);
-  // In the list slot the card replaced the list, and the row that had the focus with it: the card's heading takes it.
+  useEffect(() => noteSelections(() => aside.current), []);
+  // In the list slot the card replaced the list, and the row that had the focus with it: the card's heading takes the focus
+  // when the operator selects (a row, a step, the map, the HUD). A rename moves the selection with no selection (review
+  // I-2): the card comes back keyed anew, and only a focus that was in it, and fell to the page with it, follows to the new
+  // heading; as does a row's focus that the card replaced as the window narrowed below 1500 px.
   useEffect(() => {
-    if (key !== null && slot === 'slot') aside.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
-  }, [key, slot]);
+    const was = seen.current;
+    seen.current = { seq: selectSeq, slot };
+    if (key === null || slot !== 'slot') return;
+    const fell = document.activeElement === null || document.activeElement === document.body;
+    if (selectSeq !== was.seq || (fell && (slot !== was.slot || cardFocus.had))) aside.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+  }, [key, slot, selectSeq]);
   // A closed card hands the focus back once the list it gave way to is back (this commit's), then nothing more.
   useEffect(() => {
     if (returnTo === null) return;
@@ -101,7 +122,10 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const onKeyDown = (e: KeyboardEvent<HTMLElement>) => {
     if (slot !== 'slot' || !session || !MOVE_KEYS.has(e.key)) return;
     const s = useStore.getState();
-    const rows = filterGroups(modelOf(s.listPanel ?? 'tracks', s, session).groups, s.listQuery).flatMap((g) => g.rows);
+    // The card's own list, filtered as the open list is when it is that list; an entity it does not hold steps nowhere.
+    const list = cardList(selection.kind);
+    const rows = filterGroups(modelOf(list, s, session).groups, list === s.listPanel ? s.listQuery : '').flatMap((g) => g.rows);
+    if (!rows.some((r) => r.select !== null && selectionKey(r.select) === key)) return;
     const to = stepRows(rows, key, e.key);
     if (!to?.select) return;
     e.preventDefault();
@@ -110,6 +134,9 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
     flyTo({ kind: 'selection' });
   };
   const back = () => {
+    // Back goes to the list, at the row of what the card showed (design §3.2), never to the control it was opened from,
+    // where Esc and the close control go (the controller's focus ruling; review I-1).
+    opener.el = null;
     closeCard();
     if (listPanel === null) setListPanel('tracks');
   };

@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { panelCaption } from './Panel';
+import { cardList, panelCaption } from './Panel';
 
 describe("the panel's caption", () => {
   test('says whose knowledge the card shows, by lens: the drone its own record under View as alone, the operator picture else (M6; Task 6 review m-4)', () => {
@@ -17,5 +17,9 @@ describe("the panel's caption", () => {
 
   test("under View as the track card is the viewed drone's own record of the track (design §5; Task 2 review m1)", () => {
     expect(panelCaption({ kind: 'track', origin: 4, seq: 7 }, 'view', 12)).toBe("D12's own record");
+  });
+
+  test("a slot card steps through its own entity's list: a drone's the Drones list, a track's the Tracks list (review m-5)", () => {
+    expect([cardList('drone'), cardList('track')]).toEqual(['drones', 'tracks']);
   });
 });
