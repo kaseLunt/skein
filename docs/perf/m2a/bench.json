@@ -1,0 +1,1280 @@
+{
+  "tree": "git archive 66d17b4 (bench --warm-up) into a scratch directory; there, wasm-pack build crates/skein-wasm --release --target nodejs --out-dir pkg-node --out-name skein_wasm, and cargo build --release -p skein-cli",
+  "cpu": {
+    "name": "Intel Core Ultra 7 265KF, 20 logical processors (8 P-cores, 12 E-cores; see bench-links-runs.json)"
+  },
+  "node": "v22.23.2",
+  "rust": "1.93.0 (rust-toolchain.toml)",
+  "guard": {
+    "load": "Processor(_Total)\\% Processor Time (Get-Counter), one sample a second: five pre-window samples under 15 %, and over the timed window (the whole run for wasm-tick; for the bench its last total_ms with a 2 s margin, and the sample after it ends) a mean under 15 % with no two consecutive samples at or over it. The timed process itself adds about 5 % (one of 20 logical processors).",
+    "intruders": "no cargo, rustc, chrome, chrome-headless-shell, headless_shell, msedge, playwright* or skein* process other than the timed one, at any sample in the pre-window or the timed window; idle node processes (MCP and tool hosts) are not intruders, and their load counts in the threshold.",
+    "discards": "An attempt whose pre-window was not quiet was not run; one whose timed window was not clean was discarded. Every attempt is listed.",
+    "scripts": "guard.ps1 and drive.ps1 (scratch): five rounds, each running every configuration once, round-robin, so drift spreads across configurations."
+  },
+  "runs_unpinned": "The processes were not pinned: the scheduler may place them on P- or E-cores, which the spread shows.",
+  "budget": {
+    "rule": "M2 spec §12: the scale probe (200 and 500 drones) is reported, not gated; the 50-drone rows are the native counterpart of the WASM gate, reported",
+    "note": "The launch rows time the first ticks, when every drone is within one hop of every other and a delivery tree is one layer. The steady rows time the same tick counts after a 3,000-tick (300 s) untimed warm-up, past the launch, where delivery trees cost about 125 times as many checks at 200 drones and 280 times at 500 (counts_per_tick)."
+  },
+  "counts_provenance": "Untimed per-tick counts over each row's timed window (mean and max per tick), from a scratch copy of 9679d11 (the engine is identical at 66d17b4) with atomic counters added, never committed. tree_checks are the linked() calls in Tree::build (n per node expanded in a layer) and trees_built its calls; label_iterations and label_linked_calls are LinkCache::label's; relink_pairs are the pair updates in relink; pair_loss_evaluations are the knife-edge pairs refreshed (pairs / 20 at the 2 s stagger); the grouping memo and silent counts are the station's regroup. The counters change no state: the copy ends Valley Watch (radio) with the committed 292,035-byte snapshot and the same channel figures.",
+  "rows": [
+    {
+      "window": "launch",
+      "drones": 50,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --ticks 2000",
+      "warm_up_ticks": 0,
+      "ticks": 2000,
+      "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461",
+      "mean_tick_ms": {
+        "median": 1.33008865,
+        "min": 1.324904,
+        "max": 1.3344179999999999,
+        "n": 5,
+        "spread_pct_of_median": 0.7152906687836033
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 50,
+        "vehicles": 12,
+        "warm_up_ticks": 0,
+        "ticks": 2000,
+        "total_ms": 2660.1773,
+        "mean_tick_us": 1330.08865,
+        "final_digest": "0b2b6280e9d84beffe72f88a3af912f84d390e8b20f9bd51cd428f249b66a461"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 1327.8527,
+          "total_ms": 2655.7054,
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:12:46.6646112-07:00",
+            "end": "2026-10-01T05:12:49.7332492-07:00",
+            "pre_pct": [
+              4,
+              1.05,
+              4.24,
+              10.05,
+              9.42
+            ],
+            "window_pct": [
+              10.85,
+              5.21,
+              6.62,
+              6.56
+            ],
+            "window_mean_pct": 7.31,
+            "window_max_pct": 10.85,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1333.0456,
+          "total_ms": 2666.0912,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:19:07.2032409-07:00",
+            "end": "2026-10-01T05:19:10.2711519-07:00",
+            "pre_pct": [
+              5.85,
+              2.19,
+              3.71,
+              2.37,
+              3.46
+            ],
+            "window_pct": [
+              5.8,
+              7.35,
+              3.69,
+              1.98
+            ],
+            "window_mean_pct": 4.7,
+            "window_max_pct": 7.35,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1330.08865,
+          "total_ms": 2660.1773,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:23:30.9875163-07:00",
+            "end": "2026-10-01T05:23:34.0404583-07:00",
+            "pre_pct": [
+              3.1,
+              1.45,
+              2.57,
+              2.05,
+              1.32
+            ],
+            "window_pct": [
+              8.35,
+              8.29,
+              6.15,
+              2.57
+            ],
+            "window_mean_pct": 6.34,
+            "window_max_pct": 8.35,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1334.418,
+          "total_ms": 2668.836,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:28:20.6554272-07:00",
+            "end": "2026-10-01T05:28:23.7070737-07:00",
+            "pre_pct": [
+              2.65,
+              2.09,
+              1.6,
+              2.16,
+              3
+            ],
+            "window_pct": [
+              5.82,
+              7.59,
+              5.51,
+              4.16
+            ],
+            "window_mean_pct": 5.77,
+            "window_max_pct": 7.59,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1324.904,
+          "total_ms": 2649.808,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:32:44.2287566-07:00",
+            "end": "2026-10-01T05:32:47.2962447-07:00",
+            "pre_pct": [
+              1.88,
+              3.18,
+              1.52,
+              3.24,
+              5.08
+            ],
+            "window_pct": [
+              9.68,
+              5.56,
+              3.9,
+              3.36
+            ],
+            "window_mean_pct": 5.62,
+            "window_max_pct": 9.68,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [],
+      "counts_per_tick": {
+        "nodes": 51,
+        "tree_checks": {
+          "mean": 828.3,
+          "max": 10353
+        },
+        "trees_built": {
+          "mean": 5.9,
+          "max": 9
+        },
+        "label_iterations": {
+          "mean": 2601,
+          "max": 2601
+        },
+        "label_linked_calls": {
+          "mean": 50.2,
+          "max": 52
+        },
+        "relink_pairs": {
+          "mean": 1275,
+          "max": 1275
+        },
+        "pair_loss_evaluations": {
+          "mean": 63.8,
+          "max": 64
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 214109,
+        "channel_at_end": {
+          "lost_to_error": 185,
+          "max_hops": 2,
+          "unreachable": 0
+        }
+      }
+    },
+    {
+      "window": "launch",
+      "drones": 200,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --ticks 300 --drones 200",
+      "warm_up_ticks": 0,
+      "ticks": 300,
+      "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1",
+      "mean_tick_ms": {
+        "median": 6.104252333333333,
+        "min": 6.040136333333333,
+        "max": 6.236643666666666,
+        "n": 5,
+        "spread_pct_of_median": 3.219187586009025
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 200,
+        "vehicles": 12,
+        "warm_up_ticks": 0,
+        "ticks": 300,
+        "total_ms": 1831.2757,
+        "mean_tick_us": 6104.252333333333,
+        "final_digest": "9e0287cbd8ad7a910e2f155ee8538fc53dcf7959d8a20e16096d3148954f8cd1"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 6236.643666666666,
+          "total_ms": 1870.9931,
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:12:55.8680497-07:00",
+            "end": "2026-10-01T05:12:57.9167744-07:00",
+            "pre_pct": [
+              13.15,
+              4.28,
+              11.99,
+              1.65,
+              4.09
+            ],
+            "window_pct": [
+              15.14,
+              13.72,
+              6
+            ],
+            "window_mean_pct": 11.62,
+            "window_max_pct": 15.14,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 6040.136333333333,
+          "total_ms": 1812.0409,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:19:16.3878351-07:00",
+            "end": "2026-10-01T05:19:18.4345984-07:00",
+            "pre_pct": [
+              2.4,
+              2.9,
+              1.7,
+              1.35,
+              1.43
+            ],
+            "window_pct": [
+              5.07,
+              7.85,
+              1.92
+            ],
+            "window_mean_pct": 4.95,
+            "window_max_pct": 7.85,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 6056.249333333332,
+          "total_ms": 1816.8747999999998,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:23:40.1573162-07:00",
+            "end": "2026-10-01T05:23:42.2084927-07:00",
+            "pre_pct": [
+              2.02,
+              1.09,
+              2.77,
+              4.68,
+              3.36
+            ],
+            "window_pct": [
+              5.94,
+              7.48,
+              1.86
+            ],
+            "window_mean_pct": 5.09,
+            "window_max_pct": 7.48,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 6104.252333333333,
+          "total_ms": 1831.2757,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:28:29.8142815-07:00",
+            "end": "2026-10-01T05:28:31.8596893-07:00",
+            "pre_pct": [
+              1.28,
+              1.55,
+              2.57,
+              2.76,
+              2.69
+            ],
+            "window_pct": [
+              8.88,
+              7.18,
+              2.17
+            ],
+            "window_mean_pct": 6.08,
+            "window_max_pct": 8.88,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 6163.323333333334,
+          "total_ms": 1848.997,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:32:53.4148393-07:00",
+            "end": "2026-10-01T05:32:55.4589017-07:00",
+            "pre_pct": [
+              4.54,
+              2.78,
+              4.18,
+              5.89,
+              11.75
+            ],
+            "window_pct": [
+              11.92,
+              7.4,
+              1.6
+            ],
+            "window_mean_pct": 6.97,
+            "window_max_pct": 11.92,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [],
+      "counts_per_tick": {
+        "nodes": 201,
+        "tree_checks": {
+          "mean": 4057.5,
+          "max": 4422
+        },
+        "trees_built": {
+          "mean": 20.2,
+          "max": 22
+        },
+        "label_iterations": {
+          "mean": 40401,
+          "max": 40401
+        },
+        "label_linked_calls": {
+          "mean": 200,
+          "max": 200
+        },
+        "relink_pairs": {
+          "mean": 20100,
+          "max": 20100
+        },
+        "pair_loss_evaluations": {
+          "mean": 1005,
+          "max": 1005
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 1717188,
+        "channel_at_end": {
+          "lost_to_error": 0,
+          "max_hops": 1,
+          "unreachable": 0
+        }
+      }
+    },
+    {
+      "window": "launch",
+      "drones": 500,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --ticks 100 --drones 500",
+      "warm_up_ticks": 0,
+      "ticks": 100,
+      "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352",
+      "mean_tick_ms": {
+        "median": 25.580061,
+        "min": 25.408362,
+        "max": 26.112394000000002,
+        "n": 5,
+        "spread_pct_of_median": 2.7522686517440342
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 500,
+        "vehicles": 12,
+        "warm_up_ticks": 0,
+        "ticks": 100,
+        "total_ms": 2558.0061,
+        "mean_tick_us": 25580.061,
+        "final_digest": "10b8e02cb672e2941d6cf30036b32abd76be4276e06ba8ef75f24c9e89a50352"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 26112.394,
+          "total_ms": 2611.2394,
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:13:04.0552376-07:00",
+            "end": "2026-10-01T05:13:07.1274433-07:00",
+            "pre_pct": [
+              10.45,
+              6.18,
+              5.04,
+              9.06,
+              1.7
+            ],
+            "window_pct": [
+              10.32,
+              13.97,
+              8.88,
+              2.23
+            ],
+            "window_mean_pct": 8.85,
+            "window_max_pct": 13.97,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 25662.065,
+          "total_ms": 2566.2065,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:19:24.5691353-07:00",
+            "end": "2026-10-01T05:19:27.6342967-07:00",
+            "pre_pct": [
+              3.05,
+              4.04,
+              3.02,
+              3.09,
+              0.17
+            ],
+            "window_pct": [
+              7.36,
+              6.44,
+              11.97,
+              2.55
+            ],
+            "window_mean_pct": 7.08,
+            "window_max_pct": 11.97,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 25580.061,
+          "total_ms": 2558.0061,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:23:48.3233954-07:00",
+            "end": "2026-10-01T05:23:51.4103528-07:00",
+            "pre_pct": [
+              2.07,
+              2.9,
+              1.73,
+              3.91,
+              3.78
+            ],
+            "window_pct": [
+              8.56,
+              6.13,
+              7.94,
+              3.49
+            ],
+            "window_mean_pct": 6.53,
+            "window_max_pct": 8.56,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 25408.362,
+          "total_ms": 2540.8362,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:28:37.9762049-07:00",
+            "end": "2026-10-01T05:28:41.0423195-07:00",
+            "pre_pct": [
+              2.84,
+              4.97,
+              1.72,
+              3.65,
+              2.98
+            ],
+            "window_pct": [
+              8.09,
+              9.33,
+              4.97,
+              0.43
+            ],
+            "window_mean_pct": 5.7,
+            "window_max_pct": 9.33,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 25572.713,
+          "total_ms": 2557.2713,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:33:01.5769006-07:00",
+            "end": "2026-10-01T05:33:04.6470514-07:00",
+            "pre_pct": [
+              3.5,
+              3.09,
+              4.73,
+              1.74,
+              3.99
+            ],
+            "window_pct": [
+              7.19,
+              7.15,
+              5.74,
+              3.41
+            ],
+            "window_mean_pct": 5.87,
+            "window_max_pct": 7.19,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [],
+      "counts_per_tick": {
+        "nodes": 501,
+        "tree_checks": {
+          "mean": 24889.7,
+          "max": 25551
+        },
+        "trees_built": {
+          "mean": 49.7,
+          "max": 51
+        },
+        "label_iterations": {
+          "mean": 251001,
+          "max": 251001
+        },
+        "label_linked_calls": {
+          "mean": 500,
+          "max": 500
+        },
+        "relink_pairs": {
+          "mean": 125250,
+          "max": 125250
+        },
+        "pair_loss_evaluations": {
+          "mean": 6262.5,
+          "max": 6263
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 9232024,
+        "channel_at_end": {
+          "lost_to_error": 0,
+          "max_hops": 1,
+          "unreachable": 0
+        }
+      }
+    },
+    {
+      "window": "steady",
+      "drones": 50,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 2000",
+      "warm_up_ticks": 3000,
+      "ticks": 2000,
+      "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f",
+      "mean_tick_ms": {
+        "median": 1.2749976,
+        "min": 1.26946245,
+        "max": 1.27777805,
+        "n": 5,
+        "spread_pct_of_median": 0.6522051492489067
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 50,
+        "vehicles": 12,
+        "warm_up_ticks": 3000,
+        "ticks": 2000,
+        "total_ms": 2549.9952000000003,
+        "mean_tick_us": 1274.9976000000001,
+        "final_digest": "76b7761b0adb397a679c604e212c1b9f357cd6a675efeaebfaab0cf7aebf916f"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 1277.77805,
+          "total_ms": 2555.5561,
+          "guard": {
+            "round": 1,
+            "attempt": 5,
+            "start": "2026-10-01T05:15:10.0587336-07:00",
+            "end": "2026-10-01T05:15:17.2207753-07:00",
+            "pre_pct": [
+              2.62,
+              1.8,
+              1.01,
+              5.49,
+              2
+            ],
+            "window_pct": [
+              7.39,
+              5.46,
+              6.58,
+              7.92,
+              4.49,
+              1.77
+            ],
+            "window_mean_pct": 5.6,
+            "window_max_pct": 7.92,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1277.1378,
+          "total_ms": 2554.2756,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:19:33.7520197-07:00",
+            "end": "2026-10-01T05:19:40.9418122-07:00",
+            "pre_pct": [
+              1.8,
+              1.47,
+              4.47,
+              6.37,
+              5.28
+            ],
+            "window_pct": [
+              5.85,
+              7.54,
+              5.39,
+              8.82,
+              3.35,
+              3.23
+            ],
+            "window_mean_pct": 5.7,
+            "window_max_pct": 8.82,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1274.9976000000001,
+          "total_ms": 2549.9952000000003,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:23:57.5581076-07:00",
+            "end": "2026-10-01T05:24:04.6969663-07:00",
+            "pre_pct": [
+              2.89,
+              1.96,
+              2.62,
+              3.88,
+              0.88
+            ],
+            "window_pct": [
+              9.45,
+              5.49,
+              7.59,
+              6.46,
+              3.94,
+              2.23
+            ],
+            "window_mean_pct": 5.86,
+            "window_max_pct": 9.45,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1272.4703,
+          "total_ms": 2544.9406,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:28:47.1613957-07:00",
+            "end": "2026-10-01T05:28:54.3153368-07:00",
+            "pre_pct": [
+              2.9,
+              4.09,
+              6.34,
+              1.59,
+              4.18
+            ],
+            "window_pct": [
+              5.78,
+              9.23,
+              6.04,
+              7.9,
+              5.27,
+              3.32
+            ],
+            "window_mean_pct": 6.26,
+            "window_max_pct": 9.23,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 1269.46245,
+          "total_ms": 2538.9249,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:33:10.7557939-07:00",
+            "end": "2026-10-01T05:33:17.9154936-07:00",
+            "pre_pct": [
+              1.87,
+              1.87,
+              1.07,
+              4.91,
+              0.96
+            ],
+            "window_pct": [
+              7.22,
+              5.84,
+              7.55,
+              5.9,
+              3.67,
+              1.21
+            ],
+            "window_mean_pct": 5.23,
+            "window_max_pct": 7.55,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [
+        {
+          "round": 1,
+          "attempt": 1,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            3.09,
+            17.96,
+            13.35,
+            35.9,
+            25.08
+          ],
+          "intruders": []
+        },
+        {
+          "round": 1,
+          "attempt": 2,
+          "verdict": "discarded",
+          "reasons": [
+            "the timed window's mean load 16.19 % is at or over the threshold",
+            "two consecutive samples over the threshold"
+          ],
+          "pre_pct": [
+            14.19,
+            12.63,
+            14.87,
+            12.15,
+            11.45
+          ],
+          "window_mean_pct": 16.19,
+          "intruders": []
+        },
+        {
+          "round": 1,
+          "attempt": 3,
+          "verdict": "discarded",
+          "reasons": [
+            "the timed window's mean load 18.73 % is at or over the threshold",
+            "two consecutive samples over the threshold"
+          ],
+          "pre_pct": [
+            14.72,
+            13.86,
+            11.7,
+            12.2,
+            10.45
+          ],
+          "window_mean_pct": 18.73,
+          "intruders": []
+        },
+        {
+          "round": 1,
+          "attempt": 4,
+          "verdict": "not run: the pre-window was not quiet",
+          "reasons": [],
+          "pre_pct": [
+            15.45,
+            24.52,
+            15.76,
+            11.52,
+            13.56
+          ],
+          "intruders": []
+        }
+      ],
+      "counts_per_tick": {
+        "nodes": 51,
+        "tree_checks": {
+          "mean": 5327.3,
+          "max": 15198
+        },
+        "trees_built": {
+          "mean": 6.4,
+          "max": 8
+        },
+        "label_iterations": {
+          "mean": 2601,
+          "max": 2601
+        },
+        "label_linked_calls": {
+          "mean": 51.5,
+          "max": 53
+        },
+        "relink_pairs": {
+          "mean": 1275,
+          "max": 1275
+        },
+        "pair_loss_evaluations": {
+          "mean": 63.8,
+          "max": 64
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 288794,
+        "channel_at_end": {
+          "lost_to_error": 37061,
+          "max_hops": 2,
+          "unreachable": 0
+        }
+      }
+    },
+    {
+      "window": "steady",
+      "drones": 200,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200",
+      "warm_up_ticks": 3000,
+      "ticks": 300,
+      "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b",
+      "mean_tick_ms": {
+        "median": 8.935820333333332,
+        "min": 8.906743333333333,
+        "max": 9.045969000000001,
+        "n": 5,
+        "spread_pct_of_median": 1.5580625110300628
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 200,
+        "vehicles": 12,
+        "warm_up_ticks": 3000,
+        "ticks": 300,
+        "total_ms": 2680.7461,
+        "mean_tick_us": 8935.820333333331,
+        "final_digest": "4186244301dae989a9022f6b923533c824e6bad4ec13f86cf5ab4b4b2ae2cf5b"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 8978.465666666667,
+          "total_ms": 2693.5397000000003,
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:15:23.3444706-07:00",
+            "end": "2026-10-01T05:15:50.9660247-07:00",
+            "pre_pct": [
+              4.5,
+              1.97,
+              10.92,
+              1.7,
+              1.26
+            ],
+            "window_pct": [
+              6.56,
+              8.3,
+              6.25,
+              10.81,
+              7.76,
+              2.42
+            ],
+            "window_mean_pct": 7.02,
+            "window_max_pct": 10.81,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 9045.969000000001,
+          "total_ms": 2713.7907,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:19:47.0612323-07:00",
+            "end": "2026-10-01T05:20:14.6594578-07:00",
+            "pre_pct": [
+              2.96,
+              7.19,
+              3.05,
+              1.95,
+              2.23
+            ],
+            "window_pct": [
+              8.54,
+              18.11,
+              7.71,
+              7,
+              11.52,
+              3.91
+            ],
+            "window_mean_pct": 9.46,
+            "window_max_pct": 18.11,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 8924.072666666667,
+          "total_ms": 2677.2218,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:24:10.8130715-07:00",
+            "end": "2026-10-01T05:24:38.3950499-07:00",
+            "pre_pct": [
+              1.54,
+              1.56,
+              4.39,
+              2.46,
+              2.13
+            ],
+            "window_pct": [
+              5.6,
+              8.89,
+              7.05,
+              8.17,
+              4,
+              4.86
+            ],
+            "window_mean_pct": 6.43,
+            "window_max_pct": 8.89,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 8906.743333333334,
+          "total_ms": 2672.023,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:29:00.4314401-07:00",
+            "end": "2026-10-01T05:29:28.0284995-07:00",
+            "pre_pct": [
+              2.31,
+              2.38,
+              0.87,
+              0.47,
+              1.39
+            ],
+            "window_pct": [
+              7.86,
+              5.57,
+              10.77,
+              5.07,
+              6.72,
+              1.32
+            ],
+            "window_mean_pct": 6.22,
+            "window_max_pct": 10.77,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 8935.820333333331,
+          "total_ms": 2680.7461,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:33:24.0389850-07:00",
+            "end": "2026-10-01T05:33:51.6599326-07:00",
+            "pre_pct": [
+              4.38,
+              2.36,
+              1.1,
+              4.03,
+              2.79
+            ],
+            "window_pct": [
+              6.46,
+              9.34,
+              5.15,
+              9.34,
+              6.63,
+              2.78
+            ],
+            "window_mean_pct": 6.62,
+            "window_max_pct": 9.34,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [],
+      "counts_per_tick": {
+        "nodes": 201,
+        "tree_checks": {
+          "mean": 511317.2,
+          "max": 760182
+        },
+        "trees_built": {
+          "mean": 21.4,
+          "max": 24
+        },
+        "label_iterations": {
+          "mean": 40401,
+          "max": 40401
+        },
+        "label_linked_calls": {
+          "mean": 202.1,
+          "max": 204
+        },
+        "relink_pairs": {
+          "mean": 20100,
+          "max": 20100
+        },
+        "pair_loss_evaluations": {
+          "mean": 1005,
+          "max": 1005
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 2041805,
+        "channel_at_end": {
+          "lost_to_error": 64411,
+          "max_hops": 2,
+          "unreachable": 0
+        }
+      }
+    },
+    {
+      "window": "steady",
+      "drones": 500,
+      "command": "skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 100 --drones 500",
+      "warm_up_ticks": 3000,
+      "ticks": 100,
+      "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc",
+      "mean_tick_ms": {
+        "median": 47.784708,
+        "min": 47.573952000000006,
+        "max": 47.861914,
+        "n": 5,
+        "spread_pct_of_median": 0.6026237515148009
+      },
+      "median_run": {
+        "scenario": "Valley Watch (radio) — Valley of Fire, NV",
+        "drones": 500,
+        "vehicles": 12,
+        "warm_up_ticks": 3000,
+        "ticks": 100,
+        "total_ms": 4778.4708,
+        "mean_tick_us": 47784.708,
+        "final_digest": "e8b5071c26a22258646df40c30a6fc9bcc0b239d4566ebb504625fc63ab957cc"
+      },
+      "runs": [
+        {
+          "mean_tick_us": 47802.376,
+          "total_ms": 4780.2375999999995,
+          "guard": {
+            "round": 1,
+            "attempt": 1,
+            "start": "2026-10-01T05:15:57.0820042-07:00",
+            "end": "2026-10-01T05:17:55.7136493-07:00",
+            "pre_pct": [
+              1.43,
+              1.55,
+              1.8,
+              2.04,
+              1.83
+            ],
+            "window_pct": [
+              6.92,
+              5.26,
+              12.68,
+              6.53,
+              8.37,
+              6.53,
+              6.35,
+              0.61
+            ],
+            "window_mean_pct": 6.66,
+            "window_max_pct": 12.68,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 47677.992999999995,
+          "total_ms": 4767.7993,
+          "guard": {
+            "round": 2,
+            "attempt": 1,
+            "start": "2026-10-01T05:20:20.7792027-07:00",
+            "end": "2026-10-01T05:22:19.5040150-07:00",
+            "pre_pct": [
+              2,
+              1.87,
+              1.55,
+              1.7,
+              1.25
+            ],
+            "window_pct": [
+              5.48,
+              7.55,
+              4.95,
+              8.15,
+              6.63,
+              7.48,
+              6.05,
+              2.07
+            ],
+            "window_mean_pct": 6.05,
+            "window_max_pct": 8.15,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 47861.914,
+          "total_ms": 4786.1914,
+          "guard": {
+            "round": 3,
+            "attempt": 1,
+            "start": "2026-10-01T05:24:44.5178543-07:00",
+            "end": "2026-10-01T05:26:44.1343993-07:00",
+            "pre_pct": [
+              1.53,
+              3.2,
+              2.78,
+              2.08,
+              3.21
+            ],
+            "window_pct": [
+              7.65,
+              5.41,
+              9.08,
+              5.83,
+              9.84,
+              5.2,
+              1.66,
+              3.26
+            ],
+            "window_mean_pct": 5.99,
+            "window_max_pct": 9.84,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 47784.708,
+          "total_ms": 4778.4708,
+          "guard": {
+            "round": 4,
+            "attempt": 1,
+            "start": "2026-10-01T05:29:34.1409676-07:00",
+            "end": "2026-10-01T05:31:32.7233417-07:00",
+            "pre_pct": [
+              1.55,
+              0.85,
+              3.03,
+              4.57,
+              3.25
+            ],
+            "window_pct": [
+              8.79,
+              9.22,
+              5.39,
+              7.03,
+              5.93,
+              7,
+              5.32,
+              2.26
+            ],
+            "window_mean_pct": 6.37,
+            "window_max_pct": 9.22,
+            "intruders": []
+          }
+        },
+        {
+          "mean_tick_us": 47573.952000000005,
+          "total_ms": 4757.3952,
+          "guard": {
+            "round": 5,
+            "attempt": 1,
+            "start": "2026-10-01T05:33:57.7688815-07:00",
+            "end": "2026-10-01T05:35:56.4028383-07:00",
+            "pre_pct": [
+              2.52,
+              4.17,
+              1.86,
+              2.16,
+              2.6
+            ],
+            "window_pct": [
+              8.18,
+              7.85,
+              7.94,
+              8.3,
+              9.22,
+              5.73,
+              1.04,
+              2.94
+            ],
+            "window_mean_pct": 6.4,
+            "window_max_pct": 9.22,
+            "intruders": []
+          }
+        }
+      ],
+      "discarded": [],
+      "counts_per_tick": {
+        "nodes": 501,
+        "tree_checks": {
+          "mean": 6959591.4,
+          "max": 9705372
+        },
+        "trees_built": {
+          "mean": 51.5,
+          "max": 54
+        },
+        "label_iterations": {
+          "mean": 251001,
+          "max": 251001
+        },
+        "label_linked_calls": {
+          "mean": 502,
+          "max": 502
+        },
+        "relink_pairs": {
+          "mean": 125250,
+          "max": 125250
+        },
+        "pair_loss_evaluations": {
+          "mean": 6262.5,
+          "max": 6263
+        },
+        "grouping_memo_peak_entries": 0,
+        "silent_peak": 0,
+        "snapshot_bytes_at_end": 10589728,
+        "channel_at_end": {
+          "lost_to_error": 165387,
+          "max_hops": 2,
+          "unreachable": 0
+        }
+      }
+    }
+  ]
+}
