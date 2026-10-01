@@ -2907,9 +2907,10 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
 });
 
 test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21)", async ({ page }) => {
-  // About 16.6 s here at its slowest of three (15.3–16.6 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
-  // then a track's card, two drones' cards, each with a still window of about 2 s, and a jump in a paused scene.
-  test.setTimeout(onCi(ciTimeout(16_600)));
+  // About 18.2 s here at its slowest of three (17.6–18.2 s, one worker; 9.5–9.9 s before M1.5b Task 6): the load, one seek,
+  // then a track's card, two drones' cards, each with a still window of about 2 s, Space on a card button and the rail, a
+  // jump in a paused scene, then Space after a click on the rail and on the map, playing and pausing twice.
+  test.setTimeout(onCi(ciTimeout(18_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
