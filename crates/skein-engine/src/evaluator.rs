@@ -1331,6 +1331,23 @@ mod tests {
     }
 
     #[test]
+    fn ages_read_in_seconds_as_ticks_over_the_tick_rate_in_one_rounding() {
+        // 6 ticks is 0.6 s, not 6 × 0.1 = 0.6000000000000001.
+        let mut a = AgeCounts::default();
+        a.add(6);
+        let s = a.summary(DT);
+        assert_eq!(
+            (s.mean_s, s.p95_s, s.max_s),
+            (Some(0.6), Some(0.6), Some(0.6))
+        );
+        // The mean divides the sum by the samples times the tick rate at once: 5 ticks over 3
+        // samples is 5/30 s, the double nearest 1/6, not (5/3)/10, a double further from it.
+        let mut a = AgeCounts::default();
+        [1, 2, 2].iter().for_each(|&t| a.add(t));
+        assert_eq!(a.summary(DT).mean_s, Some(5.0 / 30.0));
+    }
+
+    #[test]
     fn past_the_cap_the_percentile_gives_way_to_a_count_of_the_samples_there() {
         // 95 fresh samples and 5 at or past the cap (5 %): the percentile is still reported.
         let mut a = AgeCounts::default();
