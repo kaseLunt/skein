@@ -93,6 +93,11 @@ async function selectCustodian(page: Page): Promise<void> {
 test('@capture a-five-seconds-1600: the five-second scene, T+05:10, at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
+  // "Which one is in trouble": none here, recorded as it is (OD26). Since custodians keep station with their vehicles (M2a,
+  // OD17a), every operator track is held, so no attention mark shows; the figure is short only by the vehicle no track
+  // stands for yet. The trouble scene moves to the contested world: Cut Off at its cut, with M2a's UI part.
+  await expect(page.getByTestId('custody')).toHaveText('11/12 held');
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 untracked');
   await shot(page, 'a-five-seconds-1600');
 });
 

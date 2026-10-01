@@ -112,9 +112,11 @@ async function selectDrone(page: Page, id: number): Promise<void> {
 
 test('@capture close-out: a custodian hovering at its observation point says so (#9)', async ({ page }) => {
   test.setTimeout(120_000);
-  // 03:48: D37 holds T15.0 from its observation point while the vehicle drives on.
+  // 03:48: D18 holds T1.19 from its observation point while the vehicle drives on. Since custodians
+  // keep station with their vehicles (M2a, OD17a), M1's D37 flies after its track here; D18 hovers
+  // at every 10th tick from 03:40 to 04:00 (the drone query, read in Node's WASM).
   await openAt(page, 2280);
-  await selectDrone(page, 37);
+  await selectDrone(page, 18);
   await expect(page.getByTestId('speed')).toHaveText('0 m/s · hovering at its observation point');
   await shot(page, 'close-out-speed');
 });
@@ -163,7 +165,8 @@ test('@capture close-out: a drawing under way when the run ends stops and says w
 
 test('@capture close-out: the WHY list puts the choice first and sets apart what another drone holds (#3)', async ({ page }) => {
   test.setTimeout(120_000);
-  // 03:48: D37 chose T15.0; T30.4 scored better, but D1 holds it.
+  // 03:48: D37 chose T1.13; its option on T39.0's second slot, which another drone holds, is set
+  // apart (under keep-station, M2a; M1's scene was T15.0 and T30.4).
   await openAt(page, 2280);
   await selectDrone(page, 37);
   await expect(page.getByTestId('alternatives').locator('li').first()).toHaveClass(/chosen/);
@@ -179,8 +182,8 @@ test('@capture close-out: the WHY list puts the choice first and sets apart what
 
 test('@capture close-out: the NIS shows its 95 % bound, shaded under the trace (#12)', async ({ page }) => {
   test.setTimeout(120_000);
-  // 03:48, D37 holding T15.0: played on at 1× for 8 s, before it hands over at 04:04, so the trace
-  // since the selection fills in.
+  // 03:48, D37 holding T1.13: played on at 1× for 8 s, so the trace since the selection fills in. It
+  // holds T1.13 to 04:10 at least (under keep-station, M2a; M1's D37 held T15.0 and handed over at 04:04).
   await openAt(page, 2280);
   await selectDrone(page, 37);
   await page.evaluate(() => {
@@ -193,7 +196,7 @@ test('@capture close-out: the NIS shows its 95 % bound, shaded under the trace (
   await page.waitForTimeout(600);
   console.log(`D37 ${await page.getByTestId('nis').innerText()} · ${await page.getByTestId('nis').getAttribute('title')}`);
   await page.screenshot({ path: join(OUT, 'close-out-nis-drone.png'), clip: (await page.getByTestId('panel').boundingBox())! });
-  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', origin: 15, seq: 0 }));
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', origin: 1, seq: 13 }));
   await expect(page.getByTestId('track-nis')).toContainText('95 % bound 5.99');
   await page.screenshot({ path: join(OUT, 'close-out-nis-track.png'), clip: (await page.getByTestId('panel').boundingBox())! });
 });

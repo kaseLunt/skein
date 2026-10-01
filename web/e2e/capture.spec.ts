@@ -223,11 +223,13 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-hud-truth.png'), clip: hud });
   console.log(`3100 truth: "${await page.getByTestId('custody').innerText()}"`);
   await page.keyboard.press('1');
-  // 4,200 has an unheld track: the figure short, in amber.
-  await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(4200));
+  // 2,600 has an unheld track, T1.22: the figure short, in amber. Since custodians keep station with
+  // their vehicles (M2a, OD17a) an unheld track is rare and brief, and 4,200, M1's scene, has none
+  // (OD26; docs/perf/m2a/unheld-scan.json).
+  await page.evaluate(() => (window as unknown as { __skeinStore: HudStore }).__skeinStore.getState().seek(2600));
   await page.waitForTimeout(800);
-  await page.screenshot({ path: join(OUT, 'valley-watch-4200-hud.png'), clip: hud });
-  console.log(`4200: "${await page.getByTestId('custody').innerText()}"`);
+  await page.screenshot({ path: join(OUT, 'valley-watch-2600-hud.png'), clip: hud });
+  console.log(`2600: "${await page.getByTestId('custody').innerText()}"`);
 
   // The figure falling short while it plays: find a tick where fewer tracks are held than the
   // frame before and fewer than the 12 declared, then play up to it at 1× and catch the one amber
@@ -686,13 +688,14 @@ async function captureLeader(page: Page, name: string): Promise<boolean> {
 test('@capture the labels: badges at the middle tier, the selected altitude, near-tier altitudes, a leader line', async ({ page }) => {
   test.setTimeout(180_000);
   mkdirSync(OUT, { recursive: true });
-  // Tick 4,200 has an unheld track: its label's alert line, magnified 2×.
-  await openAt(page, 4200);
-  await page.screenshot({ path: join(OUT, 'valley-watch-4200.png') });
+  // Tick 2,600 has an unheld track, T1.22 (2,596 to 2,604; 4,200, M1's scene, has none under
+  // keep-station, OD26): its label's alert line, magnified 2×.
+  await openAt(page, 2600);
+  await page.screenshot({ path: join(OUT, 'valley-watch-2600.png') });
   const unheld = await page.locator('.label:not([hidden])', { hasText: 'unheld' }).first().boundingBox();
   if (unheld) {
     const clip = { x: unheld.x - 60, y: unheld.y - 40, width: unheld.width + 120, height: unheld.height + 80 };
-    writeFileSync(join(OUT, 'valley-watch-4200-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
+    writeFileSync(join(OUT, 'valley-watch-2600-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));
   }
   await page.evaluate(async () => {
     await (window as unknown as { __skeinStore: CaptureStore }).__skeinStore.getState().seek(3100);
