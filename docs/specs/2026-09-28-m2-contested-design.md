@@ -149,8 +149,8 @@ scenario-overridable in a new `radio` section.
 **The mast is the station's antenna height, not a node:** the tether carries power and data
 (Elistair; Hoverfly with MPU5). The default is 90 m (Elistair Orion HL), where main §5.3 says "about
 100 m". `mast: { height_m, up_at_s }` puts the antenna at 2 m before `up_at_s` and at `height_m` after;
-without the section there is no mast. The height switches at once and the cache follows within 1 s;
-the climb is not modeled.
+without the section there is no mast. The height switches at once and the cache follows within one
+refresh (2 s, §3.4); the climb is not modeled.
 
 Share of Valley Watch's tile (the centres of its 100 m cells) with a closed two-way station link at
 124 dB, by the model's loss (`skein bench-links`; `station_coverage_on_valley_watch_is_the_specs_table`):
@@ -172,8 +172,9 @@ custodians in the station's radio shadow. The M2a demo is designed for that case
 
 **The link cache.** The nodes are the station (node 0) and drones 1..N; 51 nodes make 1,275 pairs,
 each caching its reciprocal path loss L. Pair k (fixed order) is recomputed when
-`(k + tick) mod 10 == 0`: a tenth of the pairs each tick, every pair once a second, all of them at
-`Sim::new`; L lags the geometry by ≤ 1 s (≤ 20 m of travel). **Range culling:** a pair whose FSPL
+`(k + tick) mod S == 0`, with the stagger S = `refresh_s` / 0.1 s = 20 (a 2 s refresh, lever 1 of
+§3.5): a twentieth of the pairs each tick, every pair every 2 s, all of them at `Sim::new`; L lags the
+geometry by ≤ 2 s (≤ 40 m of travel). **Range culling:** a pair whose FSPL
 alone exceeds L_max + 2 dB (the down threshold's loss, step 2) in its stronger direction skips the
 profile and caches FSPL; it is down either way, and interference only lowers the threshold. The cache (~1,300 × 16 bytes) and each directed pair's up
 state (for hysteresis) live in `SimState`, so snapshots, seek, digests and parity cover them;
@@ -221,6 +222,14 @@ the owner prefers cliff edges (*proposed*, D16). The knife-edge earns its place 
 changes connectivity: it costs the same (98 % of pairs have line of sight, so the binary test's early
 exit rarely fires), it grades margins at ridge edges, and a ground jammer reaches over crests at
 small ν.
+
+**Measured, and the lock** (`docs/perf/m2a/bench-links.json` and `bench-links-wasm.json`: Valley Watch
+at tick 3000, 51 nodes and 1,275 pairs, the median of five guarded runs each). The 10 m profile costs
+1.93 µs per pair native and 3.16 µs in Node's WASM: 0.402 ms per tick at a 1 s refresh in WASM, just
+over the bar, and 0.201 ms at 2 s. Lever 1 holds, so `refresh_s` is 2. Binary line of sight on the
+half-cell march costs 5.05 µs per pair native and 5.69 µs in WASM, the knife-edge on that march 6.63
+and 7.83 µs, and the 20 m profile 1.00 and 1.71 µs. No pair on Valley Watch's tile is culled, so
+lever 3 changes nothing there.
 
 ### 3.6 One model, three kinds of knowledge; tick order; simplifications
 
