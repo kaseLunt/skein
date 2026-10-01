@@ -14,5 +14,10 @@ serde.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 
+[features]
+# `StationBrain::clear_ledger`, a test hook: only skein-engine's dev-dependencies enable it, so no
+# build of the engine, the CLI or the WASM package carries it.
+test-hooks = []
+
 [lints]
 workspace = true

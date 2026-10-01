@@ -18,6 +18,8 @@ blake3.workspace = true
 [dev-dependencies]
 proptest.workspace = true
 criterion.workspace = true
+# The station's test hook (`StationBrain::clear_ledger`) for `the_ledger_is_bookkeeping_only`.
+skein-autonomy = { workspace = true, features = ["test-hooks"] }
 
 [lints]
 workspace = true

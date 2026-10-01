@@ -56,7 +56,11 @@ impl StationBrain {
         &self.ledger
     }
 
-    /// Test hook: the engine's `the_ledger_is_bookkeeping_only` clears it after every step.
+    /// Test hook: the engine's `the_ledger_is_bookkeeping_only` clears it after every step. It is
+    /// compiled only into tests (this crate's, or with the `test-hooks` feature, which only
+    /// skein-engine's dev-dependencies enable). Never call it on a seek or a branch: numbering
+    /// would restart, and numbers already shown would name other tracks.
+    #[cfg(any(test, feature = "test-hooks"))]
     #[doc(hidden)]
     pub fn clear_ledger(&mut self) {
         self.ledger = PictureLedger::default();
