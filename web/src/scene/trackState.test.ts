@@ -63,19 +63,75 @@ test('the attention mark: at once while unheld, while stale, while short with it
   expect([needsMark(false, false, false), needsMark(true, true, false), needsMark(true, false, true), needsMark(true, false, false)]).toEqual([true, true, true, false]);
 });
 
+/**
+ * `name` compared with anything, on either side (Task 2 re-review m-8): `<`, `<=`, `>`, `>=`, `==`, `===`, `!=`, `!==`, or a
+ * difference (a spaced `-`, as the formatter writes one), its operand a name, a member (`t.slots`, `t?.slots`) or an index
+ * read (`c.tracks[o + TRACK.slots]`). An arrow's `>` (`=>`) compares nothing, and `this.slots` is `labelSolver.ts`'s own
+ * field, no track's.
+ */
+function comparedWith(name: string): RegExp {
+  const op = String.raw`(?:<=?|(?<![=>])>=?|[=!]==?|(?<=\s)-(?=\s))`;
+  const self = String.raw`(?<!this\.)\b${name}\b`;
+  return new RegExp(String.raw`${op}\s*(?:[\w$]+[?!]?\.)*(?:[\w$]+\[[^\]\n]*?)?${self}|${self}\]?\s*${op}`);
+}
+
 test("no file compares an age with FRESH_S, or a count with a track's slots, but trackState.ts: one rule for every view (C3)", () => {
   const root = new URL('../', import.meta.url);
   const files = (dir: URL): URL[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
       d.isDirectory() ? files(new URL(`${d.name}/`, dir)) : /\.tsx?$/.test(d.name) && !d.name.endsWith('.test.ts') ? [new URL(d.name, dir)] : [],
     );
-  const compares = /[<>]=?\s*FRESH_S\b|\bFRESH_S\s*[<>]/;
+  const compares = comparedWith('FRESH_S');
   const hits = files(root).filter((f) => !f.pathname.endsWith('/scene/trackState.ts') && compares.test(readFileSync(f, 'utf8')));
   expect(hits.map((f) => f.pathname.split('/src/')[1])).toEqual([]);
   // Nor a count with a track's slots: short of its slots is `custodyClass`'s alone (Task 2 review m-6).
-  const againstSlots = /<=?\s*(?:\w+\.)*slots\b|\bslots\s*>/;
+  const againstSlots = comparedWith('slots');
   const custody = files(root).filter((f) => !f.pathname.endsWith('/scene/trackState.ts') && againstSlots.test(readFileSync(f, 'utf8')));
   expect(custody.map((f) => f.pathname.split('/src/')[1])).toEqual([]);
+});
+
+test("the scans catch a count against slots in every form, either side, and pass an arrow and the label solver's own field (Task 2 re-review m-8)", () => {
+  const slots = comparedWith('slots');
+  // Each a violation: the scan above fails on any of them written outside trackState.ts.
+  const caught = [
+    'n < t.slots',
+    'n <= slots',
+    'slots > n',
+    'slots >= n',
+    'n >= t.slots',
+    'n > slots',
+    'slots <= n',
+    'slots < n',
+    'n === t.slots',
+    'slots === n',
+    'n !== slots',
+    'slots != n',
+    'n == t.slots',
+    'slots - n > 0',
+    'n - t.slots < 0',
+    // The raw frame read, as `lists.ts` and `Symbols.tsx` take a track's slots.
+    'n < c.tracks[o + TRACK.slots]',
+    'c.tracks[o + TRACK.slots] >= n',
+    't?.slots > n',
+  ];
+  for (const form of caught) expect(slots.test(form), form).toBe(true);
+  // None a violation: `labelSolver.ts`'s own `slots` field, an arrow's `>`, an assignment, a call, a template, a class name.
+  const passed = [
+    'this.slots > n',
+    'n <= this.slots',
+    'if (k === key) return this.slots[mid];',
+    '(t) => t.slots',
+    'const slots = c.tracks[o + TRACK.slots];',
+    'out.tracks[o + TRACK.slots] = VIEW_SLOTS_UNKNOWN;',
+    "custodyClass(h, t.slots) === 'short'",
+    'slotsText(t.slots)',
+    '`${custody.length} of ${slots}`',
+    "'track-slots'",
+  ];
+  for (const form of passed) expect(slots.test(form), form).toBe(false);
+  // The age scan reads the same rule: `===` and a difference caught, an arrow and the wash's own constant passed.
+  const age = comparedWith('FRESH_S');
+  expect(['age === FRESH_S', 'FRESH_S - ageS > 0', 'ageS >= FRESH_S', '() => FRESH_S', 'ageS > COVERAGE_FRESH_S'].map((f) => age.test(f))).toEqual([true, true, true, false, false]);
 });
 
 /** The ages of T039, T040 and T041: 99 ticks, 100 ticks (each as the frame's f32 holds it), and past the step. */
