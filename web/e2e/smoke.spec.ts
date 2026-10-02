@@ -100,6 +100,8 @@ interface TestStore {
     setRate(ticksPerSecond: number): void;
     play(): void;
     pause(): void;
+    /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
+    showFootprint: boolean;
     toggleFootprint(): void;
   };
 }
@@ -3123,8 +3125,9 @@ test("the cards: a track is named by its station number in its label, its card a
   // about 2 s, Space on a card button and the rail, the track card (M1.5b Task 7), a jump in a paused scene, then Space after
   // a click on the rail and on the map, playing and pausing twice. The footprint's checks (M1.5b Task 9) add no wait of their
   // own (the outline lands with the query the summary waits for): 16.3–17.8 s with them, 16.7–17.5 s without, on a quiet
-  // machine, so the budget keeps the 20.4 s measured under load.
-  test.setTimeout(onCi(ciTimeout(20_400)));
+  // machine, so the budget keeps the 20.4 s measured under load. The final review's I-1 steps (a seek to the tick shown,
+  // `3` and `1` on Footprint, a seek to tick 1 and back) took it from 18.8–18.9 s (two runs) to 22.8–23.8 s (three), one worker.
+  test.setTimeout(onCi(ciTimeout(23_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -3180,6 +3183,29 @@ test("the cards: a track is named by its station number in its label, its card a
   await page.keyboard.press(' ');
   await expect(card.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'false', poll);
   expect(await playing()).toBe(false);
+  // A control that goes away under the focus hands it to the card's heading, never to the page (the final review's I-1):
+  // a seek drops the drone's query, so the card asks again ("asking…"), Show factors gone until the answer lands. The seek
+  // to the tick shown is what `[` or `]` does for an event that selects nothing, and keeps the tick for the steps below.
+  const factors = await card.getByTestId('show-factors').elementHandle();
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await expect.poll(() => factors!.evaluate((el) => el.isConnected), poll).toBe(false);
+  await expect(card.locator('.card-head h2')).toBeFocused(poll);
+  await expect(card.getByTestId('show-factors')).toBeVisible(poll);
+  await expect(card.locator('.card-head h2')).toBeFocused();
+  // Footprint under View as is `aria-disabled`, not disabled, so `3` keeps the focus on it; pressed there, it does nothing.
+  const footprint = card.getByTestId('show-footprint');
+  const shown = () => page.evaluate(() => window.__skeinStore.getState().showFootprint);
+  const before = await shown();
+  await footprint.focus();
+  await page.keyboard.press('3');
+  await expect(card.getByTestId('panel-lens')).toHaveText(`D${two[1]}'s own record`, poll);
+  await expect(footprint).toHaveAttribute('aria-disabled', 'true');
+  await expect(footprint).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await shown()).toBe(before);
+  await page.keyboard.press('1');
+  await expect(card.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
+  await expect(footprint).not.toHaveAttribute('aria-disabled', 'true');
   await page.getByRole('button', { name: 'Drones', exact: true }).focus();
   await page.keyboard.press(' ');
   await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'drones', poll);
@@ -3196,6 +3222,14 @@ test("the cards: a track is named by its station number in its label, its card a
   const filter = card.locator('[data-fact="Filter"] dd');
   await expect(filter).toHaveText(/^NIS (\d+\.\d|—) at D\d+ · 95 % bound 5\.99$/, poll);
   expect(await filter.evaluate((el) => el.getBoundingClientRect().height), 'the Filter fact on one 18 px line').toBeLessThan(19);
+  // A track card whose track is not in the picture at the time shown keeps its header and summary alone: a focused Center
+  // on goes with the rest, and the focus goes to the heading (I-1). At tick 1 the picture holds no track; then back.
+  await card.getByTestId('center-on').focus();
+  await page.evaluate(() => window.__skeinStore.getState().seek(1));
+  await expect(card.getByTestId('summary')).toHaveText(/^Not in the operator picture at the time shown/, poll);
+  await expect(card.locator('.card-head h2')).toBeFocused(poll);
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];

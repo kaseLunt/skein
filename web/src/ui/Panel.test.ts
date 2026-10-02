@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { cardList, headingTakesFocus, panelCaption } from './Panel';
+import { cardList, headingTakesFocus, panelCaption, rescuesFocus } from './Panel';
 
 describe("the panel's caption", () => {
   test('says whose knowledge the card shows, by lens: the drone its own record under View as alone, the operator picture else (M6; Task 6 review m-4)', () => {
@@ -28,6 +28,15 @@ describe("the panel's caption", () => {
     expect([at('slot', { fell: true, inCard: true }), at('right', { fell: true, inCard: true })]).toEqual([true, true]);
     // Never a focus the operator put elsewhere, nor one on the page from a press on the map, nor a desktop selection.
     expect([at('slot', { inCard: true }), at('right', { fell: true }), at('slot', { fell: true }), at('right', { selected: true }), at('right', { wasSlot: 'slot', fell: true })]).toEqual([false, false, false, false, false]);
+  });
+
+  test('the heading takes back a focus fallen from a control that went away while the card stayed, at either size; never one a press moved, one the control still holds, or one the closed card lost (final review I-1)', () => {
+    const at = (slot: 'right' | 'slot' | null, o: Partial<{ fell: boolean; gone: boolean; pressed: boolean }> = {}) => rescuesFocus({ slot, fell: true, gone: true, pressed: false, ...o });
+    // The drone card asking again after a seek, a track card whose track left the picture, a control turned disabled.
+    expect([at('right'), at('slot')]).toEqual([true, true]);
+    // The focus went elsewhere (the timeline, a row), the control still stands (a press on the map left it), a press moved
+    // the focus, or the card closed (Esc, back: `handBack` hands it on).
+    expect([at('right', { fell: false }), at('slot', { gone: false }), at('right', { pressed: true }), at(null)]).toEqual([false, false, false, false]);
   });
 
   test("a slot card steps through its own entity's list: a drone's the Drones list, a track's the Tracks list (review m-5)", () => {

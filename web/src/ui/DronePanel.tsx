@@ -267,14 +267,18 @@ export function DronePanel({ id }: { id: number }) {
         <button type="button" className="btn quiet" data-testid="center-on" aria-label={`Center on D${id}`} title={`Center the view on D${id} (F)`} onClick={() => flyTo({ kind: 'selection' })}>
           <CenterOnIcon /> Center on
         </button>
+        {/*
+         * Under View as `aria-disabled`, not disabled, as the timeline's Prev and Next are: `3` pressed with the focus here
+         * keeps it here, never dropping it to the page (the final review's I-1). Pressed so, it does nothing.
+         */}
         <button
           type="button"
           className="btn quiet"
           aria-pressed={showFootprint}
-          disabled={viewing}
+          aria-disabled={viewing}
           title={viewing ? 'Not drawn under View as: the stage shows the drone’s own coverage' : 'What its sensor could observe now'}
           data-testid="show-footprint"
-          onClick={toggleFootprint}
+          onClick={() => !viewing && toggleFootprint()}
         >
           Footprint
         </button>

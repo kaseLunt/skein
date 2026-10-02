@@ -62,6 +62,18 @@ export function headingTakesFocus(n: { slot: 'right' | 'slot'; wasSlot: 'right' 
   return (laptop && n.selected) || (n.fell && (n.inCard || (laptop && n.wasSlot !== 'slot')));
 }
 
+/**
+ * Whether the card's heading takes back a focus that a card control lost by going away while the card stayed, with no
+ * selection made, so `headingTakesFocus` was never asked (the final review's I-1): the drone card asking again after a seek,
+ * a track card whose track left the picture, a control turned disabled. It is `headingTakesFocus`'s rule for a focus fallen
+ * from the card. Asked a frame after the focus left: `slot` is the card's, null once it closed; `fell`, the focus is on the
+ * page; `gone`, the control that had it can no longer take it; `pressed`, a press moved it (on the map, which takes no
+ * focus), so it stays where the operator put it. Pure.
+ */
+export function rescuesFocus(n: { slot: 'right' | 'slot' | null; fell: boolean; gone: boolean; pressed: boolean }): boolean {
+  return n.slot !== null && n.gone && !n.pressed && headingTakesFocus({ slot: n.slot, wasSlot: n.slot, selected: false, fell: n.fell, inCard: true });
+}
+
 /** The list a card steps through with ↑ ↓ at the laptop (F3): its own entity's, Drones for a drone, Tracks for a track. */
 export function cardList(kind: Selection['kind']): ListPanel {
   return kind === 'drone' ? 'drones' : 'tracks';
@@ -69,6 +81,12 @@ export function cardList(kind: Selection['kind']): ListPanel {
 
 /** Whether `el` can take the focus now: still in the page, shown and enabled. */
 const focusable = (el: HTMLElement | null): el is HTMLElement => el !== null && el.isConnected && el.getClientRects().length > 0 && !el.matches(':disabled');
+
+/** Whether the focus is on the page itself: fallen from what had it, or never given. */
+const fellToPage = (): boolean => document.activeElement === null || document.activeElement === document.body;
+
+/** Give the heading of `card` the focus, scrolling nothing. */
+const focusHeading = (card: HTMLElement | null): void => card?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
 
 /**
  * Hand the focus back from a closed card (design §3.2 F3; R10; Task 6 review m-5), never to the page: to the control it was
@@ -78,7 +96,7 @@ const focusable = (el: HTMLElement | null): el is HTMLElement => el !== null && 
  * on the map): a focus elsewhere (the timeline's slider, a zoom button, a row) stays where the operator put it.
  */
 function handBack(key: string, listPanel: ListPanel | null): void {
-  const fell = document.activeElement === null || document.activeElement === document.body;
+  const fell = fellToPage();
   const row = document.querySelector<HTMLElement>(`[data-testid="list-slot"] .list-row[data-sel="${key}"]`);
   const rail = document.querySelector<HTMLElement>(`.tool-rail button[aria-label="${TITLES[listPanel ?? 'tracks']}"]`);
   const to = [opener.el, row, rail].find(focusable);
@@ -96,6 +114,9 @@ function handBack(key: string, listPanel: ListPanel | null): void {
  *   focus as the operator selects (never at a rename the store follows, review I-2); and ↑ ↓ Home End step through the
  *   card's own list, Drones for a drone and Tracks for a track (review m-5), as the open list's search filters it, selecting
  *   each and flying to it (F3).
+ * - At either size, a focused control that goes away while the card stays (the drone card asking again after a seek, a
+ *   track card whose track left the picture) hands the focus to the card's heading, never to the page (`rescuesFocus`; the
+ *   final review's I-1).
  */
 export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
   const selection = useStore((s) => s.selection);
@@ -118,9 +139,35 @@ export function Panel({ slot }: { slot: 'right' | 'slot' | null }) {
     const was = seen.current;
     seen.current = { seq: selectSeq, slot };
     if (key === null || slot === null) return;
-    const fell = document.activeElement === null || document.activeElement === document.body;
-    if (headingTakesFocus({ slot, wasSlot: was.slot, selected: selectSeq !== was.seq, fell, inCard: cardFocus.had })) aside.current?.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+    if (headingTakesFocus({ slot, wasSlot: was.slot, selected: selectSeq !== was.seq, fell: fellToPage(), inCard: cardFocus.had })) focusHeading(aside.current);
   }, [key, slot, selectSeq]);
+  // A focused control that goes away while the card stays (no selection, so the effect above does not run) hands the focus
+  // to the heading a frame on, as `rescuesFocus` says, never to the page (the final review's I-1). A press notes itself for
+  // the task it runs in, the one where it moves the focus. DOM only: it asks the canvas for no frame.
+  useEffect(() => {
+    const card = aside.current;
+    if (!card) return;
+    const press = { now: false };
+    const pressed = () => {
+      press.now = true;
+      setTimeout(() => (press.now = false));
+    };
+    const left = (e: FocusEvent) => {
+      if (e.relatedTarget !== null || !(e.target instanceof HTMLElement)) return;
+      const [from, byPress] = [e.target, press.now];
+      requestAnimationFrame(() => {
+        if (rescuesFocus({ slot: card.hidden ? null : slot, fell: fellToPage(), gone: !focusable(from), pressed: byPress })) focusHeading(card);
+      });
+    };
+    card.addEventListener('focusout', left);
+    document.addEventListener('pointerdown', pressed, true);
+    document.addEventListener('mousedown', pressed, true);
+    return () => {
+      card.removeEventListener('focusout', left);
+      document.removeEventListener('pointerdown', pressed, true);
+      document.removeEventListener('mousedown', pressed, true);
+    };
+  }, [slot]);
   // A closed card hands the focus back once the list it gave way to is back (this commit's), then nothing more.
   useEffect(() => {
     if (returnTo === null) return;

@@ -123,7 +123,8 @@ entities; the back control or Esc returns focus to the list at the same row. The
 *As built (M1.5b), focus:* Back returns focus to the list row; Esc and Close return it to the
 opener, else the row, else the rail. A rename re-focuses the new card's heading only when focus had
 fallen from the card, and focus never lands on `<body>` (`6b3e3ef`, `e963fc2`; the card's heading is
-the `h2`).
+the `h2`): a focused control that goes away while the card stays hands it to the `h2` (the final
+review's I-1).
 
 **What else changes:** the exercise name shortens to the scenario's name, the message rate moves into
 the fleet bar's tooltip, and the rates fold into one menu. Below 720 px tall, the timeline shrinks to
@@ -569,8 +570,11 @@ What M1.5b built where it differs from, or settles, the text above. Commits are 
 
 - **Focus order** (§3.2, §5). Back returns focus to the list row; Esc and Close return it to the
   opener, else the row, else the rail. A rename re-focuses the new card's heading only when focus
-  had fallen from the card. Focus never lands on `<body>`. After "Operator picture" it goes to the
-  card's `h2` (`6b3e3ef`, `220f2a0`, `e963fc2`).
+  had fallen from the card. Focus never lands on `<body>` unless a press puts it there (the map
+  takes no focus): a focused control that goes away while the card stays, as the drone card asks
+  again after a seek or a track card's track leaves the picture, hands the focus to the card's `h2`,
+  and Footprint under View as is `aria-disabled`, not disabled (the final review's I-1). After
+  "Operator picture" it goes to the card's `h2` (`6b3e3ef`, `220f2a0`, `e963fc2`).
 - **The card under View as** (§4.7, §5). A track card is the drone's own record: its caption reads
   "D12's own record", a track the drone does not hold reads "Not in D12's picture", and the priority
   action is replaced by a quiet "Operator picture" button that returns to the operator's lens. The
