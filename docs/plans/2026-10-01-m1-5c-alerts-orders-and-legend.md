@@ -4893,8 +4893,9 @@ search learns 2525's track-number forms beside the glossary that defines them (r
 - Modify: `web/src/state/{store.ts,store.test.ts}`, `web/src/scene/{pace.test.ts,Terrain.tsx,Roads.tsx,ContextTerrain.tsx,
   Links.tsx,TruthLens.tsx,Trails.tsx,terrainMaterial.ts,lineWidths.ts}`, `web/src/ui/{SlotPanel.tsx,ToolRail.tsx,
   ListPanel.tsx,Panel.test.ts,StageChrome.tsx,keys.ts,keys.test.ts,lists.ts,icons.tsx,search.ts,search.test.ts,app.css}`,
-  `web/src/fontCoverage.test.ts` (only if a glossary character is new to it), `web/e2e/smoke.spec.ts`. (`SymbolGlyph.tsx`
-  needs no edit: its `'truth'` and `'alert'` inks exist by now.)
+  `web/src/fontCoverage.test.ts` (only if a glossary character is new to it), `web/e2e/smoke.spec.ts`,
+  `web/e2e/capture-m1-5.spec.ts` (its `b-search` row check, Step 2). (`SymbolGlyph.tsx` needs no edit: its `'truth'` and
+  `'alert'` inks exist by now.)
 
 **Interfaces:**
 - Consumes: `LINK_STYLES`, `TRACK_STYLES`, `ERROR_LINE_STYLE`, `PENDING_DASH_PX`, `DR_STYLE` (Task 12), `LINE_PX`,
@@ -5208,6 +5209,11 @@ its `t` arm also takes the number whole:
 and `rowMatches`' doc comment names the forms (`TN:00039`, `TN 39`, `T39`) beside the others. (`T1` finds `T001` by its
 number, and still not `T012`: `t012` does not begin `t1`, and 12 is not 1.)
 
+`capture-m1-5.spec.ts`'s `b-search` capture (`:186–192`) types `T01` at T+05:10, when the numbers run T001 to T011, and
+expects every row's name to begin `T01`. `T01` now also finds T001 by its number, so its row check becomes
+`expect(name).toMatch(/^T(01|001$)/)` and its comment says why (T010 and T011 by their names, T001 by its number, 2525's
+`T1` form); its count check (`of 11`, fewer than 11) still holds at 3 of 11.
+
 Run: `cd web && npm run lint && npm run typecheck && npm test`
 Expected: PASS (the font-coverage test sees `σ`, `χ`, `²`, `·`, all covered).
 
@@ -5216,10 +5222,14 @@ Expected: PASS (the font-coverage test sees `σ`, `χ`, `²`, `·`, all covered)
 Extend **the three lenses: picture, truth with ghosts, and one drone's own knowledge**: its title gains `; Layers, the
 legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)`; in Picture it presses `l` and
 checks the groups `Basemap` and `Picture`; in Truth the `Truth` group too; it unchecks `Show Pairing line (custody)`, sees
-`layers.links` false in the store, and `framesSettled` returns (the canvas draws and stops); under View as the View-as
-group shows the coverage legend's words, and the stage's own legend (`coverage-legend`) still shows. Still under View as,
-with Layers open, the footprint row's checkbox reads `aria-disabled="true"` and a click on it leaves `showFootprint` as it
-was, and the page-wide View-as check the Lenses constraint names (its one place):
+`layers.links` false in the store, and `framesSettled` returns (the canvas draws and stops). Every Layers check in Picture
+and Truth runs before the test selects its drone. Under View as, after the test's existing View-as card checks, it presses
+`l` and expects the Layers panel shown: the test runs at Desktop Chrome's 1280 × 720, where the drone's card holds the list
+slot (`layout.ts:42`) and `App.tsx` renders no slot panel beside it, so `togglePanel` gives the slot back to Layers, and View
+as holds (`select` leaves the lens alone, `store.ts:400`). Then the View-as group shows the coverage legend's words, and the
+stage's own legend (`coverage-legend`) still shows. Still under View as, with Layers open, the footprint row's checkbox
+reads `aria-disabled="true"` and a click on it leaves `showFootprint` as it was, and the page-wide View-as check the Lenses
+constraint names (its one place):
 ```ts
   // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
   // regions included. The glossary's fixed examples (`T039`) are legend text, not a track's number, so its
