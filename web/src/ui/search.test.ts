@@ -10,6 +10,20 @@ test('a search finds a track by its number or an identity it held, a drone by it
   expect(rowMatches({ name: 'Ridge watch', number: null, ids: [] }, 'ridge W')).toBe(true);
 });
 
+test("a number typed with its T matches the names it begins, as `numberName` writes them; digits alone match either form (final review m-5)", () => {
+  const named = (number: number) => ({ name: `T${String(number).padStart(3, '0')}`, number, ids: [] });
+  const finds = (q: string) => [1, 12, 19, 39, 120, 1204].filter((n) => rowMatches(named(n), q));
+  // `T1` begins T120 and T1204, not T012 nor T001: the bare-number form no longer reaches past the T.
+  expect(finds('T1')).toEqual([120, 1204]);
+  expect(finds('T01')).toEqual([12, 19]);
+  expect(finds('T00')).toEqual([1]);
+  expect(finds('t039')).toEqual([39]);
+  // Digits alone match the padded name or the number itself: `39` finds T039, `1` T001, T012, T019, T120 and T1204.
+  expect(finds('39')).toEqual([39]);
+  expect(finds('1')).toEqual([1, 12, 19, 120, 1204]);
+  expect(finds('01')).toEqual([12, 19]);
+});
+
 test('a search keeps each group with the rows it finds, drops a group it empties, and an empty search keeps them all', () => {
   const row = (name: string, number: number): ListRow =>
     ({ key: `track:${number}`, name, number, ids: [{ origin: number, seq: 0 }] }) as unknown as ListRow;
