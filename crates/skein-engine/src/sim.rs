@@ -280,6 +280,21 @@ fn custody_class(custodians: u32, linked: bool, slots: u32) -> CustodyClass {
     }
 }
 
+/// Each operator track the custody links reach (`links`: each link's track, and whether its drone is handing it over, as
+/// `custody_holders` gives them): its custodians, and that a link reaches it. A drone handing over links the track but is
+/// no custodian (`custody_class`); a track no link reaches is not in the map. The one place the count is written.
+fn custody_counts(
+    links: impl IntoIterator<Item = (TrackId, bool)>,
+) -> BTreeMap<TrackId, (u32, bool)> {
+    let mut counts: BTreeMap<TrackId, (u32, bool)> = BTreeMap::new();
+    for (id, handover) in links {
+        let l = counts.entry(id).or_insert((0, false));
+        l.0 += u32::from(!handover);
+        l.1 = true;
+    }
+    counts
+}
+
 /// A numbered track's conditions at the end of a tick: what the next tick's transition events compare with (C1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct TrackCondition {
@@ -986,12 +1001,10 @@ impl Sim {
     /// reached `TRACK_STALE_S`, counted in whole ticks.
     fn track_conditions(&self) -> BTreeMap<u32, TrackCondition> {
         // Per operator track: its custodians, and whether any link (a handover included) reaches it.
-        let mut links: BTreeMap<TrackId, (u32, bool)> = BTreeMap::new();
-        for (_, id, handover) in self.custody_holders() {
-            let l = links.entry(id).or_insert((0, false));
-            l.0 += u32::from(!handover);
-            l.1 = true;
-        }
+        let links = custody_counts(
+            self.custody_holders()
+                .map(|(_, id, handover)| (id, handover)),
+        );
         let (intent, ledger) = (self.state.station.intent(), self.state.station.ledger());
         let custody = &self.bundle().scenario.custody;
         let stale_ticks = TrackingParams::ticks(TRACK_STALE_S, DT);
@@ -2380,6 +2393,23 @@ mod tests {
             duplicate_of(last, coasted, &tie, 1300).map(|n| n.number),
             Some(4)
         );
+    }
+
+    #[test]
+    fn custodians_are_counted_per_track_and_a_drone_handing_over_links_without_counting() {
+        let t = |seq| TrackId { origin: 1, seq };
+        // Custody links only (two custodians); a handover alone; a custodian and a handover; a track no link reaches.
+        let counts = custody_counts([
+            (t(1), false),
+            (t(2), true),
+            (t(3), false),
+            (t(1), false),
+            (t(3), true),
+        ]);
+        assert_eq!(counts.get(&t(1)), Some(&(2, true)));
+        assert_eq!(counts.get(&t(2)), Some(&(0, true)));
+        assert_eq!(counts.get(&t(3)), Some(&(1, true)));
+        assert_eq!(counts.get(&t(4)), None);
     }
 
     #[test]
