@@ -58,9 +58,8 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
 
 ## Global Constraints
 
-- **Repository.** The worktree `C:\Users\kasel\source\repos\skein-m15c`, branch `m1-5c-alerts`, cut from `e3eb553` (M1.5b's
-  PR #8 head) while #8's CI runs; `main` is merged in once #8 lands. The main checkout, `C:\Users\kasel\source\repos\skein`,
-  holds M1.5b's branch: never edit, build or run a server there. Git Bash, LF line endings.
+- **Repository.** `C:\Users\kasel\source\repos\skein`, branch `m1-5c-alerts`, cut from `e3eb553` (M1.5b's PR #8 head) and
+  merged with `main` once #8 landed (`0c11778`, main at `3684c3e`). Git Bash, LF line endings.
 - **Content boundary** (`CLAUDE.md`). Sensing, tracking, comms, coordination and supervision only.
   - No 2525 hostile, suspect, joker or faker frame, the diamond included, on the map or in the chrome: the Attention icon
     is a triangle (ruling 6), and the diamond leaves the system.
