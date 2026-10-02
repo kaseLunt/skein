@@ -4,6 +4,7 @@ pub mod channel;
 pub mod evaluator;
 pub mod frame;
 pub mod handoff;
+pub mod interference;
 pub mod kinematics;
 pub mod links;
 pub mod query;
