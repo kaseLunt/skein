@@ -122,6 +122,9 @@ pub struct ViewConfig {
     pub search: CellGrid,
     pub sensor: SensorLimits,
     pub custody: CustodyView,
+    /// A custody option's line-of-sight forecast horizon, s (`CustodyParams::horizon_s`): WHY's
+    /// visibility factor covers it, and the drone card's summary says so.
+    pub forecast_s: f64,
 }
 
 /// The evaluator's custody test, which the Truth lens puts in words: a track holds a vehicle
@@ -147,6 +150,7 @@ impl Sim {
                 rule: CUSTODY_RULE,
                 gate_sigma: CUSTODY_GATE.sqrt(),
             },
+            forecast_s: self.bundle().scenario.custody.horizon_s,
         }
     }
 
@@ -369,6 +373,7 @@ mod tests {
         bundle.scenario.search.cell_m = 200.0;
         bundle.scenario.sensor.max_range_m = 1200.0;
         bundle.scenario.sensor.min_depression_deg = 12.5;
+        bundle.scenario.custody.horizon_s = 16.0;
         let s = Sim::new(Arc::new(bundle), 1);
         let c = s.view_config();
         assert_eq!(c.search, s.mission().grid);
@@ -389,6 +394,8 @@ mod tests {
                 "sensor": { "max_range_m": 1200.0, "min_depression_deg": 12.5, "vehicle_height_m": 2.0 },
                 // The evaluator's custody rule and gate, which the Truth lens words.
                 "custody": { "rule": { "MaxAge": { "max_age_s": 5.0 } }, "gate_sigma": 3.0 },
+                // The custody forecast horizon, which the drone card's summary names.
+                "forecast_s": 16.0,
             })
         );
     }

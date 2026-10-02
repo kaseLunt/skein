@@ -7,9 +7,18 @@ describe("an engine refusal in the operator's words: no ticks, no input or field
     expect(RUN_ENDED).toBe('the run has ended, so nothing more can be applied');
   });
 
-  test('a track the operator picture no longer holds', () => {
+  test("a track the operator picture no longer holds, by its own identity when no name is given: never the engine's T name", () => {
     expect(refusalText('invalid operator input: SetTrackPriority.track T999.999 is not in the operator picture; it may have been renamed or dropped')).toBe(
-      'T999.999 is not in the operator picture; it may have been renamed or dropped',
+      'D999·#999 is not in the operator picture; it may have been renamed or dropped',
+    );
+  });
+
+  test('a priority refusal names the track as the operator does (F38)', () => {
+    expect(refusalText('SetTrackPriority.track T12.3 is not in the operator picture; it may have been renamed or dropped', 'T039')).toBe(
+      'T039 is not in the operator picture; it may have been renamed or dropped',
+    );
+    expect(refusalText('invalid operator input: SetTrackPriority.track T12.3 is not in the operator picture; it may have been renamed or dropped', 'D12·#3')).toBe(
+      'D12·#3 is not in the operator picture; it may have been renamed or dropped',
     );
   });
 
@@ -35,7 +44,8 @@ describe("an engine refusal in the operator's words: no ticks, no input or field
       'AddWatchArea.name must not be empty',
       'SetPatrolArea needs a finite center and a finite, positive radius',
       'input scheduled for tick 90, but the simulation is already at tick 100',
-    ].map(refusalText);
-    expect(words.filter((w) => /\btick\b|SetTrackPriority|AddWatchArea|SetPatrolArea|operator input/.test(w))).toEqual([]);
+    ].map((m) => refusalText(m));
+    // Nor the engine's name for a track (F38).
+    expect(words.filter((w) => /\btick\b|SetTrackPriority|AddWatchArea|SetPatrolArea|operator input|\bT\d+\.\d+/.test(w))).toEqual([]);
   });
 });

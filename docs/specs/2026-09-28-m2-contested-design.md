@@ -802,7 +802,8 @@ positions enters any view.
 | `RelayPlan` | `LocalView`, via messages | M2d | Station-authored content |
 
 **Tests.** The M1c poison tests extend to the new layers: under Picture, poisoning the drone truth
-layer, the true links, the jammer layer and the exercise list changes nothing drawn. The named
+layer, the true links, the jammer layer and the exercise list changes nothing drawn, no trail and no
+list row (from M1.5). The named
 exception narrows to the selected drone's footprint and panel, and only while it is heard; a new
 poison case selects a silent drone, poisons its query and asserts that Picture draws nothing from it
 (D12). No view type can hold a jammer or an exercise input: their types live in `skein-engine`, which
@@ -824,7 +825,9 @@ M2a–M2c for leaks past `LocalView`.
   - **Channel:** the link cache and each directed pair's up state, jammer losses, neighbor tables,
     sequence counters, jammers and their schedules, component labels, and in-flight messages.
   - **Holders:** the re-send backoff state (burst ticks heard).
-  - **Station:** the interference grid, plus the relay-planning state:
+  - **Station:** from M1.5, the ledger of track numbers, last measured positions and trails (M2b's
+    identity changes keep the numbers: a merge keeps the older one, with its history); the
+    interference grid, plus the relay-planning state:
     - the current and previous groupings' member sets and group ids, and the group-id and task-id
       counters;
     - each task (`id`, `slot`, group, members, point) with its creation and last-claim ticks;
@@ -839,8 +842,9 @@ M2a–M2c for leaks past `LocalView`.
   their attribution) live in `Evaluator`, which is already part of `SimState`. The single-linkage
   prediction cache is a pure function of the last reported positions and is recomputed after a
   restore.
-  `SNAPSHOT_FORMAT` rises with each layout change (5 after M1d). Footprints and display events are
-  presentation, recomputed after a restore.
+  `SNAPSHOT_FORMAT` rises with each layout change (7 after M1.5b and the M2a engine; see
+  Coordination with M1.5). Footprints and display events are presentation, recomputed after a
+  restore.
 - **Parity** (never loosened): every new scenario at full length; Valley Watch (contested) with the
   jammer on and exercise inputs; snapshot resume taken while a jammer is on and a group is cut off.
 - **Review:** cross-model review of the channel (M2a) and the identity changes (M2b), per main §11.

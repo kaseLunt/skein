@@ -1,23 +1,41 @@
 import { type SkeinState, runEnded } from '../state/store';
 import { alphaAt } from '../transport/frame';
+import { PULSE_MS } from '../ui/rates';
 
 /*
  * When the canvas draws (Task 8b, CD1): at once for a change the store makes to what it shows (`drawnChange`), and frame
  * after frame while anything moves (`keepRendering`). The render pacer applies both (`RenderPacer`).
  */
 
-/** What decides whether the canvas keeps drawing: the store's playback, its seek and its two newest frames. */
-export type PaceState = Pick<SkeinState, 'playing' | 'seekTo' | 'prevAt' | 'currAt' | 'curr' | 'session'>;
+/** What decides whether the canvas keeps drawing: the store's playback, its seek, its two newest frames and a jump's pulse. */
+export type PaceState = Pick<SkeinState, 'playing' | 'seekTo' | 'prevAt' | 'currAt' | 'curr' | 'session' | 'named'>;
+
+/** Whether a jump's pulse (`named`) still runs at `now`, the display frame's time (`frameCache.at`): `PULSE_MS` from its start. */
+export function pulsing(named: SkeinState['named'], now: number): boolean {
+  return named !== null && now - named.at < PULSE_MS;
+}
+
+/**
+ * Where a jump's pulse stands at `now`, on the clock `pulsing` reads: 0 at its start, 1 once it ends or with no drone
+ * named, when no ring is drawn (`writeSymbols`); and 1 throughout under reduced motion (`reduced`, design §4.12), where the
+ * named drones' labels alone show.
+ */
+export function pulsePhase(named: SkeinState['named'], now: number, reduced: boolean): number {
+  if (named === null || reduced) return 1;
+  const t = (now - named.at) / PULSE_MS;
+  return t >= 1 ? 1 : Math.max(0, t);
+}
 
 /**
  * Whether the canvas draws another frame after one drawn for the time `now` (`performance.now()`, the display frame's):
  * while the run plays (short of its end, where it moves nothing), while a seek settles (its previews arrive, and its
- * status is chrome the labels keep clear of), while the camera switches modes (`moving`), and until the newest frame
- * shows whole (`alphaAt` reaches 1). So interpolation runs through the last span after a pause, where the §8.2 probe
- * reads engine state to screen.
+ * status is chrome the labels keep clear of), while the camera moves (`moving`: a switch between the modes or a fly), until
+ * the newest frame shows whole (`alphaAt` reaches 1), and while a jump's pulse runs (`pulsing`), unless motion is reduced
+ * (`motion` false: the pulse then draws nothing, design §4.12). So interpolation runs through the last span after a pause,
+ * where the §8.2 probe reads engine state to screen, and the frame after a pulse ends draws it gone.
  */
-export function keepRendering(s: PaceState, moving: boolean, now: number): boolean {
-  return (s.playing && !runEnded(s)) || s.seekTo !== null || moving || alphaAt(now, s.prevAt, s.currAt) < 1;
+export function keepRendering(s: PaceState, moving: boolean, now: number, motion = true): boolean {
+  return (s.playing && !runEnded(s)) || s.seekTo !== null || moving || alphaAt(now, s.prevAt, s.currAt) < 1 || (motion && pulsing(s.named, now));
 }
 
 /**
@@ -40,6 +58,18 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   'seeks',
   'landed',
   'seekSince',
+  // The operator's selections counted (M1.5b Task 3): read by the off-screen chevron alone, and `select` changes the
+  // selection, which is drawn, with it.
+  'selectSeq',
+  // The list slot's panel and its search (M1.5b Task 4; H3): read by the list, the tool rail, the frame's layout and
+  // `keys.ts`. A panel that opens or closes moves the visible stage, which asks its own frame (`publishStage`).
+  'listPanel',
+  'listQuery',
+  // Whether a card's WHY shows its math (M1.5b Task 6; H3, R14): the card draws it, the canvas and the labels do not.
+  'factorsOpen',
+  // Where a closed card hands the keyboard's focus back (M1.5b Task 7; H3, R10): read by the panel alone. `closeCard`
+  // changes the selection, which is drawn, with it; a row the focus lands on rings its entity through `hover`, drawn.
+  'returnTo',
 ]);
 
 /**

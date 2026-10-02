@@ -2,12 +2,15 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { Selection } from '../state/store';
+import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
+import { sceneStats } from './sceneStats';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
-import { cellOf, droneCell, trackCell } from './symbolGeometry';
+import { BOX_PX, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 
@@ -63,12 +66,13 @@ function focusOn(c: FrameCache, selection: Selection | null) {
 const count = (kind: number) => Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === kind).length;
 
 describe('writeSymbols', () => {
-  test('the buffer holds the worst case: every ghost, the station, every drone with its foot, every track and a selection', () => {
+  test("the buffer holds the worst case: every ghost, the station, every drone with its foot, every track, a selection, a hover and a jump's pulses", () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
     const c = fullFrame();
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }));
-    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2);
+    const named = Array.from({ length: MAX_NAMED }, (_, i) => i + 1);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included.
     expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES]);
@@ -138,6 +142,7 @@ describe('writeSymbols', () => {
       c.tracks[o + TRACK.seq] = i + 1;
       c.tracks[o + TRACK.age] = 3 + 10 * i;
       c.tracks[o + TRACK.high] = i;
+      c.tracks[o + TRACK.number] = 39 + i;
     }
     // Drone 1 holds track 1.1.
     c.links = new Float32Array([1, 1, 1, 0]);
@@ -153,11 +158,68 @@ describe('writeSymbols', () => {
     const t2 = at(MARK.track, 1, 2);
     expect([marks.state[t1], marks.value[t1], marks.cell[t1]]).toEqual([TRACK_HELD, 3, trackCell(true, false, false)]);
     expect([marks.state[t2], marks.value[t2], marks.cell[t2]]).toEqual([TRACK_HIGH, 13, trackCell(false, true, true)]);
+    // Each track's station number, which names its label (F38); every other mark carries none.
+    expect([marks.num[t1], marks.num[t2]]).toEqual([39, 40]);
     const d1 = at(MARK.drone, 1);
     const d2 = at(MARK.drone, 2);
     expect([marks.state[d1], marks.value[d1], marks.cell[d1]]).toEqual([3, 310, droneCell('custody')]);
     expect([marks.state[d2], marks.value[d2], marks.cell[d2]]).toEqual([2, 309, droneCell('search')]);
     expect(marks.cell[at(MARK.station, 0)]).toBe(cellOf('ground-station'));
+    expect([marks.num[d1], marks.num[d2], marks.num[at(MARK.station, 0)]]).toEqual([0, 0, 0]);
+  });
+
+  test("a list row's hover rings its entity in the control neutral, and adds nothing to the selection's own ring (R8)", () => {
+    const c = fullFrame();
+    const s = newSymbolScratch();
+    const run = (selection: Selection | null, hover: Selection | null) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, selection), hover);
+      return w;
+    };
+    const none = run(null, null).finish();
+    const w = run(null, { kind: 'drone', id: 7 });
+    expect(w.finish()).toBe(none + 1);
+    expect([w.cell.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(s.control.r)]);
+    expect(run({ kind: 'drone', id: 7 }, { kind: 'drone', id: 7 }).finish()).toBe(none + 2);
+  });
+
+  test('a drone a jump names pulses once: a friendly ring growing and fading, and none once the pulse is over (F34)', () => {
+    const c = fullFrame();
+    const s = newSymbolScratch();
+    const run = (phase: number, named: number[] = [3, 4]) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null), null, named, phase);
+      return w;
+    };
+    const none = run(1).finish();
+    const drawn = sceneStats.pulsesDrawn;
+    const w = run(0.5);
+    expect(w.finish()).toBe(none + 2);
+    // Halfway: 1.4 × the symbol's box, at half strength, in the friendly blue; unrecorded in the marks (no pick, no label).
+    expect([w.cell.getX(none), w.size.getX(none), w.alpha.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(BOX_PX * 1.4), 0.5, Math.fround(s.friendly.r)]);
+    expect([w.anchor.getX(none), w.anchor.getY(none)]).toEqual([2, 500]);
+    // At its start the ring is the symbol's own size at full strength; every ring drawn is counted, never reset.
+    const start = run(0);
+    expect([start.size.getX(none), start.alpha.getX(none)]).toEqual([BOX_PX, 1]);
+    expect(sceneStats.pulsesDrawn - drawn).toBe(4);
+    // A drone the frame does not hold (under View as, any but the viewed one) draws none.
+    expect(run(0.5, [3, MAX_DRONES + 5]).finish()).toBe(none + 1);
+    expect(run(0.5, []).finish()).toBe(none);
+    // Unrecorded, on a frame far from the marks' capacity, where a recorded ring would show (review m3).
+    const small = newFrameCache();
+    small.droneCount = 2;
+    small.fleetCount = 2;
+    for (let i = 0; i < 2; i++) small.fleet[i * FLEET_STRIDE + FLEET.id] = i + 1;
+    const marked = (phase: number) => {
+      const v = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      v.begin(camera(false), 800, 600);
+      writeSymbols(v, small, s, { x: 0, y: 0, z: 0 }, focusOn(small, null), null, [1, 2], phase);
+      return [v.finish(), marks.count];
+    };
+    const [count1, marks1] = marked(1);
+    expect(marked(0.5)).toEqual([count1 + 2, marks1]);
   });
 
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {
@@ -184,8 +246,9 @@ describe('writeSymbols', () => {
       c.tracks[i * TRACK_STRIDE + TRACK.origin] = 1;
       c.tracks[i * TRACK_STRIDE + TRACK.seq] = i + 1;
       c.tracks[i * TRACK_STRIDE + TRACK.e] = 100 * i;
+      c.tracks[i * TRACK_STRIDE + TRACK.number] = 11 + i;
     }
-    // Drone 1 holds track 1.1, drone 2 hands it over; drone 3 holds track 1.2.
+    // Drone 1 holds track 1.1 (T011), drone 2 hands it over; drone 3 holds track 1.2 (T012).
     c.links = new Float32Array([1, 1, 1, 0, 2, 1, 1, 1, 3, 1, 2, 0]);
     /** Each marked symbol's opacity. Looking straight down no foot is drawn, so symbol k is mark k. */
     const alphas = (selection: Selection | null) => {
@@ -196,16 +259,16 @@ describe('writeSymbols', () => {
       const out: Record<string, number> = {};
       for (let i = 0; i < marks.count; i++) {
         const kind = marks.kind[i];
-        const name = kind === MARK.station ? 'station' : kind === MARK.drone ? `D${marks.a[i]}` : `T${marks.a[i]}.${marks.b[i]}`;
+        const name = kind === MARK.station ? 'station' : kind === MARK.drone ? `D${marks.a[i]}` : numberName(marks.num[i]);
         out[name] = w.alpha.getX(i);
       }
       return out;
     };
     // The alpha attribute holds 32-bit floats.
     const dim = Math.fround(DIM);
-    expect(alphas(null)).toEqual({ station: 1, 'T1.1': 1, 'T1.2': 1, D1: 1, D2: 1, D3: 1 });
-    expect(alphas({ kind: 'drone', id: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: dim, D3: dim });
+    expect(alphas(null)).toEqual({ station: 1, T011: 1, T012: 1, D1: 1, D2: 1, D3: 1 });
+    expect(alphas({ kind: 'drone', id: 1 })).toEqual({ station: dim, T011: 1, T012: dim, D1: 1, D2: dim, D3: dim });
     // A selected track: every drone linked to it, the one handing over included.
-    expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, 'T1.1': 1, 'T1.2': dim, D1: 1, D2: 1, D3: dim });
+    expect(alphas({ kind: 'track', origin: 1, seq: 1 })).toEqual({ station: dim, T011: 1, T012: dim, D1: 1, D2: 1, D3: dim });
   });
 });

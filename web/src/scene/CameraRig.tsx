@@ -1,9 +1,11 @@
 import { type Camera, type RootState, useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo } from 'react';
+import { Vector3 } from 'three';
 import type * as THREE from 'three';
 import type { MapControls } from 'three/examples/jsm/controls/MapControls.js';
 import type { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { type ViewMode, useStore } from '../state/store';
+import { FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { stageBounds } from '../ui/layout';
 import {
@@ -30,9 +32,13 @@ import {
   stageCameras,
   standardLens,
 } from './cameraMath';
-import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls } from './controls';
+import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls, whenMoved } from './controls';
 import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
+import { requestFrame } from './demand';
+import { FLY_MS, type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, scaleAt, stageTarget } from './flight';
+import { findFleet, frameCache } from './frameCache';
+import { findTrack } from './linkSegments';
 
 /** Map → 3D is an arrival; 3D → map a soft return (design direction §8). */
 const TO_3D_MS = 500;
@@ -59,8 +65,45 @@ export const view = {
   footprint: new Float64Array(16),
 };
 
-function reducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/** The camera move asked for (`asked`, begun on the next frame), and the one running. Never React state. */
+export const flight = {
+  asked: null as FlyGoal | null,
+  goal: null as FlyGoal | null,
+  start: 0,
+  ms: 0,
+  /** Where the camera looked (its focus, and the focus's level), and its scale, when the move began. */
+  fromE: 0,
+  fromN: 0,
+  fromU: 0,
+  fromMpp: 1,
+  toMpp: 1,
+  /** A zoom's or a fit's point, fixed at its start: the ground under the inset centre at the focus's level, or the tile's centre. */
+  pointE: 0,
+  pointN: 0,
+  pointU: 0,
+  /** When the latest move ended (`performance.now()`), for the tests. */
+  doneAt: 0,
+};
+
+/** Fly the camera (design §5, F35; F16): the move begins on the next frame (asked for, paused or not), and a hand on the map stops it. */
+export function flyTo(goal: FlyGoal): void {
+  flight.asked = goal;
+  requestFrame();
+}
+
+/** Whether a move is asked for or running: the render-on-demand rule keeps frames coming meanwhile. */
+export function flying(): boolean {
+  return flight.asked !== null || flight.goal !== null;
+}
+
+/** The reduced-motion media query, made at its first read; null where there is no window (the unit tests). */
+let motionQuery: MediaQueryList | null | undefined;
+
+/** Whether the operator asked for reduced motion: every camera move then cuts (design §4.12), and a jump's pulse is not drawn. */
+export function reducedMotion(): boolean {
+  // One live query, asked once: the render pacer reads it every frame (`keepRendering`), and its answer follows the setting.
+  if (motionQuery === undefined) motionQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  return motionQuery?.matches ?? false;
 }
 
 /**
@@ -86,6 +129,50 @@ function begin(move: Move, end: ViewMode, share: number): void {
   move.ease = end === '3d' ? easeOutQuart : easeInOutCubic;
   move.ms = reducedMotion() ? 0 : (end === '3d' ? TO_3D_MS : TO_MAP_MS) * share;
 }
+
+/** The rig's cameras, controls and moves, made once per mount: the frame loop reads everything from here. */
+function newRig() {
+  const { ortho, persp } = stageCameras();
+  // Both frustums follow the stage in the frame loop, through `frameStage`; r3f keeps its hands off.
+  for (const camera of [ortho, persp] as Camera[]) camera.manual = true;
+  return {
+    ortho,
+    persp,
+    map: null as MapControls | null,
+    orbit: null as OrbitControls | null,
+    /** The tile the controls were built for. */
+    tile: null as Tile | null,
+    /** The mode on screen once no transition runs; null until the first frame frames the tile. */
+    shown: null as ViewMode | null,
+    /** The stage size the frustums were last fitted to. */
+    width: 0,
+    height: 0,
+    transition: {
+      running: false,
+      mpp: 1,
+      start: 0,
+      ms: 0,
+      ease: easeOutQuart,
+      end: 'map',
+      from: newPose(),
+      to: newPose(),
+    } as Move,
+    /** The pose on screen during a transition, and the first framing. */
+    pose: newPose(),
+    /** Where the map stands when a switch to 3D starts. */
+    scratch: newPose(),
+    /** The context ring's square: the map never shows past it (R5). */
+    ring: null as Square | null,
+    /** The farthest zoom-out, m per px, for the stage size the frustums were last fitted to. */
+    maxMpp: Infinity,
+    clamp: { scale: 1, de: 0, dn: 0 },
+    /** The lowest and highest ground the map shows, m: the tile's, and the ring's once it has loaded. */
+    low: 0,
+    high: 0,
+  };
+}
+
+type Rig = ReturnType<typeof newRig>;
 
 /** The pose `controls` hold, `distance` from their target, into `out`. */
 function poseOf(out: Pose, controls: OrbitControls, distance: number): Pose {
@@ -115,46 +202,7 @@ export function CameraRig({ session }: { session: SessionInfo }) {
   const gl = useThree((s) => s.gl);
   const set = useThree((s) => s.set);
   const invalidate = useThree((s) => s.invalidate);
-  const rig = useMemo(() => {
-    const { ortho, persp } = stageCameras();
-    // Both frustums follow the stage in the frame loop, through `frameStage`; r3f keeps its hands off.
-    for (const camera of [ortho, persp] as Camera[]) camera.manual = true;
-    return {
-      ortho,
-      persp,
-      map: null as MapControls | null,
-      orbit: null as OrbitControls | null,
-      /** The tile the controls were built for. */
-      tile: null as Tile | null,
-      /** The mode on screen once no transition runs; null until the first frame frames the tile. */
-      shown: null as ViewMode | null,
-      /** The stage size the frustums were last fitted to. */
-      width: 0,
-      height: 0,
-      transition: {
-        running: false,
-        mpp: 1,
-        start: 0,
-        ms: 0,
-        ease: easeOutQuart,
-        end: 'map',
-        from: newPose(),
-        to: newPose(),
-      } as Move,
-      /** The pose on screen during a transition, and the first framing. */
-      pose: newPose(),
-      /** Where the map stands when a switch to 3D starts. */
-      scratch: newPose(),
-      /** The context ring's square: the map never shows past it (R5). */
-      ring: null as Square | null,
-      /** The farthest zoom-out, m per px, for the stage size the frustums were last fitted to. */
-      maxMpp: Infinity,
-      clamp: { scale: 1, de: 0, dn: 0 },
-      /** The lowest and highest ground the map shows, m: the tile's, and the ring's once it has loaded. */
-      low: 0,
-      high: 0,
-    };
-  }, []);
+  const rig = useMemo(newRig, []);
   const tile = useMemo((): Tile => {
     const { header, heights } = session.terrain;
     const size = Math.max(header.cols - 1, header.rows - 1) * header.cell_m;
@@ -199,9 +247,19 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     };
     orbit.addEventListener('end', onOrbitEnd);
     // The canvas renders on demand (Task 8b): every move of either camera by its controls, a pan, a turn, the wheel, draws.
-    const moved = () => invalidate();
-    map.addEventListener('change', moved);
-    orbit.addEventListener('change', moved);
+    // Only a move, the target's included: the controls also fire `change` for a clamp that puts the camera back where it
+    // stood (review C-1), and a release's slide moves only the target (R2-1).
+    const mapMoved = whenMoved(map, invalidate);
+    const orbitMoved = whenMoved(orbit, invalidate);
+    map.addEventListener('change', mapMoved);
+    orbit.addEventListener('change', orbitMoved);
+    // A hand on the map stops a fly (F35): a press, a touch or the wheel, before the fly's first frame too.
+    const stop = () => {
+      flight.asked = null;
+      flight.goal = null;
+    };
+    map.addEventListener('start', stop);
+    orbit.addEventListener('start', stop);
     rig.map = map;
     rig.orbit = orbit;
     rig.tile = tile;
@@ -214,8 +272,10 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     invalidate();
     return () => {
       orbit.removeEventListener('end', onOrbitEnd);
-      map.removeEventListener('change', moved);
-      orbit.removeEventListener('change', moved);
+      map.removeEventListener('change', mapMoved);
+      orbit.removeEventListener('change', orbitMoved);
+      map.removeEventListener('start', stop);
+      orbit.removeEventListener('start', stop);
       map.dispose();
       orbit.dispose();
       rig.map = null;
@@ -317,6 +377,9 @@ export function CameraRig({ session }: { session: SessionInfo }) {
         }
       }
     }
+    // A fly (F35) moves the camera before the controls settle on it and the ring clamp below, so it never shows past the
+    // ring; `settleControls`' update dispatches `change` as it moves, which asks for a frame too.
+    if (!tr.running && rig.shown !== null) fly(rig, rig.shown === 'map' ? ortho : persp, width, height);
     if (!tr.running) settleControls(rig.shown === 'map' ? map : orbit);
     if (!tr.running && rig.shown === 'map' && rig.ring) {
       // The canvas never shows past the context ring (R5): zoom in, then move back, as far as it must, for the ground under
@@ -342,7 +405,8 @@ export function CameraRig({ session }: { session: SessionInfo }) {
     view.camera = camera;
     view.width = width;
     view.height = height;
-    view.moving = tr.running;
+    // The render pacer's `keepRendering` reads it: a switch or a fly draws frame after frame, paused or not, until it ends.
+    view.moving = tr.running || flying();
   }, -1);
 
   return null;
@@ -351,4 +415,121 @@ export function CameraRig({ session }: { session: SessionInfo }) {
 /** Make `camera` r3f's default, which draws and takes the pointer, if it is not already. */
 function showCamera(state: RootState, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera): void {
   if (state.camera !== camera) state.set({ camera });
+}
+
+const P0 = new Vector3();
+
+/** Where the goal stands now, and its height (NaN for a ground point); null once the selection has left the display frame. */
+function goalPoint(goal: FlyGoal): { e: number; n: number; u: number } | null {
+  if (goal.kind === 'point') return { e: goal.e, n: goal.n, u: NaN };
+  if (goal.kind === 'box') return { e: (goal.e0 + goal.e1) / 2, n: (goal.n0 + goal.n1) / 2, u: NaN };
+  if (goal.kind !== 'selection') return { e: flight.pointE, n: flight.pointN, u: NaN };
+  const s = useStore.getState().selection;
+  const c = frameCache;
+  if (s?.kind === 'drone') {
+    const i = findFleet(c.fleet, c.fleetCount, s.id);
+    const o = i * FLEET_STRIDE;
+    return i < 0 ? null : { e: c.fleet[o + FLEET.e], n: c.fleet[o + FLEET.n], u: c.fleet[o + FLEET.u] };
+  }
+  const t = s ? findTrack(c.tracks, c.trackCount, s.origin, s.seq) : -1;
+  const o = t * TRACK_STRIDE;
+  return t < 0 ? null : { e: c.tracks[o + TRACK.e], n: c.tracks[o + TRACK.n], u: c.tracks[o + TRACK.u] };
+}
+
+/**
+ * One frame of a fly (F35): begin one asked for, then ease toward the goal, re-read every frame so a moving entity ends
+ * centred. The frame's scale (and in 3D the focus's level) goes first; then the target that stands the goal at the inset
+ * centre at that scale (`aimAt`, exact on the map and in 3D: review I-2) is eased in from where the move began. A zoom
+ * holds its pivot at the inset centre every frame, so the ground there never drifts (review m-4).
+ */
+function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamera, width: number, height: number): void {
+  // No move asked for or running: the frame costs nothing more (the frame loop allocates nothing).
+  if (!flight.asked && !flight.goal) return;
+  // Projected through the camera as it stands now: a switch that ended this frame placed it after its last update.
+  camera.updateMatrixWorld();
+  const onMap = camera === rig.ortho;
+  const controls = onMap ? rig.map! : rig.orbit!;
+  const target = controls.target;
+  const ground = rig.tile!.ground;
+  const mpp = onMap ? 1 / rig.ortho.zoom : mppAtDistance(rig.orbit!.getDistance(), height);
+  const { dx, dy } = insetCentre(width, height, stageBounds);
+  if (flight.asked) {
+    const goal = flight.asked;
+    const inset = insetRect(stageBounds);
+    const tile = rig.tile!;
+    const centre = { e: tile.center[0], n: -tile.center[2] };
+    const fit = fitPose(centre, tile.size, width, height, stageBounds, rig.maxMpp);
+    const drone = useStore.getState().selection?.kind === 'drone';
+    const [te, tn] = [target.x, -target.z];
+    // A zoom holds the ground under the inset centre at the focus's level (that pixel's ray met there); a fit centres the
+    // tile at its ground.
+    const under = () => {
+      const at = groundAtPixel(camera, dx, dy, target.y, width, height);
+      if (at) return at;
+      const here = groundOffset(jacobianAt(camera, te, tn, target.y, width, height), dx, dy);
+      return { e: te + here.de, n: tn + here.dn };
+    };
+    const point = goal.kind === 'fit' ? centre : under();
+    Object.assign(flight, {
+      asked: null,
+      goal,
+      start: performance.now(),
+      ms: reducedMotion() ? 0 : FLY_MS,
+      fromE: te,
+      fromN: tn,
+      fromU: target.y,
+      fromMpp: mpp,
+      toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: rig.maxMpp }),
+      pointE: point.e,
+      pointN: point.n,
+      pointU: goal.kind === 'fit' ? ground.height(centre.e, centre.n) : target.y,
+    });
+  }
+  if (!flight.goal) return;
+  const goal = flight.goal;
+  const p = goalPoint(goal);
+  const t = flight.ms === 0 ? 1 : Math.min(1, (performance.now() - flight.start) / flight.ms);
+  if (p) {
+    const k = easeOutQuart(t);
+    // The goal's own height: an entity's; a zoom's or a fit's fixed at its start; an area's or a ghost's ground.
+    const u = !Number.isNaN(p.u) ? p.u : goal.kind === 'zoom' || goal.kind === 'fit' ? flight.pointU : ground.height(p.e, p.n);
+    // This frame's scale, about the focus: exactly the move's own at its end, and never past the controls' limits, which
+    // their update would otherwise clamp back every frame (review C-1).
+    const next = scaleAt(flight.fromMpp, flight.toMpp, t);
+    if (onMap) {
+      rig.ortho.zoom = Math.min(rig.map!.maxZoom, Math.max(rig.map!.minZoom, 1 / next));
+      rig.ortho.updateProjectionMatrix();
+    } else {
+      const orbit = rig.orbit!;
+      P0.subVectors(camera.position, target).setLength(flyDistance(next, height, orbit.minDistance, orbit.maxDistance));
+      camera.position.copy(target).add(P0);
+      // The focus's level eases to the ground under the goal, raised within reach of a goal that flies higher over it than
+      // the camera stands over the focus (`focusLevel`, review R-1), the camera rising with it: the goal then always stands
+      // below the camera, over a ridge or at the closest zoom. The map looks down from far above, where the level shows
+      // nothing, and keeps it.
+      if (goal.kind !== 'zoom') {
+        const level = focusLevel(ground.height(p.e, p.n), u, camera.position.y - target.y);
+        const lift = flight.fromU + (level - flight.fromU) * k - target.y;
+        target.y += lift;
+        camera.position.y += lift;
+      }
+    }
+    camera.updateMatrixWorld();
+    // Where the camera must look, at this scale, for the goal to stand at the inset centre; at the focus's linearization
+    // for the frame where none exists (a goal above the camera).
+    const [te, tn] = [target.x, -target.z];
+    const to = aimAt(camera, { e: te, n: tn }, { e: p.e, n: p.n, u }, dx, dy, width, height) ?? stageTarget(p, jacobianAt(camera, te, tn, target.y, width, height), dx, dy);
+    const w = goal.kind === 'zoom' ? 1 : k;
+    const de = flight.fromE + (to.e - flight.fromE) * w - te;
+    const dn = flight.fromN + (to.n - flight.fromN) * w - tn;
+    target.x += de;
+    target.z -= dn;
+    camera.position.x += de;
+    camera.position.z -= dn;
+    camera.updateMatrixWorld();
+  }
+  if (t === 1 || !p) {
+    flight.goal = null;
+    flight.doneAt = performance.now();
+  }
 }

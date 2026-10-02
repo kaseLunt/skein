@@ -146,20 +146,61 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .inspector[data-slot='right'] { grid-column: 4; border-left: var(--line-rule) solid var(--line); }
 .inspector[data-slot='slot'] { grid-column: 2; border-right: var(--line-rule) solid var(--line); }
 .inspector-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: -4px 0 4px; }
+/* The list slot (design §4.8; notes §4.1): a 40 px header, a 32 px search, sticky 24 px group heads, 28 px rows. */
+.list-slot { grid-column: 2; grid-row: 3; z-index: 2; display: flex; flex-direction: column; min-height: 0; background: var(--panel); border-right: var(--line-rule) solid var(--line); }
+.list-head { flex: none; display: flex; align-items: center; justify-content: space-between; height: 40px; padding: 0 12px; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.list-head h2 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; }
+.list-search { flex: none; display: flex; gap: 6px; align-items: center; height: 32px; margin: 0 12px 4px; padding: 0 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); color: var(--muted); }
+.list-search input { flex: 1; min-width: 0; border: none; background: none; font-size: 13px; line-height: 18px; color: var(--text); outline: none; }
+.list-search input::placeholder { color: var(--muted); }
+/* The search's focus ring is its box's border, in the focus ring's neutral: the input inside it draws none of its own. */
+.list-search:focus-within { border-color: var(--control); }
+.list-body { flex: 1; min-height: 0; overflow-y: auto; }
+.list-group h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; height: 24px; margin: 0; padding: 4px 12px; background: var(--panel); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+/* A row scrolled or focused into view stands clear of its group's sticky head. */
+.list-row { display: grid; grid-template-columns: 20px 48px minmax(0, 1fr) auto auto; gap: 8px; align-items: center; width: 100%; height: 28px; padding: 0 12px; border: none; background: none; color: var(--text); text-align: left; font-size: 13px; line-height: 18px; cursor: pointer; scroll-margin-top: 24px; }
+/*
+ * The name column (M8): 48 px holds T1204 and D50; a drone's own names (D12·#28) need 64 px in the Tracks list; an area's
+ * name takes the room. The Drones list has no evaluator column, and a drone's name (D100, 33 px) leaves its task the room:
+ * 133 px holds every task, `handing over D12·#28` the longest.
+ */
+.list-slot[data-lens='view'][data-panel='tracks'] .list-row { grid-template-columns: 20px 64px minmax(0, 1fr) auto auto; }
+.list-slot[data-panel='drones'] .list-row { grid-template-columns: 20px 34px minmax(0, 1fr) auto; }
+.list-slot[data-panel='areas'] .list-row { grid-template-columns: 20px minmax(0, 1fr) auto auto auto; }
+.list-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.list-row > svg { display: block; }
+.list-row:hover, .list-row:focus-visible { background: var(--panel-raised); }
+/* Keyboard focus: a ring in the control neutral, drawn inside the row, so the list's scroll box never clips it. */
+.list-row:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: calc(-1 * var(--line-rule)); }
+/* The selected entity's row: the raised ground (muted text keeps 4.5:1 there, not on --line) and a bar in the selection token. */
+.list-row[aria-selected='true'] { background: var(--panel-raised); box-shadow: inset var(--line-rule) 0 0 var(--selection); }
+.list-row .status { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.list-row .status.attention { color: var(--attention); }
+/*
+ * A Drones row in Needs attention, focused from the keyboard, shows its whole status on a line below it (review m-2): the
+ * guard's reason and the task the column cut. Its alt text is empty, since the row's accessible name holds the words.
+ */
+.list-slot[data-panel='drones'] .list-row { position: relative; }
+.list-slot[data-panel='drones'] .list-row:focus-visible .status.attention::after { content: attr(title) / ''; position: absolute; top: 100%; left: 12px; right: 12px; z-index: 2; padding: 4px 8px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel-raised); color: var(--text); white-space: normal; }
+/* The age, and Truth's evaluator column (`V4` or a dash). */
+.list-row .aside, .list-row .evaluator { font-size: 12px; line-height: 16px; color: var(--muted); }
+.list-note { margin: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
+/* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ramp set on the element. */
+.glyph.friendly { color: var(--friendly); }
+.glyph.truth { color: var(--truth); }
+.glyph .attention-mark { color: var(--attention); }
+/* An area's swatch: its outline in the intent token, at the map's widths. */
+.swatch { color: var(--intent); }
+.rail-rule { width: 24px; margin: 4px 0; border: none; border-top: var(--line-rule) solid var(--line); }
 .panel h2 { margin: 0; font-size: 15px; line-height: 20px; font-weight: 600; }
 .panel .panel-lens { margin: 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
-.panel-foot label:has(input:disabled) { color: var(--muted); }
 .panel h3 { margin: 24px 0 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 .panel p { margin: 8px 0; }
 .panel .muted { color: var(--muted); }
 .panel .small { font-size: 12px; }
-.panel-head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
-.panel .facts { display: flex; gap: 16px; flex-wrap: wrap; }
 .panel .attention { color: var(--attention); }
 .chip { font-size: 12px; letter-spacing: 0.08em; padding: 0 6px; border-radius: 2px; border: var(--line-rule) solid var(--friendly); color: var(--friendly); }
 .chip.custody { background: var(--friendly); color: var(--bg); }
-.chip.handover { border-style: dashed; }
-.chip.high { border-color: var(--text); color: var(--text); }
 .alternatives { list-style: none; margin: 8px 0; padding: 0; display: grid; gap: 12px; }
 .alternatives li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 8px; align-items: center; color: var(--muted); }
 .alternatives li.chosen { color: var(--text); }
@@ -180,8 +221,46 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .covariance { display: flex; gap: 16px; align-items: center; }
 .covariance p { margin: 0; }
 .ellipse-glyph { flex: none; stroke: var(--text); }
-.age-bar { display: inline-block; height: 6px; margin-left: 8px; vertical-align: middle; background: var(--text); }
-.panel-foot { margin-top: 24px; }
+/*
+ * The card (design §4.7): a raised header band, a summary, two columns of facts, 16 px between sections, a held action bar.
+ * The inspector's own head (its caption and its close control) joins the band, so the card opens on one raised header.
+ */
+.inspector-head:has(+ .card-head) { margin: -12px -12px 0; padding: 8px 12px 0; background: var(--panel-raised); }
+.card-head { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 2px 8px; align-items: center; margin: 0 -12px; padding: 4px 12px 12px; background: var(--panel-raised); }
+.card-head .card-glyph { display: grid; place-items: center; width: 28px; height: 28px; }
+.card-head h2 { font-size: 15px; line-height: 20px; }
+.card-head .chips { display: inline-flex; gap: 4px; }
+.card-head .eyebrow, .card-head .fresh { grid-column: 2 / -1; margin: 0; font-size: 12px; line-height: 16px; color: var(--muted); }
+.card-head .eyebrow { letter-spacing: 0.08em; text-transform: uppercase; }
+.panel .card-summary { margin: 16px 0 0; }
+.facts-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 16px 0 0; }
+.facts-grid .fact { min-width: 0; }
+.facts-grid dt { font-size: 12px; line-height: 16px; color: var(--muted); }
+.facts-grid dd { margin: 0; font-size: 13px; line-height: 18px; overflow-wrap: anywhere; }
+.facts-grid dd.attention { color: var(--attention); }
+/* A fact across both columns keeps to one line (the track card's Filter fact): its tooltip holds the whole. */
+.facts-grid .fact.wide { grid-column: 1 / -1; }
+.facts-grid .fact.wide dd { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.card-section { margin-top: 16px; }
+.card-section > .section-head { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin: 0 0 8px; }
+.panel .card-section h3 { margin: 0; }
+.card-actions { position: sticky; bottom: -12px; display: flex; flex-wrap: wrap; gap: 8px; margin: 16px -12px -12px; padding: 12px; border-top: var(--line-rule) solid var(--line); background: var(--panel); }
+.btn { display: inline-flex; gap: 4px; align-items: center; padding: 4px 8px; border-radius: 4px; font-size: 13px; line-height: 18px; cursor: pointer; }
+.btn.quiet { border: var(--line-rule) solid var(--control); background: none; color: var(--control); }
+.btn.quiet:hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true']) { background: var(--panel-raised); }
+.btn.filled { border: var(--line-rule) solid var(--intent); background: var(--intent); color: var(--bg); font-weight: 600; }
+.btn.filled:hover:not(:disabled) { border-color: var(--text); background: var(--text); }
+/* Pressed (a toggle that is on): a 3 px bar in the control accent along its foot, 6.2:1 on the fill and 8.3:1 on the panel
+   where an unpressed one has none (WCAG 1.4.11; Task 6 review m-3), on the --line fill, its words in --text. */
+.btn.quiet[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 0 -3px 0 var(--control); }
+/* Disabled, or `aria-disabled` where the control keeps the focus (Footprint under View as: the final review's I-1). */
+.btn:disabled, .btn.quiet:disabled, .btn.quiet[aria-disabled='true'] { border-color: var(--muted); background: none; color: var(--muted); box-shadow: none; cursor: default; }
+.chip.attention { border-color: var(--attention); color: var(--attention); }
+.chip.neutral { border-color: var(--text); color: var(--text); }
+/* The back control to the list (the laptop's slot card, F3), in the band's head: the chevron hugs its words. */
+.btn.back { padding-left: 2px; }
+/* The station's slot line of a high-priority track, above the action bar. */
+.panel .high-line { margin: 16px 0 0; font-size: 12px; line-height: 16px; letter-spacing: 0.08em; color: var(--text); }
 .scene { width: 100%; height: 100%; }
 .compass { position: relative; width: 32px; height: 32px; border-radius: 50%; border: var(--line-rule) solid var(--line); background: var(--pill); pointer-events: none; }
 .compass .north { position: absolute; left: 50%; top: 50%; width: 16px; height: 16px; margin: -8px 0 0 -8px; display: grid; place-items: center; font-size: 12px; font-weight: 600; line-height: 16px; transform: translate(0, -6px); }
@@ -192,8 +271,17 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
-/* The furniture (design §3.1): bottom right the compass and scale (M1.5b adds zoom); bottom centre a seek's status, the probe's pill above it. */
+/* The furniture (design §3.1): bottom right the zoom pair, the compass and scale; bottom centre a seek's status, the probe's pill above it. */
 .instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+/* The zoom pair (F16): two 28 px quiet buttons, stacked on the pill. */
+.zoom { display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; background: var(--pill); }
+.zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; background: none; color: var(--control); cursor: pointer; }
+.zoom button:hover { background: var(--panel-raised); color: var(--text); }
+/* A yielding instrument over a symbol draws at DIM (palette.ts), so the symbol shows through (CD2). */
+[data-yield][data-over='1'] { opacity: 0.4; }
+/* The off-screen chevron (F16): a 28 px round button, its icon turned toward the selection on the canvas's frames. */
+.offscreen-chevron { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: var(--line-rule) solid var(--selection); border-radius: 50%; background: var(--pill); color: var(--selection); cursor: pointer; }
+.offscreen-chevron[hidden] { display: none; }
 .stage-bottom { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; flex-direction: column; align-items: center; gap: 8px; pointer-events: none; }
 /*
  * Operator inputs (spec §7.5), started from the tool rail's Draw: while drawing, a frame round the
@@ -215,9 +303,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 .draw-popover .field-problem { max-width: 220px; font-size: 12px; line-height: 16px; color: var(--attention); white-space: normal; }
 .draw-popover .field-problem:empty { margin-left: -8px; }
-.draw-popover button[type='submit'], .panel-foot.priority button { border: var(--line-rule) solid var(--control); border-radius: 4px; background: none; color: var(--control); padding: 4px 8px; cursor: pointer; }
-.panel-foot.priority p { margin: 0 0 8px; }
-.panel-foot.priority button:disabled { border-color: var(--muted); color: var(--muted); cursor: default; }
+.draw-popover button[type='submit'] { border: var(--line-rule) solid var(--control); border-radius: 4px; background: none; color: var(--control); padding: 4px 8px; cursor: pointer; }
 /* The lens bar (design §4.3, F11): switch and tag in one pill; the two lenses that are not the picture frame the visible stage in their colour. */
 .lens-bar { position: absolute; top: 16px; left: 16px; display: flex; gap: 8px; align-items: center; padding-right: 8px; border-radius: 4px; background: var(--pill); line-height: 16px; }
 .lens-bar .segmented { background: none; }
@@ -250,7 +336,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { grid-column: 1 / -1; grid-row: 4; display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: var(--line-rule) solid var(--line); }
 .timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
-.timeline > button:disabled { opacity: 0.4; cursor: default; }
+.timeline > button:disabled, .timeline > button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /*
  * The slider, its thumb `--thumb` wide (THUMB_PX, set from Timeline.tsx) so the event strip above
@@ -268,6 +354,14 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .event-strip.over-mark { cursor: pointer; }
 .event-strip .simulated { position: absolute; left: calc(var(--thumb) / 2); top: 0; bottom: 0; width: calc((100% - var(--thumb)) * var(--simulated)); border-radius: 1px; background: var(--line); }
 .event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
+/*
+ * Each mark's button (F34; `MarkButtons`): over its mark on the canvas, where the thumb's center stands for its tick, and
+ * seen only by its focus ring, in the focus ring's neutral. The pointer passes through to the strip, whose hover and click
+ * name and jump.
+ */
+.strip-marks { position: absolute; inset: 0; pointer-events: none; }
+.strip-marks button { position: absolute; top: 0; width: 6px; height: 12px; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at) - 3px); padding: 0; border: none; border-radius: 2px; background: none; pointer-events: none; }
+.strip-marks button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 1px; }
 .strip-tip { position: absolute; top: calc(12px + 2px + var(--thumb) + 2px); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 /* Below 1500 px the rates fold into one menu (design §3.2). */
 .rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }

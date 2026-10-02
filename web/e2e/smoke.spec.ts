@@ -1,4 +1,7 @@
 import { type BrowserContext, type Page, expect, test } from '@playwright/test';
+import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
+import { MIN_MPP } from '../src/scene/controls';
+import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
@@ -9,11 +12,11 @@ import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
-import { FIGURE_MS } from '../src/ui/rates';
-import { THUMB_PX, markOf, stripX, tipLeft } from '../src/ui/timelineMath';
+import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
+import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, droneAt, furnitureProblems, labelsOutside, openGround } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -69,7 +72,13 @@ interface TestStore {
       } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
+    /** The latest trail layer a frame brought (build notes §2.3; L17). */
+    trails: { tick: number; rows: number; data: Float32Array } | null;
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
+    /** What a list row's hover or focus rings on the map (R8). */
+    hover: object | null;
+    /** The drones the last jump named, and when (F34, R13; L17). */
+    named: { drones: number[]; at: number } | null;
     pending: { tick: number | null; input: Record<string, unknown> }[];
     sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
@@ -91,6 +100,8 @@ interface TestStore {
     setRate(ticksPerSecond: number): void;
     play(): void;
     pause(): void;
+    /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
+    showFootprint: boolean;
     toggleFootprint(): void;
   };
 }
@@ -104,6 +115,10 @@ interface TestMarks {
   y: Float32Array;
   visible: Uint8Array;
   cell: Uint8Array;
+  /** Behind the 3D camera, its projection mirrored (review I-3). */
+  behind: Uint8Array;
+  /** A drone's height above the ground under it, m. */
+  value: Float32Array;
 }
 
 /** The mission areas drawn (`scene/Areas.tsx`): their labels, and how many outlines are dashed as pending. */
@@ -138,6 +153,19 @@ async function platformFonts(page: Page, selector: string): Promise<string[]> {
   return fonts.map((f) => f.familyName);
 }
 
+/** Valley Watch, seed 1, at `width × height` (1600 × 900 by default), paused at T+05:10, drawn. */
+async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> {
+  await page.setViewportSize({ width, height });
+  await page.goto('/?lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  await framesSettled(page);
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
@@ -145,9 +173,13 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; azimuth: number };
+    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number; mode: 'map' | '3d'; moving: boolean };
+    /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
+    __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
+    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
+    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
   }
 }
 
@@ -351,10 +383,11 @@ test("the strip's hover tip and the jump notice never show together in their sha
   await page.evaluate(() => {
     const s = window.__skeinStore;
     const end = s.getState().session!.durationTicks;
-    s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } }] });
+    s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }] });
   });
   const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX));
-  await expect(tip).toHaveText(/ · T99\.99 confirmed$/);
+  // Named by its station number (F38).
+  await expect(tip).toHaveText(/ · T099 confirmed$/);
   expect(last.meets).toEqual([]);
   expect(Math.abs(last.right - last.strip)).toBeLessThanOrEqual(1);
 });
@@ -400,7 +433,7 @@ test('the event strip neither re-renders nor redraws its marks on frames without
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
-    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 } } } };
+    const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } };
     s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
@@ -557,10 +590,10 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
     const s = window.__skeinStore.getState();
     return { floats: s.curr!.tracks.length, strides: s.session!.frameStrides };
   });
-  // TRACK_STRIDE (13): origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots.
+  // TRACK_STRIDE: origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number.
   expect(seen.floats).toBeGreaterThan(0);
-  expect(seen.floats % 13).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 });
+  expect(seen.floats % TRACK_STRIDE).toBe(0);
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 });
   await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
@@ -672,12 +705,12 @@ test('symbols are drawn for the fleet and the picture, and a click selects a dro
   const stage = (await page.getByTestId('stage').boundingBox())!;
   const target = await page.evaluate(
     ({ width, height }) => {
-      const m = window.__skeinMarks;
-      // MARK.drone is 1; take the first drone at least 120 px inside every edge of the stage, clear
-      // of the stage chrome (the Map · 3D switch stands in the top-right corner).
+      const [m, v] = [window.__skeinMarks, window.__skeinStage];
+      // MARK.drone is 1; take the first drone at least 120 px inside every edge of the visible stage, clear
+      // of the stage chrome (the Map · 3D switch stands in the top-right corner) and of the list open at its left.
       const margin = 120;
       for (let i = 0; i < m.count; i++) {
-        const inside = m.x[i] >= margin && m.x[i] <= width - margin && m.y[i] >= margin && m.y[i] <= height - margin;
+        const inside = m.x[i] >= v.left + margin && m.x[i] <= width - margin && m.y[i] >= margin && m.y[i] <= height - margin;
         if (m.kind[i] === 1 && m.visible[i] && inside) return { id: m.a[i], x: m.x[i], y: m.y[i] };
       }
       return null;
@@ -780,7 +813,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
         close,
         hiddenHigh: layer.dataset.hiddenHigh,
         tier: layer.dataset.tier,
-        tracks: texts.filter((t) => /^T\d+\.\d+/.test(t)).length,
+        // Named by station number (F38): `T039`.
+        tracks: texts.filter((t) => /^T\d{3,}/.test(t)).length,
         badges: texts.filter((t) => /searching|custody/.test(t)).length,
         ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
@@ -792,8 +826,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
   // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
   // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
-  // D21 hands over from 259 to 369, and T1.22 is unheld from 2,596 to 2,604, as long as any unheld
-  // spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
+  // D21 hands over from 259 to 369, and T1.22 (T010 on screen) is unheld from 2,596 to 2,604, as long
+  // as any unheld spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
   const alerts: string[] = [];
   for (const tick of [310, 2600, 3100]) {
     await at(tick);
@@ -870,6 +904,11 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(rows.first()).toBeVisible();
   const n = await rows.count();
   expect(n).toBeLessThanOrEqual(3);
+  // Each option's math waits behind Show factors (F21), closed at first; opened, every option shows its factors.
+  await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(0);
+  await expect(page.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'false');
+  await page.getByTestId('show-factors').click();
+  await expect(page.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'true');
   await expect(page.getByTestId('alternatives').locator('li .factors')).toHaveCount(n);
   await expect(page.getByTestId('alternatives').locator('li.chosen')).toHaveCount(1);
   // Assistive technology hears which row is the choice (M-8): the chosen mark is an icon hidden from it, so words say so.
@@ -888,25 +927,33 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   await expect(page.getByTestId('nis-bound')).toContainText('below 5.99, where 95 % of values fall');
   await expect(page.getByTestId('nis')).toHaveAttribute('title', /95 % bound of 5\.99 \(χ², 2 degrees of freedom\)/);
   await expect(page.getByTestId('nis').locator('.spark-band')).toHaveCount(1);
-  // Controls take the neutral control accent, not the friendly blue (rule 1, D2): the checkbox's
-  // accent, which the browser would otherwise paint in its own blue.
-  const control = await page.evaluate(() => {
-    const hex = getComputedStyle(document.documentElement).getPropertyValue('--control').trim();
-    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-    return `rgb(${r}, ${g}, ${b})`;
-  });
+  // Controls take the neutral control accent, not the friendly blue (rule 1, D2; design §4.7, F22): the card's actions
+  // are quiet buttons, outlined and lettered in `--control`. The footprint, shown, is pressed: its outline stays the
+  // control's while its words take the text's on the pressed ground.
+  const token = (name: string) =>
+    page.evaluate((name) => {
+      const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+      return `rgb(${r}, ${g}, ${b})`;
+    }, name);
+  const control = await token('--control');
   expect(control).toMatch(/^rgb\(\d+, \d+, \d+\)$/);
-  expect(await page.getByTestId('show-footprint').evaluate((el) => getComputedStyle(el).accentColor)).toBe(control);
+  const style = (id: string) => page.getByTestId(id).evaluate((el) => ({ color: getComputedStyle(el).color, border: getComputedStyle(el).borderTopColor }));
+  expect(await style('view-as')).toEqual({ color: control, border: control });
+  await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-pressed', 'true');
+  expect(await style('show-footprint')).toEqual({ color: await token('--text'), border: control });
 
   await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), { origin: link.origin, seq: link.seq });
   await expect(panel).toHaveAttribute('data-selected', `track:${link.origin}.${link.seq}`);
-  await expect(panel.locator('.held')).toContainText(`held by D${link.drone}`);
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of [12]$/);
+  // The card's summary names who holds it (F20), and its Custodians fact counts them against its slots.
+  await expect(panel.getByTestId('summary')).toContainText(`D${link.drone}`);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of [12]$/);
   await expect(page.getByTestId('history').locator('li').first()).toBeVisible();
   // The custodian's NIS, asked of the custodian.
-  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone}, now · 95 % bound 5.99`);
-  // The track's action button: the control accent too.
-  expect(await page.getByRole('button', { name: /high priority/ }).evaluate((el) => getComputedStyle(el).color)).toBe(control);
+  await expect(page.getByTestId('track-nis')).toContainText(`at D${link.drone} · 95 % bound 5.99`);
+  // The track's action sends an operator input, the card's one filled button (F22): the background's ink on the intent's.
+  const filled = await page.getByRole('button', { name: /high priority/ }).evaluate((el) => ({ color: getComputedStyle(el).color, fill: getComputedStyle(el).backgroundColor }));
+  expect(filled).toEqual({ color: await token('--bg'), fill: await token('--intent') });
 
   // Set the track to high priority (two custody slots): the count is against two.
   await page.evaluate(async (t) => {
@@ -914,8 +961,8 @@ test('the panel explains a selected custodian and inspects the track it holds', 
     await s.transport!.send({ SetTrackPriority: { track: t, high: true } });
     await s.seek(window.__skeinStore.getState().curr!.tick + 20);
   }, { origin: link.origin, seq: link.seq });
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
-  await expect(panel.locator('.chip.high')).toHaveText('HIGH');
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
+  await expect(panel.locator('.chip.neutral')).toHaveText('HIGH');
   expect(errors).toEqual([]);
 });
 
@@ -967,6 +1014,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first');
   await release();
   await page.evaluate((id) => window.__skeinStore.getState().select({ kind: 'drone', id }), drone);
+  // In Truth the drone's card gives the station's facts beside its record, and says so (review m-4).
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
   await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
@@ -1000,7 +1049,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.keyboard.press('1');
   await expect(tag).toHaveText('OPERATOR PICTURE');
   await expect.poll(async () => (await kinds()).drones).toBe(50);
-  await expect(page.getByTestId('panel-lens')).toHaveCount(0);
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await expect(page.getByTestId('show-footprint')).toBeEnabled();
   expect(errors).toEqual([]);
 });
@@ -1114,7 +1163,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
   await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
-  await expect(page.getByTestId('custody-count')).toHaveText(/^custodians [0-9] of 2$/);
+  await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
   // The station applied it: the selected track (renames followed) is HIGH in the frame.
   const high = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
@@ -1198,7 +1247,8 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
     return window.__skeinStore.getState().pending.length;
   }, trackPriorityInput({ origin: 999, seq: 999 }, true));
   expect(gone).toBe(0);
-  await expect(page.getByTestId('toast')).toHaveText('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped');
+  // A station identity the log never numbered reads as its own, never as the engine's `T999.999` (F38, H5).
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped');
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
@@ -1384,6 +1434,207 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
     expect(got.tick).toBe(want.tick);
     expect(got.arrays === want.arrays, `the frame at ${want.tick}`).toBe(true);
   }
+});
+
+test('trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none (TR3, notes §2.3)', async ({ page }) => {
+  // About 8.2 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
+  // window, a paused pan and two lens switches.
+  test.setTimeout(onCi(ciTimeout(8_200)));
+  await page.goto('/?scenario=/crossing.json&seed=3&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Live: each trail layer playback sends at 16× over 3 s (one a simulated second), with the tick of the frame it came on.
+  const sent = await page.evaluate(async () => {
+    const store = window.__skeinStore;
+    const seen: { tick: number; data: string }[] = [];
+    const off = store.subscribe((s, p) => {
+      if (s.trails && s.trails !== p.trails && s.curr && s.curr.stats.ticksStepped > 0) seen.push({ tick: s.curr.tick, data: JSON.stringify(Array.from(s.trails.data)) });
+    });
+    store.getState().setRate(160);
+    store.getState().play();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    store.getState().pause();
+    off();
+    return seen;
+  });
+  expect(sent.length).toBeGreaterThan(3);
+  // The same ticks by seeking, latest first, so each seek goes back to a snapshot that holds the history (not the last
+  // played: the engine stands there after the pause).
+  for (const want of [sent[sent.length - 2], sent[Math.floor(sent.length / 2)], sent[1]]) {
+    const got = await page.evaluate(async (tick) => {
+      await window.__skeinStore.getState().seek(tick);
+      const s = window.__skeinStore.getState();
+      return { tick: s.curr!.tick, data: JSON.stringify(Array.from(s.trails!.data)) };
+    }, want.tick);
+    expect(got.tick).toBe(want.tick);
+    expect(got.data === want.data, `the trail layer at ${want.tick}`).toBe(true);
+  }
+  // Back where the tracks have a history: drawn, and then the paused canvas draws nothing more. The fade follows the
+  // frame's tick, never a clock, and a layer that is kept asks for no frame.
+  await page.evaluate((tick) => window.__skeinStore.getState().seek(tick), sent[sent.length - 2].tick);
+  const poll = { timeout: 20_000 };
+  const segments = () => page.evaluate(() => window.__skeinSceneStats.trailSegments);
+  await expect.poll(segments, poll).toBeGreaterThan(0);
+  await framesSettled(page);
+  const settled = await page.evaluate(() => window.__skeinRender.frames);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - settled, 'frames paused and still, trails drawn').toBe(0);
+  expect(await segments()).toBeGreaterThan(0);
+  // A paused pan draws frames, yet rebuilds and sends no trail: nothing the trails read has changed (Task 8 review m-4).
+  const builds = () => page.evaluate(() => window.__skeinSceneStats.trailBuilds);
+  const [built, beforePan] = [await builds(), await page.evaluate(() => window.__skeinRender.frames)];
+  const box = (await page.getByTestId('stage').boundingBox())!;
+  const vs = await page.evaluate(() => window.__skeinStage);
+  const [x, y] = [box.x + (vs.left + vs.right) / 2, box.y + (vs.top + vs.bottom) / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, y + 60, { steps: 6 });
+  await page.mouse.up();
+  await framesSettled(page);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - beforePan, 'frames the pan drew').toBeGreaterThan(0);
+  expect(await builds(), 'trail rebuilds over a paused pan').toBe(built);
+  expect(await segments()).toBeGreaterThan(0);
+  // View as: a drone's own knowledge holds no station history, so no trail; back in the operator picture, they return.
+  const tag = page.getByTestId('lens-tag');
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('VIEW AS D1 · LOCAL KNOWLEDGE');
+  await expect.poll(segments, poll).toBe(0);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  await expect.poll(segments, poll).toBeGreaterThan(0);
+  // Not vacuous: a lens switch is an input the trails read, so it rebuilt them.
+  expect(await builds()).toBeGreaterThan(built);
+});
+
+test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
+  // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
+  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. Budgeted at 20 s.
+  test.setTimeout(onCi(ciTimeout(20_000)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const release = await holdNotices(page);
+  // At the far tier (`tierOf`: over 16 m/px) a drone is badged, so only the jump's naming labels it (H7).
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mpp), poll).toBeGreaterThan(16);
+  // The first marked event at its tick is a numbered handoff; the jump starts from the marked tick before it. Simulated by
+  // T+05:10 (`?lookahead=0` simulates nothing past it: the Task 2 carry), so `]` from there has an event to find.
+  const handoff = await page.evaluate(() => {
+    type Kind = { Custody?: { drone: number; from: number | null; number: number | null; track: { origin: number; seq: number } } } & Record<string, unknown>;
+    const marked = (k: Kind) => 'TrackConfirmed' in k || 'TrackDropped' in k || 'OperatorInput' in k || (k.Custody !== undefined && k.Custody.from !== null);
+    const firsts: { tick: number; kind: Kind }[] = [];
+    for (const e of window.__skeinStore.getState().events) {
+      const k = e.kind as Kind;
+      if (marked(k) && firsts[firsts.length - 1]?.tick !== e.tick) firsts.push({ tick: e.tick, kind: k });
+    }
+    const i = firsts.findIndex((e) => e.tick > 1000 && e.kind.Custody !== undefined && e.kind.Custody.number !== null);
+    if (i < 1) return null;
+    const c = firsts[i].kind.Custody!;
+    return { tick: firsts[i].tick, before: firsts[i - 1].tick, drones: [c.drone, c.from!], track: `track:${c.track.origin}.${c.track.seq}` };
+  });
+  // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D7's T004
+  // to D38 at 1012. An engine change that moves it fails here, by name, rather than leaving a check with nothing to check.
+  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1012, before: 969, drones: [38, 7], track: 'track:13.6' });
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), handoff!.before);
+  await framesSettled(page);
+  const pulsed = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
+  const frame = await frameMs(page);
+  // Playing when `]` is pressed, in one task so no tick passes, so the pause checked below is the jump's.
+  await page.evaluate(() => {
+    window.__skeinStore.getState().play();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ']' }));
+  });
+  // The notice says where it landed, in the live region (role status), at once.
+  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:41 · D7 → D38 · T004', poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(handoff!.tick);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', handoff!.track, poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual(handoff!.drones);
+  // Labeled at the far tier, and only they: every other drone stands in a badge.
+  // Each with its altitude, as a selected drone at every tier; the one handing over says so.
+  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(handover · )?\\d+ m$`), poll);
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
+  // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
+  // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
+  // software, about a second a frame, and records the check as left to the unit test.
+  if (frame < PULSE_MS / 2) await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), poll).toBeGreaterThan(pulsed);
+  else test.info().annotations.push({ type: 'pulse', description: `a frame took ${Math.round(frame)} ms here: the pulse is left to the unit test` });
+  // The forced labels sit inside the visible stage, clear of its furniture and of one another (spec §9 rule 4).
+  await expect.poll(() => labelsOutside(page), poll).toEqual([]);
+  const overlaps = () =>
+    page.evaluate(() => {
+      const boxes = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((el) => el.getBoundingClientRect());
+      let n = 0;
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) n += boxes[i].left < boxes[j].right && boxes[i].right > boxes[j].left && boxes[i].top < boxes[j].bottom && boxes[i].bottom > boxes[j].top ? 1 : 0;
+      return n;
+    });
+  await expect.poll(overlaps, poll).toBe(0);
+  // Then the pulse is over and the fly, if any, has landed: the paused canvas draws nothing, the labels still held (a pulse
+  // that never ended would keep it drawing: render on demand, `pulsing`).
+  await framesSettled(page);
+  const settled = await framesDrawn(page);
+  await page.waitForTimeout(1500);
+  expect((await framesDrawn(page)) - settled, 'frames paused and still after the jump, its labels held').toBe(0);
+  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + 38}"]`)).toBeVisible();
+  // From the keyboard (WCAG 2.1.1, 4.1.2): the strip's marks are buttons named for their events; an arrow moves to the next,
+  // Enter jumps there, and the focus stays on the mark pressed, never dropped to the page. Under reduced motion (design
+  // §4.12), where the jump draws no ring: its labels alone show.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const rings = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
+  const strip = page.getByRole('toolbar', { name: 'Events' });
+  await strip.getByRole('button', { name: 'Handover T004, D7 to D38, T+01:41', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  const next = strip.getByRole('button', { name: 'Handover T005, D14 to D26, T+01:44', exact: true });
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1044);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:38.2', poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 14]);
+  for (const d of [26, 14]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), 'rings drawn under reduced motion').toBe(rings);
+  await expect(next).toBeFocused();
+  // The focused mark's tip gave way to the notice, which shows (rule 4, D1).
+  const notice = page.getByTestId('jump-notice');
+  await expect(notice).toHaveText('Jumped to T+01:44 · D14 → D26 · T005');
+  await expect(notice).toBeVisible();
+  // `]` pressed on a focused mark, its tip showing: the notice takes the line all the same, seen and in its live region
+  // (review I-2; WCAG 4.1.3).
+  await page.keyboard.press('ArrowRight');
+  await expect(strip.getByRole('button', { name: 'Handover T004, D12 to D2, T+01:46', exact: true })).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(/^T\+01:46 · /);
+  await page.keyboard.press(']');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1068);
+  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute('role', 'status');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([2, 12]);
+  // An event button with nothing to go to does nothing, pressed: the last jump's notice and names stand (review m2).
+  await page.evaluate(() => window.__skeinStore.getState().seek(0));
+  const previous = page.getByRole('button', { name: 'Previous event' });
+  await expect(previous).toHaveAttribute('aria-disabled', 'true', poll);
+  await previous.focus();
+  await page.keyboard.press('Enter');
+  await expect(previous).toBeFocused();
+  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
+  expect(await page.evaluate(() => window.__skeinStore.getState().named?.drones)).toEqual([2, 12]);
+  await release();
+  // The notice cleared, the names go with it.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(0, poll);
+  // A switch to View as clears a notice made in the Picture, held or not, so no station number shows under it; nor does
+  // any mark's name (review I-1, m3).
+  const held = await holdNotices(page);
+  await page.keyboard.press(']');
+  await expect(notice).toHaveText(/^Jumped to T\+00:00 · T\d{3} confirmed$/, poll);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 2 }));
+  await page.keyboard.press('3');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+  await expect(notice).toHaveText('');
+  expect(await page.evaluate(() => window.__skeinStore.getState().named)).toBeNull();
+  const names = await strip.getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''));
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.filter((n) => /T\d{3}/.test(n))).toEqual([]);
+  await held();
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -1736,8 +1987,10 @@ test('opens on the tactical map framing the whole tile, and P and M switch to 3D
   await expect(label).toHaveText(/^\d+ k?m$/);
   await expect(page.getByRole('button', { name: 'Map', exact: true })).toHaveAttribute('aria-pressed', 'true');
   const stage = (await page.locator('.stage').boundingBox())!;
-  // The 10,230 m tile fits the visible stage clear of the lens bar's 56 px row and 24 px elsewhere (design §3.1).
-  const fit = 10230 / Math.min(stage.width - 48, stage.height - 80);
+  const v = await page.evaluate(() => ({ ...window.__skeinStage }));
+  // The 10,230 m tile fits the visible stage (the canvas less the list open at its left) clear of the lens bar's 56 px
+  // row and 24 px elsewhere (design §3.1).
+  const fit = 10230 / Math.min(v.right - v.left - 48, stage.height - 80);
   expect(Math.abs((await mpp()) - fit)).toBeLessThan(0.01);
 
   await page.keyboard.press('p');
@@ -1903,13 +2156,13 @@ test('the map under the docked card: a click in it keeps the selection, a drag a
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) >= 30);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  // A drone drawn 120 px inside the stage's edges and 100 px left of where the card will stand, clear of the furniture:
-  // polled, as the marks follow the frame drawn.
+  // A drone drawn 120 px inside the visible stage's edges (the list open at its left) and 100 px left of where the card
+  // will stand, clear of the furniture: polled, as the marks follow the frame drawn.
   const pick = () =>
     page.evaluate(
       ({ w, h }) => {
-        const m = window.__skeinMarks;
-        for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.visible[i] && m.x[i] > 120 && m.x[i] < w - 320 - 100 && m.y[i] > 120 && m.y[i] < h - 120) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+        const [m, v] = [window.__skeinMarks, window.__skeinStage];
+        for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.visible[i] && m.x[i] > v.left + 120 && m.x[i] < w - 320 - 100 && m.y[i] > 120 && m.y[i] < h - 120) return { id: m.a[i], x: m.x[i], y: m.y[i] };
         return null;
       },
       { w: stage.width, h: stage.height },
@@ -2015,7 +2268,8 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
     expect(await page.locator('.label:not([hidden])').count()).toBeGreaterThan(0);
   };
   const stage = await box('stage');
-  expect(await bounds()).toMatchObject({ left: 0, top: 0, right: 1552, bottom: 744 });
+  // The list slot open on Tracks by default (design §3.1): the visible stage starts beside its 272 px.
+  expect(await bounds()).toMatchObject({ left: 272, top: 0, right: 1552, bottom: 744 });
   // One step in from the fit, about the fleet at the tile's centre, so the drags have room: the map never shows past the
   // context ring (R5), and at the fit a pan stops some 140 px (at 1366 × 768) to 220 px (at 1600 × 900) from its start.
   const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
@@ -2029,7 +2283,7 @@ test('a resize across 1500 px and 720 px moves the card and the timeline; a pane
   });
   await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'right');
   expect(await box('stage')).toEqual(stage);
-  expect(await bounds()).toMatchObject({ left: 0, right: 1232, bottom: 744 });
+  expect(await bounds()).toMatchObject({ left: 272, right: 1232, bottom: 744 });
   await straddle(1232);
   await labelsInside();
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -2061,7 +2315,8 @@ test("the lens bar stands at the visible stage's top left, beside the card; 1, 2
   const bar = page.getByTestId('lens-bar');
   const tag = bar.getByTestId('lens-tag');
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  expect(await bar.boundingBox()).toMatchObject({ x: stage.x + 16, y: stage.y + 16 });
+  // Beside the list slot, open on Tracks by default (design §3.1).
+  expect(await bar.boundingBox()).toMatchObject({ x: stage.x + 272 + 16, y: stage.y + 16 });
   await expect(tag).toHaveText('OPERATOR PICTURE');
   expect(await furnitureProblems(page)).toEqual([]);
   // A custodian selected: its card takes the list slot, and the bar stands beside it.
@@ -2109,12 +2364,13 @@ test("a neutral notice stands at the visible stage's top centre, in the raised n
   await expect(region).toHaveText('');
   // Held (`holdNotices`) past the reads below, which CI's pace can make longer than the notice's 4 s.
   const release = await holdNotices(page);
-  await page.evaluate((drone) => {
+  // Beside the list open on Tracks (design §3.1). With the card open as well, the 960 px visible stage centres these words
+  // over the lens bar's right end, where the notice rightly steps below the bar (the lens bar's test reads that step).
+  await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     s.pause();
-    s.select({ kind: 'drone', id: s.curr!.links[drone] });
     s.showToast('View as needs a selected drone: select one first');
-  }, LINK.drone);
+  });
   const toast = page.getByTestId('toast');
   await expect(toast).toHaveCSS('background-color', 'rgb(24, 34, 48)');
   // Read once, from the region: the pill on screen is hidden from assistive technology.
@@ -2154,7 +2410,7 @@ test('a neutral notice keeps to one line up to the visible stage less 32 px, the
   const oneLine = 18 + 2 * 8;
   // A long refusal in the engine's words: wider than half the visible stage, where the pill once wrapped, yet one line.
   await page.evaluate(() =>
-    window.__skeinStore.getState().showToast('High priority refused: T999.999 is not in the operator picture; it may have been renamed or dropped'),
+    window.__skeinStore.getState().showToast('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped'),
   );
   await expect(toast).toBeVisible();
   const long = (await toast.boundingBox())!;
@@ -2185,7 +2441,7 @@ test('a neutral notice keeps to one line up to the visible stage less 32 px, the
   await release();
 });
 
-test('opening or closing the card, or a resize, renders the scene no more: the visible stage follows the frame through its custom properties', async ({ page }) => {
+test('opening or closing the card or the list, or a resize, renders the scene no more: the visible stage follows the frame through its custom properties', async ({ page }) => {
   // About 9.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite timing,
   // pre-flight M4): a load, the card opened and closed, and a resize. The larger canvas and the context ring make every
   // Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 9.7 s × 5.5 × 1.6 = 86 s.
@@ -2200,7 +2456,8 @@ test('opening or closing the card, or a resize, renders the scene no more: the v
   const renders = await stage.getAttribute('data-renders');
   const visible = page.getByTestId('visible-stage');
   const box = async () => (await visible.boundingBox())!;
-  expect((await box()).width).toBe(1552);
+  // The list slot is open on Tracks by default (design §3.1): the visible stage starts beside its 272 px.
+  expect((await box()).width).toBe(1552 - 272);
   // The card opens: the visible stage gives up its right 320 px (the positive control: the frame did change).
   await page.evaluate((drone) => {
     const s = window.__skeinStore.getState();
@@ -2208,15 +2465,20 @@ test('opening or closing the card, or a resize, renders the scene no more: the v
   }, LINK.drone);
   const panel = page.getByTestId('panel');
   await expect(panel).toHaveAttribute('data-slot', 'right');
-  await expect.poll(async () => (await box()).width).toBe(1232);
+  await expect.poll(async () => (await box()).width).toBe(1232 - 272);
   // Below 1500 px the card moves to the list slot, and the visible stage starts beside it.
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect(panel).toHaveAttribute('data-slot', 'slot');
   await expect.poll(async () => (await box()).x).toBe((await stage.boundingBox())!.x + 320);
-  // The card closes: the whole canvas is the visible stage again.
+  // The card closes: the list comes back to the slot, the visible stage beside it.
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await expect(panel).toBeHidden();
+  await expect.poll(async () => (await box()).width).toBe(1318 - 272);
+  // The rail's Tracks button collapses the list: the whole canvas is the visible stage, and the canvas keeps its size.
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(page.getByTestId('list-slot')).toHaveCount(0);
   await expect.poll(async () => (await box()).width).toBe(1318);
+  expect((await stage.boundingBox())!.width).toBe(1318);
   expect(await stage.getAttribute('data-renders')).toBe(renders);
 });
 
@@ -2434,7 +2696,7 @@ test('on a test world with no place on the earth the readout gives the tile’s 
   await expect(readout).toHaveAttribute('data-grid', 'local');
   // Its title says what the figures are, and claims nothing of the tile: a real one with a frame the view does not read,
   // a southern zone's, reads the same way (Task 6 review M3).
-  await expect(readout).toHaveAttribute('title', /^Metres east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
+  await expect(readout).toHaveAttribute('title', /^Meters east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
   expect(await readout.evaluate((el) => el.tagName)).toBe('SPAN');
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
@@ -2515,8 +2777,9 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   await expect.poll(span).toBe(30680);
   expect(await outside()).toEqual([]);
   // Over the ring, beyond the exercise area, the readout gives the ring's ground (Task 6 review, amended into Task 8):
-  // west of the tile, which spans the middle 517 px of the canvas here.
-  await page.mouse.move(stage.x + 200, stage.y + stage.height / 2 + 100);
+  // west of the tile, which spans the middle 517 px of the canvas here, in the visible stage beside the list.
+  const left = await page.evaluate(() => window.__skeinStage.left);
+  await page.mouse.move(stage.x + left + 120, stage.y + stage.height / 2 + 100);
   await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
   // A larger window: the canvas widens (the rail stays 48 px), and the limit follows it.
   await page.setViewportSize({ width: 1920, height: 1080 });
@@ -2792,14 +3055,15 @@ test('a click on a drone while paused draws its selection ring at once (Task 8b)
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  // Two drones 120 px clear of the stage's edges and of the card's 320 px at its right, where the card opens, far apart.
+  // Two drones 120 px clear of the visible stage's edges (the list open at its left) and of the card's 320 px at its
+  // right, where the card opens, far apart.
   const [a, b] = await page.evaluate(
     ({ width, height }) => {
-      const m = window.__skeinMarks;
+      const [m, v] = [window.__skeinMarks, window.__skeinStage];
       const clear: { x: number; y: number }[] = [];
       for (let i = 0; i < m.count; i++) {
         const [x, y] = [m.x[i], m.y[i]];
-        if (m.kind[i] === 1 && m.visible[i] && x >= 120 && x <= width - 440 && y >= 120 && y <= height - 120) clear.push({ x, y });
+        if (m.kind[i] === 1 && m.visible[i] && x >= v.left + 120 && x <= width - 440 && y >= 120 && y <= height - 120) clear.push({ x, y });
       }
       const far = clear.reduce((best, p) => (Math.hypot(p.x - clear[0].x, p.y - clear[0].y) > Math.hypot(best.x - clear[0].x, best.y - clear[0].y) ? p : best), clear[0]);
       return [clear[0], far];
@@ -2840,9 +3104,11 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
   expect(await page.evaluate(() => window.__skeinStore.getState().context)).toBeNull();
-  // West of the exercise area, clear of the furniture: the stage's own ground until the ring is drawn there.
+  // West of the exercise area, in the visible stage beside the list and clear of the furniture: the stage's own ground
+  // until the ring is drawn there.
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  const ground = async () => pixels(await page.screenshot({ clip: { x: stage.x + 100, y: stage.y + stage.height / 2 - 40, width: 80, height: 80 } })).mean;
+  const left = await page.evaluate(() => window.__skeinStage.left);
+  const ground = async () => pixels(await page.screenshot({ clip: { x: stage.x + left + 100, y: stage.y + stage.height / 2 - 40, width: 80, height: 80 } })).mean;
   const bare = await ground();
   const before = await framesDrawn(page);
   release();
@@ -2851,4 +3117,822 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   await expect.poll(ground, FRAME_WAIT).toBeGreaterThan(bare + 8);
   expect(await framesDrawn(page)).toBeGreaterThan(before);
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
+});
+
+test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22); the footprint outlined (F19)", async ({ page }) => {
+  // About 20.4 s here at its slowest of three (16.5–20.4 s, one worker, Task 7's fix round 1; 16.1–18.3 s before it, and
+  // 9.5–9.9 s before M1.5b Task 6): the load, one seek, then a track's card, two drones' cards, each with a still window of
+  // about 2 s, Space on a card button and the rail, the track card (M1.5b Task 7), a jump in a paused scene, then Space after
+  // a click on the rail and on the map, playing and pausing twice. The footprint's checks (M1.5b Task 9) add no wait of their
+  // own (the outline lands with the query the summary waits for): 16.3–17.8 s with them, 16.7–17.5 s without, on a quiet
+  // machine, so the budget keeps the 20.4 s measured under load. The final review's I-1 steps (a seek to the tick shown,
+  // `3` and `1` on Footprint, a seek to tick 1 and back) took it from 18.8–18.9 s (two runs) to 22.8–23.8 s (three), one worker.
+  test.setTimeout(onCi(ciTimeout(23_800)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const release = await holdNotices(page);
+  const first = await page.evaluate(
+    ([stride, at]) => {
+      const t = window.__skeinStore.getState().curr!.tracks;
+      const numbers = Array.from({ length: t.length / stride }, (_, i) => t[i * stride + at.number]);
+      return { numbers, origin: t[at.origin], seq: t[at.seq] };
+    },
+    [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
+  );
+  expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
+  const labels = page.locator(`.label[data-key^="${keyPrefix('track')}"]:not([hidden])`);
+  await expect.poll(() => labels.count(), poll).toBeGreaterThan(0);
+  for (const text of await labels.allTextContents()) expect(text).toMatch(/^T\d{3,}/);
+  await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
+  await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
+  // The drone card: two custodians, handovers apart.
+  const two = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    const out: number[] = [];
+    for (let i = 0; i < l.length; i += 4) if (l[i + 3] === 0 && !out.includes(l[i])) out.push(l[i]);
+    return out.slice(0, 2);
+  });
+  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
+  // Its footprint outlined (F19): loops drawn once its query lands, none left out of the outline's buffer (L15).
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.footprintLoops), poll).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
+  const card = page.getByTestId('panel');
+  await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
+  await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
+  await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
+  await expect(card.locator('.factors').first()).toBeHidden();
+  // The card draws nothing on the paused canvas: open, its factors closed, then open on the next drone's (render on demand).
+  // Nor does its footprint, shown: the drone's query answers twice a second for the tick shown, and builds nothing.
+  const frame = await frameMs(page);
+  const builds = await page.evaluate(() => window.__skeinSceneStats.footprintBuilds);
+  expect(await framesWhileStill(page, frame), 'frames paused, a drone card open, its factors closed').toBe(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.footprintBuilds), 'footprint builds paused').toBe(builds);
+  await card.getByTestId('show-factors').click();
+  await expect(card.locator('.factors').first()).toHaveText(/^weight \d\.\d × visibility/, poll);
+  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[1]);
+  await expect(card.locator('.card-head h2')).toHaveText(`D${two[1]}`, poll);
+  await expect(card.locator('.factors').first()).toBeVisible(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, the next drone card open, its factors shown').toBe(0);
+  // Space on a control the keyboard reached presses it and plays nothing (review m-2): the card's Show factors, reached by
+  // Tab from its heading, then the rail's Drones.
+  const playing = () => page.evaluate(() => window.__skeinStore.getState().playing);
+  await card.locator('.card-head h2').focus();
+  await page.keyboard.press('Tab');
+  await expect(card.getByTestId('show-factors')).toBeFocused();
+  await page.keyboard.press(' ');
+  await expect(card.getByTestId('show-factors')).toHaveAttribute('aria-expanded', 'false', poll);
+  expect(await playing()).toBe(false);
+  // A control that goes away under the focus hands it to the card's heading, never to the page (the final review's I-1):
+  // a seek drops the drone's query, so the card asks again ("asking…"), Show factors gone until the answer lands. The seek
+  // to the tick shown is what `[` or `]` does for an event that selects nothing, and keeps the tick for the steps below.
+  const factors = await card.getByTestId('show-factors').elementHandle();
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await expect.poll(() => factors!.evaluate((el) => el.isConnected), poll).toBe(false);
+  await expect(card.locator('.card-head h2')).toBeFocused(poll);
+  await expect(card.getByTestId('show-factors')).toBeVisible(poll);
+  await expect(card.locator('.card-head h2')).toBeFocused();
+  // Footprint under View as is `aria-disabled`, not disabled, so `3` keeps the focus on it; pressed there, it does nothing.
+  const footprint = card.getByTestId('show-footprint');
+  const shown = () => page.evaluate(() => window.__skeinStore.getState().showFootprint);
+  const before = await shown();
+  await footprint.focus();
+  await page.keyboard.press('3');
+  await expect(card.getByTestId('panel-lens')).toHaveText(`D${two[1]}'s own record`, poll);
+  await expect(footprint).toHaveAttribute('aria-disabled', 'true');
+  await expect(footprint).toBeFocused();
+  await page.keyboard.press('Enter');
+  expect(await shown()).toBe(before);
+  await page.keyboard.press('1');
+  await expect(card.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
+  await expect(footprint).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('button', { name: 'Drones', exact: true }).focus();
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'drones', poll);
+  expect(await playing()).toBe(false);
+  // The track card: its summary names its holders; eight facts; the filled action.
+  await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
+  await expect(card.getByTestId('summary')).toHaveText(/^(Held by D\d+|Unheld)/, poll);
+  await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
+  await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
+  await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
+  // The caption describes the heading, so the focus handed to it says whose knowledge the card shows.
+  await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
+  // The Filter fact across both columns, its custodian's answer and the 95 % bound on one line (review m-3).
+  const filter = card.locator('[data-fact="Filter"] dd');
+  await expect(filter).toHaveText(/^NIS (\d+\.\d|—) at D\d+ · 95 % bound 5\.99$/, poll);
+  expect(await filter.evaluate((el) => el.getBoundingClientRect().height), 'the Filter fact on one 18 px line').toBeLessThan(19);
+  // A track card whose track is not in the picture at the time shown keeps its header and summary alone: a focused Center
+  // on goes with the rest, and the focus goes to the heading (I-1). At tick 1 the picture holds no track; then back.
+  await card.getByTestId('center-on').focus();
+  await page.evaluate(() => window.__skeinStore.getState().seek(1));
+  await expect(card.getByTestId('summary')).toHaveText(/^Not in the operator picture at the time shown/, poll);
+  await expect(card.locator('.card-head h2')).toBeFocused(poll);
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
+  // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
+  // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
+  const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
+  const to = prevEvent(events, 3100, 10);
+  expect(to).not.toBeNull();
+  await page.keyboard.press('[');
+  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10), poll);
+  await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
+  await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
+  await release();
+  // A button the mouse clicked keeps the focus, and Space still plays and pauses there, as after a click on the map.
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks', poll);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(false);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const ground = (await openGround(page))!;
+  await page.mouse.click(stage.x + ground.x, stage.y + ground.y);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playing, poll).toBe(false);
+});
+
+/** The visible stage's inset centre, px in the stage: the point a fly centres. */
+async function insetCentreOf(page: Page): Promise<{ x: number; y: number }> {
+  return page.evaluate((inset) => {
+    const v = window.__skeinStage;
+    return { x: (v.left + inset.left + v.right - inset.right) / 2, y: (v.top + inset.top + v.bottom - inset.bottom) / 2 };
+  }, FIT_INSET);
+}
+
+/** Drag the map by (dx, dy) from open ground, then let the frames settle before anything reads the marks (H8). */
+async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const g = (await openGround(page))!;
+  await page.mouse.move(stage.x + g.x, stage.y + g.y);
+  await page.mouse.down();
+  await page.mouse.move(stage.x + g.x + dx, stage.y + g.y + dy, { steps: 8 });
+  await page.mouse.up();
+  await framesSettled(page);
+}
+
+test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy: on CI it runs on a runner of its own, with the camera-limits test, the two heaviest (`ci.yml`).
+  // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
+  // about 1.5 min once at 85–100 %):
+  // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
+  // hover and its still window, a click's fly, a search, the arrows, a regroup and back, Space), the Drones and Areas
+  // lists, Truth's column and View as (9.2–10.8 s: a WHY opened and an area framed, each with its still window, and three
+  // lens switches), a switch to 3D and a fly there, the list scrolled in a short window (about 5.5 s), the list collapsed
+  // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
+  // drone card's summary under View as, which costs nothing measurable; Task 7's fix round 1 a View-as track card and its
+  // return to the operator picture (76.0–77.1 s); the final review's m-2 step in the short window two seeks and a
+  // selection's scroll (79.0–81.2 s, three runs, one worker).
+  test.setTimeout(onCi(ciTimeout(81_200)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const frame = await frameMs(page);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const mpp = () => page.evaluate(() => window.__skeinView.mpp);
+  const fit = await mpp();
+  const zoomFrom = await framesDrawn(page);
+  // Rendering on demand (Task 8b): paused, a fly keeps the canvas drawing of itself (`view.moving`, 8b-1), read on the frame
+  // that began it, whatever the frame rate. Without that it would end as one late cut, at the labels' owed frame (review I-4).
+  // It is read at the microtask checkpoint after the frame callback that set the goal: r3f runs every `useFrame` in one
+  // animation-frame callback, so the read sees that frame's `moving` before any later frame. A timer poll cannot: when a
+  // frame outlasts FLY_MS (CI's software frames take about a second), Chromium runs the next frame before the timer, and the
+  // poll first sees the fly already ended (PR #8's CI; reproduced at 60× CPU throttling in 9 of 10 flies).
+  const onBegin = await page.evaluate(
+    () =>
+      new Promise<{ moving: boolean; running: boolean }>((resolve) => {
+        const f = window.__skeinFlight;
+        let goal = f.goal;
+        Object.defineProperty(f, 'goal', {
+          configurable: true,
+          enumerable: true,
+          get: () => goal,
+          set: (g: object | null) => {
+            goal = g;
+            if (g !== null) queueMicrotask(() => resolve({ moving: window.__skeinView.moving, running: goal !== null }));
+          },
+        });
+        document.querySelector<HTMLButtonElement>('.zoom button[aria-label="Zoom in"]')!.click();
+      }),
+  );
+  await page.waitForFunction(() => window.__skeinFlight.goal === null, undefined, poll);
+  await page.evaluate(() => {
+    const f = window.__skeinFlight;
+    Object.defineProperty(f, 'goal', { value: f.goal, writable: true, configurable: true, enumerable: true });
+  });
+  expect(onBegin.running, 'the zoom outlasts the frame that began it').toBe(true);
+  expect(onBegin.moving, 'a paused fly keeps the canvas drawing (8b-1)').toBe(true);
+  await expect.poll(mpp, poll).toBeCloseTo(fit / 2, 3);
+  // It drew frame after frame, FLY_MS's worth at this machine's frame time, up to 4 (2 on CI's frames of about a second:
+  // the one that began it and the one that ended it), and draws nothing once it has ended.
+  const flown = Math.max(2, Math.min(4, Math.floor(FLY_MS / frame)));
+  expect((await framesDrawn(page)) - zoomFrom, 'frames while the zoom flew').toBeGreaterThanOrEqual(flown);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the zoom has flown').toBe(0);
+  // F brings the drone farthest from the inset centre there, at the scale shown.
+  const c = await insetCentreOf(page);
+  const far = await page.evaluate(([cx, cy]) => {
+    const m = window.__skeinMarks;
+    let best = { id: -1, d: -1 };
+    for (let i = 0; i < m.count; i++) {
+      const d = Math.hypot(m.x[i] - cx, m.y[i] - cy);
+      if (m.kind[i] === 1 && m.visible[i] && d > best.d) best = { id: m.a[i], d };
+    }
+    window.__skeinStore.getState().select({ kind: 'drone', id: best.id });
+    return best.id;
+  }, [c.x, c.y]);
+  await page.keyboard.press('f');
+  const offCentre = async () => {
+    const [p, q] = [await droneAt(page, far), await insetCentreOf(page)];
+    return Math.hypot(p.x - q.x, p.y - q.y);
+  };
+  await expect.poll(offCentre, poll).toBeLessThan(2);
+  expect(await mpp()).toBeCloseTo(fit / 2, 3);
+  // With nothing selected, F fits the exercise area.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('f');
+  await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  // A wheel in the same task as F stops the fly before its first frame (the controls' `start`).
+  const before = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await page.evaluate(() => {
+    const canvas = document.querySelector('.scene canvas')!;
+    window.__skeinStore.getState().select({ kind: 'drone', id: 1 });
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+    canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 1, clientX: 700, clientY: 400 }));
+  });
+  await expect.poll(() => page.evaluate(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null), poll).toBe(true);
+  expect(await page.evaluate(() => window.__skeinFlight.doneAt)).toBe(before);
+  await page.keyboard.press('Escape');
+  // A drone where the card will open (the canvas's last 320 px, above the instruments), clicked, is flown into sight.
+  // Zoomed in a step, the exercise area reaches under it; else a drag to the right (the map follows the hand) brings one.
+  // The wheel's zoom lands in a frame of its own: read the scale once the frames settle (H8).
+  await framesSettled(page);
+  const wheeled = await mpp();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(mpp, poll).toBeCloseTo(wheeled / 2, 3);
+  await framesSettled(page);
+  const inSight = async (id: number) => {
+    const [p, v] = [await droneAt(page, id), await page.evaluate(() => window.__skeinStage)];
+    return p.x >= v.left + FIT_INSET.left && p.x <= v.right - FIT_INSET.right && p.y >= v.top + FIT_INSET.top && p.y <= v.bottom - FIT_INSET.bottom;
+  };
+  const under = () =>
+    page.evaluate((w) => {
+      const m = window.__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.visible[i] && m.x[i] > w - 300 && m.x[i] < w - 40 && m.y[i] > 80 && m.y[i] < 540) return { id: m.a[i], x: m.x[i], y: m.y[i] };
+      return null;
+    }, stage.width);
+  for (let k = 0; k < 6 && !(await under()); k++) await dragMap(page, 150);
+  const d = (await under())!;
+  // Clicked where it stands now, again until picked (the 8b C1 test's pattern): a runner can still be drawing.
+  await expect(async () => {
+    const p = await droneAt(page, d.id);
+    await page.mouse.click(stage.x + p.x, stage.y + p.y);
+    await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${d.id}`, { timeout: 5_000 });
+  }).toPass({ timeout: 60_000 });
+  await expect.poll(() => inSight(d.id), poll).toBe(true);
+  // Dragged off the stage, under the card, the chevron points at it, clear of every label; its click flies it back.
+  await dragMap(page, 600);
+  await dragMap(page, 600);
+  await expect(page.getByTestId('offscreen-chevron')).toBeVisible(poll);
+  await expect.poll(() => labelsOutside(page), poll).toEqual([]);
+  await expect.poll(() => furnitureProblems(page), poll).toEqual([]);
+  // Its moves ask frames of their own (`requestFrame`); once it stands still, nothing more is drawn.
+  expect(await framesWhileStill(page, frame), 'frames paused, the chevron shown').toBe(0);
+  // By its accessible name, as assistive technology finds it.
+  await page.getByRole('button', { name: 'Center on the selection (F)' }).click();
+  await expect.poll(() => inSight(d.id), poll).toBe(true);
+  await expect(page.getByTestId('offscreen-chevron')).toBeHidden(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the chevron has flown').toBe(0);
+  // Dragged under the compass, the drone shows through it; dragged off, `data-over` follows what stands under it.
+  await framesSettled(page);
+  const [compass, p] = [(await page.locator('.compass').boundingBox())!, await droneAt(page, d.id)];
+  await dragMap(page, compass.x + compass.width / 2 - (stage.x + p.x), compass.y + compass.height / 2 - (stage.y + p.y));
+  await expect(page.locator('.compass')).toHaveAttribute('data-over', '1', poll);
+  await dragMap(page, -200, -200);
+  await framesSettled(page);
+  await expect(page.locator('.compass')).toHaveAttribute('data-over', (await symbolsUnder(page, page.locator('.compass'))) > 0 ? '1' : '0', poll);
+  // The Tracks list, open by default (design §3.1, §4.8): Esc clears the selection, then the list's rows.
+  await page.keyboard.press('Escape');
+  const slot = page.getByTestId('list-slot');
+  await expect(slot).toHaveAttribute('data-panel', 'tracks', poll);
+  const rows = slot.locator('.list-row');
+  await expect.poll(() => rows.count(), poll).toBeGreaterThan(0);
+  expect((await rows.first().boundingBox())!.height).toBe(28);
+  expect(await slot.locator('.list-group h3').first().textContent()).toMatch(/^(Needs attention|Held|Not yet held) \d+$/);
+  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`.
+  const agree = async () => {
+    const hud = Number(/^(\d+)\//.exec((await page.getByTestId('custody').innerText()).trim())?.[1]);
+    const statuses = await slot.locator('.list-row .status').allTextContents();
+    return { hud, list: statuses.filter((t) => t !== 'unheld').length };
+  };
+  await expect.poll(async () => { const a = await agree(); return a.hud === a.list && a.hud > 0; }, poll).toBe(true);
+  // Hover: a ring on the map, nothing selected. It draws its frame, then nothing more while the list refreshes at 1 Hz.
+  const hoverFrom = await framesDrawn(page);
+  await rows.first().hover();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().hover), poll).not.toBeNull();
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  expect(await framesWhileStill(page, frame), 'frames paused, the list open and a row hovered').toBe(0);
+  expect((await framesDrawn(page)) - hoverFrom, 'the hover ring drew').toBeGreaterThanOrEqual(1);
+  // Click: selected and flown to the inset centre; its row shows it selected.
+  const key = (await rows.first().getAttribute('data-key'))!;
+  await rows.first().click();
+  const sel = await page.evaluate(() => window.__skeinStore.getState().selection as { origin: number; seq: number });
+  const trackOffCentre = async () => {
+    const [q, m] = [
+      await insetCentreOf(page),
+      await page.evaluate(
+        ([o, s]) => {
+          const k = window.__skeinMarks;
+          for (let i = 0; i < k.count; i++) if (k.kind[i] === 2 && k.a[i] === o && k.b[i] === s) return { x: k.x[i], y: k.y[i] };
+          return { x: NaN, y: NaN };
+        },
+        [sel.origin, sel.seq],
+      ),
+    ];
+    return Math.hypot(m.x - q.x, m.y - q.y);
+  };
+  await expect.poll(trackOffCentre, poll).toBeLessThan(2);
+  await expect(slot.locator(`[data-key="${key}"]`)).toHaveAttribute('aria-selected', 'true', poll);
+  // `/`, then the identity finds that row; its number does too; Esc clears the search, then the selection.
+  // Typed straight after `/`, with no wait: every key reaches the search, none the view's shortcuts (review m-4).
+  await page.keyboard.press('/');
+  await page.keyboard.type(`${sel.origin}.${sel.seq}`);
+  await expect(page.getByTestId('list-search')).toBeFocused();
+  await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq}`);
+  await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
+  await page.getByTestId('list-search').fill(key.replace('track:', ''));
+  await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-search')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  // The down arrow moves the focus through the rows; Enter selects. The pointer rests off the list, on the banner, so the
+  // ring follows the keyboard alone.
+  await page.mouse.move(800, 890);
+  await rows.first().focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(rows.nth(1)).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('panel')).not.toHaveAttribute('data-selected', 'none', poll);
+  // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's links taken out of a
+  // frame send it to Needs attention, and the frame given back returns it to Held.
+  const moved = (await rows.nth(1).getAttribute('data-key'))!;
+  const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
+  const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
+  const kept = () => page.evaluate(() => ({ focus: document.activeElement?.getAttribute('data-key'), hover: window.__skeinStore.getState().hover }));
+  const startGroup = await groupOf();
+  // At T+05:10 every operator track is held (OD26: custodians keep station, M2a), so the row starts in Held.
+  expect(startGroup).toBe('list-group-held');
+  await page.evaluate(([o, s]) => {
+    const st = window.__skeinStore.getState();
+    const c = st.curr!;
+    const links = c.links.filter((_, i) => {
+      const at = i - (i % 4);
+      return !(c.links[at + 1] === o && c.links[at + 2] === s);
+    });
+    (window as unknown as { __t4Frame: unknown }).__t4Frame = c;
+    st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+  }, [own.origin, own.seq]);
+  await expect.poll(groupOf, poll).toBe('list-group-attention');
+  expect(await kept()).toEqual({ focus: moved, hover: own });
+  await page.evaluate(() => {
+    const st = window.__skeinStore.getState();
+    const c = (window as unknown as { __t4Frame: { stats: object } }).__t4Frame;
+    st.receiveFrame({ ...c, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+  });
+  await expect.poll(groupOf, poll).toBe(startGroup);
+  expect(await kept()).toEqual({ focus: moved, hover: own });
+  // Space on a focused row selects it, as an option of a listbox does, and plays nothing; elsewhere it plays and pauses
+  // (review m-1).
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${own.origin}.${own.seq}`, poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(false);
+  // The Drones list (F23): every drone, grouped as the HUD's fleet words count them (no guard in Valley Watch by T+05:10);
+  // a row's click opens its WHY, and the canvas then draws nothing. No name overflows its column (M8).
+  await page.keyboard.press('Escape');
+  const overflow = () => slot.locator('.list-row .name').evaluateAll((els) => els.filter((e) => e.scrollWidth > e.clientWidth).length);
+  await page.getByRole('button', { name: 'Drones', exact: true }).click();
+  await expect(slot).toHaveAttribute('data-panel', 'drones', poll);
+  await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(50);
+  // Its own columns (a 34 px name, review m-3) cut no name.
+  await expect.poll(overflow, poll).toBe(0);
+  // Read once, safely only because the scene is paused: the HUD's words and the heads cannot move between the reads.
+  const fleetWords = /^(\d+) custody · (\d+) search$/.exec(await page.getByTestId('fleet').innerText())!;
+  expect(await slot.locator('.list-group h3').allTextContents()).toEqual(expect.arrayContaining([`Custody ${fleetWords[1]}`, `Searching ${fleetWords[2]}`]));
+  await slot.locator('button.list-row', { hasText: /holding T\d{3,}/ }).first().click();
+  await expect(page.getByTestId('reason')).toBeVisible(poll);
+  expect(await framesWhileStill(page, frame), 'frames paused, the Drones list open, a row focused and its WHY shown').toBe(0);
+  // The Areas list: each area's rank and the drones inside; a click frames one, and the fly settles to no frame.
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Areas', exact: true }).click();
+  await expect(slot.locator('.list-row .status').first()).toHaveText(/^(P1|P2|pending)$/, poll);
+  await expect(slot.locator('.list-row .aside').first()).toHaveText(/^\d+ inside$/, poll);
+  expect(await overflow()).toBe(0);
+  const framedFrom = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await slot.locator('button.list-row').last().click();
+  await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, framedFrom), poll).toBe(true);
+  expect(await framesWhileStill(page, frame), 'frames paused, an area framed, its row focused').toBe(0);
+  // Truth: the evaluator's column.
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.keyboard.press('2');
+  await expect.poll(() => slot.locator('.list-row .evaluator').count(), poll).toBeGreaterThan(0);
+  await expect(slot.locator('.list-row .evaluator').first()).toHaveText(/^(V\d+|—)$/, poll);
+  // View as a drone holding a track: its own record (F37, M16). Its Drones list holds itself alone, holding its own track
+  // by its own name; its Tracks list, its own tracks, never a T name.
+  await page.keyboard.press('1');
+  await page.getByRole('button', { name: 'Drones', exact: true }).click();
+  await slot.locator('button.list-row', { hasText: /holding T/ }).first().click();
+  await page.keyboard.press('3');
+  await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(1);
+  await expect(slot.locator('.list-row .status')).toHaveText(/^holding (D\d+|GS)·#\d+$/, poll);
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
+  for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
+  expect(await overflow()).toBe(0);
+  // The drone card names its track as the drone knows it, never by a station number (M16).
+  await expect(page.getByTestId('summary')).toHaveText(/^Holding (D\d+|GS)·#\d+ since/, poll);
+  // A track of its own opens the drone's own record of it, whose action returns to the operator picture, where an order is
+  // given, the selection kept (design §5; review m-4).
+  const ownRow = slot.locator('button.list-row').first();
+  const ownKey = await ownRow.getAttribute('data-sel');
+  await ownRow.click();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!, poll);
+  await expect(page.getByTestId('panel-lens')).toHaveText(/^D\d+'s own record$/, poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toHaveAccessibleDescription(/^d\d+'s own record$/i);
+  await expect(page.getByTestId('high-priority')).toHaveCount(0);
+  // Pressed from the keyboard, it hands the focus to the card's heading, never leaving it on the button that turns into Set
+  // high priority: a second Enter or Space sends no order (the controller's ruling).
+  await page.getByTestId('operator-picture').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture', poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toBeFocused(poll);
+  await expect(page.getByTestId('panel').locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
+  await page.keyboard.press('Enter');
+  await page.keyboard.press(' ');
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length), 'no order sent by a second press').toBe(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toEqual(expect.objectContaining({ kind: 'track' }));
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', ownKey!);
+  await page.keyboard.press('1');
+  await framesSettled(page);
+  // In 3D, zoomed in two steps, F flies a drone 1–2 km out (or the farthest in front) to the inset centre too: within 4 px,
+  // a pixel or two beyond the map's 2 for the frame's own rounding (review I-2). Then the canvas draws nothing.
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), poll).toBe(true);
+  for (let step = 0; step < 2; step++) {
+    const was = await mpp();
+    await page.getByRole('button', { name: 'Zoom in' }).click();
+    await expect.poll(mpp, poll).toBeCloseTo(was / 2, 3);
+  }
+  await framesSettled(page);
+  const q = await insetCentreOf(page);
+  const scale = await mpp();
+  const far3d = await page.evaluate(
+    ([cx, cy, m3]) => {
+      const m = window.__skeinMarks;
+      let [inBand, farthest] = [-1, { id: -1, d: -1 }];
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== 1 || m.behind[i]) continue;
+        const d = Math.hypot(m.x[i] - cx, m.y[i] - cy) * m3;
+        if (d >= 1000 && d <= 2000 && inBand < 0) inBand = m.a[i];
+        if (d > farthest.d) farthest = { id: m.a[i], d };
+      }
+      const id = inBand >= 0 ? inBand : farthest.id;
+      window.__skeinStore.getState().select({ kind: 'drone', id });
+      return id;
+    },
+    [q.x, q.y, scale],
+  );
+  await page.keyboard.press('f');
+  const offCentre3d = async () => {
+    const [p3, c3] = [await droneAt(page, far3d), await insetCentreOf(page)];
+    return Math.hypot(p3.x - c3.x, p3.y - c3.y);
+  };
+  await expect.poll(offCentre3d, poll).toBeLessThan(4);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the 3D fly has flown').toBe(0);
+  // A list that overflows (a short window): a scroll asks the canvas for no frame, its group's head sticks at the top, and
+  // a focused row keeps the focus and the ring (review: the scroll check).
+  await page.setViewportSize({ width: 1600, height: 520 });
+  const listBody = slot.locator('.list-body');
+  await expect.poll(() => listBody.evaluate((el) => el.scrollHeight > el.clientHeight + 28), poll).toBe(true);
+  // A jump lands with its tick's rows and scrolls its selection's row into view, though the read before held no row for
+  // the track (the final review's m-2). A seek to tick 1 empties the list; a seek back to the tick shown fills it, and
+  // selects the list's last track, below the fold, as the seek lands, as a jump does. Each landing's rows show a frame or
+  // two after it, as the map does, never at the list's next read (`LIST_HZ`), which for the second would come a second
+  // after the first: counted in frames, as slowly as a runner draws them.
+  const last = (await rows.last().getAttribute('data-sel'))!.split(/[:.]/);
+  const framesToRows = await page.evaluate(
+    async ([origin, seq]) => {
+      const body = document.querySelector('[data-testid="list-slot"] .list-body')!;
+      const s = window.__skeinStore.getState();
+      const until = async (shown: boolean) => {
+        let frames = 0;
+        for (; (body.querySelector('.list-row') !== null) !== shown && frames < 120; frames++) await new Promise((r) => requestAnimationFrame(r));
+        return frames;
+      };
+      await s.seek(1);
+      const emptied = await until(false);
+      await s.seek(3100);
+      s.select({ kind: 'track', origin, seq });
+      return [emptied, await until(true)];
+    },
+    [Number(last[1]), Number(last[2])],
+  );
+  expect(framesToRows.every((n) => n < 8), `frames from each landing to its rows: ${framesToRows}`).toBe(true);
+  const selectedInView = () =>
+    listBody.evaluate((el) => {
+      const r = el.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return r !== undefined && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+    });
+  await expect.poll(selectedInView, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  await page.mouse.move(800, 510);
+  await rows.first().focus();
+  const ringed = await kept();
+  await framesSettled(page);
+  const scrollFrom = await framesDrawn(page);
+  await listBody.evaluate((el) => el.scrollTo({ top: el.scrollHeight }));
+  await expect.poll(() => listBody.evaluate((el) => el.scrollTop), poll).toBeGreaterThan(0);
+  const sticky = await listBody.evaluate((el) => {
+    const top = el.getBoundingClientRect().top;
+    return [...el.querySelectorAll('.list-group h3')].some((h) => Math.abs(h.getBoundingClientRect().top - top) < 0.5);
+  });
+  expect(sticky, "a group's head stands at the top of the scrolled list").toBe(true);
+  expect(await framesWhileStill(page, frame), 'frames paused, the list scrolled').toBe(0);
+  expect((await framesDrawn(page)) - scrollFrom, 'frames the scroll drew').toBe(0);
+  expect(await kept()).toEqual(ringed);
+  // A list that goes takes its ring with it (review N-1): collapsed from the rail with a row focused, and, at the laptop's
+  // size, replaced by the card a row's click opens. Each removal draws the frame that clears the ring, then nothing.
+  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
+  expect(await hoverNow()).not.toBeNull();
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await expect(slot).toHaveCount(0);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  await rows.first().hover();
+  await expect.poll(hoverNow, poll).not.toBeNull();
+  await rows.first().click();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(slot).toHaveCount(0);
+  await expect.poll(hoverNow, poll).toBeNull();
+  expect(await framesWhileStill(page, frame), 'frames paused, the list gone and its ring cleared').toBe(0);
+});
+
+/** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */
+async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<void> {
+  for (let press = 0; press < 12; press++) {
+    const [was, done] = await page.evaluate(() => [window.__skeinView.mpp, window.__skeinFlight.doneAt]);
+    await page.getByRole('button', { name }).click();
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), {
+        timeout: 20_000,
+      })
+      .toBe(true);
+    if (Math.abs((await page.evaluate(() => window.__skeinView.mpp)) / was - 1) < 1e-6) return;
+  }
+  throw new Error(`${name} never reached its limit`);
+}
+
+test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy: on CI it runs on a runner of its own, with the lists-and-instruments test, the two heaviest (`ci.yml`).
+  // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
+  // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
+  test.setTimeout(onCi(ciTimeout(58_100)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const frame = await frameMs(page);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  // C-1: at each limit a press is a no-op fly, and the controls' clamp there must ask no frame of its own: paused, the
+  // canvas draws nothing (render on demand). The 3D closest zoom once redrew every frame.
+  await zoomToLimit(page, 'Zoom in');
+  expect(await framesWhileStill(page, frame), "frames paused at the map's closest zoom").toBe(0);
+  await zoomToLimit(page, 'Zoom out');
+  expect(await framesWhileStill(page, frame), "frames paused at the map's farthest zoom").toBe(0);
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), poll).toBe(true);
+  await zoomToLimit(page, 'Zoom out');
+  expect(await framesWhileStill(page, frame), "frames paused at 3D's farthest zoom").toBe(0);
+  await zoomToLimit(page, 'Zoom in');
+  expect(await framesWhileStill(page, frame), "frames paused at 3D's closest zoom").toBe(0);
+  // R-1: there the camera stands lower over the focus than the highest drones fly over their ground. F to the highest
+  // stands it at the inset centre all the same, in view (the focus rises within its reach), and then nothing is drawn.
+  const over = distanceForMpp(MIN_MPP, stage.height) * Math.cos(TILT_3D);
+  const high = await page.evaluate(() => {
+    const m = window.__skeinMarks;
+    let best = { id: -1, agl: -1 };
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === 1 && m.value[i] > best.agl) best = { id: m.a[i], agl: m.value[i] };
+    window.__skeinStore.getState().select({ kind: 'drone', id: best.id });
+    return best;
+  });
+  expect(high.agl, 'a drone higher over its ground than the camera stands over the focus').toBeGreaterThan(over);
+  await page.keyboard.press('f');
+  const offCentre = async (id: number) => {
+    const [p, c] = [await droneAt(page, id), await insetCentreOf(page)];
+    return Math.hypot(p.x - c.x, p.y - c.y);
+  };
+  await expect.poll(() => offCentre(high.id), poll).toBeLessThan(4);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the fly to the highest drone has flown').toBe(0);
+  // m-2: on the map a step in from the fit (where the context ring leaves the camera room to centre either edge), F to
+  // the westernmost drone, then the easternmost selected three frames in. The restart begins where the camera stands, in
+  // the frame after the selection: that frame moves the camera no farther than the one before it did (it once jumped
+  // kilometres toward the new goal). The page's clock runs slower where frames are slow, so the first fly spans at least
+  // eight of them.
+  await page.keyboard.press('m');
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('f');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving && window.__skeinFlight.goal === null), poll).toBe(true);
+  const fitted = await page.evaluate(() => window.__skeinView.mpp);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mpp), poll).toBeCloseTo(fitted / 2, 3);
+  await framesSettled(page);
+  const [west, east] = await page.evaluate(() => {
+    const m = window.__skeinMarks;
+    let [w, e] = [{ id: -1, x: Infinity }, { id: -1, x: -Infinity }];
+    for (let i = 0; i < m.count; i++) {
+      if (m.kind[i] !== 1 || !m.visible[i]) continue;
+      if (m.x[i] < w.x) w = { id: m.a[i], x: m.x[i] };
+      if (m.x[i] > e.x) e = { id: m.a[i], x: m.x[i] };
+    }
+    return [w.id, e.id];
+  });
+  const slow = Math.max(1, Math.ceil((8 * frame) / FLY_MS));
+  const run = await page.evaluate(
+    async ([w, e, factor]) => {
+      const real = performance.now.bind(performance);
+      const t0 = real();
+      performance.now = () => t0 + (real() - t0) / factor;
+      const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+      const f = window.__skeinView.footprint;
+      const seen: { frame: number; e: number; n: number }[] = [];
+      const record = () => {
+        const n = window.__skeinRender.frames;
+        if (seen.length > 0 && seen[seen.length - 1].frame === n) return;
+        seen.push({ frame: n, e: (f[0] + f[2] + f[4] + f[6]) / 4, n: (f[1] + f[3] + f[5] + f[7]) / 4 });
+      };
+      let raf = 0;
+      const loop = () => {
+        record();
+        raf = requestAnimationFrame(loop);
+      };
+      try {
+        loop();
+        window.__skeinStore.getState().select({ kind: 'drone', id: w });
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'f' }));
+        while (window.__skeinFlight.goal === null) await sleep(1);
+        const began = window.__skeinRender.frames;
+        while (window.__skeinRender.frames < began + 3 && window.__skeinFlight.goal !== null) await sleep(1);
+        const running = window.__skeinFlight.goal !== null;
+        record();
+        const at = seen.length - 1;
+        window.__skeinStore.getState().select({ kind: 'drone', id: e });
+        while (window.__skeinFlight.goal !== null || window.__skeinFlight.asked !== null) await sleep(1);
+        await sleep(50);
+        record();
+        const steps = seen.slice(1).map((s, i) => Math.hypot(s.e - seen[i].e, s.n - seen[i].n));
+        return { running, before: steps[at - 1], after: steps[at], steps };
+      } finally {
+        cancelAnimationFrame(raf);
+        performance.now = real;
+      }
+    },
+    [west, east, slow] as const,
+  );
+  expect(run.running, 'the second selection came while the first fly ran').toBe(true);
+  expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
+  await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
+  expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
+});
+
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus (F3; review I-1, I-2, m-2, m-5)", async ({ page }) => {
+  // About 26.0 s here at its slowest of three (24.9–26.0 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more): the load, one seek, keys and clicks in a paused scene at
+  // 1366 × 768 with two still windows, then three short seeks to a rename of the selected track, and two more at 1600 × 900.
+  test.setTimeout(onCi(ciTimeout(26_000)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page, 1366, 768);
+  const rows = page.getByTestId('list-slot').locator('button.list-row');
+  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
+  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
+  expect(first).not.toBe(second);
+  await rows.nth(0).click();
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(panel.getByTestId('back')).toHaveText('Tracks');
+  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
+  await expect.poll(focusedRow, poll).toBe(second);
+  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
+  // Enter on the row opens its card again; the back control hands the focus back to the row too.
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(second);
+  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
+  // (review I-1); Esc goes back to that control (the controller's focus ruling).
+  const selectKey = (sel: string) =>
+    page.evaluate((k) => {
+      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
+      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
+    }, sel);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect(panel).toHaveAttribute('data-selected', first!, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(first);
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await expect.poll(focusedLabel, poll).toBe('Zoom in');
+  // A drone's card steps through the Drones list, never into the tracks (review m-5).
+  const drone = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
+    return l[0];
+  });
+  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
+  const top = await panel.getAttribute('data-selected');
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
+  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
+  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
+  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await twoFrames();
+  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
+  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
+  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
+  const rename = await page.evaluate(async () => {
+    const st = () => window.__skeinStore.getState();
+    const from = st().curr!.tick;
+    const tracks = st().curr!.tracks;
+    const held = (o: number, q: number) => {
+      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
+      return false;
+    };
+    await st().seek(from + 300);
+    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
+    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
+    await st().seek(from);
+    if (!found) return null;
+    const r = found.kind.TrackRenamed as Renamed;
+    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
+  });
+  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  await zoomIn.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await expect(panel).not.toHaveAttribute('data-selected', 'none');
+  await twoFrames();
+  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
+  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
+  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  const heading = panel.locator('.card-head h2');
+  await heading.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await twoFrames();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
 });

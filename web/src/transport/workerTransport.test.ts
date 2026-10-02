@@ -86,7 +86,7 @@ test('delivers the event log a branch leaves, and the branch tick, to reset list
   const t = new WorkerTransport(w);
   const resets: [SimEvent[], number][] = [];
   const off = t.onEventsReset((events, tick) => resets.push([events, tick]));
-  const kept: SimEvent[] = [{ tick: 5, kind: { TrackConfirmed: { track: { origin: 1, seq: 0 } } } }];
+  const kept: SimEvent[] = [{ tick: 5, kind: { TrackConfirmed: { track: { origin: 1, seq: 0 }, number: 1 } } }];
   w.emit({ type: 'eventsReset', events: kept, tick: 1000 });
   off();
   w.emit({ type: 'eventsReset', events: [], tick: 0 });

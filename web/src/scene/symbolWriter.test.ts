@@ -35,17 +35,23 @@ describe('SymbolWriter', () => {
     expect(marks.x[1]).toBeCloseTo(900, 3);
   });
 
-  test("records each mark's atlas cell and label data: its state code and value", () => {
+  test("records each mark's atlas cell and label data: its state code, value and a track's station number", () => {
     const w = new SymbolWriter(4, marks);
     const tint = new THREE.Color();
     w.begin(mapCamera(), 800, 600);
     w.put(100, 400, -50, 1, tint, 1, MARK.drone, 7, 0, 3, 182.5);
-    w.put(0, 0, 0, 9, tint, 1, MARK.track, 2, 11, 3, 14.25);
+    w.put(0, 0, 0, 9, tint, 1, MARK.track, 2, 11, 3, 14.25, 39);
     w.put(0, 0, 0, 12, tint, 1, MARK.station);
     w.finish();
-    expect([marks.cell[0], marks.state[0], marks.value[0]]).toEqual([1, 3, 182.5]);
-    expect([marks.cell[1], marks.state[1], marks.value[1]]).toEqual([9, 3, 14.25]);
-    expect([marks.cell[2], marks.state[2], marks.value[2]]).toEqual([12, 0, 0]);
+    expect([marks.cell[0], marks.state[0], marks.value[0], marks.num[0]]).toEqual([1, 3, 182.5, 0]);
+    expect([marks.cell[1], marks.state[1], marks.value[1], marks.num[1]]).toEqual([9, 3, 14.25, 39]);
+    expect([marks.cell[2], marks.state[2], marks.value[2], marks.num[2]]).toEqual([12, 0, 0, 0]);
+    // The next frame's mark in that place gets its own number, never the last one's.
+    w.begin(mapCamera(), 800, 600);
+    w.put(0, 0, 0, 9, tint, 1, MARK.drone, 3);
+    w.put(0, 0, 0, 9, tint, 1, MARK.track, 2, 12, 0, 0);
+    w.finish();
+    expect([marks.num[0], marks.num[1]]).toEqual([0, 0]);
   });
 
   test('stops at its capacity, starts each frame empty and flags every attribute for upload', () => {
@@ -74,4 +80,23 @@ describe('SymbolWriter', () => {
     w.begin(side, 800, 600);
     expect(w.screenDistance(100, 200, 0, 100, 0, 0)).toBeCloseTo(200, 3);
   });
+});
+
+test('flags a mark behind a perspective camera, whose projection is mirrored through the centre; the map has none behind (review I-3)', () => {
+  const tint = new THREE.Color();
+  const camera = new THREE.PerspectiveCamera(45, 800 / 600, 10, 200_000);
+  camera.position.set(0, 500, 700);
+  camera.lookAt(0, 0, 0);
+  camera.updateMatrixWorld();
+  const w = new SymbolWriter(4, marks);
+  w.begin(camera, 800, 600);
+  // In front of the camera (north of it, three.js −z), then behind it (south).
+  w.put(0, 100, -300, 3, tint, 1, MARK.drone, 1);
+  w.put(0, 100, 2000, 3, tint, 1, MARK.drone, 2);
+  w.finish();
+  expect([marks.behind[0], marks.behind[1], marks.visible[1]]).toEqual([0, 1, 0]);
+  w.begin(mapCamera(), 800, 600);
+  w.put(0, 100, 2000, 3, tint, 1, MARK.drone, 2);
+  w.finish();
+  expect(marks.behind[0]).toBe(0);
 });

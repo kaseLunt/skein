@@ -108,6 +108,8 @@ export function loadView(out: ViewLayers, result: DroneViewResult): void {
     out.tracks[o + TRACK.age] = t.age_s;
     out.tracks[o + TRACK.high] = isHigh ? 1 : 0;
     out.tracks[o + TRACK.slots] = VIEW_SLOTS_UNKNOWN;
+    // A drone's own track has no station number: written, not left to the zeroed buffer.
+    out.tracks[o + TRACK.number] = 0;
     out.base[i * 3] = t.e;
     out.base[i * 3 + 1] = t.n;
     out.base[i * 3 + 2] = t.age_s;

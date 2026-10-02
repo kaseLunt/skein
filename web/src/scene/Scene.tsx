@@ -22,6 +22,7 @@ import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
 import { Terrain } from './Terrain';
 import { Tracks } from './Tracks';
+import { Trails } from './Trails';
 import { TruthLens } from './TruthLens';
 
 /**
@@ -36,8 +37,8 @@ import { TruthLens } from './TruthLens';
  * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave, set on `.app`
  * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens
  * (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's
- * coverage wash among them); the truth ghosts, the error lines (`TruthLens`) and the footprint (not
- * under View as) are the lens-specific layers.
+ * coverage wash among them); the truth ghosts, the error lines (`TruthLens`), the footprint and the
+ * trails (neither under View as) are the lens-specific layers.
  *
  * Its one input is the session: a card that opens or closes, or a resize, re-renders the frame round
  * it but not the scene, whose render reconciles the whole canvas tree. The layout reaches it through
@@ -145,6 +146,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Boundary session={session} />
         <Footprint session={session} />
         <TruthLens />
+        <Trails session={session} />
         <Tracks />
         <Links />
         <Stalks />

@@ -1,11 +1,17 @@
 import { addAfterEffect, addEffect } from '@react-three/fiber';
+import { flight, flyTo, flying, view } from '../scene/CameraRig';
 import { RING_BUILD } from '../scene/contextRing';
+import { render } from '../scene/demand';
+import { FLY_MS } from '../scene/flight';
 import { MARK, marks } from '../scene/marks';
-import { type SkeinState, useStore } from '../state/store';
+import { type SkeinState, timelineTick, useStore } from '../state/store';
 import { type Frame, LINK, alphaAt } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { WorkerMemory } from '../transport/types';
 import { labelCost } from '../ui/LabelLayer';
+import { stageBounds } from '../ui/layout';
+import { FIGURE_MS } from '../ui/rates';
+import { nextEvent } from '../ui/timelineMath';
 import { environment } from './environment';
 import {
   type CoverEnd,
@@ -41,7 +47,7 @@ import { early, hiddenMs } from './observe';
  * look-ahead's own. `?coverWait=<s>` bounds each wait for the look-ahead (5–180 s; 180 by default).
  */
 
-export const PROBE_VERSION = 'm1-5a-1';
+export const PROBE_VERSION = 'm1-5b-1';
 /** The commit the app was built from (`vite.config.ts`), in every result (P21). */
 export const BUILD_COMMIT = __BUILD_COMMIT__;
 /** Playback and the 1× run each last this long, ms. */
@@ -72,6 +78,13 @@ const LABEL_TIMES = 65_536;
 const FAR = 0.91;
 /** Scrub targets, 50 to 99 ticks past a snapshot interval, as in M1c's probe. */
 const SCRUB_TARGETS = [1050, 2199, 1777, 2950, 1399];
+/**
+ * The canvas rests once it has drawn nothing for this long, ms: past the labels' text tick (`FIGURE_MS`) and the frame it
+ * owes, as the browser tests' `framesSettled` waits.
+ */
+const STILL_MS = FIGURE_MS + 100;
+/** A drone flown to stands at least this far from the view's center before the fly, px: the move is seen. */
+const OFF_CENTER_PX = 100;
 
 /** What each figure means, in the result itself, so a result read alone reads right (P10). */
 const DEFINITIONS = {
@@ -98,6 +111,10 @@ const DEFINITIONS = {
   ended: `why each wait for the run's end ended: covered; input (not before the probe's first input); wait (past the wait, 3 min or ?coverWait); or stalled (the reach did not move for ${STALLED_MS / 1000} s: the look-ahead off, or failed)`,
   pace: `the look-ahead's own ticks per second, from the worker's reach read every ${REACH_EVERY_MS} ms, over only the intervals with no seek on its way, no input pending, and the look-ahead ahead of the horizon and short of the run's end at both ends: fromLoad from the first frame until the load seek is sent (full) or the run is covered (light); afterInput from the landing of the seek after the input until the run is covered. coverEstimateMs is ESTIMATED, not measured: the ticks left at the window's first reading (the end less fromTick, the reach then) at that pace. Null, with the reason, under ${PACE_MIN_INTERVALS} such intervals or ${PACE_MIN_SPAN_MS} ms of them`,
   throttle: `throttled only when the page was hidden while it was measured, or its frame interval at rest afterwards exceeded ${THROTTLE_RATIO} × its interval at rest before: a slow run is a result, not a throttle`,
+  listHover: 'full probe, five times, paused, the Tracks list open: from a pointer moving onto a list row to the paint after the canvas frame that draws its ring on the map, ms',
+  cardOpen: "full probe, five times, nothing selected before: from a click on a list row to the paint after its card shows (the panel's data-selected), ms",
+  jump: "full probe, five times from the full view's tick, the run simulated to its end: from `]` to the paint after the jump's notice shows (visible) and to the paint after the frame of the event's tick (landed), ms; jumps: each one's ticks, simulated when the target lay within the look-ahead's reach",
+  fly: `full probe, five times, each from the fit with a drone's card open: from F, which centers the selection, to the paint after the first canvas frame that moved the camera (visible) and to the paint after the fly's last frame (ended; the move lasts ${FLY_MS} ms, design §4.12), ms`,
 };
 
 const store = () => useStore.getState();
@@ -441,6 +458,154 @@ async function interactions() {
   return { select, lens, scrub: { visible: { ...summarize(scrubVisible), samples: scrubVisible }, landed: { ...summarize(scrubLanded), samples: scrubLanded } }, command };
 }
 
+/** The open list's rows that name an entity, in order (design §4.8). */
+const entityRows = () => Array.from(document.querySelectorAll<HTMLElement>('[data-testid="list-slot"] button.list-row[data-sel]'));
+
+/**
+ * The page's clock at the paint after the first canvas frame from now on at whose end `ok` holds, ms. Rendering on demand,
+ * the canvas draws a frame only when something it shows changed (Task 8b), so the frame is the change's own.
+ */
+function canvasPaint(ok: () => boolean): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      off();
+      reject(new Error(`no such frame within ${GIVE_UP_MS} ms`));
+    }, GIVE_UP_MS);
+    const off = addAfterEffect(() => {
+      if (!ok()) return;
+      off();
+      clearTimeout(timer);
+      setTimeout(() => resolve(performance.now()));
+    });
+  });
+}
+
+/** Until the canvas rests: no camera move asked for or running, then no frame drawn for `STILL_MS`. */
+async function still(): Promise<void> {
+  const end = performance.now() + 30_000;
+  for (;;) {
+    await until(() => !flying());
+    const frames = render.frames;
+    await sleep(STILL_MS);
+    if (render.frames === frames && !flying()) return;
+    if (performance.now() > end) throw new Error('the canvas never rested');
+  }
+}
+
+/** The camera as drawn: its world and projection matrices, one of which a pan, a turn or a zoom changes. */
+const pose = () => {
+  const c = view.camera;
+  return c ? `${c.matrixWorld.elements.join()};${c.projectionMatrix.elements.join()}` : '';
+};
+
+/**
+ * A drone the view shows off its center, the `i`th of those by id, the selection's excepted: its mark on the visible stage,
+ * 60 px or more inside its edges and `OFF_CENTER_PX` or more from its center.
+ */
+function offCenterDrone(i: number): number {
+  const v = stageBounds;
+  const [cx, cy] = [(v.left + v.right) / 2, (v.top + v.bottom) / 2];
+  const sel = store().selection;
+  const ids: number[] = [];
+  for (let j = 0; j < marks.count; j++) {
+    if (marks.kind[j] !== MARK.drone || !marks.visible[j]) continue;
+    const [x, y] = [marks.x[j], marks.y[j]];
+    if (x < v.left + 60 || x > v.right - 60 || y < v.top + 60 || y > v.bottom - 60 || Math.hypot(x - cx, y - cy) < OFF_CENTER_PX) continue;
+    if (sel?.kind === 'drone' && sel.id === marks.a[j]) continue;
+    ids.push(marks.a[j]);
+  }
+  if (ids.length === 0) throw new Error('no drone off the center of the view');
+  ids.sort((a, b) => a - b);
+  return ids[i % ids.length];
+}
+
+/**
+ * M1.5b's interactions, five each (spec §8.2: visible within 100 ms; design §4.12: a camera move of at most 400 ms), at
+ * 1600 × 900, where the Tracks list stands open at the canvas's left:
+ * - a list row hovered, to the paint after the canvas frame that draws its ring on the map;
+ * - a list row clicked, to the paint after its card shows;
+ * - `]`, to the paint after the jump's notice shows (visible) and after its tick's frame (landed);
+ * - `F` on a drone the fit shows off center, to the paint after the first frame that moved the camera (visible) and after
+ *   the fly's last frame (ended).
+ */
+async function browse() {
+  const panel = document.querySelector('[data-testid="panel"]')!;
+  let n = 0;
+  const row = () => {
+    const rows = entityRows();
+    if (rows.length < 2) throw new Error('fewer than two list rows');
+    return rows[n++ % rows.length];
+  };
+  const listHover = await repeat(5, async () => {
+    await still();
+    if (store().hover !== null) throw new Error('a ring on the map before the hover');
+    const r = row();
+    const pointer = (type: string) => r.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, isPrimary: true, pointerType: 'mouse' }));
+    const drawn = canvasPaint(() => store().hover !== null);
+    const t0 = performance.now();
+    pointer('pointerover');
+    if (store().hover === null) throw new Error('a hovered row put no ring on the map');
+    const ms = (await drawn) - t0;
+    pointer('pointerout');
+    return ms;
+  });
+  const cardOpen = await repeat(5, async () => {
+    store().select(null);
+    await still();
+    const r = row();
+    return responseMs(panel, () => panel.getAttribute('data-selected'), () => r.click());
+  });
+  // Jumps from the full view's tick, the run simulated to its end (the step before waits for the look-ahead's cover).
+  const note = document.querySelector('[data-testid="jump-notice"]')!;
+  store().select(null);
+  await store().seek(VIEW_TICK);
+  const jumpVisible: number[] = [];
+  const jumpLanded: number[] = [];
+  const jumps: { from: number; to: number; simulated: boolean }[] = [];
+  for (let i = 0; i < 5; i++) {
+    await still();
+    const s = store();
+    const from = timelineTick(s);
+    const to = nextEvent(s.events, from);
+    if (to === null) throw new Error(`no event after tick ${from} to jump to`);
+    const reach = (await memory()).reach;
+    const landed = new Promise<number>((resolve) => {
+      const off = useStore.subscribe((next) => {
+        if (next.curr?.tick !== to || next.curr.stats.preview) return;
+        off();
+        void painted().then(resolve);
+      });
+    });
+    const t0 = performance.now();
+    jumpVisible.push(await responseMs(note, () => note.textContent, () => key(']')));
+    jumpLanded.push((await landed) - t0);
+    jumps.push({ from, to, simulated: to <= reach });
+  }
+  // Flies, each from the fit with a drone's card open, so the drone flown to stands in sight and the card's width stays.
+  const flyVisible: number[] = [];
+  const flyEnded: number[] = [];
+  for (let i = 0; i < 5; i++) {
+    flyTo({ kind: 'fit' });
+    await still();
+    store().select({ kind: 'drone', id: offCenterDrone(i) });
+    await still();
+    const before = pose();
+    const t0 = performance.now();
+    const moved = canvasPaint(() => pose() !== before);
+    const ended = canvasPaint(() => flight.doneAt > t0 && !flying());
+    key('f');
+    flyVisible.push((await moved) - t0);
+    flyEnded.push((await ended) - t0);
+  }
+  const both = (samples: number[]) => ({ ...summarize(samples), samples });
+  return {
+    listHover,
+    cardOpen,
+    jump: { visible: both(jumpVisible), landed: both(jumpLanded), jumps },
+    fly: { visible: both(flyVisible), ended: both(flyEnded), flyMs: FLY_MS },
+  };
+}
+
 /**
  * One seek to `target`, timed from the call to the paint after its first frame (a preview, or the
  * landing) and to the paint after its landing frame; `simulated` when the target lay within the
@@ -553,7 +718,8 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
     out.playback = { fromTick: viewTick, ...(await playback(idleMs)) };
     if (full) {
       step('interactions');
-      out.interaction = await interactions();
+      const interaction = await interactions();
+      out.interaction = interaction;
       if (reach.inputs.length === 0) throw new Error('the commands sent no input');
       const firstInputAt = reach.inputs[0];
       const lastInputAt = reach.inputs[reach.inputs.length - 1];
@@ -576,6 +742,9 @@ export async function runProbe(mode: string, step: (name: string) => void): Prom
           afterInput: lookAheadPace(between(reach, landedAt, after.at ?? afterEnded), duration),
         },
       };
+      // M1.5b's interactions, once the run is simulated to its end, so each jump lands on a simulated tick.
+      step('lists, cards, jumps and flies');
+      out.interaction = { ...interaction, ...(await browse()) };
     } else {
       step('the look-ahead');
       const cover = await waitForCover(reach, ready, ready + waitMs);

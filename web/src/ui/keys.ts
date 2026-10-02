@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
+import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
+import { FRAME } from './layout';
 import { stepEvent, stepRate } from './Timeline';
 import { toggleHighPriority } from './TrackPanel';
 
@@ -16,12 +18,16 @@ export function shortcuts(): Shortcut[] {
   return [
     { key: 'm', label: 'Tactical map', run: () => s.setViewMode('map') },
     { key: 'p', label: '3D perspective', run: () => s.setViewMode('3d') },
-    // With the keys list open, Esc closes it first; while drawing a watch area, it cancels the drawing.
+    { key: 'f', label: 'Center on the selection, or fit the exercise area', run: () => flyTo(s.selection ? { kind: 'selection' } : { kind: 'fit' }) },
+    // Esc backs out in order (design §5): the keys list, a drawing, the open list's search, then the card. A search the card
+    // hides (in the list slot, below 1500 px) waits: Esc closes the card first, and the list comes back with it. Closing the
+    // card hands the focus back to where it came from, its list row at the laptop (`closeCard`; F3, R10).
     {
       key: 'escape',
-      label: 'Clear the selection (or cancel a drawing)',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.select(null)),
+      label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.closeCard()),
     },
+    { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -38,8 +44,6 @@ export function shortcuts(): Shortcut[] {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  f: 'M1.5b: fly to the selection, or fit the exercise area',
-  '/': 'M1.5b: search the open list',
   l: 'M1.5c: the Layers panel',
   n: 'M1.5c: the Alerts panel',
   o: 'M1.5c: the Orders panel',
@@ -49,6 +53,33 @@ export const KEY_PLAN: Readonly<Record<string, string>> = {
   a: 'M3: answer a decision',
   d: 'M3: answer a decision',
 };
+
+/** Whether a card stands in the list slot now, where the list would be (below 1500 px, F3): the list is hidden. */
+function cardInSlot(): boolean {
+  return useStore.getState().selection !== null && typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx;
+}
+
+/** How many animation frames `focusListSearch` waits for the search to mount (a panel just opened, a card just closed). */
+const SEARCH_MOUNT_FRAMES = 10;
+
+/**
+ * `/` (design §5): the open list's search, Tracks when no list is open. At the laptop's size a card in the list slot gives
+ * way to it, as its back control does. The search is focused at once when it stands open, so the keys typed next reach it
+ * (review m-4), else once it has mounted, a frame or two after the panel opens.
+ */
+export function focusListSearch(): void {
+  const s = useStore.getState();
+  if (cardInSlot()) s.select(null);
+  if (s.listPanel === null) s.setListPanel('tracks');
+  if (typeof document === 'undefined') return;
+  let frames = 0;
+  const focus = () => {
+    const input = document.querySelector<HTMLInputElement>('[data-testid="list-search"]');
+    if (input) input.focus();
+    else if (++frames < SEARCH_MOUNT_FRAMES) requestAnimationFrame(focus);
+  };
+  focus();
+}
 
 /** While the keys list is open only these act: it is a modal dialog (design §5; M1's carried item). */
 const WHILE_KEYS_OPEN = new Set(['?', 'escape']);
@@ -75,17 +106,49 @@ export function typing(target: EventTarget | null): boolean {
   return target instanceof HTMLInputElement && !NO_TEXT.test(target.type);
 }
 
+/** The controls Space presses or toggles (WAI-ARIA APG): buttons, a disclosure's summary, links, checkboxes and their kin. */
+const PRESSED_BY_SPACE =
+  'button, [role="button"], summary, a[href], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="image"]';
+
+/**
+ * Whether Space belongs to the focused control rather than to play and pause (Task 6 review m-2): a button, a summary, a
+ * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions and the rail's
+ * buttons. A control the mouse clicked keeps the focus, and there Space still plays and pauses, as on the map and the
+ * page. (Chromium's `:focus-visible` cannot tell the two apart here: a key pressed on a clicked button makes it match.) A
+ * list row handles its own Space (it selects, Task 4 review m-1) and stops it before this. The timeline's slider and the
+ * laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
+ */
+export function pressesSpace(target: EventTarget | null, byKey: boolean): boolean {
+  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE);
+}
+
+/** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */
+const focusFrom = { key: false, byKey: false };
+
 /** Route key presses on the page to the operator view's shortcuts. */
 export function useShortcuts(): void {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
+      if (e.key === ' ' && pressesSpace(e.target, focusFrom.byKey)) return;
       const hit = shortcutFor(e.key, useStore.getState().keysOpen);
       if (!hit) return;
       e.preventDefault();
       hit.run();
     };
+    // Captured before any element's own handler (a list's arrows stop theirs), so every key and press is seen.
+    const keyed = () => (focusFrom.key = true);
+    const pointed = () => (focusFrom.key = false);
+    const focused = () => (focusFrom.byKey = focusFrom.key);
+    window.addEventListener('keydown', keyed, true);
+    window.addEventListener('pointerdown', pointed, true);
+    window.addEventListener('focusin', focused, true);
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keydown', keyed, true);
+      window.removeEventListener('pointerdown', pointed, true);
+      window.removeEventListener('focusin', focused, true);
+    };
   }, []);
 }

@@ -1,14 +1,18 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
-import type { Frame } from '../transport/frame';
+import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
+import { MAX_NAMED } from '../ui/timelineMath';
+import { numberIndex, ownName, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
+import { sameSelection, selectionKey } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -45,6 +49,8 @@ export interface SkeinState {
   error: string | null;
   prev: Frame | null;
   curr: Frame | null;
+  /** The latest trail layer a frame brought (build notes §2.3), kept until another arrives; null until the first. */
+  trails: TrailLayer | null;
   prevAt: number;
   currAt: number;
   rate: number;
@@ -65,6 +71,11 @@ export interface SkeinState {
    * `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
    */
   jumpNote: string | null;
+  /**
+   * Show words in the notice line, or clear it (null). Either way the drones a jump named (`named`) go: their labels
+   * explain the words they came with, so `JumpNote`'s timeout clears both, any other notice replaces both, and a test that
+   * holds the notices (`holdNotices`, which swallows the clear) holds both (H7).
+   */
   showJump(note: string | null): void;
   /** Counts the jump notices shown, so the same words shown again restart their time. */
   jumpSeq: number;
@@ -121,7 +132,8 @@ export interface SkeinState {
   viewResult: DroneViewResult | null;
   /**
    * Switch lens; View as takes the selected drone (or keeps the one it shows), and is refused with a
-   * notice without one or while drawing.
+   * notice without one or while drawing. A switch of lens, or of the drone viewed, clears the notice line, the drones
+   * a jump named and the toast (`leftLens`).
    */
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
@@ -155,7 +167,51 @@ export interface SkeinState {
   pause(): void;
   setRate(rate: number): void;
   seek(tick: number): Promise<void>;
+  /**
+   * Counts the operator's selections (`select`), so a selection made off the visible stage is flown into sight once (R10),
+   * and never a rename, which moves the selection without `select` (`follow`; M10).
+   */
+  selectSeq: number;
+  /** Select an entity, or nothing; a plain deselect (open ground, a branch, `/`) hands no focus back (M11). */
   select(selection: Selection | null): void;
+  /**
+   * The selection key (`selectionKey`, `track:12.3`) a card just closed hands the keyboard's focus back to: its list row, or
+   * where the card was opened from (design §3.2 F3; R10). Set by `closeCard` alone and null after any `select`; the panel
+   * clears it once the focus is handed back (`focusReturned`). The panel alone reads it; the canvas draws none of it.
+   */
+  returnTo: string | null;
+  /** Close the card: the close and back controls and Esc (M11). Deselects, and hands the focus back (`returnTo`). */
+  closeCard(): void;
+  /** The focus is handed back: nothing more to return. */
+  focusReturned(): void;
+  /**
+   * The list slot's panel (design §3.1, §4.8): `'tracks'` at the start, null collapsed. Below 1500 px a card takes the slot
+   * while it shows (F3), and the panel comes back when it closes.
+   */
+  listPanel: ListPanel | null;
+  /** Open a panel in the list slot, or collapse it (null); a new panel starts with no search. */
+  setListPanel(listPanel: ListPanel | null): void;
+  /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
+  listQuery: string;
+  setListQuery(query: string): void;
+  /** What a list row's hover or focus rings on the map (R8), never selected: the entity the operator is looking at. */
+  hover: Selection | null;
+  /** Ring another entity, or none; the same entity again changes nothing, so the canvas draws only for a new one. */
+  setHover(hover: Selection | null): void;
+  /**
+   * Whether a card's WHY shows its math (design §4.7, F21; R14): "Show factors" stays open per entity type for the session
+   * (design §5), so the next drone's card opens as the last one was left. Read by the card alone; the canvas draws none of it.
+   */
+  factorsOpen: { drone: boolean };
+  toggleFactors(kind: 'drone'): void;
+  /**
+   * The drones the last jump named (F34, R13; `jumpTo`), and when (`performance.now()`, the display frames' clock): each is
+   * labeled at every tier, at `PRIORITY.high`, until the notice line clears (`showJump`), and pulses once, for `PULSE_MS`
+   * from `at` (`pulsing`). Null with none. The canvas draws it: the labels and the pulse.
+   */
+  named: { drones: number[]; at: number } | null;
+  /** Name the drones a jump landed on, at most `MAX_NAMED`; none clears the names. */
+  nameDrones(ids: number[]): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -164,6 +220,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   error: null,
   prev: null,
   curr: null,
+  trails: null,
   prevAt: 0,
   currAt: 0,
   rate: RATES[2],
@@ -175,7 +232,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
   toastSeq: 0,
   jumpNote: null,
-  showJump: (jumpNote) => set({ jumpNote, jumpSeq: get().jumpSeq + 1 }),
+  showJump: (jumpNote) => set({ jumpNote, jumpSeq: get().jumpSeq + 1, named: null }),
   jumpSeq: 0,
   pending: [],
   pendingSeq: 0,
@@ -193,8 +250,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
       // A new session dropped it already, and its old transport's refusal is no news.
       if (!get().pending.some((p) => p.id === id)) return;
       set({ pending: get().pending.filter((p) => p.id !== id) });
-      // The engine's reason in the operator's words: no ticks, no input or field names (#10).
-      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e))}`);
+      // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
+      // operator names it, by the station number the log gave it (F38), or by its own identity under View as (m-1).
+      const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
+      const name = track ? noticeTrackName(get(), track) : undefined;
+      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e), name)}`);
     }
   },
   drawing: false,
@@ -240,7 +300,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   viewResult: null,
   setLens: (lens) => {
     if (lens !== 'view') {
-      set({ lens, viewDrone: null, viewResult: null });
+      set({ lens, viewDrone: null, viewResult: null, ...leftLens(get(), lens, null) });
       return;
     }
     const { selection, viewDrone, viewResult, drawing } = get();
@@ -255,7 +315,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       get().showToast('View as needs a selected drone: select one first');
       return;
     }
-    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
+    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null, ...leftLens(get(), lens, id) });
   },
   setViewResult: (viewResult) => set({ viewResult }),
   seeks: 0,
@@ -274,6 +334,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       prevAt: snap ? now : currAt,
       curr: frame,
       currAt: now,
+      ...(frame.trail ? { trails: frame.trail } : {}),
       events: log,
       // The worker's own: a seek that promoted look-ahead ticks can land behind it (M-1).
       horizon: frame.stats.horizon,
@@ -304,7 +365,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null }),
+    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -335,8 +396,52 @@ export const useStore = create<SkeinState>()((set, get) => ({
       if (get().seekTo === to) set({ seekTo: null, seekSince: null });
     }
   },
-  select: (selection) => set({ selection, droneInfo: null, nisSamples: [], nisTick: -1 }),
+  selectSeq: 0,
+  select: (selection) => set({ selection, selectSeq: get().selectSeq + 1, droneInfo: null, nisSamples: [], nisTick: -1, returnTo: null }),
+  returnTo: null,
+  closeCard: () => {
+    const was = get().selection;
+    get().select(null);
+    set({ returnTo: was ? selectionKey(was) : null });
+  },
+  focusReturned: () => set({ returnTo: null }),
+  listPanel: 'tracks',
+  setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
+  listQuery: '',
+  setListQuery: (listQuery) => set({ listQuery }),
+  hover: null,
+  setHover: (hover) => {
+    const was = get().hover;
+    if (hover === was || (hover !== null && sameSelection(hover, was))) return;
+    set({ hover });
+  },
+  factorsOpen: { drone: false },
+  toggleFactors: (kind) => set({ factorsOpen: { ...get().factorsOpen, [kind]: !get().factorsOpen[kind] } }),
+  named: null,
+  nameDrones: (ids) => set({ named: ids.length > 0 ? { drones: ids.slice(0, MAX_NAMED), at: performance.now() } : null }),
 }));
+
+/**
+ * What a switch to `lens` viewing `viewDrone` clears (Task 10 review I-1): the notice line and the drones the last jump
+ * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as); and
+ * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1). Cleared
+ * directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too. Nothing when
+ * nothing switches, or nothing shows.
+ */
+function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<SkeinState> {
+  const switched = lens !== s.lens || viewDrone !== s.viewDrone;
+  if (!switched) return {};
+  const line = s.jumpNote !== null || s.named !== null ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
+  return s.toast !== null ? { ...line, toast: null } : line;
+}
+
+/**
+ * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by the station number the log gave
+ * it by the tick shown, else its own identity; under View as by its own identity alone, as everything there names a track.
+ */
+export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
+  return s.lens === 'view' ? ownName(id) : trackName(id, numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+}
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */
 export const NOTICE_MS = 4000;

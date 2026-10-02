@@ -1,7 +1,7 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect } from 'react';
 import { useStore } from '../state/store';
-import { view } from './CameraRig';
+import { reducedMotion, view } from './CameraRig';
 import { releaseFrames, render } from './demand';
 import { frameCache } from './frameCache';
 import { drawnChange, keepRendering } from './pace';
@@ -16,8 +16,8 @@ const PACER_PRIORITY = -0.5;
  *   `Areas`, `Terrain`), and from outside the canvas: the label layer's owed frame, its fonts and furniture, and a new
  *   visible stage (`requestFrame`);
  * - when the page shows again, whatever the browser kept of the canvas while it was hidden;
- * - and frame after frame while anything moves (`keepRendering`): playing, a seek settling, a switch between the modes,
- *   the newest frame's interpolation.
+ * - and frame after frame while anything moves (`keepRendering`): playing, a seek settling, a switch between the modes or a
+ *   fly, the newest frame's interpolation, a jump's pulse (none under reduced motion, where the pulse draws nothing).
  * A resize is r3f's own. It counts the frames drawn (`render.frames`, `window.__skeinRender`).
  */
 export function RenderPacer() {
@@ -42,7 +42,7 @@ export function RenderPacer() {
   useFrame(() => {
     render.frames++;
     // Asked inside a frame, r3f draws one more after it.
-    if (keepRendering(useStore.getState(), view.moving, frameCache.at)) invalidate();
+    if (keepRendering(useStore.getState(), view.moving, frameCache.at, !reducedMotion())) invalidate();
   }, PACER_PRIORITY);
   return null;
 }

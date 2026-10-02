@@ -6,8 +6,8 @@ import { BOX_PX, HALO_PX, SYMBOLS, type Shape, type SymbolSpec } from './symbolG
 const SCALE = 2;
 /** Cells per atlas row. */
 export const ATLAS_COLS = 4;
-/** A dashed frame's dash and gap, CSS px. */
-const DASH_PX = [4, 3];
+/** A dashed frame's dash and gap, CSS px: the atlas's, and a list row's glyph drawn from the same shapes (`SymbolGlyph`). */
+export const DASH_PX = [4, 3];
 
 /**
  * Bake every symbol once into a texture: red is the frame's coverage (drawn in the instance's

@@ -26,6 +26,8 @@ export class SymbolWriter {
   count = 0;
   private readonly marks: Marks;
   private camera: THREE.Camera | null = null;
+  /** Whether the camera is a perspective one, which has a behind. */
+  private perspective = false;
   private width = 1;
   private height = 1;
   private readonly v = new THREE.Vector3();
@@ -50,6 +52,7 @@ export class SymbolWriter {
   /** Start a frame seen through `camera` (matrices current) on a `width × height` CSS px stage. */
   begin(camera: THREE.Camera, width: number, height: number): void {
     this.camera = camera;
+    this.perspective = (camera as THREE.PerspectiveCamera).isPerspectiveCamera === true;
     this.width = width;
     this.height = height;
     this.count = 0;
@@ -59,7 +62,7 @@ export class SymbolWriter {
   /**
    * Draw atlas cell `cell` at world (x, y, z) in `color` at opacity `alpha`. A symbol of `kind`
    * (not 0) is also recorded in the marks, identified by (a, b), with its cell and its label data
-   * (`state`, `value`: see `marks`). Beyond the capacity, nothing.
+   * (`state`, `value`, and a track's station number `num`: see `marks`). Beyond the capacity, nothing.
    */
   put(
     x: number,
@@ -73,6 +76,7 @@ export class SymbolWriter {
     b = 0,
     state = 0,
     value = 0,
+    num = 0,
   ): void {
     const k = this.count;
     if (k >= this.capacity) return;
@@ -92,9 +96,21 @@ export class SymbolWriter {
     m.cell[i] = cell;
     m.state[i] = state;
     m.value[i] = value;
+    m.num[i] = num;
     m.x[i] = ((v.x + 1) / 2) * this.width;
     m.y[i] = ((1 - v.y) / 2) * this.height;
     m.visible[i] = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1 ? 1 : 0;
+    // Behind a perspective camera its view-space z is positive (the camera looks down −z), and the projection mirrored.
+    const e = this.camera.matrixWorldInverse.elements;
+    m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
+  }
+
+  /** Draw atlas cell `cell` at `scale` × its size, unrecorded in the marks: a pulse's ring (design §4.12). */
+  pulse(x: number, y: number, z: number, cell: number, color: THREE.Color, alpha: number, scale: number): void {
+    const k = this.count;
+    if (k >= this.capacity) return;
+    this.put(x, y, z, cell, color, alpha, 0);
+    this.size.setX(k, BOX_PX * scale);
   }
 
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */

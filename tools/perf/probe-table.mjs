@@ -56,6 +56,10 @@ const rows = [
   ['Scrub, first frame shown (median / worst of 5)', (r) => pair(get(r, 'interaction.scrub.visible'))],
   ['Scrub, landed on the tick (median / worst of 5)', (r) => pair(get(r, 'interaction.scrub.landed'))],
   ['Command (median / worst of 5)', (r) => pair(get(r, 'interaction.command'))],
+  ['List row hovered, its ring drawn on the map (median / worst of 5)', (r) => pair(get(r, 'interaction.listHover'))],
+  ['List row clicked, its card shown (median / worst of 5)', (r) => pair(get(r, 'interaction.cardOpen'))],
+  ['Jump to the next event, notice shown; landed on its tick (median / worst of 5)', (r) => `${pair(get(r, 'interaction.jump.visible'))}; ${pair(get(r, 'interaction.jump.landed'))}`],
+  ['Fly to the selection (F), first frame moved; ended (median / worst of 5)', (r) => `${pair(get(r, 'interaction.fly.visible'))}; ${pair(get(r, 'interaction.fly.ended'))}`],
   [
     'Engine state to screen, 1×, first paint after the frame arrives (p50 / p95; least)',
     (r) => `${ms(get(r, 'stateToScreen.firstPaint.p50'))} / ${ms(get(r, 'stateToScreen.firstPaint.p95'))}; ${ms(get(r, 'stateToScreen.firstPaint.min'))}`,

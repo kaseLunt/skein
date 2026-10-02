@@ -2,12 +2,13 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { flight } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
-import { KEY_PLAN, shortcutFor, shortcuts, typing } from './keys';
+import { KEY_PLAN, pressesSpace, shortcutFor, shortcuts, typing } from './keys';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -68,12 +69,58 @@ describe('the operator input keys (spec §7.5)', () => {
     useStore.setState({ selection: null, toast: null });
     press('h');
     expect(useStore.getState().toast).toBe('High priority needs a selected track');
-    // A track the picture no longer holds at this tick: nothing sent, and the notice names it.
+    // A track the picture no longer holds at this tick: nothing sent, and the notice names it, by its own identity while
+    // the log has numbered it nothing.
     useStore.setState({ selection: { kind: 'track', origin: 9, seq: 9 }, toast: null });
     press('h');
     expect(send).toHaveBeenCalledTimes(2);
     // In the operator's words: the time shown, not a tick (#10).
-    expect(useStore.getState().toast).toBe('High priority refused: T9.9 is not in the operator picture at the time shown');
+    expect(useStore.getState().toast).toBe('High priority refused: D9·#9 is not in the operator picture at the time shown');
+    // Once the log has given it a station number, by that number (F38).
+    const confirmed: SimEvent = { tick: 3000, kind: { TrackConfirmed: { track: { origin: 9, seq: 9 }, number: 9 } } };
+    useStore.setState({ events: [confirmed], toast: null });
+    press('h');
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(useStore.getState().toast).toBe('High priority refused: T009 is not in the operator picture at the time shown');
+  });
+
+  test('/ opens the Tracks list for its search; Esc clears the search before the selection (design §5)', () => {
+    useStore.setState({ listPanel: null, listQuery: '', selection: null });
+    press('/');
+    expect(useStore.getState().listPanel).toBe('tracks');
+    useStore.setState({ listQuery: 'T03', selection: { kind: 'drone', id: 3 } });
+    press('escape');
+    expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['', { kind: 'drone', id: 3 }]);
+    press('escape');
+    expect(useStore.getState().selection).toBeNull();
+  });
+
+  test("at the laptop's size a card in the list slot hides the list: Esc closes the card first, and the search waits for the list (design §3.2, §5)", () => {
+    vi.stubGlobal('window', { innerWidth: 1366 });
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: { kind: 'drone', id: 3 } });
+    press('escape');
+    expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['T03', null]);
+    // Esc closed the card: the focus goes back to its row (F3, R10).
+    expect(useStore.getState().returnTo).toBe('drone:3');
+    useStore.setState({ returnTo: null });
+    // The list is back in the slot, its search with it: now Esc clears the search.
+    press('escape');
+    expect(useStore.getState().listQuery).toBe('');
+    // `/` gives the slot back to the list for its search: a plain deselect, which hands no focus back (M11).
+    useStore.setState({ selection: { kind: 'track', origin: 4, seq: 7 } });
+    press('/');
+    expect([useStore.getState().selection, useStore.getState().returnTo]).toEqual([null, null]);
+  });
+
+  test("H under View as says why it sends nothing: an operator input goes from the operator picture, not from a drone's own record (design §5)", () => {
+    const send = vi.fn<(input: OperatorInput) => Promise<number>>(() => Promise.resolve(3101));
+    useStore.setState({ transport: { send } as unknown as SimTransport, curr: frameWith(3100, false), selection: { kind: 'track', origin: 4, seq: 7 }, lens: 'view', viewDrone: 3 });
+    press('h');
+    expect(send).not.toHaveBeenCalled();
+    expect([useStore.getState().toast, useStore.getState().lens]).toEqual(['High priority is set from the operator picture: press 1 to return to it', 'view']);
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
@@ -83,7 +130,7 @@ describe('the operator input keys (spec §7.5)', () => {
 });
 
 describe('the event keys say where they land, in the timeline, not over the stage (C6)', () => {
-  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3 } } }];
+  const events: SimEvent[] = [{ tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: 3 } } }];
   beforeEach(() => {
     const session = { tickHz: 10, durationTicks: 12_000 } as unknown as SessionInfo;
     useStore.setState({ session, transport: null, curr: frameWith(100, false), seekTo: null, seekSince: null, events, horizon: 1000, toast: null, jumpNote: null });
@@ -93,7 +140,7 @@ describe('the event keys say where they land, in the timeline, not over the stag
   test('] jumps to the next event and says what it landed on in the jump line; the stage notice stays clear', () => {
     press(']');
     expect(useStore.getState().seekTo).toBe(400);
-    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T3.0');
+    expect(useStore.getState().jumpNote).toBe('Jumped to T+00:40 · D3 → D12 · T003');
     expect(useStore.getState().toast).toBeNull();
   });
 
@@ -120,6 +167,18 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+  });
+
+  test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {
+    onTestFinished(() => {
+      flight.asked = null;
+    });
+    useStore.setState({ selection: null });
+    press('f');
+    expect(flight.asked).toEqual({ kind: 'fit' });
+    useStore.setState({ selection: { kind: 'drone', id: 3 } });
+    press('f');
+    expect(flight.asked).toEqual({ kind: 'selection' });
   });
 
   test("every key a control's title names is bound", () => {
@@ -167,5 +226,26 @@ describe('every key means one thing (design §5, F36)', () => {
     menu.dataset.operatorKeys = 'true';
     const range = Object.assign(new Input(), { type: 'range' });
     expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
+  });
+
+  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
+    // No DOM here: an element stood in for, which matches a selector list by its own selector.
+    class El extends EventTarget {
+      constructor(readonly self: string) {
+        super();
+      }
+      matches(selector: string): boolean {
+        return selector.split(/,\s*/).includes(this.self);
+      }
+    }
+    vi.stubGlobal('HTMLElement', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    const controls = ['button', '[role="button"]', 'summary', 'a[href]', 'input[type="checkbox"]'];
+    expect(controls.map((k) => pressesSpace(new El(k), true))).toEqual([true, true, true, true, true]);
+    // A button the mouse clicked, the slider, the page: Space plays and pauses.
+    expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
+    expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
   });
 });

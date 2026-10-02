@@ -19,6 +19,8 @@ export const COLORS = {
   alert: '#ff5d3a',
   /** The selection ring, the selected label and operator inputs on the timeline. */
   selection: '#ffffff',
+  /** Controls that send nothing, and focus rings: a list row's hover ring on the map (R8). */
+  control: '#aab3bd',
   /** Mission areas and the operator's watch areas: intent, not an affiliation. */
   intent: '#a8c4e0',
   /** Roads: structure, below every symbol. */
@@ -66,6 +68,12 @@ export const CONTEXT_LUMINANCE = 0.5;
 export const HALO_ALPHA = 0.85;
 /** A track's 2σ ellipse is filled with the track's colour at this opacity (`Tracks`). */
 export const TRACK_FILL_ALPHA = 0.12;
+/**
+ * The selected drone's footprint fill (design §4.6 F19): the cells it could observe now in the selection's white at this
+ * opacity, faint, so they read as one area under the outline and coverage never takes a hue (`Footprint`). Labels and
+ * symbols keep their contrast over it (`readability.test.ts`).
+ */
+export const FOOTPRINT_FILL_ALPHA = 0.08;
 /**
  * Not a colour anything is drawn in: full-strength ink for masks and multipliers, never displayed.
  * The symbol atlas paints each channel's coverage in it (the sprite shader reads only the coverage

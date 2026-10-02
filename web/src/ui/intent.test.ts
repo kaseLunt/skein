@@ -28,7 +28,7 @@ const square = (name: string, priority = 2): MissionArea => ({
 
 const applied = (tick: number, input: OperatorInput): SimEvent => ({ tick, kind: { OperatorInput: input } });
 const added = (tick: number, name: string): SimEvent => applied(tick, { AddWatchArea: square(name) });
-const renamed = (tick: number): SimEvent => ({ tick, kind: { TrackRenamed: { old: { origin: 1, seq: 1 }, new: { origin: 1, seq: 2 } } } });
+const renamed = (tick: number): SimEvent => ({ tick, kind: { TrackRenamed: { old: { origin: 1, seq: 1 }, new: { origin: 1, seq: 2 }, number: 1, retired: null } } });
 
 let ids = 0;
 /** Pending at `tick`, sent the tick before (the engine schedules an input for the next tick). */
@@ -126,7 +126,7 @@ describe('operator intent in the view (spec §7.5)', () => {
 
   test('a track the station renames while its priority input is pending still waits, under its new identity (M6)', () => {
     const pending = [pendingAt(101, trackPriorityInput({ origin: 4, seq: 7 }, true))];
-    const merge: SimEvent = { tick: 101, kind: { TrackRenamed: { old: { origin: 4, seq: 7 }, new: { origin: 2, seq: 3 } } } };
+    const merge: SimEvent = { tick: 101, kind: { TrackRenamed: { old: { origin: 4, seq: 7 }, new: { origin: 2, seq: 3 }, number: 1, retired: null } } };
     // Before the rename, under its old identity; after it, under its new one only.
     expect(pendingForTrack(pending, [merge], 4, 7, 100)).toBe(true);
     expect(pendingForTrack(pending, [merge], 2, 3, 101)).toBe(true);

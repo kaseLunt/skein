@@ -43,9 +43,10 @@ Both are deterministic and inside the boundary; the plan confirms one.
 ### 2.2 State, digest and snapshots
 
 - **In the digest.** The records live in `SimState`, so the digest, snapshots, seek and parity cover
-  them. `SNAPSHOT_FORMAT` steps from 5 to 6.
-- **The committed summaries.** Each `docs/metrics` summary's `final_digest` changes once. A Rust test
-  asserts that every other value in them is unchanged.
+  them. `SNAPSHOT_FORMAT` steps from 5 to 6 (7 after M2a's engine merged, OD25).
+- **The committed summaries.** Each `docs/metrics` summary's `final_digest` changes once. *As built
+  (M1.5b):* no Rust test asserts that every other value is unchanged. The gate is the grep of the
+  summaries, `summaries.sh --check` and `tools/metrics/unchanged.mjs` (`6b9a44f`).
 - **Size.** About 516 B per track (480 B of samples, 16 B of last position, and the number and ticks).
   At 16 tracks that is about 8.3 KB (est.; M1.5b measures the station's track count on Valley Watch).
   That is about 3.7 % of the mean Valley Watch snapshot: 225,621 B, from 121 snapshots totaling
@@ -58,14 +59,13 @@ Both are deterministic and inside the boundary; the plan confirms one.
 |---|---|---|
 | Track layer | `TRACK_STRIDE` 13 → 14: `number` appended (exact in f32) | 4 B per track per frame |
 | New `trail` layer | Stride 121: `number, e0, n0, …, e59, n59`, newest first, NaN where there is no sample; rows in the track layer's order | 484 B per track; about 7.7 KB per send at 16 tracks (est.) |
-| `Frame.trailTick` | The newest sample's tick | — |
-| `Frame.trailRows` | The row count sent; −1 when the layer was not sent this frame | — |
+| `Frame.trail?` | *As built (M1.5b):* optional `{tick, rows, data}`: the newest sample's tick, the row count and the layer; absent when the layer was not sent this frame (`6b9a44f`) | — |
 
 **When the trail layer travels.**
-- It is sent whole on a frame whose `trailTick` differs from the last one posted.
+- It is sent whole on a frame whose `trail.tick` differs from the last one posted.
 - It is also sent on every start, seek and branch frame (`ticksStepped` 0, previews included), and the
   view applies it on every such snap frame.
-- Otherwise `trailRows` is −1 and the view keeps its copy. `trailRows` 0 with a new `trailTick` means
+- Otherwise `trail` is absent and the view keeps its copy. `trail.rows` 0 with a new `tick` means
   the picture really is empty.
 
 That makes at most one send per simulated second: sixteen a second at 16×, about 124 KB/s of
@@ -347,7 +347,8 @@ new dependency.
 
 **Smoke tests.**
 - **Lists:** a row selects, and centers the entity within 400 ms; searching `T12.26` finds its number;
-  hover doesn't select.
+  hover doesn't select. *As built (M1.5b):* the capture's search example is `T01`, not `T0`, because
+  at T+05:10 every number starts with `T0` (`capture-m1-5.spec.ts`).
 - **The card:** the chosen option first; Show factors opens and closes.
 - **Alerts:**
   - a seek to a recorded drop tick shows the red entry and the lost mark, with no toast;
@@ -383,6 +384,12 @@ new dependency.
 
 **The five-second test's answers** are recorded before the visit. The controller reads them from the
 seed-1 run at T+01:00 and T+05:10 (the frame, and the Needs-attention derivation) into the M1.5d plan.
+*As built (M1.5b, OD26):* under keep-station unheld tracks are rare, so the T+05:10 answers record
+"all held" (`11/12 held · 1 untracked`). The readability scene for one unheld track pins tick 2,600,
+and the contested trouble scene moves to the M2a UI part (`cb58c90`).
+
+**The capture suite** runs with `--workers=1` (`npx playwright test --grep @capture --workers=1`): with
+three workers it times out on long seeks.
 
 **The design review** is a fresh general-purpose agent at M1.5d.
 - It gets design Appendix A, the M1.5 capture list and design §4.13.
@@ -534,7 +541,8 @@ plan's docs task, applied after the owner approves.
 5. **§4.2** and the pending readout become the chips `AT STATION → RECEIVED N/M → DONE`.
 6. **§10's poison tests** extend to trails, alerts and list rows.
 7. **§11.**
-   - "5 after M1d" becomes "6 after M1.5".
+   - "5 after M1d" becomes "6 after M1.5". *Applied in M1.5b as "7 after M1.5b and the M2a engine"
+     (OD25).*
    - The station's state gains the numbers, the last measured positions and the trail history.
    - M2b's identity changes keep the numbers: a merge keeps the older one, with its history.
 8. **§12:** the budgets are as met at M1.5.

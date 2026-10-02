@@ -1,5 +1,6 @@
 import { FRESH_S } from '../scene/palette';
 import { droneState } from '../transport/frame';
+import { trackName } from './trackNames';
 
 /*
  * What each label says and how much it matters (spec §9 rules 4, 5 and 7; design direction §3).
@@ -56,9 +57,12 @@ function seconds(s: number): string {
   return `${Math.floor(s)} s`;
 }
 
-/** An operator track: `T12.3` is origin drone 12, sequence 3, so the name shows its provenance. */
-export function trackLabel(origin: number, seq: number, ageS: number, held: boolean, high: boolean): LabelText {
-  const line1 = `T${origin}.${seq}`;
+/**
+ * A track: named by its station number, `T039` (F38), or by its own identity, `D12·#3`, when it has none (`number` 0, a
+ * drone's own track under View as).
+ */
+export function trackLabel(number: number, origin: number, seq: number, ageS: number, held: boolean, high: boolean): LabelText {
+  const line1 = trackName({ origin, seq }, number);
   const priority = high ? PRIORITY.high : PRIORITY.alert;
   if (!held) return { line1, mono: true, line2: high ? 'unheld · HIGH' : 'unheld', tone: 'attention', priority };
   if (ageS > FRESH_S) {

@@ -1,0 +1,371 @@
+import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { PENDING_DASH_PX } from '../scene/Areas';
+import { flyTo } from '../scene/CameraRig';
+import { type FrameCache, frameCache } from '../scene/frameCache';
+import { LINE_PX } from '../scene/lineWidths';
+import { sameSelection, selectionKey } from '../state/selection';
+import { type Selection, type SkeinState, useStore } from '../state/store';
+import type { SessionInfo } from '../transport/types';
+import { SearchIcon } from './icons';
+import { areaSources, stageAreas } from './intent';
+import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, trackModel } from './lists';
+import { filterGroups } from './search';
+import { SymbolGlyph, trackInk } from './SymbolGlyph';
+import { numberIndex } from './trackNames';
+import { useSampled } from './useSampled';
+
+/** Each panel's title, and what its search asks for (design §4.8). */
+export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
+/**
+ * What each search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
+ * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
+ */
+const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };
+/** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
+const LENS_WAIT_FRAMES = 60;
+/** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
+export const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
+
+const EMPTY: ListModel = { count: 0, groups: [], note: null };
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/** What the lists read from the store: these alone, so no row can take a card's answer (`droneInfo`, M16). */
+export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult'>;
+/** What the lists read from the session. */
+export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario: Pick<SessionInfo['scenario'], 'areas'> };
+
+/**
+ * A panel's rows (design §4.8), read from display frame `c`, which the lens filled (`frameCache`), so the lenses drive them
+ * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks (under View as
+ * `trackModel` reads none); its clearance guards mark the drones in Picture and Truth, and none under View as: the engine
+ * logs a guard from the world's kinematics, and the drone's query holds none (review I-1; a drone-side source waits for
+ * M2a's heartbeat). The areas are those the lens draws (`stageAreas`: under View as the drone's own copy of the intent).
+ * The store's part is typed to what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16);
+ * `viewLens.test.ts` poisons the rest, through this function, in every lens.
+ */
+export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache): ListModel {
+  const tick = s.curr?.tick ?? 0;
+  if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles);
+  if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
+  return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
+}
+
+/**
+ * Whether display frame `c` shows what the store shows now: filled for its lens and the drone it views (M3), from its latest
+ * frame. Once it does after a seek or a jump lands, the list reads its rows again at once, so they show the tick the map
+ * shows rather than the last read's for up to a second (the final review's m-2). Pure.
+ */
+export function frameShows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
+  return c.lens === s.lens && c.viewDrone === s.viewDrone && s.curr !== null && c.tick === s.curr.tick;
+}
+
+/** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
+export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select'>[], selection: Selection | null): string | null {
+  return rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
+}
+
+/** A model and the lens it was read for (`lens:viewDrone`): the list shows no row of another lens's frame (M3). */
+interface Shown {
+  lens: string;
+  model: ListModel;
+}
+
+/**
+ * Move the focus among `container`'s `selector` elements on ↑ ↓ Home End (design §5): only while one of them, or the
+ * container, has it, so the keys act only while the list or the rail is focused. Whether the key was one of those.
+ */
+export function moveFocusIn(container: HTMLElement, selector: string, e: KeyboardEvent): boolean {
+  if (!MOVE_KEYS.has(e.key)) return false;
+  const items = [...container.querySelectorAll<HTMLElement>(selector)];
+  if (items.length === 0) return false;
+  const i = items.indexOf(document.activeElement as HTMLElement);
+  const to = e.key === 'Home' ? 0 : e.key === 'End' ? items.length - 1 : e.key === 'ArrowDown' ? i + 1 : i - 1;
+  e.preventDefault();
+  items[Math.max(0, Math.min(items.length - 1, to))].focus();
+  return true;
+}
+
+/**
+ * The list slot (design §3.1, §4.8; notes §4.1): a panel's header and count, its search, and its rows in sticky groups,
+ * a listbox of options. The rows are read at most once a second (`LIST_HZ`) from the display frame, so the list costs
+ * the canvas no frame; a hover or a focus rings the entity on the map (R8); a click or Enter selects it and flies to it.
+ * ↑ ↓ Home End move the focus among the rows, Esc in the search clears it, and ↓ there reaches the first row.
+ */
+export function ListSlot({ panel }: { panel: ListPanel }) {
+  const session = useStore((s) => s.session)!;
+  const lens = useStore((s) => s.lens);
+  const viewDrone = useStore((s) => s.viewDrone);
+  const selection = useStore((s) => s.selection);
+  const query = useStore((s) => s.listQuery);
+  const setQuery = useStore((s) => s.setListQuery);
+  const body = useRef<HTMLDivElement>(null);
+  const lensKey = `${lens}:${viewDrone}`;
+  // The display frame is the old lens's until the scene draws for the new one (FrameDriver stamps it): the rows wait for it.
+  const shown = useRef<Shown>({ lens: '', model: EMPTY });
+  const read = (): Shown => {
+    const s = useStore.getState();
+    if (frameCache.lens !== s.lens || frameCache.viewDrone !== s.viewDrone) return shown.current;
+    shown.current = { lens: `${s.lens}:${s.viewDrone}`, model: modelOf(panel, s, session) };
+    return shown.current;
+  };
+  const [drawnKey, setDrawnKey] = useState('');
+  // The seeks landed (`seeks`) that the display frame has shown: a seek or a jump reads the rows again, as a lens does.
+  const seeks = useStore((s) => s.seeks);
+  const [landedKey, setLandedKey] = useState(seeks);
+  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}`);
+  useEffect(() => {
+    // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
+    let [raf, frames] = [0, 0];
+    const check = () => {
+      if (frameCache.lens === lens && frameCache.viewDrone === viewDrone) setDrawnKey(lensKey);
+      else if (++frames < LENS_WAIT_FRAMES) raf = requestAnimationFrame(check);
+    };
+    check();
+    return () => cancelAnimationFrame(raf);
+  }, [lens, viewDrone, lensKey]);
+  useEffect(() => {
+    // Read again on the frame the scene draws for the tick a seek landed on, so far and no farther: during play the rows
+    // still change once a second (`LIST_HZ`), and re-sort no faster.
+    let [raf, frames] = [0, 0];
+    const check = () => {
+      if (frameShows(frameCache, useStore.getState())) setLandedKey(seeks);
+      else if (++frames < LENS_WAIT_FRAMES) raf = requestAnimationFrame(check);
+    };
+    check();
+    return () => cancelAnimationFrame(raf);
+  }, [seeks]);
+  const pending = current.lens !== lensKey;
+  const model = pending ? EMPTY : current.model;
+  const groups = filterGroups(model.groups, query);
+  const rows = groups.flatMap((g) => g.rows);
+  // The header counts the panel's entities: Truth's ghosts ("Not in the picture") are no tracks (review m-6).
+  const found = rows.filter((r) => !isGhost(r)).length;
+  // One tab stop in the listbox: the row last focused, else the selected one, else the first.
+  const [active, setActive] = useState<string | null>(null);
+  const selectedKey = selectedKeyOf(rows, selection);
+  const tabStop = rows.some((r) => r.key === active) ? active : (selectedKey ?? rows[0]?.key ?? null);
+  // A selection made elsewhere (the map, a label, a jump) brings its row into view (notes §4.1), and so does its row's
+  // arrival at a later read: a jump to a track the last read held no row for (the final review's m-2).
+  useEffect(() => {
+    if (selectedKey === null) return;
+    body.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
+  }, [selection, selectedKey]);
+
+  // The ring on the map (R8): the entity of the row the operator moved to last, by the pointer or the keyboard; when the
+  // pointer leaves, the focused row's (review m-3); else none.
+  const rowsNow = useRef<ListRow[]>(rows);
+  const pointer = useRef<string | null>(null);
+  const lead = useRef<'pointer' | 'focus'>('focus');
+  // The row with the keyboard focus: its key, its place among the rows, and its element (review I-2).
+  const focused = useRef<{ key: string; index: number; el: HTMLElement } | null>(null);
+  const ring = () => {
+    const of = (key: string | null | undefined) => (key ? (rowsNow.current.find((r) => r.key === key)?.select ?? null) : null);
+    const [p, f] = [of(pointer.current), of(focused.current?.key)];
+    useStore.getState().setHover(lead.current === 'pointer' ? (p ?? f) : (f ?? p));
+  };
+  // After every change to the rows: a focused row that moved to another group was mounted again there, and the focus
+  // fell to the page. It goes back to that row, else to the row now in its place, else to the list itself. Then the ring
+  // follows what stands now, so a row gone (a search, a drop) takes its ring off the map.
+  useLayoutEffect(() => {
+    rowsNow.current = rows;
+    const f = focused.current;
+    const fell = document.activeElement === null || document.activeElement === document.body;
+    if (f && !f.el.isConnected && fell) {
+      const to = focusAfter(rows.map((r) => r.key), f.key, f.index);
+      const el = to === null ? null : body.current?.querySelector<HTMLElement>(`.list-row[data-key="${to}"]`);
+      if (el) el.focus();
+      else {
+        focused.current = null;
+        body.current?.focus();
+      }
+    }
+    ring();
+  });
+  const onFocusRow = (row: ListRow, el: HTMLElement) => {
+    focused.current = { key: row.key, index: rows.findIndex((r) => r.key === row.key), el };
+    lead.current = 'focus';
+    setActive(row.key);
+    ring();
+  };
+  /** The focus has left the list for good: nothing to restore, and the ring follows the pointer alone. */
+  const leave = () => {
+    focused.current = null;
+    ring();
+  };
+  const onBlurRow = (e: FocusEvent<HTMLElement>) => {
+    const to = e.relatedTarget;
+    // To another row: its focus moves the ring, in one step and one frame (review m-2).
+    if (to instanceof HTMLElement && to.classList.contains('list-row') && body.current?.contains(to)) return;
+    const el = e.currentTarget;
+    // To anything else that takes the focus (the search, the rail, the card): left at once (review n-1).
+    if (to !== null) {
+      if (focused.current?.el === el) leave();
+      return;
+    }
+    // To nothing: a row mounted again elsewhere (refocused above), or a press on ground that takes no focus, which the
+    // press below already counted; left for good once the row still stands a frame on.
+    requestAnimationFrame(() => {
+      if (focused.current?.el === el && el.isConnected) leave();
+    });
+  };
+  // A press outside the rows ends the focus memory before the focus moves, so a row that regroups in the next frame never
+  // pulls the focus back from the map (review n-1). The list gone (collapsed, or a card in its place below 1500 px), its
+  // ring goes with it: `hover` is drawn, so its going asks the one frame that clears it (review N-1).
+  useEffect(() => {
+    const press = (e: PointerEvent) => {
+      if (focused.current !== null && !(e.target instanceof Node && body.current?.contains(e.target))) leave();
+    };
+    document.addEventListener('pointerdown', press, true);
+    return () => {
+      document.removeEventListener('pointerdown', press, true);
+      useStore.getState().setHover(null);
+    };
+    // Mounted once: `leave` and `ring` read only refs and the store.
+  }, []);
+  const title = TITLES[panel];
+  return (
+    <section className="list-slot" data-testid="list-slot" data-panel={panel} data-lens={lens} aria-label={title}>
+      <div className="list-head">
+        <h2>{title}</h2>
+        <span data-testid="list-count">{pending ? '' : query.trim() ? `${found} of ${model.count}` : model.count}</span>
+      </div>
+      <label className="list-search">
+        <SearchIcon />
+        <input
+          type="search"
+          data-testid="list-search"
+          aria-label={`Search ${title.toLowerCase()}`}
+          aria-controls="list-body"
+          placeholder={PLACEHOLDERS[panel]}
+          autoComplete="off"
+          spellCheck={false}
+          value={query}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              e.preventDefault();
+              setQuery('');
+              e.currentTarget.blur();
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              body.current?.querySelector<HTMLElement>('.list-row')?.focus();
+            }
+          }}
+        />
+      </label>
+      <div
+        ref={body}
+        id="list-body"
+        className="list-body"
+        role="listbox"
+        aria-label={title}
+        aria-busy={pending || undefined}
+        tabIndex={-1}
+        onKeyDown={(e) => moveFocusIn(e.currentTarget, '.list-row', e)}
+      >
+        {groups.map((g) => (
+          <div key={g.id} className="list-group" role="group" aria-labelledby={`list-group-${g.id}`}>
+            {/* Inside a listbox a group's label is no heading (ARIA: a group owns options alone). */}
+            <h3 id={`list-group-${g.id}`} role="presentation">
+              {g.title} <span>{g.rows.length}</span>
+            </h3>
+            {g.rows.map((r) => (
+              <Row
+                key={r.key}
+                row={r}
+                selected={r.key === selectedKey}
+                tabStop={r.key === tabStop}
+                onFocus={onFocusRow}
+                onBlur={onBlurRow}
+                onPointer={(over) => {
+                  pointer.current = over ? r.key : null;
+                  lead.current = over ? 'pointer' : 'focus';
+                  ring();
+                }}
+              />
+            ))}
+          </div>
+        ))}
+      </div>
+      {model.note && <p className="list-note">{model.note}</p>}
+    </section>
+  );
+}
+
+/**
+ * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
+ * a click, Enter or Space selects it and flies to it. Space stops here, so it does not also play or pause (review m-1).
+ */
+function Row({
+  row,
+  selected,
+  tabStop,
+  onFocus,
+  onBlur,
+  onPointer,
+}: {
+  row: ListRow;
+  selected: boolean;
+  tabStop: boolean;
+  onFocus: (row: ListRow, el: HTMLElement) => void;
+  onBlur: (e: FocusEvent<HTMLElement>) => void;
+  onPointer: (over: boolean) => void;
+}) {
+  const select = useStore((s) => s.select);
+  return (
+    <button
+      type="button"
+      role="option"
+      className="list-row"
+      data-key={row.key}
+      data-sel={row.select ? selectionKey(row.select) : undefined}
+      aria-selected={selected}
+      tabIndex={tabStop ? 0 : -1}
+      onClick={() => {
+        if (row.select) select(row.select);
+        flyTo(row.select ? { kind: 'selection' } : row.go);
+      }}
+      onKeyDown={(e) => {
+        // The listbox's own key (ARIA): the button's Space activates it, a click; play and pause stay with the page.
+        if (e.key === ' ') e.stopPropagation();
+      }}
+      onPointerEnter={() => onPointer(true)}
+      onPointerLeave={() => onPointer(false)}
+      onFocus={(e) => onFocus(row, e.currentTarget)}
+      onBlur={onBlur}
+    >
+      <RowMark icon={row.icon} />
+      <span className={row.mono ? 'name mono' : 'name'}>{row.name}</span>
+      {/*
+       * A guard's reason comes first, so the narrow list cuts the task the glyph also shows. An attention row carries its
+       * whole status as a title: the pointer's tooltip, and the line a keyboard focus shows below a Drones row (review m-2).
+       */}
+      <span className={row.attention ? 'status attention' : 'status'} title={row.attention ? row.status : undefined}>
+        {row.status}
+      </span>
+      {row.truth !== null && <span className="evaluator">{row.truth}</span>}
+      <span className="aside">{row.aside}</span>
+    </button>
+  );
+}
+
+/**
+ * A row's mark, drawn by the map's own code: a symbol from the atlas's shapes (`SymbolGlyph`), a track's in the map's
+ * staleness ramp; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
+ */
+function RowMark({ icon }: { icon: RowIcon }) {
+  if ('cell' in icon) return <SymbolGlyph cell={icon.cell} ink={typeof icon.ink === 'number' ? trackInk(icon.ink) : icon.ink} />;
+  return (
+    <svg className="swatch" width={20} height={20} viewBox="0 0 20 20" aria-hidden="true">
+      <path
+        d="M3 15 9 5l8 6"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth={icon.weight >= 2 ? LINE_PX.areaHighOutline : LINE_PX.areaOutline}
+        strokeLinecap="round"
+        strokeLinejoin="round"
+        strokeDasharray={icon.pending ? `${PENDING_DASH_PX.on} ${PENDING_DASH_PX.gap}` : undefined}
+      />
+    </svg>
+  );
+}

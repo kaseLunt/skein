@@ -67,7 +67,8 @@
         "track": {
           "origin": 12,
           "seq": 3
-        }
+        },
+        "number": 39
       }
     }
   },
@@ -78,7 +79,8 @@
         "track": {
           "origin": 7,
           "seq": 1
-        }
+        },
+        "number": 41
       }
     }
   },
@@ -93,7 +95,9 @@
         "new": {
           "origin": 12,
           "seq": 3
-        }
+        },
+        "number": 39,
+        "retired": 41
       }
     }
   },
@@ -106,7 +110,8 @@
           "origin": 12,
           "seq": 3
         },
-        "from": 7
+        "from": 7,
+        "number": 39
       }
     }
   },
@@ -119,7 +124,8 @@
           "origin": 7,
           "seq": 1
         },
-        "from": null
+        "from": null,
+        "number": null
       }
     }
   }

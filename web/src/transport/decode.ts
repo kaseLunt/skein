@@ -242,6 +242,10 @@ export function decodeDroneInfo(v: unknown, p = 'drone'): DroneInfo {
     record: record(o.record, `${p}.record`),
     command: c,
     footprint: arr(o.footprint, `${p}.footprint`, num),
+    numbers: arr(o.numbers, `${p}.numbers`, (x, q) => {
+      const n = obj(x, q);
+      return { track: trackId(n.track, `${q}.track`), number: num(n.number, `${q}.number`) };
+    }),
   };
 }
 
@@ -318,17 +322,25 @@ function eventKind(v: unknown, p: string): SimEventKind {
     case 'ClearanceGuard':
       return { ClearanceGuard: { drone: num(o.drone, `${p}.${name}.drone`) } };
     case 'TrackConfirmed':
-      return { TrackConfirmed: { track: track('track') } };
+      return { TrackConfirmed: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'TrackDropped':
-      return { TrackDropped: { track: track('track') } };
+      return { TrackDropped: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'TrackRenamed':
-      return { TrackRenamed: { old: track('old'), new: track('new') } };
+      return {
+        TrackRenamed: {
+          old: track('old'),
+          new: track('new'),
+          number: num(o.number, `${p}.${name}.number`),
+          retired: opt(o.retired, `${p}.${name}.retired`, num),
+        },
+      };
     case 'Custody':
       return {
         Custody: {
           drone: num(o.drone, `${p}.${name}.drone`),
           track: track('track'),
           from: opt(o.from, `${p}.${name}.from`, num),
+          number: opt(o.number, `${p}.${name}.number`, num),
         },
       };
     default:
@@ -382,5 +394,6 @@ export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
       rule: decodeCustodyRule(custody.rule, `${p}.custody.rule`),
       gate_sigma: num(custody.gate_sigma, `${p}.custody.gate_sigma`),
     },
+    forecast_s: num(o.forecast_s, `${p}.forecast_s`),
   };
 }

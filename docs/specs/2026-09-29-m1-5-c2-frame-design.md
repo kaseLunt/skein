@@ -120,6 +120,12 @@ chevron icon and "Tracks"). Focus moves to the card, and ↑ and ↓ there step 
 entities; the back control or Esc returns focus to the list at the same row. The map keeps 1,046 px
 (77 %) with the list, and 998 px (73 %) with the card.
 
+*As built (M1.5b), focus:* Back returns focus to the list row; Esc and Close return it to the
+opener, else the row, else the rail. A rename re-focuses the new card's heading only when focus had
+fallen from the card, and focus never lands on `<body>` unless a press puts it there (the map takes no
+focus) (`6b3e3ef`, `e963fc2`; the card's heading is the `h2`): a focused control that goes away while
+the card stays hands it to the `h2` (the final review's I-1, `5973554`).
+
 **What else changes:** the exercise name shortens to the scenario's name, the message rate moves into
 the fleet bar's tooltip, and the rates fold into one menu. Below 720 px tall, the timeline shrinks to
 56 px.
@@ -265,11 +271,18 @@ An untracked vehicle becomes the most salient mark in Truth, not the least.
 
 **Trails** (TR3, F18) show each track's last 60 s from the station's history.
 - They are 1.5 px in the track's ramp ink, fade with age, and dim under focus and context.
+  *As built (M1.5b):* one ink per trail, from `trackColorInto` (the track's own age ink, so the
+  color pin is the ramp's), and the fade is by opacity (`1d04b35`). In 3D the trails keep the
+  followed view's depth testing, so they draw through ridges; one depth policy for all ground
+  overlays is M7's.
 - They show in Picture and Truth. View as hides them: they are not a drone's knowledge.
 - There are no drone or true-vehicle trails in M1.5.
 
 **The footprint** (F19). The selected drone's footprint becomes a smoothed outline, in `--selection` at
 60 % with an 8 % fill. Its range ring is solid, and coverage never takes a hue.
+*As built (M1.5b):* the alphas are `FOOTPRINT_OUTLINE_ALPHA` (0.6), `FOOTPRINT_RING_ALPHA` (0.4)
+and `FOOTPRINT_FILL_ALPHA` (0.08). The outline is the pure `outlineLoops` (marching squares, then
+Chaikin), and M2a swaps `footprintAnswer(s)` (`2aac318`, `811f3dc`).
 
 ### 4.7 The card
 
@@ -281,10 +294,10 @@ A card runs top to bottom through a header, a summary, a facts grid, sections an
 | Part | Drone card (F20) | Track card (F20, F38) |
 |---|---|---|
 | Name | `D6` | The station number, `T039`: the operator's only track name |
-| Summary | "Holding T039 since T+03:55, when it outbid D4. It expects line of sight for 72 % of the next 20 s." | "Held by D37 and D30 since T+03:09. Last measured 0.2 s ago, moving NE at 8 m/s." |
+| Summary | "Holding T039 since T+03:55, when it outbid D4. It expects to see it about 72 % of the next 20 s, weighted by range." | "Held by D37 and D30 since T+03:09. Last measured 0.2 s ago, moving NE at 8 m/s." |
 | Facts | Position (MGRS) · Altitude (`249 m AGL · 861 m MSL`) · Speed and heading, with M1d's `0 m/s · hovering at its observation point` where it applies · Task · From GS · Last report | Position · Speed and heading · Custodians (`2 of 2`, amber when short) · Uncertainty (2σ) · Last measured · From GS · Filter: NIS at the custodian, with M1d's 5.99 bound · Origin: `origin D12 · #26`, the fused identity, shown only here |
 | Sections | WHY · KNOWS · FILTER (NIS with M1d's 5.99 bound) · RADIO from M2 | COVARIANCE (the ellipse glyph and its axes) · CUSTODY HISTORY · IDENTITY (its merges) |
-| Actions | Quiet: `View as D6`, `Fly to`, Footprint. No filled button until M3 gives drones orders | Filled: `Set high priority` (`H`) or `Clear high priority`. Quiet: `Fly to` |
+| Actions | Quiet: `View as D6`, `Center on`, Footprint. No filled button until M3 gives drones orders | Filled: `Set high priority` (`H`) or `Clear high priority`. Quiet: `Center on` |
 
 **WHY** (F21) restyles M1d's F6:
 - the chosen option first, with the friendly bar;
@@ -395,7 +408,7 @@ Census TIGER/Line".
   - tools: draw, keys, zoom, search, close;
   - controls: acknowledge, chevrons, visibility, the play state and transport;
   - marks: the three severities, the handover mark, the climbed chevron, the lost `×`;
-  - **Fly to:** a navigation arrow, never a target box or reticle (F7).
+  - **Center on:** a navigation arrow, never a target box or reticle (F7).
 
 ### 4.13 Skein's own identity
 
@@ -410,8 +423,8 @@ Census TIGER/Line".
 
 - **Selection** comes from the map, a label, a list row, an alert's or an order's Go to, or an event
   jump. Esc backs out in order: the keys list, a drawing, the search, the selection.
-- **Fly to** (F35) centers the entity in the visible stage and keeps the zoom, unless the entity sits
-  inside an aggregate badge (then it zooms to the middle tier). It starts on the next frame, and a pan
+- **Center on** (F35; "Fly to" until M1.5b) centers the entity in the visible stage and keeps the
+  zoom, unless the entity sits inside an aggregate badge (then it zooms to the middle tier). It starts on the next frame, and a pan
   interrupts it. `F` with nothing selected fits the exercise area.
 - **Show factors** opens WHY's math, and stays open per entity type for the session.
 - **Event jumps** (F34, cold visitor #7) come from `[`, `]`, a mark, or an alert's time. Each seeks and
@@ -432,7 +445,7 @@ them (F37).
 | Key | Action |
 |---|---|
 | `L` · `/` | The Layers panel · search the open list |
-| `F` | Fly to the selection, or fit the exercise area |
+| `F` | Center on the selection, or fit the exercise area |
 | `B` | Switch between Relief and Imagery |
 | `N` · `O` | The Alerts panel · the Orders panel |
 | `↑` `↓` `Home` `End` `Enter` | Move within a focused list, the rail, or a card that replaced the list; only while focused |
@@ -547,9 +560,51 @@ can be confirmed as a batch.
 | Spec | Sections touched |
 |---|---|
 | Main | §4.3 frame layers · §5.6 display-only context and imagery · §7.1 the C2 frame, and the staleness tint becomes M2's coverage layer · §7.2 TR1 for every symbol, trails, the lost mark, the boundary, basemaps, the footprint · §7.3–§7.6 the lens bar, card, lanes, time chip, order chips, status strip · §8.1–§8.2 the new checks and budgets, and the emulated layout gates at 1366 × 768 and 1366 × 630 · §9 rule 1 (imagery, the banner's green, `--control`), rule 7 (IBM Plex; glyphs as icons), rule 8 (the fly-to), validation (every symbol's slot map; "where the swarm is") · §10 NAIP and Plex |
-| M2 | D15 and §9's drone row (handover as a modifier) · D25 and §9's Comms and Truth rows, refined by the F41 ruling · §9's placements, the M2 alert rows and the coverage row · §8 the white-cell panel · §4.2 the receipt chips · §10 the poison tests · §11 `SNAPSHOT_FORMAT` 6, and the numbers kept through M2b · §12 · §14 the slot-map test · §17 item 7 |
+| M2 | D15 and §9's drone row (handover as a modifier) · D25 and §9's Comms and Truth rows, refined by the F41 ruling · §9's placements, the M2 alert rows and the coverage row · §8 the white-cell panel · §4.2 the receipt chips · §10 the poison tests · §11 `SNAPSHOT_FORMAT` (7 after M2a's engine), and the numbers kept through M2b · §12 · §14 the slot-map test · §17 item 7 |
 | M1.5 plan's docs task | Main §2 principle 6 (OD8: a professional C2 presentation at Lattice's bar is the main goal) · the roadmap: the staleness tint becomes M2, the font decided (OD11), and the M3 items F9 brings forward marked as moved · `CLAUDE.md`'s M1.5 capture command, at M1.5a once captures exist |
 | M1d's Task 6c (referenced) | Main §1 and §3 (the M1.5 row, M7 and M8), and the roadmap's M1.5, M7 and M8 rows and north star (OD8, OD9, TR7). Not repeated here |
+
+### 10.1 As built in M1.5b
+
+What M1.5b built where it differs from, or settles, the text above. Commits are on `m1-5b-lists`.
+
+- **Focus order** (§3.2, §5). Back returns focus to the list row; Esc and Close return it to the
+  opener, else the row, else the rail. A rename re-focuses the new card's heading only when focus
+  had fallen from the card. Focus never lands on `<body>` unless a press puts it there (the map
+  takes no focus): a focused control that goes away while the card stays, as the drone card asks
+  again after a seek or a track card's track leaves the picture, hands the focus to the card's `h2`,
+  and Footprint under View as is `aria-disabled`, not disabled (the final review's I-1,
+  `5973554`). After "Operator picture" it goes to the card's `h2` (`6b3e3ef`, `220f2a0`,
+  `e963fc2`).
+- **The card under View as** (§4.7, §5). A track card is the drone's own record: its caption reads
+  "D12's own record", a track the drone does not hold reads "Not in D12's picture", and the priority
+  action is replaced by a quiet "Operator picture" button that returns to the operator's lens. The
+  caption is linked to the card's `h2` by `aria-describedby` (`3e820e5`, `f5c4b2f`, `e963fc2`).
+- **One holder rule** (§4.8). `scene/holders.ts` is read by the map, labels, status strip, card and
+  list. A track reached only by a handover link is held, and its status reads "handing over · D__"
+  (`a39d5f7`). Under keep-station such tracks are rare (seed 3, ticks 3879 and 3883-3884).
+- **No clearance guards under View as** (§4.8). The engine logs them from world kinematics, so a
+  drone does not know them; a drone-side source waits for M2a's heartbeats (`7296a04`).
+- **Center on** (§4.7, §5). "Fly to" became "Center on", the C2 word for a view move that does not
+  read as an order to the drone (`766d37c`). Space presses a keyboard-focused button, and selects a
+  focused list row; the pressed state is a 3 px `--control` bar (`e665af8`, `a5d455e`).
+- **Camera** (§5). The 3D aim is closed-form (`aimAt`), the 3D focus height stays within reach of
+  high drones, the zoom ends exactly inside its limits, and `whenMoved` compares exactly, including
+  the controls' target, so a paused canvas draws no frames (`522046e`, `f4239da`, `58ba4ce`).
+  Symbols under furniture are recorded, not gated, in the readability measure (`f8dd3f1`).
+- **Event jumps** (§4.12, §5, F34). Under reduced motion there is no pulse ring, and the named
+  drones' labels alone show. Any new notice clears the jump's names. At the ends, `[` and `]` say
+  "No earlier event" and "No later event" and clear the names; an aria-disabled Previous or Next
+  does nothing. A switch of lens clears the notice, the names and the strip's tip (`eb33ff4`,
+  `f04e860`, `171ce42`).
+- **Age ink** (§4.1, §4.6; OD22). The owner decided a constant hue per identity, with age shown by
+  luminance and text. M1.5b ships the yellow-to-orange ramp as written above; M1.5c replaces it
+  with a two-level age, and §4.1's and §4.6's ramp wording stands until then.
+- **Held counts** (OD26). Under keep-station unheld tracks are rare, so the T+05:10 scenes record
+  "all held" honestly (`11/12 held · 1 untracked`). The readability scene for an unheld track pins
+  tick 2,600, and the contested trouble scene moves to M2a's UI part (`cb58c90`).
+- **Engine** (OD25). M2a's engine merged into M1.5b (`99480c5`), and `SNAPSHOT_FORMAT` is 7.
+- **Wording.** All user-facing strings are US English (owner, 2026-10-01).
 
 ## Appendix A. Lattice-class traits and M1.5's targets
 

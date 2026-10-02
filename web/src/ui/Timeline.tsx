@@ -5,16 +5,17 @@ import { CursorReadout } from './CursorReadout';
 import { EventStrip } from './EventStrip';
 import { formatClock, formatSpan } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
+import { jumpTo } from './jump';
 import { useCompact } from './layout';
 import { CLOCK_HZ } from './rates';
-import { THUMB_PX, jumpNotice, nextEvent, noNextEvent, prevEvent } from './timelineMath';
+import { THUMB_PX, nextEvent, noNextEvent, prevEvent } from './timelineMath';
 import { shallowEqual, useSampled } from './useSampled';
 
 /**
- * Jump to the next (`+1`) or previous (`−1`) marked event, if any, and say what it is (C6): only
- * what has been simulated is known, so past the horizon there is no next event, and the previous one
- * is more than a second back, so pressing again keeps going back. With none, the notice says so. It
- * shows on the timeline's notice line (`JumpNote`), never over the stage.
+ * Jump to the next (`+1`) or previous (`−1`) marked event, if any (`jumpTo`: it pauses, says what it is, C6, and selects
+ * and names what the event names, F34): only what has been simulated is known, so past the horizon there is no next
+ * event, and the previous one is more than a second back, so pressing again keeps going back. With none, the notice says
+ * so. It shows on the timeline's notice line (`JumpNote`), never over the stage.
  */
 export function stepEvent(direction: 1 | -1): void {
   const s = useStore.getState();
@@ -25,8 +26,7 @@ export function stepEvent(direction: 1 | -1): void {
     s.showJump(direction > 0 ? noNextEvent(s.horizon, s.session?.durationTicks ?? 0) : 'No earlier event');
     return;
   }
-  s.showJump(jumpNotice(s.events, to, hz));
-  void s.seek(to);
+  void jumpTo(to);
 }
 
 /** Change the playback rate one step up or down, between 1× and 16×. */
@@ -72,7 +72,9 @@ interface Sampled {
  * menu below 1500 px, and at its right the cursor readout (`CursorReadout`). The clock and the slider show the HUD's one
  * clock (`useClockTick`), and the event buttons are sampled at the same rate. A drag of the slider seeks, and the clock
  * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
- * until the seek lands. The slider reads out as that time (C15).
+ * until the seek lands. The slider reads out as that time (C15). An event button with no event to go to is
+ * `aria-disabled`, not disabled: a jump to the last event keeps the focus on the button pressed, never dropping it to the
+ * page (F34). Pressed so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
@@ -105,13 +107,13 @@ export function Timeline() {
       <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
         {playing ? <PauseIcon /> : <PlayIcon />}
       </button>
-      <button type="button" onClick={() => stepEvent(-1)} disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
+      <button type="button" onClick={() => t.hasPrev && stepEvent(-1)} aria-disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
         <PrevIcon />
       </button>
       <button
         type="button"
-        onClick={() => stepEvent(1)}
-        disabled={!t.hasNext}
+        onClick={() => t.hasNext && stepEvent(1)}
+        aria-disabled={!t.hasNext}
         aria-label="Next event"
         title={t.hasNext ? 'Next event (])' : noNextEvent(t.horizon, session.durationTicks)}
       >

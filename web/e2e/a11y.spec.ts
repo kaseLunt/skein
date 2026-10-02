@@ -17,7 +17,7 @@ interface Store {
     pause(): void;
     seek(tick: number): Promise<void>;
     select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
-    setLens(lens: 'picture' | 'truth'): void;
+    setLens(lens: 'picture' | 'truth' | 'view'): void;
   };
 }
 type Win = { __skeinStore: Store };
@@ -51,13 +51,19 @@ interface Scene {
   reads?: string;
   /** What leaves the state once it is checked, before the next scene. */
   done?: () => Promise<void>;
+  /**
+   * Axe's structure rules to run too, within an element (M1.5b Task 6: the card's facts grid is a description list, its
+   * buttons named, its pressed and expanded states valid ARIA), each of which must read at least one node there.
+   */
+  structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, Truth, the keys list, the replay chip, the laptop layout', async ({ page }) => {
-  // About 17 s here alone with its eight scenes (M1.5a, the canvas drawn on demand), more beside the
-  // probe (the 'after' project runs both at once when it has two workers); CI, one worker, runs a test
-  // that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 17.1 s × 5.5 × 1.6 =
-  // 151 s, inside the 240 s kept here.
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards', async ({ page }) => {
+  // About 23.3 s here alone at its slowest of three (22.8–23.3 s) with its thirteen scenes (M1.5b Task 4 added the Tracks
+  // list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the final review's fix round the View-as
+  // drone card's; Task 6 opens the drone card's factors and checks its structure), more beside the probe (the 'after'
+  // project runs both at once when it has two workers); CI, one worker, runs a test that waits out frames drawn in software
+  // about 5.5× slower (`smoke.spec.ts`): 23.3 s × 5.5 × 1.6 = 205 s, inside the 240 s kept here.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -76,7 +82,11 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         release = await holdNotices(page);
         await page.keyboard.press('[');
         await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
+        // The strip's marks as buttons (M1.5b Task 10, F34): a toolbar of named buttons the keyboard reaches.
+        await expect(page.getByRole('toolbar', { name: 'Events' }).getByRole('button').first()).toHaveAttribute('aria-label', /, T\+\d\d:\d\d$/);
       },
+      // The timeline's buttons named, the strip's marks among them; its toolbar, notice and rates in valid roles and ARIA.
+      structure: { within: '.timeline', rules: ['button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'aria-allowed-role'] },
       done: () => release(),
     },
     {
@@ -90,9 +100,14 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
           return id;
         }, LINK.drone);
         await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
-        // The panel explains the drone once its query answers.
+        // The panel explains the drone once its query answers. Its card (M1.5b Task 6): the summary, the facts, WHY with
+        // its factors shown, and the action bar, the footprint pressed.
         await expect(page.getByTestId('reason')).toBeVisible();
+        await page.getByTestId('show-factors').click();
+        await expect(page.getByTestId('alternatives').locator('.factors').first()).toBeVisible();
+        await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-pressed', 'true');
       },
+      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading'] },
     },
     {
       name: 'track selected',
@@ -107,6 +122,71 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         }, LINK);
         await expect(panel).toHaveAttribute('data-selected', key);
         await expect(page.getByTestId('custody-count')).toBeVisible();
+        // The track card (M1.5b Task 7): its custodian's filter answered, so the Filter fact's words are the ones checked.
+        await expect(page.getByTestId('track-nis')).toHaveText(/^NIS /);
+      },
+      // Its facts grid a description list, its sections' headings named, its filled and quiet buttons named.
+      // The heading's description is the caption (`aria-describedby`), a valid reference.
+      structure: { within: '[data-testid="panel"]', rules: ['definition-list', 'dlitem', 'button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'empty-heading'] },
+    },
+    {
+      // The Tracks list (design §4.8), open by default: the selected track's row on its raised ground, another row
+      // hovered, and a search with its count, checked within the list.
+      name: 'Tracks list: a row selected, one hovered, a search',
+      // It checked 39 when added (M1.5b Task 4): the floor is ten under, as a new scene's is.
+      floor: 29,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        const slot = page.getByTestId('list-slot');
+        await expect(slot.locator('.list-row[aria-selected="true"]')).toHaveCount(1);
+        await page.getByTestId('list-search').fill('T0');
+        await expect(page.getByTestId('list-count')).toHaveText(/^\d+ of \d+$/);
+        await slot.locator('.list-row[aria-selected="false"]').first().hover();
+      },
+      // Esc in the search clears it and gives the keys back to the view, as an operator backs out.
+      done: async () => {
+        await page.getByTestId('list-search').press('Escape');
+        await expect(page.getByTestId('list-search')).toHaveValue('');
+        await page.mouse.move(800, 890);
+      },
+    },
+    {
+      // The Drones list (design §4.8, F23): a custodian's row selected on its raised ground, another row hovered.
+      name: 'Drones list: a row selected, one hovered',
+      // It checked 73 when added (M1.5b Task 5): the floor is ten under, as a new scene's is. The rows scrolled out of the
+      // list's view are those axe leaves unread.
+      floor: 63,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        await page.getByRole('button', { name: 'Drones', exact: true }).click();
+        const slot = page.getByTestId('list-slot');
+        await expect(slot).toHaveAttribute('data-panel', 'drones');
+        await page.evaluate((drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          s.select({ kind: 'drone', id: s.curr!.links[drone] });
+        }, LINK.drone);
+        await expect(slot.locator('.list-row[aria-selected="true"]')).toHaveCount(1);
+        await slot.locator('.list-row[aria-selected="false"]').first().hover();
+      },
+      done: () => page.mouse.move(800, 890),
+    },
+    {
+      // The Areas list: each area's swatch, name, rank and the drones inside.
+      name: 'Areas list',
+      // It checked 20 when added (M1.5b Task 5): the floor is ten under, as a new scene's is.
+      floor: 10,
+      within: '.list-slot',
+      reads: 'list-slot',
+      show: async () => {
+        await page.getByRole('button', { name: 'Areas', exact: true }).click();
+        await expect(page.getByTestId('list-slot').locator('.list-row .aside').first()).toHaveText(/^\d+ inside$/);
+      },
+      // The Tracks list again, as the scenes after this one were written for.
+      done: async () => {
+        await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+        await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
       },
     },
     {
@@ -155,9 +235,63 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await expect(page.getByTestId('reason')).toBeVisible();
       },
     },
+    {
+      // View as on a drone's card (design §5): its own record, its Footprint `aria-disabled` rather than disabled, so a focus
+      // on it stays (the final review's I-1), still shown muted, its pressed and disabled states valid ARIA. The scene before
+      // left the laptop's viewport, so this one sets its own state, checked within the card.
+      name: "View as: a drone card, Footprint aria-disabled",
+      // It checked 40 when added (the final review's fix round): the floor is ten under, as a new scene's is.
+      floor: 30,
+      within: '[data-testid="panel"]',
+      reads: 'panel-lens',
+      structure: { within: '[data-testid="panel"] .card-actions', rules: ['button-name', 'aria-allowed-attr', 'aria-valid-attr-value'] },
+      show: async () => {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.evaluate(async (drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          await s.seek(4200);
+          s.select({ kind: 'drone', id: s.curr!.links[drone] });
+          s.setLens('view');
+        }, LINK.drone);
+        await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+        await expect(panel).toHaveAttribute('data-slot', 'right');
+        await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+      },
+    },
+    {
+      // View as (design §5, F37; M1.5b Task 7): a track card is the viewed drone's own record, under its muted caption,
+      // its action the quiet Operator picture button. The scene before left the laptop's viewport and a replay at 1,800, so
+      // this one sets its own state (pre-flight M13), checked within the card.
+      name: "View as: a track card, the drone's own record",
+      // It checked 22 when added (M1.5b Task 12): the floor is ten under, as a new scene's is.
+      floor: 12,
+      within: '[data-testid="panel"]',
+      reads: 'panel-lens',
+      show: async () => {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.evaluate(async (drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          await s.seek(4200);
+          s.select({ kind: 'drone', id: s.curr!.links[drone] });
+          s.setLens('view');
+        }, LINK.drone);
+        await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+        // The card back at the right, the list in its slot: the Tracks list, which the rail opens if another shows (a press
+        // on the open list's own button would close it).
+        await expect(panel).toHaveAttribute('data-slot', 'right');
+        const slot = page.getByTestId('list-slot');
+        if ((await slot.count()) === 0 || (await slot.getAttribute('data-panel')) !== 'tracks') await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+        await expect(slot).toHaveAttribute('data-panel', 'tracks');
+        const own = slot.locator('button.list-row').first();
+        await expect(own).toBeVisible({ timeout: 20_000 });
+        await own.click();
+        await expect(page.getByTestId('panel-lens')).toHaveText(/^D\d+'s own record$/, { timeout: 20_000 });
+        await expect(page.getByTestId('operator-picture')).toBeVisible();
+      },
+    },
   ];
   const failures: string[] = [];
-  for (const { name, show, floor, within, reads, done } of scenes) {
+  for (const { name, show, floor, within, reads, done, structure } of scenes) {
     await show();
     // Then the paint that shows it: axe reads the page on screen.
     await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve))));
@@ -179,6 +313,13 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     // The check reads real text in every scene: the HUD, the timeline and, when open, the panel and the keys list.
     expect(checked, name).toBeGreaterThanOrEqual(floor);
     for (const v of r.violations) for (const n of v.nodes) failures.push(`${name}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    if (structure) {
+      const st = await new AxeBuilder({ page }).include(structure.within).withRules(structure.rules).analyze();
+      const read = structure.rules.filter((rule) => st.passes.some((p) => p.id === rule && p.nodes.length > 0) || st.violations.some((v) => v.id === rule));
+      console.log(JSON.stringify({ scene: name, structure: read, violations: st.violations.reduce((n, v) => n + v.nodes.length, 0) }));
+      expect(read, `${name}: every structure rule read a node`).toEqual(structure.rules);
+      for (const v of st.violations) for (const n of v.nodes) failures.push(`${name}: ${v.id}: ${n.target.join(' ')}: ${n.failureSummary ?? ''}`);
+    }
     await done?.();
   }
   expect(failures).toEqual([]);

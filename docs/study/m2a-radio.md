@@ -267,7 +267,7 @@ pair) because it marches half-cells with bilinear heights; the knife-edge on tha
 
 ## 5. One tick of the channel
 
-Step 4 of [`Sim::step`](../../crates/skein-engine/src/sim.rs#L567), from the antennas' positions
+Step 4 of [`Sim::step`](../../crates/skein-engine/src/sim.rs#L579), from the antennas' positions
 after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/skein-engine/src/channel.rs#L184).
 
 1. **Refresh what is due** ([`LinkCache::refresh`](../../crates/skein-engine/src/links.rs#L112)).
@@ -314,10 +314,10 @@ after the drones have flown (step 2): [`RadioChannel::deliver`](../../crates/ske
 
 **The station's side** ([`station.rs`](../../crates/skein-autonomy/src/station.rs)). It reads only
 heartbeats. A drone is heard while its newest heartbeat is at most 5 s old
-([`FleetEntry::contact`](../../crates/skein-autonomy/src/station.rs#L45)), and silent after. Silent
+([`FleetEntry::contact`](../../crates/skein-autonomy/src/station.rs#L46)), and silent after. Silent
 drones are grouped by single linkage: two share a group when `radio::drones_linked` predicts a
 two-way link between their **last reported** positions
-([`regroup`](../../crates/skein-autonomy/src/station.rs#L191)). The station heartbeats at 1 Hz, so a
+([`regroup`](../../crates/skein-autonomy/src/station.rs#L213)). The station heartbeats at 1 Hz, so a
 drone knows how recently it heard the station (D4).
 
 ---

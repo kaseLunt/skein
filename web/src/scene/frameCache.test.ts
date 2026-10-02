@@ -42,14 +42,14 @@ describe('updateFrameCache', () => {
     const prev = frame(10, {
       drones: new Float32Array([20, 50, 300, 0, 10, 2]),
       fleet: new Float32Array([1, 20, 50, 300, 0]),
-      tracks: new Float32Array([1, 0, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1]),
+      tracks: new Float32Array([1, 0, 0, 0, 0, 0, 0, 25, 0, 25, 0, 0, 1, 5]),
       vehicles: new Float32Array([0, 0, 0, 0, 1, 0]),
     });
     const links = new Float32Array([1, 1, 0, 0]);
     const curr = frame(11, {
       drones: new Float32Array([60, 50, 340, 0, 10, 3]),
       fleet: new Float32Array([1, 60, 50, 340, 0]),
-      tracks: new Float32Array([1, 0, 10, 0, 0, 0, 0, 25, 0, 25, 0, 1, 2]),
+      tracks: new Float32Array([1, 0, 10, 0, 0, 0, 0, 25, 0, 25, 0, 1, 2, 3]),
       vehicles: new Float32Array([10, 0, 0, 0, 1, 2]),
       links,
     });
@@ -61,10 +61,11 @@ describe('updateFrameCache', () => {
     // Halfway, e = 40: the ground there is 40 m, so the drone flies 280 m above it.
     expect(c.fleetGround[0]).toBeCloseTo(40, 4);
     expect(c.fleetAgl[0]).toBeCloseTo(280, 4);
-    // The high-priority flag, the slot count and the evaluator's holder are copied, never blended.
+    // The high-priority flag, the slot count, the station number (a merge can give an identity the
+    // smaller number) and the evaluator's holder are copied, never blended.
     expect(c.tracks[2]).toBe(5);
-    expect([c.tracks[TRACK.high], c.tracks[TRACK.slots]]).toEqual([1, 2]);
-    expect(TRACK.slots).toBe(TRACK_STRIDE - 1);
+    expect([c.tracks[TRACK.high], c.tracks[TRACK.slots], c.tracks[TRACK.number]]).toEqual([1, 2, 3]);
+    expect(TRACK.number).toBe(TRACK_STRIDE - 1);
     expect(Array.from(c.vehicles.subarray(0, VEHICLE_STRIDE))).toEqual([5, 0, 0, 0, 1, 2]);
     expect(c.vehicles[VEHICLE.holderSeq]).toBe(2);
     expect(c.links).toBe(links);

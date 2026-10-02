@@ -1,26 +1,18 @@
 import { useEffect, useRef } from 'react';
+import { askedHolder } from '../scene/holders';
 import { type Selection, useStore } from '../state/store';
-import { LINK, LINK_STRIDE } from '../transport/frame';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
 import { FIGURE_HZ } from './rates';
 
-
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
- * custodian (a drone handing it over when that is all that links to it). The links are drone state
- * in every lens (plan departure 5).
+ * custodian (a drone handing it over when that is all that links to it), by the one holder rule
+ * (`askedHolder`, `holders.ts`). The links are drone state in every lens (plan departure 5).
  */
 export function queriedDrone(selection: Selection | null, links: Float32Array | undefined): number | null {
   if (!selection) return null;
   if (selection.kind === 'drone') return selection.id;
-  if (!links) return null;
-  let handing: number | null = null;
-  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
-    if (links[i + LINK.origin] !== selection.origin || links[i + LINK.seq] !== selection.seq) continue;
-    if (links[i + LINK.kind] === 0) return links[i + LINK.drone];
-    handing ??= links[i + LINK.drone];
-  }
-  return handing;
+  return links ? askedHolder(links, selection.origin, selection.seq) : null;
 }
 
 /**

@@ -10,7 +10,8 @@ import { unheldTracks } from '../src/ui/hudMath';
 import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
-import { bannerCovered, labelsOutside } from './frame';
+import { bannerCovered, framesSettled, labelsOutside, symbolsUnder } from './frame';
+import { holdNotices } from './notices';
 import { decodePng } from './png';
 
 /*
@@ -23,11 +24,15 @@ import { decodePng } from './png';
  *   priority or more that found no place, labels outside the visible stage or over the stage
  *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
  *   around one drone (rule 2); and the one-unheld scene.
+ * - A jump's forced labels (M1.5b Task 10, R13): `]` to a handoff at the far tier, at each viewport, gated as the
+ *   reference scenes are.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
  *   fallback and without it.
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
  * - The classification banner at both edges, never covered, and every text drawn in IBM Plex (OD10;
  *   design §4.2), with the font bytes a session fetches from a cold cache (design §7).
+ * - A card's density (M1.5b Task 12; notes §9 items 4 and 9): at least three facts per 100 px of its facts grid, its
+ *   labels clear, and no symbol under a yielding instrument drawn at full opacity (CD2).
  * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
  * display's frame rate) go to web/captures/readability/, which git ignores.
  */
@@ -55,7 +60,8 @@ type Mode = (typeof MODES)[number];
  */
 const ZOOM_3X_WHEEL = -2150;
 /**
- * The one-unheld scene's tick: T1.22 is unheld from 2,596 to 2,604 (OD26; docs/perf/m2a/unheld-scan.json).
+ * The one-unheld scene's tick: T1.22, T010 on screen, is unheld from 2,596 to 2,604 (OD26;
+ * docs/perf/m2a/unheld-scan.json).
  */
 const ONE_UNHELD_TICK = 2600;
 /** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
@@ -83,6 +89,7 @@ interface Store {
     play(): void;
     setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
+    select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
   };
 }
 interface Marks {
@@ -121,6 +128,8 @@ interface Scene {
   minFontPx: number;
   friendlyPx: number | null;
   friendlyDrone: number | null;
+  /** The drones the friendly measure set aside, each under a piece of the stage furniture or the docked list: recorded, never gated (L19). */
+  friendlyCovered: Covered[];
   /** Labels outside the visible stage, and labels over the stage furniture (design §3.1). */
   outside: number;
   underChrome: number;
@@ -129,6 +138,18 @@ interface Scene {
 }
 
 const sceneName = (s: { tick: number; viewport: string; mode: string }) => `${s.tick} ${s.viewport} ${s.mode}`;
+
+/**
+ * A drone the friendly measure set aside: the piece of the stage furniture over its crop (its test id, else its first
+ * class), or the docked panel beside the visible stage (`list-slot`, `panel`), how far it stands from its nearest
+ * neighbour, px, and whether it would have been the one measured.
+ */
+interface Covered {
+  drone: number;
+  piece: string;
+  isolatedGap: number;
+  pick: boolean;
+}
 
 /** Merge `entries` into results.json, so each test adds its part whichever ran before it. */
 function record(entries: Record<string, unknown>): void {
@@ -204,34 +225,56 @@ async function labelFacts(page: Page) {
 
 /**
  * Friendly-coloured pixels in a `CROP_PX` square about the most isolated visible drone whose crop
- * lies in the visible stage, clear of the stage furniture (design §3.1), and that drone; null if
- * none. A drone under a piece of furniture, the scale bar say, is covered by design, and its crop
- * would measure the furniture rather than the symbol.
+ * lies on the visible stage (`__skeinStage`), clear of the stage furniture (design §3.1), and that
+ * drone (`pick`, null if none). A drone under a piece of the furniture, the scale bar's say, or the
+ * zoom pair's or the chevron's, which never fade (CD2, R11), or under a docked panel, the list open
+ * by default at the canvas's left (M1.5b Task 4) or a card, is no measure of its symbol's ink: the
+ * crop would read the piece or the panel. Each one set aside is returned (`covered`), with what
+ * covers it and whether it would have been the pick, to be recorded and never gated (pre-flight
+ * L19; Task 3's ruling, extended to the list). The measured drone is never a covered one.
  */
-async function friendlyPixels(page: Page): Promise<{ px: number; drone: number } | null> {
+async function friendlyPixels(page: Page): Promise<{ pick: { px: number; drone: number } | null; covered: Covered[] }> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
   const half = CROP_PX / 2;
-  const at = await page.evaluate(
-    ({ half, drone }) => {
-      const m = (window as unknown as Win).__skeinMarks;
-      const v = (window as unknown as Win).__skeinStage;
+  const { at, covered } = await page.evaluate(
+    ({ w, h, half, drone }) => {
+      const [m, v] = [(window as unknown as Win).__skeinMarks, (window as unknown as Win).__skeinStage];
       const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
-      const chrome = [...document.querySelectorAll('[data-chrome]')].map((e) => e.getBoundingClientRect()).filter((r) => r.width > 0 && r.height > 0);
+      /** The docked panel over the canvas at `x` (stage px) and `y`, beside the visible stage: its test id. */
+      const panelAt = (x: number, y: number) => {
+        const hit = document.elementFromPoint(s.left + x, s.top + Math.min(Math.max(y, 0), h - 1))?.closest<HTMLElement>('[data-testid]');
+        return hit?.dataset.testid ?? 'panel';
+      };
+      const chrome = [...document.querySelectorAll<HTMLElement>('[data-chrome]')]
+        .map((e) => ({ name: e.dataset.testid ?? e.classList[0] ?? e.tagName.toLowerCase(), r: e.getBoundingClientRect() }))
+        .filter(({ r }) => r.width > 0 && r.height > 0)
+        .map(({ name, r }) => ({ name, l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
       let best: { x: number; y: number; gap: number; id: number } | null = null;
+      // The pick with no drone set aside, to tell whether a covered one would have been measured.
+      let unfiltered: { gap: number; id: number } | null = null;
+      const covered: { drone: number; piece: string; isolatedGap: number; pick: boolean }[] = [];
       for (let i = 0; i < m.count; i++) {
         if (m.kind[i] !== drone || !m.visible[i]) continue;
-        if (m.x[i] - half < v.left || m.y[i] - half < v.top || m.x[i] + half > v.right || m.y[i] + half > v.bottom) continue;
-        const [left, top] = [s.left + m.x[i] - half, s.top + m.y[i] - half];
-        if (chrome.some((c) => left < c.right && left + 2 * half > c.left && top < c.bottom && top + 2 * half > c.top)) continue;
+        if (m.x[i] < half || m.y[i] < half || m.x[i] > w - half || m.y[i] > h - half) continue;
         let gap = Infinity;
         for (let j = 0; j < m.count; j++) if (j !== i && m.visible[j]) gap = Math.min(gap, Math.hypot(m.x[j] - m.x[i], m.y[j] - m.y[i]));
+        if (!unfiltered || gap > unfiltered.gap) unfiltered = { gap, id: m.a[i] };
+        const [x0, y0, x1, y1] = [m.x[i] - half, m.y[i] - half, m.x[i] + half, m.y[i] + half];
+        // Beside the visible stage, a docked panel covers the crop: the list at the left, a card at the right.
+        const docked = x0 < v.left ? panelAt(v.left - 1, m.y[i]) : x1 > v.right ? panelAt(v.right + 1, m.y[i]) : null;
+        const piece = docked ?? chrome.find((c) => x0 < c.r && x1 > c.l && y0 < c.b && y1 > c.t)?.name;
+        if (piece) {
+          covered.push({ drone: m.a[i], piece, isolatedGap: Math.round(gap * 10) / 10, pick: false });
+          continue;
+        }
         if (!best || gap > best.gap) best = { x: m.x[i], y: m.y[i], gap, id: m.a[i] };
       }
-      return best;
+      for (const c of covered) c.pick = c.drone === unfiltered?.id;
+      return { at: best, covered };
     },
-    { half, drone: MARK.drone },
+    { w: stage.width, h: stage.height, half, drone: MARK.drone },
   );
-  if (!at) return null;
+  if (!at) return { pick: null, covered };
   const clip = { x: Math.round(stage.x + at.x) - half, y: Math.round(stage.y + at.y) - half, width: CROP_PX, height: CROP_PX };
   const img = decodePng(await page.screenshot({ clip }));
   const [fr, fg, fb] = [FRIENDLY.r * 255, FRIENDLY.g * 255, FRIENDLY.b * 255];
@@ -239,7 +282,7 @@ async function friendlyPixels(page: Page): Promise<{ px: number; drone: number }
   for (let i = 0; i < img.data.length; i += 4) {
     if (Math.hypot(img.data[i] - fr, img.data[i + 1] - fg, img.data[i + 2] - fb) < FRIENDLY_DISTANCE) n++;
   }
-  return { px: n, drone: at.id };
+  return { pick: { px: n, drone: at.id }, covered };
 }
 
 /** FNV-1a over the bytes: equal hashes, equal pixels. */
@@ -293,6 +336,12 @@ test('@readability the reference scenes', async ({ page }) => {
         const facts = await labelFacts(page);
         const scale = await mpp(page);
         const friendly = mode === '3d' ? null : await friendlyPixels(page);
+        const covered = friendly?.covered ?? [];
+        // Recorded, never gated (L19): each scene's drones the measure set aside, and the piece over each.
+        if (covered.length > 0) {
+          const listed = covered.map((c) => `D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`).join(', ');
+          test.info().annotations.push({ type: 'friendly-covered', description: `${tick} ${vp.width}x${vp.height} ${mode}: ${listed}` });
+        }
         scenes.push({
           tick,
           viewport: `${vp.width}x${vp.height}`,
@@ -300,17 +349,19 @@ test('@readability the reference scenes', async ({ page }) => {
           mpp: scale,
           zoom: mode === 'map-3x' ? framed / scale : null,
           ...facts,
-          friendlyPx: friendly?.px ?? null,
-          friendlyDrone: friendly?.drone ?? null,
+          friendlyPx: friendly?.pick?.px ?? null,
+          friendlyDrone: friendly?.pick?.drone ?? null,
+          friendlyCovered: covered,
         });
       }
     }
   }
 
   // The one-unheld scene: exactly one unheld operator track, counted as the HUD counts it. Since
-  // custodians keep station with their vehicles (M2a, OD17a), the team holds every vehicle at the
-  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside T1.22's
-  // spell from 2,596 to 2,604, the longest on this seed (OD26; docs/perf/m2a/unheld-scan.json).
+  // custodians keep station with their vehicles (M2a, OD17a), every operator track is held at the
+  // five-second test's ticks, and an unheld track is rare and brief: this is tick 2,600, inside the
+  // spell of T1.22 (T010 on screen) from 2,596 to 2,604, the longest on this seed (OD26;
+  // docs/perf/m2a/unheld-scan.json).
   await open(page, 1600, 900);
   let pinned: { tick: number; track: string; custody: string; breakdown?: string | null; labels?: Awaited<ReturnType<typeof labelFacts>> } | null =
     null;
@@ -343,6 +394,15 @@ test('@readability the reference scenes', async ({ page }) => {
     hiddenHigh: scenes.reduce((a, s) => a + s.hiddenHigh, 0),
     smallestFontPx: Math.min(...scenes.map((s) => s.minFontPx)),
     fewestFriendlyPx: Math.min(...map.map((s) => s.friendlyPx ?? Infinity)),
+    // The drones the friendly measure set aside, under the furniture or the docked list (L19): recorded, never gated.
+    friendlyCoveredScenes: scenes.flatMap((s) => s.friendlyCovered.map((c) => `${sceneName(s)}: D${c.drone} under ${c.piece}${c.pick ? ' (the pick)' : ''}`)),
+    // How many, by what covers them, and how many of those would have been the pick.
+    friendlyCoveredBy: Object.fromEntries(
+      [...new Set(scenes.flatMap((s) => s.friendlyCovered.map((c) => c.piece)))].sort().map((piece) => {
+        const all = scenes.flatMap((s) => s.friendlyCovered.filter((c) => c.piece === piece));
+        return [piece, { drones: all.length, picks: all.filter((c) => c.pick).length }];
+      }),
+    ),
     fewestLabels: Math.min(...scenes.map((s) => s.labels)),
   };
   const measuredAt = new Date().toISOString();
@@ -372,6 +432,35 @@ test('@readability the reference scenes', async ({ page }) => {
   expect(map.filter((s) => s.friendlyPx! < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
   expect(pinned, `exactly one unheld track at tick ${ONE_UNHELD_TICK}`).not.toBeNull();
   expect(pinned!.track).toBe('T1.22');
+});
+
+test("@readability a jump's named drones at the far tier: their forced labels and every other clear of one another, of the visible stage's edges and of its furniture, at every viewport (F34, R13)", async ({ page }) => {
+  // An opt-in check: five viewports, a load and three seeks each.
+  test.setTimeout(600_000);
+  const jumps: (Awaited<ReturnType<typeof labelFacts>> & { viewport: string })[] = [];
+  for (const vp of VIEWPORTS) {
+    await open(page, vp.width, vp.height);
+    // Simulated to T+05:10, so the handoff is in the log; then the far tier, where only the jump's naming labels a drone.
+    await seek(page, 3100);
+    const release = await holdNotices(page);
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.poll(() => mpp(page), { timeout: 20_000 }).toBeGreaterThan(16);
+    // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,012 (the jumps smoke test's premise).
+    await seek(page, 969);
+    await page.keyboard.press(']');
+    for (const d of [38, 7]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    await page.screenshot({ path: join(OUT, `valley-watch-jump-${vp.width}x${vp.height}.png`) });
+    jumps.push({ viewport: `${vp.width}x${vp.height}`, ...(await labelFacts(page)) });
+    await release();
+  }
+  record({ jumps });
+  console.log(JSON.stringify({ jumps: jumps.map((j) => ({ viewport: j.viewport, labels: j.labels, tier: j.tier, minGapPx: j.minGapPx })) }));
+  expect(jumps.filter((j) => j.tier !== 'far').map((j) => j.viewport), 'every jump scene at the far tier').toEqual([]);
+  // Rule 4 and design §3.1, as the reference scenes gate them.
+  expect(jumps.filter((j) => j.overlaps > 0 || j.closePairs > 0).map((j) => `${j.viewport}: ${j.overlaps} overlapping, ${j.closePairs} closer than ${LABEL_GAP_PX} px`)).toEqual([]);
+  expect(jumps.filter((j) => j.hiddenHigh > 0).map((j) => j.viewport)).toEqual([]);
+  expect(jumps.filter((j) => j.outside + j.underChrome > 0).map((j) => `${j.viewport}: ${j.offStage.join('; ')}`)).toEqual([]);
 });
 
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {
@@ -645,4 +734,53 @@ test('@readability the banner at both edges, never covered, and every text drawn
   expect(fonts!.bodyBytes).toBeGreaterThan(0);
   expect(fonts!.transferBytes).toBeGreaterThanOrEqual(fonts!.bodyBytes);
   expect(fonts!.transferBytes).toBeLessThanOrEqual(250_000);
+});
+
+test('@readability a card holds at least three facts per 100 px of its facts grid; its labels keep clear; no symbol stands under an opaque instrument (notes §9 items 4, 9; CD2)', async ({ page }) => {
+  // (est.) 30 s here: two viewports, a drone and a track card each, each settled. Opt-in, so no CI factor.
+  test.setTimeout(300_000);
+  const poll = { timeout: 20_000 };
+  const [density, underOpaque, underControls]: Record<string, number>[] = [{}, {}, {}];
+  // Symbols under a yielding instrument drawn at full opacity: CD2 says none (gated); the zoom pair and the chevron
+  // never fade, so theirs are recorded only (L19).
+  const opaque = async () => {
+    let n = 0;
+    for (const el of await page.locator('[data-yield]').all()) if ((await el.getAttribute('data-over')) === '0') n += await symbolsUnder(page, el);
+    return n;
+  };
+  for (const vp of [
+    { width: 1600, height: 900 },
+    { width: 1366, height: 768 },
+  ]) {
+    await open(page, vp.width, vp.height);
+    await seek(page, 3100);
+    for (const kind of ['drone', 'track'] as const) {
+      const scene = `${vp.width}x${vp.height} ${kind}`;
+      await page.evaluate(
+        ({ k, link }) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          const l = s.curr!.links;
+          s.select(k === 'drone' ? { kind: 'drone', id: l[link.drone] } : { kind: 'track', origin: l[link.origin], seq: l[link.seq] });
+        },
+        { k: kind, link: LINK },
+      );
+      await expect(page.getByTestId('panel').locator('[data-fact]').first()).toBeVisible(poll);
+      await framesSettled(page);
+      // Density over the facts grid's height (notes §9 item 9; departure R18): over the whole card it would count the
+      // sections too, which no layout of the facts could pass; over the grid it fails a one-column layout.
+      const { facts, height } = await page.evaluate(() => {
+        const grid = document.querySelector('[data-testid="panel"] [data-testid="facts"]')!;
+        return { facts: grid.querySelectorAll('[data-fact]').length, height: grid.getBoundingClientRect().height };
+      });
+      density[scene] = (100 * facts) / height;
+      await expect.poll(async () => ((f) => f.outside + f.underChrome)(await labelFacts(page)), poll).toBe(0);
+      await expect.poll(opaque, poll).toBe(0);
+      underOpaque[scene] = await opaque();
+      const chevron = page.getByTestId('offscreen-chevron');
+      underControls[scene] = (await symbolsUnder(page, page.locator('.zoom'))) + ((await chevron.isVisible()) ? await symbolsUnder(page, chevron) : 0);
+    }
+  }
+  record({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls });
+  console.log(JSON.stringify({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls }));
+  for (const [scene, d] of Object.entries(density)) expect(d, scene).toBeGreaterThanOrEqual(3);
 });

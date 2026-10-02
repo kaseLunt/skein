@@ -10,7 +10,8 @@ import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
 import { timeStateText, timeStateWords } from './ui/hudMath';
 import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
-import { readoutText, utmFrameOf } from './ui/mgrs';
+import { numberName, ownName } from './ui/trackNames';
+import { gridText, localText, readoutText, utmFrameOf } from './ui/mgrs';
 
 /*
  * Font coverage (design §4.2; build notes §6, I-5): every character the view shows as text is one its IBM Plex face draws,
@@ -226,13 +227,21 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       timeStateWords({ kind: 'replay', head: 4600 }, 10).head!,
       // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
       droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
-      trackLabel(12, 3, 0, true, false).line1,
+      trackLabel(39, 12, 3, 0, true, false).line1,
       ghostLabel(11).line1,
       newLabelState(() => 0).station.line1,
+      // A station number of four digits, and a node's own identity, a drone's and the ground station's (F38).
+      numberName(1204),
+      ownName({ origin: 12, seq: 26 }),
+      ownName({ origin: 0, seq: 5 }),
+      // The drone card's Position fact, a coordinate (F8): MGRS, latitude and longitude, or a tile's own meters.
+      gridText(5115, 5115, utmFrameOf(valley)!, 'mgrs'),
+      gridText(5115, 5115, utmFrameOf(valley)!, 'latlon'),
+      localText(10230, 10230),
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T12.3', 'V12', 'GS']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T039', 'V12', 'GS', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
@@ -248,21 +257,26 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(uses).toEqual({
+      // The card's title (`D12`, the track card's `T039` or `D12·#3`) and a coordinate fact (a Position).
+      'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
-      // The drone panel's title, open and closing.
-      'ui/DronePanel.tsx': 2,
+      // The drone card's Position fact (`mono: true`), a coordinate (above), which the card's facts set in Mono.
+      'ui/DronePanel.tsx': 1,
       // The time chip's head and the clock.
       'ui/Hud.tsx': 2,
       // The station's label, a label's first line, and the probe that measures it.
       'ui/LabelLayer.tsx': 3,
       // The clock.
       'ui/Timeline.tsx': 1,
-      // The track panel's title, open and closing.
-      'ui/TrackPanel.tsx': 2,
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines.
       'ui/labels.ts': 7,
+      // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), and a drone's in the Drones
+      // list (`D12`, as its label), in the texts above.
+      'ui/lists.ts': 3,
+      // The track card's Position fact (`mono: true`), a coordinate (above), in every lens.
+      'ui/trackCard.ts': 1,
     });
   });
 

@@ -1,0 +1,184 @@
+import { ellipseInto } from '../scene/ellipse';
+import { FRESH_S } from '../scene/palette';
+import { trackCell } from '../scene/symbolGeometry';
+import { usableView } from '../scene/viewLens';
+import type { SkeinState } from '../state/store';
+import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
+import type { Fact } from './Card';
+import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary } from './cardText';
+import { type CoordFormat, type UtmFrame, gridText, localText, utmFrameOf } from './mgrs';
+import { NIS_95, nisTitle } from './nis';
+import { type HistoryLine, identityHistory, trackHistory } from './trackHistory';
+import { numberIndex, originText, ownName, trackName } from './trackNames';
+import { custodyText, trackSnapshot, vehicleHeldBy } from './trackSnapshot';
+import { queriedDrone } from './useSelectionQuery';
+
+/*
+ * The track card's words and facts (design §4.7, F20, F38), by lens (design §5): in Picture and Truth the ground station's
+ * record of the track, by its station number; under View as the viewed drone's own record, by its own identity, and nothing
+ * of the station's. Pure: `TrackPanel` reads this alone, so `viewLens.test.ts` poisons the rest through it.
+ */
+
+/** What the track card reads from the store: these alone, so the lens decides what reaches it. */
+export type TrackCardStore = Pick<SkeinState, 'lens' | 'viewDrone' | 'viewResult' | 'curr' | 'events' | 'coordFormat'> & {
+  /** The query of the drone the selection asks (`queriedDrone`: the track's custodian by the station's links), usable now. */
+  info: DroneInfo | null;
+};
+/** What it reads from the session. */
+export type TrackCardSession = Pick<SessionInfo, 'tickHz'> & { scenario: Pick<SessionInfo['scenario'], 'ground_station'>; terrain: { header: TerrainHeader } };
+
+/** A chip in the card's header: `HIGH` in the neutral ink; a condition the operator should see in the attention ink. */
+export interface TrackChip {
+  text: string;
+  tone: 'neutral' | 'attention';
+}
+
+export interface TrackCard {
+  /** Whose record the card shows: the ground station's (Picture, Truth), or the viewed drone's own (View as). */
+  source: 'station' | 'own';
+  /** Whether that record holds the track at the time shown. When not, `summary` says so (or `fresh` that it asks), no more. */
+  found: boolean;
+  /** `T039` by the station's number, else its own identity (`D12·#3`); under View as always its own identity. */
+  name: string;
+  /** The map's symbol for it (its atlas cell), inked by its age on the map's ramp. */
+  glyph: { cell: number; age: number } | null;
+  chips: TrackChip[];
+  /** How fresh its figures are, under the eyebrow; null when there is no record to date. */
+  fresh: string | null;
+  summary: string | null;
+  facts: Fact[];
+  /** The covariance the 2σ glyph draws, m², and its 1σ semi-axes, m. */
+  covariance: { cee: number; cen: number; cnn: number; major: number; minor: number } | null;
+  /** The station's log of it, newest first: custody wins and handoffs, and its merges. Null under View as: no drone keeps it. */
+  history: HistoryLine[] | null;
+  identity: HistoryLine[] | null;
+  /** Its HIGH flag in the record shown; the station's slot line under the facts when HIGH. */
+  high: boolean;
+  highLine: string | null;
+}
+
+/** `2 slots`, `1 slot`. */
+const slotsText = (n: number) => `${n} slot${n === 1 ? '' : 's'}`;
+const named = (ids: number[]) => ids.map((d) => `D${d}`).join(', ');
+
+/** The Position fact, a coordinate set in Plex Mono (design §4.2, F8): MGRS or latitude and longitude, else the tile's own. */
+function positionFact(e: number, n: number, frame: UtmFrame | null, format: CoordFormat): Fact {
+  return { label: 'Position', value: frame ? gridText(e, n, frame, format) : localText(e, n), mono: true };
+}
+
+/** The 2σ semi-axes of a position covariance, rounded to the meter: `24 × 9 m (2σ)`. */
+function uncertainty(cee: number, cen: number, cnn: number): { text: string; major: number; minor: number } {
+  const s = ellipseInto({ major: 0, minor: 0, angle: 0 }, cee, cen, cnn, 1);
+  return { text: `${(2 * s.major).toFixed(0)} × ${(2 * s.minor).toFixed(0)} m (2σ)`, major: s.major, minor: s.minor };
+}
+
+/** A card with no record of the track to show: its name, and why there is nothing more. */
+function absent(source: TrackCard['source'], name: string, fresh: string | null, summary: string | null): TrackCard {
+  return { source, found: false, name, glyph: null, chips: [], fresh, summary, facts: [], covariance: null, history: null, identity: null, high: false, highLine: null };
+}
+
+/** What the Custodians fact's value means, where a figure alone would not say. */
+const CUSTODY_TITLE = 'Drones holding it in custody, against the slots the drones give it (two when high priority or in a priority-2 area)';
+const HANDING_TITLE = 'No custodian yet: the drone handing it over watches until the next custodian reports (make-before-break)';
+
+/**
+ * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):
+ * - **Picture and Truth:** the station's record, named by its station number: who holds it by the one holder rule
+ *   (`holders.ts`), so the card, the list, the map and the HUD agree, a track only a handover reaches reading held, handing
+ *   over (Task 4 review n-2); its chips by the list rows' rules; eight facts, Truth adding the evaluator's vehicle; its custody
+ *   history and its merges from the log; the fused identity only as the Origin fact (F38).
+ * - **View as:** the viewed drone's own record of the track (`DroneView`): its own identity, estimate, age, the claims it knows
+ *   and its copy of the intent's HIGH; no station number, link, slot count, custodian's filter, log or evaluator. A track it
+ *   does not hold is not in its picture; before its query arrives (or with another drone's), the card asks.
+ */
+export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSession): TrackCard {
+  const tick = s.curr?.tick ?? 0;
+  const frame = utmFrameOf(session.terrain.header);
+  const gs = session.scenario.ground_station;
+  if (s.lens === 'view') return ownCard(id, s, session, frame);
+  const t = trackSnapshot(s.curr, id.origin, id.seq);
+  const name = trackName(id, t.found ? t.number : numberIndex(s.events).at(id, tick));
+  if (!t.found) return absent('station', name, null, 'Not in the operator picture at the time shown.');
+  const held = t.holders.length + t.handing.length > 0;
+  const stale = t.age > FRESH_S;
+  const short = t.holders.length > 0 && t.holders.length < t.slots;
+  // One condition chip, as the row's status reads it (Task 4): unheld, else stale, else short of its slots.
+  const condition = !held ? 'UNHELD' : stale ? 'STALE' : short ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
+  const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
+  // The custodian's own filter: the drone the selection's poller asks, its answer once it is usable at the tick shown.
+  const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, s.curr.links) : null;
+  const nis = asked === null ? 'no custodian to ask' : s.info?.id !== asked ? `asking D${asked}…` : `NIS ${s.info.record.nis === null ? '—' : s.info.record.nis.toFixed(1)} at D${asked} · 95 % bound ${NIS_95.toFixed(2)}`;
+  const u = uncertainty(t.cee, t.cen, t.cnn);
+  const handingOnly = t.holders.length === 0 && t.handing.length > 0;
+  const facts: Fact[] = [
+    positionFact(t.e, t.n, frame, s.coordFormat),
+    { label: 'Speed', value: motionText(t.speed, t.heading) },
+    // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows.
+    { label: 'Custodians', value: custodyText(t), warn: !handingOnly && t.holders.length < t.slots, title: handingOnly ? HANDING_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
+    { label: 'Uncertainty', value: u.text },
+    { label: 'Last measured', value: agoFact(t.age) },
+    { label: 'From GS', value: fromGsText(gs, t) },
+    // D13: the custodian's current NIS, not a history: a per-track history would need state the ground station does not keep.
+    // Across both columns, so the value and its 95 % bound (M1d, cold visitor #12) keep to one line (review m-3).
+    { label: 'Filter', value: nis, title: s.info && s.info.id === asked ? nisTitle(s.info.record.nis) : undefined, testId: 'track-nis', wide: true },
+    { label: 'Origin', value: originText(id) },
+  ];
+  if (s.lens === 'truth') facts.push({ label: 'Evaluator', value: (s.curr && vehicleHeldBy(s.curr.vehicles, id.origin, id.seq)) ?? 'no vehicle' });
+  return {
+    source: 'station',
+    found: true,
+    name,
+    glyph: { cell: trackCell(held, stale, t.high), age: t.age },
+    chips,
+    fresh: `measured ${agoFact(t.age)}`,
+    summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),
+    facts,
+    covariance: { cee: t.cee, cen: t.cen, cnn: t.cnn, major: u.major, minor: u.minor },
+    history: trackHistory(s.events, t.number, 6, tick),
+    identity: identityHistory(s.events, t.number, tick),
+    high: t.high,
+    highLine: t.high ? `HIGH PRIORITY · ${slotsText(t.slots)}` : null,
+  };
+}
+
+/** The viewed drone's own record of track `id` (View as; design §5), from its query alone, predicted to the tick shown. */
+function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, frame: UtmFrame | null): TrackCard {
+  const name = ownName(id);
+  const view = usableView(s.viewResult, s.curr)?.view;
+  // Never another drone's record: the query must be the viewed drone's, and answer for the tick shown.
+  if (!view || view.id !== s.viewDrone) return absent('own', name, 'asking…', null);
+  const r: ViewTrack | undefined = view.tracks.find((t) => t.confirmed && t.id.origin === id.origin && t.id.seq === id.seq);
+  if (!r) return absent('own', name, null, `Not in D${view.id}'s picture at the time shown.`);
+  // As the View-as stage draws it (`advanceView`): moved on by its own velocity from the query's tick, never back, and aged.
+  const ahead = Math.max(0, ((s.curr?.tick ?? view.tick) - view.tick) / session.tickHz);
+  const [e, n, age] = [r.e + r.ve * ahead, r.n + r.vn * ahead, Math.floor((r.age_s + ahead) * 10) / 10];
+  const speed = Math.hypot(r.ve, r.vn);
+  const heading = ((Math.atan2(r.ve, r.vn) * 180) / Math.PI + 360) % 360;
+  // The claims it knows on the track, by drone, in the order it holds them; HIGH as its own copy of the intent says.
+  const claimed = [...new Set(view.claims.filter((c) => c.slot && c.slot.track.origin === id.origin && c.slot.track.seq === id.seq).map((c) => c.holder))];
+  const high = view.intent.high.some((h) => h.origin === id.origin && h.seq === id.seq);
+  const u = uncertainty(r.cee, r.cen, r.cnn);
+  const motion = measuredText(age, speed, heading);
+  return {
+    source: 'own',
+    found: true,
+    name,
+    glyph: { cell: trackCell(claimed.length > 0, age > FRESH_S, high), age },
+    chips: high ? [{ text: 'HIGH', tone: 'neutral' }] : [],
+    fresh: `measured ${agoFact(age)}`,
+    summary: `In D${view.id}'s record, ${claimed.length > 0 ? `claimed by ${named(claimed).replace(/, (?=D\d+$)/, ' and ')}` : 'unclaimed'}. ${motion}`,
+    facts: [
+      positionFact(e, n, frame, s.coordFormat),
+      { label: 'Speed', value: motionText(speed, heading) },
+      { label: 'Claimed by', value: claimed.length > 0 ? named(claimed) : 'none it knows of' },
+      { label: 'Uncertainty', value: u.text },
+      { label: 'Last measured', value: agoFact(age) },
+      { label: 'From GS', value: fromGsText(session.scenario.ground_station, { e, n }) },
+    ],
+    covariance: { cee: r.cee, cen: r.cen, cnn: r.cnn, major: u.major, minor: u.minor },
+    history: null,
+    identity: null,
+    high,
+    highLine: null,
+  };
+}

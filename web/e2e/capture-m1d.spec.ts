@@ -197,7 +197,9 @@ test('@capture close-out: the NIS shows its 95 % bound, shaded under the trace (
   console.log(`D37 ${await page.getByTestId('nis').innerText()} · ${await page.getByTestId('nis').getAttribute('title')}`);
   await page.screenshot({ path: join(OUT, 'close-out-nis-drone.png'), clip: (await page.getByTestId('panel').boundingBox())! });
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', origin: 1, seq: 13 }));
+  // The track card's Filter fact (M1.5b Task 7): the 95 % bound in its words and in its tooltip.
   await expect(page.getByTestId('track-nis')).toContainText('95 % bound 5.99');
+  await expect(page.getByTestId('track-nis')).toHaveAttribute('title', /95 % bound of 5\.99/);
   await page.screenshot({ path: join(OUT, 'close-out-nis-track.png'), clip: (await page.getByTestId('panel').boundingBox())! });
 });
 

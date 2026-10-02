@@ -1,10 +1,15 @@
-import type { SimEvent } from '../transport/types';
+import type { Selection } from '../state/store';
+import type { DroneView, SimEvent, TrackId } from '../transport/types';
 import { formatClock } from './format';
+import { type NumberAt, numberIndex, ownName, trackName } from './trackNames';
 
 /*
  * The timeline's events (spec §7.5): which events get a mark on the strip and what each stands for,
  * the next and previous marked event from a tick, a line describing each, the notice a jump to one
- * shows, and what the strip has left to draw. Pure.
+ * shows, what a jump selects and names, and what the strip has left to draw. Pure.
+ *
+ * Names follow the lens (design §5): station numbers (`T039`) in Picture and Truth, and under View as the identities
+ * alone (`D3·#0`, `own`), as the drone's own tracks read, so no station number the log carries reaches that lens.
  */
 
 /** What an event is on the strip: a detection, a handoff, a drop or an operator input. */
@@ -86,29 +91,132 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
  * The notice for a jump to `tick` (previous or next event, C6): `Jumped to`, the time and the first
  * marked event there, and how many more share the tick. The prefix keeps it from reading as the
  * strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
+ * Its tracks are named by station number, from the log's (`numberIndex`), or under View as by identity (`own`).
  */
-export function jumpNotice(events: SimEvent[], tick: number, tickHz: number): string {
+export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, own = false): string {
   const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
   if (at.length === 0) return `Jumped to ${formatClock(tick, tickHz)}`;
   const more = at.length > 1 ? ` (and ${at.length - 1} more)` : '';
-  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0])}${more}`;
+  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at, own)}${more}`;
 }
 
-/** One line describing an event for the strip's tooltip. */
-export function describe(e: SimEvent): string {
+/** How a lens names a track: by the station number (`trackName`), or under View as by its identity alone (`own`). */
+const namer =
+  (own: boolean) =>
+  (id: TrackId, number: number | null): string =>
+    own ? ownName(id) : trackName(id, number);
+
+/**
+ * One line describing an event for the strip's tooltip, naming a track as the operator does (F38): a track event's by
+ * the number it carries (none for a drone's own track: its own identity), a priority input's by the number `at` gives
+ * its track at the input's tick. A rename says what became of the number; the fused identity stays the track card's
+ * Origin fact (M6). Under View as (`own`) every track is named by its identity, never a number.
+ */
+export function describe(e: SimEvent, at: NumberAt, own = false): string {
+  const name = namer(own);
   const k = e.kind;
-  const t = (id: { origin: number; seq: number }) => `T${id.origin}.${id.seq}`;
-  if ('TrackConfirmed' in k) return `${t(k.TrackConfirmed.track)} confirmed`;
-  if ('TrackDropped' in k) return `${t(k.TrackDropped.track)} dropped`;
-  if ('Custody' in k) return k.Custody.from === null ? `D${k.Custody.drone} took ${t(k.Custody.track)}` : `D${k.Custody.from} → D${k.Custody.drone} · ${t(k.Custody.track)}`;
+  if ('TrackConfirmed' in k) return `${name(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
+  if ('TrackDropped' in k) return `${name(k.TrackDropped.track, k.TrackDropped.number)} dropped`;
+  if ('Custody' in k) {
+    const { drone, from, track, number } = k.Custody;
+    return from === null ? `D${drone} took ${name(track, number)}` : `D${from} → D${drone} · ${name(track, number)}`;
+  }
   if ('OperatorInput' in k) {
     const i = k.OperatorInput;
     if ('AddWatchArea' in i) return `Watch area: ${i.AddWatchArea.name}`;
-    if ('SetTrackPriority' in i) return `${t(i.SetTrackPriority.track)} ${i.SetTrackPriority.high ? 'set to' : 'cleared from'} high priority`;
+    if ('SetTrackPriority' in i) {
+      const { track, high } = i.SetTrackPriority;
+      return `${name(track, own ? null : at(track, e.tick))} ${high ? 'set to' : 'cleared from'} high priority`;
+    }
     return 'Patrol area';
   }
-  if ('TrackRenamed' in k) return `${t(k.TrackRenamed.old)} is now ${t(k.TrackRenamed.new)}`;
+  if ('TrackRenamed' in k) {
+    const r = k.TrackRenamed;
+    if (own) return `${ownName(r.old)} took the identity ${ownName(r.new)}`;
+    // Never `T000`: the engine numbers a survivor that has none 0, and such a track reads its own identity (m-3).
+    return r.retired === null ? `${trackName(r.new, r.number)} took a new identity` : `${trackName(r.old, r.retired)} merged into ${trackName(r.new, r.number)}`;
+  }
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
+}
+
+/** The marked events at one tick of the strip, in log order: one mark, one button, one jump. */
+export interface MarkedTick {
+  tick: number;
+  events: SimEvent[];
+}
+
+/** The strip's marked ticks in tick order, each with its marked events (`markOf`): what its buttons stand for. */
+export function markedTicks(events: SimEvent[]): MarkedTick[] {
+  const out: MarkedTick[] = [];
+  for (const e of events) {
+    if (markOf(e) === null) continue;
+    const last = out[out.length - 1];
+    if (last?.tick === e.tick) last.events.push(e);
+    else out.push({ tick: e.tick, events: [e] });
+  }
+  return out;
+}
+
+/**
+ * The accessible name of a marked tick's button on the strip (WCAG 4.1.2): what happened first there, which track, the
+ * drones and when, in words a screen reader speaks (no arrow), as `Handover T039, D12 to D40, T+04:12`, and how many more
+ * events share the tick. Names follow the lens, as `describe`'s do. `marked` holds the tick's marked events, at least one.
+ */
+export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, own = false): string {
+  const name = namer(own);
+  const e = marked[0];
+  const k = e.kind;
+  let what: string;
+  if ('TrackConfirmed' in k) what = `Track confirmed ${name(k.TrackConfirmed.track, k.TrackConfirmed.number)}`;
+  else if ('TrackDropped' in k) what = `Track dropped ${name(k.TrackDropped.track, k.TrackDropped.number)}`;
+  else if ('Custody' in k) what = `Handover ${name(k.Custody.track, k.Custody.number)}, D${k.Custody.from} to D${k.Custody.drone}`;
+  else if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) what = `Operator input: watch area ${k.OperatorInput.AddWatchArea.name}`;
+  else if ('OperatorInput' in k && 'SetPatrolArea' in k.OperatorInput) what = 'Operator input: patrol area';
+  else what = `Operator input: ${describe(e, at, own)}`;
+  const more = marked.length > 1 ? `, and ${marked.length - 1} more` : '';
+  return `${what}${more}, ${formatClock(e.tick, tickHz)}`;
+}
+
+/**
+ * Most drones one jump names (`nameDrones`): four handoffs at one tick. The labels it forces and the pulses it draws stay
+ * bounded (`SYMBOL_CAPACITY`).
+ */
+export const MAX_NAMED = 8;
+
+/**
+ * What a jump to `tick` selects and names (F34, R13; cold visitor #7). It selects the first marked event's track (a
+ * detection, a handoff, a priority input), or a handoff's winning drone when its track has no number, and nothing for a
+ * drop or an area input (M1.5c's lost mark and orders take those). It names every drone the tick's handoffs name, each
+ * once. In the operator's lenses; under View as, `viewedTarget` keeps what the viewed drone knows. M1.5c's alerts reuse it
+ * (sync point B4): keep its parameters and its result's shape.
+ */
+export function jumpTarget(events: SimEvent[], tick: number): { select: Selection | null; drones: number[] } {
+  const marked = events.filter((e) => e.tick === tick && markOf(e) !== null);
+  const drones = marked.flatMap((e) => ('Custody' in e.kind && e.kind.Custody.from !== null ? [e.kind.Custody.drone, e.kind.Custody.from] : []));
+  const k = marked[0]?.kind;
+  let select: Selection | null = null;
+  if (k && 'TrackConfirmed' in k) select = { kind: 'track', ...k.TrackConfirmed.track };
+  else if (k && 'Custody' in k) select = k.Custody.number !== null ? { kind: 'track', ...k.Custody.track } : { kind: 'drone', id: k.Custody.drone };
+  else if (k && 'OperatorInput' in k && 'SetTrackPriority' in k.OperatorInput) select = { kind: 'track', ...k.OperatorInput.SetTrackPriority.track };
+  return { select, drones: [...new Set(drones)] };
+}
+
+/**
+ * What a jump selects under View as Dnn (design §5; the information boundary): only what drone `viewDrone` knows. The
+ * event's track when the drone's own view at the tick (`view`, its `view` query) holds it confirmed, by identity, as the
+ * View-as card finds its record; otherwise, and for any drone the event names, the drone itself, never an entity the
+ * station alone knows. Nothing for an event that selects nothing (`select` null). Pure.
+ */
+export function viewedTarget(
+  select: Selection | null,
+  viewDrone: number,
+  view: { id: number; tracks: Pick<DroneView['tracks'][number], 'id' | 'confirmed'>[] } | null,
+): Selection | null {
+  if (select === null) return null;
+  const itself: Selection = { kind: 'drone', id: viewDrone };
+  if (select.kind === 'drone') return itself;
+  const known = view !== null && view.id === viewDrone && view.tracks.some((t) => t.confirmed && t.id.origin === select.origin && t.id.seq === select.seq);
+  return known ? select : itself;
 }
 
 /** What the strip last drew: the event list and the canvas width, px, it was drawn at. */

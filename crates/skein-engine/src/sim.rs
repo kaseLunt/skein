@@ -11,6 +11,7 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
+use skein_autonomy::ledger::PictureLedger;
 use skein_autonomy::station::Contact;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
@@ -182,16 +183,24 @@ pub enum EventKind {
     /// A track appeared in the operator picture: a vehicle detected and reported.
     TrackConfirmed {
         track: TrackId,
+        /// Its station number (M1.5 notes §2.1).
+        number: u32,
     },
     /// The operator picture dropped a track after `tracking.station_drop_s` without a
     /// measurement.
     TrackDropped {
         track: TrackId,
+        /// The station number the drop retired.
+        number: u32,
     },
     /// An operator-picture track took another identity (a merge, or a lower reported identity).
     TrackRenamed {
         old: TrackId,
         new: TrackId,
+        /// The survivor's station number at the end of the step.
+        number: u32,
+        /// The station number a merge retired, when the rename merged two numbered tracks.
+        retired: Option<u32>,
     },
     /// `drone` won custody of a slot (spec §6.5), displacing `from` (a handoff) or nobody.
     /// `track` is the operator track its own track links to (as custody links do), or its own
@@ -200,6 +209,9 @@ pub enum EventKind {
         drone: NodeId,
         track: TrackId,
         from: Option<NodeId>,
+        /// `track`'s station number; none when the drone's own track links to no operator track
+        /// (then `track` is the drone's own identity).
+        number: Option<u32>,
     },
 }
 
@@ -711,23 +723,34 @@ impl Sim {
     /// transfers also feed the evaluator's churn count, which nothing reads back, after the
     /// picture's renames, which come first in the order the picture made them.
     fn display_events(&mut self, t: u64) {
-        let picture = self.state.station.picture();
-        let renames = self.state.station.picture_renames();
+        let station = &self.state.station;
+        let (picture, renames, ledger) = (
+            station.picture(),
+            station.picture_renames(),
+            station.ledger(),
+        );
         let mut out = Vec::new();
         let mut push = |kind| out.push(Event { tick: t, kind });
-        for &(old, new) in renames {
-            push(EventKind::TrackRenamed { old, new });
+        for kind in rename_events(renames, ledger) {
+            push(kind);
         }
         let has = |id: &TrackId| picture.binary_search_by(|t| t.id.cmp(id)).is_ok();
         for id in &self.picture_before {
             if !has(id) && !renames.iter().any(|(old, _)| old == id) {
-                push(EventKind::TrackDropped { track: *id });
+                // Every track of the picture before the step has a number.
+                let number = (ledger.dropped().iter())
+                    .find(|d| d.id == *id)
+                    .map_or(0, |d| d.number);
+                push(EventKind::TrackDropped { track: *id, number });
             }
         }
         for tr in picture {
             let was = self.picture_before.binary_search(&tr.id).is_ok();
             if !was && !renames.iter().any(|(_, new)| *new == tr.id) {
-                push(EventKind::TrackConfirmed { track: tr.id });
+                push(EventKind::TrackConfirmed {
+                    track: tr.id,
+                    number: ledger.number(tr.id).unwrap_or(0),
+                });
             }
         }
         for d in &self.state.drones {
@@ -739,31 +762,54 @@ impl Sim {
                 Reason::LeaseExpired { slot } => (slot, None),
                 _ => continue,
             };
-            let track = d
+            let matched = d
                 .brain
                 .perception()
                 .track(slot.track)
-                .and_then(|own| self.operator_track_for(own.id, own.est.pos()))
-                .unwrap_or(slot.track);
+                .and_then(|own| self.operator_track_for(own.id, own.est.pos()));
+            let number = matched.and_then(|id| ledger.number(id));
             push(EventKind::Custody {
                 drone: d.id,
-                track,
+                track: matched.unwrap_or(slot.track),
                 from,
+                number,
             });
         }
         for e in &out {
             match e.kind {
-                EventKind::TrackRenamed { old, new } => self.state.evaluator.rename(old, new),
+                EventKind::TrackRenamed { old, new, .. } => self.state.evaluator.rename(old, new),
                 EventKind::Custody {
                     drone,
                     track,
                     from: Some(from),
+                    ..
                 } => self.state.evaluator.transfer(t, track, from, drone),
                 _ => {}
             }
         }
         self.events.extend(out);
     }
+}
+
+/// The timeline's `TrackRenamed` events for one station step, from its identity changes in order
+/// (`picture_renames`) and the ledger after the step. Each names the number its survivor holds at
+/// the end of the step, followed through the step's later renames (a chain `A → B`, `B → C` names
+/// C's number on both events), and the number a merge retired. Presentation only.
+fn rename_events(
+    renames: &[(TrackId, TrackId)],
+    ledger: &PictureLedger,
+) -> impl Iterator<Item = EventKind> {
+    renames.iter().enumerate().map(|(i, &(old, new))| {
+        let last = renames[i + 1..]
+            .iter()
+            .fold(new, |id, &(o, n)| if o == id { n } else { id });
+        EventKind::TrackRenamed {
+            old,
+            new,
+            number: ledger.number(last).unwrap_or(0),
+            retired: ledger.retired().get(i).copied().flatten(),
+        }
+    })
 }
 
 /// Must change whenever a snapshot's layout changes: `SimState`'s serialized layout or how the
@@ -776,8 +822,10 @@ impl Sim {
 /// flight, link cache and stats), the station's display groups of the drones it does not hear
 /// (`StationBrain::silent_groups`; whether the station hears a drone, `station::Contact`, derives
 /// from `FleetEntry.reported_tick` and is not stored, nor is the groups' link memo) and evaluator
-/// series (custody per 10 s, and the counts behind mesh contact and picture age)).
-const SNAPSHOT_FORMAT: u32 = 6;
+/// series (custody per 10 s, and the counts behind mesh contact and picture age); M1.5's station
+/// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
+/// merged, M2a's state with M1.5's ledger after the station's display groups).
+const SNAPSHOT_FORMAT: u32 = 7;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -825,6 +873,18 @@ pub struct DroneInfo {
     pub command: Option<MotionCommand>,
     /// The grid cells its sensor could observe a vehicle at now (`query::footprint`).
     pub footprint: Vec<u32>,
+    /// Each of its own tracks that links to an operator track (the custody links' rule,
+    /// `operator_track_for`), with that track's station number: how the view names them (F38).
+    /// Station knowledge, not the drone's: for the Picture and Truth lenses only, never under View
+    /// as, where the drone's own names stand (M1.5b pre-flight M16).
+    pub numbers: Vec<TrackNumber>,
+}
+
+/// A drone's own track and the station number of the operator track it links to.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct TrackNumber {
+    pub track: TrackId,
+    pub number: u32,
 }
 
 impl Sim {
@@ -977,6 +1037,15 @@ impl Sim {
                 &self.mission.grid,
                 d.kin.pos,
             ),
+            numbers: (d.brain.perception().tracks().iter())
+                .filter_map(|t| {
+                    let op = self.operator_track_for(t.id, t.est.pos())?;
+                    Some(TrackNumber {
+                        track: t.id,
+                        number: self.state.station.ledger().number(op)?,
+                    })
+                })
+                .collect(),
         })
     }
 
@@ -1358,6 +1427,33 @@ mod tests {
     }
 
     #[test]
+    fn the_ledger_is_bookkeeping_only() {
+        // Cleared after every step, the ledger changes nothing else: no decision reads it (M1.5
+        // notes §2.1). Crossing's custody drones, the station's picture, intent and channel, the
+        // metrics and the evaluator all stay equal, tick by tick.
+        let (mut a, mut b) = (custody_sim(2), custody_sim(2));
+        for _ in 0..1500 {
+            a.step();
+            b.step();
+            b.state.station.clear_ledger();
+            // The positive control: the hook clears (a no-op `clear_ledger` would pass the check below).
+            assert!(*b.state.station.ledger() == PictureLedger::default());
+            let mut stripped = a.state.clone();
+            stripped.station.clear_ledger();
+            assert!(
+                stripped == b.state,
+                "tick {}: the runs differ outside the ledger",
+                a.tick()
+            );
+        }
+        assert_eq!(
+            a.state.station.ledger().trail_tick(),
+            1500,
+            "the ledger was kept"
+        );
+    }
+
+    #[test]
     fn heartbeats_carry_activity_the_held_slot_and_what_was_heard_from_the_station() {
         let mut s = custody_sim(3);
         // Off-schedule station messages, patrol areas that custody drones ignore, each arriving on
@@ -1627,15 +1723,15 @@ mod tests {
             for e in events {
                 assert_eq!(e.tick, s.tick());
                 match e.kind {
-                    EventKind::TrackConfirmed { track } => {
+                    EventKind::TrackConfirmed { track, .. } => {
                         assert!(now.contains(&track) && !previous.contains(&track));
                         kinds[0] += 1;
                     }
-                    EventKind::TrackDropped { track } => {
+                    EventKind::TrackDropped { track, .. } => {
                         assert!(previous.contains(&track) && !now.contains(&track));
                         kinds[1] += 1;
                     }
-                    EventKind::TrackRenamed { old, new } => {
+                    EventKind::TrackRenamed { old, new, .. } => {
                         // A chain (A->B, then B->C) makes the intermediate B neither an identity
                         // the previous picture held nor one the new picture shows.
                         assert!(
@@ -1650,7 +1746,9 @@ mod tests {
                         );
                         kinds[2] += 1;
                     }
-                    EventKind::Custody { drone, track, from } => {
+                    EventKind::Custody {
+                        drone, track, from, ..
+                    } => {
                         let d = s.drone(drone).unwrap();
                         let slot = d.brain.custody().unwrap().slot();
                         assert!(slot.is_some());
@@ -1720,6 +1818,109 @@ mod tests {
         assert!(kinds[3] > 0 && handoffs > 0, "{kinds:?}");
         // A handoff on the timeline is a custody transfer in the metrics.
         assert_eq!(handoffs as u64, s.metrics().custody_transfers);
+    }
+
+    #[test]
+    fn display_events_carry_the_station_numbers() {
+        // Patrol drones confirm, rename and drop tracks; custody drones win and hand over.
+        let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
+        let (mut renamed, mut numbered) = (0, 0);
+        for make in worlds {
+            let mut s = make(1);
+            for _ in 0..3000 {
+                s.step();
+                let events = s.drain_events();
+                let ledger = s.state.station.ledger();
+                for e in events {
+                    match e.kind {
+                        EventKind::TrackConfirmed { track, number } => {
+                            assert_eq!(ledger.number(track), Some(number))
+                        }
+                        EventKind::TrackDropped { track, number } => {
+                            assert!(
+                                ledger
+                                    .dropped()
+                                    .iter()
+                                    .any(|d| d.id == track && d.number == number)
+                            );
+                        }
+                        EventKind::TrackRenamed {
+                            number, retired, ..
+                        } => {
+                            assert!(
+                                ledger.last_measured(number).is_some(),
+                                "the survivor's number is live"
+                            );
+                            if let Some(r) = retired {
+                                assert!(
+                                    r > number && ledger.last_measured(r).is_none(),
+                                    "a merge retires the larger"
+                                );
+                            }
+                            renamed += 1;
+                        }
+                        EventKind::Custody {
+                            track,
+                            number: Some(n),
+                            ..
+                        } => {
+                            assert_eq!(ledger.number(track), Some(n));
+                            numbered += 1;
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+        assert!(
+            renamed > 0 && numbered > 0,
+            "renames {renamed}, numbered custody wins {numbered}"
+        );
+    }
+
+    #[test]
+    fn a_rename_chain_names_the_survivors_number_at_the_end_of_the_step() {
+        // Review Minor 1: no chain happens in the test runs, so a fold that ignored the step's
+        // later renames would pass them; these steps pin it on a hand-built ledger.
+        use skein_autonomy::track::kf::Estimate;
+        let id = |seq| TrackId { origin: 1, seq };
+        let at = |t: TrackId| {
+            let est = Estimate {
+                x: [0.0; 4],
+                p: skein_model::linalg::diag([16.0, 16.0, 9.0, 9.0]),
+            };
+            Track::confirmed(t, est, 1)
+        };
+        // Each event's (number, retired).
+        let named =
+            |renames: &[(TrackId, TrackId)], l: &PictureLedger| -> Vec<(u32, Option<u32>)> {
+                rename_events(renames, l)
+                    .map(|k| match k {
+                        EventKind::TrackRenamed {
+                            number, retired, ..
+                        } => (number, retired),
+                        other => panic!("not a rename: {other:?}"),
+                    })
+                    .collect()
+            };
+        let (a, b, c, d, e) = (id(1), id(2), id(3), id(4), id(5));
+        // a (number 1) becomes b, then e, with c (number 2) renamed to d between the two links.
+        let mut l = PictureLedger::default();
+        l.update(1, &[at(a), at(c)], &[]);
+        let chain = [(a, b), (c, d), (b, e)];
+        l.update(2, &[at(d), at(e)], &chain);
+        assert_eq!((l.number(e), l.number(d)), (Some(1), Some(2)));
+        assert_eq!(named(&chain, &l), [(1, None), (2, None), (1, None)]);
+        // A chain ending in a merge: x (number 1) is older than a (number 2); a becomes b, then
+        // merges into x. Both events name the survivor's number, 1, not a's own 2, and the merge
+        // retires 2.
+        let x = TrackId { origin: 0, seq: 9 };
+        let mut l = PictureLedger::default();
+        l.update(1, &[at(x), at(a)], &[]);
+        assert_eq!((l.number(x), l.number(a)), (Some(1), Some(2)));
+        let merge = [(a, b), (b, x)];
+        l.update(2, &[at(x)], &merge);
+        assert_eq!(named(&merge, &l), [(1, None), (1, Some(2))]);
     }
 
     #[test]
@@ -2999,6 +3200,23 @@ mod tests {
             )),
             "{err}"
         );
+        // The previous format had no station ledger: this build's snapshot relabelled to it is refused.
+        let mut older = s.snapshot();
+        assert_eq!(
+            u32::from(older[0]),
+            SNAPSHOT_FORMAT,
+            "the format leads the snapshot, a one-byte postcard varint"
+        );
+        older[0] -= 1;
+        let err = custody_sim(6)
+            .load_snapshot(&older)
+            .unwrap_err()
+            .to_string();
+        let want = format!(
+            "snapshot format {} is not supported (expected {SNAPSHOT_FORMAT})",
+            SNAPSHOT_FORMAT - 1
+        );
+        assert!(err.contains(&want), "{err}");
     }
 
     /// The timeline's events replayed into a fresh churn count, in the order they were emitted:
@@ -3007,11 +3225,12 @@ mod tests {
         let mut c = Churn::default();
         for e in events {
             match e.kind {
-                EventKind::TrackRenamed { old, new } if renames => c.rename(old, new),
+                EventKind::TrackRenamed { old, new, .. } if renames => c.rename(old, new),
                 EventKind::Custody {
                     drone,
                     track,
                     from: Some(from),
+                    ..
                 } => c.transfer(e.tick, track, from, drone),
                 _ => {}
             }

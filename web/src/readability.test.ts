@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
+import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
 import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
@@ -312,7 +313,8 @@ describe('colour discipline (spec §9 rule 1)', () => {
 
   /**
    * The rules whose friendly blue means friendly: the fleet's custody (the HUD's dot and bar), a
-   * drone's activity chip and chosen option, and View as one of the drones. Nothing else paints with
+   * drone's activity chip and chosen option, View as one of the drones, and an own asset's symbol in a
+   * list row or a card's header (the map's own shape, `SymbolGlyph`). Nothing else paints with
    * it, a control least of all: controls take the neutral `--control` (readability audit D2).
    */
   const FRIENDLY_SELECTORS = new Set([
@@ -324,6 +326,8 @@ describe('colour discipline (spec §9 rule 1)', () => {
     '.alternatives li.chosen .bar',
     '.lens-tag.view',
     '.lens-frame.view',
+    // Own assets in the lists and the cards: a drone's mark and the ground station's, the map's own symbol (M7).
+    '.glyph.friendly',
   ]);
 
   test('the friendly blue paints only what means friendly: no control takes it (D2)', () => {
@@ -363,6 +367,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
       ['attention', 'attention'],
       ['alert', 'alert'],
       ['selection', 'selection'],
+      ['control', 'control'],
       ['intent', 'intent'],
       ['truth', 'truth'],
       ['muted', 'boundary'],
@@ -430,6 +435,34 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(bar).not.toMatch(/background/);
   });
 
+  test("a pressed toggle shows it by a bar in the control accent, 3:1 against its fill and the panel an unpressed one shows (WCAG 1.4.11; Task 6 review m-3)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.btn\.quiet\[aria-pressed='true'\]\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const bar = /box-shadow:\s*inset\s+0\s+-(\d+)px\s+0\s+var\(--([\w-]+)\)/.exec(rule);
+    const fill = /background:\s*var\(--([\w-]+)\)/.exec(rule);
+    if (!bar || !fill) throw new Error(`no pressed bar or fill: ${rule}`);
+    expect(Number(bar[1])).toBeGreaterThanOrEqual(2);
+    const ink = parseHex(tokens[bar[2]]);
+    expect(contrast(ink, parseHex(tokens[fill[1]]))).toBeGreaterThanOrEqual(3);
+    expect(contrast(ink, panel)).toBeGreaterThanOrEqual(3);
+    // A disabled toggle says nothing of its state: the bar goes with the rest. Footprint under View as is `aria-disabled`,
+    // so it keeps the focus (the final review's I-1), and one rule styles both.
+    for (const disabled of [/\.btn\.quiet:disabled[^{]*{([^}]*)}/, /\.btn\.quiet\[aria-disabled='true'\]\s*{([^}]*)}/]) expect(disabled.exec(css)?.[1]).toMatch(/box-shadow:\s*none/);
+  });
+
+  test('the filled button, the one that sends an operator input (F22), stands 3:1 against the panel and the raised ground, its words 4.5:1 on its fill (WCAG 1.4.11, 1.4.3)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rules = [/\.btn\.filled\s*{([^}]*)}/, /\.btn\.filled:hover:not\(:disabled\)\s*{([^}]*)}/].map((r) => r.exec(css)?.[1] ?? '');
+    for (const rule of rules) {
+      const fill = /background:\s*var\(--([\w-]+)\)/.exec(rule);
+      const words = /(?<![\w-])color:\s*var\(--([\w-]+)\)/.exec(rule) ?? /(?<![\w-])color:\s*var\(--([\w-]+)\)/.exec(rules[0]);
+      if (!fill || !words) throw new Error(`no fill or words: ${rule}`);
+      const ground = parseHex(tokens[fill[1]]);
+      for (const around of ['panel', 'panel-raised']) expect(contrast(ground, parseHex(tokens[around])), `${fill[1]} on ${around}`).toBeGreaterThanOrEqual(3);
+      expect(contrast(parseHex(tokens[words[1]]), ground), `${words[1]} on ${fill[1]}`).toBeGreaterThanOrEqual(4.5);
+    }
+  });
+
   test('the notices and the falling custody figure reach 4.5:1: text on the notice, the background on the amber pulse', () => {
     // The neutral notice, and chip grounds (F45, F6).
     for (const ink of ['text', 'muted', 'control']) expect(contrast(parseHex(tokens[ink]), parseHex(tokens['panel-raised'])), ink).toBeGreaterThanOrEqual(4.5);
@@ -470,6 +503,11 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
       handoverLink: link(LINK_STYLES.handover.opacity),
       boundary: hex('boundary'),
+      // The selected drone's footprint (F19): its cells' fill over the lit terrain, and its outline and ring, each drawn
+      // opaque in its premixed ink.
+      footprintFill: over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit),
+      footprintOutline: parseHex(FOOTPRINT_STYLES.outline.color),
+      footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
     };
     for (const age of AGES) {
       grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
@@ -560,6 +598,34 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
+    const chroma = ({ r, g, b }: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
+    const fill = over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit);
+    const [outline, ring] = [parseHex(FOOTPRINT_STYLES.outline.color), parseHex(FOOTPRINT_STYLES.ring.color)];
+    // The selection's white at 60 % and 40 % over the background, as `premixed` mixes it, and the fill at 8 %: named tokens.
+    expect([FOOTPRINT_STYLES.outline.color, FOOTPRINT_STYLES.ring.color]).toEqual([
+      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'),
+      premixed('selection', FOOTPRINT_RING_ALPHA, 'background'),
+    ]);
+    expect([FOOTPRINT_FILL_ALPHA, FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA]).toEqual([0.08, 0.6, 0.4]);
+    // No hue of its own (design §4.6): the white has none, and what it is mixed over only greys it.
+    expect(chroma(hex('selection'))).toBe(0);
+    expect(chroma(fill)).toBeLessThan(chroma(lit));
+    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(bg));
+    // Solid and opaque: a footprint line that is drawn is present (design §4.6).
+    for (const style of [FOOTPRINT_STYLES.outline, FOOTPRINT_STYLES.ring]) expect([style.dash, style.opacity, style.widthPx]).toEqual([undefined, 1, LINE_PX.footprint]);
+    // The outline reads against the terrain (WCAG 1.4.11); the ring is told apart from it by its fainter ink (L15), its 40 %
+    // awaiting M1.5d's review (R15).
+    for (const ground of [lit, floor]) expect(contrast(outline, ground)).toBeGreaterThanOrEqual(3);
+    expect(contrast(ring, lit)).toBeLessThan(contrast(outline, lit));
+    expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
+    // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
+    const halo = over(bg, HALO_ALPHA, fill);
+    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(ramp)]) {
+      expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
   });
 

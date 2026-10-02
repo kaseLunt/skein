@@ -1,4 +1,6 @@
-import type { Page } from '@playwright/test';
+import { type Locator, type Page, expect } from '@playwright/test';
+import { EXTENTS } from '../src/scene/symbolGeometry';
+import { FIGURE_MS } from '../src/ui/rates';
 
 /*
  * The C2 frame's browser checks (design §3), one copy for every suite that needs them (pre-flight L9): labels inside the
@@ -99,4 +101,56 @@ export async function openGround(page: Page): Promise<{ x: number; y: number } |
     }
     return null;
   });
+}
+
+/**
+ * A new smoke test's timeout (the M1.5a ledger's H1): CI draws frames in software, up to 5.5× slower than this desktop,
+ * with a 1.6× margin, and never under 60 s. `localMs` is the slowest of three local runs.
+ */
+export function ciTimeout(localMs: number): number {
+  return Math.max(60_000, Math.ceil(localMs * 5.5 * 1.6));
+}
+
+/**
+ * Wait until the canvas stops drawing (render on demand, Task 8b): two readings of its frame count, a window apart, agree.
+ * The window outlasts the labels' 500 ms read and their owed frame (`FIGURE_MS`, as the capture spec's `still`), and two
+ * of this runner's frames, so a frame still being drawn (about a second on CI) is never taken for none: the frame-gap
+ * guard. Marks and labels are then those of the scene shown (H8).
+ */
+export async function framesSettled(page: Page): Promise<void> {
+  type Render = { __skeinRender: { frames: number; request(): void } };
+  const frame = await page.evaluate(async () => {
+    const r = (window as unknown as Render).__skeinRender;
+    const [f0, t0] = [r.frames, performance.now()];
+    r.request();
+    while (r.frames === f0) await new Promise((resolve) => setTimeout(resolve, 2));
+    return performance.now() - t0;
+  });
+  const windowMs = Math.max(FIGURE_MS + 100, 2 * frame);
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (ms) => {
+          const r = (window as unknown as Render).__skeinRender;
+          const before = r.frames;
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          return r.frames === before;
+        }, windowMs),
+      { timeout: 60_000 },
+    )
+    .toBe(true);
+}
+
+/** How many drawn symbols' ink boxes (`EXTENTS`) meet `el`'s box: a yielding instrument's `data-over` is 1 when any do (L12, L19). */
+export async function symbolsUnder(page: Page, el: Locator): Promise<number> {
+  const [stage, box] = [(await page.getByTestId('stage').boundingBox())!, (await el.boundingBox())!];
+  return page.evaluate(([b, ext]) => {
+    const m = (window as unknown as { __skeinMarks: { count: number; visible: Uint8Array; cell: Uint8Array; x: Float32Array; y: Float32Array } }).__skeinMarks;
+    let n = 0;
+    for (let i = 0; i < m.count; i++) {
+      const e = m.cell[i] * 4;
+      if (m.visible[i] && m.x[i] + ext[e] < b.r && m.x[i] + ext[e + 2] > b.l && m.y[i] + ext[e + 1] < b.b && m.y[i] + ext[e + 3] > b.t) n++;
+    }
+    return n;
+  }, [{ l: box.x - stage.x, t: box.y - stage.y, r: box.x - stage.x + box.width, b: box.y - stage.y + box.height }, Array.from(EXTENTS)] as const);
 }

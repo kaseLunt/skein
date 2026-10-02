@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
@@ -25,7 +26,7 @@ function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview 
 
 const renamed = (tick: number, from: [number, number], to: [number, number]): SimEvent => ({
   tick,
-  kind: { TrackRenamed: { old: t(...from), new: t(...to) } },
+  kind: { TrackRenamed: { old: t(...from), new: t(...to), number: 1, retired: null } },
 });
 
 describe('followRenames', () => {
@@ -77,7 +78,7 @@ describe('the store', () => {
     // A fast drag forward restores the look-ahead's snapshot at 3,000, whose ticks join the
     // timeline; its preview is owed, and within 17 ms the drag comes back to 1,500. The owed frame
     // is the landing at 1,500, with the events promoted up to 3,000 and the worker's horizon.
-    const promoted = { tick: 2950, kind: { TrackConfirmed: { track: t(4, 2) } } };
+    const promoted = { tick: 2950, kind: { TrackConfirmed: { track: t(4, 2), number: 1 } } };
     s.receiveFrame(frame(1500, [promoted], 0, false, 3000), 200);
     // The strip's band reaches every mark it draws.
     expect(useStore.getState().horizon).toBe(3000);
@@ -241,6 +242,19 @@ describe('the store', () => {
     expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 3, seq: 4 });
   });
 
+  test("the operator's selections are counted, a clear among them; a rename that moves the selection is none (R10, M10)", () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(290), 0);
+    const before = useStore.getState().selectSeq;
+    s.select({ kind: 'track', origin: 7, seq: 1 });
+    expect(useStore.getState().selectSeq).toBe(before + 1);
+    // The off-screen chevron flies to a new selection out of sight once: a rename gives it a new object, not a new count.
+    s.receiveFrame(frame(300, [renamed(300, [7, 1], [3, 4])]), 100);
+    expect([useStore.getState().selection, useStore.getState().selectSeq]).toEqual([{ kind: 'track', origin: 3, seq: 4 }, before + 1]);
+    s.select(null);
+    expect(useStore.getState().selectSeq).toBe(before + 2);
+  });
+
   test('a seek forward over logged ticks follows the renames in the log; a seek back keeps the identity', () => {
     const s = useStore.getState();
     s.resetEvents([renamed(300, [7, 1], [3, 4])], 400);
@@ -391,6 +405,17 @@ describe('the store', () => {
     expect(useStore.getState().toast).toBe('High priority refused: no simulation is loaded');
   });
 
+  test('a refused priority names its track as the operator does: the station number the log gave it, or its own identity (F38)', async () => {
+    const s = useStore.getState();
+    const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+    useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))), events: [], curr: frame(3100, []) });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: D2·#3 is not in the operator picture; it may have been renamed or dropped');
+    useStore.setState({ events: [{ tick: 3000, kind: { TrackConfirmed: { track: { origin: 2, seq: 3 }, number: 39 } } }] });
+    await s.sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+    expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+  });
+
   test('a branch discards the pending inputs it discards from the timeline; one not yet scheduled stays', async () => {
     const s = useStore.getState();
     useStore.setState({ transport: transportWith(() => Promise.resolve(3101)) });
@@ -502,4 +527,152 @@ describe('the store', () => {
     s.select({ kind: 'drone', id: 6 });
     expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
   });
+});
+
+test('the trail layer is kept until a frame brings another; a new session drops it (build notes §2.3)', () => {
+  const layer = (tick: number) => ({ tick, rows: 0, data: new Float32Array(0) });
+  const s = useStore.getState();
+  s.receiveFrame({ ...frame(100), trail: layer(100) }, 0);
+  s.receiveFrame(frame(103), 16);
+  expect(useStore.getState().trails?.tick).toBe(100);
+  s.receiveFrame({ ...frame(110), trail: layer(110) }, 32);
+  expect(useStore.getState().trails?.tick).toBe(110);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().trails).toBeNull();
+});
+
+test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {
+  onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', hover: null }));
+  const s = useStore.getState();
+  expect(s.listPanel).toBe('tracks');
+  s.setListQuery('T03');
+  s.setListPanel(null);
+  expect([useStore.getState().listPanel, useStore.getState().listQuery]).toEqual([null, '']);
+  s.setListPanel('tracks');
+  s.setListQuery('39');
+  // The same entity again (a row entered twice, a focus after a hover) is no change: the canvas draws for none.
+  s.setHover({ kind: 'track', origin: 2, seq: 1 });
+  const hover = useStore.getState().hover;
+  s.setHover({ kind: 'track', origin: 2, seq: 1 });
+  expect(useStore.getState().hover).toBe(hover);
+  s.setHover({ kind: 'drone', id: 2 });
+  expect(useStore.getState().hover).toEqual({ kind: 'drone', id: 2 });
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
+});
+
+test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {
+  onTestFinished(() => useStore.setState({ factorsOpen: { drone: false }, selection: null }));
+  const s = useStore.getState();
+  expect(s.factorsOpen).toEqual({ drone: false });
+  s.select({ kind: 'drone', id: 3 });
+  s.toggleFactors('drone');
+  expect(useStore.getState().factorsOpen).toEqual({ drone: true });
+  // Another drone, a track, a deselect: the card that opens next shows the math as it was left.
+  s.select({ kind: 'drone', id: 4 });
+  s.select({ kind: 'track', origin: 2, seq: 1 });
+  s.select(null);
+  expect(useStore.getState().factorsOpen).toEqual({ drone: true });
+  s.toggleFactors('drone');
+  expect(useStore.getState().factorsOpen).toEqual({ drone: false });
+});
+
+test('closing a card hands the focus back to the row of what it showed; a plain deselect moves no focus (design §3.2 F3, M11)', () => {
+  onTestFinished(() => useStore.setState({ selection: null, returnTo: null }));
+  useStore.getState().select({ kind: 'track', origin: 12, seq: 3 });
+  useStore.getState().select(null);
+  expect(useStore.getState().returnTo).toBeNull();
+  useStore.getState().select({ kind: 'track', origin: 12, seq: 3 });
+  useStore.getState().closeCard();
+  expect([useStore.getState().returnTo, useStore.getState().selection]).toEqual(['track:12.3', null]);
+  useStore.getState().select({ kind: 'drone', id: 4 });
+  expect(useStore.getState().returnTo).toBeNull();
+  // Handed back (the list, or the panel when no list is open): nothing more to return. With no card, nothing to hand back.
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBe('drone:4');
+  useStore.getState().focusReturned();
+  expect(useStore.getState().returnTo).toBeNull();
+  useStore.getState().closeCard();
+  expect(useStore.getState().returnTo).toBeNull();
+});
+
+test("a jump's named drones: at most MAX_NAMED, none for an empty list, cleared with the notice line, by any other notice and by a new session (R13; H7)", () => {
+  onTestFinished(() => useStore.setState({ named: null, jumpNote: null }));
+  const s = useStore.getState();
+  expect(s.named).toBeNull();
+  const before = performance.now();
+  s.showJump('Jumped to T+01:41 · D7 → D38 · T004');
+  s.nameDrones([38, 7]);
+  const named = useStore.getState().named!;
+  expect(named.drones).toEqual([38, 7]);
+  expect(named.at).toBeGreaterThanOrEqual(before);
+  s.nameDrones(Array.from({ length: MAX_NAMED + 3 }, (_, i) => i + 1));
+  expect(useStore.getState().named!.drones).toHaveLength(MAX_NAMED);
+  s.nameDrones([]);
+  expect(useStore.getState().named).toBeNull();
+  // The labels go with the notice that explains them: `JumpNote`'s timeout clears both, so `holdNotices` holds both.
+  s.nameDrones([38, 7]);
+  s.showJump(null);
+  expect(useStore.getState().named).toBeNull();
+  // Another notice in the line (a branch, "No later event", the next jump's) takes the labels with the words it replaces.
+  s.nameDrones([38, 7]);
+  s.showJump('Timeline branched at T+01:40; the earlier future is discarded');
+  expect(useStore.getState().named).toBeNull();
+  s.nameDrones([38, 7]);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().named).toBeNull();
+});
+
+test("a switch of lens, or of the drone viewed, clears the notice line and the named drones made in the lens left: no station number shows under View as (Task 10 review I-1)", () => {
+  onTestFinished(() => useStore.setState({ named: null, jumpNote: null, lens: 'picture', viewDrone: null, viewResult: null, selection: null }));
+  const s = useStore.getState();
+  s.select({ kind: 'drone', id: 38 });
+  s.showJump('Jumped to T+01:41 · D7 → D38 · T004');
+  s.nameDrones([38, 7]);
+  // A test holding the notices (`holdNotices`) swallows `showJump(null)`: the switch clears them all the same.
+  const show = useStore.getState().showJump;
+  useStore.setState({ showJump: (note) => (note === null ? undefined : show(note)) });
+  useStore.getState().setLens('view');
+  expect([useStore.getState().lens, useStore.getState().jumpNote, useStore.getState().named]).toEqual(['view', null, null]);
+  // Nothing switched (View as the same drone again, or refused): the line stays.
+  useStore.getState().showJump('Jumped to T+01:44 · D14 → D26 · D38·#2');
+  useStore.getState().nameDrones([38]);
+  useStore.getState().setLens('view');
+  expect([useStore.getState().jumpNote, useStore.getState().named?.drones]).toEqual(['Jumped to T+01:44 · D14 → D26 · D38·#2', [38]]);
+  // Another drone viewed, then back to the picture: each clears.
+  useStore.getState().select({ kind: 'drone', id: 5 });
+  useStore.getState().setLens('view');
+  expect([useStore.getState().viewDrone, useStore.getState().jumpNote, useStore.getState().named]).toEqual([5, null, null]);
+  useStore.getState().showJump('Jumped to T+01:44 · D14 → D26 · D38·#2');
+  useStore.getState().setLens('picture');
+  expect(useStore.getState().jumpNote).toBeNull();
+  useStore.setState({ showJump: show });
+});
+
+test('a switch of lens clears a toast made in the lens left, and a refusal that lands under View as names its track by its own identity: no station number shows under View as (final review m-1)', async () => {
+  onTestFinished(() => useStore.setState({ toast: null, lens: 'picture', viewDrone: null, viewResult: null, selection: null, transport: null, events: [], curr: null, pending: [] }));
+  const s = useStore.getState();
+  s.select({ kind: 'drone', id: 38 });
+  s.showToast('High priority refused: T039 is not in the operator picture at the time shown');
+  useStore.getState().setLens('view');
+  expect([useStore.getState().lens, useStore.getState().toast]).toEqual(['view', null]);
+  // Back to the picture: a toast made under View as goes too.
+  useStore.getState().showToast('High priority is set from the operator picture: press 1 to return to it');
+  useStore.getState().setLens('picture');
+  expect(useStore.getState().toast).toBeNull();
+  // A refusal of an input sent in the picture that lands after the switch: by the identity, never the number the log gave it.
+  const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+  let refuse: (e: Error) => void = () => {};
+  const confirmed: SimEvent = { tick: 3000, kind: { TrackConfirmed: { track: { origin: 2, seq: 3 }, number: 39 } } };
+  useStore.setState({ transport: transportWith(() => new Promise<number>((_, reject) => (refuse = reject))), events: [confirmed], curr: frame(3100, []) });
+  const sent = useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+  useStore.getState().setLens('view');
+  refuse(new Error(reason));
+  await sent;
+  expect(useStore.getState().toast).toBe('High priority refused: D2·#3 is not in the operator picture; it may have been renamed or dropped');
+  // In the picture the same refusal names the number (F38).
+  useStore.getState().setLens('picture');
+  useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
+  await useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+  expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
 });

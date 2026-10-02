@@ -4,7 +4,7 @@ import type { Activity, SimEvent } from './types';
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
 export const VEHICLE_STRIDE = 6; // e, n, u, heading, holder_origin, holder_seq (truth)
 export const FLEET_STRIDE = 5; // id, e, n, u, age_s (dead-reckoned heartbeat)
-export const TRACK_STRIDE = 13; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots
+export const TRACK_STRIDE = 14; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number
 export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
 
@@ -12,7 +12,7 @@ export const HEADING_OFFSET = 3;
  * Field offsets within one operator track. `high` is 1 when the operator set the track to high
  * priority (the HIGH label); `slots` is how many custody slots it has (1 or 2), by the drones' own
  * rule applied to the ground station's intent and estimate: two when high, or inside an area of
- * the high-priority threshold.
+ * the high-priority threshold. `number` is the station number (0: none, as under View as).
  */
 export const TRACK = {
   origin: 0,
@@ -28,6 +28,7 @@ export const TRACK = {
   age: 10,
   high: 11,
   slots: 12,
+  number: 13,
 } as const;
 
 /** Field offsets within one true vehicle; `holderOrigin` is −1 when no track holds it. */
@@ -71,12 +72,32 @@ export function droneState(code: number): DroneState {
 /** Field offsets within one custody link. */
 export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
+/** Trail samples per track: 60 s at 1 Hz (`skein_autonomy::ledger::TRAIL_SAMPLES`). */
+export const TRAIL_SAMPLES = 60;
+/** A trail sample every whole second (`skein_autonomy::ledger::TRAIL_PERIOD_TICKS`): sample `s` of a row is from `tick − s × 10`. */
+export const TRAIL_PERIOD_TICKS = 10;
+/** Floats per row of the trail layer: `number, e0, n0, …, e59, n59`, newest first, NaN where there is none. */
+export const TRAIL_STRIDE = 1 + 2 * TRAIL_SAMPLES;
+
+/** The trail layer (build notes §2.3), one row per track as the track layer stood when written: match rows by number. */
+export interface TrailLayer {
+  tick: number;
+  rows: number;
+  data: Float32Array;
+}
+
+/** Whether a frame carries the trail layer: every snap frame (previews included), and whenever its tick is new. */
+export function trailDue(last: number, tick: number, ticksStepped: number): boolean {
+  return ticksStepped === 0 || tick !== last;
+}
+
 export const STRIDES: Readonly<Record<string, number>> = {
   drone: DRONE_STRIDE,
   vehicle: VEHICLE_STRIDE,
   fleet: FLEET_STRIDE,
   track: TRACK_STRIDE,
   link: LINK_STRIDE,
+  trail: TRAIL_STRIDE,
 };
 
 /** Layers whose stride differs between the engine (`WasmSim.frameStrides()`) and this file. */
@@ -123,6 +144,8 @@ export interface Frame {
   tracks: Float32Array;
   /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
   links: Float32Array;
+  /** The trail layer, on the frames `trailDue` names; absent otherwise, and the view keeps its copy. */
+  trail?: TrailLayer;
   /** Timeline events logged since the previous frame (spec §7.5). */
   events: SimEvent[];
   stats: FrameStats;

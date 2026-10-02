@@ -1,6 +1,6 @@
-import { findTrack } from '../scene/linkSegments';
+import { heldInto } from '../scene/holders';
 import type { Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import { DRONE, DRONE_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { CustodyView, TrackId } from '../transport/types';
 import { formatClock } from './format';
 
@@ -9,35 +9,30 @@ import { formatClock } from './format';
  * unit-tested rather than recomputed by the test.
  */
 
+/** Which tracks of a frame's `tracks` are held, by the one holder rule (`heldInto`: any custody link, a handover included). */
+function heldOf(tracks: Float32Array, links: Float32Array): Uint8Array {
+  const count = Math.floor(tracks.length / TRACK_STRIDE);
+  return heldInto(new Uint8Array(count), tracks, count, links);
+}
+
 /**
- * The operator picture's custody figure: how many distinct operator tracks a custody link reaches
- * (custody or handover). More than the vehicles declared means duplicate tracks; the count is not
- * clamped to the declared vehicles.
+ * The operator picture's custody figure: how many operator tracks are held, by the one holder rule the map and the lists
+ * follow (`heldInto`: a custody link reaches them, custody or handover). More than the vehicles declared means duplicate
+ * tracks; the count is not clamped to the declared vehicles.
  * The links are drone state, as in every lens (plan departure 5): the station does not keep the
  * drones' claims.
  */
 export function heldTracks(tracks: Float32Array, links: Float32Array): number {
-  const count = Math.floor(tracks.length / TRACK_STRIDE);
-  const seen = new Set<number>();
-  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
-    const t = findTrack(tracks, count, links[i + LINK.origin], links[i + LINK.seq]);
-    if (t >= 0) seen.add(t);
-  }
-  return seen.size;
+  return heldOf(tracks, links).reduce((n, h) => n + h, 0);
 }
 
-/** The operator tracks no custody link reaches (links from drone state, plan departure 5), in identity order. */
+/** The operator tracks no custody link reaches (the same rule, `heldInto`), in identity order. */
 export function unheldTracks(tracks: Float32Array, links: Float32Array): TrackId[] {
+  const held = heldOf(tracks, links);
   const out: TrackId[] = [];
-  for (let o = 0; o + TRACK_STRIDE <= tracks.length; o += TRACK_STRIDE) {
-    const origin = tracks[o + TRACK.origin];
-    const seq = tracks[o + TRACK.seq];
-    let held = false;
-    for (let i = 0; i + LINK_STRIDE <= links.length && !held; i += LINK_STRIDE) {
-      held = links[i + LINK.origin] === origin && links[i + LINK.seq] === seq;
-    }
-    if (!held) out.push({ origin, seq });
-  }
+  held.forEach((h, i) => {
+    if (h === 0) out.push({ origin: tracks[i * TRACK_STRIDE + TRACK.origin], seq: tracks[i * TRACK_STRIDE + TRACK.seq] });
+  });
   return out;
 }
 

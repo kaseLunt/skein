@@ -1,11 +1,14 @@
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { probeRequested } from '../probe/observe';
-import { view } from '../scene/CameraRig';
+import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
+import { ZOOM_STEP } from '../scene/flight';
 import { SETTLE_AT, useStore } from '../state/store';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
+import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
+import { ZoomInIcon, ZoomOutIcon } from './icons';
 
 /** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`): its pill is stage furniture. */
 const ProbePanel = lazy(() => import('../probe/ProbePanel'));
@@ -52,10 +55,14 @@ function SettleStatus() {
  *   (`coverageLegend`) until the Layers panel takes it (M1.5c). The two lenses that are not the operator picture frame
  *   the visible stage in their colour;
  * - top right, Map · 3D;
- * - bottom right, a compass that turns with the view and a scale bar (exact on the map, at the focus in perspective),
- *   written to the DOM by the camera's loop, never through React; M1.5b's zoom buttons join them;
+ * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns
+ *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
+ *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
+ *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
  * - bottom centre, a long seek's status, with the probe's pill above it;
- * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner.
+ * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner;
+ * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
+ *   F16).
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -117,12 +124,20 @@ export function StageChrome() {
         </button>
       </div>
       <div className="instruments">
-        <div className="compass" role="img" aria-label="North" data-chrome>
+        <div className="zoom" role="group" aria-label="Zoom" data-chrome>
+          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => flyTo({ kind: 'zoom', factor: ZOOM_STEP })}>
+            <ZoomInIcon />
+          </button>
+          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => flyTo({ kind: 'zoom', factor: 1 / ZOOM_STEP })}>
+            <ZoomOutIcon />
+          </button>
+        </div>
+        <div className="compass" role="img" aria-label="North" data-chrome data-yield>
           <div ref={north} className="north">
             N
           </div>
         </div>
-        <div className="scalebar" data-chrome>
+        <div className="scalebar" data-chrome data-yield>
           <div ref={bar} className="bar" data-testid="scale-bar" />
           <span ref={barLabel} data-testid="scale-label" />
         </div>
@@ -136,6 +151,7 @@ export function StageChrome() {
         <SettleStatus />
       </div>
       <Toast />
+      <OffscreenChevron />
     </div>
   );
 }

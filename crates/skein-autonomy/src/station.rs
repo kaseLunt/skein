@@ -6,6 +6,7 @@
 //! (`Contact`), grouping the silent ones by the links the model predicts between their last
 //! reports (M2 spec §7.2, §9).
 
+use crate::ledger::PictureLedger;
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
 use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
@@ -89,6 +90,9 @@ pub struct StationBrain {
     groups: BTreeMap<NodeId, NodeId>,
     #[serde(skip)]
     memo: LinkMemo,
+    /// The operator view's numbers, last measured positions and trails (M1.5 notes §2.1); no
+    /// decision reads it.
+    ledger: PictureLedger,
 }
 
 impl StationBrain {
@@ -109,6 +113,21 @@ impl StationBrain {
     /// The operator's intent as the station last broadcast it.
     pub fn intent(&self) -> &MissionIntent {
         &self.intent
+    }
+
+    /// The operator view's bookkeeping: station numbers, last measured positions and trails.
+    pub fn ledger(&self) -> &PictureLedger {
+        &self.ledger
+    }
+
+    /// Test hook: the engine's `the_ledger_is_bookkeeping_only` clears it after every step. It is
+    /// compiled only into tests (this crate's, or with the `test-hooks` feature, which only
+    /// skein-engine's dev-dependencies enable). Never call it on a seek or a branch: numbering
+    /// would restart, and numbers already shown would name other tracks.
+    #[cfg(any(test, feature = "test-hooks"))]
+    #[doc(hidden)]
+    pub fn clear_ledger(&mut self) {
+        self.ledger = PictureLedger::default();
     }
 
     /// The display groups of the drones the station does not hear (§9): each silent drone, and
@@ -183,6 +202,9 @@ impl StationBrain {
                 payload: Payload::Heartbeat(hb),
             });
         }
+        // Last, and read by nothing above: the operator view's bookkeeping.
+        self.ledger
+            .update(view.tick, self.picture.tracks(), self.picture.renames());
     }
 
     /// Single linkage over the silent drones (§9). Two share a group when the model predicts a

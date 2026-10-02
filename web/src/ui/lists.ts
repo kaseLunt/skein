@@ -1,0 +1,252 @@
+import type { FrameCache } from '../scene/frameCache';
+import type { FlyGoal } from '../scene/flight';
+import { heldInto, holdersOf, holdingOf } from '../scene/holders';
+import { findTrack } from '../scene/linkSegments';
+import { FRESH_S } from '../scene/palette';
+import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { selectionKey } from '../state/selection';
+import type { Lens, Selection } from '../state/store';
+import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
+import type { SimEvent, TrackId } from '../transport/types';
+import type { ShownArea } from './intent';
+import { altitudeText } from './labels';
+import { priorityLabel } from './priority';
+import { contains } from './reasonText';
+import { type NumberIndex, ownName, trackName } from './trackNames';
+
+/** The list slot's panels (design §4.8). */
+export type ListPanel = 'tracks' | 'drones' | 'areas';
+/** Rows are read this often, Hz: a list re-sorts at most once a second (design §4.8). */
+export const LIST_HZ = 1;
+/** Unheld, short or unmeasured this long, s, a track needs the operator (F25; R7). */
+export const ATTENTION_S = 10;
+
+/**
+ * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, or a track's age, s,
+ * which the map's staleness ramp colours), or an area's outline at its weight.
+ */
+export type RowIcon = { cell: number; ink: 'friendly' | 'truth' | number } | { weight: number; pending: boolean };
+
+export interface ListRow {
+  /** Unique within its panel: `track:39`, `own:12.28`, `vehicle:7`, `drone:12`, `area:2`. */
+  key: string;
+  /** What a click or Enter selects; null for a row that only flies (a ghost, an area). */
+  select: Selection | null;
+  /** Where a click or Enter flies. */
+  go: FlyGoal;
+  icon: RowIcon;
+  name: string;
+  mono: boolean;
+  status: string;
+  attention: boolean;
+  aside: string;
+  /** The Truth lens's evaluator column, `V4` or `—`; null in the other lenses. */
+  truth: string | null;
+  /** What a search matches besides the name (`rowMatches`): a track's number and every identity it held. */
+  number: number | null;
+  ids: TrackId[];
+}
+
+export interface ListGroup {
+  id: string;
+  title: string;
+  rows: ListRow[];
+}
+
+/** A panel's rows: its entity count, its groups top to bottom (none empty), and a muted note. */
+export interface ListModel {
+  count: number;
+  groups: ListGroup[];
+  note: string | null;
+}
+
+const GHOST = cellOf('ghost');
+const drones = (ids: number[]) => ids.map((d) => `D${d}`).join(' ');
+
+/** The row a key moves to among the rows that select (a slot card's ↑ ↓ Home End, F3); null for another key. */
+export function stepRows(rows: ListRow[], current: string | null, key: string): ListRow | null {
+  const live = rows.filter((r) => r.select !== null);
+  const i = live.findIndex((r) => selectionKey(r.select!) === current);
+  const to = key === 'Home' ? 0 : key === 'End' ? live.length - 1 : key === 'ArrowDown' ? i + 1 : key === 'ArrowUp' ? i - 1 : NaN;
+  return live.length === 0 || Number.isNaN(to) ? null : live[Math.max(0, Math.min(live.length - 1, to))];
+}
+/**
+ * Rows by station number, then by key with its numbers read as numbers: a drone's own tracks by origin, then sequence
+ * (`own:2.20` before `own:12.3` before `own:12.28`), and ghosts by vehicle (`vehicle:2` before `vehicle:10`) (review m-5).
+ */
+const byNumber = (a: ListRow, b: ListRow) => (a.number ?? 0) - (b.number ?? 0) || a.key.localeCompare(b.key, 'en', { numeric: true });
+
+/** Whether `row` is a truth ghost (Truth's "Not in the picture"): a vehicle, no track, so no list counts it (review m-6). */
+export function isGhost(row: ListRow): boolean {
+  return row.key.startsWith('vehicle:');
+}
+
+/**
+ * Where the keyboard focus goes after the rows change under it (review I-2): to row `key` wherever it now stands, else to
+ * the row now at its old place `index` (the last when the list grew shorter), else nowhere (no rows).
+ */
+export function focusAfter(keys: string[], key: string, index: number): string | null {
+  if (keys.includes(key)) return key;
+  return keys.length === 0 ? null : keys[Math.min(Math.max(0, index), keys.length - 1)];
+}
+
+/** The vehicle the evaluator counts track (origin, seq) as holding, `V4`, or `—`. */
+function evaluatorOf(c: FrameCache, origin: number, seq: number): string {
+  for (let v = 0; v < c.vehicleCount; v++) {
+    const o = v * VEHICLE_STRIDE;
+    if (c.vehicles[o + VEHICLE.holderOrigin] === origin && c.vehicles[o + VEHICLE.holderSeq] === seq) return `V${v + 1}`;
+  }
+  return '—';
+}
+
+/** Every identity station number `number` has held (`index`), the one it holds now (origin, seq) among them. */
+function identitiesOf(index: Pick<NumberIndex, 'identities'>, number: number, origin: number, seq: number): TrackId[] {
+  const held = index.identities.get(number) ?? [];
+  return held.some((id) => id.origin === origin && id.seq === seq) ? held : [...held, { origin, seq }];
+}
+
+/**
+ * The Tracks list (design §4.8, F23, F37) from the display frame the lens filled: its groups by the landed state (R7);
+ * Truth's evaluator column and vehicles not in the picture; under View as, the drone's own tracks and their claimers.
+ */
+export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<NumberIndex, 'first' | 'identities'>, lens: Lens, viewDrone: number | null, declared: number): ListModel {
+  const [attention, kept, young, known, absent]: ListRow[][] = [[], [], [], [], []];
+  const held = heldInto(new Uint8Array(c.trackCount), c.tracks, c.trackCount, c.links);
+  for (let i = 0; i < c.trackCount; i++) {
+    const o = i * TRACK_STRIDE;
+    const [origin, seq, number, age] = [c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq], c.tracks[o + TRACK.number], c.tracks[o + TRACK.age]];
+    // Held by the one holder rule the map and the HUD follow (`heldInto`, any custody link); named by its holders.
+    const isHeld = held[i] === 1;
+    const holders = holdersOf(c.links, origin, seq);
+    const high = c.tracks[o + TRACK.high] === 1;
+    const base = { select: { kind: 'track' as const, origin, seq }, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
+    // The map's own symbol for it: held or not by the same rule.
+    const icon = { cell: trackCell(isHeld, age > FRESH_S, high), ink: age };
+    if (lens === 'view') {
+      // The drone's own record (F37): its identities, never a station number, which is the ground station's knowledge.
+      const status = isHeld ? `claimed by ${drones([...holders.custody, ...holders.handover])}` : 'unclaimed';
+      known.push({ ...base, key: `own:${origin}.${seq}`, icon, name: ownName({ origin, seq }), status, attention: false, truth: null, number: null, ids: [{ origin, seq }] });
+      continue;
+    }
+    const slots = c.tracks[o + TRACK.slots];
+    const custody = holders.custody;
+    // Short of its slots counts custodians, as the card does; a track only a handover reaches is held, not short (I-1).
+    const [stale, short] = [age >= ATTENTION_S, custody.length > 0 && custody.length < slots];
+    const born = index.first.get(number);
+    // Unheld and young by the log's first event naming its number; one the log has numbered nothing yet is young (m-10).
+    const fresh = !isHeld && (number === 0 || (born !== undefined && (tick - born) / hz < ATTENTION_S));
+    const needs = !fresh && (!isHeld || stale || short);
+    // The status says stale from FRESH_S, as the label does; the group waits for ATTENTION_S (L16).
+    const status =
+      !isHeld ? 'unheld'
+      : age > FRESH_S ? `stale ${Math.floor(age)} s`
+      : short ? `${custody.length} of ${slots} · ${drones(custody)}`
+      : custody.length === 0 ? `handing over · ${drones(holders.handover)}`
+      : `held · ${drones(custody)}`;
+    const truth = lens === 'truth' ? evaluatorOf(c, origin, seq) : null;
+    // A track the log has numbered nothing yet (0) is named and keyed by its own identity, never `T000`.
+    const row = { ...base, icon, status, attention: needs, truth };
+    const named = number > 0 ? { key: `track:${number}`, number, ids: identitiesOf(index, number, origin, seq) } : { key: `track:${origin}.${seq}`, number: null, ids: [{ origin, seq }] };
+    (needs ? attention : fresh ? young : kept).push({ ...row, ...named, name: trackName({ origin, seq }, number) });
+  }
+  for (let v = 0; lens === 'truth' && v < c.vehicleCount; v++) {
+    const o = v * VEHICLE_STRIDE;
+    if (c.vehicles[o + VEHICLE.holderOrigin] >= 0) continue;
+    const go = { kind: 'point' as const, e: c.vehicles[o + VEHICLE.e], n: c.vehicles[o + VEHICLE.n] };
+    absent.push({ key: `vehicle:${v}`, select: null, go, icon: { cell: GHOST, ink: 'truth' }, name: `V${v + 1}`, mono: true, status: 'not in picture', attention: false, aside: '', truth: null, number: null, ids: [] });
+  }
+  const groups =
+    lens === 'view'
+      ? [{ id: 'known', title: `Known to D${viewDrone}`, rows: known }]
+      : [
+          { id: 'attention', title: 'Needs attention', rows: attention },
+          { id: 'held', title: 'Held', rows: kept },
+          { id: 'young', title: 'Not yet held', rows: young },
+          { id: 'absent', title: 'Not in the picture', rows: absent },
+        ];
+  const missing = declared - c.trackCount;
+  const note = lens !== 'view' && missing > 0 ? `At least ${missing} declared vehicle${missing === 1 ? ' has' : 's have'} no track` : null;
+  return { count: c.trackCount, groups: groups.filter((g) => g.rows.length > 0).map((g) => ({ ...g, rows: g.rows.sort(byNumber) })), note };
+}
+
+/** A drone's task as the Drones list and the drone card say it (design §4.8, §4.7): `holding T039`, `handing over T039`, `searching`, `idle`. */
+export function taskText(state: DroneState, held: string): string {
+  return state === 'custody' ? `holding ${held}` : state === 'handover' ? `handing over ${held}` : state === 'search' ? 'searching' : 'idle';
+}
+
+/**
+ * The track drone `drone` holds by the one holder rule (`holdingOf`) over `links`, named as `tracks` (the first
+ * `trackCount`, by identity) number it: its station number, or its own identity where it has none (a View-as frame numbers
+ * nothing, M16); `its track` when no link leaves the drone.
+ */
+export function heldName(links: Float32Array, tracks: Float32Array, trackCount: number, drone: number): string {
+  const holding = holdingOf(links, drone);
+  if (!holding) return 'its track';
+  const t = findTrack(tracks, trackCount, holding.origin, holding.seq);
+  return trackName(holding, t < 0 ? null : tracks[t * TRACK_STRIDE + TRACK.number]);
+}
+
+/** A clearance-guard event this recent, s, puts a drone under Needs attention (design §4.8). */
+export const GUARD_WINDOW_S = 60;
+
+/**
+ * The Drones list (design §4.8, F23) from the display frame the lens filled: Needs attention (a clearance guard in the
+ * last `GUARD_WINDOW_S`), Custody (holding or handing over), Searching, Idle; each drone's task and its height above the
+ * ground. The task names the track the drone's link reaches by the one holder rule (`holdingOf`), by the frame's station
+ * number, or by its own identity where the frame has none: under View as always, since the View-as frame numbers nothing
+ * (M16). Under View as the frame holds the viewed drone alone, so the list is its own record: its place, activity and
+ * claim from its query; no teammate, whose place is the station's knowledge. `events` is the operator's log, whose guards
+ * come from the world's kinematics: the list slot passes none under View as, since the drone's query holds no guard
+ * (`modelOf`, review I-1).
+ */
+export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: number): ListModel {
+  // Each drone's latest guard at or before the tick shown, within the window: the log is in tick order, read from its end.
+  const guards = new Map<number, number>();
+  for (let i = events.length - 1; i >= 0 && tick - events[i].tick < GUARD_WINDOW_S * hz; i--) {
+    const { tick: at, kind } = events[i];
+    if (at <= tick && 'ClearanceGuard' in kind && !guards.has(kind.ClearanceGuard.drone)) guards.set(kind.ClearanceGuard.drone, at);
+  }
+  const groups: Record<'attention' | DroneState, ListRow[]> = { attention: [], custody: [], handover: [], search: [], idle: [] };
+  for (let i = 0; i < c.fleetCount; i++) {
+    const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
+    // Its activity is drone state (plan departure 5), classed as the map's symbol classes it; under View as, the query's.
+    const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
+    const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
+    const guard = guards.get(id);
+    const status = guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
+    const icon = { cell: droneCell(state), ink: 'friendly' as const };
+    const row: ListRow = { key: `drone:${id}`, select: { kind: 'drone', id }, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
+    groups[guard !== undefined ? 'attention' : state].push(row);
+  }
+  const list = [
+    { id: 'attention', title: 'Needs attention', rows: groups.attention },
+    { id: 'custody', title: 'Custody', rows: [...groups.custody, ...groups.handover].sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true })) },
+    { id: 'search', title: 'Searching', rows: groups.search },
+    { id: 'idle', title: 'Idle', rows: groups.idle },
+  ];
+  return { count: c.fleetCount, groups: list.filter((g) => g.rows.length > 0), note: null };
+}
+
+/**
+ * The Areas list (design §4.8): the operator's (newest first, a pending one dashed) and the scenario's, as the lens draws
+ * them (`stageAreas`); each one's rank, the drones of the display frame inside it now (under View as the drone alone: it
+ * knows no teammate's place), and the box a click frames.
+ */
+export function areaModel(shown: ShownArea[], c: FrameCache): ListModel {
+  const rows = shown.map((a, i): ListRow => {
+    const p = a.area.polygon;
+    let inside = 0;
+    for (let k = 0; k < c.fleetCount; k++) if (contains(p, { e: c.fleet[k * FLEET_STRIDE + FLEET.e], n: c.fleet[k * FLEET_STRIDE + FLEET.n] })) inside++;
+    const [es, ns] = [p.map((v) => v.e), p.map((v) => v.n)];
+    const go = { kind: 'box' as const, e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+    const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
+    return { key: `area:${i}`, select: null, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
+  });
+  const operator = rows.filter((_, i) => shown[i].state !== 'scenario').reverse();
+  const scenario = rows.filter((_, i) => shown[i].state === 'scenario');
+  const groups = [
+    { id: 'operator', title: 'Operator', rows: operator },
+    { id: 'scenario', title: 'Scenario', rows: scenario },
+  ];
+  return { count: rows.length, groups: groups.filter((g) => g.rows.length > 0), note: null };
+}

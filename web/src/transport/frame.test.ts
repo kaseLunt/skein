@@ -11,6 +11,7 @@ import {
   droneState,
   lerpAngle,
   strideMismatches,
+  trailDue,
 } from './frame';
 
 describe('activity codes', () => {
@@ -60,7 +61,7 @@ describe('interpolateInto', () => {
 
 /** One operator track: identity (origin, seq), east position and age; other fields fixed. */
 function track(origin: number, seq: number, e: number, age: number): number[] {
-  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age, 0, 1];
+  return [origin, seq, e, 100, 500, 10, 0, 25, 0, 25, age, 0, 1, 0];
 }
 
 describe('interpolateTracksInto', () => {
@@ -85,11 +86,12 @@ describe('interpolateTracksInto', () => {
 
 describe('strideMismatches', () => {
   test('is empty when the engine agrees and names each disagreement', () => {
-    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 13, link: 4 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 })).toEqual([]);
     expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 11, extra: 2 })).toEqual([
       'extra: engine 2, web none',
       'link: engine none, web 4',
-      'track: engine 11, web 13',
+      'track: engine 11, web 14',
+      'trail: engine none, web 121',
     ]);
   });
 });
@@ -100,5 +102,11 @@ describe('alphaAt', () => {
     expect(alphaAt(125, 50, 100)).toBe(0.5);
     expect(alphaAt(500, 50, 100)).toBe(1);
     expect(alphaAt(100, 100, 100)).toBe(1);
+  });
+});
+
+describe('the trail layer travels (build notes §2.3)', () => {
+  test('on every start, seek and branch frame, and whenever its newest sample is new', () => {
+    expect([trailDue(-1, 0, 0), trailDue(90, 90, 0), trailDue(90, 90, 3), trailDue(90, 100, 2)]).toEqual([true, true, false, true]);
   });
 });

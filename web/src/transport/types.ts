@@ -115,6 +115,8 @@ export interface ViewConfig {
   search: SearchGrid;
   sensor: SensorLimits;
   custody: CustodyView;
+  /** A custody option's line-of-sight forecast horizon, s (`CustodyParams::horizon_s`). */
+  forecast_s: number;
 }
 
 export interface SessionInfo extends ViewConfig {
@@ -215,6 +217,8 @@ export interface DroneInfo {
   command: { goal: Vec2; agl: number; speed: number } | null;
   /** Grid cells its sensor could observe a vehicle at now. */
   footprint: number[];
+  /** Each of its own tracks that links to an operator track, with that track's station number (F38). */
+  numbers: { track: TrackId; number: number }[];
 }
 
 /** Mirrors `skein_engine::query::ViewTrack`. */
@@ -269,10 +273,12 @@ export interface DroneViewResult {
 export type SimEventKind =
   | { OperatorInput: OperatorInput }
   | { ClearanceGuard: { drone: number } }
-  | { TrackConfirmed: { track: TrackId } }
-  | { TrackDropped: { track: TrackId } }
-  | { TrackRenamed: { old: TrackId; new: TrackId } }
-  | { Custody: { drone: number; track: TrackId; from: number | null } };
+  | { TrackConfirmed: { track: TrackId; number: number } }
+  | { TrackDropped: { track: TrackId; number: number } }
+  /** `number` is the survivor's station number at the end of the step; `retired` the number a merge retired. */
+  | { TrackRenamed: { old: TrackId; new: TrackId; number: number; retired: number | null } }
+  /** `number` is `track`'s station number; null when the drone's own track links to no operator track. */
+  | { Custody: { drone: number; track: TrackId; from: number | null; number: number | null } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {

@@ -185,9 +185,9 @@ UI thread (60 fps)                      Web Worker
 | Layer | Content | Source |
 |---|---|---|
 | Truth | Drone and vehicle true poses; from M2, true links, jammers and their true footprints | World state; shown only in the Truth lens |
-| Operator picture | Ground-station tracks: state, covariance, age, ID; coverage staleness; from M2, the fleet from heartbeats (contact, activity, out-of-contact groups), station-known links and the measured interference region (M2 spec §9) | Ground-station autonomy output |
+| Operator picture | Ground-station tracks: state, covariance, age, ID; from M1.5, station track numbers and each track's last 60 s at 1 Hz (M1.5 notes §2); coverage staleness; from M2, the fleet from heartbeats (contact, activity, out-of-contact groups), station-known links and the measured interference region (M2 spec §9) | Ground-station autonomy output |
 | Selected drone | Its tracks, coverage, claims, decision record | Fetched on demand through `query` |
-| Events | Detections, track confirm/drop, claims, handoffs, operator inputs | Engine event stream |
+| Events | Detections, track confirm/drop, claims, handoffs, operator inputs; from M1.5, each track event carries its station number | Engine event stream |
 
 **`SimTransport`** is the single seam between UI and simulation:
 
@@ -526,8 +526,9 @@ The exercise name comes from the terrain tile selected in M0.
 
 This is M1's screen. From M1.5 the screen is the C2 frame (M1.5 design §3): the classification
 banner at both edges, the status strip, a tool rail, one full-bleed canvas under the docked panels,
-and the timeline band. The panels are a list slot (its lists from M1.5b) and the inspector, whose
-card takes the list slot below 1500 px wide.
+and the timeline band. The panels are the list slot, open on Tracks, with Drones and Areas beside
+it (M1.5 design §4.8), and the inspector, whose card takes the list slot below 1500 px wide, with a
+back control to the list.
 
 ### 7.2 World rendering
 
@@ -550,6 +551,10 @@ card takes the list slot below 1500 px wide.
   staleness ramp used everywhere: fresh under 5 s, fading to amber by 30 s, removed when the
   ground station drops the track. From M2 the same ramp ages drones by heartbeat age; drones are
   never removed.
+- From M1.5 (design §4.6): each operator track draws its last 60 s as a 1.5 px trail in its ramp
+  ink, fading with age and broken at a merge; View as draws none. The selected drone's footprint is
+  a smoothed outline in the selection's white over a faint fill, inside a solid range ring;
+  coverage takes no hue.
 - Custody links connect custodians to tracks; during make-before-break both links show.
 - From M1.5 (design §4.4): the exercise boundary is a solid 2 px `--muted` line with 400 m corner
   ticks, labeled `EXERCISE AREA · 10.24 KM` over its north-west corner, at the lowest label
@@ -578,6 +583,9 @@ card takes the list slot below 1500 px wide.
 - From M1.5 the lens switch and the lens tag are one lens bar at the visible stage's top left,
   `[Picture | Truth | View as D6] VIEW AS D6 · LOCAL KNOWLEDGE` (M1.5 design §4.3, F11); the lens
   frames stay around the visible stage.
+- The lenses drive the lists and the card as they drive the map (M1.5 design §5, F37). Truth adds
+  the evaluator's column and the vehicles not in the picture; View as lists the drone's own tracks
+  by its own names, never a station number.
 
 ### 7.4 Selection and inspection
 
@@ -586,6 +594,12 @@ card takes the list slot below 1500 px wide.
   station's position for it and a panel frozen at its last heartbeat (M2 spec §9).
 - Track: contributing drones, covariance, age, NIS history, custody history.
 - Focus and context: selection highlights related entities and dims the rest to ~40%.
+- From M1.5 (design §4.7–§4.8): the Tracks, Drones and Areas lists, searchable by station number
+  or identity, where a row selects and flies to its entity in at most 400 ms. The selection's card
+  runs from a plain summary through a facts grid (grid reference, altitude above ground and sea
+  level, range and grid bearing from the ground station, last report) to its sections and an action
+  bar. A drone's WHY puts its choice first and its math under Show factors. An operator track is
+  named by its station number, `T039`; its fused identity is only its Origin fact.
 
 ### 7.5 Timeline and controls
 
@@ -606,6 +620,8 @@ From M1.5 (design §4.3, F9, F12, F45):
 - The cursor readout gives the ground under the pointer as MGRS to 10 m, truncated, or as latitude
   and longitude after a click, with its elevation above sea level: `11S QA 2231 3450 · 612 m`. A
   tile with no UTM frame reads its own meters, `E 1270 m N 645 m`.
+- `[`, `]` and a mark on the strip jump to an event: playback pauses, the event's track (or
+  drone) is selected, and the drones it names are labelled and pulse once (M1.5 design §5, F34).
 
 From M2:
 - Intent reaches the drones by anti-entropy (M2 spec §4.2).
@@ -714,7 +730,8 @@ claims cite a test or benchmark.
    such as ▶, ◆ and ✓ are icons, not text. Changing values update at a limited rate so they do not
    jitter.
 8. Motion means something: entities move because they move; the only other animation is a brief
-   pulse on a state change or alert.
+   pulse on a state change or alert, and an operator-requested camera move, or one that brings a
+   new selection into sight, of at most 400 ms.
 9. Video-safe: lines ≥ 1.5 px, no hairlines.
 
 Validation: automated contrast, overlap and symbol-size checks, and from M2 a check that no two
