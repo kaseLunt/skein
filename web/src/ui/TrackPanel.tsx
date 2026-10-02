@@ -3,7 +3,7 @@ import { flyTo } from '../scene/CameraRig';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
 import { usableInfo } from '../state/queryRule';
-import { type SkeinState, refusedAtEnd, runEnded, useStore } from '../state/store';
+import { type SkeinState, noticeTrackName, refusedAtEnd, runEnded, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { CardActions, CardHead, CardSection, Facts } from './Card';
 import { formatClock } from './format';
@@ -13,7 +13,6 @@ import { FIGURE_HZ } from './rates';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { trackCard } from './trackCard';
 import type { HistoryLine } from './trackHistory';
-import { numberIndex, trackName } from './trackNames';
 import { trackHigh } from './trackSnapshot';
 import { shallowEqual, useSampled } from './useSampled';
 
@@ -30,8 +29,9 @@ const TO_PICTURE = 'Return to the operator picture, where high priority is set (
  * until it applies it; while one is pending for the track, nothing more is sent (the button says
  * Pending…). Without a selected track, or with one the picture does not hold at the time shown,
  * or at the run's last tick, a notice says why nothing was sent, in the operator's words (#10), naming
- * the track by the station number the log gave it (F38). Under View as nothing is sent, and the notice says
- * where it is set: the card there is the drone's own record, which names no station track (design §5).
+ * the track as every notice does (`noticeTrackName`: the station number the log gave it, F38). Under
+ * View as nothing is sent, and the notice says where it is set: the card there is the drone's own
+ * record, which names no station track (design §5).
  */
 export function toggleHighPriority(): void {
   const s = useStore.getState();
@@ -47,8 +47,7 @@ export function toggleHighPriority(): void {
   if (!curr || waitingFor(s, selection.origin, selection.seq)) return;
   const high = trackHigh(curr, selection.origin, selection.seq);
   if (high === null) {
-    const name = trackName(selection, numberIndex(s.events).at(selection, curr.tick));
-    s.showToast(`High priority refused: ${name} is not in the operator picture at the time shown`);
+    s.showToast(`High priority refused: ${noticeTrackName(s, selection)} is not in the operator picture at the time shown`);
     return;
   }
   if (runEnded(s)) {

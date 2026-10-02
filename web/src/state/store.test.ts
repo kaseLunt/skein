@@ -648,3 +648,31 @@ test("a switch of lens, or of the drone viewed, clears the notice line and the n
   expect(useStore.getState().jumpNote).toBeNull();
   useStore.setState({ showJump: show });
 });
+
+test('a switch of lens clears a toast made in the lens left, and a refusal that lands under View as names its track by its own identity: no station number shows under View as (final review m-1)', async () => {
+  onTestFinished(() => useStore.setState({ toast: null, lens: 'picture', viewDrone: null, viewResult: null, selection: null, transport: null, events: [], curr: null, pending: [] }));
+  const s = useStore.getState();
+  s.select({ kind: 'drone', id: 38 });
+  s.showToast('High priority refused: T039 is not in the operator picture at the time shown');
+  useStore.getState().setLens('view');
+  expect([useStore.getState().lens, useStore.getState().toast]).toEqual(['view', null]);
+  // Back to the picture: a toast made under View as goes too.
+  useStore.getState().showToast('High priority is set from the operator picture: press 1 to return to it');
+  useStore.getState().setLens('picture');
+  expect(useStore.getState().toast).toBeNull();
+  // A refusal of an input sent in the picture that lands after the switch: by the identity, never the number the log gave it.
+  const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+  let refuse: (e: Error) => void = () => {};
+  const confirmed: SimEvent = { tick: 3000, kind: { TrackConfirmed: { track: { origin: 2, seq: 3 }, number: 39 } } };
+  useStore.setState({ transport: transportWith(() => new Promise<number>((_, reject) => (refuse = reject))), events: [confirmed], curr: frame(3100, []) });
+  const sent = useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+  useStore.getState().setLens('view');
+  refuse(new Error(reason));
+  await sent;
+  expect(useStore.getState().toast).toBe('High priority refused: D2·#3 is not in the operator picture; it may have been renamed or dropped');
+  // In the picture the same refusal names the number (F38).
+  useStore.getState().setLens('picture');
+  useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
+  await useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
+  expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+});

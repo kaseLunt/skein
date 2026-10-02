@@ -2,14 +2,14 @@ import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
 import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
-import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
 import { type Pending, inputName, stillPending } from '../ui/intent';
 import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
-import { numberIndex, trackName } from '../ui/trackNames';
+import { numberIndex, ownName, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 import { sameSelection, selectionKey } from './selection';
@@ -132,8 +132,8 @@ export interface SkeinState {
   viewResult: DroneViewResult | null;
   /**
    * Switch lens; View as takes the selected drone (or keeps the one it shows), and is refused with a
-   * notice without one or while drawing. A switch of lens, or of the drone viewed, clears the notice line and the drones
-   * a jump named (`leftLens`).
+   * notice without one or while drawing. A switch of lens, or of the drone viewed, clears the notice line, the drones
+   * a jump named and the toast (`leftLens`).
    */
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
@@ -251,9 +251,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
       if (!get().pending.some((p) => p.id === id)) return;
       set({ pending: get().pending.filter((p) => p.id !== id) });
       // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
-      // operator names it, by the station number the log gave it (F38).
+      // operator names it, by the station number the log gave it (F38), or by its own identity under View as (m-1).
       const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
-      const name = track ? trackName(track, numberIndex(get().events).at(track, get().curr?.tick ?? 0)) : undefined;
+      const name = track ? noticeTrackName(get(), track) : undefined;
       get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e), name)}`);
     }
   },
@@ -423,13 +423,24 @@ export const useStore = create<SkeinState>()((set, get) => ({
 
 /**
  * What a switch to `lens` viewing `viewDrone` clears (Task 10 review I-1): the notice line and the drones the last jump
- * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as).
- * Cleared directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too.
- * Nothing when nothing switches, or nothing shows.
+ * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as); and
+ * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1). Cleared
+ * directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too. Nothing when
+ * nothing switches, or nothing shows.
  */
 function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<SkeinState> {
   const switched = lens !== s.lens || viewDrone !== s.viewDrone;
-  return switched && (s.jumpNote !== null || s.named !== null) ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
+  if (!switched) return {};
+  const line = s.jumpNote !== null || s.named !== null ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
+  return s.toast !== null ? { ...line, toast: null } : line;
+}
+
+/**
+ * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by the station number the log gave
+ * it by the tick shown, else its own identity; under View as by its own identity alone, as everything there names a track.
+ */
+export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
+  return s.lens === 'view' ? ownName(id) : trackName(id, numberIndex(s.events).at(id, s.curr?.tick ?? 0));
 }
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

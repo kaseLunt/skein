@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import type { Lens, Selection } from '../state/store';
+import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
@@ -661,6 +661,21 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
       expect(c.identity).toEqual([{ tick: 93, text: 'T778 merged in' }]);
     }
     expect(card('truth').facts.find((f) => f.label === 'Evaluator')?.value).toBe('V1');
+  });
+});
+
+/**
+ * The notices' boundary (the final review's m-1): a toast names a track as `noticeTrackName` says, by the station's number in
+ * the operator's lenses and by its own identity alone under View as. The station's log numbers the drone's own track 5.1 T777.
+ */
+describe('a notice names a track as the lens does (final review m-1)', () => {
+  const log: SimEvent[] = [{ tick: 90, kind: { TrackConfirmed: { track: { origin: 5, seq: 1 }, number: 777 } } }];
+  const name = (lens: Lens) => noticeTrackName({ lens, events: log, curr: poisoned(100) }, { origin: 5, seq: 1 });
+
+  test('under View as by its own identity, never the station number; in Picture and Truth by the number (the positive control)', () => {
+    expect(name('view')).toBe('D5·#1');
+    expect(name('view')).not.toMatch(/777|\bT\d{3}/);
+    expect([name('picture'), name('truth')]).toEqual(['T777', 'T777']);
   });
 });
 
