@@ -22,8 +22,9 @@
   number, and `TrackDropped` gains `last_measured` and `neighbor` (the duplicate rule). The "before" state is
   `Sim::conditions`, recomputed from the restored state on `load_snapshot`, so the events are restore-invariant. Events
   stay outside the state and the digest: no summary changes, no `SNAPSHOT_FORMAT` step.
-- **One track state** (Task 2). `scene/trackState.ts` holds `isStale`, `custodyClass` and `needsMark`, the only places those
-  rules are written, as `holders.ts` holds custody. The threshold is the engine's (`ViewConfig.stale_after_s`).
+- **One track state** (Task 2). `scene/trackState.ts` holds `isStale`, `custodyClass` (over its count-based core,
+  `custodyClassOf`, which the map's allocation-free loop reads) and `needsMark`, the only places those rules are written, as
+  `holders.ts` holds custody. The threshold is the engine's (`ViewConfig.stale_after_s`).
 - **The atlas** (Tasks 3–4). `BOX_PX` 48; the 2525D frames; badges at one anchor pair; a lost cell and an untracked-ghost
   cell; every symbol's SIDC beside its shapes. List rows and card headers inherit through `SymbolGlyph`.
 - **Alerts** (Tasks 6–8). `ui/alerts.ts` builds episodes from the log once, grown as it grows (`alertLog`), and reads them
@@ -57,8 +58,9 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
 
 ## Global Constraints
 
-- **Repository.** `C:\Users\kasel\source\repos\skein`, branch `m1-5c-alerts`, cut from `main` once M1.5b has merged; Git
-  Bash, LF line endings.
+- **Repository.** The worktree `C:\Users\kasel\source\repos\skein-m15c`, branch `m1-5c-alerts`, cut from `e3eb553` (M1.5b's
+  PR #8 head) while #8's CI runs; `main` is merged in once #8 lands. The main checkout, `C:\Users\kasel\source\repos\skein`,
+  holds M1.5b's branch: never edit, build or run a server there. Git Bash, LF line endings.
 - **Content boundary** (`CLAUDE.md`). Sensing, tracking, comms, coordination and supervision only.
   - No 2525 hostile, suspect, joker or faker frame, the diamond included, on the map or in the chrome: the Attention icon
     is a triangle (ruling 6), and the diamond leaves the system.
@@ -85,7 +87,8 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
     `--muted`; severity inks on icons only, words in text ink; hollow icons for acknowledged entries;
   - ISA-18.2: annunciated entries (Attention and Alert) per 10 min, mean ≤ 2 (maximum manageable), no window > 10 (flood);
   - `--muted` `#8593a1` → `#95a4b3` (6.94:1 on `--panel`, 6.29:1 on `--panel-raised`); `palette.boundary` follows.
-- **Determinism** (`CLAUDE.md`). The new events read station state only; their "before" state lives in `Sim`, outside
+- **Determinism** (`CLAUDE.md`). The new events read station state and the custody-link rule (`Sim::custody_holders`, drone
+  state under M1c departure 5, as the LINK layer reads it: C2, S9); their "before" state lives in `Sim`, outside
   `SimState`. `BTreeMap` only; integer `%` only (`tick % TRAIL_PERIOD_TICKS` on `u64`), never float `%`; no clock, no
   I/O. `skein-autonomy` is untouched. **No digest change:** every commit passes `bash tools/metrics/summaries.sh
   --check` with nothing regenerated, and `SNAPSHOT_FORMAT` stays 7; if a summary changes, stop and report. Parity is never
@@ -95,7 +98,9 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
   `neighbor: { number, distance_m } | null`; `ViewConfig.stale_after_s` 10. None of them is a timeline mark or a jump
   target.
 - **Colors** only in `scene/palette.ts` and `ui/app.css`'s `:root`, held equal by `readability.test.ts`; no new hue.
-  **Line widths** only in `scene/lineWidths.ts`; new: `badge: 1.5`, `symbolGhostUntracked: 2.5`, `deadReckoned: 1.5`.
+  **Line widths** only in `scene/lineWidths.ts`; new: `badge: 1.5`, `symbolGhostUntracked: 2.5`, `deadReckoned: 1.5`, and
+  `contour: 1.5`, the terrain shader's contour width named where it was a literal (Task 13), so the legend's swatch is the
+  map's own.
 - **US English** in every user-facing string (center, color, gray, behavior, acknowledged). Map amplifiers (label line 2
   and cluster badges) are upper case (2525D §5.3.6); panels and cards keep sentence case.
 - **Render on demand** (`scene/pace.ts`, `demand.ts`; M1.5a's two periodic clocks owing frames, M1.5b Task 3's clamp
@@ -117,8 +122,8 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
     there (`ownName`, `D12·#3`), as the timeline does (`describe`'s `own`); an entry's words that would name a second
     track by number (a likely duplicate's) name none. The Orders panel follows the same rule, since its titles and
     refusal words name tracks (Task 9). The glossary's fixed examples (`T039`) are legend text, not a track's number:
-    a page-wide View-as check reads the surfaces that name tracks and leaves out the glossary by its selector, with a
-    comment saying why;
+    Task 13's page-wide View-as check reads every visible text on the page and leaves out the glossary by its
+    `data-glossary` selector, with a comment saying why;
   - every Go to under View as, whatever it goes to (a number, a point, a box, or a guard's drone), returns to the operator
     picture first (`goTo`, Task 7);
   - the map's alert marks follow the lens the display frame was filled for (`frameCache.lens`, as `Trails` reads it), so
@@ -126,8 +131,8 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
   - Task 10's alert and frame jump actions (open an entry, open Orders, frame a point or a box) run only outside View as;
     M1.5b's `viewedTarget` narrowing stands for the selection;
   - poison cases pin each: no lost row and no `T###` in a row (Task 6), no lost mark from a View-as frame (Task 8), Go to
-    back to Picture (Task 7), no jump action (Task 10), no `T###` in an order card (Task 9), and the alerts smoke test's
-    View-as pass (Task 8).
+    back to Picture (Task 7), no jump action (Task 10), no `T###` in an order card (Task 9), the alerts smoke test's
+    View-as pass (Task 8), and the page-wide View-as check (Task 13).
 - **Bundle (design §7).** JS + CSS gzipped stays ≤ 404,732 B; M1.5b measured 388,380 B at `048b519` (16,352 B left; M1.5b
   alone added 19,253 B), and its fix round re-measures it before it merges: Task 1 starts from that figure. Every task's
   report gives `npm run build`'s JS + CSS gzip (Task 16 Step 3's loop) and its delta from the task
@@ -146,7 +151,9 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
   20-seed gates in their own job). Each web shard stays under about 15 min (M1.5b's target; 13.7, 12.6, 14.2 and 14.0 min
   at `048b519`). M1.5c's added time is placed, not left to file order: the alerts test lands in shard 2's span (Task 7),
   and Task 16 rebalances by the list reporter's times; a fifth web runner is allowed if a shard still passes about 15 min,
-  flagged for the owner at the PR (runner minutes).
+  flagged for the owner at the PR (runner minutes). The projection at planning puts shard 2's job at about 16.4 min (12.6,
+  plus the alerts test's 34 s (est.) × 5.5 ≈ 3.1, plus Task 16's four axe scenes ≈ 0.7), so that rebalance is expected,
+  not hypothetical.
 - **Captures:** `cd web && npm run build && CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts --workers=1` (the
   OD25 merge's finding: three workers time out on long seeks), into `web/captures/m1-5/`, under design §8's names
   (`c-alerts`, `c-lost-track`, `c-orders`, `c-layers`, `c-handover-4x`, `c-truth-ghosts`, `c-lanes`). Every capture
@@ -164,8 +171,10 @@ alarm states and rates, 1472H contrast, a Zulu DTG. It adds no autonomy: the eng
 Each item is pinned by a test in its owning task.
 1. **A seek, a seek's preview, a branch or a restore raises no alert and no toast; acknowledgments survive seeks; a branch
    before an entry clears its acknowledgment.** An operator scrubbing back to look at a loss must not be shouted at, nor
-   find yesterday's acknowledgment gone. Task 6: `alerts.test.ts`'s landed-tick, preview and branch cases; Task 8: the
-   alerts smoke test (a seek to a drop shows the entry and the mark and no toast; playing across it raises one).
+   find yesterday's acknowledgment gone. Task 6: `alerts.test.ts`'s landed-tick case, and `store.test.ts`'s landed frame
+   (a preview leaves it) and its acknowledgments across a seek and a branch; Task 8: `store.test.ts`'s `watchAlertToasts`
+   case (a seek's preview and a seek's landing across a loss raise no toast, a frame that stepped across it raises one) and
+   the alerts smoke test (a seek to a drop shows the entry and the mark and no toast; playing across it raises one).
 2. **The 10 s boundary on one tick.** A track whose age crosses 10 s between two frames must change ink, mark, label,
    list group, card chip and queue together, though the frame carries its age as f32 seconds: the state on the same
    frame, the figures (`STALE 0:12`) at their 2 Hz. Task 1:
@@ -186,8 +195,8 @@ Each item is pinned by a test in its owning task.
    test; Task 7 the back control (`Panel.tsx`); Task 16 captures and axes the 1366 scenes.
 6. **No station number under View as, and no alarm hidden by a lens** (the Lenses constraint). The queue, the bell, the
    badge and the toast stay the operator's in every lens; their words, the order cards and the map do not leak a `T###` or
-   a lost mark into View as, and every Go to and jump action leaves it first or does nothing. Tasks 6–10's poison cases
-   and the alerts smoke test's View-as pass.
+   a lost mark into View as, and every Go to and jump action leaves it first or does nothing. Tasks 6–10's poison cases,
+   the alerts smoke test's View-as pass and Task 13's page-wide View-as check.
 
 ## How this plan resolves the spec's open points
 
@@ -201,9 +210,10 @@ Each item is pinned by a test in its owning task.
   the HUD and the lists, which read the links (`holders.ts`). Under M1c's departure 5 that is drone state, as the held count
   already is. The M2a UI part's Task 5 Step 6 replaces that one function's body with the station's heard fleet
   (`picture_held_track`) when it moves the web's links to the station's; the web derivation then needs no change.
-- **C3. One track state** (`scene/trackState.ts`): `FRESH_S` becomes 10 there (the engine's `TrackStale`, pinned by a
-  contract test on `ViewConfig.stale_after_s`), `isStale` counts it in whole ticks (`HALF_TICK_S`), and a source scan
-  allows no other comparison with `FRESH_S`. The View-as coverage wash, which reused `FRESH_S` for its own 5 s, takes its
+- **C3. One track state** (`scene/trackState.ts`): `FRESH_S` becomes 10 there (the engine's `TrackStale`, pinned by
+  `contract.test.ts`, which compares `ViewConfig.stale_after_s` with `FRESH_S` itself), `isStale` counts it in whole ticks
+  (`HALF_TICK_S`), and a source scan allows no other comparison with `FRESH_S`. The custody rule is written once there too:
+  `custodyClassOf(custodians, linked, slots)`, which `custodyClass` and the map's per-frame loop both call. The View-as coverage wash, which reused `FRESH_S` for its own 5 s, takes its
   own `COVERAGE_FRESH_S = 5`, so its meaning and M1d F8's caption are unchanged.
 - **C4. Alerts are built in two layers.** `alertLog(events, hz)` grows a list of episodes with the log (`grow`, as
   `numberIndex` does), rebuilt only for a replaced log (a branch, a session); `alertsAt(input)` reads them at a tick. The
@@ -273,11 +283,12 @@ B7 was re-checked against the landed fix round at `e3eb553`; confirm its line nu
 | B4 | Task 10: event jumps | **Landed.** `timelineMath.ts` `jumpTarget(events, tick): { select, drones }` (its six assertions in `timelineMath.test.ts`); `ui/jump.ts` `jumpTo(to)` (called by `Timeline.tsx` and `EventStrip.tsx`; `jump.test.ts`), with `viewedTarget` narrowing under View as; `writeSymbols(w, c, s, station, f, hover = null, named = NONE, phase = 1)`; `PULSE_MS` in `ui/rates.ts`; `pulsePhase(named, now, reduced)` in `scene/pace.ts` | Task 8 (`writeSymbols`' `alerts` after `phase`), Task 10 (`jumpTarget`'s `alert` and `frame`; `jumpTo`'s actions) |
 | B5 | Task 11: spec amendments | **Landed** (`3b6beaf`, 23 amendments). Design §10.1 "As built in M1.5b"; its "Age ink" bullet leaves §4.1's and §4.6's ramp wording to M1.5c. Routed to M1.5c by its heading: main §4.3, §7.2 (the lost mark), §7.5 (lanes, chips), §8.1, §9 validation; M2 §9 (placements, alert rows, the coverage row), §8, §4.2, §10 (poison tests), §14 | Task 15 applies every routed text still unapplied |
 | B6 | Task 12: close-out | **Landed** at `048b519` but for its close-out commit: `e2e/frame.ts` `ciTimeout`, `framesSettled`, `symbolsUnder`; `a11y.spec.ts` has **twelve** scenes (240 s timeout); CI: web shards 1–3 `--grep-invert @heavy --fully-parallel --shard=i/3`, shard 4 `--grep @heavy`, the unit checks and the `after` project on shard 2, the two 20-seed gates in a `gate` matrix job (13.7, 12.6, 14.2, 14.0 min estimated, quiet). `docs/perf/m1-5/b-measurements.md`, `b-desktop.json` and `b-desktop-uncapped.json` were untracked drafts at `048b519`: M1.5b's close-out commits them before its PR (final review m-7) | Task 16 (four more axe scenes, the shard figures, the probe table against `b-desktop.json`) |
-| B7 | The M1.5b final-review fix round (LANDED, `5973554`..`e3eb553`, PR #8) | (1) `Panel.tsx`: a `focusout` listener on the `<aside>`; the pure rule `rescuesFocus({ slot, fell, gone, pressed })` (`Panel.tsx:73`) decides, one frame later, to focus the card's `h2`; a capture-phase `pointerdown`/`mousedown` press guard leaves a click's focus alone; Esc/close still go through `handBack` (I-1 a, b); (2) Footprint `aria-disabled={viewing}` with a guarded `onClick`, styled by `.btn.quiet[aria-disabled='true']` (I-1 c); (3) `leftLens` also clears `toast`; refusals name their track by `noticeTrackName(s, id)` (`store.ts:442`), which is `ownName` under View as (m-1); (4) `ListPanel.tsx`: `frameShows(c, s)` and `selectedKeyOf(rows, selection)`; the resample key is `` `${drawnKey}|${landedKey}` `` (`:115`), `landedKey` taking `seeks` once `frameShows`; the scroll keys on `[selection, selectedKey]` (m-2); (5) `timelineMath`'s rename names by `trackName(r.new, r.number)` and `trackName(r.old, r.retired)` (m-3); (6) "Meters" in `CursorReadout.tsx` (m-4); (7) `search.ts` matches a `T` query through `numberName` (m-5); (8) `askedHolder(links, origin, seq)` in `holders.ts:32`, which `queriedDrone` (still in `useSelectionQuery.ts`) calls (m-6) | Task 7 edits `Panel.tsx` (keep the rescue and `rescuesFocus`; `handBack` changes beside it; a new panel's controls get the same rescue for free); Task 6 edits `ListPanel.tsx` (its resample key becomes `` `${drawnKey}|${landedKey}|${acks.size}` ``); Tasks 7 and 9 rely on (3): the alert toast and order refusals name tracks through `noticeTrackName` (extend it rather than add a second namer); Task 1 edits `timelineMath.ts`'s `describe` beside (5); Task 13's search step builds on (7); Tasks 2, 3 and 8 edit `trackCard.ts`, whose `queriedDrone` import from `useSelectionQuery` does NOT move. **Re-check these anchors once PR #8 merges (line numbers at `e3eb553`)** |
+| B7 | The M1.5b final-review fix round (LANDED, `5973554`..`e3eb553`, PR #8) | (1) `Panel.tsx`: a `focusout` listener on the `<aside>`; the pure rule `rescuesFocus({ slot, fell, gone, pressed })` (`Panel.tsx:73`) decides, one frame later, to focus the card's `h2`; a capture-phase `pointerdown`/`mousedown` press guard leaves a click's focus alone; Esc/close still go through `handBack` (I-1 a, b); (2) Footprint `aria-disabled={viewing}` with a guarded `onClick`, styled by `.btn.quiet[aria-disabled='true']` (I-1 c); (3) `leftLens` also clears `toast`; refusals name their track by `noticeTrackName(s, id)` (`store.ts:442`), which is `ownName` under View as (m-1); (4) `ListPanel.tsx`: `frameShows(c, s)` and `selectedKeyOf(rows, selection)`; the resample key is `` `${drawnKey}|${landedKey}` `` (`:115`), `landedKey` taking `seeks` once `frameShows`; the scroll keys on `[selection, selectedKey]` (m-2); (5) `timelineMath`'s rename names by `trackName(r.new, r.number)` and `trackName(r.old, r.retired)` (m-3); (6) "Meters" in `CursorReadout.tsx` (m-4); (7) `search.ts` matches a `T` query through `numberName` (m-5); (8) `askedHolder(links, origin, seq)` in `holders.ts:32`, which `queriedDrone` (still in `useSelectionQuery.ts`) calls (m-6) | Task 7 edits `Panel.tsx` (keep the rescue and `rescuesFocus`; `handBack` changes beside it; a new panel's controls get the same rescue for free); Task 6 edits `ListPanel.tsx` (its resample key becomes `` `${drawnKey}|${landedKey}|${acks.size}` ``); Tasks 6, 8 and 9 rely on (3)'s rule: Task 6 writes it once as the pure `lensName(own)` in `trackNames.ts` (a station number in Picture and Truth, the identity under View as), makes `noticeTrackName` a thin store-reading wrapper over it (it reads the store and looks the number up at `curr`'s tick, so the pure derivations cannot call it), and replaces `timelineMath`'s private `namer` with it; the queue's rows (Task 6), the red toast (Task 8) and the order cards and refusals (Task 9) name tracks through it, and no task adds a second namer; Task 1 edits `timelineMath.ts`'s `describe` beside (5); Task 13's search step builds on (7); Tasks 2, 3 and 8 edit `trackCard.ts`, whose `queriedDrone` import from `useSelectionQuery` does NOT move. **Re-check these anchors once PR #8 merges (line numbers at `e3eb553`)** |
 
-If Task 12 slips to M1.5d (ruling 4 allows it), Task 4's `dead-reckoned` condition becomes `reserved('M1.5d', 'layer')`,
-Task 13 leaves out the `deadReckoned` row and its swatch test line, and Task 15's §4.11 and §7.2 texts drop the dotted
-tail.
+If Task 12 slips to M1.5d (ruling 4 allows it), Task 4's `dead-reckoned` condition becomes `reserved('M1.5d', 'layer')`
+and `Since` gains `'M1.5d'` (`'M1' | 'M1.5' | 'M1.5d' | 'M2a' | 'M2c' | 'M2d'`, so the call compiles; the slot test's
+`live` rule, M1 or M1.5, already treats it as reserved), Task 13 leaves out the `deadReckoned` row and its swatch test
+line, and Task 15's design §4.6 and §4.11 and main §7.2 texts drop the dotted tail.
 
 ## File structure
 
@@ -290,12 +301,12 @@ tail.
 | `web/src/scene/{symbolGeometry.ts,symbolAtlas.ts,lineWidths.ts,marks.ts,Symbols.tsx}`, `web/src/ui/{SymbolGlyph.tsx,icons.tsx}` | 2525D frames, badges, cells, SIDCs | 3, 8, 11 |
 | `web/src/scene/{slotMaps.ts,slotMaps.test.ts,slotSprites.ts}` (new) | The slot maps and their test | 4 |
 | `web/src/ui/{dtg.ts,dtg.test.ts}` (new), `Hud.tsx`, `format.ts`, `App.tsx` | The Zulu DTG, the strip's order, the bell's slot | 5, 7 |
-| `web/src/ui/{alerts.ts,alerts.test.ts}` (new), `web/src/state/store.ts`, `web/src/scene/pace.ts` | The derivation, acknowledgments, the landed frame | 6 |
-| `web/src/ui/{AlertsPanel.tsx,SlotPanel.tsx,goTo.ts,AlertToast.tsx}` (new), `ToolRail.tsx`, `Panel.tsx`, `ListPanel.tsx`, `icons.tsx`, `keys.ts`, `StageChrome.tsx`, `Overlays.tsx` | Alerts on screen | 7, 8 |
-| `web/src/ui/{orders.ts,orders.test.ts,OrdersPanel.tsx}` (new) | The orders log | 9 |
+| `web/src/ui/{alerts.ts,alerts.test.ts}` (new), `web/src/ui/trackNames.ts`, `web/src/state/store.ts`, `web/src/scene/pace.ts` | The derivation, acknowledgments, the landed frame; the one lens-aware namer (`lensName`) | 6 |
+| `web/src/ui/{AlertsPanel.tsx,SlotPanel.tsx,goTo.ts,AlertToast.tsx}` (new), `ToolRail.tsx`, `Panel.tsx`, `ListPanel.tsx`, `icons.tsx`, `keys.ts`, `layout.ts`, `StageChrome.tsx`, `Overlays.tsx` | Alerts on screen; `openPanel` and `togglePanel`; the one card-in-slot rule | 7, 8 |
+| `web/src/ui/{orders.ts,orders.test.ts,OrdersPanel.tsx}` (new), `web/src/scene/flight.ts` | The orders log; a polygon's box (`boxOf`) | 9 |
 | `web/src/ui/{timelineMath.ts,EventStrip.tsx,Timeline.tsx,jump.ts}` | The lanes; jumps to drops and area inputs | 10 |
 | `web/src/scene/{trailMath.ts,Trails.tsx,wideLines.ts}` | The dead-reckoning tail | 12 |
-| `web/src/ui/{layers.ts,layers.test.ts,LayersPanel.tsx,search.ts}` (new but `search.ts`), `scene/{Terrain.tsx,Roads.tsx,ContextTerrain.tsx,Links.tsx,TruthLens.tsx}` | The legend and its toggles; the search's 2525 forms | 13 |
+| `web/src/ui/{layers.ts,layers.test.ts,LayersPanel.tsx,search.ts}` (new but `search.ts`), `scene/{Terrain.tsx,Roads.tsx,ContextTerrain.tsx,Links.tsx,TruthLens.tsx,terrainMaterial.ts,lineWidths.ts}` | The legend and its toggles; the contour width named; the search's 2525 forms | 13 |
 | `web/src/alertCount.test.ts` (new, `ALERTS=1`) | ISA-18.2 rates, the frame-event check over 20 seeds, the T+05:10 queue | 14 |
 | `docs/specs/*.md` | The amendments M1.5c owns | 15 |
 | `web/e2e/*` | Smoke, readability, axe and capture tests | 2, 4–11, 13, 16 |
@@ -688,7 +699,8 @@ In `query.rs`, `ViewConfig` gains, after `forecast_s`:
 filled with `TRACK_STALE_S` where `Sim::view_config` builds it.
 
 Run: `cargo test -p skein-engine -- --nocapture every_drop && cargo test -p skein-engine && cargo clippy --workspace --all-targets -- -D warnings`
-Expected: PASS, the four new tests among them; the drop test prints its two counts (record them for the release note).
+Expected: PASS, the three new tests and the extended restore test among them; the drop test prints its two counts
+(record them for the release note).
 
 - [ ] **Step 3: No state moved**
 
@@ -755,7 +767,7 @@ marks, so no strip shows these words), each through the lens's namer as every ot
   if ('TrackFresh' in k) return `${name(k.TrackFresh.track, k.TrackFresh.number)} measured again`;
 ```
 The unit tests that build a `TrackDropped` add `last_measured: { e: 0, n: 0, tick: <the event's tick less 300> },
-neighbor: null`.
+neighbor: null`: placeholders no test reads yet (Task 10 gives `jump.test.ts`'s drop the position its new test frames).
 
 `contract.test.ts`: the station-numbers test's drop expectation gains the two fields, and:
 ```ts
@@ -796,15 +808,15 @@ tone and the 5 s/10 s drift go.
 - Create: `web/src/scene/{trackState.ts,trackState.test.ts}`.
 - Modify: `web/src/scene/{palette.ts,palette.test.ts,terrainMaterial.ts,Symbols.tsx,marks.ts,Trails.tsx,Trails.test.ts}`,
   `web/src/ui/{labels.ts,labels.test.ts,LabelLayer.tsx,LabelLayer.test.ts,lists.ts,lists.test.ts,trackCard.ts,
-  LensSwitch.tsx,LensSwitch.test.ts,app.css}`, `web/src/readability.test.ts`, `web/e2e/smoke.spec.ts` (the label texts
-  it reads: Step 4).
+  trackCard.test.ts,LensSwitch.tsx,LensSwitch.test.ts,app.css}`, `web/src/transport/contract.test.ts` (the threshold's
+  pin), `web/src/readability.test.ts`, `web/e2e/smoke.spec.ts` (the label texts it reads: Step 4).
 
 **Interfaces:**
 - Consumes: `Holders`, `holdersOf`, `heldInto` (`holders.ts`); `trackCard`, `TrackCardStore`, `TrackCardSession` (SYNC B1,
   landed); `trailsInto`, `trailBuffers`, `MIXED_INKS` (SYNC B2, landed); `contrast`, `parseHex`, `toHex`, `Rgb`
   (`ui/contrast.ts`, `Rgb` an object `{ r, g, b }`).
-- Produces: `FRESH_S` (10), `HALF_TICK_S`, `isStale(ageS)`, `CustodyClass`, `custodyClass(h, slots)`,
-  `needsMark(held, stale, shortOpen)` in `trackState.ts`; `COLORS.trackStale` `#a78d31`; `trackColorInto` in two levels;
+- Produces: `FRESH_S` (10), `HALF_TICK_S`, `isStale(ageS)`, `CustodyClass`, `custodyClassOf(custodians, linked, slots)`,
+  `custodyClass(h, slots)`, `needsMark(held, stale, shortOpen)` in `trackState.ts`; `COLORS.trackStale` `#a78d31`; `trackColorInto` in two levels;
   `COVERAGE_FRESH_S` (5) in `terrainMaterial.ts`; `ageClock(s)`, `altitudeAmplifier(aglM)`,
   `trackLabel(number, origin, seq, ageS, held, high, short?)` and `Tone` without `'ramp'` in `labels.ts`; `TRACK_SHORT`
   (4) in `marks.ts`; the label layer's `TEXT_TRACK_STATE`; `Mixes.evictions` in `Trails.tsx`.
@@ -815,7 +827,7 @@ Create `web/src/scene/trackState.test.ts`:
 ```ts
 import { readFileSync, readdirSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { FRESH_S, HALF_TICK_S, custodyClass, isStale, needsMark } from './trackState';
+import { FRESH_S, HALF_TICK_S, custodyClass, custodyClassOf, isStale, needsMark } from './trackState';
 
 test('stale from 10 s in whole ticks: the f32 age of 99 ticks is fresh, of 100 stale (OD22; ruling 3; C3)', () => {
   expect([FRESH_S, HALF_TICK_S]).toEqual([10, 0.05]);
@@ -825,6 +837,8 @@ test('stale from 10 s in whole ticks: the f32 age of 99 ticks is fresh, of 100 s
 test("custody against its slots, the engine's rule: unheld with no link, short with a custodian under its slots; a handover alone is met", () => {
   const h = (custody: number[], handover: number[] = []) => ({ custody, handover });
   expect([custodyClass(h([]), 1), custodyClass(h([4]), 2), custodyClass(h([4], [7]), 2), custodyClass(h([], [7]), 2), custodyClass(h([4, 5]), 2), custodyClass(h([4]), 1)]).toEqual(['unheld', 'short', 'short', 'met', 'met', 'met']);
+  // The count-based core the map's per-frame loop reads (custodians, whether any link reaches it, slots): the same answers.
+  expect([custodyClassOf(0, false, 1), custodyClassOf(1, true, 2), custodyClassOf(0, true, 2), custodyClassOf(2, true, 2), custodyClassOf(1, true, 1)]).toEqual(['unheld', 'short', 'met', 'met', 'met']);
 });
 
 test('the attention mark: at once while unheld, while stale, while short with its entry open (F44)', () => {
@@ -983,14 +997,21 @@ export function isStale(ageS: number): boolean {
 export type CustodyClass = 'met' | 'short' | 'unheld';
 
 /**
- * Unheld with no custody link at all; short with at least one custodian and fewer than its `slots`; else met. A drone
- * handing over holds the track (make-before-break) but is no custodian: a track only a handover reaches is met (M1.5b Task 4
- * review I-1); one custodian and a handover of 2 slots is short. The engine's `CustodyShort` and `CustodyMet` follow the
- * same rule (`transition_events_agree_with_the_frame_layers_on_every_tick`).
+ * The custody rule, written once (C3): unheld when no custody link reaches the track (`linked` false); short with at least
+ * one custodian and fewer than its `slots`; else met. A drone handing over holds the track (make-before-break) but is no
+ * custodian: a track only a handover reaches is met (M1.5b Task 4 review I-1); one custodian and a handover of 2 slots is
+ * short. The engine's `CustodyShort` and `CustodyMet` follow the same rule
+ * (`transition_events_agree_with_the_frame_layers_on_every_tick`). Counts, so the map's per-frame loop (`Symbols`, from
+ * `custodiansInto` and `heldInto`) reads it without allocating.
  */
+export function custodyClassOf(custodians: number, linked: boolean, slots: number): CustodyClass {
+  if (!linked) return 'unheld';
+  return custodians > 0 && custodians < slots ? 'short' : 'met';
+}
+
+/** A track's custody against its slots from its holders (`holders.ts`): `custodyClassOf` over their counts. */
 export function custodyClass(h: Holders, slots: number): CustodyClass {
-  if (h.custody.length === 0 && h.handover.length === 0) return 'unheld';
-  return h.custody.length > 0 && h.custody.length < slots ? 'short' : 'met';
+  return custodyClassOf(h.custody.length, h.custody.length + h.handover.length > 0, slots);
 }
 
 /**
@@ -1102,6 +1123,16 @@ cache holds, focus split" can no longer overflow the cache with two inks: it kee
 ```
 and the View-as card's `age > FRESH_S` becomes `isStale(age)`.
 
+`trackCard.test.ts` (SYNC B1): its T025 is stale at 7.4 s under the old 5 s rule and fresh under 10 s, so its fixture moves
+past the step and the case keeps its meaning, never loosened. The picture's comment (`:40`) reads "its last measurement
+12.5 s old", its row (`:50`) `track(2, 5, 25, { age: 12.5 })`, and the stale case expects `stale.fresh` to be
+`'measured 12.5 s ago'` (`:138`) and its glyph's `age: 12.5` (`:139`), its chip `attention STALE` kept (`:137`). 12.5 is
+exact in f32: `trackSnapshot` and `agoFact` floor the age to 0.1 s, and 12.4 would read 12.3.
+
+`contract.test.ts`: Task 1's `expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(10)` becomes
+`.toBe(FRESH_S)` (importing `FRESH_S` from `../scene/trackState`), so the pin ties the web's threshold to the engine's
+from both sides: a change to either fails it.
+
 `readability.test.ts`: the ramp's ages become `[0, FRESH_S, STALE_S]` (the two inks still ground the label checks); the
 label-ink list drops the `ramp…` inks (no label is drawn in a track ink now) and keeps `attention`; the dimmed words'
 selector expectation reads `['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention)']`; the symbol-color test
@@ -1160,7 +1191,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add web/src/scene/trackState.ts web/src/scene/trackState.test.ts web/src/scene/palette.ts web/src/scene/palette.test.ts web/src/scene/terrainMaterial.ts web/src/scene/Symbols.tsx web/src/scene/marks.ts web/src/scene/Trails.tsx web/src/scene/Trails.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/LabelLayer.tsx web/src/ui/LabelLayer.test.ts web/src/ui/lists.ts web/src/ui/lists.test.ts web/src/ui/trackCard.ts web/src/ui/LensSwitch.tsx web/src/ui/LensSwitch.test.ts web/src/ui/app.css web/src/readability.test.ts web/e2e/smoke.spec.ts
+git add web/src/scene/trackState.ts web/src/scene/trackState.test.ts web/src/scene/palette.ts web/src/scene/palette.test.ts web/src/scene/terrainMaterial.ts web/src/scene/Symbols.tsx web/src/scene/marks.ts web/src/scene/Trails.tsx web/src/scene/Trails.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/LabelLayer.tsx web/src/ui/LabelLayer.test.ts web/src/ui/lists.ts web/src/ui/lists.test.ts web/src/ui/trackCard.ts web/src/ui/trackCard.test.ts web/src/ui/LensSwitch.tsx web/src/ui/LensSwitch.test.ts web/src/ui/app.css web/src/transport/contract.test.ts web/src/readability.test.ts web/e2e/smoke.spec.ts
 git commit -m "feat(web): track age in two levels at constant hue from the engine's 10 s threshold, one predicate for map, labels, lists and card; map amplifiers in upper case (OD22)"
 ```
 
@@ -1478,7 +1509,7 @@ The readers of `trackCell`, every one rewritten (typecheck lists any missed):
 - the tests: `Symbols.test.ts:159–160`, `symbolGeometry.test.ts:100–106`, `viewLens.test.ts:625, 630, 636`,
   `LabelLayer.test.ts:67` (its `track` helper: `trackCell({ held, high, mark: needsMark(held, isStale(age), false) })`,
   where it passed `age > 5` as the second boolean), `SymbolGlyph.test.ts:27`, `lists.test.ts:82` and
-  `trackCard.test.ts:86, 135, 139, 147`. Each expectation is rewritten to the cell the new rule draws (a stale held track
+  `trackCard.test.ts:86, 135, 139, 147` (`:139` is T025, stale at 12.5 s since Task 2). Each expectation is rewritten to the cell the new rule draws (a stale held track
   is `{ held: true, high: false, mark: true }`, its triangle from the stale rule; an unheld one carries the mark at once),
   never loosened.
 
@@ -1497,8 +1528,9 @@ Expected: PASS.
 Run `cd web && npm run wasm && npm run dev` and open `/?lookahead=0&epoch=2026-09-30T13:59:50Z`; seek to T+05:10 and
 zoom to 2×. Expected: every drone an upright arch, legs open at the base with the stalk leaving between them, the custodians
 filled; tracks four-lobed with clear notches; the station a rectangle with a small block on top. Then Valley Watch seed 3
-at tick 3879 (`?seed=3`): D11 handing over T010 shows the NW half-arrows. A 2× capture shows the 4 × 3 block as a block; if
-it reads as a tick, widen it to 5 × 3 (`rect(C - 1.5, …, C + 1.5, …)`), never past a third of the frame (ruling 1).
+at tick 3879 (`?seed=3`): D11 handing over T010 shows the NW half-arrows. A 2× capture shows the 4 × 3 block as a block.
+The block is ruling 1's, exact (the Global Constraints): if it reads as a tick, **stop and report** to the controller with
+the capture; it is never widened here, since the `familyOf` test and the extent `[-11, -10, 11, 8]` hold only for it.
 
 The new frame changes rule 2's friendly pixels round a drone. Run the reference scenes, about 8 min:
 `cd web && npm run build && READABILITY=1 npx playwright test --grep "@readability the reference scenes" --workers=1`.
@@ -1552,7 +1584,7 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     }
   });
 
-  test('live conditions are drawn now and reserved ones are M2’s, with no cell until they land (S5)', () => {
+  test('live conditions are drawn now; reserved ones, a later slice’s, have no cell until they land (S5)', () => {
     for (const m of SLOT_MAPS) {
       for (const c of m.conditions) {
         const live = c.since === 'M1' || c.since === 'M1.5';
@@ -1626,7 +1658,7 @@ import { BADGE_NE, BADGE_NW, BADGE_PX, BOX_PX, EXTENTS, HALO_PX, SIDC, cellOf, d
  * (S5: M2a moves "no contact" live). `slotMaps.test.ts` checks the geometry; `slotSprites` the pixels.
  */
 
-/** The milestone a condition comes with: live from M1 or M1.5, or reserved for M2's slices. */
+/** The milestone a condition comes with: live from M1 or M1.5, or reserved for a later slice (M2's; `'M1.5d'` joins only under the Task 12 contingency). */
 export type Since = 'M1' | 'M1.5' | 'M2a' | 'M2c' | 'M2d';
 /** Where a slot is drawn: in the atlas cell (`cell` against `base` shows it), the instance's tint, the label, or a line layer. */
 export type DrawnBy = 'atlas' | 'tint' | 'label' | 'layer';
@@ -1836,7 +1868,7 @@ start, read in the clock's own sample (C11), so no second clock exists (M1.5a's 
 
 **Interfaces:**
 - Consumes: `useClockTick`, `formatClock`, `useCompact`.
-- Produces: `dtg(epochMs, tick, hz, compact?)`, `dtgTitle(epochMs)`, `epochParam(search)`; the store's `epochMs` (quiet)
+- Produces: `dtg(epochMs, tick, hz, compact?)`, `dtgTitle(epochMs, tick, hz)`, `epochParam(search)`; the store's `epochMs` (quiet)
   and `setSession(transport, session, epochMs?)`; `--muted` `#95a4b3`, `COLORS.boundary` `#95a4b3`.
 
 - [ ] **Step 1: Write the failing tests**
@@ -1854,7 +1886,8 @@ test('the Zulu date-time group of the playhead: DDHHMMZ MON YY from the session�
   expect(dtg(EPOCH, 3100, 10, true)).toBe('301405Z');
   // It runs at the playback rate, from a real start; months and years roll over in UTC.
   expect(dtg(Date.UTC(2026, 11, 31, 23, 59, 30), 300, 10)).toBe('010000Z JAN 27');
-  expect(dtgTitle(EPOCH)).toBe('Zulu date-time group of the playhead. The session began 301359Z SEP 26 (UTC); T+ counts from it.');
+  // The tooltip leads with the playhead's full form, which the compact strip (below 1500 px) shows only as `301405Z`.
+  expect(dtgTitle(EPOCH, 3100, 10)).toBe('301405Z SEP 26: the Zulu date-time group of the playhead. The session began 301359Z SEP 26 (UTC); T+ counts from it.');
 });
 
 test('a URL may fix the epoch (tests, captures, M3’s share links) in UTC or with an offset; local time or anything else falls back (C11)', () => {
@@ -1907,9 +1940,9 @@ export function dtg(epochMs: number, tick: number, hz: number, compact = false):
   return compact ? day : `${day} ${MONTHS[d.getUTCMonth()]} ${two(d.getUTCFullYear() % 100)}`;
 }
 
-/** The DTG's tooltip: what it is, and when the session began. */
-export function dtgTitle(epochMs: number): string {
-  return `Zulu date-time group of the playhead. The session began ${dtg(epochMs, 0, 1)} (UTC); T+ counts from it.`;
+/** The DTG's tooltip: the playhead's full form first (the compact strip shows `301405Z` alone), what it is, and when the session began. */
+export function dtgTitle(epochMs: number, tick: number, hz: number): string {
+  return `${dtg(epochMs, tick, hz)}: the Zulu date-time group of the playhead. The session began ${dtg(epochMs, 0, 1)} (UTC); T+ counts from it.`;
 }
 
 /**
@@ -1934,7 +1967,7 @@ strip's DTG reads it; the canvas never").
         <span className="clock mono" data-testid="clock">
           {formatClock(tick, session.tickHz)}
         </span>
-        <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs)}>
+        <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs, tick, session.tickHz)}>
           {dtg(epochMs, tick, session.tickHz, compact)}
         </span>
         <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
@@ -1962,14 +1995,16 @@ its title gains `; the Zulu DTG beside it is the same instant, 12 px after it (r
 ```ts
   const at = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
   await expect(page.getByTestId('dtg')).toHaveText(dtg(Date.UTC(2026, 8, 30, 13, 59, 50), at, 10), { timeout: 20_000 });
-  await expect(page.getByTestId('dtg')).toHaveAttribute('title', /The session began 301359Z SEP 26/);
+  // Its tooltip leads with the same instant in full, then the session's start (the Global Constraints' DTG).
+  await expect(page.getByTestId('dtg')).toHaveAttribute('title', dtgTitle(Date.UTC(2026, 8, 30, 13, 59, 50), at, 10));
   // One baseline group (ruling 8): the DTG stands the group's 12 px after `T+`.
   const [clock, group] = [(await page.getByTestId('clock').boundingBox())!, (await page.getByTestId('dtg').boundingBox())!];
   expect(Math.round(group.x - (clock.x + clock.width))).toBe(12);
 ```
-(`dtg` imported from `../src/ui/dtg`.) Its timeout comment's figure is re-timed. Extend **the laptop's strip** test: at
-1366 the DTG reads `/^\d{6}Z$/`, `T+`, the time chip and the keys button stay in the strip's box, and nothing in the strip
-overflows it (each child's right edge ≤ the strip's). Run both three times for the timing.
+(`dtg` and `dtgTitle` imported from `../src/ui/dtg`.) Its timeout comment's figure is re-timed. Extend **the laptop's
+strip** test: at 1366 the DTG reads `/^\d{6}Z$/` and its title begins with the full form (`/^\d{6}Z [A-Z]{3} \d\d: /`);
+`T+`, the time chip and the keys button stay in the strip's box, and nothing in the strip overflows it (each child's right
+edge ≤ the strip's). Run both three times for the timing.
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
@@ -1994,21 +2029,25 @@ names tracks by identity, never by station number (the Lenses constraint), and t
 **Files:**
 - Create: `web/src/ui/{alerts.ts,alerts.test.ts}`.
 - Modify: `web/src/state/{store.ts,store.test.ts}`, `web/src/scene/{pace.ts,pace.test.ts,viewLens.test.ts,trackState.test.ts}`,
-  `web/src/ui/{lists.ts,lists.test.ts,ListPanel.tsx,SymbolGlyph.tsx,app.css}`, `web/e2e/smoke.spec.ts` (the lists test's
-  status read).
+  `web/src/ui/{lists.ts,lists.test.ts,ListPanel.tsx,SymbolGlyph.tsx,trackNames.ts,trackNames.test.ts,timelineMath.ts,
+  trackCard.test.ts,app.css}`, `web/e2e/smoke.spec.ts` (the lists test's status read).
 
 **Interfaces:**
 - Consumes: the four events and `TrackDropped`'s fields (Task 1); `FRESH_S`, `isStale`, `custodyClass`, `needsMark`
   (Task 2); `trackCell({ held, high, mark })`, `cellOf('lost')` (Task 3); `ageClock`; `grow`, `Grown`, `numberName`,
-  `ownName`; `formatClock`; `STALE_S`; `ListStore`, `modelOf` and the list's resample key (SYNC B7, landed:
-  `` `${drawnKey}|${landedKey}` ``, where `landedKey` takes `seeks` once `frameShows(frameCache, store)`).
+  `ownName`, `trackName`, `numberIndex`; `noticeTrackName` (SYNC B7 (3), landed: `store.ts:442`) and `timelineMath`'s
+  private `namer` (`:104`), the two lens namers this task folds into one; `formatClock`; `STALE_S`; `ListStore`, `modelOf`
+  and the list's resample key (SYNC B7, landed: `` `${drawnKey}|${landedKey}` ``, where `landedKey` takes `seeks` once
+  `frameShows(frameCache, store)`).
 - Produces (S7):
   - constants `ON_DELAY_S` 10, `REOPEN_S` 30, `KEEP_S` 60, `LOST_MARK_S` 60, `TOAST_GROUP_S` 5, `TOAST_MS` 8000;
   - types `AlertLevel`, `AlertCause`, `AlertGo`, `EpisodeDetail`, `Episode` (with `track`, the identity its first event
     named), `AlertLog`, `ExternalEntry`, `AlertEntry`, `AlertView`, `AlertInput` (with `own?`);
   - `alertLog(events, hz)`, `alertsAt(input)`, `alertsNow(s, extra?)`, `custodyOpenAt(log, number, tick)`,
-    `custodyAt(log, number, tick)`, `forEachLostMark(log, tick, acks, max, put)`, `lostCrossed(log, from, to)`,
-    `lostRows(log, tick, acks)`;
+    `custodyAt(log, number, tick)`, `custodySince(ep, until)`, `forEachLostMark(log, tick, acks, max, put)`,
+    `lostCrossed(log, from, to)`, `lostRows(log, tick, acks)`;
+  - `lensName(own)` in `trackNames.ts`, the one pure lens-aware track namer (D2; SYNC B7 (3)): `noticeTrackName` becomes its
+    thin store-reading wrapper and `timelineMath`'s `namer` goes;
   - the store's `landedFrame` (quiet), `acks` (drawn) and `ackAlert(ackKey, onset)`; `resetEvents` clears the
     acknowledgments a branch removes;
   - `trackModel(…, alerts)`; `RowIcon`'s and `SymbolGlyph`'s `'alert'` ink.
@@ -2019,7 +2058,7 @@ Create `web/src/ui/alerts.test.ts`:
 ```ts
 import { describe, expect, test } from 'vitest';
 import type { DropNeighbor, SimEvent, SimEventKind } from '../transport/types';
-import { type AlertView, alertLog, alertsAt, custodyOpenAt, forEachLostMark, lostCrossed } from './alerts';
+import { type AlertView, alertLog, alertsAt, custodyAt, custodyOpenAt, custodySince, forEachLostMark, lostCrossed } from './alerts';
 
 const T = { origin: 1, seq: 9 };
 const ev = (tick: number, kind: SimEventKind): SimEvent => ({ tick, kind });
@@ -2051,6 +2090,15 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
     const acks = new Map([['custody:39:100#1', 200]]);
     expect([at(log, 240, acks).active[0].state, at(log, 240, acks).count]).toEqual(['acknowledged', 0]);
     expect([at(log, 260, acks).active[0].state, at(log, 260, acks).count]).toEqual(['active', 1]);
+  });
+
+  test("one duration rule: the words and the Tracks list's row count from when the current state began, the fall to unheld here (D8)", () => {
+    const log = alertLog([short(100, 39, 1), short(250, 39, 0)], 10);
+    // Short from 100, unheld from 250: at 260 both read 0:01 (`custodySince`), not 0:16 from the entry's start.
+    expect([custodySince(custodyAt(log, 39, 240)!, 240), custodySince(custodyAt(log, 39, 260)!, 260)]).toEqual([
+      { since: 100, held: 1, slots: 2 },
+      { since: 250, held: 0, slots: 2 },
+    ]);
   });
 
   test('a cleared entry stays under Active for 60 s; a return within 30 s reopens it, counted; a later one opens a new entry', () => {
@@ -2186,6 +2234,9 @@ test('Needs attention holds the tracks with an open entry and the unacknowledged
   ]);
   const acked = trackModel(c, 2100, 10, emptyIndex, 'picture', null, 4, { log: alertLog(events, 10), acks: new Map([['lost:44:2050#1', 2050]]) });
   expect(acked.groups[0].rows.map((r) => r.name)).toEqual(['T039', 'T041']);
+  // Short, then unheld: the row counts from the fall, as the entry's words do (`custodySince`; D8), not from the entry's start.
+  const fell = trackModel(c, 2100, 10, emptyIndex, 'picture', null, 4, { log: alertLog([short(2000, 39, 1), short(2090, 39, 0)], 10), acks: new Map() });
+  expect(fell.groups[0].rows.map((r) => `${r.name} ${r.status}`)).toEqual(['T039 unheld 0:01', 'T041 stale 0:12']);
 });
 ```
 (`frameOf`, `track` and `emptyIndex` as `lists.test.ts` builds its frames; the event helpers copied from `alerts.test.ts`.)
@@ -2194,6 +2245,41 @@ Run: `cd web && npm test -- alerts store pace lists`
 Expected: FAIL: the module is missing.
 
 - [ ] **Step 2: Implement the derivation**
+
+First the one lens namer (D2; SYNC B7 (3)), which the queue's names read. `trackNames.ts`:
+```ts
+const byNumber = (id: TrackId, number: number | null): string => trackName(id, number);
+const byIdentity = (id: TrackId): string => ownName(id);
+
+/**
+ * How a lens names a track (F38; the Lenses constraint): in Picture and Truth by its station number (`trackName`: its own
+ * identity when it has none, never `T000`), under View as (`own`) by its identity alone, never a number. The one
+ * lens-aware namer: the timeline (`describe`, `markName`), the notices (`noticeTrackName`), the alert queue, the red toast
+ * and the order cards name tracks through it. Allocates nothing: two namers, made once.
+ */
+export function lensName(own: boolean): (id: TrackId, number: number | null) => string {
+  return own ? byIdentity : byNumber;
+}
+```
+`trackNames.test.ts`:
+```ts
+test('one lens-aware namer: the station number in Picture and Truth, the identity where there is none, the identity alone under View as (D2)', () => {
+  const id = { origin: 12, seq: 3 };
+  expect([lensName(false)(id, 39), lensName(false)(id, 0), lensName(false)(id, null), lensName(true)(id, 39)]).toEqual(['T039', 'D12·#3', 'D12·#3', 'D12·#3']);
+});
+```
+`store.ts`'s `noticeTrackName` becomes its thin wrapper (it reads the store and looks the number up at `curr`'s tick, which
+the pure derivations cannot), its import `{ lensName, numberIndex }`:
+```ts
+export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
+  const own = s.lens === 'view';
+  // Under View as no number is looked up: the lens names the identity alone.
+  return lensName(own)(id, own ? null : numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+}
+```
+`timelineMath.ts`: the private `namer` (`:103–107`) and its comment go; `describe` and `markName` read
+`const name = lensName(own);`, importing `lensName`. Every expectation of `timelineMath.test.ts` and `store.test.ts`'s
+refusal cases stands: the words are the same.
 
 Create `web/src/ui/alerts.ts`:
 ```ts
@@ -2204,7 +2290,7 @@ import type { SimEvent, TrackId } from '../transport/types';
 import { formatClock } from './format';
 import { ageClock } from './labels';
 import { gridText, localText, utmFrameOf } from './mgrs';
-import { type Grown, grow, numberName, ownName } from './trackNames';
+import { type Grown, grow, lensName, numberName } from './trackNames';
 
 /*
  * The alert queue (design §4.9; notes §3.2; standards ruling 6): a pure function of the event log, the tick it is read at
@@ -2470,9 +2556,10 @@ function completeEpisode(duration: number): Episode {
   return { key, firstAck: `${key}#1`, cause: 'complete', level: 'info', number: 0, track: null, drone: 0, start: duration, onset: duration, spans: [[duration, duration]], worse: [], ended: null, void: false, detail: { kind: 'complete' } };
 }
 
-/** An entry's name: its track by station number, or under View as (`own`) by its identity; a guard's drone; the run. */
+/** An entry's name: its track as the lens names it (`lensName`: by station number, under View as by its identity); a guard's drone; the run. */
 function nameOf(ep: Episode, own: boolean): string {
-  if (ep.number > 0) return own && ep.track ? ownName(ep.track) : numberName(ep.number);
+  // Every episode of a track carries the identity its first event named; a guard's and the run's carry none.
+  if (ep.track !== null) return lensName(own)(ep.track, ep.number);
   return ep.drone > 0 ? `D${ep.drone}` : 'Run';
 }
 
@@ -2485,22 +2572,38 @@ function goOf(ep: Episode): AlertGo | null {
   return { kind: 'number', number: ep.number };
 }
 
+/**
+ * A custody episode's current state by `until` (when it cleared or ended, else the tick read), and when that state began:
+ * back through the changes of its span then while it stayed unheld, or stayed short (C5). The one duration rule (D8): the
+ * entry's words (`unheld for 0:12`) and the Tracks list's row (`unheld 0:12`) both count from it. Null for any other cause.
+ */
+export function custodySince(ep: Episode, until: number): { since: number; held: number; slots: number } | null {
+  const d = ep.detail;
+  if (d.kind !== 'custody') return null;
+  const changes = d.changes;
+  let spanOn = ep.spans[0][0];
+  for (const [on] of ep.spans) if (on <= until) spanOn = on;
+  let i = changes.length - 1;
+  while (i > 0 && changes[i].tick > until) i--;
+  const now = changes[i];
+  let since = now.tick;
+  for (let j = i - 1; j >= 0 && changes[j].tick >= spanOn && (changes[j].held === 0) === (now.held === 0); j--) since = changes[j].tick;
+  return { since, held: now.held, slots: now.slots };
+}
+
 /** The entry's second line (notes §4.1): what holds, and for how long by `until` (when it cleared or ended, else `tick`). */
 function messageOf(ep: Episode, tick: number, until: number, hz: number, place: AlertInput['place'], own: boolean): string {
   const d = ep.detail;
-  const spanOn = ep.spans.filter(([on]) => on <= tick).at(-1)![0];
   switch (d.kind) {
     case 'custody': {
-      const shown = d.changes.filter((c) => c.tick <= until);
-      const now = shown[shown.length - 1];
-      // Since this state began: back through the changes in the open span while it stayed unheld, or stayed short.
-      let since = now.tick;
-      for (let i = shown.length - 2; i >= 0 && shown[i].tick >= spanOn && (shown[i].held === 0) === (now.held === 0); i--) since = shown[i].tick;
-      const held = ageClock((until - since) / hz);
-      return now.held === 0 ? `unheld for ${held}` : `held by ${now.held} of ${now.slots} for ${held}`;
+      const { since, held, slots } = custodySince(ep, until)!;
+      const span = ageClock((until - since) / hz);
+      return held === 0 ? `unheld for ${span}` : `held by ${held} of ${slots} for ${span}`;
     }
-    case 'stale':
+    case 'stale': {
+      const spanOn = ep.spans.filter(([on]) => on <= tick).at(-1)![0];
       return `not measured for ${ageClock(FRESH_S + (until - spanOn) / hz)}`;
+    }
     case 'guard':
       return 'terrain clearance guard intervened';
     case 'lost':
@@ -2661,9 +2764,11 @@ rule (C5, C6) replaces R7's:
     // Needs attention: an open entry, stale or below its slots for 10 s (F23); unheld under 10 s is Not yet held.
     const needs = stale || open;
     const isYoung = !isHeld && !needs;
-    const since = number > 0 ? custodyAt(alerts.log, number, tick) : null;
+    // Unheld since the state began, as the entry's words count it (`custodySince`, the one duration rule; D8).
+    const ep = number > 0 ? custodyAt(alerts.log, number, tick) : null;
+    const since = ep ? custodySince(ep, tick)!.since : tick;
     const status =
-      !isHeld ? `unheld ${ageClock(since ? (tick - since.start) / hz : 0)}`
+      !isHeld ? `unheld ${ageClock((tick - since) / hz)}`
       : stale ? `stale ${ageClock(age)}`
       : short ? `${custody.length} of ${slots} · ${drones(custody)}`
       : custody.length === 0 ? `handing over · ${drones(holders.handover)}`
@@ -2692,7 +2797,10 @@ named inks gain `'alert'` (class `glyph alert`), and `app.css` `.glyph.alert { c
 
 Every caller of `trackModel` passes its alerts; a test with no events passes `{ log: alertLog([], 10), acks: new Map() }`.
 `trackState.test.ts`'s five-readers test (Task 2) does so, and its rows read `['stale 0:10', 'stale 0:12', 'unheld 0:00']`:
-with no event in its log, T039 is unheld under 10 s, so Not yet held, below Needs attention.
+with no event in its log, T039 is unheld under 10 s, so Not yet held, below Needs attention. `trackCard.test.ts`'s
+handover case (`:156`, SYNC B1) passes `{ log: alertLog(log, 10), acks: new Map() }` (importing `alertLog` from
+`./alerts`), its own log: no `CustodyShort` in it, so no entry opens, and its expectation stands as written, T010 in
+Held as `handing over · D11` with the card's glyph cell.
 
 `viewLens.test.ts`, the lists' boundary (its `lists()` helper's store gains `acks: new Map()`). Its log already carries a
 poisoned `TrackDropped` (number 778 at tick 94, `neighbor: null` since Task 1), so in Picture the Tracks list now holds a
@@ -2715,7 +2823,7 @@ Expected: PASS.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add web/src/ui/alerts.ts web/src/ui/alerts.test.ts web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/src/scene/viewLens.test.ts web/src/scene/trackState.test.ts web/src/ui/lists.ts web/src/ui/lists.test.ts web/src/ui/ListPanel.tsx web/src/ui/SymbolGlyph.tsx web/src/ui/app.css web/e2e/smoke.spec.ts
+git add web/src/ui/alerts.ts web/src/ui/alerts.test.ts web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/src/scene/viewLens.test.ts web/src/scene/trackState.test.ts web/src/ui/lists.ts web/src/ui/lists.test.ts web/src/ui/ListPanel.tsx web/src/ui/SymbolGlyph.tsx web/src/ui/trackNames.ts web/src/ui/trackNames.test.ts web/src/ui/timelineMath.ts web/src/ui/trackCard.test.ts web/src/ui/app.css web/e2e/smoke.spec.ts
 git commit -m "feat(web): the alert derivation, a pure function of the log read at the landed tick: the on-delay, one custody entry through short and unheld, reopen counts, ISA acknowledgment states; Needs attention lists the open entries and the losses"
 ```
 
@@ -2735,18 +2843,20 @@ constraint).
 **Files:**
 - Create: `web/src/ui/{AlertsPanel.tsx,SlotPanel.tsx,goTo.ts,goTo.test.ts}`.
 - Modify: `web/src/ui/{icons.tsx,Hud.tsx,ToolRail.tsx,keys.ts,keys.test.ts,lists.ts,ListPanel.tsx,Panel.tsx,Panel.test.ts,
-  layout.ts,app.css}`, `web/src/App.tsx`, `web/src/state/store.ts`, `web/src/scene/{pace.ts,pace.test.ts}`,
+  layout.ts,layout.test.ts,app.css}`, `web/src/App.tsx`, `web/src/state/store.ts`, `web/src/scene/{pace.ts,pace.test.ts}`,
   `web/e2e/smoke.spec.ts`.
 
 **Interfaces:**
 - Consumes: `alertsNow`, `AlertEntry`, `AlertGo` (Task 6); `dtg`, the store's `epochMs` (Task 5); `flyTo`; `moveFocusIn`;
   `useSampled`, `shallowEqual`; `FIGURE_HZ`, `PULSE_MS`; `formatClock`; `CenterOnIcon`; `FRAME.compactBelowPx` (through Step 2's `compactNow`); `TITLES`
-  (`ListPanel.tsx`); `Panel.tsx`'s `handBack` and the B7 focus rescue beside it (SYNC B7).
+  (`ListPanel.tsx`); `Panel.tsx`'s `handBack` and the B7 focus rescue beside it (SYNC B7); `keys.ts`'s private
+  `cardInSlot()` (`:58–60`), which moves to `layout.ts`; `ToolRail.tsx`'s hook-bound `open`, which `togglePanel` replaces.
 - Produces: `AlertIcon`, `AttentionIcon`, `InfoIcon` (each `{ hollow?: boolean }`), `BellIcon`, `AckIcon` (S7);
   `SlotPanel` (`ListPanel | 'alerts'`; Tasks 9 and 13 add `'orders'` and `'layers'`) and `isListPanel(p)` in `lists.ts`;
-  `TITLES: Record<SlotPanel, string>`; `railButtonOf(p)`; `openPanel(p)` in `ToolRail.tsx`, each rail button's
-  `data-panel`; `compactNow()` in `layout.ts`; `goTo(go: AlertGo)`; the store's `alertFocus` (quiet) and
-  `focusAlert(key)`.
+  `TITLES: Record<SlotPanel, string>`; `railButtonOf(p)`; `openPanel(p)` (opens, idempotent) and `togglePanel(p)` (the
+  rail's buttons and the panel keys) in `ToolRail.tsx`, each rail button's `data-panel`; `compactNow()` and
+  `cardInSlot(selection)`, the one card-in-slot rule, in `layout.ts`; `useAlertBadge()` in `AlertsPanel.tsx`;
+  `goTo(go: AlertGo)`; the store's `alertFocus` (quiet) and `focusAlert(key)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2799,10 +2909,40 @@ test('every slot panel has a title, and its rail button is found by data-panel, 
   expect(railButtonOf('alerts')).toBe('.tool-rail button[data-panel="alerts"]');
 });
 ```
-`keys.test.ts`: `n` is bound once, to the Alerts panel, and `KEY_PLAN` no longer names it. `pace.test.ts`: the quiet
-values gain `alertFocus: 'lost:41:400'`.
+`keys.test.ts`: `n` is bound once, to the Alerts panel, and `KEY_PLAN` no longer names it; and (importing `openPanel` and
+`togglePanel` from `./ToolRail`; with no window here, no card is in the slot):
+```ts
+test('the rail and N toggle a panel; the bell, an entry and the jumps open it and never collapse it (P38)', () => {
+  useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null });
+  onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
+  openPanel('alerts');
+  openPanel('alerts');
+  expect(useStore.getState().listPanel).toBe('alerts');
+  press('n');
+  expect(useStore.getState().listPanel).toBeNull();
+  press('n');
+  togglePanel('tracks');
+  expect(useStore.getState().listPanel).toBe('tracks');
+  // Opening the panel that is open keeps its search: `setListPanel` would clear it.
+  useStore.setState({ listQuery: 'T03' });
+  openPanel('tracks');
+  expect(useStore.getState().listQuery).toBe('T03');
+});
+```
+`layout.test.ts` (importing `vi` and `onTestFinished` from vitest, `cardInSlot` and `compactNow` from `./layout`):
+```ts
+test('a card stands in the list slot below 1500 px while something is selected, and nowhere without a window (F3; one rule)', () => {
+  expect([compactNow(), cardInSlot({ kind: 'drone', id: 1 })]).toEqual([false, false]);
+  onTestFinished(() => vi.unstubAllGlobals());
+  vi.stubGlobal('window', { innerWidth: 1366 });
+  expect([compactNow(), cardInSlot({ kind: 'drone', id: 1 }), cardInSlot(null)]).toEqual([true, true, false]);
+  vi.stubGlobal('window', { innerWidth: 1600 });
+  expect(cardInSlot({ kind: 'drone', id: 1 })).toBe(false);
+});
+```
+`pace.test.ts`: the quiet values gain `alertFocus: 'lost:41:400'`.
 
-Run: `cd web && npm test -- goTo keys pace Panel`
+Run: `cd web && npm test -- goTo keys pace Panel layout`
 Expected: FAIL.
 
 - [ ] **Step 2: Implement**
@@ -2848,18 +2988,40 @@ export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);
 `store.ts`: `listPanel: SlotPanel | null`, `setListPanel(listPanel: SlotPanel | null)`; and
 - `alertFocus: string | null` ("the entry the Alerts panel brings into view and focuses: a click on a lost mark, a jump to a
   drop (C7, C16); the panel clears it"), null at the start and in `setSession`;
-- `focusAlert(key: string | null): void;`: `focusAlert: (alertFocus) => set(alertFocus === null ? { alertFocus } : { alertFocus, listPanel: 'alerts' })`
-  (below 1500 px a card in the slot gives way first: `if (alertFocus && get().selection && compactNow()) get().select(null)`).
-  `layout.ts` gains `export function compactNow(): boolean { return typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx; }`
-  ("the laptop's layout now, for code outside React: false where no window is, as in the unit tests"), which `openPanel`
-  reads too.
+- `focusAlert(key: string | null): void;`, a card in the slot giving way first below 1500 px (the one rule, `cardInSlot`):
+  ```ts
+  focusAlert: (alertFocus) => {
+    if (alertFocus !== null && cardInSlot(get().selection)) get().select(null);
+    set(alertFocus === null ? { alertFocus } : { alertFocus, listPanel: 'alerts' });
+  },
+  ```
+`layout.ts` gains the card-in-slot rule, moved from `keys.ts` (`:58–60`, private there) so the keys, the rail and the store
+read one copy; it takes the selection, so `layout.ts` imports no store (`store.ts` imports it):
+```ts
+/** The laptop's layout now, for code outside React (F3): false where no window is, as in the unit tests. */
+export function compactNow(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx;
+}
+
+/**
+ * Whether a card stands in the list slot now, where the list would be (below 1500 px, F3): the list is hidden. The one
+ * rule: `keys.ts` (Esc and `/`), `openPanel` and `togglePanel` (`ToolRail.tsx`) and the store's `focusAlert` read it.
+ */
+export function cardInSlot(selection: Selection | null): boolean {
+  return selection !== null && compactNow();
+}
+```
+(`import type { Selection } from '../state/store'`: a type, so no import at run time.) `keys.ts`'s private `cardInSlot`
+goes; its two callers, Esc's and `focusListSearch`'s, read `cardInSlot(s.selection)`, and its import from `./layout`
+becomes `{ cardInSlot }` (it read `FRAME` for that rule alone).
 `pace.ts` `QUIET_KEYS` gains `'alertFocus'`. Every reader of `listPanel` that needs a list takes `isListPanel` first:
 `keys.ts`'s `focusListSearch` (`/` opens Tracks when the open panel is no list), and `App.tsx`'s slot (below). The card's
 own ↑ ↓ stepping needs no change: `Panel` steps through `cardList(selection.kind)`, never through the open panel.
 
 The card's slot code (`Panel.tsx`, `ListPanel.tsx`), which every new panel touches:
 - `ListPanel.tsx`: `export const TITLES: Record<SlotPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas', alerts: 'Alerts' };`
-  (Task 9 adds `orders: 'Orders'`, Task 13 `layers: 'Layers'`; `PLACEHOLDERS` stays `Record<ListPanel, string>`), and
+  (Task 9 adds `orders: 'Orders'`, Task 13 `layers: 'Layers'`, each updating `Panel.test.ts`'s expected keys; `PLACEHOLDERS`
+  stays `Record<ListPanel, string>`), and
   ```ts
   /** The rail's button for panel `p` (`ToolRail`'s `data-panel`): never by its label, which a badge changes (`Alerts: 2 active`). */
   export function railButtonOf(p: SlotPanel): string {
@@ -2913,7 +3075,7 @@ export function goTo(go: AlertGo): void {
 Create `web/src/ui/AlertsPanel.tsx`:
 ```tsx
 import { type CSSProperties, type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
-import { type SkeinState, useStore } from '../state/store';
+import { useStore } from '../state/store';
 import { type AlertEntry, type AlertLevel, alertsNow } from './alerts';
 import { dtg } from './dtg';
 import { formatClock } from './format';
@@ -2921,12 +3083,31 @@ import { goTo } from './goTo';
 import { AckIcon, AlertIcon, AttentionIcon, CenterOnIcon, InfoIcon } from './icons';
 import { moveFocusIn } from './ListPanel';
 import { FIGURE_HZ, PULSE_MS } from './rates';
-import { useSampled } from './useSampled';
+import { shallowEqual, useSampled } from './useSampled';
 
 const SEVERITY: Record<AlertLevel, typeof AlertIcon> = { alert: AlertIcon, attention: AttentionIcon, info: InfoIcon };
 const LEVEL_WORD: Record<AlertLevel, string> = { alert: 'Alert', attention: 'Needs attention', info: 'Info' };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const read = () => alertsNow(useStore.getState() as SkeinState);
+/** The queue now, as the panel, the bell and the rail read it (`alertsNow`: one memoized reading per change). */
+const read = () => alertsNow(useStore.getState());
+
+/**
+ * The bell's and the rail's badge (design §4.3, §4.9; ruling 6): the counted entries and the worst level, sampled at
+ * `FIGURE_HZ` and read again at once on an acknowledgment. One hook, so the two never disagree. It carries no name, so no
+ * lens changes it.
+ */
+export function useAlertBadge(): { count: number; worst: AlertLevel | null } {
+  const acks = useStore((s) => s.acks);
+  return useSampled(
+    () => {
+      const v = read();
+      return { count: v.count, worst: v.worst };
+    },
+    FIGURE_HZ,
+    shallowEqual,
+    acks,
+  );
+}
 
 /** A seek to an entry's time (design §4.9: "its time seeks there"): paused, as a jump to an event is (F34). */
 function seekTo(tick: number): void {
@@ -3086,26 +3267,37 @@ export function SlotPanel({ panel }: { panel: Panel }) {
 it rendered `ListSlot`.
 
 `ToolRail.tsx`: the rail reads Tracks, Drones, Areas, a rule, Alerts, a rule, Draw (Task 9 adds Orders after Alerts, and
-Task 13 Layers after Draw). Every panel button carries `data-panel={p}` (`railButtonOf`). The `open` function is exported
-as `openPanel(p: SlotPanel)`, the same body reading the store directly, with the laptop test the hook made written out,
-so `keys.ts`, the bell and Task 10's jumps share it:
+Task 13 Layers after Draw). Every panel button carries `data-panel={p}` (`railButtonOf`). The hook-bound `open` becomes two
+exported functions that read the store directly, with the one card-in-slot rule (`cardInSlot`), so the keys, the bell, an
+entry's focus request and Task 10's jumps share them: a press toggles, a request opens.
 ```ts
 /**
- * Open panel `p` in the list slot, or collapse the slot when it is open (design §3.1). At the laptop's size a card in the
- * slot hides the list, so the card closes and the panel opens (F3). Outside React: the rail, the keys, the bell, the jumps.
+ * Open panel `p` in the list slot (design §3.1) and keep it open: a second call changes nothing, its search included, so the
+ * bell and Task 10's jumps never collapse the slot. At the laptop's size a card in the slot hides the list, so the card
+ * closes first (F3). Outside React.
  */
 export function openPanel(p: SlotPanel): void {
   const s = useStore.getState();
-  const cardInSlot = compactNow() && s.selection !== null;
-  if (cardInSlot) {
+  if (cardInSlot(s.selection)) s.select(null);
+  if (s.listPanel !== p) s.setListPanel(p);
+}
+
+/**
+ * A rail button's press and a panel key (`N`; Task 9's `O`, Task 13's `L`): open panel `p`, or collapse the slot when it
+ * is open and shown. At the laptop's size a card in the slot hides the list, so the card closes and the panel opens (F3):
+ * the rail's behavior as M1.5b built it.
+ */
+export function togglePanel(p: SlotPanel): void {
+  const s = useStore.getState();
+  if (cardInSlot(s.selection)) {
     s.select(null);
     s.setListPanel(p);
   } else s.setListPanel(s.listPanel === p ? null : p);
 }
 ```
-The rail's own buttons call it; `useCompact()` stays for `aria-pressed`. The Alerts button:
+The rail's own buttons call `togglePanel`; `useCompact()` stays for `aria-pressed`. The Alerts button:
 ```tsx
-      <button type="button" className="rail-button" data-panel="alerts" aria-label={`Alerts: ${badge.count} active`} title="Alerts (N)" aria-pressed={listPanel === 'alerts' && !cardInSlot} onClick={() => openPanel('alerts')}>
+      <button type="button" className="rail-button" data-panel="alerts" aria-label={`Alerts: ${badge.count} active`} title="Alerts (N)" aria-pressed={listPanel === 'alerts' && !cardTakesSlot} onClick={() => togglePanel('alerts')}>
         <BellIcon size={20} />
         {badge.count > 0 && (
           <span className="rail-badge" data-testid="rail-alerts">
@@ -3115,15 +3307,15 @@ The rail's own buttons call it; `useCompact()` stays for `aria-pressed`. The Ale
         )}
       </button>
 ```
-with `const badge = useSampled(() => { const v = read(); return { count: v.count, worst: v.worst }; }, FIGURE_HZ, shallowEqual, acks)`
-(`read` as the panel's: `alertsNow(useStore.getState())`). The badge carries no name, so no lens changes it.
+with `const badge = useAlertBadge();` (`AlertsPanel.tsx`, the bell's hook too). The rail's local `cardInSlot` constant
+(`useCompact() && selected`, for `aria-pressed`) is the hook form of the same rule: it stays, renamed `cardTakesSlot` so it
+does not shadow the imported `cardInSlot`, and every button's `aria-pressed` reads it (`listPanel === p && !cardTakesSlot`).
 
 `Hud.tsx`, the bell, where the comment reserved it (S10):
 ```tsx
-/** The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token and the count; `N` and a click open Alerts. */
+/** The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token and the count; a click opens Alerts (`N` toggles it). */
 function Bell() {
-  const acks = useStore((s) => s.acks);
-  const v = useSampled(() => { const a = alertsNow(useStore.getState()); return { count: a.count, worst: a.worst }; }, FIGURE_HZ, shallowEqual, acks);
+  const v = useAlertBadge();
   const label = v.count === 0 ? 'Alerts: nothing flagged' : `Alerts: ${v.count} active, the worst ${v.worst === 'alert' ? 'a lost track' : 'needing attention'}`;
   // One pulse when the count rises (rule 8; C8): CSS, so no canvas frame; none under reduced motion.
   const [pulse, setPulse] = useState(0);
@@ -3147,7 +3339,7 @@ the count Mono 12 tabular in the text ink; `.bell .onset { animation: onset var(
 keyframes, its duration from the `--pulse` the bell sets inline (`PULSE_MS`, as the custody figure's), none under reduced
 motion.
 
-`keys.ts`: `{ key: 'n', label: 'The Alerts panel', run: () => openPanel('alerts') }`, and `KEY_PLAN` drops `n`.
+`keys.ts`: `{ key: 'n', label: 'The Alerts panel', run: () => togglePanel('alerts') }`, and `KEY_PLAN` drops `n`.
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`
 Expected: PASS.
@@ -3213,7 +3405,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
 ```
 Smoke's `TestStore` gains `acks: Map<string, number>`, `alertFocus: string | null`, `ackAlert(key: string, onset: number): void`,
 `epochMs: number`. Its place in `smoke.spec.ts` sets its CI shard (the CI constraint): shard 2 is the lightest by far
-(6.2 min of tests against 12.1 and 12.6), so insert it between two tests that
+(6.2 min of tests against 12.1 and 12.6; its job, 12.6 min with the unit checks and the `after` specs, is still the
+lightest, and projects to about 16.4 min with this test and Task 16's axe scenes, which Task 16 rebalances), so insert it
+between two tests that
 `npx playwright test --list --grep-invert @heavy --fully-parallel --shard=2/3` lists, and list the three shards again
 after: the alerts test in shard 2, every other test in exactly one shard, and the one test the insertion pushed across a
 boundary named in the task's report. Run it three times for its timeout, then the full smoke suite and the laptop test
@@ -3223,7 +3417,7 @@ Expected: PASS.
 - [ ] **Step 4: Commit**
 
 ```bash
-git add web/src/ui/AlertsPanel.tsx web/src/ui/SlotPanel.tsx web/src/ui/goTo.ts web/src/ui/goTo.test.ts web/src/ui/icons.tsx web/src/ui/Hud.tsx web/src/ui/ToolRail.tsx web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/lists.ts web/src/ui/ListPanel.tsx web/src/ui/Panel.tsx web/src/ui/Panel.test.ts web/src/ui/layout.ts web/src/ui/app.css web/src/App.tsx web/src/state/store.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/e2e/smoke.spec.ts
+git add web/src/ui/AlertsPanel.tsx web/src/ui/SlotPanel.tsx web/src/ui/goTo.ts web/src/ui/goTo.test.ts web/src/ui/icons.tsx web/src/ui/Hud.tsx web/src/ui/ToolRail.tsx web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/lists.ts web/src/ui/ListPanel.tsx web/src/ui/Panel.tsx web/src/ui/Panel.test.ts web/src/ui/layout.ts web/src/ui/layout.test.ts web/src/ui/app.css web/src/App.tsx web/src/state/store.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/e2e/smoke.spec.ts
 git commit -m "feat(web): the Alerts panel, the strip's bell and the rail's badge: three levels by shape and token, the triangle for attention, entries that seek, go to and acknowledge; N opens it"
 ```
 The report gives the bundle delta (the Bundle constraint) and the shard placement.
@@ -3244,18 +3438,19 @@ closes with the focus in it hands the focus back, never to the page.
 **Files:**
 - Create: `web/src/ui/AlertToast.tsx`.
 - Modify: `web/src/scene/{Symbols.tsx,Symbols.test.ts,holders.ts,holders.test.ts,marks.ts,Scene.tsx,viewLens.test.ts,
-  trackState.test.ts}`, `web/src/ui/{labels.ts,labels.test.ts,labelKeys.ts,LabelLayer.tsx,LabelLayer.test.ts,trackCard.ts,
-  StageChrome.tsx,Overlays.tsx,app.css}`, `web/src/App.tsx`, `web/src/state/store.ts`, `web/src/scene/{pace.ts,pace.test.ts}`,
-  `web/e2e/smoke.spec.ts`.
+  trackState.test.ts,pace.test.ts}`, `web/src/ui/{labels.ts,labels.test.ts,labelKeys.ts,LabelLayer.tsx,LabelLayer.test.ts,
+  trackCard.ts,StageChrome.tsx,Overlays.tsx,app.css}`, `web/src/App.tsx`, `web/src/state/{store.ts,store.test.ts}`,
+  `web/e2e/smoke.spec.ts`. (`pace.ts` is untouched: `alertToast` is drawn, so only `pace.test.ts`'s `DRAWN` changes.)
 
 **Interfaces:**
 - Consumes: `alertLog`, `custodyOpenAt`, `forEachLostMark`, `lostCrossed`, `Episode` (its `track`), `TOAST_GROUP_S`,
-  `TOAST_MS` (Task 6); `needsMark`, `isStale` (Task 2); `trackCell`, `cellOf('lost')` (Task 3); `goTo`, `focusAlert`,
-  `AlertIcon` (Task 7); `writeSymbols(…, hover, named, phase)`, `FrameCache.lens` (SYNC B4, landed); `clickTarget`,
+  `TOAST_MS`, `lensName` (Task 6); `needsMark`, `isStale`, `custodyClassOf` (Task 2); `trackCell`, `cellOf('lost')`
+  (Task 3); `goTo`, `focusAlert`, `AlertIcon` (Task 7); `writeSymbols(…, hover, named, phase)`, `FrameCache.lens` (SYNC B4, landed); `clickTarget`,
   `labelHits`, `pickUnder` (landed); `Overlays.tsx`'s `keepClear` (landed, module-private until this task exports it);
   `trackCard`'s glyph (SYNC B1).
 - Produces: `custodiansInto(out, tracks, count, links)` in `holders.ts`; `TRACK_MARK = 8`, `MARK.lost = 5`, `MAX_LOST_MARKS = 16`
   in `marks.ts` (M2a's draft takes `MARK.group` 6 and `MARK.droneGhost` 7); `AlertMarks` and `writeSymbols(…, alerts)`;
+  the symbol scratch's `custodians`, `trackMarks`, `alert`, `lost` and `putLost`; `trackCellAt(c, i, held, mark)`;
   `lostLabel(number, measuredTick, hz)`; `KEY.lost`; `alertTarget(st, m, x, y)` in `LabelLayer.tsx`; the store's
   `alertToast` (drawn) and `showAlertToast(t)`; `watchAlertToasts()`, `AlertToast`; `keepClear` exported.
 
@@ -3367,7 +3562,42 @@ test('a short track carries the triangle in its symbol, its row and its card fro
 from drone 7, the frame's tick `tick`, `c.lens` `'picture'`.) `pace.test.ts`: `DRAWN` gains `'alertToast'` ("as `toast`: the labels keep clear
 of it").
 
-Run: `cd web && npm test -- holders Symbols labels viewLens LabelLayer trackState pace`
+`store.test.ts` (importing `watchAlertToasts` from `../ui/AlertToast`; `frameAt` as Task 6's cases build frames):
+```ts
+const lostEntry = (num: number) => ({ ackKey: `lost:${num}:400#1`, key: `lost:${num}:400`, number: num, track: { origin: 1, seq: num }, onset: 400, e: 0, n: 0 });
+
+test('acknowledging a toast entry drops it from the red toast, which closes when none is left (notes §3.2; D7)', () => {
+  useStore.setState({ alertToast: null, acks: new Map() });
+  onTestFinished(() => useStore.setState({ alertToast: null, acks: new Map() }));
+  useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
+  useStore.getState().ackAlert('lost:41:400#1', 400);
+  expect(useStore.getState().alertToast?.entries.map((x) => x.number)).toEqual([42]);
+  useStore.getState().ackAlert('lost:42:400#1', 400);
+  expect(useStore.getState().alertToast).toBeNull();
+});
+
+test("the red toast rises only for a frame that stepped across a loss: never for a seek's preview or its landing (Review Focus 1)", () => {
+  const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+  useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }), alertToast: null });
+  const stop = watchAlertToasts();
+  onTestFinished(() => {
+    stop();
+    useStore.setState({ alertToast: null, session: null, events: [], curr: null });
+  });
+  // Each guard alone: a seek's landing (no ticks stepped), then a preview that stepped, each from before the loss to past it.
+  useStore.setState({ curr: frameAt(530, { preview: false, ticksStepped: 0 }) });
+  expect(useStore.getState().alertToast).toBeNull();
+  useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+  useStore.setState({ curr: frameAt(520, { preview: true, ticksStepped: 70 }) });
+  expect(useStore.getState().alertToast).toBeNull();
+  // Back before it, then playing across it: one toast, naming the loss.
+  useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+  useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+  expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+});
+```
+
+Run: `cd web && npm test -- holders Symbols labels viewLens LabelLayer trackState pace store`
 Expected: FAIL.
 
 - [ ] **Step 2: Implement the map's marks**
@@ -3398,8 +3628,10 @@ export interface AlertMarks {
   ground: (e: number, n: number) => number;
 }
 ```
-`newSymbolScratch` gains `custodians: new Uint8Array(MAX_TRACKS)`, `alert: new THREE.Color(COLORS.alert)`, and the lost
-marks' writer, made once so no closure is made per frame:
+`newSymbolScratch` gains `custodians: new Uint8Array(MAX_TRACKS)` ("per track: its custodians, handovers apart: the short
+rule's count"), `trackMarks: new Uint8Array(MAX_TRACKS)` ("per track: 1 when the loop drew its attention mark: the
+selected track's redraw reads it"), `alert: new THREE.Color(COLORS.alert)`, and the lost marks' writer, made once so no
+closure is made per frame:
 ```ts
     /** The frame the lost-mark writer draws into (`putLost` reads it). */
     lost: { w: null as SymbolWriter | null, ground: (_e: number, _n: number) => 0 },
@@ -3423,16 +3655,20 @@ The track loop:
     const number = c.tracks[o + TRACK.number];
     const held = s.held[i] === 1;
     const high = c.tracks[o + TRACK.high] === 1;
-    const short = s.custodians[i] > 0 && s.custodians[i] < c.tracks[o + TRACK.slots];
+    // The custody rule from its counts (`custodyClassOf`, `trackState.ts`): written once, never again here.
+    const short = custodyClassOf(s.custodians[i], held, c.tracks[o + TRACK.slots]) === 'short';
     // The triangle (F44): at once while unheld, while stale, and once the custody entry has opened (the queue's own rule).
     const mark = needsMark(held, isStale(age), a !== null && number > 0 && custodyOpenAt(a.log, number, c.tick));
+    s.trackMarks[i] = mark ? 1 : 0;
     const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0) | (short ? TRACK_SHORT : 0) | (mark ? TRACK_MARK : 0);
     trackColorInto(s.trackColor, age);
-    // … the put as before, with `trackCell({ held, high, mark })` and `flags` …
+    // … the put as before, with `trackCellAt(c, i, held, mark)` and `flags` …
   }
 ```
-`trackCellAt` reads the mark from the flags the loop wrote (the selected track's redraw passes `(flags & TRACK_MARK) !== 0`;
-a per-track `Uint8Array` `s.markOf` keeps them, filled in the loop). After the fleet, before the selected symbol's redraw:
+`trackCellAt(c, i, held, mark)` takes the mark the loop decided (`trackCell({ held, high: c.tracks[o + TRACK.high] === 1,
+mark })`), and the selected track's redraw passes the one the loop drew, `trackCellAt(c, row, s.held[row] === 1,
+s.trackMarks[row] === 1)`, so the ring's symbol never differs from the track's. After the fleet, before the selected
+symbol's redraw:
 ```ts
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
   // the selection's ring. An alert: never dimmed. At most `MAX_LOST_MARKS`, the newest, so the rings after them fit.
@@ -3532,7 +3768,17 @@ Expected: PASS.
   view (the Lenses constraint), and its words follow the lens. (SYNC B7's `leftLens` clears the neutral `toast` only.)
 - `showAlertToast(t: { entries: …; onset: number } | null): void;`:
   `showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: (get().alertToast?.seq ?? 0) + 1 } })`;
-- `ackAlert` also drops the acknowledged entry from the toast, closing it when none is left.
+- `ackAlert` also drops the acknowledged entry from the toast, closing it when none is left (its `seq` kept, so the live
+  region announces nothing new):
+  ```ts
+  ackAlert: (ackKey, onset) => {
+    const { acks, alertToast } = get();
+    if (acks.has(ackKey)) return;
+    const left = alertToast?.entries.filter((x) => x.ackKey !== ackKey) ?? [];
+    const toast = alertToast === null || left.length === alertToast.entries.length ? {} : { alertToast: left.length > 0 ? { ...alertToast, entries: left } : null };
+    set({ acks: new Map(acks).set(ackKey, onset), ...toast });
+  },
+  ```
 
 `Overlays.tsx`: `keepClear` is exported, and takes `ignore = ''`, a selector of furniture it does not step below:
 `.filter((el) => el !== pill && !(ignore !== '' && el.matches(ignore)))`. The red toast passes `'.toast'`, so it holds the
@@ -3548,7 +3794,7 @@ import { type EpisodeDetail, TOAST_GROUP_S, TOAST_MS, alertLog, lostCrossed } fr
 import { goTo } from './goTo';
 import { AckIcon, AlertIcon, CenterOnIcon } from './icons';
 import { keepClear } from './Overlays';
-import { numberName, ownName } from './trackNames';
+import { lensName } from './trackNames';
 
 /**
  * Raise the red toast when playback crosses a lost track (notes §3.2): only on a frame that stepped ticks forward, so never
@@ -3601,7 +3847,8 @@ export function AlertToast() {
   }, [toast]);
   // Clear of the stage furniture while it shows, as the neutral notice is; the neutral notice steps below it.
   useLayoutEffect(() => (pill.current ? keepClear(pill.current, '.toast') : undefined), [toast]);
-  const name = (x: { number: number; track: TrackId }) => (own ? ownName(x.track) : numberName(x.number));
+  // The one lens namer (`lensName`, Task 6): the queue's and the timeline's rule, never a second one.
+  const name = (x: { number: number; track: TrackId }) => lensName(own)(x.track, x.number);
   const text = toast ? `Track lost: ${toast.entries.map(name).join(', ')}` : '';
   return (
     <>
@@ -3709,8 +3956,14 @@ drop's identity and last measurement). Right after its `a seek never toasts` che
   await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
   await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.role ?? document.activeElement?.tagName), poll).toBe('time');
   await expect.poll(onMap, poll).toBe(true);
+  // The toast's Go to closed it: raised again, so the check after the row's Acknowledge sees `ackAlert` close it (D7).
+  await page.evaluate((l) => {
+    window.__skeinStore.getState().showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}#1`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, onset: l.tick, e: l.e, n: l.n }], onset: l.tick });
+  }, lost!);
+  await expect(page.getByTestId('alert-toast')).toBeVisible(poll);
 ```
-and right after its acknowledgment's `data-state` check:
+and right after its acknowledgment's `data-state` check (the toast just raised, closed by the row's Acknowledge; the store
+test pins the same rule without the 8 s timer):
 ```ts
   await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
   await expect.poll(onMap, poll).toBe(false);
@@ -3729,7 +3982,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add web/src/ui/AlertToast.tsx web/src/scene/Symbols.tsx web/src/scene/Symbols.test.ts web/src/scene/holders.ts web/src/scene/holders.test.ts web/src/scene/marks.ts web/src/scene/Scene.tsx web/src/scene/viewLens.test.ts web/src/scene/trackState.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/labelKeys.ts web/src/ui/LabelLayer.tsx web/src/ui/LabelLayer.test.ts web/src/ui/trackCard.ts web/src/ui/StageChrome.tsx web/src/ui/Overlays.tsx web/src/ui/app.css web/src/App.tsx web/src/state/store.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/e2e/smoke.spec.ts
+git add web/src/ui/AlertToast.tsx web/src/scene/Symbols.tsx web/src/scene/Symbols.test.ts web/src/scene/holders.ts web/src/scene/holders.test.ts web/src/scene/marks.ts web/src/scene/Scene.tsx web/src/scene/viewLens.test.ts web/src/scene/trackState.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/labelKeys.ts web/src/ui/LabelLayer.tsx web/src/ui/LabelLayer.test.ts web/src/ui/trackCard.ts web/src/ui/StageChrome.tsx web/src/ui/Overlays.tsx web/src/ui/app.css web/src/App.tsx web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.test.ts web/e2e/smoke.spec.ts
 git commit -m "feat(web): alerts on the map: the triangle once a custody entry opens, the lost track's hollow square at its last measured position until acknowledged, and a red toast only when playback crosses a loss; none of the map's alert marks under View as, where the toast names the track by identity"
 ```
 The report gives the bundle delta (the Bundle constraint).
@@ -3740,10 +3993,12 @@ The report gives the bundle delta (the Bundle constraint).
 
 Before Task 9 is dispatched, the controller adds up the JS + CSS gzip deltas Tasks 1–8 reported (the Bundle constraint)
 and projects Tasks 9–16 from them (Tasks 9, 10 and 13 carry the most new UI: the orders, the lanes, the Layers panel and
-its glossary). If the projection reaches the 404,732 B ceiling (design §7), the first remedy is moving the test-only hooks
-out of the main chunk by dynamic import, as Task 4's `__skeinSlotSprites` is: `__skeinSceneStats`, `__skeinFlight`,
-`__skeinMarks`, `__skeinStore` and the rest that `main.tsx` installs for the browser suites (pulling M7's carry forward),
-in a task of its own with its measured saving. Raising the ceiling is the owner's call, never the plan's. The checkpoint's
+its glossary). If the projection reaches the 404,732 B ceiling (design §7), the first remedy is moving code that only the
+test hooks reach out of the main chunk by dynamic import, as Task 4's `slotSprites` is behind `__skeinSlotSprites`
+(pulling M7's carry forward), in a task of its own with its measured saving. The `__skein*` lines themselves
+(`main.tsx:19–31`) alias objects the app already uses (the store, the marks, the scene's stats, the camera's flight), so
+moving them behind an import saves only those lines: the projection must not count on them. Raising the ceiling is the
+owner's call, never the plan's. The checkpoint's
 figures go in the ledger and, at Task 16, in `c-measurements.md`.
 
 ---
@@ -3760,17 +4015,19 @@ refusal's reason as the engine gave it, and the card words it in the lens's name
 
 **Files:**
 - Create: `web/src/ui/{orders.ts,orders.test.ts,OrdersPanel.tsx}`.
-- Modify: `web/src/state/{store.ts,store.test.ts}`, `web/src/scene/{pace.ts,pace.test.ts}`,
-  `web/src/ui/{ToolRail.tsx,SlotPanel.tsx,lists.ts,ListPanel.tsx,keys.ts,keys.test.ts,icons.tsx,app.css}`,
+- Modify: `web/src/state/{store.ts,store.test.ts}`, `web/src/scene/{pace.ts,pace.test.ts,flight.ts,flight.test.ts}`,
+  `web/src/ui/{ToolRail.tsx,SlotPanel.tsx,lists.ts,ListPanel.tsx,Panel.test.ts,keys.ts,keys.test.ts,icons.tsx,app.css}`,
   `web/e2e/smoke.spec.ts`.
 
 **Interfaces:**
-- Consumes: `sameInput`, `priorityLabel`, `numberIndex`, `trackName`, `ownName`, `numberName`, `formatClock`,
-  `refusalText(message, name?)` (`ui/refusal.ts`); `AlertGo`, `goTo`, `openPanel`, `TITLES`, `railButtonOf` (Task 7);
-  the refusal toast's View-as naming (SYNC B7).
+- Consumes: `sameInput`, `priorityLabel`, `numberIndex`, `formatClock`, `refusalText(message, name?)` (`ui/refusal.ts`);
+  `lensName` (Task 6); `AlertGo`, `goTo`, `togglePanel`, `TITLES`, `railButtonOf` (Task 7); `FlyGoal` (`scene/flight.ts`)
+  and `areaModel`'s box (`lists.ts:240–241`, landed), which `boxOf` replaces; the refusal toast's View-as naming (SYNC B7);
+  the store's `pendingSeq`, whose ids the orders share.
 - Produces: `OrderRecord` (its `refused` the engine's reason), `OrderState`, `ORDER_CHIP`, `OrderCard`,
-  `orderCards(orders, events, tick, hz, own?)`, `inProgress(cards)`; the store's `orders` (quiet); `OrdersIcon`;
-  `SlotPanel` and `TITLES` gain `'orders'`.
+  `orderCards(orders, events, tick, hz, own?)`, `inProgress(cards)`; `boxOf(polygon)` in `scene/flight.ts`, the one
+  polygon-to-box rule (Task 10's jumps read it too); the store's `orders` (quiet); `OrdersIcon`; `SlotPanel` and `TITLES`
+  gain `'orders'`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -3837,27 +4094,38 @@ test('every input sent is an order: scheduled, refused with its words, and dropp
   await useStore.getState().sendInput(watchInput());
   await useStore.getState().sendInput(watchInput());
   expect(useStore.getState().orders.map((o) => [o.tick, o.refused !== null])).toEqual([[501, false], [null, true]]);
+  // An order's id is its pending entry's (`pendingSeq + 1`), which no session resets: read relative to the first.
+  const [first, second] = useStore.getState().orders.map((o) => o.id);
+  expect(second).toBe(first + 1);
   useStore.getState().resetEvents([], 400);
-  expect(useStore.getState().orders.map((o) => o.id)).toEqual([2]);
+  expect(useStore.getState().orders.map((o) => o.id)).toEqual([second]);
 });
 ```
 (`transportScheduling` answers each `send` with the next value, resolving a tick or rejecting an error, as the file's pending
-tests build their transports.) `pace.test.ts`: the quiet values gain `orders: [{}]`. `keys.test.ts`: `o` is bound once.
+tests build their transports with `transportWith`.) `flight.test.ts` (its import from `./flight` gains `boxOf`):
+```ts
+test("a polygon's box is the one goal an area's row, its order card and a jump to its input fly to (D5)", () => {
+  expect(boxOf([{ e: 100, n: 100 }, { e: 300, n: 100 }, { e: 300, n: 400 }])).toEqual({ kind: 'box', e0: 100, n0: 100, e1: 300, n1: 400 });
+});
+```
+`Panel.test.ts`: the slot panels' titles expect `['alerts', 'areas', 'drones', 'orders', 'tracks']`. `pace.test.ts`: the
+quiet values gain `orders: [{}]`. `keys.test.ts`: `o` is bound once.
 
-Run: `cd web && npm test -- orders store pace keys`
+Run: `cd web && npm test -- orders store pace keys flight Panel`
 Expected: FAIL.
 
 - [ ] **Step 2: Implement**
 
 Create `web/src/ui/orders.ts`:
 ```ts
+import { boxOf } from '../scene/flight';
 import type { OperatorInput, SimEvent } from '../transport/types';
 import type { AlertGo } from './alerts';
 import { formatClock } from './format';
 import { sameInput } from './intent';
 import { priorityLabel } from './priority';
 import { refusalText } from './refusal';
-import { type NumberIndex, numberIndex, numberName, ownName, trackName } from './trackNames';
+import { type NumberIndex, lensName, numberIndex } from './trackNames';
 
 /*
  * The orders log (design §4.10, F30; C12): one card per operator input sent this session, from the store's record joined to
@@ -3894,7 +4162,7 @@ export interface OrderCard {
 
 /**
  * When high priority on number `number`, applied at `from`, ended by `tick`, and why: cleared, or its track dropped or merged
- * (the survivor named by number, or under View as, `own`, by its identity).
+ * (the survivor named as the lens names it, `lensName`: by number, or under View as, `own`, by its identity).
  */
 function endOf(events: SimEvent[], index: NumberIndex, number: number, from: number, tick: number, hz: number, own: boolean): { at: number; why: string } | null {
   for (const e of events) {
@@ -3902,7 +4170,7 @@ function endOf(events: SimEvent[], index: NumberIndex, number: number, from: num
     const k = e.kind;
     if ('TrackDropped' in k && k.TrackDropped.number === number) return { at: e.tick, why: `its track dropped at ${formatClock(e.tick, hz)}` };
     if ('TrackRenamed' in k && k.TrackRenamed.retired === number) {
-      const into = own ? ownName(k.TrackRenamed.new) : numberName(k.TrackRenamed.number);
+      const into = lensName(own)(k.TrackRenamed.new, k.TrackRenamed.number);
       return { at: e.tick, why: `its track merged into ${into} at ${formatClock(e.tick, hz)}` };
     }
     if ('OperatorInput' in k && 'SetTrackPriority' in k.OperatorInput && !k.OperatorInput.SetTrackPriority.high && index.at(k.OperatorInput.SetTrackPriority.track, e.tick) === number) {
@@ -3924,12 +4192,11 @@ function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: nu
   if ('AddWatchArea' in i) {
     const a = i.AddWatchArea;
     title = `Watch area · ${a.name} · ${priorityLabel(a.priority)}`;
-    const [es, ns] = [a.polygon.map((v) => v.e), a.polygon.map((v) => v.n)];
-    go = { kind: 'box', e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+    go = boxOf(a.polygon);
   } else if ('SetTrackPriority' in i) {
     const { track, high } = i.SetTrackPriority;
     const number = index.at(track, o.tick ?? o.sent);
-    name = own ? ownName(track) : trackName(track, number);
+    name = lensName(own)(track, number);
     title = `${high ? 'High priority' : 'Clear high priority'} · ${name}`;
     go = number === null ? null : { kind: 'number', number };
     if (high && number !== null && appliedAt !== null) end = endOf(events, index, number, appliedAt, tick, hz, own);
@@ -3957,7 +4224,9 @@ export function inProgress(cards: readonly OrderCard[]): number {
 `store.ts`: `orders: OrderRecord[]` ("every input sent this session, with what became of it: the Orders panel's record
 (C12); the map draws pending geometry from `pending`, so the canvas never reads this"), `[]` at the start and in
 `setSession`. `sendInput` appends `{ id, input, sent: curr?.tick ?? 0, tick: null, refused: null }` beside its pending entry,
-sets `tick` where it schedules the pending one, and sets `refused` to the engine's reason as it came
+`id` the pending entry's own (`pendingSeq + 1`; verified at `e3eb553`: `setSession` resets `pending` but not `pendingSeq`,
+so ids never restart, and an old session's late answer, which `sendInput` matches by id, never reaches a new session's
+order), sets `tick` where it schedules the pending one, and sets `refused` to the engine's reason as it came
 (`e instanceof Error ? e.message : String(e)`), the message its toast words with `refusalText` (the toast stays, named as
 SYNC B7 names it under View as). A reason worded once would keep the lens it was refused in: a refusal made in Picture
 would read `T039` after a switch to View as. `resetEvents(events, tick)` also keeps `orders.filter((o) => o.tick === null || o.tick <= tick)`;
@@ -3968,9 +4237,22 @@ would read `T039` after a switch to View as. `resetEvents(events, tick)` also ke
 `icons.tsx`: `export const OrdersIcon = stroked(<><rect x="3" y="2.5" width="10" height="11" rx="1" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" /></>);`.
 `lists.ts`: `SlotPanel` gains `'orders'`; `ListPanel.tsx`'s `TITLES` gains `orders: 'Orders'`.
 
+`scene/flight.ts`, beside `FlyGoal`, the polygon's box written once (D5): the Areas list's rows (`areaModel`, whose
+`lists.ts:240–241` pair of lines it replaces with `const go = boxOf(p);`), the order cards and Task 10's jumps read it:
+```ts
+/** The box a fly frames for a polygon (an area, an area order, a jump to an area input): its bounds, written once. */
+export function boxOf(polygon: readonly { e: number; n: number }[]): Extract<FlyGoal, { kind: 'box' }> {
+  const [es, ns] = [polygon.map((v) => v.e), polygon.map((v) => v.n)];
+  return { kind: 'box', e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+}
+```
+
 Create `web/src/ui/OrdersPanel.tsx`: the list slot's head (`Orders` and the in-progress count, `data-testid="orders-count"`),
 then one card per `orderCards(s.orders, s.events, s.landed ?? 0, hz, s.lens === 'view')`, sampled with `useSampled` at
-`FIGURE_HZ`, resampled on `orders`, `landed` and `lens` (a key of the three, as the Alerts panel's):
+`FIGURE_HZ` (the Render-on-demand constraint) and read again at once on the key `` `${orders.length}:${seeks}:${lens}` ``:
+a new order, a seek landed (`seeks`, as `ListPanel` reads it, SYNC B7 (4)) or a lens switch. Never on `landed`, which
+moves on every frame while playing and would resample at the frame rate; an order's schedule or refusal shows at the next
+2 Hz read.
 ```tsx
 function OrderCardView({ c }: { c: OrderCard }) {
   return (
@@ -3994,8 +4276,8 @@ function OrderCardView({ c }: { c: OrderCard }) {
 (`REFUSED` is outlined in the attention ink, as notes §4.1's chips say; every other state a filled neutral chip on
 `--panel-raised`.) The panel with no orders reads `No orders sent this session`. `SlotPanel.tsx` renders it for
 `'orders'`. `ToolRail.tsx` adds Orders after Alerts (`data-panel="orders"`), its badge the in-progress count in Mono 12
-(`data-testid="rail-orders"`); `keys.ts` binds `{ key: 'o', label: 'The Orders panel', run: () => openPanel('orders') }`
-and drops `o` from `KEY_PLAN`. `app.css`: `.order-card` (12 px padding, a `--line` rule between cards), `.order-card.ahead`
+(`data-testid="rail-orders"`), its press `togglePanel('orders')`; `keys.ts` binds
+`{ key: 'o', label: 'The Orders panel', run: () => togglePanel('orders') }` and drops `o` from `KEY_PLAN`. `app.css`: `.order-card` (12 px padding, a `--line` rule between cards), `.order-card.ahead`
 words in `--muted`, `.past` 12 px.
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`
@@ -4006,15 +4288,21 @@ Expected: PASS.
 Extend **an operator draws a watch area and sets a track to high priority, each pending until the ground station applies
 it**: its title gains `; each is an order card that reads SENT, then AT STATION (F30)`; once the area is placed it presses
 `o` and checks the newest card's chip `SENT` (while pending) and then `AT STATION` (polled), and the high-priority card
-likewise. Extend **an input the engine refuses** (the "degenerate outline" test): after its refusal notice, the Orders panel's
-newest card reads `REFUSED` with the same words. Run both three times for the timing; each test's timeout comment is
-re-timed.
+likewise. Extend **an input the engine refuses** (the "degenerate outline" test, `smoke.spec.ts:1179`): after its refusal
+notice, the Orders panel's newest card reads `REFUSED` with the same words. That test has no timeout of its own (it runs
+under the config's 60 s), so it gains one at its head, as the Tests constraint asks of every lengthened test:
+```ts
+  // (est.) 12 s here: the load, the drawing refused, the input refused and the Orders panel. Re-timed from the slowest of three runs.
+  test.setTimeout(onCi(ciTimeout(12_000)));
+```
+Run both three times for the timing; the watch-area test's timeout comment is re-timed, and the refusal test's `(est.)`
+figure replaced by its measured one.
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add web/src/ui/orders.ts web/src/ui/orders.test.ts web/src/ui/OrdersPanel.tsx web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/src/ui/ToolRail.tsx web/src/ui/SlotPanel.tsx web/src/ui/lists.ts web/src/ui/ListPanel.tsx web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/icons.tsx web/src/ui/app.css web/e2e/smoke.spec.ts
+git add web/src/ui/orders.ts web/src/ui/orders.test.ts web/src/ui/OrdersPanel.tsx web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.ts web/src/scene/pace.test.ts web/src/scene/flight.ts web/src/scene/flight.test.ts web/src/ui/ToolRail.tsx web/src/ui/SlotPanel.tsx web/src/ui/lists.ts web/src/ui/ListPanel.tsx web/src/ui/Panel.test.ts web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/icons.tsx web/src/ui/app.css web/e2e/smoke.spec.ts
 git commit -m "feat(web): the orders log: one card per input sent, SENT to AT STATION, refusals in M1d's words, high priority ENDED when cleared or its track goes; a branch says how many it discards; O opens it"
 ```
 The report gives the bundle delta (the Bundle constraint).
@@ -4038,8 +4326,9 @@ the viewed drone knows (`viewedTarget`, landed) and nothing more.
 
 **Interfaces:**
 - Consumes: `markOf`, `stripX`, `eventsToDraw`, `MARK_INK`, `MARK_NAMES`, `describe`'s `own`; `jumpTarget` and its six
-  assertions, `jumpTo` and `viewedTarget` in `ui/jump.ts` (SYNC B4, landed); `focusAlert`, `openPanel` (Task 7); `flyTo`,
-  `FlyGoal`; `useViewport`, `FRAME.shortBelowPx`; `numberName`.
+  assertions, `jumpTo` and `viewedTarget` in `ui/jump.ts` (SYNC B4, landed); `focusAlert`, `openPanel` (Task 7: it opens and
+  never collapses, so a jump to an area input with Orders open keeps it open); `boxOf` (Task 9); `flyTo`, `FlyGoal`;
+  `useViewport`, `FRAME.shortBelowPx`; `numberName`.
 - Produces: `Mark` gains `'duplicate'`; `Lane`, `LANES`, `LANE_OF`, `LANE_NAMES`, `LANE_PX`, `LANE_GAP_PX`, `DROP_PX`,
   `laneBox(mark, lanes, heightPx)`, `laneAt(y, lanes, heightPx)`, `marksInAppended(events, from)`; `jumpTarget`'s
   `alert: string | null` and `frame: FlyGoal | null`; the `--lanes-h` custom property.
@@ -4079,8 +4368,10 @@ test('an appended run of events with no mark needs no redraw of the strip', () =
   expect([marksInAppended([confirmed, met], 1), marksInAppended([met, confirmed], 1)]).toEqual([false, true]);
 });
 ```
-`jump.test.ts` (its log's drop at 900 gains, since Task 1, `last_measured: { e: 1270, n: 645, tick: 600 }, neighbor: null`;
-the file mocks the camera rig: `vi.mock('../scene/CameraRig', () => ({ flyTo: vi.fn() }));`):
+`jump.test.ts`: its log's drop at 900 carries Task 1's placeholder, `last_measured: { e: 0, n: 0, tick: 600 }, neighbor:
+null`; this task sets it to `last_measured: { e: 1270, n: 645, tick: 600 }`, the position the test below frames. The file
+has no mock of the camera rig at `e3eb553` (`jump.ts` imports `flyTo` from this task on), so it adds one beside its
+imports, `vi.mock('../scene/CameraRig', () => ({ flyTo: vi.fn() }));`, and:
 ```ts
 test('a jump to a drop opens its entry and frames its last position; under View as it does neither (the Lenses constraint)', async () => {
   const { flyTo } = await import('../scene/CameraRig');
@@ -4156,12 +4447,12 @@ to a drop with a neighbor, `` ` · likely duplicate of ${numberName(neighbor.num
     alert = `lost:${k.TrackDropped.number}:${tick}`;
     frame = { kind: 'point', e: k.TrackDropped.last_measured.e, n: k.TrackDropped.last_measured.n };
   } else if (k && 'OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) {
-    const p = k.OperatorInput.AddWatchArea.polygon;
-    frame = { kind: 'box', e0: Math.min(...p.map((v) => v.e)), n0: Math.min(...p.map((v) => v.n)), e1: Math.max(...p.map((v) => v.e)), n1: Math.max(...p.map((v) => v.n)) };
+    frame = boxOf(k.OperatorInput.AddWatchArea.polygon);
   }
 ```
 returning `{ select, drones, alert, frame }` (its type `{ select: Selection | null; drones: number[]; alert: string | null;
-frame: FlyGoal | null }`, its comment's "keep its result's shape" now "M1.5c added `alert` and `frame`").
+frame: FlyGoal | null }`, its comment's "keep its result's shape" now "M1.5c added `alert` and `frame`"), importing
+`type FlyGoal` and `boxOf` from `../scene/flight`.
 
 `jump.ts`'s `jumpTo`, once the seek lands (after its `if (!now) return;`), runs the new actions in the operator's lenses
 only, before its View-as narrowing:
@@ -4247,8 +4538,8 @@ note's carries (Task 16).
   `PRIORITY.alert` (6); the lens bar `.lens-bar` in `StageChrome.tsx` (landed; `LensSwitch.tsx` renders only the segmented
   control); the session's `scenario.vehicles.count`.
 - Produces: `GHOST_RELATED = 1`, `GHOST_UNTRACKED = 2` (a ghost mark's `state` bits); `PRIORITY.untracked = 7`;
-  `ghostLabel(vehicle, untracked?)`; `countsHidden(priority)`; `LabelState.untracked` and `LabelState.untrackedHidden`;
-  the lens bar's `[data-untracked-count]`.
+  `ghostLabel(vehicle, untracked?)`; `countsHidden(priority)`; `LabelState.untracked`, `LabelState.untrackedHidden` and
+  `LabelState.shownUntracked` (the count the driver last wrote into the lens bar); the lens bar's `[data-untracked-count]`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -4404,9 +4695,10 @@ git commit -m "feat(web): Truth salience: an untracked vehicle in a bold filled 
 
 ### Task 12: The dead-reckoning tail (SYNC B2)
 
-Ruling 4 and 2525D's dead-reckoning trailer (amplifier AI): once a held track is stale, the part of its trail since its last
-measurement, where the station's estimate coasts, draws dotted in its stale ink; the measured part stays solid. "Old but
-held" and "lost" then differ by the standard's own grammar. No frame data is new: the track's age gives the last
+Ruling 4 and 2525D's dead-reckoning trailer (amplifier AI): once a track is stale, held or not, the part of its trail
+since its last measurement, where the station's estimate coasts, draws dotted in its stale ink; the measured part stays
+solid. "Old but still in the picture" and "lost" then differ by the
+standard's own grammar. No frame data is new: the track's age gives the last
 measurement, and M1.5b's trails already write each segment's end ticks (`spans`, SYNC B2, landed for this). It is the one
 task that may slip to M1.5d (ruling 4); if it does, the contingency beside the SYNC table applies.
 
@@ -4575,7 +4867,7 @@ solid layer is (Task 8 review m-4); `TrailInputs` gains `drDrawn`:
 `drSegments: 0`.
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`
-Expected: PASS. Then see it: `npm run dev`, a stale held track in `test-ridges.json` seed 1 (Tracks list, `stale` rows):
+Expected: PASS. Then see it: `npm run dev`, a stale track in `test-ridges.json` seed 1 (Tracks list, `stale` rows):
 the tail from its symbol back to its last measurement dotted, the older part solid. Record `sceneStats.drSegments` at that
 scene for the release note.
 
@@ -4583,7 +4875,7 @@ scene for the release note.
 
 ```bash
 git add web/src/scene/wideLines.ts web/src/scene/trailMath.ts web/src/scene/trailMath.test.ts web/src/scene/Trails.tsx web/src/scene/Trails.test.ts web/src/scene/sceneStats.ts web/src/scene/lineWidths.ts
-git commit -m "feat(web): the dead-reckoning tail: a stale track's trail since its last measurement dotted in its stale ink, 2525D's own device for old but held"
+git commit -m "feat(web): the dead-reckoning tail: a stale track's trail since its last measurement dotted in its stale ink, 2525D's own device for a track old but still in the picture"
 ```
 
 ---
@@ -4600,19 +4892,22 @@ search learns 2525's track-number forms beside the glossary that defines them (r
 **Files:**
 - Create: `web/src/ui/{layers.ts,layers.test.ts,LayersPanel.tsx}`.
 - Modify: `web/src/state/{store.ts,store.test.ts}`, `web/src/scene/{pace.test.ts,Terrain.tsx,Roads.tsx,ContextTerrain.tsx,
-  Links.tsx,TruthLens.tsx,Trails.tsx}`, `web/src/ui/{SlotPanel.tsx,ToolRail.tsx,ListPanel.tsx,StageChrome.tsx,keys.ts,
-  keys.test.ts,lists.ts,icons.tsx,SymbolGlyph.tsx,search.ts,search.test.ts,app.css}`, `web/src/fontCoverage.test.ts` (only
-  if a glossary character is new to it), `web/e2e/smoke.spec.ts`.
+  Links.tsx,TruthLens.tsx,Trails.tsx,terrainMaterial.ts,lineWidths.ts}`, `web/src/ui/{SlotPanel.tsx,ToolRail.tsx,
+  ListPanel.tsx,Panel.test.ts,StageChrome.tsx,keys.ts,keys.test.ts,lists.ts,icons.tsx,search.ts,search.test.ts,app.css}`,
+  `web/src/fontCoverage.test.ts` (only if a glossary character is new to it), `web/e2e/smoke.spec.ts`. (`SymbolGlyph.tsx`
+  needs no edit: its `'truth'` and `'alert'` inks exist by now.)
 
 **Interfaces:**
 - Consumes: `LINK_STYLES`, `TRACK_STYLES`, `ERROR_LINE_STYLE`, `PENDING_DASH_PX`, `DR_STYLE` (Task 12), `LINE_PX`,
-  `COLORS` (its `terrainBase` and `terrainLit` among them), `CONTOUR_ALPHA`, `CONTEXT_LUMINANCE`, `FOOTPRINT_STYLES`
-  (`scene/Footprint.tsx`, SYNC B3, landed), `droneCell`, `trackCell`, `cellOf`, `SIDC`, `FRESH_S`, `coverageLegend`,
-  `trackInk`, `openPanel`, `TITLES`, `railButtonOf` (Task 7); `rowMatches` (`search.ts`, after SYNC B7's `numberName`
-  rule), `numberName`.
+  `COLORS` (its `terrainBase` and `terrainLit` among them), `CONTOUR_ALPHA`, `CONTEXT_LUMINANCE`, `FOOTPRINT_STYLES` and
+  `drawsFootprint(lens)` (`scene/Footprint.tsx`, SYNC B3, landed), the terrain shader's contour falloff
+  (`terrainMaterial.ts`, a literal `1.5` at `e3eb553`), `droneCell`, `trackCell`, `cellOf`, `SIDC`, `FRESH_S`,
+  `coverageLegend`, `trackInk`, `togglePanel`, `TITLES`, `railButtonOf` (Task 7); `rowMatches` (`search.ts`, after SYNC
+  B7's `numberName` rule), `numberName`.
 - Produces (S8): `Swatch`, `LayerToggle`, `LAYER_DEFAULTS`, `LayerRow`, `LayerGroup`, `LayersContext`,
   `layerGroups(ctx)`, `GLOSSARY`, `SOURCES`, `SIMULATED`; the store's `layers` (drawn) and `toggleLayer(id)`; `LayersIcon`;
-  `SlotPanel` and `TITLES` gain `'layers'`; `rowMatches` accepts `TN:00039`, `TN 39` and `T39`.
+  `LINE_PX.contour` (1.5); the glossary's `[data-glossary]`; `SlotPanel` and `TITLES` gain `'layers'`; `rowMatches`
+  accepts `TN:00039`, `TN 39` and `T39`.
 
 - [ ] **Step 1: Write the failing test**
 
@@ -4621,8 +4916,9 @@ Create `web/src/ui/layers.test.ts`:
 import { expect, test } from 'vitest';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
+import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
-import { COLORS } from '../scene/palette';
+import { COLORS, CONTOUR_ALPHA } from '../scene/palette';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { DR_STYLE } from '../scene/Trails';
 import { TRACK_STYLES } from '../scene/Tracks';
@@ -4633,6 +4929,8 @@ const rows = (lens: 'picture' | 'truth' | 'view') => new Map(layerGroups({ lens,
 
 test("an honest legend: each swatch is the map's own cell or style (notes §9 item 8)", () => {
   const r = rows('truth');
+  // The contours at the width the terrain shader draws them (`LINE_PX.contour`, its falloff), not a road's.
+  expect(r.get('contours')!.swatch).toEqual({ kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null });
   expect(r.get('drone')!.swatch).toEqual({ kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' });
   expect(r.get('handover')!.swatch).toEqual({ kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' });
   expect(r.get('track')!.swatch).toEqual({ kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 });
@@ -4665,17 +4963,22 @@ test('the glossary defines every abbreviation and code the view shows (1472H §5
 `search.test.ts` (SYNC B7: a `T` query matches through `numberName`, so `T1` no longer finds `T012`; ruling 8 adds 2525's
 track-number forms, which name the number whole):
 ```ts
-test("2525's track-number forms find the number they name: TN:00039, TN 39, TN39 and T39 find T039; T1 still finds T001 and not T012 (ruling 8)", () => {
+test("2525's track-number forms find the number they name: TN:00039, TN 39, TN39 and T39 find T039; T1 finds T001 by its number and still not T012 (ruling 8)", () => {
   const rows = [1, 12, 39, 390].map((number) => ({ name: numberName(number), number, ids: [] }));
   const found = (q: string) => rows.filter((r) => rowMatches(r, q)).map((r) => r.number);
   expect([found('TN:00039'), found('TN 39'), found('TN39'), found('T39'), found('T03'), found('T1')]).toEqual([[39], [39], [39], [39, 390], [39], [1]]);
 });
 ```
-(`T39` finds 390 too by its prefix, `T390`; `T03` is a prefix of `T039` alone; the `TN` forms are exact.)
+(`T39` finds 390 too by its prefix, `T390`; `T03` is a prefix of `T039` alone; the `TN` forms are exact.) The number-whole
+rule changes two expectations of SYNC B7's m-5 test ("a number typed with its T matches the names it begins"), whose point
+stands, `T1` never finds `T012`: its comment reads "`T1` begins T120 and T1204, and names T001 whole (2525's form,
+ruling 8); never T012", and `finds('T1')` and `finds('T01')` expect `[1, 120, 1204]` and `[1, 12, 19]` (`T00` stays `[1]`:
+no track is number 0). Its other expectations, and the first test's and `filterGroups`', stand as they are.
 `store.test.ts`: `toggleLayer('roads')` flips it, leaves the rest, and `setSession` restores `LAYER_DEFAULTS`.
 `pace.test.ts`: `DRAWN` gains `'layers'`. `keys.test.ts`: `l` is bound once, and `KEY_PLAN` keeps only `b`, `c`, `x`, `a`, `d`.
+`Panel.test.ts`: the slot panels' titles expect `['alerts', 'areas', 'drones', 'layers', 'orders', 'tracks']`.
 
-Run: `cd web && npm test -- layers store pace keys search`
+Run: `cd web && npm test -- layers store pace keys search Panel`
 Expected: FAIL.
 
 - [ ] **Step 2: Implement**
@@ -4747,7 +5050,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       title: 'Basemap',
       foot: SOURCES,
       rows: [
-        { id: 'contours', label: 'Contours', caption: 'every 50 m', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.road, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
+        { id: 'contours', label: 'Contours', caption: 'every 50 m', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: { kind: 'line', color: COLORS.road, widthPx: LINE_PX.road, opacity: 1, dash: null }, toggle: 'roads' },
         { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', luminance: CONTEXT_LUMINANCE }, toggle: 'context' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: { kind: 'line', color: COLORS.boundary, widthPx: LINE_PX.boundary, opacity: 1, dash: null }, toggle: null },
@@ -4812,6 +5115,16 @@ export const GLOSSARY: readonly [string, string][] = [
 (The footprint's swatch is `FOOTPRINT_STYLES.outline` itself, SYNC B3: the outline's color premixed over the background at
 opacity 1, as the map draws it, so the legend cannot drift from the map.)
 
+The contours are drawn in the terrain shader, whose line falls off over a literal `1.5` px (`1.5 * fwidth(f)`). It gets a
+name, so the swatch is the map's own and the Line-widths constraint holds there too. `lineWidths.ts`:
+```ts
+  /** A terrain contour (the terrain shader's falloff, px; design §4.11's legend draws its swatch at this width). */
+  contour: 1.5,
+```
+and `terrainMaterial.ts`'s fragment shader reads it, importing `LINE_PX`:
+`float line = 1.0 - smoothstep(0.0, ${LINE_PX.contour.toFixed(1)} * fwidth(f), abs(fract(f - 0.5) - 0.5));`. The drawn
+contour is unchanged (1.5 is 1.5), so no capture or test moves.
+
 `store.ts`: `layers: Readonly<Record<LayerToggle, boolean>>` ("the Layers panel's toggles, C13: drawn, so a toggle draws one
 frame"), `LAYER_DEFAULTS` at the start and in `setSession`; `toggleLayer(id: LayerToggle): void;`:
 `toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } })`. Each layer reads its toggle in its
@@ -4822,7 +5135,35 @@ while theirs is off. `icons.tsx`: `export const LayersIcon = stroked(<><path d="
 Create `web/src/ui/LayersPanel.tsx`: the slot's head (`Layers`), then each group of `layerGroups({ lens, viewDrone })` with
 its sticky head, its rows (a 28 × 16 swatch, the label, the caption beneath in `--muted` 12 px, and, for a toggled row, a
 checkbox labeled `Show <label>` that calls `toggleLayer` or `toggleFootprint`), the group's foot in `--muted` 12 px, and
-at the panel's foot the glossary as a `<dl>` and the sources. The swatch:
+at the panel's foot the glossary as a `<dl data-glossary>` (the selector Step 3's page-wide View-as check leaves out:
+its `T039` is legend text, not a track's number) and the sources. The footprint row follows the card's Footprint control
+(SYNC B7 (2)) by the map's own rule, `drawsFootprint(lens)` (`Footprint.tsx`): where the lens draws no footprint its
+checkbox is `aria-disabled`, keeps the focus, and does nothing when pressed:
+```tsx
+/** A toggled row's checkbox (C13); the footprint's follows the card's Footprint control (SYNC B7 (2)) by the map's rule. */
+function RowToggle({ label, toggle }: { label: string; toggle: LayerToggle | 'footprint' }) {
+  const lens = useStore((s) => s.lens);
+  const shown = useStore((s) => (toggle === 'footprint' ? s.showFootprint : s.layers[toggle]));
+  const off = toggle === 'footprint' && !drawsFootprint(lens);
+  return (
+    <input
+      type="checkbox"
+      aria-label={`Show ${label}`}
+      checked={shown}
+      aria-disabled={off || undefined}
+      title={off ? 'Not drawn under View as: the stage shows the drone’s own coverage' : undefined}
+      onChange={() => {
+        const s = useStore.getState();
+        if (toggle !== 'footprint') s.toggleLayer(toggle);
+        else if (!off) s.toggleFootprint();
+      }}
+    />
+  );
+}
+```
+(rendered for each row whose `toggle` is not null; a controlled checkbox, so a press that changes nothing leaves it as the
+store has it; `app.css` gives `input[aria-disabled='true']` the muted ink and the default cursor, as
+`.btn.quiet[aria-disabled='true']` is styled). The swatch:
 ```tsx
 function SwatchView({ s }: { s: Swatch }) {
   if (s.kind === 'glyph') return <SymbolGlyph cell={s.cell} ink={typeof s.ink === 'number' ? trackInk(s.ink) : s.ink} />;
@@ -4842,24 +5183,31 @@ function SwatchView({ s }: { s: Swatch }) {
 already take `'alert'`. The glossary's `<dl>` sets its terms in Plex Sans, not Mono: `σ` and `χ` are in Plex Sans's Greek
 subset, and the shipped Mono files cover Latin-1 alone, `fontCoverage.test.ts`.)
 `SlotPanel.tsx` renders it for `'layers'`; `lists.ts`'s `SlotPanel` gains `'layers'` and `ListPanel.tsx`'s `TITLES`
-`layers: 'Layers'`; `ToolRail.tsx` puts Layers after Draw (`data-panel="layers"`); `keys.ts` binds
-`{ key: 'l', label: 'The Layers panel: the legend', run: () => openPanel('layers') }` and drops `l` from `KEY_PLAN`.
+`layers: 'Layers'`; `ToolRail.tsx` puts Layers after Draw (`data-panel="layers"`, its press `togglePanel('layers')`);
+`keys.ts` binds `{ key: 'l', label: 'The Layers panel: the legend', run: () => togglePanel('layers') }` and drops `l`
+from `KEY_PLAN`.
 View as's coverage legend (M1d F8) shows in the Layers panel's View-as group, and the visible `div.coverage-legend` on the
 stage stays as M1.5b landed it (the controller's ruling: no tooltip, and the tests that read it, `smoke.spec.ts:990,
 2334, 2342` and `capture-m1d.spec.ts:211`, are untouched). `StageChrome.tsx`'s comment, "until the Layers panel takes it
 (M1.5c)", reads "repeated in the Layers panel's View-as group (M1.5c)".
 
 `search.ts` (SYNC B7's version, where a `T` query matches through `numberName`): 2525's track-number forms (ruling 8's
-inventory; the glossary's `T039` row), before its digits branch:
+inventory; the glossary's `T039` row), one rule for a `T` query, folded into the digits branch's existing `t` arm rather
+than a second branch before it (which would leave that arm unreachable). The `TN` forms come before the digits branch, and
+its `t` arm also takes the number whole:
 ```ts
-  // 2525's track number (field T): `TN:00039`, `TN 39`, `TN39` name the number whole; `T39` names it too, beside the names
-  // it begins (`T390`). The query has its spaces removed above.
+  // 2525's track number (field T): `TN:00039`, `TN 39`, `TN39` name the number whole (the spaces are gone by here).
   const tn = /^tn:?(\d+)$/.exec(q);
   if (tn) return row.number !== null && row.number === Number(tn[1]);
-  const t = /^t(\d+)$/.exec(q);
-  if (t && row.number !== null) return numberName(row.number).toLowerCase().startsWith(q) || row.number === Number(t[1]);
+  const digits = /^(t?)(\d+)$/.exec(q);
+  if (digits && row.number !== null) {
+    const name = numberName(row.number).toLowerCase();
+    // With its `T`: the names it begins (`T1` finds T120, not T012), and the number whole, 2525's `T39` (T039).
+    return digits[1] ? name.startsWith(q) || row.number === Number(digits[2]) : name.slice(1).startsWith(digits[2]) || String(row.number).startsWith(digits[2]);
+  }
 ```
-(`T1` still finds `T001` alone: `t012` does not begin `t1`, and 12 is not 1.)
+and `rowMatches`' doc comment names the forms (`TN:00039`, `TN 39`, `T39`) beside the others. (`T1` finds `T001` by its
+number, and still not `T012`: `t012` does not begin `t1`, and 12 is not 1.)
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`
 Expected: PASS (the font-coverage test sees `σ`, `χ`, `²`, `·`, all covered).
@@ -4870,14 +5218,35 @@ Extend **the three lenses: picture, truth with ghosts, and one drone's own knowl
 legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)`; in Picture it presses `l` and
 checks the groups `Basemap` and `Picture`; in Truth the `Truth` group too; it unchecks `Show Pairing line (custody)`, sees
 `layers.links` false in the store, and `framesSettled` returns (the canvas draws and stops); under View as the View-as
-group shows the coverage legend's words, and the stage's own legend (`coverage-legend`) still shows. Run it three times;
-its timeout comment is re-timed.
+group shows the coverage legend's words, and the stage's own legend (`coverage-legend`) still shows. Still under View as,
+with Layers open, the footprint row's checkbox reads `aria-disabled="true"` and a click on it leaves `showFootprint` as it
+was, and the page-wide View-as check the Lenses constraint names (its one place):
+```ts
+  // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
+  // regions included. The glossary's fixed examples (`T039`) are legend text, not a track's number, so its
+  // `[data-glossary]` is left out of the read, and nothing else is.
+  const shown = await page.evaluate(() => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts: string[] = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement;
+      if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
+    }
+    return parts.join(' ');
+  });
+  expect(shown).not.toMatch(/\bT\d{3}\b/);
+  // The positive control: the glossary itself shows `T039`, so the read above left out what it had to.
+  await expect(page.locator('[data-glossary]')).toContainText('T039');
+```
+(Text nodes joined with a space, so no two pieces run together into a false `T###`; `checkVisibility()` leaves out what
+is not drawn, `display: none` included, as a label the pool keeps hidden, while a visually hidden live region still
+counts.) Run it three times; its timeout comment is re-timed.
 Expected: PASS.
 
 - [ ] **Step 4: Commit**
 
 ```bash
-git add web/src/ui/layers.ts web/src/ui/layers.test.ts web/src/ui/LayersPanel.tsx web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.test.ts web/src/scene/Terrain.tsx web/src/scene/Roads.tsx web/src/scene/ContextTerrain.tsx web/src/scene/Links.tsx web/src/scene/TruthLens.tsx web/src/scene/Trails.tsx web/src/ui/SlotPanel.tsx web/src/ui/ToolRail.tsx web/src/ui/ListPanel.tsx web/src/ui/StageChrome.tsx web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/lists.ts web/src/ui/icons.tsx web/src/ui/SymbolGlyph.tsx web/src/ui/search.ts web/src/ui/search.test.ts web/src/ui/app.css web/e2e/smoke.spec.ts
+git add web/src/ui/layers.ts web/src/ui/layers.test.ts web/src/ui/LayersPanel.tsx web/src/state/store.ts web/src/state/store.test.ts web/src/scene/pace.test.ts web/src/scene/Terrain.tsx web/src/scene/Roads.tsx web/src/scene/ContextTerrain.tsx web/src/scene/Links.tsx web/src/scene/TruthLens.tsx web/src/scene/Trails.tsx web/src/scene/terrainMaterial.ts web/src/scene/lineWidths.ts web/src/ui/SlotPanel.tsx web/src/ui/ToolRail.tsx web/src/ui/ListPanel.tsx web/src/ui/Panel.test.ts web/src/ui/StageChrome.tsx web/src/ui/keys.ts web/src/ui/keys.test.ts web/src/ui/lists.ts web/src/ui/icons.tsx web/src/ui/search.ts web/src/ui/search.test.ts web/src/ui/app.css web/e2e/smoke.spec.ts
 git commit -m "feat(web): the Layers panel as the legend: every swatch the map's own, rows in 2525's terms, toggles only where hiding is safe, the simulation note and a glossary; L opens it"
 ```
 The report gives the bundle delta (the Bundle constraint).
@@ -5115,7 +5484,7 @@ ramp-era wording design §10.1 left for M1.5c.
     whole display."
 - **§4.6.** "They are 1.5 px in the track's ramp ink, fade with age, and dim under focus and context." reads "They are
   1.5 px in the track's age ink (fresh, or stale from 10 s: OD22), fade with age, and dim under focus and context. A stale
-  held track's trail since its last measurement is dotted: 2525D's dead-reckoning trailer." Its *As built (M1.5b)* note's
+  track's trail since its last measurement is dotted: 2525D's dead-reckoning trailer." Its *As built (M1.5b)* note's
   "so the color pin is the ramp's" reads "so the two-level age reached the trails with it in M1.5c".
 - **§4.9.** The Attention icon is a "filled triangle, `--attention`"; add "Acknowledgment follows ISA-18.2's states:
   unacknowledged (filled, counted), acknowledged (hollow, muted, kept while it holds), returned to normal (`CLEARED`, kept
@@ -5172,7 +5541,7 @@ Main spec:
   - the trails bullet's "a 1.5 px trail in its ramp ink" reads "a 1.5 px trail in its age ink";
   - a bullet: "Symbols are drawn to MIL-STD-2525D: the friend-air arch open at its base, the installation block, the
     unknown quatrefoil; each carries its SIDC. A lost track is a hollow red square at its last measured position; a stale
-    held track's trail since its last measurement is dotted (2525D's dead-reckoning trailer)."
+    track's trail since its last measurement is dotted (2525D's dead-reckoning trailer)."
 - **§7.5:** "Three lanes above the slider: Tracks, Custody, Orders"; "The Orders panel shows each input's chips, `SENT` →
   `AT STATION`, `REFUSED`, `ENDED`."
 - **§8.1:** the slot-map test, the frame-matches-SIDC test, the restore-invariance of the display events, and the alert
@@ -5256,8 +5625,10 @@ sprites 0 outside, every untracked vehicle labeled or counted; the WASM tick ≤
 15 min, M1.5b's target. M1.5c adds one page load (the alerts test, placed in shard 2's span by Task 7) and lengthens eight
 tests, plus the four axe scenes on shard 2's `after` project. From one-worker local times (the list reporter's, or the
 slowest of three runs per test), each shard's time is its tests' sum × 5.5 plus the runner's setup (about 1.6 min, 2.4 on
-shard 2 with the unit checks), as `ci.yml`'s comment derives M1.5b's 13.7, 12.6, 14.2 and 14.0 min. If a shard passes
-about 15 min, rebalance by time: move tests across the `--shard=i/3` span boundaries by their order in `smoke.spec.ts`, or
+shard 2 with the unit checks), as `ci.yml`'s comment derives M1.5b's 13.7, 12.6, 14.2 and 14.0 min. The projection at
+planning already passes it on shard 2: 12.6 min, plus the alerts test (34 s (est.) × 5.5 ≈ 3.1 min), plus the four axe
+scenes (≈ 0.7 min), about 16.4 min before the lengthened tests, so plan the rebalance from the measured times rather than
+expect none. If a shard passes about 15 min, rebalance by time: move tests across the `--shard=i/3` span boundaries by their order in `smoke.spec.ts`, or
 tag one more heavy test `@heavy` for shard 4, and list every shard again (`--list`, as M1.5b's final review did: every test
 in exactly one shard, their union the unsharded list). If no rebalance brings every shard under about 15 min, add a fifth
 web runner (the untagged tests at `--shard=i/4`), which the controller allowed, and **flag it for the owner at the PR**
@@ -5279,8 +5650,8 @@ each, with the command, time and output, in `docs/perf/m1-5/c-measurements.md`, 
 two counts and the `bench` per-tick figures before and after (Task 1), `trailsInto`'s build time at 256 tracks and the two
 trail ratios (Task 2), `sceneStats.drSegments` (Task 12), the alert count's table and the T+05:10 queue (Task 14), the
 bundle per task (the reports), and the CI shard figures (Step 2). A miss of the bundle or the frame budget goes to the
-controller before the note is written: the bundle's first remedy is the checkpoint's (test-only hooks out of the main
-chunk), and raising its ceiling is the owner's call.
+controller before the note is written: the bundle's first remedy is the checkpoint's (code only the test hooks reach,
+out of the main chunk; the `__skein*` aliases save nothing), and raising its ceiling is the owner's call.
 
 - [ ] **Step 4: Captures, and the traits**
 
@@ -5336,8 +5707,8 @@ Create `docs/releases/m1-5c.md`, its numbers copied from Steps 2–4 and Task 14
    under a focused control" path (M1.5b's final review), M1.5b Task 4's m-9 (a "Not in the picture" row's hover rings no
    ghost; a hovered entity under the list gets an invisible ring), and the Drones list's guard row's cut (M1.5b Task 5's
    concern 4); to the M2a UI part, S5–S10 as settled here; to M7, a
-   lighter friendly blue (the TIER-3 proposal), an opt-in sound for the red level, and the test-only hooks out of the main
-   chunk if the checkpoint did not need them sooner.
+   lighter friendly blue (the TIER-3 proposal), an opt-in sound for the red level, and any code only the test hooks reach
+   still in the main chunk, if the checkpoint did not move it sooner.
 
 Create `docs/study/m1-5-c2-frame.md` with M1.5c's sections, modeled on `m1a-sense-and-track.md` (the idea, key equations,
 tuning, measured results, limits, interview questions with answers): **2525D frames and SIDCs** (the digit fields, why
@@ -5382,7 +5753,7 @@ owner.
 | The alert count is reported against ISA-18.2, and F25/F26 revisited if it trips | Task 14 |
 | The standing gates (custody ≥ 0.80, parity, the WASM tick, cargo, boundary, web tests and smoke, metrics, readability) | Task 16, Step 2 |
 | Captures, axe, budgets, traits, the release note | Task 16 |
-| No station number under View as; no alarm hidden by a lens (the Lenses constraint; design §5 as Task 15 amends it) | Tasks 6–10's poison cases (`alerts.test.ts`, `viewLens.test.ts`, `goTo.test.ts`, `orders.test.ts`, `jump.test.ts`) and the alerts smoke test's View-as pass (Task 8) |
+| No station number under View as; no alarm hidden by a lens (the Lenses constraint; design §5 as Task 15 amends it) | Tasks 6–10's poison cases (`alerts.test.ts`, `viewLens.test.ts`, `goTo.test.ts`, `orders.test.ts`, `jump.test.ts`), the alerts smoke test's View-as pass (Task 8) and the page-wide View-as check, the glossary left out by `data-glossary` (Task 13) |
 | The T+05:10 queue is measured, not asserted (OD26) | Task 14's `queueAt0510`; Task 16's release note |
 | CI shards each under about 15 min; the bundle within 404,732 B | Task 16, Steps 2 and 3; the checkpoint after Task 8 |
 
@@ -5400,7 +5771,7 @@ owner.
 | The LOST mark (the square), its label, its click and its entry; the dotted dead-reckoning tail | 8, 12 |
 | Zulu DTG in the strip, from the session's UTC start, one clock sample | 5 |
 | Alert tiers by shape and token, the triangle; ISA states; the queue, the bell, the rail; the toast | 6, 7, 8 |
-| The lens rule for the alert chrome: the operator's queue in every lens, no `T###` under View as | 6–10, 15 |
+| The lens rule for the alert chrome: the operator's queue in every lens, no `T###` under View as | 6–10, 13 (the page-wide check), 15 |
 | ISA-18.2 rate scoring as the revisit trigger; the T+05:10 queue measured | 14 |
 | The orders log | 9 |
 | The Layers panel as the legend, with the glossary and the S deviation; the search's 2525 forms | 13 |
@@ -5427,18 +5798,21 @@ per task and the CI shard figures. The SYNC rows name the landed code at `048b51
 
 **Type consistency.** These names are spelled the same in every task: `TRACK_STALE_S`, `Neighbor`, `LastMeasured` (the
 re-export), `custody_holders`, `track_conditions`, `duplicate_of`, `stale_after_s`; `LastMeasuredAt`, `DropNeighbor`;
-`FRESH_S`, `HALF_TICK_S`, `isStale`, `CustodyClass`, `custodyClass`, `needsMark`; `COVERAGE_FRESH_S`; `ageClock`,
-`altitudeAmplifier`, `trackLabel(…, short)`, `ghostLabel(…, untracked)`, `lostLabel`; `TEXT_TRACK_STATE`; `BOX_PX`,
+`FRESH_S`, `HALF_TICK_S`, `isStale`, `CustodyClass`, `custodyClassOf`, `custodyClass`, `needsMark`; `COVERAGE_FRESH_S`;
+`ageClock`, `altitudeAmplifier`, `trackLabel(…, short)`, `ghostLabel(…, untracked)`, `lostLabel`; `TEXT_TRACK_STATE`; `BOX_PX`,
 `BADGE_PX`, `BADGE_NW`, `BADGE_NE`, `ARCH_BASE_PX`, `HELD_FILL`, `archPoints`, `stationShapes`, `SIDC`, `TrackCellOf`,
-`trackCell({ held, high, mark })`, `ATLAS_SCALE`; `SLOT_MAPS`, `slotBox`, `slotSprites`; `dtg`, `dtgTitle`, `epochParam`;
-`alertLog`, `alertsAt` (with `own`), `alertsNow`, `custodyAt`, `custodyOpenAt`, `forEachLostMark(log, tick, acks, max,
-put)`, `lostCrossed`, `lostRows`, `AlertGo`, `AlertEntry`, `AlertView`, `ExternalEntry`, `Episode` (with `track`); `goTo`;
-`SlotPanel`, `isListPanel`, `TITLES`, `railButtonOf`, `openPanel`, `compactNow`; `custodiansInto`; `TRACK_SHORT`,
-`TRACK_MARK`, `MARK.lost`, `MAX_LOST_MARKS`, `KEY.lost`, `alertTarget`, `GHOST_RELATED`, `GHOST_UNTRACKED`, `countsHidden`;
-`AlertMarks`; `watchAlertToasts`, `AlertToast`, `keepClear` (exported, with `ignore`); `OrderRecord`, `orderCards(…, own)`,
-`inProgress`, `ORDER_CHIP`; `Lane`, `LANES`, `LANE_OF`, `LANE_NAMES`, `laneBox`, `laneAt`, `marksInAppended`; `DR_STYLE`,
-`DeadReckonedBuffers`, `deadReckonedBuffers`, `segmentDistancesInto`, `deadReckonedCount(spans, …)`; `Mixes.evictions`;
-`layerGroups`, `LayerToggle`, `LAYER_DEFAULTS`, `GLOSSARY`. The store's new keys: `epochMs`, `landedFrame`, `orders`,
+`trackCell({ held, high, mark })`, `ATLAS_SCALE`; `SLOT_MAPS`, `slotBox`, `slotSprites`; `dtg`, `dtgTitle(epochMs, tick,
+hz)`, `epochParam`; `alertLog`, `alertsAt` (with `own`), `alertsNow`, `custodyAt`, `custodyOpenAt`, `custodySince(ep,
+until)`, `forEachLostMark(log, tick, acks, max, put)`, `lostCrossed`, `lostRows`, `AlertGo`, `AlertEntry`, `AlertView`,
+`ExternalEntry`, `Episode` (with `track`); `lensName(own)` and `noticeTrackName` (its wrapper); `goTo`; `SlotPanel`,
+`isListPanel`, `TITLES`, `railButtonOf`, `openPanel`, `togglePanel`, `compactNow`, `cardInSlot(selection)`,
+`useAlertBadge`; `custodiansInto`; the scratch's `custodians` and `trackMarks`, `trackCellAt(c, i, held, mark)`;
+`TRACK_SHORT`, `TRACK_MARK`, `MARK.lost`, `MAX_LOST_MARKS`, `KEY.lost`, `alertTarget`, `GHOST_RELATED`, `GHOST_UNTRACKED`,
+`countsHidden`, `LabelState.shownUntracked`; `AlertMarks`; `watchAlertToasts`, `AlertToast`, `keepClear` (exported, with
+`ignore`); `OrderRecord`, `orderCards(…, own)`, `inProgress`, `ORDER_CHIP`, `boxOf`; `Lane`, `LANES`, `LANE_OF`,
+`LANE_NAMES`, `laneBox`, `laneAt`, `marksInAppended`; `DR_STYLE`, `DeadReckonedBuffers`, `deadReckonedBuffers`,
+`segmentDistancesInto`, `deadReckonedCount(spans, …)`; `Mixes.evictions`; `layerGroups`, `LayerToggle`, `LAYER_DEFAULTS`,
+`GLOSSARY`, `LINE_PX.contour`, `[data-glossary]`. The store's new keys: `epochMs`, `landedFrame`, `orders`,
 `alertFocus` (quiet); `acks`, `alertToast`, `layers` (drawn); actions `ackAlert`, `focusAlert`, `showAlertToast`,
 `toggleLayer`. Test ids: `dtg`, `bell`, `alerts-panel`, `alerts-count`, `alert-row` (with `data-key`, `data-level`,
 `data-state`; its controls' `data-role`), `rail-alerts`, `alert-toast`, `alert-toast-announce`, `order-card`,
@@ -5446,10 +5820,12 @@ put)`, `lostCrossed`, `lostRows`, `AlertGo`, `AlertEntry`, `AlertView`, `Externa
 
 **Consumes, in order.** Each task's Consumes are produced by an earlier task or landed at `048b519` (B1–B6), or by the
 fix round SYNC B7 names (Tasks 6, 7, 9 and 13 say where). Task 4's dynamic import, Task 6's `own`, Task 7's `compactNow`
-and Task 8's `keepClear` export are produced where they are first read.
+and Task 8's `keepClear` export are produced where they are first read; so are Task 2's `custodyClassOf` (Task 8's map
+loop), Task 6's `lensName` and `custodySince` (Tasks 8 and 9 name tracks through the one), Task 7's `openPanel`,
+`togglePanel` and `cardInSlot` (Tasks 9, 10 and 13), and Task 9's `boxOf` (Task 10's jumps).
 
 **Review Focus.** Each of its six lines has its test in its owning task: 1 in Tasks 6–8, 2 in Tasks 1, 2, 8 and 14, 3 in
-Tasks 5–13 and 8's smoke, 4 in Task 6, 5 in Tasks 5, 7 and 16, 6 in Tasks 6–10.
+Tasks 5–13 and 8's smoke, 4 in Task 6, 5 in Tasks 5, 7 and 16, 6 in Tasks 6–10 and 13.
 
 **Departures, each argued above** (the controller's to accept, none the owner's): C5 (one custody entry), C7 (the lost
 mark's card is its entry), C8 (no pulse on the canvas), C9 (tracked ghosts under the symbols), C10 (one lane on a short
@@ -5472,10 +5848,11 @@ M1.5b Task 5's concern 4 (the Drones list's guard row, `guard 5 s ago · holding
 left it: the alert rulings shape the queue's rows (Task 7), where a guard is an Attention entry (Task 6), not the list's;
 the row's cut is M1.5d's design review's, which Task 16's carries name.
 
-## Pre-flight findings not applied
+## Pre-flight and scan findings applied differently
 
-None was declined on evidence. Four were applied in another form than the pre-flight proposed, each consistent with its
-evidence:
+None was declined on evidence, from the pre-flight or from the conflict scan run on this plan before Task 1 (every row of
+which is applied, the controller's rulings as settled). Four pre-flight findings were applied in another form than
+proposed, each consistent with its evidence:
 - **M3:** `TITLES` stays in `ListPanel.tsx`, typed `Record<SlotPanel, string>`, rather than moving to `lists.ts` or
   `SlotPanel.tsx`: `Panel.tsx` already imports it from there, so one import changes nothing.
 - **M6:** the stage asks a new `alertTarget` before `clickTarget`, and `clickTarget` returns null for a lost mark, rather
@@ -5485,3 +5862,20 @@ evidence:
   writes it, precedes Task 8's `marks.ts` constant, and `ui/alerts.ts` stays free of the scene's mark layout.
 - **M14:** the lens bar's count reserves its longest text's width with a hidden twin in one grid cell, rather than a
   `min-width` in `ch`, which proportional letters would not hold; the visible View-as legend stays (the controller's ruling).
+
+From the conflict scan, four were applied in another form than proposed, and one finding came up while applying it:
+- **P8 (Task 2):** T025's fixture moves to 12.5 s, not 12.4: `trackSnapshot` and `agoFact` floor the f32 age to 0.1 s, and
+  `Math.fround(12.4)` (12.3999996…) would read `measured 12.3 s ago`; 12.5 is exact in f32.
+- **P38 (Task 7):** `togglePanel` keeps the rail's M1.5b body exactly, the search cleared whenever it opens a panel, and
+  `openPanel` leaves a panel already open alone, its search included, since `setListPanel` clears `listQuery`: a request
+  that opens must be idempotent in what the operator typed too.
+- **D4 (Task 7):** `cardInSlot` moves to `layout.ts` taking the selection (`cardInSlot(selection)`) rather than reading the
+  store: `store.ts` imports `layout.ts` for `focusAlert`, so a store import there would make a cycle.
+- **Task 9 (d):** the scan asked to state that order ids restart at 1 on `setSession`. They do not, by design: an order's id
+  is its pending entry's (`pendingSeq + 1`), and `setSession` resets `pending` but not `pendingSeq` (checked at `e3eb553`),
+  so an old session's late answer, matched by id, never reaches a new session's order. The store test reads the ids
+  relative to the first, and Task 9's text says why.
+- **Found while applying D3 (Task 13):** the number-whole rule for a `T` query (2525's `T39` finds `T039`) also makes `T1`
+  find `T001` and `T01` find `T001`, which SYNC B7's m-5 test (`search.test.ts`) expects not to. Its point, `T1` never
+  finds `T012`, stands; Task 13 updates its two expectations to `[1, 120, 1204]` and `[1, 12, 19]` with its comment, since
+  under ruling 8 `T1` names track 1.
