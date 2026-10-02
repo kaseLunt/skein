@@ -14,7 +14,8 @@ let jumps = 0;
  * Under View as only what the viewed drone knows is selected (`viewedTarget`, from its own view at the tick, asked of the
  * engine once the seek lands), and only the drone itself is named: the station's knowledge stays out of that lens. The
  * drones are named only while the jump's notice still shows, so their labels never outlive the words that explain them,
- * and a later jump, or a seek the operator made since, takes over: this one then selects nothing.
+ * and a later jump, or a seek the operator made since, takes over: this one then selects nothing. A selection the operator
+ * made while it settled stands: the jump then names its drones but selects nothing over it.
  */
 export async function jumpTo(to: number): Promise<void> {
   const s = useStore.getState();
@@ -24,6 +25,8 @@ export async function jumpTo(to: number): Promise<void> {
   const notice = useStore.getState().jumpSeq;
   const target = jumpTarget(s.events, to);
   const jump = ++jumps;
+  // The operator's selections so far: one made while the jump settles stands (review m1).
+  const selections = s.selectSeq;
   // Still this jump's, landed on its tick: otherwise a later jump or seek took over.
   const landed = () => {
     const now = useStore.getState();
@@ -45,6 +48,6 @@ export async function jumpTo(to: number): Promise<void> {
       select = viewedTarget(select, viewed, answer && answer.view.tick === to ? answer.view : null);
     }
   }
-  if (select) now.select(select);
+  if (select && now.selectSeq === selections) now.select(select);
   if (now.jumpSeq === notice) now.nameDrones(drones);
 }

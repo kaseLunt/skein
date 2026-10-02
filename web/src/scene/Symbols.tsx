@@ -15,7 +15,6 @@ import {
 import { sameSelection } from '../state/selection';
 import { type Selection, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
-import { PULSE_MS } from '../ui/rates';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
 import { heightAt } from './coords';
@@ -24,6 +23,7 @@ import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frame
 import { heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
+import { pulsePhase } from './pace';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
 import { spriteMaterial } from './spriteMaterial';
@@ -279,9 +279,7 @@ export function Symbols({ session }: { session: SessionInfo }) {
     const { hover, named } = useStore.getState();
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
     // reduced motion (design §4.12), where the named drones' labels alone show.
-    const t = named ? (frameCache.at - named.at) / PULSE_MS : 1;
-    const phase = t >= 1 || reducedMotion() ? 1 : Math.max(0, t);
-    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, phase);
+    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, pulsePhase(named, frameCache.at, reducedMotion()));
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });

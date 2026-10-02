@@ -200,7 +200,6 @@ describe('writeSymbols', () => {
     // Halfway: 1.4 × the symbol's box, at half strength, in the friendly blue; unrecorded in the marks (no pick, no label).
     expect([w.cell.getX(none), w.size.getX(none), w.alpha.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(BOX_PX * 1.4), 0.5, Math.fround(s.friendly.r)]);
     expect([w.anchor.getX(none), w.anchor.getY(none)]).toEqual([2, 500]);
-    expect(marks.count).toBe(MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES);
     // At its start the ring is the symbol's own size at full strength; every ring drawn is counted, never reset.
     const start = run(0);
     expect([start.size.getX(none), start.alpha.getX(none)]).toEqual([BOX_PX, 1]);
@@ -208,6 +207,19 @@ describe('writeSymbols', () => {
     // A drone the frame does not hold (under View as, any but the viewed one) draws none.
     expect(run(0.5, [3, MAX_DRONES + 5]).finish()).toBe(none + 1);
     expect(run(0.5, []).finish()).toBe(none);
+    // Unrecorded, on a frame far from the marks' capacity, where a recorded ring would show (review m3).
+    const small = newFrameCache();
+    small.droneCount = 2;
+    small.fleetCount = 2;
+    for (let i = 0; i < 2; i++) small.fleet[i * FLEET_STRIDE + FLEET.id] = i + 1;
+    const marked = (phase: number) => {
+      const v = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      v.begin(camera(false), 800, 600);
+      writeSymbols(v, small, s, { x: 0, y: 0, z: 0 }, focusOn(small, null), null, [1, 2], phase);
+      return [v.finish(), marks.count];
+    };
+    const [count1, marks1] = marked(1);
+    expect(marked(0.5)).toEqual([count1 + 2, marks1]);
   });
 
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {

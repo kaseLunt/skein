@@ -169,3 +169,29 @@ test('a jump asked while another lands takes over: the first selects and names n
   expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 8, seq: 1 });
   expect(useStore.getState().named?.drones).toEqual([2, 8]);
 });
+
+test("a selection the operator makes before the jump lands stands: the jump names its drones but selects nothing over it (Task 10 review m1)", async () => {
+  const { t } = transport();
+  const land = t.seek.bind(t);
+  let release = () => {};
+  t.seek = (tick: number) => new Promise<void>((resolve) => (release = () => resolve(land(tick))));
+  useStore.setState({ transport: t });
+  const jumped = jumpTo(400);
+  useStore.getState().select({ kind: 'drone', id: 4 });
+  release();
+  await jumped;
+  expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 4 });
+  expect(useStore.getState().named?.drones).toEqual([12, 3]);
+});
+
+test("under View as an answer for another tick than the jump's is no knowledge of it: the drone itself (Task 10 review m3)", async () => {
+  const { t } = transport([{ id: id(3, 0), confirmed: true }]);
+  const query = t.query.bind(t);
+  t.query = (async (kind: 'view', drone: number) => {
+    const r = (await query(kind, drone)) as DroneViewResult;
+    return { ...r, view: { ...r.view, tick: r.view.tick - 1 } };
+  }) as SimTransport['query'];
+  useStore.setState({ transport: t, lens: 'view', viewDrone: 12 });
+  await jumpTo(400);
+  expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 12 });
+});

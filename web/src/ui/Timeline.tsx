@@ -74,7 +74,7 @@ interface Sampled {
  * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
  * until the seek lands. The slider reads out as that time (C15). An event button with no event to go to is
  * `aria-disabled`, not disabled: a jump to the last event keeps the focus on the button pressed, never dropping it to the
- * page, and a press there says why there is none (F34).
+ * page (F34). Pressed so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
@@ -107,12 +107,12 @@ export function Timeline() {
       <button type="button" onClick={() => (playing ? pause() : play())} aria-label={playing ? 'Pause' : 'Play'} title="Play or pause (Space)">
         {playing ? <PauseIcon /> : <PlayIcon />}
       </button>
-      <button type="button" onClick={() => stepEvent(-1)} aria-disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
+      <button type="button" onClick={() => t.hasPrev && stepEvent(-1)} aria-disabled={!t.hasPrev} aria-label="Previous event" title={t.hasPrev ? 'Previous event ([)' : 'No earlier event'}>
         <PrevIcon />
       </button>
       <button
         type="button"
-        onClick={() => stepEvent(1)}
+        onClick={() => t.hasNext && stepEvent(1)}
         aria-disabled={!t.hasNext}
         aria-label="Next event"
         title={t.hasNext ? 'Next event (])' : noNextEvent(t.horizon, session.durationTicks)}

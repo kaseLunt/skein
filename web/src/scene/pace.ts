@@ -16,6 +16,17 @@ export function pulsing(named: SkeinState['named'], now: number): boolean {
 }
 
 /**
+ * Where a jump's pulse stands at `now`, on the clock `pulsing` reads: 0 at its start, 1 once it ends or with no drone
+ * named, when no ring is drawn (`writeSymbols`); and 1 throughout under reduced motion (`reduced`, design §4.12), where the
+ * named drones' labels alone show.
+ */
+export function pulsePhase(named: SkeinState['named'], now: number, reduced: boolean): number {
+  if (named === null || reduced) return 1;
+  const t = (now - named.at) / PULSE_MS;
+  return t >= 1 ? 1 : Math.max(0, t);
+}
+
+/**
  * Whether the canvas draws another frame after one drawn for the time `now` (`performance.now()`, the display frame's):
  * while the run plays (short of its end, where it moves nothing), while a seek settles (its previews arrive, and its
  * status is chrome the labels keep clear of), while the camera moves (`moving`: a switch between the modes or a fly), until

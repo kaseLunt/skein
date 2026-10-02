@@ -5,7 +5,7 @@ import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SessionInfo } from '../transport/types';
 import { render, requestFrame } from './demand';
 import { PULSE_MS } from '../ui/rates';
-import { QUIET_KEYS, drawnChange, keepRendering, pulsing } from './pace';
+import { QUIET_KEYS, drawnChange, keepRendering, pulsePhase, pulsing } from './pace';
 
 const session = { durationTicks: 12_000 } as SessionInfo;
 const at = (tick: number) => ({ tick }) as Frame;
@@ -43,6 +43,14 @@ describe('rendering on demand: when the canvas keeps drawing frame after frame (
     expect(keepRendering({ ...still, named: { drones: [3], at: 1900 } }, false, 2000)).toBe(true);
     expect(keepRendering({ ...still, named: { drones: [3], at: 2000 - PULSE_MS } }, false, 2000)).toBe(false);
     expect([pulsing(null, 2000), pulsing({ drones: [3], at: 2000 - PULSE_MS + 1 }, 2000)]).toEqual([false, true]);
+  });
+
+  test("a pulse's phase: 0 at its start, 1 once it ends or with none, and 1 throughout under reduced motion, which draws no ring (Task 10 review m3)", () => {
+    const named = { drones: [3], at: 1000 };
+    expect([pulsePhase(named, 1000, false), pulsePhase(named, 1000 + PULSE_MS / 2, false), pulsePhase(named, 1000 + PULSE_MS, false)]).toEqual([0, 0.5, 1]);
+    expect([pulsePhase(named, 2000, false), pulsePhase(null, 1000, false), pulsePhase(named, 1000 + PULSE_MS / 2, true)]).toEqual([1, 1, 1]);
+    // A frame stamped a moment before the names (never, on one clock): the ring's start, not before it.
+    expect(pulsePhase(named, 990, false)).toBe(0);
   });
 
   test('never for a pulse under reduced motion, where it draws nothing (design §4.12): its labels alone show', () => {
