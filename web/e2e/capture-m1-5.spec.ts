@@ -209,7 +209,8 @@ test('@capture b-trails-4x: Valley Watch played at 4× from T+04:50 to T+05:10, 
   while ((await mpp()) > before / 2) {
     const was = await mpp();
     await page.mouse.wheel(0, -100);
-    await expect.poll(mpp).toBeLessThan(was);
+    // Frame-bound: polled 20 s (H8; Task 8 review n-1).
+    await expect.poll(mpp, { timeout: 20_000 }).toBeLessThan(was);
   }
   await page.mouse.move(stage.x + 8, stage.y + stage.height - 8);
   await still(page);
