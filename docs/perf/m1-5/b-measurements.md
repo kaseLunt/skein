@@ -8,7 +8,8 @@ It follows [M1.5a's record](measurements.md) in form.
 - **Measured commit:** `048b519`. The desktop probe ran against `web/dist` built from it with the
   tracked tree clean, so both results record `buildCommit` `048b519`, with no `-dirty`. The probe
   version `m1-5b-1` was committed before that build (`561115e`).
-- **When:** 2026-10-01, from 20:47 to 22:37 PDT (UTC−07:00); the timed runs from 22:29 to 22:36.
+- **When:** 2026-10-01, from 20:47 to 22:37 PDT (UTC−07:00); the timed runs from 22:29 to 22:36; Step 4,
+  after the final review's fixes, from 23:32 to 23:55.
 - **The machine:** the desktop of the M1 release note's "How it was measured": Intel(R) Core(TM)
   Ultra 7 265KF (20 cores), NVIDIA GeForce RTX 5070, Windows 11 Home 10.0.26200, the display at
   359 Hz.
@@ -31,6 +32,9 @@ digests, fractions, bytes.
   - The second smoke run, 21:37: `4be5f2c`, built clean.
   - The timed runs, 22:29–22:36: `048b519`, built clean at 22:28. The commits after `4be5f2c` change
     a CI comment (`c2a88d0`) and the Tracks search's placeholder text (`048b519`).
+  - Step 4, after the final review's fixes, 23:32–23:55: `0594532`, built clean at 23:33. The probe
+    and the WASM tick did not run again; the bundle, the unit and smoke suites, axe and the
+    readability suite did.
 
 ## The interference guard (the desktop's timed runs)
 
@@ -414,3 +418,97 @@ look-ahead's reach when it was sent. Main §9 rule 8 bounds a camera move's dura
 `FLY_MS`, 400 ms, from the frame that begins it. The probe times from the key, so its first frame
 moved 4.89 ms after it (median; the response), and its last frame landed 402.8 ms after it (median;
 405.89 at worst): the move, plus the first frame's start and up to one frame (2.8 ms here).
+
+## Step 4: after the final review's fixes, at `0594532`
+
+The final review's fix round (`5973554` to `0594532`: the card's focus rescue and Footprint
+`aria-disabled`, the toast and refusals under View as, the list after a seek, a rename numbered 0,
+"Meters", the search through `numberName`, the queried drone through `holders.ts`) touches none of
+the probe's paths, so the timings above stand at `048b519` (the controller's ruling). These
+commands ran again on 2026-10-01, at `0594532` with the tracked tree clean.
+
+### The web gates at `0594532`
+`cd web && npx tsc -p tsconfig.json && npx eslint . && npx vitest run`, trimmed to vitest's summary:
+```
+ Test Files  79 passed (79)
+      Tests  690 passed (690)
+```
+682 at `048b519`, and eight new: the focus rescue's rule (`Panel.test.ts`), the toast and a refusal
+across a lens switch (`store.test.ts`), a notice's track under each lens (`viewLens.test.ts`), the
+list's read after a seek and its selected row (`ListPanel.test.ts`, a new file, two), a rename
+numbered 0 (`timelineMath.test.ts`), the search's `T` forms (`search.test.ts`) and `askedHolder`
+(`holders.test.ts`).
+
+### The build and the bundle at `0594532`, 23:33
+`cd web && npm run build` with the tracked tree clean (the docs edits stashed); the build's output,
+trimmed to the lines the note uses:
+```
+dist/assets/skein_wasm_bg-Dj9EKGXp.wasm                   711.95 kB │ gzip: 278.26 kB
+dist/assets/index-fiEQAYxt.css                             26.54 kB │ gzip:   5.88 kB
+dist/assets/ProbePanel-BtINu3AU.js                         24.15 kB │ gzip:   9.70 kB
+dist/assets/index-UFZFtrrd.js                           1,348.84 kB │ gzip: 387.29 kB
+```
+`grep -l 0594532 dist/assets/*.js` finds the commit in the probe's chunk, and `grep -c dirty` counts 0
+in every file. Then:
+```
+$ for f in dist/assets/index-*.js dist/assets/index-*.css; do printf '%s ' "$f"; gzip -c "$f" | wc -c; done
+dist/assets/index-UFZFtrrd.js 382838
+dist/assets/index-fiEQAYxt.css 5843
+$ gzip -c src/wasm/pkg/skein_wasm_bg.wasm | wc -c
+273621
+```
+JS and CSS: 382,838 + 5,843 = **388,681 B**, against 404,732: +295 B over `048b519`'s 388,386 B, and
++301 B over Task 12's 388,380 B at `c2a88d0`. The WASM is unchanged, 273,621 B gzipped.
+
+### The smoke suite at `0594532`, two workers, 23:33:48–23:42:13
+`cd web && npx playwright test --workers=2`, both projects, against that `dist`; trimmed to the tests
+the fixes changed and the summary:
+```
+  ✓  49 [chromium] › e2e\smoke.spec.ts:2668:1 › on a test world with no place on the earth the readout gives the tile’s own metres, and never throws (pre-flight H4) (446ms)
+  ✓  58 [chromium] › e2e\smoke.spec.ts:3122:1 › the cards: … (22.1s)
+  ✓  59 [chromium] › e2e\smoke.spec.ts:3278:1 › lists and instruments: … @heavy (1.3m)
+  ✓  63 [after] › e2e\a11y.spec.ts:61:1 › text contrast meets WCAG AA on the running app: … (30.2s)
+  63 passed (8.4m)
+```
+`the cards` now seeks with Show factors focused and with Center on focused on a track the picture
+does not hold, and expects the card's heading focused each time, then presses `3` on Footprint and
+expects the focus kept there. One worker alone, it took 22.8, 23.1 and 23.8 s (18.8 and 18.9 s
+before). `lists and instruments` counts the frames from each of two seeks' landings to its rows (2
+and 2 in a probe run here; under 8 passes) and checks the selected row in view in a 1600 × 520 list;
+alone, 79.0, 79.8 and 81.2 s.
+
+### Axe at `0594532`: `cd web && npx playwright test e2e/a11y.spec.ts --no-deps`
+Its log in the run above (the counts were the same in its runs alone):
+```
+{"scene":"map","checked":57,"unread":34,"violations":0}
+{"scene":"jump notice","checked":7,"unread":0,"violations":0}
+{"scene":"jump notice","structure":["button-name","aria-allowed-attr","aria-valid-attr-value","aria-allowed-role"],"violations":0}
+{"scene":"drone selected","checked":103,"unread":37,"violations":0}
+{"scene":"drone selected","structure":["definition-list","dlitem","button-name","aria-allowed-attr","aria-valid-attr-value","empty-heading"],"violations":0}
+{"scene":"track selected","checked":98,"unread":35,"violations":0}
+{"scene":"track selected","structure":["definition-list","dlitem","button-name","aria-allowed-attr","aria-valid-attr-value","empty-heading"],"violations":0}
+{"scene":"Tracks list: a row selected, one hovered, a search","checked":41,"unread":0,"violations":0}
+{"scene":"Drones list: a row selected, one hovered","checked":73,"unread":84,"violations":0}
+{"scene":"Areas list","checked":20,"unread":0,"violations":0}
+{"scene":"truth","checked":118,"unread":41,"violations":0}
+{"scene":"keys list","checked":152,"unread":41,"violations":0}
+{"scene":"replay chip","checked":9,"unread":0,"violations":0}
+{"scene":"laptop, card in the list slot","checked":58,"unread":25,"violations":0}
+{"scene":"View as: a drone card, Footprint aria-disabled","checked":40,"unread":1,"violations":0}
+{"scene":"View as: a drone card, Footprint aria-disabled","structure":["button-name","aria-allowed-attr","aria-valid-attr-value"],"violations":0}
+{"scene":"View as: a track card, the drone's own record","checked":22,"unread":0,"violations":0}
+```
+Thirteen states, 0 violations. The new scene, the View-as drone card, checked 40, so its floor is 30;
+its action bar, where Footprint carries `aria-pressed` and `aria-disabled` together, passes the
+structure rules. Alone, the spec took 22.8, 23.3 and 23.25 s.
+
+### The readability suite at `0594532`: `READABILITY=1 npx playwright test --grep @readability --workers=1`, 23:43:01–23:55:11
+Against the same `dist`; trimmed to the summary fields the note uses and the six results:
+```
+{"summary":{"scenes":75,"overlaps":0,"outside":0,"underChrome":0,"minGapPx":2,"closePairs":0,"hiddenHigh":0,"smallestFontPx":12,"fewestFriendlyPx":75, …}}
+{"cardFactsPer100px":{"1600x900 drone":5.084745762711864,"1600x900 track":3.9603960396039604,"1366x768 drone":5.084745762711864,"1366x768 track":3.9603960396039604}, …}
+  6 passed (12.2m)
+```
+The same figures as at Task 12's run: 75 scenes with no overlap, nothing outside the visible stage
+or under the furniture, the fewest friendly pixels round a drone 75, and the cards' 5.08 and 3.96
+facts per 100 px.
