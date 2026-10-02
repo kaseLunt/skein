@@ -257,14 +257,27 @@ pub struct Neighbor {
     pub distance_m: f64,
 }
 
-/// A track's custody against its slots, as the operator view counts it (the web's `custodyClass`, the same rule): unheld
-/// when no custody link reaches it, short with at least one custodian and fewer than its slots, else met. A drone handing
-/// over holds the track (make-before-break) but is no custodian.
+/// A track's custody against its slots, as the operator view counts it (`custody_class`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum CustodyClass {
     Met,
     Short,
     Unheld,
+}
+
+/// The custody class of a track that `custodians` drones hold in custody, that some custody link reaches (`linked`, a
+/// drone handing over included) and that has `slots` slots (the web's `custodyClassOf`, the same rule): unheld when no
+/// link reaches it, short with at least one custodian and fewer than its slots, else met. A drone handing over holds the
+/// track (make-before-break) but is no custodian, as M1.5b's track card counts it (`trackCard.ts`, `handingOnly`: a track
+/// only handovers reach reads as handed over, not short), so such a track is met whatever its slots.
+fn custody_class(custodians: u32, linked: bool, slots: u32) -> CustodyClass {
+    if !linked {
+        CustodyClass::Unheld
+    } else if custodians > 0 && custodians < slots {
+        CustodyClass::Short
+    } else {
+        CustodyClass::Met
+    }
 }
 
 /// A numbered track's conditions at the end of a tick: what the next tick's transition events compare with (C1).
@@ -851,6 +864,10 @@ impl Sim {
             if !has(&id) && !renames.iter().any(|(old, _)| *old == id) {
                 // Every track of the picture before the step has a number and a last measurement.
                 let dropped = ledger.dropped().iter().find(|d| d.id == id);
+                debug_assert!(
+                    dropped.is_some(),
+                    "tick {t}: the ledger did not record {id:?}'s drop"
+                );
                 let number = dropped.map_or(0, |d| d.number);
                 let last_measured = dropped.map_or(
                     LastMeasured {
@@ -988,13 +1005,7 @@ impl Sim {
                 track_priority(intent, &self.mission().areas, custody, t.id, t.est.pos());
             let slots = u32::from(slots);
             let (custodians, linked) = links.get(&t.id).copied().unwrap_or((0, false));
-            let class = if !linked {
-                CustodyClass::Unheld
-            } else if custodians > 0 && custodians < slots {
-                CustodyClass::Short
-            } else {
-                CustodyClass::Met
-            };
+            let class = custody_class(custodians, linked, slots);
             let stale = now.saturating_sub(t.meas_tick) >= stale_ticks;
             out.insert(
                 number,
@@ -2017,11 +2028,18 @@ mod tests {
                         }
                         kinds[3] += 1;
                     }
-                    // The transitions have their own test against the frame layers.
-                    EventKind::CustodyShort { .. }
-                    | EventKind::CustodyMet { .. }
-                    | EventKind::TrackStale { .. }
-                    | EventKind::TrackFresh { .. } => {}
+                    // The transitions have their own test against the frame layers; here, each names a track of the
+                    // picture after the step by the number the station gives it (alert rows name tracks by it).
+                    EventKind::CustodyShort { track, number, .. }
+                    | EventKind::CustodyMet { track, number }
+                    | EventKind::TrackStale { track, number }
+                    | EventKind::TrackFresh { track, number } => {
+                        assert!(
+                            now.contains(&track),
+                            "a transition names {track:?}, not in the picture"
+                        );
+                        assert_eq!(s.state.station.ledger().number(track), Some(number));
+                    }
                     other => panic!("unexpected {other:?}"),
                 }
             }
@@ -2218,49 +2236,94 @@ mod tests {
 
     #[test]
     fn display_events_regenerate_identically_after_a_restore() {
-        // The patrol world (track events) and the custody world (Crossing: custody events and
-        // handoffs, which read the drones' records and the operator picture). Crossing seed 3 is
-        // the first with a handoff after the restore since custodians keep station (OD17a); seed 1
-        // hands off only before it.
+        // The patrol world (track events, unheld tracks and staleness) and the custody world (Crossing: custody events and
+        // handoffs, which read the drones' records and the operator picture, and custody recoveries). Each restores at
+        // tick 600, replayed to the end, and at every tick that emits a transition event, replayed for 15 s, so that the
+        // restored "before" (`conditions`) holds stale and unheld tracks. Every snapshot loads into a sim already run to
+        // the end, a backward seek, whose own conditions must not survive it (C1). Test Ridges seed 3 is the first whose
+        // stale track is measured again; Crossing seed 3 is the first with a handoff after tick 600 since custodians keep
+        // station (OD17a); seed 1 hands off only before it.
+        const END: u64 = 3000;
+        const WINDOW: u64 = 150;
+        let transition = |k: &EventKind| {
+            matches!(
+                k,
+                EventKind::CustodyShort { .. }
+                    | EventKind::CustodyMet { .. }
+                    | EventKind::TrackStale { .. }
+                    | EventKind::TrackFresh { .. }
+            )
+        };
         let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
-        for (world, (make, seed)) in worlds.into_iter().zip([1, 3]).enumerate() {
+        for (world, (make, seed)) in worlds.into_iter().zip([3, 3]).enumerate() {
+            // The straight run: each tick's events, and at each restore point a snapshot and the conditions it ends on.
             let mut a = make(seed);
-            for _ in 0..600 {
+            let mut by_tick = vec![Vec::new()];
+            let mut snaps = Vec::new();
+            for _ in 0..END {
                 a.step();
+                let events = a.drain_events();
+                let t = a.tick();
+                if t == 600 || (t + WINDOW <= END && events.iter().any(|e| transition(&e.kind))) {
+                    snaps.push((t, a.snapshot(), a.conditions.clone()));
+                }
+                by_tick.push(events);
             }
-            a.drain_events();
-            let snap = a.snapshot();
+            let holding = |f: fn(&TrackCondition) -> bool| {
+                (snaps.iter()).filter(|(.., c)| c.values().any(f)).count()
+            };
+            let (stale, unheld) = (
+                holding(|c| c.stale),
+                holding(|c| c.class == CustodyClass::Unheld),
+            );
+            assert!(
+                unheld > 0 && (world == 1 || stale > 0),
+                "world {world}: restore points holding a stale track {stale}, an unheld one {unheld}"
+            );
             let mut b = make(seed);
-            b.load_snapshot(&snap).unwrap();
-            let (mut ea, mut eb) = (Vec::new(), Vec::new());
-            for _ in 0..2400 {
-                a.step();
+            for _ in 0..END {
                 b.step();
-                ea.extend(a.drain_events());
-                eb.extend(b.drain_events());
             }
-            assert!(ea.len() >= 3, "world {world}: {} events", ea.len());
-            if world == 1 {
-                let handoffs = ea
-                    .iter()
-                    .filter(|e| matches!(e.kind, EventKind::Custody { from: Some(_), .. }))
-                    .count();
-                assert!(handoffs > 0, "no handoff after the restore");
+            b.drain_events();
+            for (t, snap, conditions) in snaps.iter().rev() {
+                b.load_snapshot(snap).unwrap();
+                assert_eq!(
+                    &b.conditions, conditions,
+                    "world {world}: the conditions restored at tick {t}"
+                );
+                let to = if *t == 600 { END } else { t + WINDOW };
+                let mut got = Vec::new();
+                while b.tick() < to {
+                    b.step();
+                    got.extend(b.drain_events());
+                }
+                let want = by_tick[*t as usize + 1..=to as usize].concat();
+                assert_eq!(
+                    got, want,
+                    "world {world}: the events after a restore at tick {t}"
+                );
             }
-            // The transition events too: the patrol world's unheld tracks and staleness, the custody world's recoveries.
-            let any = |k: fn(&EventKind) -> bool| ea.iter().any(|e| k(&e.kind));
+            // What the replay from tick 600 covers.
+            let after: Vec<&Event> = by_tick[601..].iter().flatten().collect();
+            assert!(after.len() >= 3, "world {world}: {} events", after.len());
+            let any = |k: fn(&EventKind) -> bool| after.iter().any(|e| k(&e.kind));
             if world == 0 {
+                // The patrol world's unheld tracks and staleness, and a stale track measured again.
                 assert!(
                     any(|k| matches!(k, EventKind::CustodyShort { .. }))
                         && any(|k| matches!(k, EventKind::TrackStale { .. }))
+                        && any(|k| matches!(k, EventKind::TrackFresh { .. }))
                 );
             } else {
+                assert!(
+                    any(|k| matches!(k, EventKind::Custody { from: Some(_), .. })),
+                    "no handoff after the restore"
+                );
                 assert!(
                     any(|k| matches!(k, EventKind::CustodyMet { .. })),
                     "no custody recovered after the restore"
                 );
             }
-            assert_eq!(ea, eb, "world {world}");
         }
     }
 
@@ -2320,67 +2383,124 @@ mod tests {
     }
 
     #[test]
+    fn the_custody_class_counts_custodians_against_slots_and_a_handover_holds_without_counting() {
+        // No custody link at all: unheld, whatever the slots.
+        assert_eq!(custody_class(0, false, 1), CustodyClass::Unheld);
+        assert_eq!(custody_class(0, false, 2), CustodyClass::Unheld);
+        // One custodian and a drone handing over, on two slots: short, since the handover holds but is no custodian.
+        assert_eq!(custody_class(1, true, 2), CustodyClass::Short);
+        // A handover alone holds the track: met, on one slot or two (M1.5b's track card, `handingOnly`).
+        assert_eq!(custody_class(0, true, 1), CustodyClass::Met);
+        assert_eq!(custody_class(0, true, 2), CustodyClass::Met);
+        // Every slot held: met.
+        assert_eq!(custody_class(1, true, 1), CustodyClass::Met);
+        assert_eq!(custody_class(2, true, 2), CustodyClass::Met);
+    }
+
+    #[test]
     fn transition_events_agree_with_the_frame_layers_on_every_tick() {
-        // The web reads a track's custody from the LINK layer and its age from the TRACK layer (`trackState.ts`), and its
-        // alerts from these events: on every tick they must agree, or the map and the queue disagree (Review Focus 2). The
-        // stale test is the web's own predicate on the f32 age, against the engine's count of whole ticks. The patrol
-        // world's seed 3 is the first whose stale track is measured again (seed 1's one stale track drops); Crossing never
-        // goes stale, and gives the custody recoveries.
-        let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
-        let mut seen = [0usize; 4];
+        // The web reads a track's custody from the LINK layer and its age and slots from the TRACK layer (`trackState.ts`),
+        // and its alerts from these events: on every tick they must agree, or the map and the queue disagree (Review Focus
+        // 2). The stale test is the web's own predicate on the f32 age, against the engine's count of whole ticks; a short
+        // event's `held` and `slots` are the LINK layer's custodians and the TRACK layer's slots on its tick. Three worlds:
+        // - the patrol world, seed 3: every track unheld; the first seed whose stale track is measured again (seed 1's one
+        //   stale track drops);
+        // - Crossing, seed 1: one slot a track, custody won and recovered; it never goes stale;
+        // - Crossing, seed 5, with every confirmed track set to high priority: two slots a track, so tracks held by 1 of 2;
+        //   the first seed in which a drone handing over a two-slot track decides its class, so that counting it as a
+        //   custodian fails here (C2).
+        let worlds: [fn(u64) -> Sim; 3] = [sim, custody_sim, custody_sim];
+        // Short and unheld, short with a custodian, met, stale, fresh, and track-ticks a handover's count would change.
+        let mut seen = [0usize; 6];
         let (mut tracks, mut links) = (Vec::new(), Vec::new());
-        for (make, seed) in worlds.into_iter().zip([3, 1]) {
+        for (make, (seed, high)) in worlds.into_iter().zip([(3, false), (1, false), (5, true)]) {
             let mut s = make(seed);
             // Per number, from the events alone: 0 met, 1 short, 2 unheld; and stale.
             let mut from_events: BTreeMap<u32, (u8, bool)> = BTreeMap::new();
             for _ in 0..3000 {
                 s.step();
+                // This tick's short events: number, held and slots.
+                let mut short = Vec::new();
                 for e in s.drain_events() {
                     match e.kind {
-                        EventKind::CustodyShort { number, held, .. } => {
+                        EventKind::TrackConfirmed { track, .. } if high => {
+                            s.apply(OperatorInput::SetTrackPriority { track, high: true })
+                                .unwrap();
+                        }
+                        EventKind::CustodyShort {
+                            number,
+                            held,
+                            slots,
+                            ..
+                        } => {
                             from_events.entry(number).or_default().0 =
                                 if held == 0 { 2 } else { 1 };
-                            seen[0] += 1;
+                            seen[usize::from(held > 0)] += 1;
+                            short.push((number, held, slots));
                         }
                         EventKind::CustodyMet { number, .. } => {
                             from_events.entry(number).or_default().0 = 0;
-                            seen[1] += 1;
+                            seen[2] += 1;
                         }
                         EventKind::TrackStale { number, .. } => {
                             from_events.entry(number).or_default().1 = true;
-                            seen[2] += 1;
+                            seen[3] += 1;
                         }
                         EventKind::TrackFresh { number, .. } => {
                             from_events.entry(number).or_default().1 = false;
-                            seen[3] += 1;
+                            seen[4] += 1;
                         }
                         _ => {}
                     }
                 }
                 s.write_operator_tracks(&mut tracks);
                 s.write_custody_links(&mut links);
+                let mut matched = 0;
                 // TRACK: origin 0, seq 1, age 10, slots 12, number 13. LINK: drone 0, origin 1, seq 2, kind 3 (1: handover).
                 for row in tracks.chunks(TRACK_STRIDE) {
                     let mine: Vec<&[f32]> = links
                         .chunks(LINK_STRIDE)
                         .filter(|l| l[1] == row[0] && l[2] == row[1])
                         .collect();
-                    let custodians = mine.iter().filter(|l| l[3] == 0.0).count() as f32;
-                    let class = if mine.is_empty() {
-                        2
-                    } else if custodians > 0.0 && custodians < row[12] {
-                        1
-                    } else {
-                        0
+                    let custodians = mine.iter().filter(|l| l[3] == 0.0).count() as u32;
+                    let slots = row[12] as u32;
+                    let class_of = |custodians: u32| {
+                        if mine.is_empty() {
+                            2
+                        } else if custodians > 0 && custodians < slots {
+                            1
+                        } else {
+                            0
+                        }
                     };
+                    let class = class_of(custodians);
+                    seen[5] += usize::from(class_of(mine.len() as u32) != class);
                     let stale = f64::from(row[10]) >= TRACK_STALE_S - DT / 2.0;
                     let number = row[13] as u32;
                     let got = from_events.get(&number).copied().unwrap_or((0, false));
                     assert_eq!(got, (class, stale), "tick {} T{number:03}", s.tick());
+                    if let Some(&(_, held, of)) = short.iter().find(|(n, ..)| *n == number) {
+                        assert_eq!(
+                            (held, of),
+                            (custodians, slots),
+                            "tick {} T{number:03}: held of slots",
+                            s.tick()
+                        );
+                        matched += 1;
+                    }
                 }
+                assert_eq!(
+                    matched,
+                    short.len(),
+                    "tick {}: a short event names a track the frame lacks",
+                    s.tick()
+                );
             }
         }
-        assert!(seen.iter().all(|&n| n > 0), "every kind occurs: {seen:?}");
+        assert!(
+            seen.iter().all(|&n| n > 0),
+            "every kind occurs, a short track with a custodian and a class a handover decides among them: {seen:?}"
+        );
     }
 
     #[test]
