@@ -1,7 +1,7 @@
 import type { Selection } from '../state/store';
 import type { DroneView, SimEvent, TrackId } from '../transport/types';
 import { formatClock } from './format';
-import { type NumberAt, numberIndex, numberName, ownName, trackName } from './trackNames';
+import { type NumberAt, numberIndex, ownName, trackName } from './trackNames';
 
 /*
  * The timeline's events (spec §7.5): which events get a mark on the strip and what each stands for,
@@ -133,7 +133,8 @@ export function describe(e: SimEvent, at: NumberAt, own = false): string {
   if ('TrackRenamed' in k) {
     const r = k.TrackRenamed;
     if (own) return `${ownName(r.old)} took the identity ${ownName(r.new)}`;
-    return r.retired === null ? `${numberName(r.number)} took a new identity` : `${numberName(r.retired)} merged into ${numberName(r.number)}`;
+    // Never `T000`: the engine numbers a survivor that has none 0, and such a track reads its own identity (m-3).
+    return r.retired === null ? `${trackName(r.new, r.number)} took a new identity` : `${trackName(r.old, r.retired)} merged into ${trackName(r.new, r.number)}`;
   }
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }

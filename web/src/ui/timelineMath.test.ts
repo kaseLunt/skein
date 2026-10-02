@@ -119,6 +119,15 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     expect(describe(merge, at)).toBe('T044 merged into T039');
   });
 
+  test("a rename whose survivor has no number (the engine's 0) reads its own identity, never T000 (final review m-3)", () => {
+    const at = () => null;
+    const unnumbered: SimEvent = { tick: 720, kind: { TrackRenamed: { old: { origin: 9, seq: 2 }, new: { origin: 1, seq: 2 }, number: 0, retired: null } } };
+    expect(describe(unnumbered, at)).toBe('D1·#2 took a new identity');
+    const merged: SimEvent = { tick: 720, kind: { TrackRenamed: { old: { origin: 9, seq: 2 }, new: { origin: 1, seq: 2 }, number: 0, retired: 44 } } };
+    expect(describe(merged, at)).toBe('T044 merged into D1·#2');
+    expect(describe(unnumbered, at) + describe(merged, at)).not.toMatch(/T000/);
+  });
+
   test('draws only the events appended since the last draw, and everything after a branch or a resize', () => {
     const first = events.slice(0, 3);
     const later = [...first, ...events.slice(3)];
