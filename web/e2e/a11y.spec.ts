@@ -58,12 +58,12 @@ interface Scene {
   structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as track card', async ({ page }) => {
-  // About 22.4 s here alone at its slowest of three (21.2–22.4 s) with its twelve scenes (M1.5b Task 4 added the Tracks
-  // list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's; Task 6 opens the drone card's factors and
-  // checks its structure), more beside the probe (the 'after' project runs both at once when it has two workers); CI, one
-  // worker, runs a test that waits out frames drawn in software about 5.5× slower (`smoke.spec.ts`): 22.4 s × 5.5 × 1.6 =
-  // 198 s, inside the 240 s kept here.
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards', async ({ page }) => {
+  // About 23.3 s here alone at its slowest of three (22.8–23.3 s) with its thirteen scenes (M1.5b Task 4 added the Tracks
+  // list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the final review's fix round the View-as
+  // drone card's; Task 6 opens the drone card's factors and checks its structure), more beside the probe (the 'after'
+  // project runs both at once when it has two workers); CI, one worker, runs a test that waits out frames drawn in software
+  // about 5.5× slower (`smoke.spec.ts`): 23.3 s × 5.5 × 1.6 = 205 s, inside the 240 s kept here.
   test.setTimeout(240_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -233,6 +233,29 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await expect(panel).toHaveAttribute('data-selected', `drone:${id}`);
         await expect(panel).toHaveAttribute('data-slot', 'slot');
         await expect(page.getByTestId('reason')).toBeVisible();
+      },
+    },
+    {
+      // View as on a drone's card (design §5): its own record, its Footprint `aria-disabled` rather than disabled, so a focus
+      // on it stays (the final review's I-1), still shown muted, its pressed and disabled states valid ARIA. The scene before
+      // left the laptop's viewport, so this one sets its own state, checked within the card.
+      name: "View as: a drone card, Footprint aria-disabled",
+      // It checked 40 when added (the final review's fix round): the floor is ten under, as a new scene's is.
+      floor: 30,
+      within: '[data-testid="panel"]',
+      reads: 'panel-lens',
+      structure: { within: '[data-testid="panel"] .card-actions', rules: ['button-name', 'aria-allowed-attr', 'aria-valid-attr-value'] },
+      show: async () => {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.evaluate(async (drone) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          await s.seek(4200);
+          s.select({ kind: 'drone', id: s.curr!.links[drone] });
+          s.setLens('view');
+        }, LINK.drone);
+        await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+        await expect(panel).toHaveAttribute('data-slot', 'right');
+        await expect(page.getByTestId('show-footprint')).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
       },
     },
     {
