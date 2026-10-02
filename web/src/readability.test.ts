@@ -445,8 +445,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const ink = parseHex(tokens[bar[2]]);
     expect(contrast(ink, parseHex(tokens[fill[1]]))).toBeGreaterThanOrEqual(3);
     expect(contrast(ink, panel)).toBeGreaterThanOrEqual(3);
-    // A disabled toggle (the footprint under View as) says nothing of its state: the bar goes with the rest.
-    expect(/\.btn\.quiet:disabled\s*{([^}]*)}/.exec(css)?.[1]).toMatch(/box-shadow:\s*none/);
+    // A disabled toggle says nothing of its state: the bar goes with the rest. Footprint under View as is `aria-disabled`,
+    // so it keeps the focus (the final review's I-1), and one rule styles both.
+    for (const disabled of [/\.btn\.quiet:disabled[^{]*{([^}]*)}/, /\.btn\.quiet\[aria-disabled='true'\]\s*{([^}]*)}/]) expect(disabled.exec(css)?.[1]).toMatch(/box-shadow:\s*none/);
   });
 
   test('the filled button, the one that sends an operator input (F22), stands 3:1 against the panel and the raised ground, its words 4.5:1 on its fill (WCAG 1.4.11, 1.4.3)', () => {
