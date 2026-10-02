@@ -13,7 +13,7 @@ use skein_model::terrain::{Terrain, TerrainError};
 pub const SCENARIO_FORMAT: &str = "skein-scenario-v1";
 /// Longest accepted scenario, seconds.
 pub const MAX_DURATION_S: f64 = 1_000_000.0;
-/// Largest accepted `fleet.count`.
+/// Largest accepted `fleet.count`, every group's drones together (`Fleet::count`).
 pub const MAX_DRONES: u32 = 10_000;
 /// Largest accepted `vehicles.count`.
 pub const MAX_VEHICLES: u32 = 10_000;
@@ -31,7 +31,7 @@ pub struct Scenario {
     pub roads: String,
     pub duration_s: f64,
     pub ground_station: Vec2,
-    pub fleet: FleetSpec,
+    pub fleet: Fleet,
     pub vehicles: VehicleSpec,
     pub patrol: PatrolArea,
     /// Mission areas and their priorities (spec §5.5); none means the whole tile at priority 1.
@@ -107,7 +107,7 @@ impl LinkCut {
     }
 }
 
-/// The decision policy every drone of the fleet runs.
+/// The decision policy every drone of a fleet group runs.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Policy {
@@ -118,6 +118,8 @@ pub enum Policy {
     Custody,
 }
 
+/// One launch group of the fleet (M2 spec §14, D23): `count` drones launched within `launch_radius`
+/// of `launch_center`, each running `policy`'s brain.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FleetSpec {
@@ -126,6 +128,69 @@ pub struct FleetSpec {
     pub launch_radius: f64,
     #[serde(default)]
     pub policy: Policy,
+}
+
+/// The fleet (M2 spec §14, D23): one group, written as an object as every scenario before fleet groups
+/// is, or a list of groups. Drone ids run in group order from 1, and launch draws stay keyed by drone
+/// id. A one-group fleet serializes as the object it was read from, so no digest moves.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(untagged)]
+pub enum Fleet {
+    One(FleetSpec),
+    Groups(Vec<FleetSpec>),
+}
+
+impl<'de> Deserialize<'de> for Fleet {
+    /// An object is one group and an array a list. Read through a JSON value rather than
+    /// `#[serde(untagged)]`, whose only error is "did not match any variant", so a misspelled field
+    /// is still named.
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let v = serde_json::Value::deserialize(d)?;
+        let fleet = if v.is_array() {
+            serde_json::from_value(v).map(Fleet::Groups)
+        } else {
+            serde_json::from_value(v).map(Fleet::One)
+        };
+        fleet.map_err(serde::de::Error::custom)
+    }
+}
+
+impl Fleet {
+    /// The groups, in id order: one for the object form.
+    pub fn groups(&self) -> &[FleetSpec] {
+        match self {
+            Self::One(g) => std::slice::from_ref(g),
+            Self::Groups(v) => v,
+        }
+    }
+
+    /// N, every group's drones. Validation bounds the sum by `MAX_DRONES`; it saturates only on a file
+    /// validation refuses.
+    pub fn count(&self) -> u32 {
+        self.groups()
+            .iter()
+            .fold(0u32, |n, g| n.saturating_add(g.count))
+    }
+
+    /// The 0-based group of drone `id` (ids from 1, in group order); `None` outside the fleet.
+    pub fn group_of(&self, id: NodeId) -> Option<usize> {
+        let mut end = 0u32;
+        for (i, g) in self.groups().iter().enumerate() {
+            end = end.saturating_add(g.count);
+            if (1..=end).contains(&id) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    /// An object-form fleet's one group, to change in place (tests and the CLI's arms).
+    pub fn one_mut(&mut self) -> Option<&mut FleetSpec> {
+        match self {
+            Self::One(g) => Some(g),
+            Self::Groups(_) => None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -183,7 +248,7 @@ impl Scenario {
                 .flat_map(|c| &c.nodes)
                 .all(|&n| (n as usize) < nodes),
             "active_cuts takes fleet.count + 1 = {} nodes, found {nodes}, which drops a cut's node",
-            u64::from(self.fleet.count) + 1
+            u64::from(self.fleet.count()) + 1
         );
         self.link_cuts
             .iter()
@@ -253,17 +318,51 @@ impl ScenarioBundle {
                 s.duration_s
             ));
         }
-        for (label, count, max) in [
-            ("fleet.count", s.fleet.count, MAX_DRONES),
-            ("vehicles.count", s.vehicles.count, MAX_VEHICLES),
-        ] {
-            if count > max {
-                return invalid(format!("{label} must be at most {max}, found {count}"));
+        let groups = s.fleet.groups();
+        if groups.is_empty() {
+            return invalid("fleet must list at least one group".into());
+        }
+        let total: u64 = groups.iter().map(|g| u64::from(g.count)).sum();
+        if total > u64::from(MAX_DRONES) {
+            return invalid(format!(
+                "fleet.count must be at most {MAX_DRONES}, found {total}"
+            ));
+        }
+        // A group's fields are named `fleet.x` in the object form and `fleet[i].x` in a list.
+        let label = |i: usize, field: &str| match s.fleet {
+            Fleet::One(_) => format!("fleet.{field}"),
+            Fleet::Groups(_) => format!("fleet[{i}].{field}"),
+        };
+        for (i, g) in groups.iter().enumerate() {
+            if matches!(s.fleet, Fleet::Groups(_)) && g.count == 0 {
+                return invalid(format!("{} must be at least 1", label(i, "count")));
             }
+            if !self.terrain.contains(g.launch_center) {
+                return invalid(format!(
+                    "{} ({:.0}, {:.0}) is outside the {:.0} × {:.0} m tile",
+                    label(i, "launch_center"),
+                    g.launch_center.e,
+                    g.launch_center.n,
+                    self.terrain.width_m(),
+                    self.terrain.depth_m()
+                ));
+            }
+            if !(g.launch_radius.is_finite() && g.launch_radius >= 0.0) {
+                return invalid(format!(
+                    "{} must be non-negative, found {}",
+                    label(i, "launch_radius"),
+                    g.launch_radius
+                ));
+            }
+        }
+        if s.vehicles.count > MAX_VEHICLES {
+            return invalid(format!(
+                "vehicles.count must be at most {MAX_VEHICLES}, found {}",
+                s.vehicles.count
+            ));
         }
         for (label, p) in [
             ("ground_station", s.ground_station),
-            ("fleet.launch_center", s.fleet.launch_center),
             ("patrol.center", s.patrol.center),
         ] {
             if !self.terrain.contains(p) {
@@ -275,12 +374,6 @@ impl ScenarioBundle {
                     self.terrain.depth_m()
                 ));
             }
-        }
-        if !(s.fleet.launch_radius.is_finite() && s.fleet.launch_radius >= 0.0) {
-            return invalid(format!(
-                "fleet.launch_radius must be non-negative, found {}",
-                s.fleet.launch_radius
-            ));
         }
         if !(s.patrol.radius.is_finite() && s.patrol.radius > 0.0) {
             return invalid(format!(
@@ -318,10 +411,10 @@ impl ScenarioBundle {
         if s.channel.is_ideal() && (s.mast.is_some() || !s.link_cuts.is_empty()) {
             return invalid("mast and link_cuts need \"channel\": \"radio\"".into());
         }
-        if !s.channel.is_ideal() && s.fleet.count > MAX_RADIO_DRONES {
+        if !s.channel.is_ideal() && s.fleet.count() > MAX_RADIO_DRONES {
             return invalid(format!(
                 "the radio channel takes at most {MAX_RADIO_DRONES} drones, found {}",
-                s.fleet.count
+                s.fleet.count()
             ));
         }
         if let Some(m) = s.mast
@@ -349,10 +442,10 @@ impl ScenarioBundle {
             if c.nodes.is_empty() {
                 return invalid(format!("link_cuts[{i}].nodes must not be empty"));
             }
-            if let Some(n) = c.nodes.iter().find(|&&n| n > s.fleet.count) {
+            if let Some(n) = c.nodes.iter().find(|&&n| n > s.fleet.count()) {
                 return invalid(format!(
                     "link_cuts[{i}].nodes names node {n}, but the fleet has {} drones",
-                    s.fleet.count
+                    s.fleet.count()
                 ));
             }
             if !(c.from_s.is_finite() && c.to_s.is_finite() && 0.0 <= c.from_s && c.from_s < c.to_s)
@@ -565,12 +658,14 @@ mod tests {
         (b.scenario.link_cuts, b.scenario.mast) = (Vec::new(), mast(90.0, f64::NAN));
         assert!(b.validate().unwrap_err().to_string().contains("mast needs"));
         // The radio channel's fleet bound; the ideal channel keeps MAX_DRONES.
-        assert!(radio(|s| s.fleet.count = MAX_RADIO_DRONES).is_ok());
+        assert!(radio(|s| s.fleet.one_mut().unwrap().count = MAX_RADIO_DRONES).is_ok());
         assert!(
-            msg(radio(|s| s.fleet.count = MAX_RADIO_DRONES + 1))
-                .contains("the radio channel takes at most 1000 drones, found 1001")
+            msg(radio(
+                |s| s.fleet.one_mut().unwrap().count = MAX_RADIO_DRONES + 1
+            ))
+            .contains("the radio channel takes at most 1000 drones, found 1001")
         );
-        assert!(with(|s| s.fleet.count = MAX_RADIO_DRONES + 1).is_ok());
+        assert!(with(|s| s.fleet.one_mut().unwrap().count = MAX_RADIO_DRONES + 1).is_ok());
         // The mast and the cuts refuse unknown and missing fields.
         let f = test_ridges_files();
         let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
@@ -600,7 +695,7 @@ mod tests {
     fn test_world_files_form_a_valid_bundle() {
         let b = with(|_| {}).unwrap();
         assert_eq!(b.terrain.name(), "test-ridges");
-        assert_eq!(b.scenario.fleet.count, 8);
+        assert_eq!(b.scenario.fleet.count(), 8);
         assert_eq!(b.duration_ticks(), 6000);
         assert!(!b.roads.is_empty());
     }
@@ -617,7 +712,7 @@ mod tests {
     fn rejects_bad_values() {
         assert!(with(|s| s.duration_s = 0.0).is_err());
         assert!(with(|s| s.patrol.radius = -1.0).is_err());
-        assert!(with(|s| s.fleet.launch_radius = f64::NAN).is_err());
+        assert!(with(|s| s.fleet.one_mut().unwrap().launch_radius = f64::NAN).is_err());
         assert!(with(|s| s.format = "other".into()).is_err());
         let err = with(|s| s.drone.min_agl = 500.0).unwrap_err();
         assert!(err.to_string().contains("min_agl"), "{err}");
@@ -703,12 +798,12 @@ mod tests {
         let mut v: serde_json::Value = serde_json::from_str(&f.scenario_json).unwrap();
         v["fleet"].as_object_mut().unwrap().remove("policy");
         assert_eq!(
-            Scenario::from_json(&v.to_string()).unwrap().fleet.policy,
+            Scenario::from_json(&v.to_string()).unwrap().fleet.groups()[0].policy,
             Policy::Patrol
         );
         v["fleet"]["policy"] = serde_json::json!("custody");
         assert_eq!(
-            Scenario::from_json(&v.to_string()).unwrap().fleet.policy,
+            Scenario::from_json(&v.to_string()).unwrap().fleet.groups()[0].policy,
             Policy::Custody
         );
         v["fleet"]["policy"] = serde_json::json!("auction");
@@ -724,8 +819,8 @@ mod tests {
                 .contains("duration_s must be at most 1000000"),
             "{err}"
         );
-        assert!(with(|s| s.fleet.count = 10_000).is_ok());
-        let err = with(|s| s.fleet.count = 10_001).unwrap_err();
+        assert!(with(|s| s.fleet.one_mut().unwrap().count = 10_000).is_ok());
+        let err = with(|s| s.fleet.one_mut().unwrap().count = 10_001).unwrap_err();
         assert!(
             err.to_string()
                 .contains("fleet.count must be at most 10000"),
@@ -772,6 +867,101 @@ mod tests {
         assert!(
             ScenarioBundle::from_parts(&unknown, &f.terrain_header_json, &f.heights, &f.roads_json)
                 .is_err()
+        );
+    }
+
+    #[test]
+    fn a_one_group_fleet_reads_and_writes_as_the_object_it_always_was() {
+        let json = r#"{"count":3,"launch_center":{"e":10.0,"n":20.0},"launch_radius":5.0,"policy":"custody"}"#;
+        let fleet: Fleet = serde_json::from_str(json).unwrap();
+        assert!(matches!(fleet, Fleet::One(ref g) if g.count == 3));
+        let back = serde_json::to_value(&fleet).unwrap();
+        assert_eq!(
+            back,
+            serde_json::from_str::<serde_json::Value>(json).unwrap()
+        );
+        // A misspelled field is still named, in either form.
+        let typo = r#"{"count":3,"launch_centre":{"e":10.0,"n":20.0},"launch_radius":5.0}"#;
+        let err = serde_json::from_str::<Fleet>(typo).unwrap_err().to_string();
+        assert!(err.contains("launch_centre"), "{err}");
+        let err = serde_json::from_str::<Fleet>(&format!("[{typo}]"))
+            .unwrap_err()
+            .to_string();
+        assert!(err.contains("launch_centre"), "{err}");
+    }
+
+    #[test]
+    fn a_fleet_of_groups_numbers_its_drones_in_group_order() {
+        let fleet: Fleet = serde_json::from_str(
+            r#"[{"count":2,"launch_center":{"e":100.0,"n":100.0},"launch_radius":0.0,"policy":"custody"},
+                {"count":3,"launch_center":{"e":900.0,"n":900.0},"launch_radius":0.0}]"#,
+        )
+        .unwrap();
+        assert_eq!(fleet.count(), 5);
+        let groups: Vec<Option<usize>> = (0..=6).map(|id| fleet.group_of(id)).collect();
+        assert_eq!(
+            groups,
+            [None, Some(0), Some(0), Some(1), Some(1), Some(1), None]
+        );
+        assert_eq!(
+            fleet.groups()[1].policy,
+            Policy::Patrol,
+            "the policy defaults per group"
+        );
+    }
+
+    #[test]
+    fn fleet_groups_are_validated_one_by_one() {
+        let group = |count: u32, e: f64| FleetSpec {
+            count,
+            launch_center: Vec2::new(e, 500.0),
+            launch_radius: 0.0,
+            policy: Policy::Patrol,
+        };
+        let err = |edit: Fleet| with(|s| s.fleet = edit).unwrap_err().to_string();
+        assert_eq!(
+            err(Fleet::Groups(vec![])),
+            "invalid scenario: fleet must list at least one group"
+        );
+        assert_eq!(
+            err(Fleet::Groups(vec![group(2, 500.0), group(0, 500.0)])),
+            "invalid scenario: fleet[1].count must be at least 1"
+        );
+        assert!(
+            err(Fleet::Groups(vec![group(2, 500.0), group(1, -50.0)]))
+                .contains("fleet[1].launch_center")
+        );
+        assert!(
+            err(Fleet::Groups(vec![
+                group(MAX_DRONES, 500.0),
+                group(1, 500.0)
+            ]))
+            .contains("fleet.count")
+        );
+        assert!(with(|s| s.fleet = Fleet::Groups(vec![group(2, 500.0), group(1, 600.0)])).is_ok());
+        // Each group's radius is checked as its center is. The object form keeps its names, `fleet.x`,
+        // and accepts what it accepted before fleet groups, an empty fleet included. (-1, not NaN:
+        // `with` writes the scenario as JSON, where NaN is null and fails to parse, not to validate.)
+        let negative = FleetSpec {
+            launch_radius: -1.0,
+            ..group(1, 500.0)
+        };
+        assert!(
+            err(Fleet::Groups(vec![group(2, 500.0), negative])).contains("fleet[1].launch_radius")
+        );
+        let one = |edit: fn(&mut FleetSpec)| with(|s| edit(s.fleet.one_mut().unwrap()));
+        let named = |edit: fn(&mut FleetSpec)| one(edit).unwrap_err().to_string();
+        assert!(
+            named(|g| g.launch_center = Vec2::new(-50.0, 500.0))
+                .starts_with("invalid scenario: fleet.launch_center (-50, 500) is outside")
+        );
+        assert_eq!(
+            named(|g| g.launch_radius = -1.0),
+            "invalid scenario: fleet.launch_radius must be non-negative, found -1"
+        );
+        assert!(
+            one(|g| g.count = 0).is_ok(),
+            "an empty one-group fleet passes, as before"
         );
     }
 }

@@ -3,7 +3,9 @@ use skein_cli::{
     check_custody, custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs,
     ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
-use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
+use skein_engine::scenario::{
+    ChannelKind, Fleet, FleetSpec, LinkCut, MastSpec, Scenario, ScenarioBundle,
+};
 use skein_engine::testworld::{
     crossing_bundle, radio_crossing_bundle, ridge_handoff_bundle, straight_road_bundle,
     test_ridges_bundle,
@@ -234,7 +236,7 @@ fn the_bench_times_the_ticks_after_an_untimed_warm_up() {
     let b = test_ridges_bundle();
     // A clock that reads the sim's tick as its time, in ms: the timer opens after the 30 warm-up
     // ticks and closes after the 20 timed ones, so it measures exactly 20, 1 ms (1,000 µs) a tick.
-    let r = bench_steps_on(&b, None, 1, 30, 20, |tick| tick as f64);
+    let r = bench_steps_on(&b, None, 1, 30, 20, |tick| tick as f64).unwrap();
     assert_eq!(
         (
             r.warm_up_ticks,
@@ -253,14 +255,37 @@ fn the_bench_times_the_ticks_after_an_untimed_warm_up() {
             .final_digest
     };
     assert_eq!(r.final_digest, after(50));
-    let cold = bench_steps_on(&b, None, 1, 0, 20, |tick| tick as f64);
+    let cold = bench_steps_on(&b, None, 1, 0, 20, |tick| tick as f64).unwrap();
     assert_eq!(
         (cold.warm_up_ticks, cold.total_ms, cold.final_digest),
         (0, 20.0, after(20))
     );
     // The wall clock, and the scale probe's fleet override.
-    let wall = bench_steps(&b, Some(12), 1, 0, 1);
+    let wall = bench_steps(&b, Some(12), 1, 0, 1).unwrap();
     assert!(wall.drones == 12 && wall.total_ms >= 0.0, "{wall:?}");
+}
+
+#[test]
+fn bench_drones_refuses_a_fleet_of_groups() {
+    let mut b = test_ridges_bundle();
+    let g = b.scenario.fleet.groups()[0].clone();
+    b.scenario.fleet = Fleet::Groups(vec![
+        FleetSpec {
+            count: 2,
+            ..g.clone()
+        },
+        FleetSpec { count: 3, ..g },
+    ]);
+    let err = bench_steps_on(&b, Some(12), 1, 0, 1, |tick| tick as f64).unwrap_err();
+    assert!(
+        err.0.contains("bench --drones needs a one-group fleet"),
+        "{}",
+        err.0
+    );
+    assert!(
+        bench_steps_on(&b, None, 1, 0, 1, |tick| tick as f64).is_ok(),
+        "without --drones the groups run as written"
+    );
 }
 
 #[test]
@@ -832,7 +857,7 @@ fn the_mast_and_cut_arms_each_leave_the_other_section_and_the_radio() {
     );
     // An arm is validated as a loaded scenario is: the radio takes at most 1,000 drones.
     let mut big = test_ridges_bundle();
-    big.scenario.fleet.count = 1001;
+    big.scenario.fleet.one_mut().unwrap().count = 1001;
     let radio = Arm {
         channel_radio: true,
         ..Arm::default()

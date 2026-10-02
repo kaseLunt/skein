@@ -420,13 +420,18 @@ impl Sim {
             bundle.terrain.depth_m(),
             sc.search.cell_m,
         );
-        let drones: Vec<DroneSlot> = (1..=sc.fleet.count)
+        let drones: Vec<DroneSlot> = (1..=sc.fleet.count())
             .map(|id| {
+                // Each id from 1 to N has a group: `Fleet::group_of` sums the counts as `count` does.
+                let g = &sc.fleet.groups()[sc
+                    .fleet
+                    .group_of(id)
+                    .expect("ids 1..=N run over the groups")];
                 let key = u64::from(id);
                 let a = rng::unit(rng::draw(seed, Stream::DroneLaunch, key, 0, 0));
                 let b = rng::unit(rng::draw(seed, Stream::DroneLaunch, key, 0, 1));
-                let offset = Vec2::from_heading(TAU * b) * (sc.fleet.launch_radius * a.sqrt());
-                let p = bundle.terrain.clamp(sc.fleet.launch_center + offset);
+                let offset = Vec2::from_heading(TAU * b) * (g.launch_radius * a.sqrt());
+                let p = bundle.terrain.clamp(g.launch_center + offset);
                 let pos = p.with_up(bundle.terrain.height_at(p) + sc.drone.search_agl);
                 DroneSlot {
                     id,
@@ -434,7 +439,7 @@ impl Sim {
                         pos,
                         vel: Vec3::ZERO,
                     },
-                    brain: match sc.fleet.policy {
+                    brain: match g.policy {
                         Policy::Patrol => DroneBrain::Patrol(PatrolBrain::new(sc.patrol)),
                         Policy::Custody => DroneBrain::Custody(CustodyBrain::new(&grid)),
                     },
@@ -557,7 +562,7 @@ impl Sim {
     pub fn station_contact(&self) -> impl Iterator<Item = DroneContact> + '_ {
         fleet_contact(
             self.station_fleet(),
-            self.bundle.scenario.fleet.count,
+            self.bundle.scenario.fleet.count(),
             self.tick(),
             self.contact_ticks(),
         )
@@ -839,7 +844,7 @@ impl Sim {
         // The station's contact with each drone, by its own rule (M2 spec §7.2), as of this tick.
         self.heartbeat_ages.clear();
         let mut heard = 0;
-        for c in fleet_contact(st.station.fleet(), sc.fleet.count, t, contact) {
+        for c in fleet_contact(st.station.fleet(), sc.fleet.count(), t, contact) {
             heard += u64::from(c.heard);
             self.heartbeat_ages.push(c.age);
         }
@@ -1157,7 +1162,7 @@ impl Sim {
         postcard::to_allocvec(&SnapshotRef {
             format: SNAPSHOT_FORMAT,
             scenario: &sc.name,
-            drones: sc.fleet.count,
+            drones: sc.fleet.count(),
             vehicles: sc.vehicles.count,
             coverage: &snapshot::encode(&grids),
             state: &state,
@@ -1184,27 +1189,27 @@ impl Sim {
                 head.drones,
                 head.vehicles,
                 sc.name,
-                sc.fleet.count,
+                sc.fleet.count(),
                 sc.vehicles.count
             ))
         };
         if head.scenario != sc.name
-            || head.drones != sc.fleet.count
+            || head.drones != sc.fleet.count()
             || head.vehicles != sc.vehicles.count
         {
             return Err(foreign());
         }
         let body: SnapshotBody = postcard::from_bytes(rest).map_err(unreadable)?;
-        if body.state.drones.len() != sc.fleet.count as usize
+        if body.state.drones.len() != sc.fleet.count() as usize
             || body.state.vehicles.len() != sc.vehicles.count as usize
         {
             return Err(foreign());
         }
-        if body.state.next_seq.len() != sc.fleet.count as usize + 1 {
+        if body.state.next_seq.len() != sc.fleet.count() as usize + 1 {
             return Err(SimError::Snapshot(format!(
                 "corrupt state: {} sequence counters for {} nodes",
                 body.state.next_seq.len(),
-                sc.fleet.count + 1
+                sc.fleet.count() + 1
             )));
         }
         // A world's ideal and radio arms share its name and sizes, so the header passes either.
@@ -1219,7 +1224,7 @@ impl Sim {
                     "snapshot is for another channel: ideal, not radio".into(),
                 ));
             }
-            Some(c) if !c.links().fits(sc.fleet.count as usize + 1) => {
+            Some(c) if !c.links().fits(sc.fleet.count() as usize + 1) => {
                 return Err(SimError::Snapshot(
                     "corrupt state: the link cache does not fit the fleet".into(),
                 ));
@@ -1310,7 +1315,7 @@ mod tests {
     use super::*;
     use crate::evaluator::Churn;
     use crate::frame::{LINK_STRIDE, TRACK_STRIDE};
-    use crate::scenario::{LinkCut, MastSpec};
+    use crate::scenario::{Fleet, FleetSpec, LinkCut, MastSpec};
     use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
     use skein_autonomy::station::Contact;
@@ -2189,7 +2194,7 @@ mod tests {
         // report and merges it into T1.5 in the same step, so the timeline renames an identity
         // the operator never saw. Seeds 7 and 18 did so before (M2a Task 2's report).
         let mut bundle = crate::testworld::crossing_bundle();
-        bundle.scenario.fleet.count = 1;
+        bundle.scenario.fleet.one_mut().unwrap().count = 1;
         let mut s = Sim::new(Arc::new(bundle), 2);
         let (kinds, handoffs) = tally_events(&mut s, 3000);
         assert!(kinds[3] > 0, "the lone drone never won a slot: {kinds:?}");
@@ -2985,7 +2990,7 @@ mod tests {
             postcard::to_allocvec(&SnapshotRef {
                 format: SNAPSHOT_FORMAT,
                 scenario: &sc.name,
-                drones: sc.fleet.count,
+                drones: sc.fleet.count(),
                 vehicles: sc.vehicles.count,
                 coverage: &coverage,
                 state,
@@ -3560,7 +3565,7 @@ mod tests {
         let bytes = postcard::to_allocvec(&SnapshotRef {
             format: SNAPSHOT_FORMAT,
             scenario: &sc.name,
-            drones: sc.fleet.count,
+            drones: sc.fleet.count(),
             vehicles: sc.vehicles.count,
             coverage: &[],
             state: &state,
@@ -3647,7 +3652,7 @@ mod tests {
         // With one drone, no slot ever changes hands: nothing else can bid for the slots this
         // drone holds, so `custody_transfers` stays 0 over a run of a few thousand ticks.
         let mut lone = crate::testworld::crossing_bundle();
-        lone.scenario.fleet.count = 1;
+        lone.scenario.fleet.one_mut().unwrap().count = 1;
         let mut solo = Sim::new(Arc::new(lone), 1);
         let mut held = 0;
         for _ in 0..3000 {
@@ -3677,7 +3682,7 @@ mod tests {
             Err(SimError::Snapshot(_))
         ));
         let mut other = (*s.bundle()).clone();
-        other.scenario.fleet.count = 3;
+        other.scenario.fleet.one_mut().unwrap().count = 3;
         let foreign = Sim::new(Arc::new(other), 1).snapshot();
         let err = s.load_snapshot(&foreign).unwrap_err();
         assert!(err.to_string().contains("3 drones"), "{err}");
@@ -3692,14 +3697,14 @@ mod tests {
         }
         assert!(s.state.next_seq.iter().all(|&n| n > 0), "every node sent");
         let sc = &s.bundle().scenario;
-        let nodes = sc.fleet.count as usize + 1;
+        let nodes = sc.fleet.count() as usize + 1;
         let with_counters = |len: usize| {
             let mut state = s.state.clone();
             state.next_seq.resize(len, 7);
             postcard::to_allocvec(&SnapshotRef {
                 format: SNAPSHOT_FORMAT,
                 scenario: &sc.name,
-                drones: sc.fleet.count,
+                drones: sc.fleet.count(),
                 vehicles: sc.vehicles.count,
                 coverage: &[],
                 state: &state,
@@ -3738,7 +3743,7 @@ mod tests {
         let old = postcard::to_allocvec(&Format4 {
             format: 4,
             scenario: &sc.name,
-            drones: sc.fleet.count,
+            drones: sc.fleet.count(),
             vehicles: sc.vehicles.count,
             state: &s.state,
         })
@@ -3891,5 +3896,75 @@ mod tests {
         let c = s.evaluation().churn;
         assert_eq!(c, replay_churn(&events, true).summary(held_ticks(&s), DT));
         assert_eq!((c.transfers, c.rapid, c.sub_second), (2, 1, 1), "{c:?}");
+    }
+
+    #[test]
+    fn fleet_groups_launch_from_their_own_area_with_their_own_brain_and_keep_draws_by_id() {
+        let one = test_ridges_bundle();
+        let g = one.scenario.fleet.groups()[0].clone();
+        // The same fleet split in two, same launch area and policy: the same launches and the same run.
+        let mut split = one.clone();
+        split.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: 2,
+                ..g.clone()
+            },
+            FleetSpec {
+                count: g.count - 2,
+                ..g.clone()
+            },
+        ]);
+        let (mut a, mut b) = (
+            Sim::new(Arc::new(one.clone()), 7),
+            Sim::new(Arc::new(split), 7),
+        );
+        for _ in 0..300 {
+            a.step();
+            b.step();
+        }
+        assert_eq!(
+            a.digest(),
+            b.digest(),
+            "launch draws stay keyed by drone id"
+        );
+        // Test Ridges flies `Policy::Patrol`, so the first group is given custody: each drone must run its own group's
+        // brain. The second group, on patrol, launches with no radius at its own center, 721 m from the first group's
+        // and well outside its 200 m: its drone starts exactly there, and the first group's drones start within their
+        // own group's radius of their own center.
+        assert_eq!(g.policy, Policy::Patrol, "the world this test changes");
+        let there = g.launch_center + Vec2::new(600.0, -400.0);
+        let mut two = one;
+        two.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: 2,
+                policy: Policy::Custody,
+                ..g.clone()
+            },
+            FleetSpec {
+                count: 1,
+                launch_center: there,
+                launch_radius: 0.0,
+                policy: Policy::Patrol,
+            },
+        ]);
+        let sim = Sim::new(Arc::new(two), 7);
+        let third = &sim.drones()[2];
+        assert_eq!((third.id, third.kin.pos.horiz()), (3, there));
+        assert!(
+            sim.drones()[..2]
+                .iter()
+                .all(|d| (d.kin.pos.horiz() - g.launch_center).norm() <= g.launch_radius),
+            "drones 1–2: group 1's launch area"
+        );
+        assert!(
+            sim.drones()[..2]
+                .iter()
+                .all(|d| matches!(d.brain, DroneBrain::Custody(_))),
+            "drones 1–2: group 1's custody"
+        );
+        assert!(
+            matches!(third.brain, DroneBrain::Patrol(_)),
+            "drone 3: group 2's patrol"
+        );
     }
 }

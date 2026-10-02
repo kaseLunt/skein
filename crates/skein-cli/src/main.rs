@@ -188,7 +188,7 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 flags.number("seed", 1u64)?,
                 flags.number("warm-up", 0u64)?,
                 flags.number("ticks", 1000u64)?,
-            );
+            )?;
             emit(to_json(&result), None)
         }
         "bench-los" => {

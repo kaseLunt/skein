@@ -358,7 +358,7 @@ impl Sim {
             .unwrap_or(0);
         out.extend_from_slice(&[
             heard as f32,
-            sc.fleet.count as f32,
+            sc.fleet.count() as f32,
             groups as f32,
             (longest as f64 * DT) as f32,
             sc.antenna_m(now) as f32,

@@ -543,7 +543,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         let (from, to) = (tick_of(c.from_s), tick_of(c.to_s));
         let before = cut_drones.len();
         cut_drones.extend(
-            (1..=sc.fleet.count)
+            (1..=sc.fleet.count())
                 .filter(|&id| separates(c, id))
                 .map(|id| CutDrone { from, to, id }),
         );
@@ -581,7 +581,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
         return refuse("a seed".into());
     }
     let warm_up = contact + HEARTBEAT_PERIOD_TICKS;
-    let drones = sc.fleet.count as usize;
+    let drones = sc.fleet.count() as usize;
     let list: Vec<u64> = (1..=seeds).collect();
     let tallies = per_seed(&list, |seed| {
         let mut sim = Sim::new(Arc::clone(bundle), seed);
@@ -594,7 +594,7 @@ pub fn check_contact(bundle: &Arc<ScenarioBundle>, seeds: u64) -> Result<Contact
             silent.extend(sim.station_contact().map(|c| !c.heard));
             cut.clear();
             cut.extend(
-                (1..=sc.fleet.count)
+                (1..=sc.fleet.count())
                     .map(|id| sc.link_cuts.iter().any(|c| c.active(t) && separates(c, id))),
             );
             tally.observe(t, &cut_drones, &silent, &cut, warm_up);
@@ -874,15 +874,16 @@ pub struct StepBench {
 }
 
 /// Time `ticks` steps after `warm_up` untimed ones, optionally overriding the fleet size (the scale
-/// probe). The warm-up lets the timed window start past the launch, when the drones still fly within
-/// one hop of each other and a delivery tree is a single layer.
+/// probe), which only a one-group fleet takes: a fleet of groups is refused. The warm-up lets the
+/// timed window start past the launch, when the drones still fly within one hop of each other and a
+/// delivery tree is a single layer.
 pub fn bench_steps(
     bundle: &ScenarioBundle,
     drones: Option<u32>,
     seed: u64,
     warm_up: u64,
     ticks: u64,
-) -> StepBench {
+) -> Result<StepBench, CliError> {
     let base = now();
     bench_steps_on(bundle, drones, seed, warm_up, ticks, |_| {
         base.elapsed().as_secs_f64() * 1000.0
@@ -898,14 +899,17 @@ pub fn bench_steps_on(
     warm_up: u64,
     ticks: u64,
     mut clock: impl FnMut(u64) -> f64,
-) -> StepBench {
+) -> Result<StepBench, CliError> {
     let mut b = bundle.clone();
     if let Some(n) = drones {
-        b.scenario.fleet.count = n;
+        let Some(g) = b.scenario.fleet.one_mut() else {
+            return Err(CliError("bench --drones needs a one-group fleet".into()));
+        };
+        g.count = n;
     }
     let (scenario, count, vehicles) = (
         b.scenario.name.clone(),
-        b.scenario.fleet.count,
+        b.scenario.fleet.count(),
         b.scenario.vehicles.count,
     );
     let mut sim = Sim::new(Arc::new(b), seed);
@@ -917,7 +921,7 @@ pub fn bench_steps_on(
         sim.step();
     }
     let total_ms = clock(sim.tick()) - start;
-    StepBench {
+    Ok(StepBench {
         scenario,
         drones: count,
         vehicles,
@@ -926,7 +930,7 @@ pub fn bench_steps_on(
         total_ms,
         mean_tick_us: total_ms * 1000.0 / ticks as f64,
         final_digest: sim.digest_hex(),
-    }
+    })
 }
 
 #[derive(Debug, Serialize)]

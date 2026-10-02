@@ -66,6 +66,14 @@ export interface RoadsFile {
   edges: { a: number; b: number; class: RoadClass; points: [number, number][] }[];
 }
 
+/** One launch group of the fleet (M2 spec §14, D23). */
+export interface FleetGroupFile {
+  count: number;
+  launch_center: Vec2;
+  launch_radius: number;
+  policy?: 'patrol' | 'custody';
+}
+
 export interface ScenarioFile {
   format: string;
   name: string;
@@ -73,7 +81,8 @@ export interface ScenarioFile {
   roads: string;
   duration_s: number;
   ground_station: Vec2;
-  fleet: { count: number; launch_center: Vec2; launch_radius: number };
+  /** One group as an object, or a list. */
+  fleet: FleetGroupFile | FleetGroupFile[];
   vehicles: { count: number };
   patrol: PatrolArea;
   /** Mission areas and their priorities; absent means the whole tile at priority 1. */
