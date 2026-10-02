@@ -816,7 +816,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
         tier: layer.dataset.tier,
         // Named by station number (F38): `T039`.
         tracks: texts.filter((t) => /^T\d{3,}/.test(t)).length,
-        badges: texts.filter((t) => /searching|custody/.test(t)).length,
+        badges: texts.filter((t) => /SEARCHING|CUSTODY/.test(t)).length,
         ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
         alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
@@ -854,8 +854,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
     await page.keyboard.press('1');
   }
   // The alert check is not vacuous: these scenes put alerts on screen, each with its label.
-  expect(alerts.some((t) => t.includes('unheld'))).toBe(true);
-  expect(alerts.some((t) => t.includes('handover'))).toBe(true);
+  expect(alerts.some((t) => t.includes('UNHELD'))).toBe(true);
+  expect(alerts.some((t) => t.includes('HANDOVER'))).toBe(true);
 
   // Select the first custodian at tick 3,100: at the middle tier its label carries the altitude figure.
   await at(3100);
@@ -868,7 +868,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   await page.waitForTimeout(300);
   const selected = await labels();
   expect(selected.tier).toBe('mid');
-  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
+  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 M AGL$/)]);
   expect(selected.overlaps).toBe(0);
   expect(selected.close).toBe(0);
   expect(selected.hiddenHigh).toBe('0');
@@ -1552,7 +1552,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual(handoff!.drones);
   // Labeled at the far tier, and only they: every other drone stands in a badge.
   // Each with its altitude, as a selected drone at every tier; the one handing over says so.
-  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(handover · )?\\d+ m$`), poll);
+  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(HANDOVER · )?\\d+ M AGL$`), poll);
   await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
   // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
   // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
@@ -2926,7 +2926,7 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
     await expect.poll(() => framesDrawn(page), FRAME_WAIT).toBeGreaterThan(f);
     return labels();
   };
-  // At tick 100 the badge by the ground station reads 5 searching; at 200, under the same key, 3 searching (measured).
+  // At tick 100 the badge by the ground station reads 5 SEARCHING; at 200, under the same key, 3 SEARCHING (measured).
   const at100 = await settledAt(100);
   const at200 = await settledAt(200);
   const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);

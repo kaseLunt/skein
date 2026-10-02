@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RING_FADE_M } from './contextRing';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, FRESH_S } from './palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
 
 /**
@@ -9,6 +9,11 @@ import { CELL_UV_GLSL } from './searchGrid';
  * over it (`readability.test.ts` holds both).
  */
 export const COVERAGE_WASH = 0.025;
+/**
+ * A cell the viewed drone knows was observed within this many seconds is washed in full: the View-as wash's own (M1d F8),
+ * apart from a track's age (`trackState.ts`'s `FRESH_S`).
+ */
+export const COVERAGE_FRESH_S = 5;
 /** The wash fades out over this age, s: a cell last observed two minutes ago reads as unobserved. */
 export const COVERAGE_FADE_S = 120;
 /** The terrain's light, shared by the tile and the context ring, so both shade alike. */
@@ -20,7 +25,7 @@ const LIGHT = new THREE.Vector3(-0.5, 0.8, 0.35).normalize();
  * every symbol in luminance. Under the View-as lens (`uCoverageOn`), `uCoverage` (one byte of
  * freshness per search cell, `uGrid` cells of `uCellM` m, set from the engine's resolved grid)
  * washes each cell toward white by how recently the viewed drone knows it was observed: luminance
- * only, so the staleness ramp stays the one hue ramp.
+ * only, as a track's age is (OD22), so color keeps to meaning.
  */
 export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -137,9 +142,9 @@ export function contextMaterial(normals: THREE.Texture, ring: { e0: number; n0: 
 
 /**
  * The wash's strength for a cell last observed `ageS` seconds ago: full while fresh (under
- * `FRESH_S`, the staleness ramp's fresh), fading to nothing at `COVERAGE_FADE_S`. A cell never
+ * `COVERAGE_FRESH_S`), fading to nothing at `COVERAGE_FADE_S`. A cell never
  * observed has the largest age the query reports, so it washes nothing.
  */
 export function coverageFreshness(ageS: number): number {
-  return Math.min(1, Math.max(0, (COVERAGE_FADE_S - ageS) / (COVERAGE_FADE_S - FRESH_S)));
+  return Math.min(1, Math.max(0, (COVERAGE_FADE_S - ageS) / (COVERAGE_FADE_S - COVERAGE_FRESH_S)));
 }

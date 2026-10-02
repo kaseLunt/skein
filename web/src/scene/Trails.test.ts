@@ -85,8 +85,8 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     updateFocus(f, null, new Float32Array(0));
     const c = frame();
     const k = trailsInto(out, c, f, rows, [], 10, flat);
-    // Pinned to trackColorInto's output, not to a hex: when M1.5c replaces the age ramp, the trails follow it unchanged.
-    // At the track, opacity 1: exactly the track's colour; T007 is 12 s old, so not the fresh one.
+    // Pinned to trackColorInto's output, not to a hex: a change to the age rule (M1.5c's two inks) reaches the trails as is.
+    // At the track, opacity 1: exactly the track's colour; T007 is 12 s old, so stale, not the fresh one.
     expect(vertex(out.colors, 0)).toEqual(as32(trackColorInto(new THREE.Color(), 12)));
     expect(vertex(out.colors, 0)).not.toEqual(as32(trackColorInto(new THREE.Color(), 0)));
     for (let v = 0; v < 2 * k; v++) {
@@ -102,9 +102,10 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     for (let v = 6; v < 8; v++) expect(vertex(out.colors, v), `selected vertex ${v}`).toEqual(ink(0, out.alpha[v]));
   });
 
-  test('tracks of one ink share its mixes in a frame, yet every vertex takes exactly its own: inks interleaved, more than the cache holds, focus split', () => {
+  test('tracks of one ink share its mixes in a frame, yet every vertex takes exactly its own: inks interleaved, focus split', () => {
     // Six tracks, each sampled at ticks 100, 90 and 80: fresh, 12 s, fresh, 20 s, 25 s and fresh again; T003 selected, so
-    // the fresh ink comes both dimmed and not: five pairs of ink and focus, more than the layer keeps mixed at once.
+    // the fresh ink comes both dimmed and not. Under the old ramp that was five pairs of ink and focus, more than the layer
+    // keeps; with two inks (OD22) it is three, and none is given up (Task 8 review n-2).
     const ages = [0, 12, 0, 20, 25, 0];
     const c = newFrameCache();
     c.lens = 'picture';
@@ -134,6 +135,31 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
         expect(vertex(out.colors, v), `tick ${tick}, vertex ${v}`).toEqual(ink(ages[track], out.alpha[v] * (track === 2 ? 1 : DIM)));
       }
     }
+    expect(out.mixes.evictions).toBe(0);
+  });
+
+  test('two inks at two focus levels fit the mixes: 256 tracks at 256 ages build with no slot evicted inside one call (Task 8 review n-2)', () => {
+    const out = buffers();
+    const c = newFrameCache();
+    c.lens = 'picture';
+    c.tick = 104;
+    c.trackCount = MAX_TRACKS;
+    const data = new Float32Array(MAX_TRACKS * TRAIL_STRIDE).fill(NaN);
+    for (let i = 0; i < MAX_TRACKS; i++) {
+      const o = i * TRACK_STRIDE;
+      // A distinct age each, 0 to 25.5 s: under the old ramp, 256 inks; now fresh below 9.95 s and stale from it.
+      [c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq], c.tracks[o + TRACK.age], c.tracks[o + TRACK.number]] = [3, i, i * 0.1, i + 1];
+      data.set([i + 1, i, 0, i, 10], i * TRAIL_STRIDE);
+    }
+    const rows = newTrailRows();
+    indexTrails(rows, { tick: 100, rows: MAX_TRACKS, data });
+    // A selection: one track at full strength, the rest dimmed, so both focus levels mix.
+    const f = newFocus();
+    updateFocus(f, { kind: 'track', origin: 3, seq: 0 }, new Float32Array(0));
+    const t0 = performance.now();
+    for (let k = 0; k < 100; k++) expect(trailsInto(out, c, f, rows, [], 10, flat)).toBe(MAX_TRACKS * 2);
+    console.log(`trailsInto at 256 tracks: ${((performance.now() - t0) / 100).toFixed(3)} ms a build`);
+    expect(out.mixes.evictions).toBe(0);
   });
 
   test('a track with no number draws no trail, and a merge in the log breaks the kept number where it happened', () => {

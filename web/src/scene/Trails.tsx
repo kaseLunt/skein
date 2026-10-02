@@ -22,7 +22,10 @@ import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, up
  */
 export const TRAIL_STYLE: WideLineStyle = { color: MASK_INK, widthPx: LINE_PX.trail, opacity: 1, renderOrder: 5, depthTest: false, vertexColors: true };
 
-/** Pairs of a track's colour and its focus whose mixes a frame keeps at once: a fresh and a stale ink, each dimmed and not. */
+/**
+ * Pairs of a track's colour and its focus whose mixes a frame keeps at once: a fresh and a stale ink (OD22), each dimmed and
+ * not, so every frame's inks fit and none is mixed twice (`Mixes.evictions`).
+ */
 const MIXED_INKS = 4;
 /** The ages a frame draws a trail's ends at: each sample's, and the track's own. */
 const AGES = TRAIL_SAMPLES + 1;
@@ -42,6 +45,11 @@ interface Mixes {
   rgb: Float32Array;
   mixed: Uint32Array;
   next: number;
+  /**
+   * Slots taken from an ink mixed earlier in the same call: none while the frame's inks and focus levels fit `MIXED_INKS`;
+   * `Trails.test.ts` pins 0 at 256 tracks (Task 8 review n-2: under the old age ramp the cache thrashed).
+   */
+  evictions: number;
 }
 
 /** The layer's scratch: its lines' own buffers (six floats a segment), each segment end's opacity and tick, and its mixes. */
@@ -66,6 +74,7 @@ export function trailBuffers(lines: WideLines): TrailBuffers {
     rgb: new Float32Array(MIXED_INKS * AGES * 3),
     mixed: new Uint32Array(MIXED_INKS * AGES),
     next: 0,
+    evictions: 0,
   };
   const ends = lines.capacity * 2;
   return {
@@ -86,6 +95,7 @@ function mixSlot(m: Mixes, ink: THREE.Color, related: number): number {
     if (m.keyCall[i] === m.call && m.key[k] === ink.r && m.key[k + 1] === ink.g && m.key[k + 2] === ink.b && m.key[k + 3] === related) return i;
   }
   const i = m.next;
+  if (m.keyCall[i] === m.call) m.evictions++;
   m.next = (i + 1) % MIXED_INKS;
   m.key[i * 4] = ink.r;
   m.key[i * 4 + 1] = ink.g;

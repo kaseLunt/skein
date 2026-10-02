@@ -2,14 +2,14 @@ import type { FrameCache } from '../scene/frameCache';
 import type { FlyGoal } from '../scene/flight';
 import { heldInto, holdersOf, holdingOf } from '../scene/holders';
 import { findTrack } from '../scene/linkSegments';
-import { FRESH_S } from '../scene/palette';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { custodyClass, isStale } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
 import type { ShownArea } from './intent';
-import { altitudeText } from './labels';
+import { ageClock, altitudeText } from './labels';
 import { priorityLabel } from './priority';
 import { contains } from './reasonText';
 import { type NumberIndex, ownName, trackName } from './trackNames';
@@ -23,7 +23,7 @@ export const ATTENTION_S = 10;
 
 /**
  * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, or a track's age, s,
- * which the map's staleness ramp colours), or an area's outline at its weight.
+ * which the map's two age inks colour: `trackColorInto`), or an area's outline at its weight.
  */
 export type RowIcon = { cell: number; ink: 'friendly' | 'truth' | number } | { weight: number; pending: boolean };
 
@@ -120,8 +120,10 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
     const holders = holdersOf(c.links, origin, seq);
     const high = c.tracks[o + TRACK.high] === 1;
     const base = { select: { kind: 'track' as const, origin, seq }, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
+    // Stale by the one predicate the map, the label and the card read (`trackState.ts`).
+    const stale = isStale(age);
     // The map's own symbol for it: held or not by the same rule.
-    const icon = { cell: trackCell(isHeld, age > FRESH_S, high), ink: age };
+    const icon = { cell: trackCell(isHeld, stale, high), ink: age };
     if (lens === 'view') {
       // The drone's own record (F37): its identities, never a station number, which is the ground station's knowledge.
       const status = isHeld ? `claimed by ${drones([...holders.custody, ...holders.handover])}` : 'unclaimed';
@@ -130,16 +132,17 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
     }
     const slots = c.tracks[o + TRACK.slots];
     const custody = holders.custody;
-    // Short of its slots counts custodians, as the card does; a track only a handover reaches is held, not short (I-1).
-    const [stale, short] = [age >= ATTENTION_S, custody.length > 0 && custody.length < slots];
+    // Short of its slots by the one custody rule (`custodyClass`), as the card and the engine count it: custodians only, so
+    // a track only a handover reaches is held, not short (I-1).
+    const short = custodyClass(holders, slots) === 'short';
     const born = index.first.get(number);
     // Unheld and young by the log's first event naming its number; one the log has numbered nothing yet is young (m-10).
     const fresh = !isHeld && (number === 0 || (born !== undefined && (tick - born) / hz < ATTENTION_S));
     const needs = !fresh && (!isHeld || stale || short);
-    // The status says stale from FRESH_S, as the label does; the group waits for ATTENTION_S (L16).
+    // The status says stale on the tick the label and the symbol do; a young track's group still waits for ATTENTION_S.
     const status =
       !isHeld ? 'unheld'
-      : age > FRESH_S ? `stale ${Math.floor(age)} s`
+      : stale ? `stale ${ageClock(age)}`
       : short ? `${custody.length} of ${slots} · ${drones(custody)}`
       : custody.length === 0 ? `handing over · ${drones(holders.handover)}`
       : `held · ${drones(custody)}`;

@@ -1,6 +1,6 @@
 import { ellipseInto } from '../scene/ellipse';
-import { FRESH_S } from '../scene/palette';
 import { trackCell } from '../scene/symbolGeometry';
+import { custodyClass, isStale } from '../scene/trackState';
 import { usableView } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
@@ -40,7 +40,7 @@ export interface TrackCard {
   found: boolean;
   /** `T039` by the station's number, else its own identity (`D12·#3`); under View as always its own identity. */
   name: string;
-  /** The map's symbol for it (its atlas cell), inked by its age on the map's ramp. */
+  /** The map's symbol for it (its atlas cell), inked by its age in the map's two inks (`trackColorInto`). */
   glyph: { cell: number; age: number } | null;
   chips: TrackChip[];
   /** How fresh its figures are, under the eyebrow; null when there is no record to date. */
@@ -100,10 +100,10 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const name = trackName(id, t.found ? t.number : numberIndex(s.events).at(id, tick));
   if (!t.found) return absent('station', name, null, 'Not in the operator picture at the time shown.');
   const held = t.holders.length + t.handing.length > 0;
-  const stale = t.age > FRESH_S;
-  const short = t.holders.length > 0 && t.holders.length < t.slots;
-  // One condition chip, as the row's status reads it (Task 4): unheld, else stale, else short of its slots.
-  const condition = !held ? 'UNHELD' : stale ? 'STALE' : short ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
+  const stale = isStale(t.age);
+  const cls = custodyClass({ custody: t.holders, handover: t.handing }, t.slots);
+  // One condition chip, as the label and the row read it (ruling 3): unheld, else stale, else short of its slots.
+  const condition = cls === 'unheld' ? 'UNHELD' : stale ? 'STALE' : cls === 'short' ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
   const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
   // The custodian's own filter: the drone the selection's poller asks, its answer once it is usable at the tick shown.
   const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, s.curr.links) : null;
@@ -163,7 +163,7 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
     source: 'own',
     found: true,
     name,
-    glyph: { cell: trackCell(claimed.length > 0, age > FRESH_S, high), age },
+    glyph: { cell: trackCell(claimed.length > 0, isStale(age), high), age },
     chips: high ? [{ text: 'HIGH', tone: 'neutral' }] : [],
     fresh: `measured ${agoFact(age)}`,
     summary: `In D${view.id}'s record, ${claimed.length > 0 ? `claimed by ${named(claimed).replace(/, (?=D\d+$)/, ' and ')}` : 'unclaimed'}. ${motion}`,

@@ -351,7 +351,7 @@ function Row({
 
 /**
  * A row's mark, drawn by the map's own code: a symbol from the atlas's shapes (`SymbolGlyph`), a track's in the map's
- * staleness ramp; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
+ * age ink; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
  */
 function RowMark({ icon }: { icon: RowIcon }) {
   if ('cell' in icon) return <SymbolGlyph cell={icon.cell} ink={typeof icon.ink === 'number' ? trackInk(icon.ink) : icon.ink} />;

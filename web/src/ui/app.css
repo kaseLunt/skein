@@ -185,7 +185,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* The age, and Truth's evaluator column (`V4` or a dash). */
 .list-row .aside, .list-row .evaluator { font-size: 12px; line-height: 16px; color: var(--muted); }
 .list-note { margin: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
-/* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ramp set on the element. */
+/* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
 .glyph.truth { color: var(--truth); }
 .glyph .attention-mark { color: var(--attention); }
@@ -329,10 +329,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /*
  * A label the selection does not relate to (spec §9 rule 6): its symbol dims to 40 %, its words in
  * the text ink to --label-dim-words, and its pill not at all, so it hides the map beneath as any
- * label's does and no line shows through the words (rule 7). Alert and age words keep their full ink,
- * and a truth ghost's name never dims.
+ * label's does and no line shows through the words (rule 7). Alert words, a stale track's age among
+ * them, keep their full ink, and a truth ghost's name never dims.
  */
-.label.dim:not(.truth) .l1, .label.dim .l2:not(.attention):not(.ramp) { opacity: var(--label-dim-words); }
+.label.dim:not(.truth) .l1, .label.dim .l2:not(.attention) { opacity: var(--label-dim-words); }
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { grid-column: 1 / -1; grid-row: 4; display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: var(--line-rule) solid var(--line); }
 .timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }

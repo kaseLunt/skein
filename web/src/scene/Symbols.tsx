@@ -24,13 +24,14 @@ import { heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { pulsePhase } from './pace';
-import { COLORS, FRESH_S, trackColorInto } from './palette';
+import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
 import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
+import { isStale } from './trackState';
 
 /** Symbols draw after every line layer, over everything. */
 export const SYMBOL_RENDER_ORDER = 20;
@@ -64,10 +65,10 @@ function droneCellOf(c: FrameCache, id: number): number {
   return droneCell(droneState(activityOf(c, id)));
 }
 
-/** The atlas cell for track `i` of the display frame, `held` when a custody link reaches it. */
+/** The atlas cell for track `i` of the display frame, `held` when a custody link reaches it, stale by the one predicate. */
 function trackCellAt(c: FrameCache, i: number, held: boolean): number {
   const o = i * TRACK_STRIDE;
-  return trackCell(held, c.tracks[o + TRACK.age] > FRESH_S, c.tracks[o + TRACK.high] === 1);
+  return trackCell(held, isStale(c.tracks[o + TRACK.age]), c.tracks[o + TRACK.high] === 1);
 }
 
 /** `writeSymbols`' working buffers and colours, allocated once. */

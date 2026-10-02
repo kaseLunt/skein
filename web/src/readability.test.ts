@@ -9,9 +9,11 @@ import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, dimInto, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
+import { FRESH_S } from './scene/trackState';
+import { trailAlpha } from './scene/trailMath';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
@@ -478,15 +480,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(users).toEqual(['.banner']);
   });
 
-  /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
-  const ramp = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
-  const AGES = [0, 10, 20, STALE_S];
+  /** A track's ink at `age` s, in sRGB, as its symbol, ellipse and trail take it: fresh, or stale from `FRESH_S` (OD22). */
+  const trackInkAt = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
+  /** A fresh track, one at the step, and one at the age the station drops it: the two inks. */
+  const AGES = [0, FRESH_S, STALE_S];
 
   /**
    * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
    * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
    * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
-   * track's ellipse fill, outline and velocity leader along the staleness ramp.
+   * track's ellipse fill, outline and velocity leader in each of its two inks.
    */
   const mapGrounds = (): Record<string, Rgb> => {
     const link = (opacity: number) => over(hex('friendly'), opacity, lit);
@@ -510,9 +513,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
     };
     for (const age of AGES) {
-      grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
-      grounds[`ellipseOutline${age}`] = over(ramp(age), TRACK_STYLES.outline.opacity, lit);
-      grounds[`leader${age}`] = over(ramp(age), TRACK_STYLES.leader.opacity, lit);
+      grounds[`ellipseFill${age}`] = over(trackInkAt(age), TRACK_FILL_ALPHA, lit);
+      grounds[`ellipseOutline${age}`] = over(trackInkAt(age), TRACK_STYLES.outline.opacity, lit);
+      grounds[`leader${age}`] = over(trackInkAt(age), TRACK_STYLES.leader.opacity, lit);
     }
     return grounds;
   };
@@ -524,7 +527,6 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       intent: hex('intent'),
       truth: hex('truth'),
       selection: hex('selection'),
-      ...Object.fromEntries(AGES.map((age) => [`ramp${age}`, ramp(age)])),
     };
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -550,11 +552,11 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
     expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
     // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
-    // line. Alert and age words keep their full ink, and a truth ghost's name never dims.
+    // line. Alert words (a stale track's age among them) keep their full ink, and a truth ghost's name never dims.
     expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
     expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
     const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
-    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention):not(.ramp)']);
+    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention)']);
     // The dimmed words, on the full pill, over every ground and line the map draws.
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -590,15 +592,25 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
-    const ramp = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return { r: c.r, g: c.g, b: c.b };
-    });
-    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...ramp];
+    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
     }
+    // The stale ink, the darker of a track's two (ruling 3): 5.59:1 on its halo and 3.16:1 on the lit terrain as written
+    // (`#a78d31`; the unrounded 48 % ink measures 5.61 and 3.18).
+    expect(contrast(hex('trackStale'), halo)).toBeGreaterThanOrEqual(3);
+    expect(contrast(hex('trackStale'), lit)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a stale trail at its 0.15 floor on lit terrain, and a stale trail's newest part against a fresh one's mid-fade: recorded (Task 8 review concern 4)", () => {
+    const hex = (c: THREE.Color) => `#${c.getHexString()}`;
+    const floor = hex(dimInto(new THREE.Color(COLORS.trackStale), trailAlpha(60)));
+    const freshMid = hex(dimInto(new THREE.Color(COLORS.trackFresh), trailAlpha(30)));
+    const lit = parseHex(COLORS.terrainLit);
+    console.log(`stale trail at its floor on lit terrain ${contrast(parseHex(floor), lit).toFixed(2)}:1; stale newest against fresh mid-fade ${contrast(parseHex(COLORS.trackStale), parseHex(freshMid)).toFixed(2)}:1`);
+    // The one gate the rulings set: the stale ink itself at 3:1 on lit terrain (ruling 3).
+    expect(contrast(parseHex(COLORS.trackStale), lit)).toBeGreaterThanOrEqual(3);
   });
 
   test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
@@ -624,7 +636,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
     // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
     const halo = over(bg, HALO_ALPHA, fill);
-    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(ramp)]) {
+    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)]) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
   });
@@ -636,11 +648,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
     // beneath (the dashed stroke's gaps show it too); the stroke is the truth ink at full strength.
     // A ghost sits on the terrain, or inside the ellipse of the track that follows its vehicle,
-    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh to stale.
-    const fills = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return over({ r: c.r, g: c.g, b: c.b }, TRACK_FILL_ALPHA, lit);
-    });
+    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh or stale.
+    const fills = AGES.map((age) => over(trackInkAt(age), TRACK_FILL_ALPHA, lit));
     for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
       expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground))).toBeGreaterThanOrEqual(3);
     }
@@ -691,7 +700,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const wash = terrainMaterial().uniforms.uWash.value as THREE.Color;
     const ink = wash.clone().convertLinearToSRGB();
     const white = { r: ink.r, g: ink.g, b: ink.b };
-    // No hue: the staleness ramp stays the one hue ramp (spec §9 rule 1).
+    // No hue: colour stays for meaning (spec §9 rule 1), and the wash is luminance only, as a track's age is (OD22).
     expect(Number.isNaN(hue(white))).toBe(true);
     // The freshest cell over the lit terrain, mixed as the shader mixes.
     const washed = linearMix(lit, white, COVERAGE_WASH);

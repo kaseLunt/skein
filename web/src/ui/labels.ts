@@ -1,4 +1,4 @@
-import { FRESH_S } from '../scene/palette';
+import { isStale } from '../scene/trackState';
 import { droneState } from '../transport/frame';
 import { trackName } from './trackNames';
 
@@ -36,39 +36,43 @@ export const PRIORITY = {
 } as const;
 
 /**
- * How a label is inked: line 2 in the attention colour, the staleness ramp or plain text, or the
- * whole label in truth grey (a truth ghost's: the evaluator's view).
+ * How a label is inked: line 2 in the attention colour or plain text, or the whole label in truth grey (a truth ghost's:
+ * the evaluator's view). No label is drawn in a track's ink: a stale track's words take the attention colour (ruling 3).
  */
-export type Tone = 'attention' | 'ramp' | 'plain' | 'truth';
+export type Tone = 'attention' | 'plain' | 'truth';
 
 export interface LabelText {
   line1: string;
   line2: string;
   tone: Tone;
   priority: number;
-  /** The ramp tone's age, s: line 2 takes the staleness ramp's colour at this age, as the symbol does. */
-  rampS?: number;
   /** Line 1 is an identifier, set in Plex Mono (design §4.2, F8): a drone, track, ghost or the station. */
   mono?: boolean;
 }
 
-/** Whole seconds, so a stale figure changes at most once a second. */
-function seconds(s: number): string {
-  return `${Math.floor(s)} s`;
+/** A time since, `0:12` or `12:05`: whole seconds, minutes unbounded, so it changes at most once a second (rule 7). */
+export function ageClock(s: number): string {
+  const t = Math.max(0, Math.floor(s));
+  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`;
+}
+
+/** A drone's altitude amplifier on the map (2525D field X): its height above the ground, to 10 m, with its datum. */
+export function altitudeAmplifier(aglM: number): string {
+  return `${Math.max(0, Math.round(aglM / 10) * 10)} M AGL`;
 }
 
 /**
- * A track: named by its station number, `T039` (F38), or by its own identity, `D12·#3`, when it has none (`number` 0, a
- * drone's own track under View as).
+ * A track: named by its station number, `T039` (F38), or by its own identity, `D12·#3`, with none (under View as). Line 2
+ * names one condition, the worst (ruling 3): unheld, else stale (from 10 s), else short of its slots, in the attention ink,
+ * with `HIGH` after it where set. `1 OF 2` is exact: short means at least one custodian of at most 2 slots.
  */
-export function trackLabel(number: number, origin: number, seq: number, ageS: number, held: boolean, high: boolean): LabelText {
+export function trackLabel(number: number, origin: number, seq: number, ageS: number, held: boolean, high: boolean, short = false): LabelText {
   const line1 = trackName({ origin, seq }, number);
   const priority = high ? PRIORITY.high : PRIORITY.alert;
-  if (!held) return { line1, mono: true, line2: high ? 'unheld · HIGH' : 'unheld', tone: 'attention', priority };
-  if (ageS > FRESH_S) {
-    const stale = `stale ${seconds(ageS)}`;
-    return { line1, mono: true, line2: high ? `${stale} · HIGH` : stale, tone: 'ramp', priority, rampS: ageS };
-  }
+  const tail = high ? ' · HIGH' : '';
+  if (!held) return { line1, mono: true, line2: `UNHELD${tail}`, tone: 'attention', priority };
+  if (isStale(ageS)) return { line1, mono: true, line2: `STALE ${ageClock(ageS)}${tail}`, tone: 'attention', priority };
+  if (short) return { line1, mono: true, line2: `1 OF 2${tail}`, tone: 'attention', priority };
   if (high) return { line1, mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high };
   return { line1, mono: true, line2: '', tone: 'plain', priority: PRIORITY.held };
 }
@@ -81,7 +85,7 @@ export function ghostLabel(vehicle: number): LabelText {
   return { line1: `V${vehicle + 1}`, mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost };
 }
 
-/** A drone's altitude figure (spec §7.2): its height above the ground under it, to the nearest 10 m. */
+/** A drone's altitude figure (spec §7.2) in the lists and the cards: its height above the ground under it, to the nearest 10 m. */
 export function altitudeText(aglM: number): string {
   return `${Math.max(0, Math.round(aglM / 10) * 10)} m`;
 }
@@ -89,7 +93,7 @@ export function altitudeText(aglM: number): string {
 /**
  * A drone's label, or `null` when its tier leaves it to a badge: at the far tier every drone is
  * badged; at the middle tier those not holding custody are. At the near tier every drone label
- * carries the altitude figure, the only altitude cue on the top-down map, where stalks collapse.
+ * carries the altitude amplifier (`250 M AGL`), the only altitude cue on the top-down map, where stalks collapse.
  * The layer asks for the selected drone's label at the near tier, so it has the figure at every tier.
  */
 export function droneLabel(id: number, activity: number, aglM: number, tier: Tier): LabelText | null {
@@ -98,23 +102,23 @@ export function droneLabel(id: number, activity: number, aglM: number, tier: Tie
   const holding = state === 'custody' || state === 'handover';
   if (tier === 'far' || (tier === 'mid' && !holding)) return null;
   const line1 = `D${id}`;
-  const altitude = tier === 'near' ? altitudeText(aglM) : '';
+  const altitude = tier === 'near' ? altitudeAmplifier(aglM) : '';
   if (state === 'handover') {
-    return { line1, mono: true, line2: altitude ? `handover · ${altitude}` : 'handover', tone: 'plain', priority: PRIORITY.alert };
+    return { line1, mono: true, line2: altitude ? `HANDOVER · ${altitude}` : 'HANDOVER', tone: 'plain', priority: PRIORITY.alert };
   }
   return { line1, mono: true, line2: altitude, tone: 'plain', priority: holding ? PRIORITY.held : PRIORITY.search };
 }
 
 /**
- * The badge that stands for a cluster of drones: `6 searching`, `4 custody · 2 searching`. Custody
- * counts handovers (still watching, make-before-break); searching counts patrols (M0's brain works
- * its area the same way); idle drones have not decided yet.
+ * The badge that stands for a cluster of drones, a map amplifier in upper case (C14): `6 SEARCHING`,
+ * `4 CUSTODY · 2 SEARCHING`. Custody counts handovers (still watching, make-before-break); searching
+ * counts patrols (M0's brain works its area the same way); idle drones have not decided yet.
  */
 export function badgeText(custody: number, searching: number, idle = 0): string {
   const parts: string[] = [];
-  if (custody > 0) parts.push(`${custody} custody`);
-  if (searching > 0) parts.push(`${searching} searching`);
-  if (idle > 0) parts.push(`${idle} idle`);
+  if (custody > 0) parts.push(`${custody} CUSTODY`);
+  if (searching > 0) parts.push(`${searching} SEARCHING`);
+  if (idle > 0) parts.push(`${idle} IDLE`);
   return parts.join(' · ');
 }
 

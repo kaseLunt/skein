@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { over, parseHex, toHex } from '../ui/contrast';
+import { isStale } from './trackState';
 
 /**
  * Colours carry meaning and are defined once (spec §9 rule 1). This file and `ui/app.css`'s
@@ -9,11 +10,14 @@ import { over, parseHex, toHex } from '../ui/contrast';
 export const COLORS = {
   /** Own drones, their custody links and the ground station: friendly. */
   friendly: '#4da3ff',
-  /** A fresh operator track: a ground vehicle of unknown affiliation. */
+  /** A fresh operator track, under 10 s: a ground vehicle of unknown affiliation. */
   trackFresh: '#e8c547',
-  /** The same track at the end of the staleness ramp. */
-  trackStale: '#f0902a',
-  /** Needs the operator: an unheld track, a short custody figure, a handover that timed out. */
+  /**
+   * The same track once stale (OD22; ruling 3): the fresh yellow's chromaticity at 48 % of its luminance, so age changes
+   * luminance, never hue; 3.16:1 on lit terrain as rounded to 8 bits (`readability.test.ts`).
+   */
+  trackStale: '#a78d31',
+  /** Needs the operator: an unheld track, a short custody figure. */
   attention: '#f0902a',
   /** A track dropped: the only red, on the stage and the timeline. */
   alert: '#ff5d3a',
@@ -106,19 +110,13 @@ export function dimInto(out: THREE.Color, alpha: number): THREE.Color {
   return out.convertLinearToSRGB().lerp(dimGround, 1 - alpha).convertSRGBToLinear();
 }
 
-/** The one staleness ramp (spec §7.2): fresh under 5 s, fully amber at 30 s, when the ground station drops the track. */
-export const FRESH_S = 5;
+/** The station drops a track at this age, s. */
 export const STALE_S = 30;
-
-/** 0 while fresh, rising linearly to 1 at `STALE_S`. */
-export function staleness(ageS: number): number {
-  return Math.min(1, Math.max(0, (ageS - FRESH_S) / (STALE_S - FRESH_S)));
-}
 
 const fresh = new THREE.Color(COLORS.trackFresh);
 const stale = new THREE.Color(COLORS.trackStale);
 
-/** A track's colour at `ageS` into `out`: the unknown yellow turning amber along the ramp. */
+/** A track's color at `ageS` into `out` (OD22): the unknown yellow while fresh, the same hue at 48 % luminance once stale. */
 export function trackColorInto(out: THREE.Color, ageS: number): THREE.Color {
-  return out.lerpColors(fresh, stale, staleness(ageS));
+  return out.copy(isStale(ageS) ? stale : fresh);
 }

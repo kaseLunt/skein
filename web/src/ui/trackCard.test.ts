@@ -37,7 +37,7 @@ function track(origin: number, seq: number, number: number, o: { e?: number; n?:
  * - T023 (2, 3): nobody holds it;
  * - T010 (2, 4): only D11 reaches it, handing it over, with no custodian yet (make-before-break; Task 4 review n-2: seed 3
  *   at ticks 3879 and 3883–3884, where D11 hands T010 over);
- * - T025 (2, 5): D12 holds it, its last measurement 7.4 s old.
+ * - T025 (2, 5): D12 holds it, its last measurement 12.5 s old.
  * The evaluator counts vehicle V1 as held by T021. Links are (drone, origin, seq, kind).
  */
 function picture(): Frame {
@@ -47,7 +47,7 @@ function picture(): Frame {
     drones: none,
     fleet: none,
     vehicles: new Float32Array([1000, 1000, 0, 0, 2, 1, 2000, 2000, 0, 0, -1, -1]),
-    tracks: new Float32Array([track(2, 1, 21, { high: true }), track(2, 2, 22, { ve: 0, vn: -2 }), track(2, 3, 23, { ve: 0, vn: 0 }), track(2, 4, 10), track(2, 5, 25, { age: 7.4 })].flat()),
+    tracks: new Float32Array([track(2, 1, 21, { high: true }), track(2, 2, 22, { ve: 0, vn: -2 }), track(2, 3, 23, { ve: 0, vn: 0 }), track(2, 4, 10), track(2, 5, 25, { age: 12.5 })].flat()),
     links: new Float32Array([4, 2, 1, 1, 7, 2, 1, 0, 9, 2, 2, 0, 11, 2, 4, 1, 12, 2, 5, 0]),
     events: [],
     stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3000 },
@@ -135,8 +135,8 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(unheld.glyph).toEqual({ cell: trackCell(false, false, false), age: 1.2 });
     const stale = card(2, 5);
     expect(chips(stale)).toEqual(['attention STALE']);
-    expect(stale.fresh).toBe('measured 7.4 s ago');
-    expect(stale.glyph).toEqual({ cell: trackCell(true, true, false), age: 7.4 });
+    expect(stale.fresh).toBe('measured 12.5 s ago');
+    expect(stale.glyph).toEqual({ cell: trackCell(true, true, false), age: 12.5 });
     // Nothing logged of it: no history, and its identity unchanged since confirmed.
     expect([stale.history, stale.identity]).toEqual([[], []]);
   });

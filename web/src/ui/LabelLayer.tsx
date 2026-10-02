@@ -9,9 +9,10 @@ import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
-import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
-import { DIM, trackColorInto } from '../scene/palette';
+import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
@@ -56,8 +57,16 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  */
 const TEXT_TIER: Record<Tier, number> = { far: 1e8, mid: 2e8, near: 3e8 };
 const TEXT_SELECTED = 5e8;
+/**
+ * A track text's state in its cache key (Review Focus 2): held, high, short and stale, 0 to 15, times this, above the
+ * identity. Origin ≤ `MAX_DRONES` (512), so the identity is under 512 × `TRACK_ORIGIN` = 5.12e8 < 6e8, and the largest key,
+ * 15 × 6e8 + 5.13e8 ≈ 9.51e9, stays under `KEY_SPAN` (1e10): no two tracks or states share a key, nor reach the next kind.
+ */
+const TEXT_TRACK_STATE = 6e8;
+/** The stale bit of a track text's state, above its flags (`TRACK_HELD | TRACK_HIGH | TRACK_SHORT`, 7). */
+const TEXT_STALE = 8;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
-const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp', truth: 'l2' };
+const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', truth: 'l2' };
 
 /** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
 const RING = cellOf('selection') * 4;
@@ -107,7 +116,6 @@ export interface LabelState {
   /** What the host's data attributes say now, so they are written only on change. */
   shownTier: string;
   shownHiddenHigh: number;
-  color: THREE.Color;
   v: THREE.Vector3;
   leader: Float64Array;
 }
@@ -143,7 +151,6 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     chromeCount: 0,
     shownTier: '',
     shownHiddenHigh: -1,
-    color: new THREE.Color(),
     v: new THREE.Vector3(),
     leader: new Float64Array(4),
   };
@@ -244,7 +251,8 @@ const NO_DRONES: readonly number[] = [];
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7); `drawn` names the lens the marks were drawn for
+ * change at most twice a second (spec §9 rule 7), while a track's state (held, high, short, stale) is in its text's key,
+ * so a step shows on its frame (Review Focus 2); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
  * neither obstacles nor labelled. The drones the last jump named (`named`, F34, R13) are labeled as the selected drone
@@ -306,11 +314,15 @@ export function collectLabels(
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
-      let text = st.cache.get(key);
+      // Its text under a key that carries its state, so a step shows on its frame and its age figure keeps the 2 Hz; the
+      // label's own key, which its remembered slot follows, is the identity's.
+      const flags = m.state[k];
+      const state = (flags & (TRACK_HELD | TRACK_HIGH | TRACK_SHORT)) | (isStale(m.value[k]) ? TEXT_STALE : 0);
+      const textKey = key + state * TEXT_TRACK_STATE;
+      let text = st.cache.get(textKey);
       if (!text) {
-        const flags = m.state[k];
-        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
-        st.cache.set(key, text);
+        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0, (flags & TRACK_SHORT) !== 0);
+        st.cache.set(textKey, text);
       }
       // At the far tier only the tracks that need the operator keep a label.
       if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
@@ -475,8 +487,6 @@ export interface Pooled {
   mono: boolean;
   line2: string;
   tone: Tone;
-  /** The ramp colour's age, s (NaN for none). */
-  ramp: number;
   priority: number;
   selected: boolean;
   /** Drawn at `DIM`: the selection does not relate to it. */
@@ -512,7 +522,6 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     mono: false,
     line2: '',
     tone: 'plain',
-    ramp: NaN,
     priority: NaN,
     selected: false,
     dim: false,
@@ -569,12 +578,6 @@ function show(st: LabelState, p: Pooled, i: number): void {
     if ((p.tone === 'truth') !== (text.tone === 'truth')) p.el.classList.toggle('truth', text.tone === 'truth');
     p.tone = text.tone;
     p.l2.className = TONE_CLASS[text.tone];
-  }
-  // A stale track's line 2 takes the staleness ramp's colour at its age, as its symbol does.
-  const ramp = text.tone === 'ramp' ? (text.rampS ?? 0) : NaN;
-  if (!Object.is(p.ramp, ramp)) {
-    p.ramp = ramp;
-    p.l2.style.color = Number.isNaN(ramp) ? '' : trackColorInto(st.color, ramp).getStyle();
   }
   const priority = b.priority[i];
   if (p.priority !== priority) {

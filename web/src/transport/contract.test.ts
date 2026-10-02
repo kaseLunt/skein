@@ -16,6 +16,7 @@ import {
   decodeReason,
   decodeViewConfig,
 } from './decode';
+import { FRESH_S } from '../scene/trackState';
 import { ACTIVITY_CODE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
@@ -191,6 +192,6 @@ describe('the engine contract', () => {
     const kinds = decodeEvents(fixture('events.json')).map((e) => e.kind);
     expect(kinds.find((k) => 'CustodyShort' in k)).toEqual({ CustodyShort: { track: { origin: 12, seq: 3 }, number: 39, held: 1, slots: 2 } });
     expect(kinds.flatMap((k) => ('TrackDropped' in k ? [k.TrackDropped.neighbor] : []))).toEqual([null, { number: 39, distance_m: 40 }]);
-    expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(10);
+    expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(FRESH_S);
   });
 });

@@ -39,7 +39,7 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
   test('groups by the landed state: needs attention, held, not yet held; rows by number, with a note for the missing', () => {
     const m = trackModel(cache(tracks, links), 1000, 10, index, 'picture', null, 7);
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)])).toEqual([
-      ['Needs attention', ['T003 unheld 3 s', 'T004 1 of 2 · D6 1 s', 'T005 stale 12 s 12 s']],
+      ['Needs attention', ['T003 unheld 3 s', 'T004 1 of 2 · D6 1 s', 'T005 stale 0:12 12 s']],
       ['Held', ['T001 held · D5 1 s']],
       ['Not yet held', ['T002 unheld 0 s']],
     ]);

@@ -8,9 +8,13 @@ export type MarkKind = (typeof MARK)[keyof typeof MARK];
 /** Most symbols tracked on screen per frame: every truth ghost, the ground station, every track and every drone. */
 export const MAX_MARKS = MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES;
 
-/** Track flags in `marks.state`. */
+/**
+ * Track flags in `marks.state`: held, high priority, and short of its slots (`custodyClass`; the label layer reads it now,
+ * and the symbol layer sets it once it reads the custody entry, M1.5c Task 8).
+ */
 export const TRACK_HELD = 1;
 export const TRACK_HIGH = 2;
+export const TRACK_SHORT = 4;
 
 /** Buffers for `MAX_MARKS` marks, allocated once. */
 export function newMarks() {
@@ -30,7 +34,7 @@ export function newMarks() {
     behind: new Uint8Array(MAX_MARKS),
     /** The atlas cell drawn (`symbolGeometry`): how far the symbol's ink reaches. */
     cell: new Uint8Array(MAX_MARKS),
-    /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`); 1 for a ghost the selection relates to. */
+    /** A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`, `TRACK_SHORT`); 1 for a ghost the selection relates to. */
     state: new Uint8Array(MAX_MARKS),
     /** A drone's height above ground, m; a track's age, s. */
     value: new Float32Array(MAX_MARKS),

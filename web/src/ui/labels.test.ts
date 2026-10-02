@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { PRIORITY, altitudeText, badgeText, droneLabel, tierOf, trackLabel } from './labels';
+import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, badgeText, droneLabel, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -16,14 +16,14 @@ describe('label tiers (spec §9 rule 5)', () => {
     expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'mid')).toEqual({ line1: 'D12', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
     expect(droneLabel(12, ACTIVITY_CODE.Custody, 180, 'far')).toBeNull();
     // Near: everything labelled, with the altitude above ground.
-    expect(droneLabel(7, ACTIVITY_CODE.Search, 249.6, 'near')?.line2).toBe('250 m');
-    expect(droneLabel(7, ACTIVITY_CODE.Handover, 150, 'mid')).toEqual({ line1: 'D7', mono: true, line2: 'handover', tone: 'plain', priority: PRIORITY.alert });
+    expect(droneLabel(7, ACTIVITY_CODE.Search, 249.6, 'near')?.line2).toBe('250 M AGL');
+    expect(droneLabel(7, ACTIVITY_CODE.Handover, 150, 'mid')).toEqual({ line1: 'D7', mono: true, line2: 'HANDOVER', tone: 'plain', priority: PRIORITY.alert });
   });
 
   test('every drone label at the near tier carries its altitude, a handover too', () => {
-    expect(droneLabel(3, ACTIVITY_CODE.Custody, 182, 'near')).toEqual({ line1: 'D3', mono: true, line2: '180 m', tone: 'plain', priority: PRIORITY.held });
-    expect(droneLabel(3, ACTIVITY_CODE.Handover, 182, 'near')?.line2).toBe('handover · 180 m');
-    expect(droneLabel(3, ACTIVITY_CODE.Patrol, 96, 'near')).toEqual({ line1: 'D3', mono: true, line2: '100 m', tone: 'plain', priority: PRIORITY.search });
+    expect(droneLabel(3, ACTIVITY_CODE.Custody, 182, 'near')).toEqual({ line1: 'D3', mono: true, line2: '180 M AGL', tone: 'plain', priority: PRIORITY.held });
+    expect(droneLabel(3, ACTIVITY_CODE.Handover, 182, 'near')?.line2).toBe('HANDOVER · 180 M AGL');
+    expect(droneLabel(3, ACTIVITY_CODE.Patrol, 96, 'near')).toEqual({ line1: 'D3', mono: true, line2: '100 M AGL', tone: 'plain', priority: PRIORITY.search });
   });
 });
 
@@ -35,13 +35,23 @@ describe('the altitude figure (spec §7.2)', () => {
     expect(altitudeText(3)).toBe('0 m');
     expect(altitudeText(-6)).toBe('0 m');
   });
+
+  test('on the map it is an amplifier: the same figure in upper case with its datum (2525D field X; C14)', () => {
+    expect([altitudeAmplifier(184.9), altitudeAmplifier(185), altitudeAmplifier(1004), altitudeAmplifier(3), altitudeAmplifier(-6)]).toEqual(['180 M AGL', '190 M AGL', '1000 M AGL', '0 M AGL', '0 M AGL']);
+  });
+});
+
+describe('one age format (C14)', () => {
+  test('whole seconds, minutes unbounded, never below 0:00: it changes at most once a second (rule 7)', () => {
+    expect([ageClock(0), ageClock(9.99), ageClock(12.4), ageClock(59.9), ageClock(60), ageClock(725.2), ageClock(3600), ageClock(-3)]).toEqual(['0:00', '0:09', '0:12', '0:59', '1:00', '12:05', '60:00', '0:00']);
+  });
 });
 
 describe('track labels', () => {
   test('name the track by its station number (F38) and flag only exceptions', () => {
     expect(trackLabel(39, 12, 3, 0.4, true, false)).toEqual({ line1: 'T039', mono: true, line2: '', tone: 'plain', priority: PRIORITY.held });
-    expect(trackLabel(39, 12, 3, 0.4, false, false)).toEqual({ line1: 'T039', mono: true, line2: 'unheld', tone: 'attention', priority: PRIORITY.alert });
-    expect(trackLabel(39, 12, 3, 14.7, true, false)).toEqual({ line1: 'T039', mono: true, line2: 'stale 14 s', tone: 'ramp', priority: PRIORITY.alert, rampS: 14.7 });
+    expect(trackLabel(39, 12, 3, 0.4, false, false)).toEqual({ line1: 'T039', mono: true, line2: 'UNHELD', tone: 'attention', priority: PRIORITY.alert });
+    expect(trackLabel(39, 12, 3, 14.7, true, false)).toEqual({ line1: 'T039', mono: true, line2: 'STALE 0:14', tone: 'attention', priority: PRIORITY.alert });
     expect(trackLabel(39, 12, 3, 1, true, true)).toEqual({ line1: 'T039', mono: true, line2: 'HIGH', tone: 'plain', priority: PRIORITY.high });
   });
 
@@ -50,8 +60,10 @@ describe('track labels', () => {
   });
 
   test('a high-priority track keeps its HIGH mark with any exception', () => {
-    expect(trackLabel(7, 4, 1, 0.4, false, true)).toEqual({ line1: 'T007', mono: true, line2: 'unheld · HIGH', tone: 'attention', priority: PRIORITY.high });
-    expect(trackLabel(7, 4, 1, 9.2, true, true)).toEqual({ line1: 'T007', mono: true, line2: 'stale 9 s · HIGH', tone: 'ramp', priority: PRIORITY.high, rampS: 9.2 });
+    expect(trackLabel(7, 4, 1, 0.4, false, true)).toEqual({ line1: 'T007', mono: true, line2: 'UNHELD · HIGH', tone: 'attention', priority: PRIORITY.high });
+    // Stale from 10 s now (OD22): past the step, as 9.2 s was past the old 5 s one.
+    expect(trackLabel(7, 4, 1, 12.4, true, true)).toEqual({ line1: 'T007', mono: true, line2: 'STALE 0:12 · HIGH', tone: 'attention', priority: PRIORITY.high });
+    expect(trackLabel(7, 4, 1, 0.4, true, true, true)).toEqual({ line1: 'T007', mono: true, line2: '1 OF 2 · HIGH', tone: 'attention', priority: PRIORITY.high });
   });
 
   test('outrank each other as selected > high priority > alerts > the rest', () => {
@@ -64,13 +76,28 @@ describe('track labels', () => {
 
 describe('badges', () => {
   test('count what they stand for', () => {
-    expect(badgeText(0, 6)).toBe('6 searching');
-    expect(badgeText(4, 2)).toBe('4 custody · 2 searching');
-    expect(badgeText(3, 0)).toBe('3 custody');
-    expect(badgeText(0, 2, 1)).toBe('2 searching · 1 idle');
+    expect(badgeText(0, 6)).toBe('6 SEARCHING');
+    expect(badgeText(4, 2)).toBe('4 CUSTODY · 2 SEARCHING');
+    expect(badgeText(3, 0)).toBe('3 CUSTODY');
+    expect(badgeText(0, 2, 1)).toBe('2 SEARCHING · 1 IDLE');
   });
 });
 
 test("the exercise boundary's label ranks below every other, so it hides first (F15)", () => {
   for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+});
+
+describe('map amplifiers in upper case, one age format (2525D §5.3.6; C14)', () => {
+  test("a track's line 2: UNHELD, STALE 0:12, 1 OF 2, HIGH, each with HIGH after it where set; nothing while fresh and met", () => {
+    const line2 = (age: number, held: boolean, high = false, short = false) => trackLabel(39, 12, 3, age, held, high, short).line2;
+    expect([line2(3, false), line2(12.4, true), line2(3, true, false, true), line2(3, true, true), line2(12.4, true, true), line2(9.9, true)]).toEqual(['UNHELD', 'STALE 0:12', '1 OF 2', 'HIGH', 'STALE 0:12 · HIGH', '']);
+    expect(trackLabel(39, 12, 3, 12.4, true, false).tone).toBe('attention');
+    expect(ageClock(72.9)).toBe('1:12');
+  });
+
+  test("a drone's altitude carries its datum; a handover says so; cluster badges are upper case", () => {
+    expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'near')?.line2).toBe('250 M AGL');
+    expect(droneLabel(37, ACTIVITY_CODE.Handover, 251, 'near')?.line2).toBe('HANDOVER · 250 M AGL');
+    expect(badgeText(4, 2, 1)).toBe('4 CUSTODY · 2 SEARCHING · 1 IDLE');
+  });
 });

@@ -33,7 +33,7 @@ export function glyphGeometry(cell: number): { viewBox: string; paths: GlyphPath
 /**
  * A map symbol for a list row or a card's header (M7), drawn from the atlas's own shapes (`glyphGeometry`). Strokes keep
  * the atlas's widths at any size (`non-scaling-stroke`), so no line thins under rule 9's 1.5 px. Its ink is a palette
- * token: a class, `friendly` (D2's selector test sees it) or `truth`, or a track's colour from the map's own ramp
+ * token: a class, `friendly` (D2's selector test sees it) or `truth`, or a track's colour from the map's own two age inks
  * (`trackColorInto`); the attention mark takes `--attention`. No colour is written here (spec §9 rule 1).
  */
 export function SymbolGlyph({ cell, ink, size = 20 }: { cell: number; ink: string; size?: 20 | 28 }) {
@@ -52,10 +52,10 @@ export function SymbolGlyph({ cell, ink, size = 20 }: { cell: number; ink: strin
   );
 }
 
-/** The track ramp's scratch color (`trackColorInto`). */
-const ramp = new THREE.Color();
+/** The track ink's scratch color (`trackColorInto`). */
+const scratch = new THREE.Color();
 
-/** A track glyph's ink: its age, s, on the map's own staleness ramp (`trackColorInto`), so a row and a card match its symbol. */
+/** A track glyph's ink: its age, s, in the map's own two inks (`trackColorInto`), so a row and a card match its symbol. */
 export function trackInk(age: number): string {
-  return `#${trackColorInto(ramp, age).getHexString()}`;
+  return `#${trackColorInto(scratch, age).getHexString()}`;
 }
