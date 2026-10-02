@@ -175,7 +175,7 @@ declare global {
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
     /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
-    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; pulsesDrawn: number };
+    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
   }
 }
 
@@ -2984,11 +2984,13 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
-test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22)", async ({ page }) => {
+test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22); the footprint outlined (F19)", async ({ page }) => {
   // About 20.4 s here at its slowest of three (16.5–20.4 s, one worker, Task 7's fix round 1; 16.1–18.3 s before it, and
   // 9.5–9.9 s before M1.5b Task 6): the load, one seek, then a track's card, two drones' cards, each with a still window of
   // about 2 s, Space on a card button and the rail, the track card (M1.5b Task 7), a jump in a paused scene, then Space after
-  // a click on the rail and on the map, playing and pausing twice.
+  // a click on the rail and on the map, playing and pausing twice. The footprint's checks (M1.5b Task 9) add no wait of their
+  // own (the outline lands with the query the summary waits for): 16.3–17.8 s with them, 16.7–17.5 s without, on a quiet
+  // machine, so the budget keeps the 20.4 s measured under load.
   test.setTimeout(onCi(ciTimeout(20_400)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -3015,6 +3017,9 @@ test("the cards: a track is named by its station number in its label, its card a
     return out.slice(0, 2);
   });
   await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
+  // Its footprint outlined (F19): loops drawn once its query lands, none left out of the outline's buffer (L15).
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.footprintLoops), poll).toBeGreaterThan(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
   await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
@@ -3022,8 +3027,11 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();
   // The card draws nothing on the paused canvas: open, its factors closed, then open on the next drone's (render on demand).
+  // Nor does its footprint, shown: the drone's query answers twice a second for the tick shown, and builds nothing.
   const frame = await frameMs(page);
+  const builds = await page.evaluate(() => window.__skeinSceneStats.footprintBuilds);
   expect(await framesWhileStill(page, frame), 'frames paused, a drone card open, its factors closed').toBe(0);
+  expect(await page.evaluate(() => window.__skeinSceneStats.footprintBuilds), 'footprint builds paused').toBe(builds);
   await card.getByTestId('show-factors').click();
   await expect(card.locator('.factors').first()).toHaveText(/^weight \d\.\d × visibility/, poll);
   await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[1]);

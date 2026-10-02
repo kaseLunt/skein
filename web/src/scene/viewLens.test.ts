@@ -7,6 +7,7 @@ import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import type { ListModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
+import { type FootprintState, drawsFootprint, footprintAnswer } from './Footprint';
 import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
 import { trackCell } from './symbolGeometry';
@@ -333,6 +334,51 @@ describe('trails show only in the lenses that hold the station picture (TR3, F18
       expect(Array.from(b.out.positions.subarray(0, 6 * b.n))).toEqual(Array.from(a.out.positions.subarray(0, 6 * a.n)));
       expect(Array.from(b.out.colors.subarray(0, 6 * b.n))).toEqual(Array.from(a.out.colors.subarray(0, 6 * a.n)));
     }
+  });
+});
+
+/*
+ * The selected drone's footprint (F19; design §4.6) is drawn from its live query, which the operator's lenses show: Picture
+ * and Truth draw it; View as never does, whose stage shows the viewed drone's own knowledge alone, its coverage wash among
+ * it. The query's cells and position are sentinels, so a footprint drawn under View as would be a leak. What it draws is
+ * `footprintAnswer` of the store, and whether a frame shows it is the lens that frame was filled for (`drawsFootprint` of
+ * `frameCache.lens`, stamped by `driveFrame`), as `Footprint` reads them.
+ */
+describe("the footprint shows only in the operator's lenses (F19; design §4.6)", () => {
+  /** Drone `id`'s query for `tick`, its position and cells sentinels. */
+  const poisonedInfo = (id: number, tick: number) => ({ id, tick, pos: { e: S[0], n: S[1], u: S[2] }, agl: S[2], footprint: [777, 778] }) as unknown as DroneInfo;
+  const state = (lens: Lens, edit: Partial<FootprintState> = {}): FootprintState => ({
+    lens,
+    selection: { kind: 'drone', id: 2 },
+    showFootprint: true,
+    droneInfo: poisonedInfo(2, 100),
+    curr: poisoned(100),
+    ...edit,
+  });
+
+  test("Picture and Truth draw the selected drone's query (the positive control); View as draws none", () => {
+    expect(footprintAnswer(state('picture'))?.footprint).toEqual([777, 778]);
+    expect(footprintAnswer(state('truth'))?.footprint).toEqual([777, 778]);
+    expect(footprintAnswer(state('view'))).toBeNull();
+  });
+
+  test("nothing for a track or no selection, a hidden footprint, another drone's answer, or one the frame may not draw yet", () => {
+    expect(footprintAnswer(state('picture', { selection: { kind: 'track', origin: 777, seq: 1 } }))).toBeNull();
+    expect(footprintAnswer(state('picture', { selection: null }))).toBeNull();
+    expect(footprintAnswer(state('picture', { showFootprint: false }))).toBeNull();
+    expect(footprintAnswer(state('picture', { droneInfo: poisonedInfo(3, 100) }))).toBeNull();
+    expect(footprintAnswer(state('picture', { droneInfo: poisonedInfo(2, 101) }))).toBeNull();
+    expect(footprintAnswer(state('picture', { curr: null }))).toBeNull();
+  });
+
+  test('a lens switch shows no stale footprint for one frame: the frame filled for View as hides it, whatever is drawn; the first back shows it', () => {
+    const c = newFrameCache();
+    const shows = (lens: Lens) => {
+      const s = { prev: poisoned(99), curr: poisoned(100), prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+      driveFrame(c, newFocus(), viewLayers(), s, 150, session);
+      return drawsFootprint(c.lens);
+    };
+    expect([shows('picture'), shows('view'), shows('truth'), shows('view'), shows('picture')]).toEqual([true, false, true, false, true]);
   });
 });
 

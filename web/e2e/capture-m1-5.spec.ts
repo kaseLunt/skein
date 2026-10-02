@@ -32,9 +32,9 @@ type Win = {
   __skeinStore: Store;
   __skeinView: { mode: string; moving: boolean };
   __skeinRender: { frames: number };
-  __skeinMarks: { count: number; kind: Uint8Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
+  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { trailSegments: number };
+  __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number };
 };
 
 /**
@@ -216,6 +216,43 @@ test('@capture b-trails-4x: Valley Watch played at 4× from T+04:50 to T+05:10, 
   await still(page);
   expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.trailSegments)).toBeGreaterThan(0);
   await shot(page, 'b-trails-4x');
+});
+
+test('@capture b-footprint: the first custodian selected at T+05:10, zoomed 2× about it: its footprint outlined in the white over its faint fill, the ring fainter, no hue, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await selectCustodian(page);
+  // Centered in the visible stage (the card's Center on, F35), the fly landed; then its symbol on the map, about which the
+  // wheel zooms.
+  await page.getByTestId('center-on').click();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.waitForFunction(() => !(window as unknown as Win).__skeinView.moving);
+  await still(page);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const at = await page.evaluate((kind) => {
+    const w = window as unknown as Win;
+    const [m, d] = [w.__skeinMarks, w.__skeinStore.getState().curr!.links[0]];
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === d && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+    return null;
+  }, MARK.drone);
+  expect(at, 'the custodian on the map').not.toBeNull();
+  await page.mouse.move(stage.x + at!.x, stage.y + at!.y);
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const before = await mpp();
+  // Small steps, each landed before the next, until the scale has halved.
+  while ((await mpp()) > before / 2) {
+    const was = await mpp();
+    await page.mouse.wheel(0, -100);
+    // Frame-bound: polled 20 s (H8; Task 8 review n-1).
+    await expect.poll(mpp, { timeout: 20_000 }).toBeLessThan(was);
+  }
+  await page.mouse.move(stage.x + 8, stage.y + stage.height - 8);
+  await still(page);
+  // Outlined, and nothing left out of the outline's buffer (L15: the release note records it at the captures).
+  const stats = await page.evaluate(() => (window as unknown as Win).__skeinSceneStats);
+  expect(stats.footprintLoops).toBeGreaterThan(0);
+  expect(stats.footprintClipped).toBe(0);
+  await shot(page, 'b-footprint');
 });
 
 test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {

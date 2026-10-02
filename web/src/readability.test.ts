@@ -4,11 +4,12 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
+import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
 import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
@@ -501,6 +502,11 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
       handoverLink: link(LINK_STYLES.handover.opacity),
       boundary: hex('boundary'),
+      // The selected drone's footprint (F19): its cells' fill over the lit terrain, and its outline and ring, each drawn
+      // opaque in its premixed ink.
+      footprintFill: over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit),
+      footprintOutline: parseHex(FOOTPRINT_STYLES.outline.color),
+      footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
     };
     for (const age of AGES) {
       grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
@@ -591,6 +597,34 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
+    const chroma = ({ r, g, b }: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
+    const fill = over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit);
+    const [outline, ring] = [parseHex(FOOTPRINT_STYLES.outline.color), parseHex(FOOTPRINT_STYLES.ring.color)];
+    // The selection's white at 60 % and 40 % over the background, as `premixed` mixes it, and the fill at 8 %: named tokens.
+    expect([FOOTPRINT_STYLES.outline.color, FOOTPRINT_STYLES.ring.color]).toEqual([
+      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'),
+      premixed('selection', FOOTPRINT_RING_ALPHA, 'background'),
+    ]);
+    expect([FOOTPRINT_FILL_ALPHA, FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA]).toEqual([0.08, 0.6, 0.4]);
+    // No hue of its own (design §4.6): the white has none, and what it is mixed over only greys it.
+    expect(chroma(hex('selection'))).toBe(0);
+    expect(chroma(fill)).toBeLessThan(chroma(lit));
+    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(bg));
+    // Solid and opaque: a footprint line that is drawn is present (design §4.6).
+    for (const style of [FOOTPRINT_STYLES.outline, FOOTPRINT_STYLES.ring]) expect([style.dash, style.opacity, style.widthPx]).toEqual([undefined, 1, LINE_PX.footprint]);
+    // The outline reads against the terrain (WCAG 1.4.11); the ring is told apart from it by its fainter ink (L15), its 40 %
+    // awaiting M1.5d's review (R15).
+    for (const ground of [lit, floor]) expect(contrast(outline, ground)).toBeGreaterThanOrEqual(3);
+    expect(contrast(ring, lit)).toBeLessThan(contrast(outline, lit));
+    expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
+    // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
+    const halo = over(bg, HALO_ALPHA, fill);
+    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(ramp)]) {
+      expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
   });
 

@@ -2,57 +2,91 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { usableInfo } from '../state/queryRule';
-import { useStore } from '../state/store';
+import { type Lens, type SkeinState, useStore } from '../state/store';
 import type { DroneInfo, SessionInfo } from '../transport/types';
 import { drapedLoop } from './areaLines';
 import { heightAt } from './coords';
+import { drapeLoopsInto, newOutlineInputs, outlineDue, smoothOutline } from './footprintOutline';
+import { frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { sameAnswer } from './pace';
-import { COLORS, premixed } from './palette';
+import { COLORS, FOOTPRINT_FILL_ALPHA, premixed } from './palette';
+import { sceneStats } from './sceneStats';
 import { cellCenter, fieldOfRegardM } from './searchGrid';
-import { disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
+import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
 /** Most footprint cells drawn: a 1,500 m field of regard holds about 710 cells of 100 m. */
 const MAX_CELLS = 1024;
+/**
+ * Most outline segments drawn. Valley Watch's largest outline, over 20,500 footprints (seeds 1–5, every drone, sampled
+ * through the run), is 1,656 segments (M1.5b Task 9's report). A loop past it is left out whole and counted
+ * (`sceneStats.footprintClipped`, L15).
+ */
+const MAX_OUTLINE_SEGMENTS = 4096;
 const RING_POINTS = 96;
 const LIFT_M = 4;
-/** The shaded cells: a faint friendly fill, each a little smaller than its cell so the grid reads. */
-const CELL_ALPHA = 0.12;
-const CELL_FILL = 0.92;
-/** The ring is joined from short pieces, so it draws opaque in the friendly colour premixed at this opacity (see `premixed`). */
-const RING_ALPHA = 0.6;
+/** The outline in the selection's white at this opacity, premixed: a line joined from short pieces draws opaque (`premixed`). */
+export const FOOTPRINT_OUTLINE_ALPHA = 0.6;
+/** The field of regard's ring, solid at this opacity: told apart from the outline by its fainter ink (L15; M1.5d's review may retune it). */
+export const FOOTPRINT_RING_ALPHA = 0.4;
+/**
+ * The outline and the ring: solid (no dash: a line that is drawn is present), opaque in their premixed inks, over the cells
+ * (6) and the trails (5), under the stalks (8), the links (9) and the ellipses (L15). The outline is added after the ring,
+ * so it draws over it where they cross.
+ */
+export const FOOTPRINT_STYLES: { outline: WideLineStyle; ring: WideLineStyle } = {
+  outline: { color: premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
+  ring: { color: premixed('selection', FOOTPRINT_RING_ALPHA, 'background'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
+};
+const NO_CELLS: readonly number[] = [];
+
+/** What the footprint reads of the store. */
+export type FootprintState = Pick<SkeinState, 'lens' | 'selection' | 'showFootprint' | 'droneInfo' | 'curr'>;
 
 /**
- * The selected drone's sensor footprint (spec §7.2), in two honest layers: the field of regard, a
- * ring where the depression and range limits meet flat ground at its height above the ground, and
- * the grid cells its sensor could observe a vehicle in now, with terrain line of sight (`footprint`
- * from the drone query, 2 Hz). Nothing inside the ring is shaded unless it is seen. The grid and
- * the sensor limits are the ones the engine resolved (`session.search`, `session.sensor`). Not
- * under the View-as lens, whose stage draws the `view` query alone: there the drone's coverage wash
- * shows what it knows was observed.
+ * Whether a frame filled for `lens` shows the footprint: the operator's lenses do; View as does not, whose stage draws the
+ * viewed drone's own knowledge alone, its coverage wash among it (spec §7.3).
+ */
+export function drawsFootprint(lens: Lens): boolean {
+  return lens !== 'view';
+}
+
+/**
+ * The drone query the footprint draws (design §4.6 F19): in Picture and Truth, the selected drone's own, while the
+ * footprint is shown, and only with a frame at or after the tick it answers for (`usableInfo`; a seek drops it), so the
+ * footprint waits for the query asked again rather than trail the drone's old position. Under View as none. Null for none.
+ */
+export function footprintAnswer(s: FootprintState): DroneInfo | null {
+  const sel = s.selection;
+  return drawsFootprint(s.lens) && sel?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === sel.id ? usableInfo(s.droneInfo, s.curr) : null;
+}
+
+/**
+ * The selected drone's sensor footprint (spec §7.2; design §4.6 F19), in two honest layers. The grid cells its sensor
+ * could observe a vehicle in now, with terrain line of sight (`footprint` from the drone query, 2 Hz), filled in the
+ * selection's white at 8 % (`FOOTPRINT_FILL_ALPHA`) and outlined at 60 % (`FOOTPRINT_OUTLINE_ALPHA`): marching squares
+ * on the cell mask, then two Chaikin passes (`smoothOutline`), draped on the terrain. And the field of regard, a solid ring
+ * at 40 % (`FOOTPRINT_RING_ALPHA`) where the depression and range limits meet flat ground at its height above the ground.
+ * Nothing inside the ring is filled unless it is seen, and no part takes a hue: coverage is the selection's, not an
+ * affiliation. The grid and the sensor limits are the ones the engine resolved (`session.search`, `session.sensor`).
+ * Picture and Truth draw it; View as does not (`footprintAnswer`), and the frame a switch to it lands in hides it at once,
+ * by the lens that frame was filled for (`drawsFootprint` of `frameCache.lens`).
  */
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((s) => s.invalidate);
-  // The query only with a frame at or after the tick it answers for (`usableInfo`, `answersFor`),
-  // and a seek drops it: the footprint waits for the query asked again rather than trail the
-  // drone's old position.
-  const info = useStore((s) =>
-    s.lens !== 'view' && s.selection?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === s.selection.id ? usableInfo(s.droneInfo, s.curr) : null,
-  );
+  const info = useStore(footprintAnswer);
   const res = useMemo(
     () => ({
       quad: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
-      material: new THREE.MeshBasicMaterial({ color: COLORS.friendly, transparent: true, opacity: CELL_ALPHA, depthTest: false, depthWrite: false }),
-      ring: wideLines(RING_POINTS, {
-        color: premixed('friendly', RING_ALPHA, 'background'),
-        widthPx: LINE_PX.footprint,
-        opacity: 1,
-        renderOrder: 7,
-        depthTest: false,
-      }),
+      material: new THREE.MeshBasicMaterial({ color: COLORS.selection, transparent: true, opacity: FOOTPRINT_FILL_ALPHA, depthTest: false, depthWrite: false }),
+      ring: wideLines(RING_POINTS, FOOTPRINT_STYLES.ring),
+      outline: wideLines(MAX_OUTLINE_SEGMENTS, FOOTPRINT_STYLES.outline),
       obj: new THREE.Object3D(),
       segments: 0,
+      outlineSegments: 0,
+      /** The cell set the cells and outline were last built for (`outlineDue`). */
+      outlined: newOutlineInputs(),
       /** The answer drawn, and for which session (undefined: none yet). */
       drawn: undefined as DroneInfo | null | undefined,
       drawnFor: null as SessionInfo | null,
@@ -64,13 +98,16 @@ export function Footprint({ session }: { session: SessionInfo }) {
       res.quad.dispose();
       res.material.dispose();
       disposeWideLines(res.ring);
+      disposeWideLines(res.outline);
     },
     [res],
   );
 
   // Rebuilt when a query lands (2 Hz) or the footprint is hidden, never per frame, and drawn at once: the canvas renders
   // on demand (Task 8b). An answer again for the same drone and tick, as the paused poller's are, shows what is drawn, so
-  // nothing is rebuilt and no frame is asked for (`sameAnswer`).
+  // nothing is rebuilt and no frame is asked for (`sameAnswer`). The cells and their outline are built only for another cell
+  // set (`outlineDue`): a hovering drone's new answers move nothing but the ring. Everything is uploaded before the frame
+  // is asked for, so that frame draws it.
   useEffect(() => {
     const mesh = cells.current;
     if (!mesh || (sameAnswer(info, res.drawn) && res.drawnFor === session)) return;
@@ -78,17 +115,27 @@ export function Footprint({ session }: { session: SessionInfo }) {
     res.drawnFor = session;
     const { header, heights } = session.terrain;
     const grid = session.search;
-    const list = info?.footprint ?? [];
-    const n = Math.min(list.length, MAX_CELLS);
-    for (let i = 0; i < n; i++) {
-      const c = cellCenter(list[i], grid);
-      res.obj.position.set(c.e, heightAt(header, heights, c.e, c.n) + LIFT_M, -c.n);
-      res.obj.scale.set(grid.cell_m * CELL_FILL, 1, grid.cell_m * CELL_FILL);
-      res.obj.updateMatrix();
-      mesh.setMatrixAt(i, res.obj.matrix);
+    const ground = (e: number, n: number) => heightAt(header, heights, e, n);
+    const list = info?.footprint ?? NO_CELLS;
+    if (outlineDue(res.outlined, list, grid, session.terrain)) {
+      const n = Math.min(list.length, MAX_CELLS);
+      for (let i = 0; i < n; i++) {
+        const c = cellCenter(list[i], grid);
+        res.obj.position.set(c.e, ground(c.e, c.n) + LIFT_M, -c.n);
+        // Whole cells, so the set reads as one area.
+        res.obj.scale.set(grid.cell_m, 1, grid.cell_m);
+        res.obj.updateMatrix();
+        mesh.setMatrixAt(i, res.obj.matrix);
+      }
+      mesh.count = n;
+      mesh.instanceMatrix.needsUpdate = true;
+      const drawn = drapeLoopsInto(res.outline.positions, MAX_OUTLINE_SEGMENTS, smoothOutline(list, grid), LIFT_M, ground);
+      res.outlineSegments = drawn.segments;
+      uploadWideLines(res.outline, drawn.segments);
+      sceneStats.footprintLoops = drawn.loops;
+      sceneStats.footprintClipped = drawn.clipped;
+      sceneStats.footprintBuilds++;
     }
-    mesh.count = n;
-    mesh.instanceMatrix.needsUpdate = true;
     res.segments = 0;
     const radius = info ? fieldOfRegardM(session.sensor, info.agl) : 0;
     if (info && radius > 0) {
@@ -96,7 +143,7 @@ export function Footprint({ session }: { session: SessionInfo }) {
         const a = (2 * Math.PI * k) / RING_POINTS;
         return { e: info.pos.e + radius * Math.cos(a), n: info.pos.n + radius * Math.sin(a) };
       });
-      const segs = drapedLoop(ring, Infinity, LIFT_M, (e, n) => heightAt(header, heights, e, n));
+      const segs = drapedLoop(ring, Infinity, LIFT_M, ground);
       res.segments = Math.min(RING_POINTS, segs.length / 6);
       res.ring.positions.set(segs.subarray(0, res.segments * 6));
       uploadWideLines(res.ring, res.segments);
@@ -104,12 +151,22 @@ export function Footprint({ session }: { session: SessionInfo }) {
     invalidate();
   }, [info, res, session, invalidate]);
 
-  useFrame((state) => showWideLines(res.ring, res.segments, state.size.width, state.size.height));
+  useFrame((state) => {
+    // The lens this frame was filled for, stamped with it by `driveFrame` before any layer draws: the frame a switch to View
+    // as lands in shows no footprint, whenever the rebuild for the store's new lens runs. Allocates nothing.
+    const shown = drawsFootprint(frameCache.lens);
+    if (cells.current) cells.current.visible = shown;
+    res.ring.line.visible = shown;
+    res.outline.line.visible = shown;
+    showWideLines(res.ring, res.segments, state.size.width, state.size.height);
+    showWideLines(res.outline, res.outlineSegments, state.size.width, state.size.height);
+  });
 
   return (
     <>
       <instancedMesh ref={cells} args={[res.quad, res.material, MAX_CELLS]} count={0} frustumCulled={false} renderOrder={6} />
       <primitive object={res.ring.line} />
+      <primitive object={res.outline.line} />
     </>
   );
 }
