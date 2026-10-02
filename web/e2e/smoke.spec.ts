@@ -3297,13 +3297,34 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   const zoomFrom = await framesDrawn(page);
   // Rendering on demand (Task 8b): paused, a fly keeps the canvas drawing of itself (`view.moving`, 8b-1), read on the frame
   // that began it, whatever the frame rate. Without that it would end as one late cut, at the labels' owed frame (review I-4).
-  const movingOnBegin = await page.evaluate(async () => {
-    const done = window.__skeinFlight.doneAt;
-    document.querySelector<HTMLButtonElement>('.zoom button[aria-label="Zoom in"]')!.click();
-    while (window.__skeinFlight.goal === null && window.__skeinFlight.doneAt === done) await new Promise((resolve) => setTimeout(resolve, 1));
-    return window.__skeinView.moving;
+  // It is read at the microtask checkpoint after the frame callback that set the goal: r3f runs every `useFrame` in one
+  // animation-frame callback, so the read sees that frame's `moving` before any later frame. A timer poll cannot: when a
+  // frame outlasts FLY_MS (CI's software frames take about a second), Chromium runs the next frame before the timer, and the
+  // poll first sees the fly already ended (PR #8's CI; reproduced at 60× CPU throttling in 9 of 10 flies).
+  const onBegin = await page.evaluate(
+    () =>
+      new Promise<{ moving: boolean; running: boolean }>((resolve) => {
+        const f = window.__skeinFlight;
+        let goal = f.goal;
+        Object.defineProperty(f, 'goal', {
+          configurable: true,
+          enumerable: true,
+          get: () => goal,
+          set: (g: object | null) => {
+            goal = g;
+            if (g !== null) queueMicrotask(() => resolve({ moving: window.__skeinView.moving, running: goal !== null }));
+          },
+        });
+        document.querySelector<HTMLButtonElement>('.zoom button[aria-label="Zoom in"]')!.click();
+      }),
+  );
+  await page.waitForFunction(() => window.__skeinFlight.goal === null, undefined, poll);
+  await page.evaluate(() => {
+    const f = window.__skeinFlight;
+    Object.defineProperty(f, 'goal', { value: f.goal, writable: true, configurable: true, enumerable: true });
   });
-  expect(movingOnBegin, 'a paused fly keeps the canvas drawing (8b-1)').toBe(true);
+  expect(onBegin.running, 'the zoom outlasts the frame that began it').toBe(true);
+  expect(onBegin.moving, 'a paused fly keeps the canvas drawing (8b-1)').toBe(true);
   await expect.poll(mpp, poll).toBeCloseTo(fit / 2, 3);
   // It drew frame after frame, FLY_MS's worth at this machine's frame time, up to 4 (2 on CI's frames of about a second:
   // the one that began it and the one that ended it), and draws nothing once it has ended.
