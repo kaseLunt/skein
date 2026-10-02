@@ -16,7 +16,11 @@ import { useSampled } from './useSampled';
 
 /** Each panel's title, and what its search asks for (design §4.8). */
 export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
-const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039, T12.26', drones: 'D12', areas: 'Name' };
+/**
+ * What each search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
+ * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
+ */
+const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };
 /** How many animation frames a lens switch waits for the scene to draw the display frame of the new lens (M3). */
 const LENS_WAIT_FRAMES = 60;
 /** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
