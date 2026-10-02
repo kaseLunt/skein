@@ -35,7 +35,7 @@ const AGES = TRAIL_SAMPLES + 1;
  * track of one colour and focus takes the same colour at each sample: each is mixed once a frame rather than once a vertex.
  * Up to `MIXED_INKS` pairs of ink and focus are kept, the oldest given up for a new one.
  */
-interface Mixes {
+export interface Mixes {
   /** The `trailsInto` call this frame's mixes belong to. */
   call: number;
   /** Each slot's ink (linear r, g, b) and its focus multiplier, and the call it was taken for. */
@@ -88,8 +88,11 @@ export function trailBuffers(lines: WideLines): TrailBuffers {
   };
 }
 
-/** The slot holding this frame's mixes of `ink` at focus `related`: found, or taken from the oldest. */
-function mixSlot(m: Mixes, ink: THREE.Color, related: number): number {
+/**
+ * The slot holding this frame's mixes of `ink` at focus `related`: found, or taken from the oldest (an eviction when that
+ * slot was taken in this call). Exported for `Trails.test.ts`, which overflows it on purpose: real inks never do.
+ */
+export function mixSlot(m: Mixes, ink: THREE.Color, related: number): number {
   for (let i = 0; i < MIXED_INKS; i++) {
     const k = i * 4;
     if (m.keyCall[i] === m.call && m.key[k] === ink.r && m.key[k + 1] === ink.g && m.key[k + 2] === ink.b && m.key[k + 3] === related) return i;

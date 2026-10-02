@@ -138,7 +138,7 @@ function drone(state: DroneState): SymbolSpec {
   return { name: `drone-${state}`, shapes, attention: [], halo: true, backed: true };
 }
 
-/** A track's state: held (a custody link reaches it), stale (older than `FRESH_S`), high priority. */
+/** A track's state: held (a custody link reaches it), stale (`isStale`, from 10 s in whole ticks), high priority. */
 function track(held: boolean, stale: boolean, high: boolean): SymbolSpec {
   const shapes = [shape(quatrefoil(), { fill: held ? 0.2 : 0, dashed: stale })];
   if (high) shapes.push(shape(quatrefoil(3), { width: LINE_PX.symbolHighFrame }));

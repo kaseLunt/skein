@@ -5,7 +5,7 @@ import type { SimEvent } from '../transport/types';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, newFrameCache } from './frameCache';
 import { DIM, dimInto, trackColorInto } from './palette';
-import { TRAIL_STYLE, indexTrails, newTrailInputs, newTrailRows, trailBuffers, trailsDue, trailsInto } from './Trails';
+import { TRAIL_STYLE, indexTrails, mixSlot, newTrailInputs, newTrailRows, trailBuffers, trailsDue, trailsInto } from './Trails';
 import { trailAlpha } from './trailMath';
 import { wideLines } from './wideLines';
 
@@ -136,6 +136,22 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
       }
     }
     expect(out.mixes.evictions).toBe(0);
+  });
+
+  test('the eviction counter counts: a fifth pair of ink and focus in one call takes a slot mixed in it; a new call starts clean (Task 2 review m-3)', () => {
+    const m = buffers().mixes;
+    m.call = 1;
+    const inks = [0.1, 0.2, 0.3, 0.4, 0.5].map((r) => new THREE.Color(r, 0, 0));
+    // Four pairs fill the cache, and asked again each finds its own slot.
+    expect([...inks.slice(0, 4), ...inks.slice(0, 4)].map((c) => mixSlot(m, c, 1))).toEqual([0, 1, 2, 3, 0, 1, 2, 3]);
+    expect(m.evictions).toBe(0);
+    // A fifth gives up the oldest, mixed in this call: one eviction; the same ink at another focus is another pair.
+    expect([mixSlot(m, inks[4], 1), mixSlot(m, inks[4], DIM)]).toEqual([0, 1]);
+    expect(m.evictions).toBe(2);
+    // The next call's first pair takes a slot of the last call's: no eviction.
+    m.call = 2;
+    mixSlot(m, inks[0], 1);
+    expect(m.evictions).toBe(2);
   });
 
   test('two inks at two focus levels fit the mixes: 256 tracks at 256 ages build with no slot evicted inside one call (Task 8 review n-2)', () => {

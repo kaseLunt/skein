@@ -82,6 +82,16 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     expect([row.icon, row.attention]).toEqual([{ cell: trackCell(true, false, false), ink: 1 }, false]);
   });
 
+  test('custodians alone count against the slots: one custodian and a handover of 2 slots is short; a handover alone of 2 slots is held (the engine rule; M1.5b Task 4 review I-1)', () => {
+    // T006 (4, 0): D5 holds it and D8 hands it over; T007 (4, 1): only D9 reaches it, handing it over. Both of 2 slots.
+    const c = cache([track(4, 0, 6, 1, 2), track(4, 1, 7, 1, 2)], [[5, 4, 0, 0], [8, 4, 0, 1], [9, 4, 1, 1]]);
+    const m = trackModel(c, 1000, 10, { ...index, first: new Map([[6, 0], [7, 0]]) }, 'picture', null, 2);
+    expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([
+      ['Needs attention', ['T006 1 of 2 · D5']],
+      ['Held', ['T007 handing over · D9']],
+    ]);
+  });
+
   test("the list's held and unheld tracks are the HUD's, on the same frame: one holder rule (review I-1)", () => {
     // The fixture's tracks, a sixth that only a handover reaches, and a link to a track not in the picture.
     const all = [...tracks, track(4, 0, 6, 2)];

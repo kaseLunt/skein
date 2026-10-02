@@ -1,7 +1,7 @@
 import { ellipseInto } from '../scene/ellipse';
 import { trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale } from '../scene/trackState';
-import { usableView } from '../scene/viewLens';
+import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
 import type { Fact } from './Card';
@@ -99,9 +99,9 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const t = trackSnapshot(s.curr, id.origin, id.seq);
   const name = trackName(id, t.found ? t.number : numberIndex(s.events).at(id, tick));
   if (!t.found) return absent('station', name, null, 'Not in the operator picture at the time shown.');
-  const held = t.holders.length + t.handing.length > 0;
   const stale = isStale(t.age);
   const cls = custodyClass({ custody: t.holders, handover: t.handing }, t.slots);
+  const held = cls !== 'unheld';
   // One condition chip, as the label and the row read it (ruling 3): unheld, else stale, else short of its slots.
   const condition = cls === 'unheld' ? 'UNHELD' : stale ? 'STALE' : cls === 'short' ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
   const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
@@ -113,8 +113,9 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const facts: Fact[] = [
     positionFact(t.e, t.n, frame, s.coordFormat),
     { label: 'Speed', value: motionText(t.speed, t.heading) },
-    // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows.
-    { label: 'Custodians', value: custodyText(t), warn: !handingOnly && t.holders.length < t.slots, title: handingOnly ? HANDING_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
+    // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows. Warned
+    // by the one custody rule: unheld or short, never a track only a handover reaches (`custodyClass`).
+    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
     { label: 'Uncertainty', value: u.text },
     { label: 'Last measured', value: agoFact(t.age) },
     { label: 'From GS', value: fromGsText(gs, t) },
@@ -149,9 +150,11 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
   if (!view || view.id !== s.viewDrone) return absent('own', name, 'asking…', null);
   const r: ViewTrack | undefined = view.tracks.find((t) => t.confirmed && t.id.origin === id.origin && t.id.seq === id.seq);
   if (!r) return absent('own', name, null, `Not in D${view.id}'s picture at the time shown.`);
-  // As the View-as stage draws it (`advanceView`): moved on by its own velocity from the query's tick, never back, and aged.
-  const ahead = Math.max(0, ((s.curr?.tick ?? view.tick) - view.tick) / session.tickHz);
-  const [e, n, age] = [r.e + r.ve * ahead, r.n + r.vn * ahead, Math.floor((r.age_s + ahead) * 10) / 10];
+  // As the View-as stage draws it (`advanceView`): moved on by its own velocity from the query's tick, never back, and aged
+  // in whole ticks (`viewAgeAt`), so its glyph steps to stale on the tick the map's symbol does (Task 2 review m-5).
+  const ticks = Math.max(0, (s.curr?.tick ?? view.tick) - view.tick);
+  const ahead = ticks / session.tickHz;
+  const [e, n, age] = [r.e + r.ve * ahead, r.n + r.vn * ahead, viewAgeAt(r.age_s, ticks, 1 / session.tickHz)];
   const speed = Math.hypot(r.ve, r.vn);
   const heading = ((Math.atan2(r.ve, r.vn) * 180) / Math.PI + 360) % 360;
   // The claims it knows on the track, by drone, in the order it holds them; HIGH as its own copy of the intent says.

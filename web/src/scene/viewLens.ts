@@ -145,13 +145,23 @@ export function clearView(out: ViewLayers): void {
 }
 
 /**
+ * A View-as track's age, s, `aheadTicks` whole ticks past the query that measured it `ageS` s before (never back): whole
+ * ticks, as the engine counts an age (ticks × `dt`) and the station's frame carries one, so the map (`advanceView`) and the
+ * drone's card (`trackCard`) take its stale step on the same tick, an age carried in f32 included (Task 2 review I-1, m-5).
+ */
+export function viewAgeAt(ageS: number, aheadTicks: number, dt: number): number {
+  return (Math.round(ageS / dt) + Math.max(0, aheadTicks)) * dt;
+}
+
+/**
  * Move the view to display tick `tick` (fractional; `dt` s per tick): each track predicted by its
- * own velocity estimate, on the terrain under it, and aged; the drone itself at its navigation
+ * own velocity estimate, on the terrain under it, and aged to whole tick `ageTick` (the newer frame's: the age is a step,
+ * as in the station's frame, `viewAgeAt`); the drone itself at its navigation
  * solution advanced by its own velocity. Never predicted back: before the query's tick (the display
  * interpolating up to the frame the query was answered at) the view holds as the query left it.
  * Allocates nothing.
  */
-export function advanceView(out: ViewLayers, tick: number, dt: number, terrain: SessionInfo['terrain']): void {
+export function advanceView(out: ViewLayers, tick: number, ageTick: number, dt: number, terrain: SessionInfo['terrain']): void {
   const { header, heights } = terrain;
   const ahead = Math.max(0, (tick - out.tick) * dt);
   for (let i = 0; i < out.trackCount; i++) {
@@ -161,7 +171,7 @@ export function advanceView(out: ViewLayers, tick: number, dt: number, terrain: 
     out.tracks[o + TRACK.e] = e;
     out.tracks[o + TRACK.n] = n;
     out.tracks[o + TRACK.u] = heightAt(header, heights, e, n);
-    out.tracks[o + TRACK.age] = out.base[i * 3 + 2] + ahead;
+    out.tracks[o + TRACK.age] = viewAgeAt(out.base[i * 3 + 2], ageTick - out.tick, dt);
   }
   out.fleetCount = out.source ? 1 : 0;
   out.fleet[FLEET.id] = out.id;

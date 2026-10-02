@@ -95,6 +95,11 @@ describe('map amplifiers in upper case, one age format (2525D §5.3.6; C14)', ()
     expect(ageClock(72.9)).toBe('1:12');
   });
 
+  test('the worst condition wins (ruling 3): unheld over stale, stale over short, and HIGH after any (Task 2 review m-4)', () => {
+    const line2 = (age: number, held: boolean, short: boolean, high = false) => trackLabel(39, 12, 3, age, held, high, short).line2;
+    expect([line2(12.4, false, true), line2(12.4, false, false), line2(12.4, true, true), line2(3, true, true), line2(12.4, false, true, true)]).toEqual(['UNHELD', 'UNHELD', 'STALE 0:12', '1 OF 2', 'UNHELD · HIGH']);
+  });
+
   test("a drone's altitude carries its datum; a handover says so; cluster badges are upper case", () => {
     expect(droneLabel(37, ACTIVITY_CODE.Custody, 251, 'near')?.line2).toBe('250 M AGL');
     expect(droneLabel(37, ACTIVITY_CODE.Handover, 251, 'near')?.line2).toBe('HANDOVER · 250 M AGL');

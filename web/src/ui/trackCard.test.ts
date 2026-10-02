@@ -141,6 +141,17 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect([stale.history, stale.identity]).toEqual([[], []]);
   });
 
+  test('one condition chip, the worst (ruling 3): a track short of its slots and stale reads STALE; unheld and stale reads UNHELD (Task 2 review m-4)', () => {
+    // T026 (2, 6) of 2 slots, 12.5 s since measured: D12 alone holds it (short); with no link, it is unheld.
+    const of = (links: number[]) => {
+      const s = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: { ...picture(), tracks: new Float32Array(track(2, 6, 26, { age: 12.5, slots: 2 })), links: new Float32Array(links) }, events: log, coordFormat: 'mgrs' as const, info: null };
+      return trackCard({ origin: 2, seq: 6 }, s, session);
+    };
+    expect(chips(of([12, 2, 6, 0]))).toEqual(['attention STALE']);
+    expect(facts(of([12, 2, 6, 0])).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 2', true]);
+    expect(chips(of([]))).toEqual(['attention UNHELD']);
+  });
+
   test('a track only a handover reaches reads held, handing over, as its list row, the map and the HUD read it, never "0 of 1" in the attention ink (Task 4 review n-2)', () => {
     const c = card(2, 4, { info: query(11, 2.5) });
     expect(chips(c)).toEqual([]);

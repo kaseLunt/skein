@@ -13,7 +13,7 @@ import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } 
 import { trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
 import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
-import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewLayers } from './viewLens';
+import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewAgeAt, viewLayers } from './viewLens';
 import { wideLines } from './wideLines';
 
 /** A 2 × 2 tile of 10 km cells, level at 50 m: the ground under every track is 50 m. */
@@ -75,7 +75,7 @@ describe('the View-as lens (spec §7.3)', () => {
     // Its own activity, from the query, as the frame layer's code (custody 3).
     expect(out.activity).toBe(3);
 
-    advanceView(out, 120, 0.1, terrain);
+    advanceView(out, 120, 120, 0.1, terrain);
     // 20 ticks (2 s) later, (5, 1) has moved 20 m east by its own estimate, and aged 2 s.
     const o = TRACK_STRIDE;
     expect(out.tracks[o + TRACK.e]).toBeCloseTo(1020, 4);
@@ -85,11 +85,21 @@ describe('the View-as lens (spec §7.3)', () => {
     expect(out.fleetCount).toBe(1);
     expect(Array.from(out.fleet)).toEqual([2, 302, 396, 850, 0]);
 
+    // Between two frames it moves on by the display tick, and ages by the newer frame's whole ticks (Task 2 review I-1):
+    // the age is a step, as the station's frame carries it.
+    advanceView(out, 119.5, 120, 0.1, terrain);
+    expect(out.tracks[o + TRACK.e]).toBeCloseTo(1019.5, 4);
+    expect(out.tracks[o + TRACK.age]).toBe(Math.fround(2.5));
+
     // A display tick before the query's holds the query as it is: knowledge is never predicted back.
-    advanceView(out, 95, 0.1, terrain);
+    advanceView(out, 95, 95, 0.1, terrain);
     expect(out.tracks[o + TRACK.e]).toBe(1000);
     expect(out.tracks[o + TRACK.age]).toBe(0.5);
     expect(Array.from(out.fleet)).toEqual([2, 300, 400, 850, 0]);
+  });
+
+  test("a track's age in View as is whole ticks from the query's, as the engine counts an age, an f32-carried one included (Task 2 review m-5)", () => {
+    expect([viewAgeAt(0.5, 20, 0.1), viewAgeAt(99 * 0.1, 1, 0.1), viewAgeAt(Math.fround(9.9), 1, 0.1), viewAgeAt(0.5, -5, 0.1)]).toEqual([2.5, 10, 10, 0.5]);
   });
 
   test('a new query replaces the last: tracks and links it no longer knows are gone', () => {

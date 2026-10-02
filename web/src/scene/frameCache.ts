@@ -109,7 +109,7 @@ export function findFleet(fleet: Float32Array, count: number, id: number): numbe
 }
 
 /**
- * Fill `c` with the interpolation `prev → curr` at `t`. Codes and identities (activity, the
+ * Fill `c` with the interpolation `prev → curr` at `t`. Codes, identities and steps (activity, a track's age and its
  * high-priority flag, the evaluator's holder) are the newer frame's, never blended. Allocates nothing.
  */
 export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: number, terrain: SessionInfo['terrain']): void {
@@ -157,7 +157,7 @@ function updateViewFrame(
     else clearView(v);
   }
   const { header, heights } = session.terrain;
-  advanceView(v, prev.tick + (curr.tick - prev.tick) * t, 1 / session.tickHz, session.terrain);
+  advanceView(v, prev.tick + (curr.tick - prev.tick) * t, curr.tick, 1 / session.tickHz, session.terrain);
   c.trackCount = Math.min(v.trackCount, MAX_TRACKS);
   for (let i = 0; i < c.trackCount * TRACK_STRIDE; i++) c.tracks[i] = v.tracks[i];
   c.fleetCount = v.fleetCount;

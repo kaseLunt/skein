@@ -1,23 +1,34 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
+import type { Lens } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
-import type { TerrainHeader } from '../transport/types';
+import type { DroneViewResult, TerrainHeader } from '../transport/types';
 import { unheldTracks } from '../ui/hudMath';
-import { trackLabel } from '../ui/labels';
-import { trackModel } from '../ui/lists';
+import { type LabelState, collectLabels, newLabelState } from '../ui/LabelLayer';
+import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
+import { type ListRow, trackModel } from '../ui/lists';
+import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
 import { newFocus, updateFocus } from './focus';
-import { type FrameCache, newFrameCache } from './frameCache';
-import { MARK, type Marks, newMarks } from './marks';
+import { type FrameCache, displayFrame, newFrameCache } from './frameCache';
+import { MARK, newMarks } from './marks';
 import { COLORS } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
+import { trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { FRESH_S, HALF_TICK_S, custodyClass, custodyClassOf, isStale, needsMark } from './trackState';
+import { viewLayers } from './viewLens';
 
 test('stale from 10 s in whole ticks: the f32 age of 99 ticks is fresh, of 100 stale (OD22; ruling 3; C3)', () => {
   expect([FRESH_S, HALF_TICK_S]).toEqual([10, 0.05]);
   expect([isStale(Math.fround(9.9)), isStale(Math.fround(99 * 0.1)), isStale(Math.fround(100 * 0.1)), isStale(Math.fround(10.000001)), isStale(29.9)]).toEqual([false, false, true, true, true]);
+});
+
+test('the half tick absorbs float error and never a tick (m-1): stale exactly from FRESH_S − HALF_TICK_S, so 100 ticks summed in mixed precision is stale and 99 is fresh', () => {
+  expect([isStale(FRESH_S - HALF_TICK_S), isStale(FRESH_S - HALF_TICK_S - 1e-9)]).toEqual([true, false]);
+  // An age the frame carries in f32 (99 ticks: 9.8999996), moved on one tick in f64: 100 ticks, 0.0000004 s short of 10.
+  expect([Math.fround(9.9) + 0.1 < FRESH_S, isStale(Math.fround(9.9) + 0.1), isStale(Math.fround(9.8) + 0.1)]).toEqual([true, true, false]);
 });
 
 test("custody against its slots, the engine's rule: unheld with no link, short with a custodian under its slots; a handover alone is met", () => {
@@ -52,7 +63,7 @@ test('the attention mark: at once while unheld, while stale, while short with it
   expect([needsMark(false, false, false), needsMark(true, true, false), needsMark(true, false, true), needsMark(true, false, false)]).toEqual([true, true, true, false]);
 });
 
-test('no file compares an age with FRESH_S but trackState.ts: one predicate for every view (C3)', () => {
+test("no file compares an age with FRESH_S, or a count with a track's slots, but trackState.ts: one rule for every view (C3)", () => {
   const root = new URL('../', import.meta.url);
   const files = (dir: URL): URL[] =>
     readdirSync(dir, { withFileTypes: true }).flatMap((d) =>
@@ -61,31 +72,38 @@ test('no file compares an age with FRESH_S but trackState.ts: one predicate for 
   const compares = /[<>]=?\s*FRESH_S\b|\bFRESH_S\s*[<>]/;
   const hits = files(root).filter((f) => !f.pathname.endsWith('/scene/trackState.ts') && compares.test(readFileSync(f, 'utf8')));
   expect(hits.map((f) => f.pathname.split('/src/')[1])).toEqual([]);
+  // Nor a count with a track's slots: short of its slots is `custodyClass`'s alone (Task 2 review m-6).
+  const againstSlots = /<=?\s*(?:\w+\.)*slots\b|\bslots\s*>/;
+  const custody = files(root).filter((f) => !f.pathname.endsWith('/scene/trackState.ts') && againstSlots.test(readFileSync(f, 'utf8')));
+  expect(custody.map((f) => f.pathname.split('/src/')[1])).toEqual([]);
 });
 
 /** The ages of T039, T040 and T041: 99 ticks, 100 ticks (each as the frame's f32 holds it), and past the step. */
 const AGES = [Math.fround(9.9), Math.fround(10), 12.4];
 
-/**
- * One table of rows read both ways, so the five readers see one picture: the display frame the map and the lists read
- * (`FrameCache`), and the engine frame the card and the HUD read (`Frame`, the store's `curr`). T039, T040 and T041 are
- * (1, 39), (1, 40) and (1, 41) at `AGES`, with 2, 1 and 1 slots; D7 holds T040 and D8 holds T041, and no link reaches T039.
- */
-function threeTracks(): { c: FrameCache; f: Frame } {
-  const rows = [39, 40, 41].map((n, i) => {
-    const r = new Array<number>(TRACK_STRIDE).fill(0);
-    Object.assign(r, { [TRACK.origin]: 1, [TRACK.seq]: n, [TRACK.number]: n, [TRACK.e]: 100 * (i - 1), [TRACK.cee]: 16, [TRACK.cnn]: 9, [TRACK.age]: AGES[i], [TRACK.slots]: [2, 1, 1][i] });
-    return r;
-  });
-  const tracks = new Float32Array(rows.flat());
-  // Links are (drone, origin, seq, kind), kind 0 a custodian.
-  const links = new Float32Array([7, 1, 40, 0, 8, 1, 41, 0]);
-  const c = newFrameCache();
-  c.tracks.set(tracks);
-  Object.assign(c, { lens: 'picture', tick: 3100, trackCount: 3, links });
+/** A track row: (1, n) with station number n at `age` s, of `slots`, 100 m east of the next lower number. */
+function row(n: number, age: number, slots = 1): number[] {
+  const r = new Array<number>(TRACK_STRIDE).fill(0);
+  Object.assign(r, { [TRACK.origin]: 1, [TRACK.seq]: n, [TRACK.number]: n, [TRACK.e]: 100 * (n - 40), [TRACK.cee]: 16, [TRACK.cnn]: 9, [TRACK.age]: age, [TRACK.slots]: slots });
+  return r;
+}
+
+/** The engine frame at `tick` of track `rows` and custody `links` (drone, origin, seq, kind; kind 0 a custodian). */
+function frameOf(tick: number, rows: number[][], links: number[]): Frame {
   const none = new Float32Array(0);
-  const f: Frame = { tick: 3100, drones: none, fleet: none, vehicles: none, tracks, links, events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: 3100 } };
-  return { c, f };
+  return { tick, drones: none, fleet: none, vehicles: none, tracks: new Float32Array(rows.flat()), links: new Float32Array(links), events: [], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: tick } };
+}
+
+const header = { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader;
+const terrain = { header, heights: new Uint16Array(4), url: '' };
+const session = { tickHz: 10, scenario: { ground_station: { e: 0, n: 0 } }, terrain };
+
+/** The display frame of `prev → curr` at `t` in `lens`, filled as the frame driver fills it (`displayFrame`). */
+function shown(prev: Frame, curr: Frame, t: number, lens: Lens = 'picture', viewResult: DroneViewResult | null = null): FrameCache {
+  const c = newFrameCache();
+  displayFrame(c, newFocus(), viewLayers(), { prev, curr, selection: null, lens, viewResult }, t, session);
+  c.lens = lens;
+  return c;
 }
 
 /** An orthographic camera at 1 m per px on an 800 × 600 px stage, looking straight down (as `Symbols.test.ts`'s). */
@@ -99,38 +117,121 @@ function camera(): THREE.OrthographicCamera {
   return cam;
 }
 
-/** The instance whose mark is track `n`: marks follow the instances one for one here, since no foot is drawn (no fleet). */
-function trackInstance(m: Marks, n: number): number {
-  for (let i = 0; i < m.count; i++) if (m.kind[i] === MARK.track && m.num[i] === n) return i;
-  return -1;
+/** 7 px per character: label widths without a browser. */
+const measure = (text: string) => 7 * text.length;
+const INK = { fresh: Math.fround(new THREE.Color(COLORS.trackFresh).r), stale: Math.fround(new THREE.Color(COLORS.trackStale).r) };
+
+/** What the map says of a track: its symbol's ink and atlas cell, and its label's line 2. */
+interface MapWord {
+  ink: 'fresh' | 'stale' | 'other';
+  cell: number;
+  line2: string | null;
 }
 
-const emptyIndex = { first: new Map<number, number>(), identities: new Map() };
-const terrain = { header: { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader };
-const session = { tickHz: 10, scenario: { ground_station: { e: 0, n: 0 } }, terrain };
-/** The card's store with `f` as the frame shown, in Picture. */
-const storeOf = (f: Frame) => ({ lens: 'picture' as const, viewDrone: null, viewResult: null, curr: f, events: [], coordFormat: 'mgrs' as const, info: null });
-
-test('one frame, five readers, one answer at the 10 s step: the symbol, its label, its row, its card and the HUD (Review Focus 2)', () => {
-  const { c, f } = threeTracks();
-  // The map: the symbol is drawn in the stale ink for 40 and 41 only (its tint; Task 3 leaves the cell's geometry alone).
+/**
+ * The map's word on each track of display frame `c`, by identity (`origin.seq`): the symbol layer's ink and cell
+ * (`writeSymbols`), and the label layer's line 2 (`collectLabels` on the marks it wrote, so through its text key), with
+ * label state `st` at `now`.
+ */
+function mapOf(c: FrameCache, st: LabelState = newLabelState(measure), now = 0): Map<string, MapWord> {
   const m = newMarks();
   const w = new SymbolWriter(SYMBOL_CAPACITY, m);
   w.begin(camera(), 800, 600);
   const focus = newFocus();
   updateFocus(focus, null, c.links);
   writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus);
-  // The station and the three tracks, each marked: instance and mark indices agree.
-  expect([w.count, m.count]).toEqual([4, 4]);
-  const staleInk = new THREE.Color(COLORS.trackStale);
-  const staleCells = [39, 40, 41].map((n) => w.tint.getX(trackInstance(m, n)) === Math.fround(staleInk.r));
-  // Its label, its list row's status, its card's chip, and the HUD's unheld list (the HUD reads `curr`, the engine frame).
-  const labels = [39, 40, 41].map((n, i) => trackLabel(n, 1, n, AGES[i], i > 0, false).line2);
-  const rows = trackModel(c, 3100, 10, emptyIndex, 'picture', null, 3).groups.flatMap((g) => g.rows).map((r) => r.status);
-  const chips = [39, 40, 41].map((n) => trackCard({ origin: 1, seq: n }, storeOf(f), session).chips.map((x) => x.text).join(' '));
-  expect(staleCells).toEqual([false, true, true]);
-  expect(labels).toEqual(['UNHELD', 'STALE 0:10', 'STALE 0:12']);
-  expect(rows).toEqual(['unheld', 'stale 0:10', 'stale 0:12']);
-  expect(chips).toEqual(['UNHELD', 'STALE', 'STALE']);
+  // Straight down no foot is drawn, so every instance is marked: instance and mark indices agree.
+  expect(w.count).toBe(m.count);
+  collectLabels(st, m, 'near', focus, now, 800, 600);
+  const keys = Array.from(st.keys.subarray(0, st.b.count));
+  const out = new Map<string, MapWord>();
+  for (let i = 0; i < m.count; i++) {
+    if (m.kind[i] !== MARK.track) continue;
+    const r = w.tint.getX(i);
+    const j = keys.indexOf(KEY.track + m.a[i] * TRACK_ORIGIN + m.b[i]);
+    out.set(`${m.a[i]}.${m.b[i]}`, { ink: r === INK.fresh ? 'fresh' : r === INK.stale ? 'stale' : 'other', cell: w.cell.getX(i), line2: j < 0 ? null : st.texts[j]!.line2 });
+  }
+  return out;
+}
+
+const emptyIndex = { first: new Map<number, number>(), identities: new Map() };
+/** The card's store with `f` as the frame shown, in Picture. */
+const storeOf = (f: Frame) => ({ lens: 'picture' as const, viewDrone: null, viewResult: null, curr: f, events: [], coordFormat: 'mgrs' as const, info: null });
+const cellOfRow = (r: ListRow) => ('cell' in r.icon ? r.icon.cell : -1);
+
+test('one frame, five readers, one answer at the 10 s step: the symbol (ink and cell), its label, its row, its card and the HUD (Review Focus 2)', () => {
+  // T039, T040 and T041 at `AGES`, with 2, 1 and 1 slots: D7 holds T040 and D8 holds T041, and no link reaches T039.
+  const f = frameOf(3100, [row(39, AGES[0], 2), row(40, AGES[1]), row(41, AGES[2])], [7, 1, 40, 0, 8, 1, 41, 0]);
+  const c = shown(f, f, 1);
+  const map = mapOf(c);
+  const word = (n: number) => map.get(`1.${n}`)!;
+  const cells = [trackCell(false, false, false), trackCell(true, true, false), trackCell(true, true, false)];
+  // The map: the symbol in the stale ink and cell for 40 and 41 only; the label through the label layer.
+  expect([39, 40, 41].map((n) => word(n).ink)).toEqual(['fresh', 'stale', 'stale']);
+  expect([39, 40, 41].map((n) => word(n).cell)).toEqual(cells);
+  expect([39, 40, 41].map((n) => word(n).line2)).toEqual(['UNHELD', 'STALE 0:10', 'STALE 0:12']);
+  // Its list row (status and glyph), its card (chip, glyph and its ink), and the HUD's unheld list (the HUD reads `curr`).
+  const rows = trackModel(c, 3100, 10, emptyIndex, 'picture', null, 3).groups.flatMap((g) => g.rows);
+  expect(rows.map((r) => r.status)).toEqual(['unheld', 'stale 0:10', 'stale 0:12']);
+  expect(rows.map(cellOfRow)).toEqual(cells);
+  const cards = [39, 40, 41].map((n) => trackCard({ origin: 1, seq: n }, storeOf(f), session));
+  expect(cards.map((x) => x.chips.map((y) => y.text).join(' '))).toEqual(['UNHELD', 'STALE', 'STALE']);
+  expect(cards.map((x) => x.glyph!.cell)).toEqual(cells);
+  expect(cards.map((x) => trackInk(x.glyph!.age))).toEqual([COLORS.trackFresh, COLORS.trackStale, COLORS.trackStale]);
   expect(unheldTracks(f.tracks, f.links)).toEqual([{ origin: 1, seq: 39 }]);
+});
+
+test('inside the 99→100-tick interval every reader agrees with the card on `curr`, and no label reads STALE 0:09 (Task 2 review I-1)', () => {
+  // T040, held by D7, 98, 99 and 100 ticks old in three frames a tick apart, shown at points inside each interval.
+  const at = (tick: number, age: number) => frameOf(tick, [row(40, age)], [7, 1, 40, 0]);
+  const frames = [at(3098, Math.fround(9.8)), at(3099, Math.fround(9.9)), at(3100, Math.fround(10))];
+  // One label state across both intervals, inside one refresh (16 frames 16 ms apart): its text follows the state at once.
+  const st = newLabelState(measure);
+  const seen: string[] = [];
+  let now = 0;
+  for (const [prev, curr] of [[frames[0], frames[1]], [frames[1], frames[2]]]) {
+    const stale = trackCard({ origin: 1, seq: 40 }, storeOf(curr), session).chips.some((x) => x.text === 'STALE');
+    for (const t of [0, 0.1, 0.25, 0.5, 0.6, 0.75, 0.9, 1]) {
+      const c = shown(prev, curr, t);
+      const w = mapOf(c, st, (now += 16)).get('1.40')!;
+      const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
+      seen.push(w.line2!);
+      const where = `${prev.tick} → ${curr.tick} at t = ${t}`;
+      expect([w.ink === 'stale', w.cell === trackCell(true, true, false), w.line2!.startsWith('STALE'), status.startsWith('stale')], where).toEqual([stale, stale, stale, stale]);
+    }
+  }
+  expect(seen.filter((s) => /STALE 0:0\d/.test(s))).toEqual([]);
+  expect([seen[0], seen.at(-1)]).toEqual(['', 'STALE 0:10']);
+});
+
+test('a measurement that resets the age lands on its frame too: 120 ticks, then 1, fresh in every reader from the first display frame (I-1)', () => {
+  const prev = frameOf(3100, [row(40, Math.fround(12))], [7, 1, 40, 0]);
+  const curr = frameOf(3101, [row(40, Math.fround(0.1))], [7, 1, 40, 0]);
+  expect(trackCard({ origin: 1, seq: 40 }, storeOf(curr), session).chips).toEqual([]);
+  for (const t of [0, 0.1, 0.5, 1]) {
+    const c = shown(prev, curr, t);
+    const w = mapOf(c).get('1.40')!;
+    const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
+    expect([w.ink, w.cell, w.line2, status], `t = ${t}`).toEqual(['fresh', trackCell(true, false, false), '', 'held · D7']);
+  }
+});
+
+test('under View as the age steps on the newer frame too, in the map and the card alike, an f32-carried age included (I-1, m-5)', () => {
+  // D2's query at tick 3099: 5.1 measured 99 ticks before, as the engine writes an age (ticks × 0.1), and 5.2 at the same
+  // age as an f32 would carry it (9.8999996). D2 claims both, so each reads held.
+  const own = (seq: number, age: number) => ({ id: { origin: 5, seq }, e: 100 * seq, n: 0, ve: 0, vn: 0, cee: 16, cen: 0, cnn: 16, age_s: age, confirmed: true });
+  const claim = (seq: number) => ({ holder: 2, slot: { track: { origin: 5, seq }, index: 0 }, bid: 1, tick: 3099 });
+  const viewResult: DroneViewResult = {
+    view: { id: 2, tick: 3099, pos: { e: 0, n: -200, u: 300 }, vel: { e: 0, n: 0, u: 0 }, activity: 'Custody', tracks: [own(1, 99 * 0.1), own(2, Math.fround(9.9))], claims: [claim(1), claim(2)], intent_version: 0, intent: { version: 0, areas: [], high: [] } },
+    coverage: new Uint16Array(0),
+  };
+  const [prev, curr] = [frameOf(3099, [], []), frameOf(3100, [], [])];
+  // The card one tick on, from the query: 100 ticks, stale, as the map draws it.
+  const store = { lens: 'view' as const, viewDrone: 2, viewResult, curr, events: [], coordFormat: 'mgrs' as const, info: null };
+  const stale = trackCell(true, true, false);
+  expect([1, 2].map((seq) => trackCard({ origin: 5, seq }, store, session).glyph!.cell)).toEqual([stale, stale]);
+  for (const t of [0, 0.25, 0.5, 0.75, 1]) {
+    const map = mapOf(shown(prev, curr, t, 'view', viewResult));
+    expect([1, 2].map((seq) => Object.values(map.get(`5.${seq}`)!)), `t = ${t}`).toEqual([1, 2].map(() => ['stale', stale, 'STALE 0:10']));
+  }
 });

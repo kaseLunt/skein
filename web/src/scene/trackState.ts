@@ -15,7 +15,11 @@ export const FRESH_S = 10;
 /** Half a tick at the engine's 10 Hz (`skein_engine::TICK_HZ`), s: the frame carries an age as f32 seconds of whole ticks. */
 export const HALF_TICK_S = 0.05;
 
-/** Whether a track of age `ageS` (since its last measurement) is stale, counted in whole ticks as the engine counts them. */
+/**
+ * Whether a track of age `ageS` (since its last measurement) is stale, counted in whole ticks as the engine counts them:
+ * every age a view reads is whole ticks (the display frame takes the newer frame's, `interpolateTracksInto`; View as ages
+ * by whole ticks, `viewAgeAt`), and the half tick absorbs float error, never a tick (`trackState.test.ts`).
+ */
 export function isStale(ageS: number): boolean {
   return ageS >= FRESH_S - HALF_TICK_S;
 }

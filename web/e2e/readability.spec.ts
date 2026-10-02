@@ -580,7 +580,7 @@ test('@readability changing figures update at a limited rate', async ({ page, he
   await seek(page, 3000);
   await page.waitForTimeout(SETTLE_MS);
   const layer = page.getByTestId('labels');
-  // The default framing is the middle tier, where drones not holding custody are badged ("6 searching").
+  // The default framing is the middle tier, where drones not holding custody are badged ("6 SEARCHING").
   await expect(layer).toHaveAttribute('data-tier', 'mid');
   const midMpp = await mpp(page);
   const mid = await countChanges(page);
