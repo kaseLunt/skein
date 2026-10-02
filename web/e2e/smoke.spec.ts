@@ -3241,7 +3241,8 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
   await framesSettled(page);
 }
 
-test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", async ({ page }) => {
+test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy: on CI it runs on a runner of its own, with the camera-limits test, the two heaviest (`ci.yml`).
   // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
   // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
@@ -3617,7 +3618,8 @@ async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<vo
   throw new Error(`${name} never reached its limit`);
 }
 
-test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', async ({ page }) => {
+test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy: on CI it runs on a runner of its own, with the lists-and-instruments test, the two heaviest (`ci.yml`).
   // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
   // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
   test.setTimeout(onCi(ciTimeout(58_100)));
