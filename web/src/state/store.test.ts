@@ -622,3 +622,29 @@ test("a jump's named drones: at most MAX_NAMED, none for an empty list, cleared 
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().named).toBeNull();
 });
+
+test("a switch of lens, or of the drone viewed, clears the notice line and the named drones made in the lens left: no station number shows under View as (Task 10 review I-1)", () => {
+  onTestFinished(() => useStore.setState({ named: null, jumpNote: null, lens: 'picture', viewDrone: null, viewResult: null, selection: null }));
+  const s = useStore.getState();
+  s.select({ kind: 'drone', id: 38 });
+  s.showJump('Jumped to T+01:41 · D7 → D38 · T004');
+  s.nameDrones([38, 7]);
+  // A test holding the notices (`holdNotices`) swallows `showJump(null)`: the switch clears them all the same.
+  const show = useStore.getState().showJump;
+  useStore.setState({ showJump: (note) => (note === null ? undefined : show(note)) });
+  useStore.getState().setLens('view');
+  expect([useStore.getState().lens, useStore.getState().jumpNote, useStore.getState().named]).toEqual(['view', null, null]);
+  // Nothing switched (View as the same drone again, or refused): the line stays.
+  useStore.getState().showJump('Jumped to T+01:44 · D14 → D26 · D38·#2');
+  useStore.getState().nameDrones([38]);
+  useStore.getState().setLens('view');
+  expect([useStore.getState().jumpNote, useStore.getState().named?.drones]).toEqual(['Jumped to T+01:44 · D14 → D26 · D38·#2', [38]]);
+  // Another drone viewed, then back to the picture: each clears.
+  useStore.getState().select({ kind: 'drone', id: 5 });
+  useStore.getState().setLens('view');
+  expect([useStore.getState().viewDrone, useStore.getState().jumpNote, useStore.getState().named]).toEqual([5, null, null]);
+  useStore.getState().showJump('Jumped to T+01:44 · D14 → D26 · D38·#2');
+  useStore.getState().setLens('picture');
+  expect(useStore.getState().jumpNote).toBeNull();
+  useStore.setState({ showJump: show });
+});

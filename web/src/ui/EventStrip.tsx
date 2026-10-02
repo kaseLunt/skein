@@ -209,6 +209,16 @@ export function EventStrip() {
     [duration],
   );
   const tipEl = useRef<HTMLSpanElement>(null);
+  // The tip gives way to a new notice (D1: one text at a time, the latest; review I-2), as `[` or `]` pressed on a focused
+  // mark brings, so the notice shows and its live region speaks it; and to a switch of lens or of the drone viewed, whose
+  // names it was made in (review I-1). It comes back as the pointer moves or the focus moves to a mark.
+  useEffect(
+    () =>
+      useStore.subscribe((s, p) => {
+        if ((s.jumpSeq !== p.jumpSeq && s.jumpNote !== null) || s.lens !== p.lens || s.viewDrone !== p.viewDrone) setTip(null);
+      }),
+    [],
+  );
   // Centred on its mark and held inside the strip: never under the event buttons.
   useLayoutEffect(() => {
     const el = tipEl.current;

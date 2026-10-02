@@ -132,7 +132,8 @@ export interface SkeinState {
   viewResult: DroneViewResult | null;
   /**
    * Switch lens; View as takes the selected drone (or keeps the one it shows), and is refused with a
-   * notice without one or while drawing.
+   * notice without one or while drawing. A switch of lens, or of the drone viewed, clears the notice line and the drones
+   * a jump named (`leftLens`).
    */
   setLens(lens: Lens): void;
   setViewResult(result: DroneViewResult | null): void;
@@ -299,7 +300,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   viewResult: null,
   setLens: (lens) => {
     if (lens !== 'view') {
-      set({ lens, viewDrone: null, viewResult: null });
+      set({ lens, viewDrone: null, viewResult: null, ...leftLens(get(), lens, null) });
       return;
     }
     const { selection, viewDrone, viewResult, drawing } = get();
@@ -314,7 +315,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       get().showToast('View as needs a selected drone: select one first');
       return;
     }
-    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null });
+    set({ lens, viewDrone: id, viewResult: id === viewDrone ? viewResult : null, ...leftLens(get(), lens, id) });
   },
   setViewResult: (viewResult) => set({ viewResult }),
   seeks: 0,
@@ -419,6 +420,17 @@ export const useStore = create<SkeinState>()((set, get) => ({
   named: null,
   nameDrones: (ids) => set({ named: ids.length > 0 ? { drones: ids.slice(0, MAX_NAMED), at: performance.now() } : null }),
 }));
+
+/**
+ * What a switch to `lens` viewing `viewDrone` clears (Task 10 review I-1): the notice line and the drones the last jump
+ * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as).
+ * Cleared directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too.
+ * Nothing when nothing switches, or nothing shows.
+ */
+function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<SkeinState> {
+  const switched = lens !== s.lens || viewDrone !== s.viewDrone;
+  return switched && (s.jumpNote !== null || s.named !== null) ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
+}
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */
 export const NOTICE_MS = 4000;

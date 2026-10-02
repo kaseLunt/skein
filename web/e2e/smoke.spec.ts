@@ -1505,9 +1505,9 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
 });
 
 test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
-  // About 17.3 s here at its slowest of three on one worker, the machine quiet (16.9–17.3 s; 17.9 s at most over six): the
-  // load to T+05:10, a zoom, two seeks and two jumps, a still window. Budgeted at 18 s.
-  test.setTimeout(onCi(ciTimeout(18_000)));
+  // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
+  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. Budgeted at 20 s.
+  test.setTimeout(onCi(ciTimeout(20_000)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -1591,12 +1591,48 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   expect(await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), 'rings drawn under reduced motion').toBe(rings);
   await expect(next).toBeFocused();
   // The focused mark's tip gave way to the notice, which shows (rule 4, D1).
-  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:44 · D14 → D26 · T005');
-  await expect(page.getByTestId('jump-notice')).toBeVisible();
+  const notice = page.getByTestId('jump-notice');
+  await expect(notice).toHaveText('Jumped to T+01:44 · D14 → D26 · T005');
+  await expect(notice).toBeVisible();
+  // `]` pressed on a focused mark, its tip showing: the notice takes the line all the same, seen and in its live region
+  // (review I-2; WCAG 4.1.3).
+  await page.keyboard.press('ArrowRight');
+  await expect(strip.getByRole('button', { name: 'Handover T004, D12 to D2, T+01:46', exact: true })).toBeFocused();
+  await expect(page.getByRole('tooltip')).toHaveText(/^T\+01:46 · /);
+  await page.keyboard.press(']');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1068);
+  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
+  await expect(notice).toBeVisible();
+  await expect(notice).toHaveAttribute('role', 'status');
+  await expect(page.getByRole('tooltip')).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([2, 12]);
+  // An event button with nothing to go to does nothing, pressed: the last jump's notice and names stand (review m2).
+  await page.evaluate(() => window.__skeinStore.getState().seek(0));
+  const previous = page.getByRole('button', { name: 'Previous event' });
+  await expect(previous).toHaveAttribute('aria-disabled', 'true', poll);
+  await previous.focus();
+  await page.keyboard.press('Enter');
+  await expect(previous).toBeFocused();
+  await expect(notice).toHaveText('Jumped to T+01:46 · D12 → D2 · T004');
+  expect(await page.evaluate(() => window.__skeinStore.getState().named?.drones)).toEqual([2, 12]);
   await release();
   // The notice cleared, the names go with it.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
   await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(0, poll);
+  // A switch to View as clears a notice made in the Picture, held or not, so no station number shows under it; nor does
+  // any mark's name (review I-1, m3).
+  const held = await holdNotices(page);
+  await page.keyboard.press(']');
+  await expect(notice).toHaveText(/^Jumped to T\+00:00 · T\d{3} confirmed$/, poll);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 2 }));
+  await page.keyboard.press('3');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view');
+  await expect(notice).toHaveText('');
+  expect(await page.evaluate(() => window.__skeinStore.getState().named)).toBeNull();
+  const names = await strip.getByRole('button').evaluateAll((els) => els.map((el) => el.getAttribute('aria-label') ?? ''));
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.filter((n) => /T\d{3}/.test(n))).toEqual([]);
+  await held();
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
