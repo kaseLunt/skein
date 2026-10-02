@@ -2696,7 +2696,7 @@ test('on a test world with no place on the earth the readout gives the tile’s 
   await expect(readout).toHaveAttribute('data-grid', 'local');
   // Its title says what the figures are, and claims nothing of the tile: a real one with a frame the view does not read,
   // a southern zone's, reads the same way (Task 6 review M3).
-  await expect(readout).toHaveAttribute('title', /^Metres east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
+  await expect(readout).toHaveAttribute('title', /^Meters east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
   expect(await readout.evaluate((el) => el.tagName)).toBe('SPAN');
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
