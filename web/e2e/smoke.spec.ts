@@ -3285,8 +3285,9 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // lens switches), a switch to 3D and a fly there, the list scrolled in a short window (about 5.5 s), the list collapsed
   // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
   // drone card's summary under View as, which costs nothing measurable; Task 7's fix round 1 a View-as track card and its
-  // return to the operator picture (76.0–77.1 s).
-  test.setTimeout(onCi(ciTimeout(77_100)));
+  // return to the operator picture (76.0–77.1 s); the final review's m-2 step in the short window two seeks and a
+  // selection's scroll (79.0–81.2 s, three runs, one worker).
+  test.setTimeout(onCi(ciTimeout(81_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -3602,6 +3603,39 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.setViewportSize({ width: 1600, height: 520 });
   const listBody = slot.locator('.list-body');
   await expect.poll(() => listBody.evaluate((el) => el.scrollHeight > el.clientHeight + 28), poll).toBe(true);
+  // A jump lands with its tick's rows and scrolls its selection's row into view, though the read before held no row for
+  // the track (the final review's m-2). A seek to tick 1 empties the list; a seek back to the tick shown fills it, and
+  // selects the list's last track, below the fold, as the seek lands, as a jump does. Each landing's rows show a frame or
+  // two after it, as the map does, never at the list's next read (`LIST_HZ`), which for the second would come a second
+  // after the first: counted in frames, as slowly as a runner draws them.
+  const last = (await rows.last().getAttribute('data-sel'))!.split(/[:.]/);
+  const framesToRows = await page.evaluate(
+    async ([origin, seq]) => {
+      const body = document.querySelector('[data-testid="list-slot"] .list-body')!;
+      const s = window.__skeinStore.getState();
+      const until = async (shown: boolean) => {
+        let frames = 0;
+        for (; (body.querySelector('.list-row') !== null) !== shown && frames < 120; frames++) await new Promise((r) => requestAnimationFrame(r));
+        return frames;
+      };
+      await s.seek(1);
+      const emptied = await until(false);
+      await s.seek(3100);
+      s.select({ kind: 'track', origin, seq });
+      return [emptied, await until(true)];
+    },
+    [Number(last[1]), Number(last[2])],
+  );
+  expect(framesToRows.every((n) => n < 8), `frames from each landing to its rows: ${framesToRows}`).toBe(true);
+  const selectedInView = () =>
+    listBody.evaluate((el) => {
+      const r = el.querySelector('[aria-selected="true"]')?.getBoundingClientRect();
+      const b = el.getBoundingClientRect();
+      return r !== undefined && r.top >= b.top - 0.5 && r.bottom <= b.bottom + 0.5;
+    });
+  await expect.poll(selectedInView, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
   await page.mouse.move(800, 510);
   await rows.first().focus();
   const ringed = await kept();

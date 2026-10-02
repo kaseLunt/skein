@@ -4,7 +4,7 @@ import { flyTo } from '../scene/CameraRig';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
 import { sameSelection, selectionKey } from '../state/selection';
-import { type SkeinState, useStore } from '../state/store';
+import { type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
@@ -21,7 +21,7 @@ export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Dr
  * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
  */
 const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };
-/** How many animation frames a lens switch waits for the scene to draw the display frame of the new lens (M3). */
+/** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
 const LENS_WAIT_FRAMES = 60;
 /** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
 export const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
@@ -48,6 +48,20 @@ export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c:
   if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles);
   if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
   return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
+}
+
+/**
+ * Whether display frame `c` shows what the store shows now: filled for its lens and the drone it views (M3), from its latest
+ * frame. Once it does after a seek or a jump lands, the list reads its rows again at once, so they show the tick the map
+ * shows rather than the last read's for up to a second (the final review's m-2). Pure.
+ */
+export function frameShows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
+  return c.lens === s.lens && c.viewDrone === s.viewDrone && s.curr !== null && c.tick === s.curr.tick;
+}
+
+/** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
+export function selectedKeyOf(rows: Pick<ListRow, 'key' | 'select'>[], selection: Selection | null): string | null {
+  return rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
 }
 
 /** A model and the lens it was read for (`lens:viewDrone`): the list shows no row of another lens's frame (M3). */
@@ -95,7 +109,10 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     return shown.current;
   };
   const [drawnKey, setDrawnKey] = useState('');
-  const current = useSampled(read, LIST_HZ, sameJson, drawnKey);
+  // The seeks landed (`seeks`) that the display frame has shown: a seek or a jump reads the rows again, as a lens does.
+  const seeks = useStore((s) => s.seeks);
+  const [landedKey, setLandedKey] = useState(seeks);
+  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}`);
   useEffect(() => {
     // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
     let [raf, frames] = [0, 0];
@@ -106,6 +123,17 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     check();
     return () => cancelAnimationFrame(raf);
   }, [lens, viewDrone, lensKey]);
+  useEffect(() => {
+    // Read again on the frame the scene draws for the tick a seek landed on, so far and no farther: during play the rows
+    // still change once a second (`LIST_HZ`), and re-sort no faster.
+    let [raf, frames] = [0, 0];
+    const check = () => {
+      if (frameShows(frameCache, useStore.getState())) setLandedKey(seeks);
+      else if (++frames < LENS_WAIT_FRAMES) raf = requestAnimationFrame(check);
+    };
+    check();
+    return () => cancelAnimationFrame(raf);
+  }, [seeks]);
   const pending = current.lens !== lensKey;
   const model = pending ? EMPTY : current.model;
   const groups = filterGroups(model.groups, query);
@@ -114,12 +142,14 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const found = rows.filter((r) => !isGhost(r)).length;
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
-  const selectedKey = rows.find((r) => r.select !== null && sameSelection(r.select, selection))?.key ?? null;
+  const selectedKey = selectedKeyOf(rows, selection);
   const tabStop = rows.some((r) => r.key === active) ? active : (selectedKey ?? rows[0]?.key ?? null);
-  // A selection made elsewhere (the map, a label, a jump) brings its row into view (notes §4.1).
+  // A selection made elsewhere (the map, a label, a jump) brings its row into view (notes §4.1), and so does its row's
+  // arrival at a later read: a jump to a track the last read held no row for (the final review's m-2).
   useEffect(() => {
+    if (selectedKey === null) return;
     body.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
-  }, [selection]);
+  }, [selection, selectedKey]);
 
   // The ring on the map (R8): the entity of the row the operator moved to last, by the pointer or the keyboard; when the
   // pointer leaves, the focused row's (review m-3); else none.
