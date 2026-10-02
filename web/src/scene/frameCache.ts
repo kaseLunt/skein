@@ -201,7 +201,8 @@ export type DisplayState = Pick<SkeinState, 'prev' | 'curr' | 'selection' | 'len
  *   for the terrain's wash included.
  * The symbols, links, stalks, tracks, labels, picking and the wash draw whatever `c` holds
  * unchanged. The lens-specific layers are the ghosts and error lines, which draw the vehicles `c`
- * holds only in Truth, and the selected drone's footprint, which View as does not draw. The focus
+ * holds only in Truth, and the selected drone's footprint and the trails, which View as does not draw
+ * (the trails by the lens stamped with the frame: `driveFrame`). The focus
  * is computed after the swap, so under View as it follows the drone's own claims.
  *
  * Every lens also draws the static public layers from the session, not from `c`: the ground
@@ -232,6 +233,22 @@ export function displayFrame(
   updateFocus(f, s.selection, c.links);
 }
 
+/** What the frame driver reads of the store each frame: the display state, the frames' arrival times and the viewed drone. */
+export type DriveState = DisplayState & Pick<SkeinState, 'prevAt' | 'currAt' | 'viewDrone'>;
+
+/**
+ * One frame of the frame driver: `c` filled for the lens at the time `now` (`displayFrame`, its interpolation's `alphaAt`),
+ * then stamped, in the same call, with the lens and the drone it was filled for (`c.lens`, `c.viewDrone`). So a layer that
+ * reads the stamp never draws a frame filled for one lens as another's: the labels' texts (M3, M4), and the trails, which
+ * only the operator's lenses draw (TR3; M1.5b Task 8). Allocates nothing.
+ */
+export function driveFrame(c: FrameCache, f: Focus, v: ViewLayers, s: DriveState, now: number, session: Pick<SessionInfo, 'terrain' | 'tickHz'>): void {
+  c.at = now;
+  displayFrame(c, f, v, s, alphaAt(now, s.prevAt, s.currAt), session);
+  c.lens = s.lens;
+  c.viewDrone = s.viewDrone;
+}
+
 /** The View-as lens's layers, allocated once. */
 const viewCache: ViewLayers = viewLayers();
 
@@ -241,13 +258,6 @@ const viewCache: ViewLayers = viewLayers();
  * it for (`frameCache.lens`, `viewDrone`).
  */
 export function FrameDriver({ session }: { session: SessionInfo }) {
-  useFrame(() => {
-    const s = useStore.getState();
-    const now = performance.now();
-    frameCache.at = now;
-    displayFrame(frameCache, focus, viewCache, s, alphaAt(now, s.prevAt, s.currAt), session);
-    frameCache.lens = s.lens;
-    frameCache.viewDrone = s.viewDrone;
-  }, -2);
+  useFrame(() => driveFrame(frameCache, focus, viewCache, useStore.getState(), performance.now(), session), -2);
   return null;
 }

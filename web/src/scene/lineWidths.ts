@@ -16,6 +16,8 @@ export const LINE_PX = {
   velocity: 1.5,
   stalk: 1.5,
   footprint: 1.5,
+  /** A track's trail (design §4.6, F18): its last 60 s, as fine as its ellipse. */
+  trail: 1.5,
   errorLine: 1.5,
   /** The selection panel's NIS trace; its 2σ ellipse glyph draws at `ellipse`, as the map's ellipses do. */
   sparkline: 1.5,

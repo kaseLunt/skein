@@ -74,6 +74,8 @@ export const LINK = { drone: 0, origin: 1, seq: 2, kind: 3 } as const;
 
 /** Trail samples per track: 60 s at 1 Hz (`skein_autonomy::ledger::TRAIL_SAMPLES`). */
 export const TRAIL_SAMPLES = 60;
+/** A trail sample every whole second (`skein_autonomy::ledger::TRAIL_PERIOD_TICKS`): sample `s` of a row is from `tick − s × 10`. */
+export const TRAIL_PERIOD_TICKS = 10;
 /** Floats per row of the trail layer: `number, e0, n0, …, e59, n59`, newest first, NaN where there is none. */
 export const TRAIL_STRIDE = 1 + 2 * TRAIL_SAMPLES;
 

@@ -1,0 +1,202 @@
+import { useFrame } from '@react-three/fiber';
+import { useEffect, useMemo } from 'react';
+import * as THREE from 'three';
+import { useStore } from '../state/store';
+import { TRACK, TRACK_STRIDE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, type TrailLayer } from '../transport/frame';
+import type { SessionInfo, SimEvent } from '../transport/types';
+import { heightAt } from './coords';
+import { type Focus, focus, focusAlpha, trackRelated } from './focus';
+import { type FrameCache, MAX_TRACKS, frameCache } from './frameCache';
+import { LINE_PX } from './lineWidths';
+import { MASK_INK, dimInto, trackColorInto } from './palette';
+import { sceneStats } from './sceneStats';
+import { LIFT_M } from './Tracks';
+import { mergeBreaks, trailSegmentsInto } from './trailMath';
+import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
+
+/**
+ * Trails take each vertex's colour as written (`MASK_INK`), at opacity 1 like the ellipse outline: a trail is joined from
+ * short pieces whose round caps overlap at every joint, so its fade is mixed into the colour (`dimInto`) rather than
+ * blended. Under the footprint (6, 7), the stalks (8), the links (9) and the ellipses (10, 11), and over the areas (3) and
+ * the Truth lens's error lines (4) (L15).
+ */
+export const TRAIL_STYLE: WideLineStyle = { color: MASK_INK, widthPx: LINE_PX.trail, opacity: 1, renderOrder: 5, depthTest: false, vertexColors: true };
+
+/** Pairs of a track's colour and its focus whose mixes a frame keeps at once: a fresh and a stale ink, each dimmed and not. */
+const MIXED_INKS = 4;
+/** The ages a frame draws a trail's ends at: each sample's, and the track's own. */
+const AGES = TRAIL_SAMPLES + 1;
+
+/**
+ * The colours mixed in one frame (one `trailsInto` call), by ink and age. Every row's samples are of the same ticks, so every
+ * track of one colour and focus takes the same colour at each sample: each is mixed once a frame rather than once a vertex.
+ * Up to `MIXED_INKS` pairs of ink and focus are kept, the oldest given up for a new one.
+ */
+interface Mixes {
+  /** The `trailsInto` call this frame's mixes belong to. */
+  call: number;
+  /** Each slot's ink (linear r, g, b) and its focus multiplier, and the call it was taken for. */
+  key: Float64Array;
+  keyCall: Uint32Array;
+  /** Each slot's colour at each age, and the call it was mixed in. */
+  rgb: Float32Array;
+  mixed: Uint32Array;
+  next: number;
+}
+
+/** The layer's scratch: its lines' own buffers (six floats a segment), each segment end's opacity and tick, and its mixes. */
+export interface TrailBuffers {
+  positions: Float32Array;
+  colors: Float32Array;
+  alpha: Float32Array;
+  /** Each segment end's tick (`trailSegmentsInto`'s `spans`): its age, for its colour, and for M1.5c's dead-reckoned tail. */
+  spans: Float64Array;
+  ink: THREE.Color;
+  mix: THREE.Color;
+  mixes: Mixes;
+}
+
+/** Scratch over `lines`' buffers, vertex-coloured (`TRAIL_STYLE`): two opacities and ticks a segment, allocated once. */
+export function trailBuffers(lines: WideLines): TrailBuffers {
+  if (!lines.colors) throw new Error('trails are drawn vertex-coloured');
+  const mixes = {
+    call: 0,
+    key: new Float64Array(MIXED_INKS * 4),
+    keyCall: new Uint32Array(MIXED_INKS),
+    rgb: new Float32Array(MIXED_INKS * AGES * 3),
+    mixed: new Uint32Array(MIXED_INKS * AGES),
+    next: 0,
+  };
+  const ends = lines.capacity * 2;
+  return {
+    positions: lines.positions,
+    colors: lines.colors,
+    alpha: new Float32Array(ends),
+    spans: new Float64Array(ends),
+    ink: new THREE.Color(),
+    mix: new THREE.Color(),
+    mixes,
+  };
+}
+
+/** The slot holding this frame's mixes of `ink` at focus `related`: found, or taken from the oldest. */
+function mixSlot(m: Mixes, ink: THREE.Color, related: number): number {
+  for (let i = 0; i < MIXED_INKS; i++) {
+    const k = i * 4;
+    if (m.keyCall[i] === m.call && m.key[k] === ink.r && m.key[k + 1] === ink.g && m.key[k + 2] === ink.b && m.key[k + 3] === related) return i;
+  }
+  const i = m.next;
+  m.next = (i + 1) % MIXED_INKS;
+  m.key[i * 4] = ink.r;
+  m.key[i * 4 + 1] = ink.g;
+  m.key[i * 4 + 2] = ink.b;
+  m.key[i * 4 + 3] = related;
+  m.keyCall[i] = m.call;
+  // Its colours were mixed for another ink: none counts as mixed this call.
+  m.mixed.fill(0, i * AGES, (i + 1) * AGES);
+  return i;
+}
+
+/** A trail layer's rows by station number (rows are matched by number, never by row: notes §2.3). */
+export interface TrailRows {
+  layer: TrailLayer | null;
+  row: Map<number, number>;
+}
+
+export function newTrailRows(): TrailRows {
+  return { layer: null, row: new Map() };
+}
+
+/** Index `layer`'s rows by number, only when it is another layer than the one indexed: the store keeps each until a new one. */
+export function indexTrails(r: TrailRows, layer: TrailLayer | null): void {
+  if (r.layer === layer) return;
+  r.layer = layer;
+  r.row.clear();
+  for (let i = 0; layer && i < layer.rows; i++) r.row.set(layer.data[i * TRAIL_STRIDE], i);
+}
+
+/**
+ * The display frame's trails (TR3, F18; design §4.6) into `out`: for each track with a station number and a row, its
+ * last 60 s from its current position back (`trailSegmentsInto`), broken at the ticks other numbers merged into it
+ * (`mergeBreaks` over the log `events`). Each vertex takes the track's own colour (`trackColorInto`, the one the
+ * symbol, the ellipse and the leader take, so a change to the age rule reaches the trail with them), at its age's
+ * opacity times the focus's (`focusAlpha`: dimmed with everything the selection does not relate to), mixed over the
+ * ground (`dimInto`).
+ *
+ * Station history, so only in the lenses that draw the station's picture: none under View as (design §4.6). The lens the
+ * display frame was filled for decides (`c.lens`, stamped with it by `driveFrame`), so the frame a switch lands in draws
+ * none, and no track a View-as frame holds can match a row. The fade follows the display frame's tick, never a clock: a
+ * paused scene draws the same trails, and asks for no frame. Returns the segments written; allocates nothing.
+ */
+export function trailsInto(out: TrailBuffers, c: FrameCache, f: Focus, rows: TrailRows, events: SimEvent[], hz: number, ground: (e: number, n: number) => number): number {
+  const layer = rows.layer;
+  if (!layer || c.lens === 'view') return 0;
+  const merges = mergeBreaks(events);
+  const { positions, colors, alpha, spans, ink, mix, mixes } = out;
+  // A new frame: what was mixed for the last is of other ages.
+  mixes.call = (mixes.call % 0xfffffffe) + 1;
+  let k = 0;
+  for (let i = 0; i < c.trackCount; i++) {
+    const o = i * TRACK_STRIDE;
+    const number = c.tracks[o + TRACK.number];
+    const row = number > 0 ? rows.row.get(number) : undefined;
+    if (row === undefined) continue;
+    const from = k;
+    k += trailSegmentsInto(positions, alpha, k, layer, row, c.tick, c.tracks[o + TRACK.e], c.tracks[o + TRACK.n], merges.get(number), hz, ground, spans);
+    trackColorInto(ink, c.tracks[o + TRACK.age]);
+    const related = focusAlpha(f, trackRelated(f, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]));
+    const slot = mixSlot(mixes, ink, related) * AGES;
+    for (let v = from * 2; v < k * 2; v++) {
+      // The end's age: the track's own, or its sample's (its index, a whole number from 0 to 59). Its opacity follows.
+      const t = spans[v];
+      const at = slot + (t === c.tick ? TRAIL_SAMPLES : (layer.tick - t) / TRAIL_PERIOD_TICKS);
+      if (mixes.mixed[at] !== mixes.call) {
+        dimInto(mix.copy(ink), alpha[v] * related);
+        mixes.rgb[at * 3] = mix.r;
+        mixes.rgb[at * 3 + 1] = mix.g;
+        mixes.rgb[at * 3 + 2] = mix.b;
+        mixes.mixed[at] = mixes.call;
+      }
+      colors[v * 3] = mixes.rgb[at * 3];
+      colors[v * 3 + 1] = mixes.rgb[at * 3 + 1];
+      colors[v * 3 + 2] = mixes.rgb[at * 3 + 2];
+    }
+  }
+  return k;
+}
+
+/** The terrain the trails lie on: the session's, set by the layer before it draws, so `ground` is no closure made per frame. */
+let terrain: SessionInfo['terrain'] | null = null;
+
+/** Where a trail point is drawn: as high above the ground under it as the track overlays (`LIFT_M`). */
+function ground(e: number, n: number): number {
+  return (terrain ? heightAt(terrain.header, terrain.heights, e, n) : 0) + LIFT_M;
+}
+
+/**
+ * Each operator track's trail (TR3, F18): its last 60 s from the station's history (the store's `trails`, the newest layer
+ * a frame brought), 1.5 px in the track's own ink, fading from 1.0 to 0.15 with age, and dimmed under focus and context
+ * (`trailsInto`). Picture and Truth draw them; View as does not. The layer changes once a simulated second (a new trail
+ * layer), and the canvas draws for it as for any store change it shows (`trails` is drawn: `pace.test.ts`); it keeps no
+ * clock of its own. Allocates nothing per frame.
+ */
+export function Trails({ session }: { session: SessionInfo }) {
+  const res = useMemo(() => {
+    const lines = wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE);
+    return { lines, out: trailBuffers(lines), rows: newTrailRows() };
+  }, []);
+  useEffect(() => () => disposeWideLines(res.lines), [res]);
+
+  useFrame((state) => {
+    const s = useStore.getState();
+    terrain = session.terrain;
+    indexTrails(res.rows, s.trails);
+    const count = trailsInto(res.out, frameCache, focus, res.rows, s.events, session.tickHz, ground);
+    // A playing track moves every frame, and its trail's first segment with it: the segments drawn are uploaded.
+    uploadWideLines(res.lines, count);
+    showWideLines(res.lines, count, state.size.width, state.size.height);
+    sceneStats.trailSegments = count;
+  });
+
+  return <primitive object={res.lines.line} />;
+}

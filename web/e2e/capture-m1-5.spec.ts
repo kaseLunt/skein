@@ -2,7 +2,7 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MARK } from '../src/scene/marks';
+import { MARK, TRACK_HELD } from '../src/scene/marks';
 import { holdNotices } from './notices';
 import { magnify } from './png';
 
@@ -17,16 +17,25 @@ const OUT = fileURLToPath(new URL('../captures/m1-5/', import.meta.url));
 interface Store {
   getState(): {
     session: object | null;
-    curr: { links: Float32Array } | null;
+    curr: { tick: number; links: Float32Array } | null;
     seekTo: number | null;
     /** The display-only context ring, once loaded (design §4.4 TR6). */
     context: object | null;
     pause(): void;
+    play(): void;
+    setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
     select(s: { kind: 'drone'; id: number } | null): void;
   };
 }
-type Win = { __skeinStore: Store; __skeinView: { mode: string; moving: boolean }; __skeinRender: { frames: number } };
+type Win = {
+  __skeinStore: Store;
+  __skeinView: { mode: string; moving: boolean };
+  __skeinRender: { frames: number };
+  __skeinMarks: { count: number; kind: Uint8Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
+  __skeinStage: { left: number; top: number; right: number; bottom: number };
+  __skeinSceneStats: { trailSegments: number };
+};
 
 /**
  * The canvas still: two readings of the frames it has drawn, 600 ms apart (the labels' 500 ms read and a frame), agree. It
@@ -159,6 +168,53 @@ test('@capture b-search: a station number typed in the Tracks list search, the l
   for (const name of await page.getByTestId('list-slot').locator('button.list-row .name').allTextContents()) expect(name).toMatch(/^T01/);
   await still(page);
   await shot(page, 'b-search');
+});
+
+test('@capture b-trails-4x: Valley Watch played at 4× from T+04:50 to T+05:10, paused and zoomed 2× about a held track: its last 60 s, fading, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 2900);
+  // Played at 4× (40 ticks a second) to T+05:10, then landed on it exactly, so the shot is the same each run: the trail
+  // layer a seek lands on is the one playing sent (the trails smoke test).
+  await page.evaluate(async () => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.setRate(40);
+    s.play();
+    while (((window as unknown as Win).__skeinStore.getState().curr?.tick ?? 0) < 3100) await new Promise((resolve) => setTimeout(resolve, 20));
+    s.pause();
+    await s.seek(3100);
+  });
+  await still(page);
+  // The held track nearest the visible stage's middle, its symbol on the map: the wheel zooms about the pointer.
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const at = await page.evaluate(
+    ({ kind, held }) => {
+      const w = window as unknown as Win;
+      const [m, v] = [w.__skeinMarks, w.__skeinStage];
+      const [cx, cy] = [(v.left + v.right) / 2, (v.top + v.bottom) / 2];
+      let best: { x: number; y: number; d: number } | null = null;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== kind || !m.visible[i] || (m.state[i] & held) === 0) continue;
+        const d = Math.hypot(m.x[i] - cx, m.y[i] - cy);
+        if (!best || d < best.d) best = { x: m.x[i], y: m.y[i], d };
+      }
+      return best;
+    },
+    { kind: MARK.track, held: TRACK_HELD },
+  );
+  expect(at, 'a held track on the map').not.toBeNull();
+  await page.mouse.move(stage.x + at!.x, stage.y + at!.y);
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const before = await mpp();
+  // Small steps, each landed before the next, until the scale has halved.
+  while ((await mpp()) > before / 2) {
+    const was = await mpp();
+    await page.mouse.wheel(0, -100);
+    await expect.poll(mpp).toBeLessThan(was);
+  }
+  await page.mouse.move(stage.x + 8, stage.y + stage.height - 8);
+  await still(page);
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.trailSegments)).toBeGreaterThan(0);
+  await shot(page, 'b-trails-4x');
 });
 
 test('@capture a-truth-3d: the Truth lens in 3D in the frame, its lens bar and frame round the visible stage', async ({ page }) => {

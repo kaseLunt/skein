@@ -1,17 +1,19 @@
 import { describe, expect, test } from 'vitest';
 import type { Lens, Selection } from '../state/store';
-import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
+import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
 import type { ListModel } from '../ui/lists';
 import { trackCard } from '../ui/trackCard';
-import { newFocus, trackRelated, droneRelated } from './focus';
-import { displayFrame, newFrameCache } from './frameCache';
+import { newFocus, trackRelated, droneRelated, updateFocus } from './focus';
+import { type FrameCache, MAX_TRACKS, displayFrame, driveFrame, newFrameCache } from './frameCache';
 import { trackCell } from './symbolGeometry';
 import { coverageFreshness } from './terrainMaterial';
+import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
 import { VIEW_SLOTS_UNKNOWN, advanceView, loadView, usableView, viewLayers } from './viewLens';
+import { wideLines } from './wideLines';
 
 /** A 2 × 2 tile of 10 km cells, level at 50 m: the ground under every track is 50 m. */
 const terrain = {
@@ -250,6 +252,87 @@ describe('the View-as frame path reads the drone query and nothing else (D1)', (
     const truth = show('truth', result);
     expect(truth.c.vehicleCount).toBe(1);
     expect(leaks(truth.c.vehicles, VEHICLE_STRIDE).length).toBeGreaterThan(0);
+  });
+});
+
+/*
+ * Trails are station history (TR3, F18; design §4.6): Picture and Truth draw them, View as never does, for they are not a
+ * drone's knowledge. Each frame is filled as the frame driver fills it (`driveFrame`, which stamps the lens with it), and
+ * its trails read as `Trails` reads them (`trailsInto`). The poisoned frames' station tracks carry the numbers of the
+ * station's two sentinel trail rows, so in the operator's lenses the poison does reach the trails: the positive control.
+ */
+describe('trails show only in the lenses that hold the station picture (TR3, F18)', () => {
+  /** A poisoned frame whose two station tracks are numbered as the sentinel trail rows, 777 and 778. */
+  const numbered = (f: Frame): Frame => {
+    const tracks = f.tracks.slice();
+    tracks[TRACK.number] = 777;
+    tracks[TRACK_STRIDE + TRACK.number] = 778;
+    return { ...f, tracks };
+  };
+  const station = { prev: numbered(poisoned(99)), curr: numbered(poisoned(100)) };
+  /** A station number put in a View-as frame by hand, on its first track (the drone's own 5.1): a leak no path makes. */
+  const leak = (x: FrameCache) => {
+    x.tracks[TRACK.number] = 777;
+  };
+
+  /**
+   * One frame of `lens` driven into `c` as the frame driver drives it, halfway from `frames.prev` to `frames.curr`, the
+   * display frame then edited by `edit`, and its trails drawn from `frames.curr`'s trail layer: the segment count, and the
+   * sentinels anywhere in the line buffers.
+   */
+  const trailsOf = (c: FrameCache, lens: Lens, frames = station, edit: (c: FrameCache) => void = () => {}) => {
+    const f = newFocus();
+    const s = { ...frames, prevAt: 0, currAt: 100, selection: { kind: 'drone', id: 2 } as Selection, lens, viewDrone: lens === 'view' ? 2 : null, viewResult: result };
+    driveFrame(c, f, viewLayers(), s, 150, session);
+    edit(c);
+    const rows = newTrailRows();
+    indexTrails(rows, frames.curr.trail!);
+    const out = trailBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE));
+    const n = trailsInto(out, c, f, rows, [], session.tickHz, () => 0);
+    return { n, leaked: leaks(out.positions, out.positions.length), out };
+  };
+
+  test('Picture and Truth draw the station trails (the positive control); View as draws none and writes nothing', () => {
+    const picture = trailsOf(newFrameCache(), 'picture');
+    expect(picture.n).toBe(2 * TRAIL_SAMPLES);
+    expect(picture.leaked.length).toBeGreaterThan(0);
+    expect(trailsOf(newFrameCache(), 'truth').n).toBe(2 * TRAIL_SAMPLES);
+    const view = trailsOf(newFrameCache(), 'view');
+    expect([view.n, view.leaked]).toEqual([0, []]);
+  });
+
+  test('under View as no trail draws even should a station number reach its frame: the lens the frame was filled for decides', () => {
+    // The View-as frame holds the drone's own tracks, numbered 0; here its first is given a station number by hand.
+    const c = newFrameCache();
+    expect(trailsOf(c, 'view', station, leak).n).toBe(0);
+    // Not vacuous: the same frame stamped Picture would draw that number's trail.
+    c.lens = 'picture';
+    const rows = newTrailRows();
+    indexTrails(rows, station.curr.trail!);
+    const out = trailBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE));
+    const f = newFocus();
+    updateFocus(f, null, c.links);
+    expect(trailsInto(out, c, f, rows, [], session.tickHz, () => 0)).toBe(TRAIL_SAMPLES);
+  });
+
+  test('a lens switch shows no stale trail for one frame: the first frame filled for View as draws none, the first back draws them', () => {
+    // One display frame, as the driver refills it every frame: the frame filled for View as draws none, even holding a
+    // number a station trail matches.
+    const c = newFrameCache();
+    expect(trailsOf(c, 'picture').n).toBe(2 * TRAIL_SAMPLES);
+    expect(trailsOf(c, 'view', station, leak).n).toBe(0);
+    expect(trailsOf(c, 'picture').n).toBe(2 * TRAIL_SAMPLES);
+  });
+
+  test('under Picture, poisoned truth changes no trail; nor does it in Truth, which draws its own layers beside them', () => {
+    const truth = (f: Frame): Frame => ({ ...f, vehicles: new Float32Array([1, 2, 3, 0, 777, 1, 4, 5, 6, 0, 778, 1]) });
+    const other = { prev: truth(station.prev), curr: truth(station.curr) };
+    for (const lens of ['picture', 'truth'] as const) {
+      const [a, b] = [trailsOf(newFrameCache(), lens), trailsOf(newFrameCache(), lens, other)];
+      expect(b.n).toBe(a.n);
+      expect(Array.from(b.out.positions.subarray(0, 6 * b.n))).toEqual(Array.from(a.out.positions.subarray(0, 6 * a.n)));
+      expect(Array.from(b.out.colors.subarray(0, 6 * b.n))).toEqual(Array.from(a.out.colors.subarray(0, 6 * a.n)));
+    }
   });
 });
 

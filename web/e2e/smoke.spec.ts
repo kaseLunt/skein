@@ -72,6 +72,8 @@ interface TestStore {
       } | null>;
     } | null;
     events: { tick: number; kind: Record<string, unknown> }[];
+    /** The latest trail layer a frame brought (build notes §2.3; L17). */
+    trails: { tick: number; rows: number; data: Float32Array } | null;
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
     /** What a list row's hover or focus rings on the map (R8). */
     hover: object | null;
@@ -172,6 +174,8 @@ declare global {
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
+    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
+    __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number; pulsesDrawn: number };
   }
 }
 
@@ -1426,6 +1430,60 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
     expect(got.tick).toBe(want.tick);
     expect(got.arrays === want.arrays, `the frame at ${want.tick}`).toBe(true);
   }
+});
+
+test('trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none (TR3, notes §2.3)', async ({ page }) => {
+  // About 6.4 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
+  // window and two lens switches.
+  test.setTimeout(onCi(ciTimeout(6_400)));
+  await page.goto('/?scenario=/crossing.json&seed=3&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Live: each trail layer playback sends at 16× over 3 s (one a simulated second), with the tick of the frame it came on.
+  const sent = await page.evaluate(async () => {
+    const store = window.__skeinStore;
+    const seen: { tick: number; data: string }[] = [];
+    const off = store.subscribe((s, p) => {
+      if (s.trails && s.trails !== p.trails && s.curr && s.curr.stats.ticksStepped > 0) seen.push({ tick: s.curr.tick, data: JSON.stringify(Array.from(s.trails.data)) });
+    });
+    store.getState().setRate(160);
+    store.getState().play();
+    await new Promise((resolve) => setTimeout(resolve, 3000));
+    store.getState().pause();
+    off();
+    return seen;
+  });
+  expect(sent.length).toBeGreaterThan(3);
+  // The same ticks by seeking, latest first, so each seek goes back to a snapshot that holds the history (not the last
+  // played: the engine stands there after the pause).
+  for (const want of [sent[sent.length - 2], sent[Math.floor(sent.length / 2)], sent[1]]) {
+    const got = await page.evaluate(async (tick) => {
+      await window.__skeinStore.getState().seek(tick);
+      const s = window.__skeinStore.getState();
+      return { tick: s.curr!.tick, data: JSON.stringify(Array.from(s.trails!.data)) };
+    }, want.tick);
+    expect(got.tick).toBe(want.tick);
+    expect(got.data === want.data, `the trail layer at ${want.tick}`).toBe(true);
+  }
+  // Back where the tracks have a history: drawn, and then the paused canvas draws nothing more. The fade follows the
+  // frame's tick, never a clock, and a layer that is kept asks for no frame.
+  await page.evaluate((tick) => window.__skeinStore.getState().seek(tick), sent[sent.length - 2].tick);
+  const poll = { timeout: 20_000 };
+  const segments = () => page.evaluate(() => window.__skeinSceneStats.trailSegments);
+  await expect.poll(segments, poll).toBeGreaterThan(0);
+  await framesSettled(page);
+  const settled = await page.evaluate(() => window.__skeinRender.frames);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - settled, 'frames paused and still, trails drawn').toBe(0);
+  expect(await segments()).toBeGreaterThan(0);
+  // View as: a drone's own knowledge holds no station history, so no trail; back in the operator picture, they return.
+  const tag = page.getByTestId('lens-tag');
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('VIEW AS D1 · LOCAL KNOWLEDGE');
+  await expect.poll(segments, poll).toBe(0);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  await expect.poll(segments, poll).toBeGreaterThan(0);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

@@ -8,6 +8,7 @@ import { ROAD_STYLE } from './Roads';
 import { STALK_STYLE } from './Stalks';
 import { SYMBOL_RENDER_ORDER } from './Symbols';
 import { TRACK_STYLES } from './Tracks';
+import { TRAIL_STYLE } from './Trails';
 import { RING_RENDER_ORDER } from './contextRing';
 import { LINE_PX } from './lineWidths';
 import { COLORS, MASK_INK } from './palette';
@@ -116,26 +117,28 @@ describe('wideLines', () => {
     }
   });
 
-  test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < stalk < link < ellipse < leader < symbol', () => {
+  test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < trail < stalk < link < ellipse < leader < symbol', () => {
     // An opaque material would draw in three's opaque pass, before every transparent object
     // whatever its renderOrder: the 0.7 roads would then blend over the area outlines.
-    const [road, p1, p2, stalk, custody, handover, outline, leader] = [
+    const [road, p1, p2, trail, stalk, custody, handover, outline, leader] = [
       ROAD_STYLE,
       areaStyle(1),
       areaStyle(2),
+      TRAIL_STYLE,
       STALK_STYLE,
       LINK_STYLES.custody,
       LINK_STYLES.handover,
       TRACK_STYLES.outline,
       TRACK_STYLES.leader,
     ].map((s) => wideLines(1, s));
-    for (const w of [road, p1, p2, stalk, custody, handover, outline, leader]) expect(w.material.transparent).toBe(true);
+    for (const w of [road, p1, p2, trail, stalk, custody, handover, outline, leader]) expect(w.material.transparent).toBe(true);
     // Outlines joined from short pieces draw at opacity 1: the line replaces what is under it, so
-    // overlapping caps still cannot bead.
-    expect([p1.material.opacity, p2.material.opacity, outline.material.opacity]).toEqual([1, 1, 1]);
+    // overlapping caps still cannot bead. A trail too: its fade is mixed into its colours.
+    expect([p1.material.opacity, p2.material.opacity, outline.material.opacity, trail.material.opacity]).toEqual([1, 1, 1, 1]);
     expect(p1.line.renderOrder).toBe(p2.line.renderOrder);
     expect(custody.line.renderOrder).toBe(handover.line.renderOrder);
-    const order = [road, p1, stalk, custody, outline, leader].map((w) => w.line.renderOrder);
+    // A trail under the footprint (6, 7), the stalks, the links and the ellipses, over the areas (L15).
+    const order = [road, p1, trail, stalk, custody, outline, leader].map((w) => w.line.renderOrder);
     order.push(SYMBOL_RENDER_ORDER);
     for (let i = 1; i < order.length; i++) expect(order[i], `layer ${i}`).toBeGreaterThan(order[i - 1]);
     // The exercise boundary draws with the roads: after the opaque terrain, before the areas and all above them.

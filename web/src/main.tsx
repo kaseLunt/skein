@@ -6,6 +6,7 @@ import { areaLabels } from './scene/Areas';
 import { flight, view } from './scene/CameraRig';
 import { render } from './scene/demand';
 import { marks } from './scene/marks';
+import { sceneStats } from './scene/sceneStats';
 import { useStore } from './state/store';
 import { labelSwitches } from './ui/LabelLayer';
 import { stageBounds } from './ui/layout';
@@ -22,6 +23,8 @@ import './ui/app.css';
 (window as unknown as { __skeinStage: typeof stageBounds }).__skeinStage = stageBounds;
 // And what the camera shows: the canvas's footprint on the map, kept inside the context ring (design §4.4 TR6).
 (window as unknown as { __skeinView: typeof view }).__skeinView = view;
+// And what the scene drew last, for the tests alone: the trail segments, the footprint's loops, the pulses (M1.5b).
+(window as unknown as { __skeinSceneStats: typeof sceneStats }).__skeinSceneStats = sceneStats;
 // And the camera's moves (F35): the one asked for, the one running, and when the latest ended.
 (window as unknown as { __skeinFlight: typeof flight }).__skeinFlight = flight;
 // And the frames the canvas draws, on demand (Task 8b): how many, and how to ask for one.
