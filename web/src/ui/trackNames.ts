@@ -57,9 +57,14 @@ export interface Grown<T> {
  */
 export function grow<T>(g: Grown<T>, events: SimEvent[], fresh: () => T, add: (value: T, e: SimEvent) => void): T {
   const appended = g.events !== null && events.length >= g.n && (g.n === 0 || events[g.n - 1] === g.events[g.n - 1]);
-  if (!appended) [g.value, g.n] = [fresh(), 0];
+  // Plain assignments: a destructuring one builds an array on every call, and the trails call this every frame (Task 8).
+  if (!appended) {
+    g.value = fresh();
+    g.n = 0;
+  }
   for (let i = g.n; i < events.length; i++) add(g.value, events[i]);
-  [g.events, g.n] = [events, events.length];
+  g.events = events;
+  g.n = events.length;
   return g.value;
 }
 
