@@ -16,7 +16,7 @@ import {
   decodeReason,
   decodeViewConfig,
 } from './decode';
-import { ACTIVITY_CODE } from './frame';
+import { ACTIVITY_CODE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
 
@@ -39,6 +39,20 @@ const each =
 const activityCodes = (raw: unknown) =>
   Object.fromEntries(Object.entries(raw as Record<string, unknown>).map(([k, v], i) => [decodeActivity(k, `codes[${i}]`), v]));
 
+/**
+ * The trail layer's shape: its samples per track, their period in ticks and its row stride. The app decodes no such
+ * file: it reads the layer with `TRAIL_SAMPLES`, `TRAIL_PERIOD_TICKS` and `TRAIL_STRIDE`, which the test below holds to it.
+ */
+const trailLayer = (raw: unknown) => {
+  const r = raw as Record<string, unknown>;
+  const count = (key: string): number => {
+    const v = r[key];
+    if (typeof v !== 'number' || !Number.isInteger(v) || v <= 0) throw new Error(`trail-layer.${key}: expected a positive integer, got ${JSON.stringify(v)}`);
+    return v;
+  };
+  return { period_ticks: count('period_ticks'), samples: count('samples'), stride: count('stride') };
+};
+
 /** Every fixture file and the decoder the app runs over it. */
 const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'activities.json': each(decodeActivity),
@@ -49,6 +63,7 @@ const DECODERS: Record<string, (raw: unknown) => unknown> = {
   'events.json': decodeEvents,
   'inputs.json': each(decodeInput),
   'reasons.json': each(decodeReason),
+  'trail-layer.json': trailLayer,
   'view-config.json': decodeViewConfig,
 };
 
@@ -84,6 +99,12 @@ describe('the engine contract', () => {
     const staleness = alternatives.flatMap((a) => ('Search' in a ? [a.Search.staleness_s] : []));
     expect(staleness.some((s) => s === null)).toBe(true);
     expect(staleness.some((s) => typeof s === 'number')).toBe(true);
+  });
+
+  test("the web app's trail layer is the engine's: its samples, their period and its stride (Task 8 review m-3)", () => {
+    // The trails read sample s of a row as from tick − s × TRAIL_PERIOD_TICKS, and break at merges by those ticks: a period
+    // changed on one side alone would draw every sample at the wrong age and break the wrong segments.
+    expect(fixture('trail-layer.json')).toStrictEqual({ samples: TRAIL_SAMPLES, period_ticks: TRAIL_PERIOD_TICKS, stride: TRAIL_STRIDE });
   });
 
   test("the web app's activity codes are the drone layer's", () => {

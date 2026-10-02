@@ -5,7 +5,7 @@
 //! `cargo run -p skein-cli -- web-fixtures --out web/src/transport/fixtures`.
 
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
-use skein_engine::frame::activity_code;
+use skein_engine::frame::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, activity_code};
 use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
 use skein_engine::sim::{DroneInfo, Event, EventKind, TrackNumber};
 use skein_model::geom::{Vec2, Vec3};
@@ -318,6 +318,16 @@ fn activity_codes() -> serde_json::Map<String, serde_json::Value> {
         .collect()
 }
 
+/// The trail layer's shape (M1.5 notes §2.3): its samples per track, their period in ticks and its row stride. The web
+/// app reads sample `s` of a row as `tick − s × period`, so its constants are checked against these.
+fn trail_layer() -> serde_json::Value {
+    serde_json::json!({
+        "samples": TRAIL_SAMPLES,
+        "period_ticks": TRAIL_PERIOD_TICKS,
+        "stride": TRAIL_STRIDE,
+    })
+}
+
 fn pretty<T: serde::Serialize>(value: &T) -> String {
     format!(
         "{}\n",
@@ -337,5 +347,6 @@ pub fn web_fixtures() -> Vec<(&'static str, String)> {
         ("drone-info.json", pretty(&drone_info())),
         ("drone-view.json", pretty(&drone_view())),
         ("view-config.json", pretty(&view_config())),
+        ("trail-layer.json", pretty(&trail_layer())),
     ]
 }

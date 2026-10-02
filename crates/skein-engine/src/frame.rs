@@ -16,7 +16,9 @@ use crate::vehicles;
 use skein_autonomy::Duty;
 use skein_autonomy::FleetEntry;
 use skein_autonomy::custody::track_priority;
-use skein_autonomy::ledger::TRAIL_SAMPLES;
+/// The trail layer's samples per track and their period in ticks, from the ground station's ledger: part of this
+/// module's contract with `web/src/transport/frame.ts`, which the web fixtures check (`trail-layer.json`).
+pub use skein_autonomy::ledger::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES};
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
 use skein_model::msg::TrackId;
