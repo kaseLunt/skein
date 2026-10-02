@@ -10,7 +10,7 @@ import { unheldTracks } from '../src/ui/hudMath';
 import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
-import { bannerCovered, labelsOutside } from './frame';
+import { bannerCovered, framesSettled, labelsOutside, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -31,6 +31,8 @@ import { decodePng } from './png';
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
  * - The classification banner at both edges, never covered, and every text drawn in IBM Plex (OD10;
  *   design §4.2), with the font bytes a session fetches from a cold cache (design §7).
+ * - A card's density (M1.5b Task 12; notes §9 items 4 and 9): at least three facts per 100 px of its facts grid, its
+ *   labels clear, and no symbol under a yielding instrument drawn at full opacity (CD2).
  * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
  * display's frame rate) go to web/captures/readability/, which git ignores.
  */
@@ -87,6 +89,7 @@ interface Store {
     play(): void;
     setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
+    select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
   };
 }
 interface Marks {
@@ -731,4 +734,53 @@ test('@readability the banner at both edges, never covered, and every text drawn
   expect(fonts!.bodyBytes).toBeGreaterThan(0);
   expect(fonts!.transferBytes).toBeGreaterThanOrEqual(fonts!.bodyBytes);
   expect(fonts!.transferBytes).toBeLessThanOrEqual(250_000);
+});
+
+test('@readability a card holds at least three facts per 100 px of its facts grid; its labels keep clear; no symbol stands under an opaque instrument (notes §9 items 4, 9; CD2)', async ({ page }) => {
+  // (est.) 30 s here: two viewports, a drone and a track card each, each settled. Opt-in, so no CI factor.
+  test.setTimeout(300_000);
+  const poll = { timeout: 20_000 };
+  const [density, underOpaque, underControls]: Record<string, number>[] = [{}, {}, {}];
+  // Symbols under a yielding instrument drawn at full opacity: CD2 says none (gated); the zoom pair and the chevron
+  // never fade, so theirs are recorded only (L19).
+  const opaque = async () => {
+    let n = 0;
+    for (const el of await page.locator('[data-yield]').all()) if ((await el.getAttribute('data-over')) === '0') n += await symbolsUnder(page, el);
+    return n;
+  };
+  for (const vp of [
+    { width: 1600, height: 900 },
+    { width: 1366, height: 768 },
+  ]) {
+    await open(page, vp.width, vp.height);
+    await seek(page, 3100);
+    for (const kind of ['drone', 'track'] as const) {
+      const scene = `${vp.width}x${vp.height} ${kind}`;
+      await page.evaluate(
+        ({ k, link }) => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          const l = s.curr!.links;
+          s.select(k === 'drone' ? { kind: 'drone', id: l[link.drone] } : { kind: 'track', origin: l[link.origin], seq: l[link.seq] });
+        },
+        { k: kind, link: LINK },
+      );
+      await expect(page.getByTestId('panel').locator('[data-fact]').first()).toBeVisible(poll);
+      await framesSettled(page);
+      // Density over the facts grid's height (notes §9 item 9; departure R18): over the whole card it would count the
+      // sections too, which no layout of the facts could pass; over the grid it fails a one-column layout.
+      const { facts, height } = await page.evaluate(() => {
+        const grid = document.querySelector('[data-testid="panel"] [data-testid="facts"]')!;
+        return { facts: grid.querySelectorAll('[data-fact]').length, height: grid.getBoundingClientRect().height };
+      });
+      density[scene] = (100 * facts) / height;
+      await expect.poll(async () => ((f) => f.outside + f.underChrome)(await labelFacts(page)), poll).toBe(0);
+      await expect.poll(opaque, poll).toBe(0);
+      underOpaque[scene] = await opaque();
+      const chevron = page.getByTestId('offscreen-chevron');
+      underControls[scene] = (await symbolsUnder(page, page.locator('.zoom'))) + ((await chevron.isVisible()) ? await symbolsUnder(page, chevron) : 0);
+    }
+  }
+  record({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls });
+  console.log(JSON.stringify({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls }));
+  for (const [scene, d] of Object.entries(density)) expect(d, scene).toBeGreaterThanOrEqual(3);
 });
