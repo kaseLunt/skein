@@ -69,10 +69,10 @@ jobs:
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second: about 33 min there at CI's factor
   # of about 5.5 (frames drawn in software). Measured on one worker on the desktop (`docs/perf/m1-5/b-measurements.md`):
   # - shard 4, the two @heavy tests, lists and instruments (78.3 s) and the camera at its limits (58.0 s): 136.3 s here,
-  #   about 12.5 min of tests on CI;
-  # - shards 1 to 3, every other smoke test split test by test in three: 132.7 s, 68.7 s and 137.5 s here, about 12.2,
+  #   about 12.4 min of tests on CI;
+  # - shards 1 to 3, every other smoke test split test by test in three: 132.7 s, 68.7 s and 137.5 s here, about 12.1,
   #   6.2 and 12.6 min; shard 2 also runs the unit checks and the `after` specs (43.2 s here, about 4 min).
-  # With the runner's setup (about 1.6 min, 2.4 with the unit checks), 13.8, 12.7, 14.2 and 14.1 min, where two shards by
+  # With the runner's setup (about 1.6 min, 2.4 with the unit checks), 13.7, 12.6, 14.2 and 14.0 min, where two shards by
   # count would take about 18 and 33. Every check still runs: the unit checks once, and every browser test in exactly one
   # shard, since a test is @heavy or not (`--grep` and `--grep-invert` part them) and `--shard` parts the rest. The list
   # reporter logs each test's time, for the next rebalance.
