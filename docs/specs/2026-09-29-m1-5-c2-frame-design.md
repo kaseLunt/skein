@@ -122,9 +122,9 @@ entities; the back control or Esc returns focus to the list at the same row. The
 
 *As built (M1.5b), focus:* Back returns focus to the list row; Esc and Close return it to the
 opener, else the row, else the rail. A rename re-focuses the new card's heading only when focus had
-fallen from the card, and focus never lands on `<body>` (`6b3e3ef`, `e963fc2`; the card's heading is
-the `h2`): a focused control that goes away while the card stays hands it to the `h2` (the final
-review's I-1, `5973554`).
+fallen from the card, and focus never lands on `<body>` unless a press puts it there (the map takes no
+focus) (`6b3e3ef`, `e963fc2`; the card's heading is the `h2`): a focused control that goes away while
+the card stays hands it to the `h2` (the final review's I-1, `5973554`).
 
 **What else changes:** the exercise name shortens to the scenario's name, the message rate moves into
 the fleet bar's tooltip, and the rates fold into one menu. Below 720 px tall, the timeline shrinks to

@@ -73,7 +73,7 @@ Open:
   no showing before M7, OD6).
 
 Decided during M2a's engine part and M1.5b (2026-09-30 and 2026-10-01; details in the
-[M2a engine release note](releases/m2a-radio-engine.md) and the M1.5b plan's ledger):
+[M2a engine release note](releases/m2a-radio-engine.md) and the [M1.5b release note](releases/m1-5b.md)):
 - ~~The Codex model~~ — OD21: Codex cross-model reviews run gpt-6-astra, passed per run; the Codex
   configuration is untouched.
 - ~~Silent drones' colour~~ — OD22: a silent or ageing friendly drone keeps its constant identity

@@ -1,7 +1,7 @@
 # M1.5b measurements: the close-out's recorded output
 
-The output of the M1.5b close-out's commands (the M1.5b plan, Task 12, and the controller's carry
-list), recorded on the desktop when they ran and copied here line for line. The
+The output of the M1.5b close-out's commands (the M1.5b plan's Task 12), recorded on the desktop
+when they ran and copied here line for line. The
 [M1.5b release note](../../releases/m1-5b.md) cites this file for every figure that is not a test's.
 It follows [M1.5a's record](measurements.md) in form.
 
@@ -201,8 +201,8 @@ Running 63 tests using 1 worker
   1 failed
   62 passed (9.0m)
 ```
-Trimmed to M1.5b's six smoke tests and the `after` project. The one failure was the axe scene this
-task added, the View-as track card: its first form pressed the rail's Tracks button on the open
+Trimmed to M1.5b's six smoke tests and the `after` project. The one failure was the axe scene Task
+12 added, the View-as track card: its first form pressed the rail's Tracks button on the open
 Tracks list, which closes it. Fixed, the axe spec alone passed three times, in 21.2, 22.4 and
 22.3 s (`npx playwright test e2e/a11y.spec.ts --no-deps --workers=1`); its log is under
 [Axe](#axe-cd-web--npx-playwright-test-e2ea11yspects---no-deps).
@@ -211,10 +211,10 @@ The JSON reporter: 539,650 ms in all; the 61 `chromium` tests sum to 475,285 ms,
 project to 61,200 ms (axe 40.4 s, failing at its 20 s wait; the probe 20.8 s). M1.5b's six:
 lists and instruments 78.3 s, the camera at its limits 58.0 s, the laptop 24.1 s, the jumps 19.6 s,
 the cards 17.5 s, trails after a seek 8.2 s. Each test's `ciTimeout` was measured in its own task
-(no `(est.)` figure is left in `smoke.spec.ts`); the lists test's 78.3 s here is 1.6 % over its
+(no `(est.)` figure is left in `smoke.spec.ts`); the lists test's 78.3 s here is 1.5 % over its
 77.1 s, inside the timeout's 1.6× margin.
 
-### CI's shards (H6; the carry list's item 1)
+### CI's shards (pre-flight H6)
 Split by count as `--project=chromium --fully-parallel --shard=i/2` splits it, in file order, with
 the `after` specs on the second, the shards would take 171.1 s and 347.3 s here, the axe spec at its
 22.4 s alone: about 18 and 33 min on CI at its factor of about 5.5, with the runner's setup. The
@@ -227,8 +227,11 @@ heavy tests sit at the file's end. The new split, from the times above:
 | 3 | `--grep-invert @heavy --fully-parallel --shard=3/3`: 19 tests, `:2303` to `:3731` | 137.5 s | 12.6 + 1.6 = 14.2 min |
 | 4 | `--grep @heavy`: lists and instruments, the camera at its limits | 136.3 s | 12.4 + 1.6 = 14.0 min |
 
-The setup is the runner's checkout, toolchain, `npm ci`, WASM, build and browser install: 1.5 min on
-shard 2 of main's run after PR #7 (`36908302787`), 2.35 min on shard 1 with the unit checks.
+The setup is the runner's checkout, toolchain, `npm ci`, WASM, build and browser install. In main's
+run after PR #7 (`36908302787`) it took 1 min 31 s on shard 2 (18:38:19 to the smoke step at
+18:39:50) and 2 min 21 s on shard 1, with the unit checks (18:38:16 to 18:40:37). The table adds
+1.6 and 2.4 min, those times rounded up to the tenth, so its estimates err long by up to 0.1 min
+(with 1.5 and 2.35 they read 13.6, 12.6, 14.1 and 13.9 min).
 
 **Every test runs exactly once** (`--list`, on the tree with the tags, 21:1x):
 ```
@@ -250,6 +253,25 @@ duplicates across shards: 0
 in the full list but in no shard: 0
 in a shard but not in the full list: 0
 ```
+
+### The parity job's steps on CI
+`gh run view 36908302787 --json jobs`, main's run after PR #7 (2026-10-01), the `parity` job's steps
+(UTC), before the two 20-seed gates moved out of it:
+
+| Step | Start | End | Took |
+|---|---|---|---|
+| The job | 18:38:18 | 19:07:38 | 29 min 20 s |
+| Native vs WASM digests | 18:38:38 | 18:51:20 | 12 min 42 s |
+| Committed metrics summaries are current | 18:51:20 | 18:53:38 | 2 min 18 s |
+| The paired arms' readings | 18:53:38 | 18:53:38 | under 1 s |
+| Ridge Handoff, 100 seeds | 18:53:38 | 18:53:47 | 9 s |
+| Valley Watch custody over 20 seeds | 18:53:47 | 19:02:00 | 8 min 13 s |
+| Cut Off, 20 seeds | 19:02:00 | 19:07:35 | 5 min 35 s |
+
+The job now ends after Ridge Handoff, which that run reached 15 min 29 s after the job started:
+**about 15.4 min (est.)**. Each gate now runs on its own runner after the checkout, the toolchain and
+a release build of the CLI from its cache, which no CI run has timed yet, then 8 min 13 s (custody)
+or 5 min 35 s (Cut Off), as there.
 
 ### The smoke suite again, on the committed tree, 21:37:34–21:47:18
 At `4be5f2c` (Task 12's spec, CI and `CLAUDE.md` commits), its `dist` built clean (`grep -l 4be5f2c
@@ -309,14 +331,32 @@ marked:
 From `results.json`:
 - the fewest friendly-colored pixels round a drone, by viewport: 82 (1280 × 720), 84
   (1366 × 768), 94 (1366 × 630), 75 (1600 × 900) and 80 (1920 × 1080), against a floor of 40;
-- the drones the measure set aside, recorded and never gated (L19): 18, in 18 map scenes, under the
+- the drones the measure set aside, recorded and never gated (L19): 18, in 9 map scenes, under the
   docked list (9), the scale bar (6, four of them the pick), the zoom pair (2) and the lens bar (1);
 - the jump scenes at the far tier, by viewport: 9, 9, 9, 11 and 11 labels; 0 overlapping, 0 closer
   than 2 px, 0 outside the visible stage or under the furniture; the least gap 4, 5, 5, 5 and 8 px;
 - the text nodes whose fonts CDP read, all IBM Plex, and the banner's faults (none): 1600 × 900,
-  104 on the map, 158 with a card, 198 with the keys list; 1366 × 630, 82, 100 and 140;
+  104 on the map, 158 with a card, 198 with the keys list; 1366 × 630, 82, 100 and 140 (this run's;
+  the run at `0594532` read 83 on the 1366 × 630 map);
 - a card's facts per 100 px of its facts grid: the drone card 5.08 (six facts), the track card 3.96
   (eight), at both 1600 × 900 and 1366 × 768.
+
+### Two contrast ratios: the footprint's ring and muted text
+Computed from the committed tokens with `contrast.ts`'s WCAG 2.x formulas (`parseHex` and `toHex`
+at :14–24, `over` at :27–33, `luminance` and `contrast` at :35–45), in a scratch Node script that
+copies them:
+- the ring: `FOOTPRINT_RING_ALPHA` 0.4 (`Footprint.tsx:31`), drawn as `premixed('selection', 0.4,
+  'background')` (`Footprint.tsx:39`): `selection` #ffffff (`palette.ts:21`) over `background`
+  #0b0f14 (`palette.ts:31`), against `terrainLit` #38424d (`palette.ts:40`);
+- muted text: `--muted` #8593a1 (`app.css:29`) on `--panel` #121922 (`app.css:27`) and on
+  `--panel-raised` #182230 (`app.css:54`).
+```
+ring = premixed('selection' #ffffff, 0.4, 'background' #0b0f14) = #6d6f72; on terrainLit #38424d: 2.0281305626191024
+--muted #8593a1 on --panel #121922: 5.628086410490196
+--muted #8593a1 on --panel-raised #182230: 5.102106354595013
+```
+Truncated: the ring 2.02:1, under WCAG's 3:1 for non-text; muted text 5.1–5.6:1, within WCAG AA's
+4.5:1 and under MIL-STD-1472H's 6:1.
 
 ### The captures: `CAPTURE=1 npx playwright test --grep @capture --workers=1`, 21:26:37–21:35:46
 On the working tree whose `web/` equals `4be5f2c`'s, against the build of 20:55:
@@ -341,9 +381,10 @@ dist/assets/index-B-8xhZrt.css                             26.49 kB │ gzip:   
 dist/assets/ProbePanel-BlRoW40z.js                         24.15 kB │ gzip:   9.70 kB
 dist/assets/index-BwsciVwZ.js                           1,347.79 kB │ gzip: 387.00 kB
 ```
-`grep -l 048b519 dist/assets/*.js` finds the commit in the probe's chunk, and
-`grep -c 048b519-dirty dist/assets/*.js` counts 0 in every file. Then Step 3's commands, at gzip's
-default level, with the fonts:
+Vite's own "gzip" column uses a different gzip setting and is not the figure the note quotes: the
+budget is `gzip -c` at its default level, as M1's record has it. `grep -l 048b519 dist/assets/*.js`
+finds the commit in the probe's chunk, and `grep -c 048b519-dirty dist/assets/*.js` counts 0 in every
+file. Then Step 3's commands, at gzip's default level, with the fonts:
 ```
 $ for f in dist/assets/index-*.js dist/assets/index-*.css; do printf '%s ' "$f"; gzip -c "$f" | wc -c; done
 dist/assets/index-BwsciVwZ.js 382549
@@ -382,25 +423,26 @@ Both have `throttle.throttled: false` and `buildCommit` `048b519`. The table,
 is in the release note.
 
 **The samples behind the medians**, from the results (ms), against M1.5a's
-[`a-desktop.json`](a-desktop.json), and the discarded first run's, which agree:
+[`a-desktop.json`](a-desktop.json). The discarded first run is not evidence, and its figures are not
+given:
 
-| Interaction (five each) | M1.5a | M1.5b, kept | M1.5b, the discarded first run |
-|---|---|---|---|
-| Select (a map click to its card) | 4.5, 3.5, 4.1, 3.6, 3.5 | 6.6, 4.5, 4.5, 4.2, 4.4 | 8.4, 5, 5, 4.9, 4.9 |
-| Lens switch | 4.5, 2.1, 2.3, 8.3, 2.5 | 5.3, 2.7, 2.8, 7.4, 4.5 | 6.2, 3.2, 3.8, 5, 4.3 |
-| Command | 3.7, 1.4, 2.6, 2.3, 1.2 | 3.4, 1.6, 2.8, 1.3, 2.1 | 2.7, 2, 1.4, 1.2, 1.2 |
-| List row hovered, its ring drawn | — | 1.5, 3.2, 1.6, 2.4, 1.1 | median 1.5, worst 3.2 |
-| List row clicked, its card shown | — | 7.4, 5.5, 6, 7, 5.5 | median 5.8, worst 7.7 |
-| `]`, its notice shown | — | 3.2, 3.8, 4.7, 3.9, 3.2 | median 3.29, worst 5.8 |
-| `]`, landed on its tick | — | 59.9, 34.3, 78, 67.6, 10.4 | median 57.1, worst 76.5 |
-| `F`, its first frame moved | — | 4.9, 5, 4.7, 6.6, 4.1 | median 4.4, worst 6.7 |
-| `F`, its last frame | — | 401, 404.2, 401.2, 405.9, 402.8 | median 403.2, worst 405.69 |
+| Interaction (five each) | M1.5a | M1.5b |
+|---|---|---|
+| Select (a map click to its card) | 4.5, 3.5, 4.1, 3.6, 3.5 | 6.6, 4.5, 4.5, 4.2, 4.4 |
+| Lens switch | 4.5, 2.1, 2.3, 8.3, 2.5 | 5.3, 2.7, 2.8, 7.4, 4.5 |
+| Command | 3.7, 1.4, 2.6, 2.3, 1.2 | 3.4, 1.6, 2.8, 1.3, 2.1 |
+| List row hovered, its ring drawn | — | 1.5, 3.2, 1.6, 2.4, 1.1 |
+| List row clicked, its card shown | — | 7.4, 5.5, 6, 7, 5.5 |
+| `]`, its notice shown | — | 3.2, 3.8, 4.7, 3.9, 3.2 |
+| `]`, landed on its tick | — | 59.9, 34.3, 78, 67.6, 10.4 |
+| `F` (Center on), its first frame moved | — | 4.9, 5, 4.7, 6.6, 4.1 |
+| `F` (Center on), its last frame | — | 401, 404.2, 401.2, 405.9, 402.8 |
 
 The samples are rounded to 0.1 ms here, as the probe's timer steps; the result files hold them
 whole.
 
-**Against M1.5a** (the controller accepted these as the cost of the cards and the lists; the causes
-are hypotheses, none profiled):
+**Against M1.5a** (accepted as the cost of the cards and the lists; the causes are hypotheses, none
+profiled):
 - a regression: select, median 3.59 → 4.5 ms, worst 4.5 → 6.6 ms; likely the richer card a click
   mounts and the list's selected row scrolled into view;
 - a regression: the lens switch, median 2.5 → 4.5 ms, worst 8.29 → 7.39 ms; likely the open list
@@ -414,7 +456,7 @@ are hypotheses, none profiled):
 Each M1.5a figure is in [`a-desktop.json`](a-desktop.json) and
 [`a-desktop-uncapped.json`](a-desktop-uncapped.json); each M1.5b one in [`b-desktop.json`](b-desktop.json)
 and [`b-desktop-uncapped.json`](b-desktop-uncapped.json). The jumps went from tick 3000 to 3330, 3348, 3845, 5442 and 5446, each target within the
-look-ahead's reach when it was sent. Main §9 rule 8 bounds a camera move's duration: a fly lasts
+look-ahead's reach when it was sent. Main §9 rule 8 bounds a camera move's duration: a move lasts
 `FLY_MS`, 400 ms, from the frame that begins it. The probe times from the key, so its first frame
 moved 4.89 ms after it (median; the response), and its last frame landed 402.8 ms after it (median;
 405.89 at worst): the move, plus the first frame's start and up to one frame (2.8 ms here).
@@ -424,7 +466,7 @@ moved 4.89 ms after it (median; the response), and its last frame landed 402.8 m
 The final review's fix round (`5973554` to `0594532`: the card's focus rescue and Footprint
 `aria-disabled`, the toast and refusals under View as, the list after a seek, a rename numbered 0,
 "Meters", the search through `numberName`, the queried drone through `holders.ts`) touches none of
-the probe's paths, so the timings above stand at `048b519` (the controller's ruling). These
+the probe's paths, so the timings above stand at `048b519` (the ruling recorded for M1.5b). These
 commands ran again on 2026-10-01, at `0594532` with the tracked tree clean.
 
 ### The web gates at `0594532`
