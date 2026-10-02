@@ -165,6 +165,69 @@ export function trailsInto(out: TrailBuffers, c: FrameCache, f: Focus, rows: Tra
   return k;
 }
 
+/** The inputs `trailsInto` reads of each track: e, n, its age (its ink), its number (its row) and its focus multiplier. */
+const TRACK_INPUTS = 5;
+
+/**
+ * What the trails were last built from: every input `trailsInto` reads, and the segments it wrote. A frame that changes
+ * none of them (a paused pan, zoom or fly, a label's owed frame) rebuilds and uploads nothing, and the GPU keeps the
+ * segments it has (Task 8 review m-4). The camera reaches the trails through the lines' resolution alone, set every frame.
+ */
+export interface TrailInputs {
+  layer: TrailLayer | null;
+  events: SimEvent[] | null;
+  terrain: object | null;
+  hz: number;
+  lens: FrameCache['lens'] | null;
+  tick: number;
+  trackCount: number;
+  /** `TRACK_INPUTS` per track, in the display frame's order. */
+  tracks: Float64Array;
+  /** The segments built from them. */
+  drawn: number;
+}
+
+export function newTrailInputs(): TrailInputs {
+  return { layer: null, events: null, terrain: null, hz: 0, lens: null, tick: NaN, trackCount: -1, tracks: new Float64Array(MAX_TRACKS * TRACK_INPUTS), drawn: 0 };
+}
+
+/** Whether `v` differs from `a[i]`, written there either way. */
+function differs(a: Float64Array, i: number, v: number): boolean {
+  if (a[i] === v) return false;
+  a[i] = v;
+  return true;
+}
+
+/**
+ * Whether `trailsInto` must run again: whether any input it reads differs from those `m` holds, which take the new ones.
+ * The layer and the log by identity (the store replaces each, never edits it), the session's terrain and tick rate, the
+ * lens the display frame was filled for, its tick (the fade's ages), and each track's position, age, number and focus
+ * multiplier (the selection's related set: `focusAlpha`). A value that is NaN always differs, so it never hides a change.
+ * Allocates nothing.
+ */
+export function trailsDue(m: TrailInputs, c: FrameCache, f: Focus, layer: TrailLayer | null, events: SimEvent[], hz: number, terrain: object): boolean {
+  let due = m.layer !== layer || m.events !== events || m.terrain !== terrain || m.hz !== hz || m.lens !== c.lens || m.tick !== c.tick || m.trackCount !== c.trackCount;
+  m.layer = layer;
+  m.events = events;
+  m.terrain = terrain;
+  m.hz = hz;
+  m.lens = c.lens;
+  m.tick = c.tick;
+  m.trackCount = c.trackCount;
+  for (let i = 0; i < Math.min(c.trackCount, MAX_TRACKS); i++) {
+    const o = i * TRACK_STRIDE;
+    const q = i * TRACK_INPUTS;
+    const related = focusAlpha(f, trackRelated(f, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]));
+    // Each written whatever came before it: `m` ends holding every new input.
+    due = differs(m.tracks, q, c.tracks[o + TRACK.e]) || due;
+    due = differs(m.tracks, q + 1, c.tracks[o + TRACK.n]) || due;
+    due = differs(m.tracks, q + 2, c.tracks[o + TRACK.age]) || due;
+    due = differs(m.tracks, q + 3, c.tracks[o + TRACK.number]) || due;
+    due = differs(m.tracks, q + 4, related) || due;
+  }
+  return due;
+}
+
 /** The terrain the trails lie on: the session's, set by the layer before it draws, so `ground` is no closure made per frame. */
 let terrain: SessionInfo['terrain'] | null = null;
 
@@ -178,24 +241,29 @@ function ground(e: number, n: number): number {
  * a frame brought), 1.5 px in the track's own ink, fading from 1.0 to 0.15 with age, and dimmed under focus and context
  * (`trailsInto`). Picture and Truth draw them; View as does not. The layer changes once a simulated second (a new trail
  * layer), and the canvas draws for it as for any store change it shows (`trails` is drawn: `pace.test.ts`); it keeps no
- * clock of its own. Allocates nothing per frame.
+ * clock of its own. It rebuilds and uploads only when what it draws from has changed (`trailsDue`): while playing, every
+ * frame; paused, a pan, a zoom or a fly sends nothing. Allocates nothing per frame.
  */
 export function Trails({ session }: { session: SessionInfo }) {
   const res = useMemo(() => {
     const lines = wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE);
-    return { lines, out: trailBuffers(lines), rows: newTrailRows() };
+    return { lines, out: trailBuffers(lines), rows: newTrailRows(), inputs: newTrailInputs() };
   }, []);
   useEffect(() => () => disposeWideLines(res.lines), [res]);
 
   useFrame((state) => {
     const s = useStore.getState();
+    const { inputs } = res;
     terrain = session.terrain;
     indexTrails(res.rows, s.trails);
-    const count = trailsInto(res.out, frameCache, focus, res.rows, s.events, session.tickHz, ground);
-    // A playing track moves every frame, and its trail's first segment with it: the segments drawn are uploaded.
-    uploadWideLines(res.lines, count);
-    showWideLines(res.lines, count, state.size.width, state.size.height);
-    sceneStats.trailSegments = count;
+    if (trailsDue(inputs, frameCache, focus, res.rows.layer, s.events, session.tickHz, session.terrain)) {
+      inputs.drawn = trailsInto(res.out, frameCache, focus, res.rows, s.events, session.tickHz, ground);
+      // A playing track moves every frame, and its trail's first segment with it: the segments drawn are uploaded.
+      uploadWideLines(res.lines, inputs.drawn);
+      sceneStats.trailBuilds++;
+    }
+    showWideLines(res.lines, inputs.drawn, state.size.width, state.size.height);
+    sceneStats.trailSegments = inputs.drawn;
   });
 
   return <primitive object={res.lines.line} />;

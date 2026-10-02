@@ -5,7 +5,7 @@ import type { SimEvent } from '../transport/types';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, newFrameCache } from './frameCache';
 import { DIM, dimInto, trackColorInto } from './palette';
-import { TRAIL_STYLE, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
+import { TRAIL_STYLE, indexTrails, newTrailInputs, newTrailRows, trailBuffers, trailsDue, trailsInto } from './Trails';
 import { trailAlpha } from './trailMath';
 import { wideLines } from './wideLines';
 
@@ -159,6 +159,40 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     zero.data[TRAIL_STRIDE] = 0;
     indexTrails(rows, zero);
     expect(trailsInto(out, c, f, rows, [], 10, flat)).toBe(1);
+  });
+
+  test('a frame whose inputs are unchanged rebuilds nothing; each input the trails read, changed alone, rebuilds them (Task 8 review m-4)', () => {
+    const m = newTrailInputs();
+    const c = frame();
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    let [l, events, hz, terrain] = [layer(), [] as SimEvent[], 10, {}];
+    const due = () => trailsDue(m, c, f, l, events, hz, terrain);
+    expect(due(), 'the first frame').toBe(true);
+    // A paused pan, zoom or fly: nothing the trails read has changed, so nothing is rebuilt or sent.
+    expect(due(), 'a frame with nothing changed').toBe(false);
+    const renamed: SimEvent = { tick: 99, kind: { TrackRenamed: { old: { origin: 4, seq: 1 }, new: { origin: 3, seq: 1 }, number: 7, retired: 12 } } };
+    const changes: [string, () => void][] = [
+      ['a new trail layer', () => (l = { ...l })],
+      ['a longer log (a merge may break a trail)', () => (events = [...events, renamed])],
+      ['another tick rate', () => (hz = 20)],
+      ['another terrain (a session)', () => (terrain = {})],
+      ['the next tick (the fade)', () => (c.tick += 1)],
+      ['another lens', () => (c.lens = 'truth')],
+      ['a track moved', () => (c.tracks[TRACK.e] += 1)],
+      ['a track older (its ink)', () => (c.tracks[TRACK.age] += 1)],
+      ['a track renumbered (its row)', () => (c.tracks[TRACK.number] = 11)],
+      ['a selection that dims a track', () => updateFocus(f, { kind: 'track', origin: 3, seq: 2 }, new Float32Array(0))],
+      ['a track fewer', () => (c.trackCount = 1)],
+    ];
+    for (const [what, change] of changes) {
+      change();
+      expect(due(), what).toBe(true);
+      expect(due(), `${what}, then nothing`).toBe(false);
+    }
+    // The same selection again dims the same tracks: nothing to rebuild.
+    updateFocus(f, { kind: 'track', origin: 3, seq: 2 }, new Float32Array(0));
+    expect(due(), 'the same selection again').toBe(false);
   });
 
   test('the buffers hold every trail at the most tracks drawn, each with its whole 60 s', () => {

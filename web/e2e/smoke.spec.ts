@@ -175,7 +175,7 @@ declare global {
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
     /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
-    __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number; pulsesDrawn: number };
+    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; pulsesDrawn: number };
   }
 }
 
@@ -1433,9 +1433,9 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
 });
 
 test('trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none (TR3, notes §2.3)', async ({ page }) => {
-  // About 6.4 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
-  // window and two lens switches.
-  test.setTimeout(onCi(ciTimeout(6_400)));
+  // About 8.2 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
+  // window, a paused pan and two lens switches.
+  test.setTimeout(onCi(ciTimeout(8_200)));
   await page.goto('/?scenario=/crossing.json&seed=3&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // Live: each trail layer playback sends at 16× over 3 s (one a simulated second), with the tick of the frame it came on.
@@ -1475,6 +1475,20 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
   await page.waitForTimeout(1500);
   expect((await page.evaluate(() => window.__skeinRender.frames)) - settled, 'frames paused and still, trails drawn').toBe(0);
   expect(await segments()).toBeGreaterThan(0);
+  // A paused pan draws frames, yet rebuilds and sends no trail: nothing the trails read has changed (Task 8 review m-4).
+  const builds = () => page.evaluate(() => window.__skeinSceneStats.trailBuilds);
+  const [built, beforePan] = [await builds(), await page.evaluate(() => window.__skeinRender.frames)];
+  const box = (await page.getByTestId('stage').boundingBox())!;
+  const vs = await page.evaluate(() => window.__skeinStage);
+  const [x, y] = [box.x + (vs.left + vs.right) / 2, box.y + (vs.top + vs.bottom) / 2];
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 120, y + 60, { steps: 6 });
+  await page.mouse.up();
+  await framesSettled(page);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - beforePan, 'frames the pan drew').toBeGreaterThan(0);
+  expect(await builds(), 'trail rebuilds over a paused pan').toBe(built);
+  expect(await segments()).toBeGreaterThan(0);
   // View as: a drone's own knowledge holds no station history, so no trail; back in the operator picture, they return.
   const tag = page.getByTestId('lens-tag');
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
@@ -1484,6 +1498,8 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
   await page.keyboard.press('1');
   await expect(tag).toHaveText('OPERATOR PICTURE');
   await expect.poll(segments, poll).toBeGreaterThan(0);
+  // Not vacuous: a lens switch is an input the trails read, so it rebuilt them.
+  expect(await builds()).toBeGreaterThan(built);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
