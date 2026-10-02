@@ -18,6 +18,9 @@ import {
   viewedTarget,
 } from './timelineMath';
 
+/** The session's age threshold (`ViewConfig.stale_after_s`), which `describe` takes as the module takes `tickHz`. */
+const STALE_S = 10;
+
 // Station number 39 is (3, 0), then (1, 2) from a rename at 700, dropped at 900. The log never numbers (5, 1).
 const events: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 }, number: 39 } } },
@@ -35,15 +38,15 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
 
   test('a jump says what it landed on: the time and the first marked event there, and how many more (C6)', () => {
     // "Jumped to": never read as the strip's hover tip, which names a mark as `T+00:40 · …` (rule 4).
-    expect(jumpNotice(events, 400, 10)).toBe('Jumped to T+00:40 · D3 → D12 · T039');
+    expect(jumpNotice(events, 400, 10, STALE_S)).toBe('Jumped to T+00:40 · D3 → D12 · T039');
     const two: SimEvent[] = [...events, { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 }, number: 40 } } }];
-    expect(jumpNotice(two, 900, 10)).toBe('Jumped to T+01:30 · T039 dropped (and 1 more)');
+    expect(jumpNotice(two, 900, 10, STALE_S)).toBe('Jumped to T+01:30 · T039 dropped (and 1 more)');
     // A priority input names its track by the number the log gave it by then (F38), or its own identity without one.
-    expect(jumpNotice(events, 1000, 10)).toBe('Jumped to T+01:40 · D5·#1 set to high priority');
+    expect(jumpNotice(events, 1000, 10, STALE_S)).toBe('Jumped to T+01:40 · D5·#1 set to high priority');
     const numbered: SimEvent[] = [...events.slice(0, 5), { tick: 980, kind: { TrackConfirmed: { track: { origin: 5, seq: 1 }, number: 41 } } }, events[5]];
-    expect(jumpNotice(numbered, 1000, 10)).toBe('Jumped to T+01:40 · T041 set to high priority');
+    expect(jumpNotice(numbered, 1000, 10, STALE_S)).toBe('Jumped to T+01:40 · T041 set to high priority');
     // A rename at the tick is not a mark: only the time.
-    expect(jumpNotice(events, 700, 10)).toBe('Jumped to T+01:10');
+    expect(jumpNotice(events, 700, 10, STALE_S)).toBe('Jumped to T+01:10');
   });
 
   test('the legend names every mark the strip draws', () => {
@@ -97,35 +100,49 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
 
   test('describes an event in a line, naming a track by its station number (F38)', () => {
     const { at } = numberIndex(events);
-    expect(describe(events[0], at)).toBe('T039 confirmed');
-    expect(describe(events[1], at)).toBe('D3 took T039');
-    expect(describe(events[2], at)).toBe('D3 → D12 · T039');
-    expect(describe(events[4], at)).toBe('T039 dropped');
+    expect(describe(events[0], at, STALE_S)).toBe('T039 confirmed');
+    expect(describe(events[1], at, STALE_S)).toBe('D3 took T039');
+    expect(describe(events[2], at, STALE_S)).toBe('D3 → D12 · T039');
+    expect(describe(events[4], at, STALE_S)).toBe('T039 dropped');
     // A priority input carries no number: the log's, at its tick.
-    expect(describe(events[5], at)).toBe('D5·#1 set to high priority');
-    expect(describe(events[5], (id, tick) => (id.origin === 5 && id.seq === 1 && tick === 1000 ? 41 : null))).toBe('T041 set to high priority');
+    expect(describe(events[5], at, STALE_S)).toBe('D5·#1 set to high priority');
+    expect(describe(events[5], (id, tick) => (id.origin === 5 && id.seq === 1 && tick === 1000 ? 41 : null), STALE_S)).toBe('T041 set to high priority');
   });
 
   test("a drone's own track with no station number reads its own identity, never a T name", () => {
     const at = () => null;
-    expect(describe({ tick: 5, kind: { Custody: { drone: 3, track: { origin: 3, seq: 0 }, from: null, number: null } } }, at)).toBe('D3 took D3·#0');
-    expect(describe({ tick: 5, kind: { TrackConfirmed: { track: { origin: 12, seq: 26 }, number: 0 } } }, at)).toBe('D12·#26 confirmed');
+    expect(describe({ tick: 5, kind: { Custody: { drone: 3, track: { origin: 3, seq: 0 }, from: null, number: null } } }, at, STALE_S)).toBe('D3 took D3·#0');
+    expect(describe({ tick: 5, kind: { TrackConfirmed: { track: { origin: 12, seq: 26 }, number: 0 } } }, at, STALE_S)).toBe('D12·#26 confirmed');
   });
 
   test('a rename says what happened to the number; the fused identity is the Origin fact alone (M6)', () => {
     const at = () => null;
-    expect(describe(events[3], at)).toBe('T039 took a new identity');
+    expect(describe(events[3], at, STALE_S)).toBe('T039 took a new identity');
     const merge: SimEvent = { tick: 710, kind: { TrackRenamed: { old: { origin: 9, seq: 2 }, new: { origin: 1, seq: 2 }, number: 39, retired: 44 } } };
-    expect(describe(merge, at)).toBe('T044 merged into T039');
+    expect(describe(merge, at, STALE_S)).toBe('T044 merged into T039');
   });
 
   test("a rename whose survivor has no number (the engine's 0) reads its own identity, never T000 (final review m-3)", () => {
     const at = () => null;
     const unnumbered: SimEvent = { tick: 720, kind: { TrackRenamed: { old: { origin: 9, seq: 2 }, new: { origin: 1, seq: 2 }, number: 0, retired: null } } };
-    expect(describe(unnumbered, at)).toBe('D1·#2 took a new identity');
+    expect(describe(unnumbered, at, STALE_S)).toBe('D1·#2 took a new identity');
     const merged: SimEvent = { tick: 720, kind: { TrackRenamed: { old: { origin: 9, seq: 2 }, new: { origin: 1, seq: 2 }, number: 0, retired: 44 } } };
-    expect(describe(merged, at)).toBe('T044 merged into D1·#2');
-    expect(describe(unnumbered, at) + describe(merged, at)).not.toMatch(/T000/);
+    expect(describe(merged, at, STALE_S)).toBe('T044 merged into D1·#2');
+    expect(describe(unnumbered, at, STALE_S) + describe(merged, at, STALE_S)).not.toMatch(/T000/);
+  });
+
+  test("a transition's words: unheld or short by its count, stale at the session's threshold, by identity under View as (M1.5c)", () => {
+    const at = () => null;
+    const t = { origin: 12, seq: 3 };
+    const ev = (kind: SimEvent['kind']): SimEvent => ({ tick: 500, kind });
+    expect(describe(ev({ CustodyShort: { track: t, number: 39, held: 0, slots: 1 } }), at, STALE_S)).toBe('T039 unheld');
+    expect(describe(ev({ CustodyShort: { track: t, number: 39, held: 1, slots: 2 } }), at, STALE_S)).toBe('T039 short of custody');
+    expect(describe(ev({ CustodyMet: { track: t, number: 39 } }), at, STALE_S)).toBe('T039 custody restored');
+    // The threshold is the session's, never a figure of its own.
+    expect(describe(ev({ TrackStale: { track: t, number: 39 } }), at, 12.5)).toBe('T039 not measured for 12.5 s');
+    expect(describe(ev({ TrackFresh: { track: t, number: 39 } }), at, STALE_S)).toBe('T039 measured again');
+    expect(describe(ev({ TrackStale: { track: t, number: 39 } }), at, STALE_S, true)).toBe('D12·#3 not measured for 10 s');
+    expect(describe(ev({ CustodyShort: { track: t, number: 39, held: 0, slots: 1 } }), at, STALE_S, true)).toBe('D12·#3 unheld');
   });
 
   test('draws only the events appended since the last draw, and everything after a branch or a resize', () => {
@@ -205,17 +222,17 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
       { tick: 1000, kind: { OperatorInput: { SetTrackPriority: { track: { origin: 3, seq: 0 }, high: true } } } },
     ];
     const at = numberIndex(poison).at;
-    expect(jumpNotice(poison, 400, 10, true)).toBe('Jumped to T+00:40 · D3 → D12 · D3·#0');
-    expect(poison.map((e) => describe(e, at, true))).toEqual(['D3·#0 confirmed', 'D3 → D12 · D3·#0', 'D1·#2 dropped', 'D3·#0 set to high priority']);
-    expect(markedTicks(poison).map((m) => markName(m.events, at, 10, true))).toEqual([
+    expect(jumpNotice(poison, 400, 10, STALE_S, true)).toBe('Jumped to T+00:40 · D3 → D12 · D3·#0');
+    expect(poison.map((e) => describe(e, at, STALE_S, true))).toEqual(['D3·#0 confirmed', 'D3 → D12 · D3·#0', 'D1·#2 dropped', 'D3·#0 set to high priority']);
+    expect(markedTicks(poison).map((m) => markName(m.events, at, 10, STALE_S, true))).toEqual([
       'Track confirmed D3·#0, T+00:05',
       'Handover D3·#0, D3 to D12, T+00:40',
       'Track dropped D1·#2, T+01:30',
       'Operator input: D3·#0 set to high priority, T+01:40',
     ]);
     // The positive control: the same log in the operator's lenses names the station number.
-    expect(jumpNotice(poison, 400, 10)).toBe('Jumped to T+00:40 · D3 → D12 · T777');
-    expect(markName(markedTicks(poison)[3].events, at, 10)).toBe('Operator input: T777 set to high priority, T+01:40');
+    expect(jumpNotice(poison, 400, 10, STALE_S)).toBe('Jumped to T+00:40 · D3 → D12 · T777');
+    expect(markName(markedTicks(poison)[3].events, at, 10, STALE_S)).toBe('Operator input: T777 set to high priority, T+01:40');
   });
 
   test('each marked tick is a button named for what happened, which track, the drones and when (WCAG 4.1.2)', () => {
@@ -228,14 +245,14 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
       [900, 2],
       [1000, 1],
     ]);
-    expect(markedTicks(two).map((m) => markName(m.events, at, 10))).toEqual([
+    expect(markedTicks(two).map((m) => markName(m.events, at, 10, STALE_S))).toEqual([
       'Track confirmed T039, T+00:05',
       'Handover T039, D3 to D12, T+00:40',
       'Track dropped T039, and 1 more, T+01:30',
       'Operator input: D5·#1 set to high priority, T+01:40',
     ]);
     const area: SimEvent = { tick: 30, kind: { OperatorInput: { AddWatchArea: { name: 'Ford', priority: 2, polygon: [] } } } };
-    expect(markName([area], at, 10)).toBe('Operator input: watch area Ford, T+00:03');
+    expect(markName([area], at, 10, STALE_S)).toBe('Operator input: watch area Ford, T+00:03');
   });
 });
 

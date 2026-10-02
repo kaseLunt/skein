@@ -49,6 +49,7 @@ interface TestStore {
       vehicles: number;
       scenario: { name: string };
       frameStrides: Record<string, number>;
+      stale_after_s: number;
     } | null;
     transport: {
       send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
@@ -3233,10 +3234,11 @@ test("the cards: a track is named by its station number in its label, its card a
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
+  const staleAfterS = await page.evaluate(() => window.__skeinStore.getState().session?.stale_after_s ?? Number.NaN);
   const to = prevEvent(events, 3100, 10);
   expect(to).not.toBeNull();
   await page.keyboard.press('[');
-  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10), poll);
+  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10, staleAfterS), poll);
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
   await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
   await release();

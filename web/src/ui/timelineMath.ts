@@ -92,12 +92,13 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
  * marked event there, and how many more share the tick. The prefix keeps it from reading as the
  * strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
  * Its tracks are named by station number, from the log's (`numberIndex`), or under View as by identity (`own`).
+ * `staleAfterS` is the session's age threshold, which `describe` takes.
  */
-export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, own = false): string {
+export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, staleAfterS: number, own = false): string {
   const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
   if (at.length === 0) return `Jumped to ${formatClock(tick, tickHz)}`;
   const more = at.length > 1 ? ` (and ${at.length - 1} more)` : '';
-  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at, own)}${more}`;
+  return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at, staleAfterS, own)}${more}`;
 }
 
 /** How a lens names a track: by the station number (`trackName`), or under View as by its identity alone (`own`). */
@@ -110,9 +111,11 @@ const namer =
  * One line describing an event for the strip's tooltip, naming a track as the operator does (F38): a track event's by
  * the number it carries (none for a drone's own track: its own identity), a priority input's by the number `at` gives
  * its track at the input's tick. A rename says what became of the number; the fused identity stays the track card's
- * Origin fact (M6). Under View as (`own`) every track is named by its identity, never a number.
+ * Origin fact (M6). Under View as (`own`) every track is named by its identity, never a number. A custody transition
+ * says unheld when no custodian holds the track; a stale one names the session's age threshold, `staleAfterS`
+ * (`ViewConfig.stale_after_s`), which callers pass from the session as they pass `tickHz`.
  */
-export function describe(e: SimEvent, at: NumberAt, own = false): string {
+export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = false): string {
   const name = namer(own);
   const k = e.kind;
   if ('TrackConfirmed' in k) return `${name(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
@@ -136,9 +139,12 @@ export function describe(e: SimEvent, at: NumberAt, own = false): string {
     // Never `T000`: the engine numbers a survivor that has none 0, and such a track reads its own identity (m-3).
     return r.retired === null ? `${trackName(r.new, r.number)} took a new identity` : `${trackName(r.old, r.retired)} merged into ${trackName(r.new, r.number)}`;
   }
-  if ('CustodyShort' in k) return `${name(k.CustodyShort.track, k.CustodyShort.number)} short of custody`;
+  if ('CustodyShort' in k) {
+    const { track, number, held } = k.CustodyShort;
+    return `${name(track, number)} ${held === 0 ? 'unheld' : 'short of custody'}`;
+  }
   if ('CustodyMet' in k) return `${name(k.CustodyMet.track, k.CustodyMet.number)} custody restored`;
-  if ('TrackStale' in k) return `${name(k.TrackStale.track, k.TrackStale.number)} not measured for 10 s`;
+  if ('TrackStale' in k) return `${name(k.TrackStale.track, k.TrackStale.number)} not measured for ${staleAfterS} s`;
   if ('TrackFresh' in k) return `${name(k.TrackFresh.track, k.TrackFresh.number)} measured again`;
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }
@@ -166,7 +172,7 @@ export function markedTicks(events: SimEvent[]): MarkedTick[] {
  * drones and when, in words a screen reader speaks (no arrow), as `Handover T039, D12 to D40, T+04:12`, and how many more
  * events share the tick. Names follow the lens, as `describe`'s do. `marked` holds the tick's marked events, at least one.
  */
-export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, own = false): string {
+export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, staleAfterS: number, own = false): string {
   const name = namer(own);
   const e = marked[0];
   const k = e.kind;
@@ -176,7 +182,7 @@ export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, own =
   else if ('Custody' in k) what = `Handover ${name(k.Custody.track, k.Custody.number)}, D${k.Custody.from} to D${k.Custody.drone}`;
   else if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) what = `Operator input: watch area ${k.OperatorInput.AddWatchArea.name}`;
   else if ('OperatorInput' in k && 'SetPatrolArea' in k.OperatorInput) what = 'Operator input: patrol area';
-  else what = `Operator input: ${describe(e, at, own)}`;
+  else what = `Operator input: ${describe(e, at, staleAfterS, own)}`;
   const more = marked.length > 1 ? `, and ${marked.length - 1} more` : '';
   return `${what}${more}, ${formatClock(e.tick, tickHz)}`;
 }

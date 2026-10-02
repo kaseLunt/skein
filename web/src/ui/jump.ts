@@ -20,8 +20,10 @@ let jumps = 0;
 export async function jumpTo(to: number): Promise<void> {
   const s = useStore.getState();
   const hz = s.session?.tickHz ?? 10;
+  // No session, no events: the notice then names none, and the threshold goes unread.
+  const staleAfterS = s.session?.stale_after_s ?? Number.NaN;
   s.pause();
-  s.showJump(jumpNotice(s.events, to, hz, s.lens === 'view'));
+  s.showJump(jumpNotice(s.events, to, hz, staleAfterS, s.lens === 'view'));
   const notice = useStore.getState().jumpSeq;
   const target = jumpTarget(s.events, to);
   const jump = ++jumps;

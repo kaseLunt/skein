@@ -115,7 +115,7 @@ const STEP: Readonly<Record<string, (i: number, n: number) => number>> = {
  * for the focus ring, and transparent to the pointer, whose hover and click the strip handles. `onMark` hears which mark
  * has the focus (null when none), so the strip's tip names it for a sighted keyboard user, and that a jump was asked.
  */
-const MarkButtons = memo(function MarkButtons({ duration, tickHz, onMark }: { duration: number; tickHz: number; onMark: (tick: number | null, text?: string) => void }) {
+const MarkButtons = memo(function MarkButtons({ duration, tickHz, staleAfterS, onMark }: { duration: number; tickHz: number; staleAfterS: number; onMark: (tick: number | null, text?: string) => void }) {
   const events = useStore((s) => s.events);
   const own = useStore((s) => s.lens === 'view');
   const [stop, setStop] = useState<number | null>(null);
@@ -123,8 +123,8 @@ const MarkButtons = memo(function MarkButtons({ duration, tickHz, onMark }: { du
   const ticks = useMemo(() => markedTicks(events), [events]);
   const names = useMemo(() => {
     const at = numberIndex(events).at;
-    return ticks.map((m) => ({ name: markName(m.events, at, tickHz, own), tip: `${formatClock(m.tick, tickHz)} · ${describe(m.events[0], at, own)}` }));
-  }, [events, ticks, tickHz, own]);
+    return ticks.map((m) => ({ name: markName(m.events, at, tickHz, staleAfterS, own), tip: `${formatClock(m.tick, tickHz)} · ${describe(m.events[0], at, staleAfterS, own)}` }));
+  }, [events, ticks, tickHz, staleAfterS, own]);
   // The tab stop: the mark last focused, while it stands; else the first.
   const stopAt = Math.max(0, ticks.findIndex((m) => m.tick === stop));
   const focusAt = (i: number) => bar.current?.querySelectorAll<HTMLButtonElement>('button')[i]?.focus();
@@ -198,6 +198,8 @@ function nearest(x: number, width: number, duration: number): { event: SimEvent;
 export function EventStrip() {
   const duration = useStore((s) => s.session?.durationTicks ?? 1);
   const tickHz = useStore((s) => s.session?.tickHz ?? 10);
+  // The session's age threshold, which an event's words may name; with no session there are no events to describe.
+  const staleAfterS = useStore((s) => s.session?.stale_after_s ?? Number.NaN);
   const [tip, setTip] = useState<{ x: number; text: string; tick: number } | null>(null);
   const strip = useRef<HTMLDivElement>(null);
   // A mark's button took the focus (its tip), or left it, or asked a jump (none: the notice takes the line).
@@ -240,7 +242,7 @@ export function EventStrip() {
           // Its track by station number, from the log the hover read (F38); under View as by its identity alone.
           const s = useStore.getState();
           const at = numberIndex(s.events).at;
-          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event, at, s.lens === 'view')}` });
+          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event, at, staleAfterS, s.lens === 'view')}` });
         }
       }}
       onMouseLeave={() => setTip(null)}
@@ -252,7 +254,7 @@ export function EventStrip() {
     >
       <Simulated duration={duration} />
       <Marks duration={duration} />
-      <MarkButtons duration={duration} tickHz={tickHz} onMark={onMark} />
+      <MarkButtons duration={duration} tickHz={tickHz} staleAfterS={staleAfterS} onMark={onMark} />
       {tip && (
         <span ref={tipEl} className="strip-tip" role="tooltip">
           {tip.text}
