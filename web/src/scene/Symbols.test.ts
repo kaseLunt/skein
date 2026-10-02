@@ -6,9 +6,11 @@ import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
+import { sceneStats } from './sceneStats';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
-import { cellOf, droneCell, trackCell } from './symbolGeometry';
+import { BOX_PX, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 
@@ -64,12 +66,13 @@ function focusOn(c: FrameCache, selection: Selection | null) {
 const count = (kind: number) => Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === kind).length;
 
 describe('writeSymbols', () => {
-  test('the buffer holds the worst case: every ghost, the station, every drone with its foot, every track and a selection', () => {
+  test("the buffer holds the worst case: every ghost, the station, every drone with its foot, every track, a selection, a hover and a jump's pulses", () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
     const c = fullFrame();
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 });
-    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1);
+    const named = Array.from({ length: MAX_NAMED }, (_, i) => i + 1);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included.
     expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES]);
@@ -179,6 +182,32 @@ describe('writeSymbols', () => {
     expect(w.finish()).toBe(none + 1);
     expect([w.cell.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(s.control.r)]);
     expect(run({ kind: 'drone', id: 7 }, { kind: 'drone', id: 7 }).finish()).toBe(none + 2);
+  });
+
+  test('a drone a jump names pulses once: a friendly ring growing and fading, and none once the pulse is over (F34)', () => {
+    const c = fullFrame();
+    const s = newSymbolScratch();
+    const run = (phase: number, named: number[] = [3, 4]) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null), null, named, phase);
+      return w;
+    };
+    const none = run(1).finish();
+    const drawn = sceneStats.pulsesDrawn;
+    const w = run(0.5);
+    expect(w.finish()).toBe(none + 2);
+    // Halfway: 1.4 × the symbol's box, at half strength, in the friendly blue; unrecorded in the marks (no pick, no label).
+    expect([w.cell.getX(none), w.size.getX(none), w.alpha.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(BOX_PX * 1.4), 0.5, Math.fround(s.friendly.r)]);
+    expect([w.anchor.getX(none), w.anchor.getY(none)]).toEqual([2, 500]);
+    expect(marks.count).toBe(MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES);
+    // At its start the ring is the symbol's own size at full strength; every ring drawn is counted, never reset.
+    const start = run(0);
+    expect([start.size.getX(none), start.alpha.getX(none)]).toEqual([BOX_PX, 1]);
+    expect(sceneStats.pulsesDrawn - drawn).toBe(4);
+    // A drone the frame does not hold (under View as, any but the viewed one) draws none.
+    expect(run(0.5, [3, MAX_DRONES + 5]).finish()).toBe(none + 1);
+    expect(run(0.5, []).finish()).toBe(none);
   });
 
   test('draws no foot where the stalk is too short on screen: looking straight down it has no length', () => {

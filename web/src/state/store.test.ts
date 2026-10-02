@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
@@ -593,4 +594,31 @@ test('closing a card hands the focus back to the row of what it showed; a plain 
   expect(useStore.getState().returnTo).toBeNull();
   useStore.getState().closeCard();
   expect(useStore.getState().returnTo).toBeNull();
+});
+
+test("a jump's named drones: at most MAX_NAMED, none for an empty list, cleared with the notice line, by any other notice and by a new session (R13; H7)", () => {
+  onTestFinished(() => useStore.setState({ named: null, jumpNote: null }));
+  const s = useStore.getState();
+  expect(s.named).toBeNull();
+  const before = performance.now();
+  s.showJump('Jumped to T+01:41 · D7 → D38 · T004');
+  s.nameDrones([38, 7]);
+  const named = useStore.getState().named!;
+  expect(named.drones).toEqual([38, 7]);
+  expect(named.at).toBeGreaterThanOrEqual(before);
+  s.nameDrones(Array.from({ length: MAX_NAMED + 3 }, (_, i) => i + 1));
+  expect(useStore.getState().named!.drones).toHaveLength(MAX_NAMED);
+  s.nameDrones([]);
+  expect(useStore.getState().named).toBeNull();
+  // The labels go with the notice that explains them: `JumpNote`'s timeout clears both, so `holdNotices` holds both.
+  s.nameDrones([38, 7]);
+  s.showJump(null);
+  expect(useStore.getState().named).toBeNull();
+  // Another notice in the line (a branch, "No later event", the next jump's) takes the labels with the words it replaces.
+  s.nameDrones([38, 7]);
+  s.showJump('Timeline branched at T+01:40; the earlier future is discarded');
+  expect(useStore.getState().named).toBeNull();
+  s.nameDrones([38, 7]);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().named).toBeNull();
 });

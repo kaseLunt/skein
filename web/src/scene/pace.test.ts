@@ -4,12 +4,13 @@ import { type SkeinState, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, SessionInfo } from '../transport/types';
 import { render, requestFrame } from './demand';
-import { QUIET_KEYS, drawnChange, keepRendering } from './pace';
+import { PULSE_MS } from '../ui/rates';
+import { QUIET_KEYS, drawnChange, keepRendering, pulsing } from './pace';
 
 const session = { durationTicks: 12_000 } as SessionInfo;
 const at = (tick: number) => ({ tick }) as Frame;
-/** Paused and still: the newest frame arrived 100 ms after the one before, 1 s ago. */
-const still = { playing: false, seekTo: null, prevAt: 900, currAt: 1000, curr: at(300), session };
+/** Paused and still: the newest frame arrived 100 ms after the one before, 1 s ago; no jump's pulse. */
+const still = { playing: false, seekTo: null, prevAt: 900, currAt: 1000, curr: at(300), session, named: null };
 
 describe('rendering on demand: when the canvas keeps drawing frame after frame (Task 8b, CD1)', () => {
   test('never paused and still, once the newest frame shows whole', () => {
@@ -36,6 +37,19 @@ describe('rendering on demand: when the canvas keeps drawing frame after frame (
     // A seek back from the end settles, and plays on from where it lands.
     expect(keepRendering({ ...ended, seekTo: 100 }, false, 2000)).toBe(true);
     expect(keepRendering({ ...ended, curr: at(100) }, false, 2000)).toBe(true);
+  });
+
+  test("while a jump's pulse runs, measured on the display frame's clock (F34)", () => {
+    expect(keepRendering({ ...still, named: { drones: [3], at: 1900 } }, false, 2000)).toBe(true);
+    expect(keepRendering({ ...still, named: { drones: [3], at: 2000 - PULSE_MS } }, false, 2000)).toBe(false);
+    expect([pulsing(null, 2000), pulsing({ drones: [3], at: 2000 - PULSE_MS + 1 }, 2000)]).toEqual([false, true]);
+  });
+
+  test('never for a pulse under reduced motion, where it draws nothing (design §4.12): its labels alone show', () => {
+    expect(keepRendering({ ...still, named: { drones: [3], at: 1900 } }, false, 2000, false)).toBe(false);
+    // Everything else that moves still draws.
+    expect(keepRendering({ ...still, playing: true }, false, 2000, false)).toBe(true);
+    expect(keepRendering(still, true, 2000, false)).toBe(true);
   });
 
   test('a frame asked for before the canvas is mounted asks nothing; once mounted, the canvas draws one', () => {
@@ -78,6 +92,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'trails',
   // A list row's hover ring on the map (M1.5b Task 4, R8; H3).
   'hover',
+  // The drones a jump names: their labels at every tier, and their pulse (M1.5b Task 10, R13; H3).
+  'named',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

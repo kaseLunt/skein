@@ -12,7 +12,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
 import { DIM, trackColorInto } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
-import type { Selection } from '../state/store';
+import { type Selection, useStore } from '../state/store';
 import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
@@ -232,6 +232,8 @@ function bucketOf(v: number, n: number): number {
 /** A symbol whose centre lies within this of the visible stage still shows in part: it stays an obstacle. */
 const EDGE_PX = 16;
 const EVERYWHERE: StageRect = { left: -Infinity, top: -Infinity, right: Infinity, bottom: Infinity };
+/** No drone named by a jump: the frames between jumps allocate nothing. */
+const NO_DRONES: readonly number[] = [];
 
 /**
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
@@ -245,7 +247,9 @@ const EVERYWHERE: StageRect = { left: -Infinity, top: -Infinity, right: Infinity
  * change at most twice a second (spec §9 rule 7); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
- * neither obstacles nor labelled. Allocates nothing but the texts it makes on a tick or for a new label.
+ * neither obstacles nor labelled. The drones the last jump named (`named`, F34, R13) are labeled as the selected drone
+ * is, with their altitude at every tier, at `PRIORITY.high` and never dimmed; only a drone the marks hold, so under View
+ * as the viewed drone alone. Allocates nothing but the texts it makes on a tick or for a new label.
  */
 export function collectLabels(
   st: LabelState,
@@ -257,6 +261,7 @@ export function collectLabels(
   height: number,
   inside: StageRect = EVERYWHERE,
   drawn = '',
+  named: readonly number[] = NO_DRONES,
 ): void {
   const b = st.b;
   const selection = f.selection;
@@ -316,9 +321,11 @@ export function collectLabels(
       // under View as the viewed drone's from its query.
       const activity = m.state[k];
       const key = KEY.drone + a;
-      // The selected drone is labelled as at the near tier, so its altitude shows at every tier.
-      const textTier = selected ? 'near' : tier;
-      const textKey = key + TEXT_TIER[textTier] + (selected ? TEXT_SELECTED : 0);
+      // A drone the last jump named (F34, R13): labeled at every tier, high, never dimmed, until the notice clears.
+      const namedDrone = named.includes(a);
+      // The selected drone, and a named one, are labeled as at the near tier, so its altitude shows at every tier.
+      const textTier = selected || namedDrone ? 'near' : tier;
+      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0);
       let text = st.cache.get(textKey);
       if (text === undefined) {
         text = droneLabel(a, activity, m.value[k], textTier);
@@ -328,7 +335,7 @@ export function collectLabels(
       // the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
-        addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, focused && !selected && !related);
+        addFor(st, key, text, selected ? PRIORITY.selected : namedDrone ? PRIORITY.high : text.priority, x, y, own, focused && !selected && !namedDrone && !related);
         continue;
       }
       // Left to a badge: counted in its screen bucket, whose box grows around it.
@@ -840,7 +847,8 @@ export function labelWidths(ruler: HTMLElement, rulerMono: HTMLElement): LabelWi
  * stage chrome, the most important first; a displaced label's leader line, in the label's ink,
  * runs clear of them too. Detail follows zoom: at the far tier every drone is badged and only the
  * tracks that need the operator keep a label; at the middle tier drones not holding custody are
- * badged; near, every drone is labelled with its altitude, as the selected drone is at every tier.
+ * badged; near, every drone is labeled with its altitude, as the selected drone and the drones a jump names are at
+ * every tier (R13).
  * Positions are written straight to the DOM, and only what changed; figures change at most twice a
  * second, whether the simulation runs or the timeline is dragged. Widths are
  * measured once per text, in the labels' own type. The labels take no pointer events: the stage asks
@@ -936,7 +944,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
         drawn = `${drawnLens}:${drawnDrone}`;
       }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);

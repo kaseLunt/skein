@@ -18,3 +18,9 @@ export const FIGURE_MS = 1000 / FIGURE_HZ;
  * HUD, the timeline and a seek's status show (`clock`), and the timeline's event buttons.
  */
 export const CLOCK_HZ = 4;
+/**
+ * A pulse's length, ms (spec §9 rule 8: the only animation besides real movement is a brief pulse on a state change or an
+ * alert; design §4.12): the custody figure's when it falls (`Hud`, its CSS `--pulse`), and the ring of each drone a jump
+ * names (`Symbols`, `pace.ts`'s `pulsing`). Here, free of React, so the scene's pacing and the browser tests import it.
+ */
+export const PULSE_MS = 600;

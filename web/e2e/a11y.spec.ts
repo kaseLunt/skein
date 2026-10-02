@@ -82,7 +82,11 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         release = await holdNotices(page);
         await page.keyboard.press('[');
         await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
+        // The strip's marks as buttons (M1.5b Task 10, F34): a toolbar of named buttons the keyboard reaches.
+        await expect(page.getByRole('toolbar', { name: 'Events' }).getByRole('button').first()).toHaveAttribute('aria-label', /, T\+\d\d:\d\d$/);
       },
+      // The timeline's buttons named, the strip's marks among them; its toolbar, notice and rates in valid roles and ARIA.
+      structure: { within: '.timeline', rules: ['button-name', 'aria-allowed-attr', 'aria-valid-attr-value', 'aria-allowed-role'] },
       done: () => release(),
     },
     {

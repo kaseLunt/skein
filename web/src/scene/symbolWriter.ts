@@ -105,6 +105,14 @@ export class SymbolWriter {
     m.behind[i] = this.perspective && e[2] * x + e[6] * y + e[10] * z + e[14] > 0 ? 1 : 0;
   }
 
+  /** Draw atlas cell `cell` at `scale` × its size, unrecorded in the marks: a pulse's ring (design §4.12). */
+  pulse(x: number, y: number, z: number, cell: number, color: THREE.Color, alpha: number, scale: number): void {
+    const k = this.count;
+    if (k >= this.capacity) return;
+    this.put(x, y, z, cell, color, alpha, 0);
+    this.size.setX(k, BOX_PX * scale);
+  }
+
   /** How far apart two world points stand on screen this frame, CSS px (0 before `begin`). */
   screenDistance(x1: number, y1: number, z1: number, x2: number, y2: number, z2: number): number {
     if (!this.camera) return 0;

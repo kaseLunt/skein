@@ -411,6 +411,24 @@ describe('the altitude figure (D20, spec §7.2)', () => {
 });
 
 describe('tiers', () => {
+  test('a drone a jump names keeps a label of its own at the far tier, with its altitude, where the others are badged (F34)', () => {
+    const st = newLabelState(measure);
+    const m = scene([0, 1, 2, 3].map((k) => drone(k + 7, 300 + 12 * k, 300, ACTIVITY_CODE.Search)));
+    const f = newFocus();
+    updateFocus(f, { kind: 'track', origin: 1, seq: 1 }, NO_LINKS);
+    collectLabels(st, m, 'far', f, 0, 800, 600, undefined, undefined, [7]);
+    expect(labelsOf(st, 'drone').map((l) => [l.key - KEY.drone, l.text.line2])).toEqual([[7, '180 m']]);
+    // At high priority, second only to the selection's, and never dimmed by a selection it does not relate to (R13).
+    const i = st.keys.indexOf(KEY.drone + 7);
+    expect([st.b.priority[i], st.dim[i]]).toEqual([PRIORITY.high, 0]);
+    // The other three stand in a badge. Unnamed (the notice gone), drone 7 has no label at once, and its badge counts it
+    // at the figures' next tick (spec §9 rule 7).
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    collectLabels(st, m, 'far', f, FIGURE_MS, 800, 600);
+    expect(labelsOf(st, 'drone')).toEqual([]);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['4 searching']);
+  });
+
   test('at the far tier only the tracks that need the operator, and the selection, keep a label', () => {
     const st = newLabelState(measure);
     const m = scene([

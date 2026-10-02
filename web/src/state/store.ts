@@ -8,6 +8,7 @@ import { type Pending, inputName, stillPending } from '../ui/intent';
 import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
+import { MAX_NAMED } from '../ui/timelineMath';
 import { numberIndex, trackName } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -70,6 +71,11 @@ export interface SkeinState {
    * `NOTICE_MS` in the timeline's own line, where no label goes, not over the stage.
    */
   jumpNote: string | null;
+  /**
+   * Show words in the notice line, or clear it (null). Either way the drones a jump named (`named`) go: their labels
+   * explain the words they came with, so `JumpNote`'s timeout clears both, any other notice replaces both, and a test that
+   * holds the notices (`holdNotices`, which swallows the clear) holds both (H7).
+   */
   showJump(note: string | null): void;
   /** Counts the jump notices shown, so the same words shown again restart their time. */
   jumpSeq: number;
@@ -197,6 +203,14 @@ export interface SkeinState {
    */
   factorsOpen: { drone: boolean };
   toggleFactors(kind: 'drone'): void;
+  /**
+   * The drones the last jump named (F34, R13; `jumpTo`), and when (`performance.now()`, the display frames' clock): each is
+   * labeled at every tier, at `PRIORITY.high`, until the notice line clears (`showJump`), and pulses once, for `PULSE_MS`
+   * from `at` (`pulsing`). Null with none. The canvas draws it: the labels and the pulse.
+   */
+  named: { drones: number[]; at: number } | null;
+  /** Name the drones a jump landed on, at most `MAX_NAMED`; none clears the names. */
+  nameDrones(ids: number[]): void;
 }
 
 export const useStore = create<SkeinState>()((set, get) => ({
@@ -217,7 +231,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   showToast: (toast) => set({ toast, toastSeq: get().toastSeq + 1 }),
   toastSeq: 0,
   jumpNote: null,
-  showJump: (jumpNote) => set({ jumpNote, jumpSeq: get().jumpSeq + 1 }),
+  showJump: (jumpNote) => set({ jumpNote, jumpSeq: get().jumpSeq + 1, named: null }),
   jumpSeq: 0,
   pending: [],
   pendingSeq: 0,
@@ -350,7 +364,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null }),
+    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -402,6 +416,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   factorsOpen: { drone: false },
   toggleFactors: (kind) => set({ factorsOpen: { ...get().factorsOpen, [kind]: !get().factorsOpen[kind] } }),
+  named: null,
+  nameDrones: (ids) => set({ named: ids.length > 0 ? { drones: ids.slice(0, MAX_NAMED), at: performance.now() } : null }),
 }));
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

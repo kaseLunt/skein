@@ -12,7 +12,7 @@ import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
-import { FIGURE_MS } from '../src/ui/rates';
+import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
 import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -77,6 +77,8 @@ interface TestStore {
     selection: { kind: string; id?: number; origin?: number; seq?: number } | null;
     /** What a list row's hover or focus rings on the map (R8). */
     hover: object | null;
+    /** The drones the last jump named, and when (F34, R13; L17). */
+    named: { drones: number[]; at: number } | null;
     pending: { tick: number | null; input: Record<string, unknown> }[];
     sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
@@ -1500,6 +1502,101 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
   await expect.poll(segments, poll).toBeGreaterThan(0);
   // Not vacuous: a lens switch is an input the trails read, so it rebuilt them.
   expect(await builds()).toBeGreaterThan(built);
+});
+
+test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
+  // About 17.3 s here at its slowest of three on one worker, the machine quiet (16.9–17.3 s; 17.9 s at most over six): the
+  // load to T+05:10, a zoom, two seeks and two jumps, a still window. Budgeted at 18 s.
+  test.setTimeout(onCi(ciTimeout(18_000)));
+  const poll = { timeout: 20_000 };
+  await atFiveTen(page);
+  const release = await holdNotices(page);
+  // At the far tier (`tierOf`: over 16 m/px) a drone is badged, so only the jump's naming labels it (H7).
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mpp), poll).toBeGreaterThan(16);
+  // The first marked event at its tick is a numbered handoff; the jump starts from the marked tick before it. Simulated by
+  // T+05:10 (`?lookahead=0` simulates nothing past it: the Task 2 carry), so `]` from there has an event to find.
+  const handoff = await page.evaluate(() => {
+    type Kind = { Custody?: { drone: number; from: number | null; number: number | null; track: { origin: number; seq: number } } } & Record<string, unknown>;
+    const marked = (k: Kind) => 'TrackConfirmed' in k || 'TrackDropped' in k || 'OperatorInput' in k || (k.Custody !== undefined && k.Custody.from !== null);
+    const firsts: { tick: number; kind: Kind }[] = [];
+    for (const e of window.__skeinStore.getState().events) {
+      const k = e.kind as Kind;
+      if (marked(k) && firsts[firsts.length - 1]?.tick !== e.tick) firsts.push({ tick: e.tick, kind: k });
+    }
+    const i = firsts.findIndex((e) => e.tick > 1000 && e.kind.Custody !== undefined && e.kind.Custody.number !== null);
+    if (i < 1) return null;
+    const c = firsts[i].kind.Custody!;
+    return { tick: firsts[i].tick, before: firsts[i - 1].tick, drones: [c.drone, c.from!], track: `track:${c.track.origin}.${c.track.seq}` };
+  });
+  // The premise, pinned (keep-station made handoffs rarer, M2a): seed 1's first numbered handoff past T+01:40 is D7's T004
+  // to D38 at 1012. An engine change that moves it fails here, by name, rather than leaving a check with nothing to check.
+  expect(handoff, 'premise: the numbered handoff on seed 1 past tick 1000').toEqual({ tick: 1012, before: 969, drones: [38, 7], track: 'track:13.6' });
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), handoff!.before);
+  await framesSettled(page);
+  const pulsed = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
+  const frame = await frameMs(page);
+  // Playing when `]` is pressed, in one task so no tick passes, so the pause checked below is the jump's.
+  await page.evaluate(() => {
+    window.__skeinStore.getState().play();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ']' }));
+  });
+  // The notice says where it landed, in the live region (role status), at once.
+  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:41 · D7 → D38 · T004', poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(handoff!.tick);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', handoff!.track, poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual(handoff!.drones);
+  // Labeled at the far tier, and only they: every other drone stands in a badge.
+  // Each with its altitude, as a selected drone at every tier; the one handing over says so.
+  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(handover · )?\\d+ m$`), poll);
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
+  // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
+  // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
+  // software, about a second a frame, and records the check as left to the unit test.
+  if (frame < PULSE_MS / 2) await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), poll).toBeGreaterThan(pulsed);
+  else test.info().annotations.push({ type: 'pulse', description: `a frame took ${Math.round(frame)} ms here: the pulse is left to the unit test` });
+  // The forced labels sit inside the visible stage, clear of its furniture and of one another (spec §9 rule 4).
+  await expect.poll(() => labelsOutside(page), poll).toEqual([]);
+  const overlaps = () =>
+    page.evaluate(() => {
+      const boxes = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((el) => el.getBoundingClientRect());
+      let n = 0;
+      for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) n += boxes[i].left < boxes[j].right && boxes[i].right > boxes[j].left && boxes[i].top < boxes[j].bottom && boxes[i].bottom > boxes[j].top ? 1 : 0;
+      return n;
+    });
+  await expect.poll(overlaps, poll).toBe(0);
+  // Then the pulse is over and the fly, if any, has landed: the paused canvas draws nothing, the labels still held (a pulse
+  // that never ended would keep it drawing: render on demand, `pulsing`).
+  await framesSettled(page);
+  const settled = await framesDrawn(page);
+  await page.waitForTimeout(1500);
+  expect((await framesDrawn(page)) - settled, 'frames paused and still after the jump, its labels held').toBe(0);
+  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + 38}"]`)).toBeVisible();
+  // From the keyboard (WCAG 2.1.1, 4.1.2): the strip's marks are buttons named for their events; an arrow moves to the next,
+  // Enter jumps there, and the focus stays on the mark pressed, never dropped to the page. Under reduced motion (design
+  // §4.12), where the jump draws no ring: its labels alone show.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  const rings = await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn);
+  const strip = page.getByRole('toolbar', { name: 'Events' });
+  await strip.getByRole('button', { name: 'Handover T004, D7 to D38, T+01:41', exact: true }).focus();
+  await page.keyboard.press('ArrowRight');
+  const next = strip.getByRole('button', { name: 'Handover T005, D14 to D26, T+01:44', exact: true });
+  await expect(next).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(1044);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:38.2', poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual([26, 14]);
+  for (const d of [26, 14]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinSceneStats.pulsesDrawn), 'rings drawn under reduced motion').toBe(rings);
+  await expect(next).toBeFocused();
+  // The focused mark's tip gave way to the notice, which shows (rule 4, D1).
+  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:44 · D14 → D26 · T005');
+  await expect(page.getByTestId('jump-notice')).toBeVisible();
+  await release();
+  // The notice cleared, the names go with it.
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(0, poll);
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {

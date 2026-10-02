@@ -1,23 +1,30 @@
 import { type SkeinState, runEnded } from '../state/store';
 import { alphaAt } from '../transport/frame';
+import { PULSE_MS } from '../ui/rates';
 
 /*
  * When the canvas draws (Task 8b, CD1): at once for a change the store makes to what it shows (`drawnChange`), and frame
  * after frame while anything moves (`keepRendering`). The render pacer applies both (`RenderPacer`).
  */
 
-/** What decides whether the canvas keeps drawing: the store's playback, its seek and its two newest frames. */
-export type PaceState = Pick<SkeinState, 'playing' | 'seekTo' | 'prevAt' | 'currAt' | 'curr' | 'session'>;
+/** What decides whether the canvas keeps drawing: the store's playback, its seek, its two newest frames and a jump's pulse. */
+export type PaceState = Pick<SkeinState, 'playing' | 'seekTo' | 'prevAt' | 'currAt' | 'curr' | 'session' | 'named'>;
+
+/** Whether a jump's pulse (`named`) still runs at `now`, the display frame's time (`frameCache.at`): `PULSE_MS` from its start. */
+export function pulsing(named: SkeinState['named'], now: number): boolean {
+  return named !== null && now - named.at < PULSE_MS;
+}
 
 /**
  * Whether the canvas draws another frame after one drawn for the time `now` (`performance.now()`, the display frame's):
  * while the run plays (short of its end, where it moves nothing), while a seek settles (its previews arrive, and its
- * status is chrome the labels keep clear of), while the camera switches modes (`moving`), and until the newest frame
- * shows whole (`alphaAt` reaches 1). So interpolation runs through the last span after a pause, where the §8.2 probe
- * reads engine state to screen.
+ * status is chrome the labels keep clear of), while the camera moves (`moving`: a switch between the modes or a fly), until
+ * the newest frame shows whole (`alphaAt` reaches 1), and while a jump's pulse runs (`pulsing`), unless motion is reduced
+ * (`motion` false: the pulse then draws nothing, design §4.12). So interpolation runs through the last span after a pause,
+ * where the §8.2 probe reads engine state to screen, and the frame after a pulse ends draws it gone.
  */
-export function keepRendering(s: PaceState, moving: boolean, now: number): boolean {
-  return (s.playing && !runEnded(s)) || s.seekTo !== null || moving || alphaAt(now, s.prevAt, s.currAt) < 1;
+export function keepRendering(s: PaceState, moving: boolean, now: number, motion = true): boolean {
+  return (s.playing && !runEnded(s)) || s.seekTo !== null || moving || alphaAt(now, s.prevAt, s.currAt) < 1 || (motion && pulsing(s.named, now));
 }
 
 /**

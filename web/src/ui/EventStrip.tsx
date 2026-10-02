@@ -1,11 +1,12 @@
-import { type CSSProperties, type MouseEvent, memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type CSSProperties, type FocusEvent, type KeyboardEvent, type MouseEvent, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { LINE_PX } from '../scene/lineWidths';
 import { COLORS } from '../scene/palette';
-import { useStore } from '../state/store';
+import { timelineTick, useStore } from '../state/store';
 import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
+import { jumpTo } from './jump';
 import { FIGURE_HZ } from './rates';
-import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markOf, stripX, tipLeft } from './timelineMath';
+import { type Mark, type StripDrawn, THUMB_PX, describe, eventsToDraw, markName, markOf, markedTicks, stripX, tipLeft } from './timelineMath';
 import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
@@ -96,6 +97,80 @@ function Simulated({ duration }: { duration: number }) {
   return <div className="simulated" data-testid="simulated" data-horizon={horizon} style={style} />;
 }
 
+/** The keys that move along the strip's marks (WAI-ARIA APG toolbar): the next, the previous, the first and the last. */
+const STEP: Readonly<Record<string, (i: number, n: number) => number>> = {
+  ArrowRight: (i, n) => Math.min(n - 1, i + 1),
+  ArrowDown: (i, n) => Math.min(n - 1, i + 1),
+  ArrowLeft: (i) => Math.max(0, i - 1),
+  ArrowUp: (i) => Math.max(0, i - 1),
+  Home: () => 0,
+  End: (_, n) => n - 1,
+};
+
+/**
+ * The marks for the keyboard and the screen reader (F34; WCAG 2.1.1, 4.1.2): a toolbar, `Events`, of one button per marked
+ * tick, each named for its event (`markName`, `Handover T039, D12 to D40, T+04:12`) in the lens's names, placed over its
+ * mark. One tab stop (a roving tab index): the strip is entered on the mark at or before the time shown, and the arrows,
+ * Home and End move along it; Enter or Space jumps there (`jumpTo`), and the focus stays on the mark pressed. Invisible but
+ * for the focus ring, and transparent to the pointer, whose hover and click the strip handles. `onMark` hears which mark
+ * has the focus (null when none), so the strip's tip names it for a sighted keyboard user, and that a jump was asked.
+ */
+const MarkButtons = memo(function MarkButtons({ duration, tickHz, onMark }: { duration: number; tickHz: number; onMark: (tick: number | null, text?: string) => void }) {
+  const events = useStore((s) => s.events);
+  const own = useStore((s) => s.lens === 'view');
+  const [stop, setStop] = useState<number | null>(null);
+  const bar = useRef<HTMLDivElement>(null);
+  const ticks = useMemo(() => markedTicks(events), [events]);
+  const names = useMemo(() => {
+    const at = numberIndex(events).at;
+    return ticks.map((m) => ({ name: markName(m.events, at, tickHz, own), tip: `${formatClock(m.tick, tickHz)} · ${describe(m.events[0], at, own)}` }));
+  }, [events, ticks, tickHz, own]);
+  // The tab stop: the mark last focused, while it stands; else the first.
+  const stopAt = Math.max(0, ticks.findIndex((m) => m.tick === stop));
+  const focusAt = (i: number) => bar.current?.querySelectorAll<HTMLButtonElement>('button')[i]?.focus();
+  const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = STEP[e.key];
+    const i = ticks.findIndex((m) => String(m.tick) === (e.target as HTMLElement).dataset.tick);
+    if (!step || i < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    focusAt(step(i, ticks.length));
+  };
+  // Entered from outside (Tab, Shift+Tab): on the mark at or before the time shown, so the arrows start from now.
+  const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+    if (bar.current?.contains(e.relatedTarget as Node | null)) return;
+    const now = timelineTick(useStore.getState());
+    let i = 0;
+    while (i + 1 < ticks.length && ticks[i + 1].tick <= now) i++;
+    if (ticks[i] && String(ticks[i].tick) !== (e.target as HTMLElement).dataset.tick) focusAt(i);
+  };
+  if (ticks.length === 0) return null;
+  return (
+    <div ref={bar} className="strip-marks" role="toolbar" aria-label="Events" onKeyDown={onKeyDown} onFocus={onFocus}>
+      {ticks.map((m, i) => (
+        <button
+          key={m.tick}
+          type="button"
+          tabIndex={i === stopAt ? 0 : -1}
+          aria-label={names[i].name}
+          data-tick={m.tick}
+          style={{ '--at': Math.min(1, Math.max(0, m.tick / duration)).toFixed(4) } as CSSProperties}
+          onFocus={() => {
+            setStop(m.tick);
+            onMark(m.tick, names[i].tip);
+          }}
+          onBlur={() => onMark(null)}
+          onClick={() => {
+            // The notice says where the jump landed: the tip gives way to it, so it shows and is read (rule 4, D1).
+            onMark(null);
+            void jumpTo(m.tick);
+          }}
+        />
+      ))}
+    </div>
+  );
+});
+
 /** The marked event nearest `x` px along a strip `width` px wide, within `HOVER_PX`, and where its mark is. */
 function nearest(x: number, width: number, duration: number): { event: SimEvent; x: number } | null {
   let best: SimEvent | null = null;
@@ -115,13 +190,24 @@ function nearest(x: number, width: number, duration: number): { event: SimEvent;
  * The timeline's event ticks (spec §7.5): one mark per detection (unknown yellow), handoff
  * (friendly blue), drop (the palette's red for a dropped track) and operator input (white), over
  * the scrubber, on a band that shows how far the timeline has been simulated. Hovering a mark names
- * its event; a click seeks to it. No part of it subscribes to the frames: the marks follow the event
- * list, the band the horizon at 2 Hz, and a hover reads the list when the pointer moves.
+ * its event; a click jumps to it (`jumpTo`, F34), as `[` and `]` do, and so does a mark's button from the keyboard
+ * (`MarkButtons`), whose focus the tip names too. Names follow the lens (`own` under View as). No part of it subscribes to
+ * the frames: the marks follow the event list, the band the horizon at 2 Hz, and a hover reads the list when the pointer
+ * moves.
  */
 export function EventStrip() {
   const duration = useStore((s) => s.session?.durationTicks ?? 1);
   const tickHz = useStore((s) => s.session?.tickHz ?? 10);
   const [tip, setTip] = useState<{ x: number; text: string; tick: number } | null>(null);
+  const strip = useRef<HTMLDivElement>(null);
+  // A mark's button took the focus (its tip), or left it, or asked a jump (none: the notice takes the line).
+  const onMark = useCallback(
+    (tick: number | null, text?: string) => {
+      const w = strip.current?.clientWidth ?? 0;
+      setTip(tick === null || text === undefined || w === 0 ? null : { x: stripX(tick, duration, w, THUMB_PX), tick, text });
+    },
+    [duration],
+  );
   const tipEl = useRef<HTMLSpanElement>(null);
   // Centred on its mark and held inside the strip: never under the event buttons.
   useLayoutEffect(() => {
@@ -141,19 +227,22 @@ export function EventStrip() {
         const h = hit(e);
         if (!h) setTip(null);
         else if (h.event.tick !== tip?.tick || h.x !== tip.x) {
-          // Its track by station number, from the log the hover read (F38).
-          const at = numberIndex(useStore.getState().events).at;
-          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event, at)}` });
+          // Its track by station number, from the log the hover read (F38); under View as by its identity alone.
+          const s = useStore.getState();
+          const at = numberIndex(s.events).at;
+          setTip({ x: h.x, tick: h.event.tick, text: `${formatClock(h.event.tick, tickHz)} · ${describe(h.event, at, s.lens === 'view')}` });
         }
       }}
       onMouseLeave={() => setTip(null)}
       onClick={(e) => {
         const h = hit(e);
-        if (h) void useStore.getState().seek(h.event.tick);
+        if (h) void jumpTo(h.event.tick);
       }}
+      ref={strip}
     >
       <Simulated duration={duration} />
       <Marks duration={duration} />
+      <MarkButtons duration={duration} tickHz={tickHz} onMark={onMark} />
       {tip && (
         <span ref={tipEl} className="strip-tip" role="tooltip">
           {tip.text}

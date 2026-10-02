@@ -335,7 +335,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .label-probe { position: absolute; left: 0; top: 0; visibility: hidden; }
 .timeline { grid-column: 1 / -1; grid-row: 4; display: flex; gap: 16px; align-items: center; padding: 0 16px; background: var(--panel); border-top: var(--line-rule) solid var(--line); }
 .timeline > button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; background: var(--bg); border: none; border-radius: 4px; cursor: pointer; }
-.timeline > button:disabled { opacity: 0.4; cursor: default; }
+.timeline > button:disabled, .timeline > button[aria-disabled='true'] { opacity: 0.4; cursor: default; }
 .scrub { position: relative; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 /*
  * The slider, its thumb `--thumb` wide (THUMB_PX, set from Timeline.tsx) so the event strip above
@@ -353,6 +353,14 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .event-strip.over-mark { cursor: pointer; }
 .event-strip .simulated { position: absolute; left: calc(var(--thumb) / 2); top: 0; bottom: 0; width: calc((100% - var(--thumb)) * var(--simulated)); border-radius: 1px; background: var(--line); }
 .event-strip canvas { position: absolute; inset: 0; display: block; width: 100%; height: 12px; }
+/*
+ * Each mark's button (F34; `MarkButtons`): over its mark on the canvas, where the thumb's center stands for its tick, and
+ * seen only by its focus ring, in the focus ring's neutral. The pointer passes through to the strip, whose hover and click
+ * name and jump.
+ */
+.strip-marks { position: absolute; inset: 0; pointer-events: none; }
+.strip-marks button { position: absolute; top: 0; width: 6px; height: 12px; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at) - 3px); padding: 0; border: none; border-radius: 2px; background: none; pointer-events: none; }
+.strip-marks button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 1px; }
 .strip-tip { position: absolute; top: calc(12px + 2px + var(--thumb) + 2px); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
 /* Below 1500 px the rates fold into one menu (design §3.2). */
 .rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }

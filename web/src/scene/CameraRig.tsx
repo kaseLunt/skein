@@ -96,9 +96,14 @@ export function flying(): boolean {
   return flight.asked !== null || flight.goal !== null;
 }
 
-/** Whether the operator asked for reduced motion: every camera move then cuts (design §4.12), and a pulse holds still. */
+/** The reduced-motion media query, made at its first read; null where there is no window (the unit tests). */
+let motionQuery: MediaQueryList | null | undefined;
+
+/** Whether the operator asked for reduced motion: every camera move then cuts (design §4.12), and a jump's pulse is not drawn. */
 export function reducedMotion(): boolean {
-  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  // One live query, asked once: the render pacer reads it every frame (`keepRendering`), and its answer follows the setting.
+  if (motionQuery === undefined) motionQuery = typeof window !== 'undefined' && window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
+  return motionQuery?.matches ?? false;
 }
 
 /**

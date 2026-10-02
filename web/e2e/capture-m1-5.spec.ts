@@ -3,6 +3,7 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MARK, TRACK_HELD } from '../src/scene/marks';
+import { KEY } from '../src/ui/labelKeys';
 import { holdNotices } from './notices';
 import { magnify } from './png';
 
@@ -26,11 +27,13 @@ interface Store {
     setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
     select(s: { kind: 'drone'; id: number } | null): void;
+    /** The drones the last jump named (F34, R13). */
+    named: { drones: number[]; at: number } | null;
   };
 }
 type Win = {
   __skeinStore: Store;
-  __skeinView: { mode: string; moving: boolean };
+  __skeinView: { mode: string; moving: boolean; mpp: number };
   __skeinRender: { frames: number };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
@@ -153,6 +156,28 @@ test('@capture b-track-card: a held track selected from the Tracks list at T+05:
   await page.mouse.move(800, 450);
   await still(page);
   await shot(page, 'b-track-card');
+});
+
+test('@capture b-jump: ] to a handoff at the far tier: paused, its track selected, both drones labeled and pulsing, the notice saying where, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  // Simulated to T+05:10 first, so the handoff is in the log (`?lookahead=0`); then the far tier, where only the jump's
+  // naming labels a drone (H7).
+  await openAt(page, 1600, 900, 3100);
+  await holdNotices(page);
+  await page.getByRole('button', { name: 'Zoom out' }).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinView.mpp), { timeout: 20_000 }).toBeGreaterThan(16);
+  // From the marked tick before seed 1's handoff of T004 from D7 to D38 at 1012 (the smoke test's premise), playing.
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().seek(969));
+  await still(page);
+  await page.evaluate(() => {
+    (window as unknown as Win).__skeinStore.getState().play();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ']' }));
+  });
+  await expect(page.getByTestId('jump-notice')).toHaveText('Jumped to T+01:41 · D7 → D38 · T004', { timeout: 20_000 });
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'track:13.6', { timeout: 20_000 });
+  for (const d of [38, 7]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible({ timeout: 20_000 });
+  // At once, so the shot can hold the pulse's ring (600 ms): it may catch it at any point, or just after.
+  await shot(page, 'b-jump');
 });
 
 test('@capture b-search: a station number typed in the Tracks list search, the list filtered to those that match, at 1600 × 900', async ({ page }) => {

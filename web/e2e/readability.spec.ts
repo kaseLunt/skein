@@ -11,6 +11,7 @@ import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
 import { bannerCovered, labelsOutside } from './frame';
+import { holdNotices } from './notices';
 import { decodePng } from './png';
 
 /*
@@ -23,6 +24,8 @@ import { decodePng } from './png';
  *   priority or more that found no place, labels outside the visible stage or over the stage
  *   furniture (design §3.1), the smallest label type (rule 7) and the friendly-coloured pixels
  *   around one drone (rule 2); and the one-unheld scene.
+ * - A jump's forced labels (M1.5b Task 10, R13): `]` to a handoff at the far tier, at each viewport, gated as the
+ *   reference scenes are.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
  *   fallback and without it.
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
@@ -426,6 +429,35 @@ test('@readability the reference scenes', async ({ page }) => {
   expect(map.filter((s) => s.friendlyPx! < MIN_FRIENDLY_PX).map(sceneName)).toEqual([]);
   expect(pinned, `exactly one unheld track at tick ${ONE_UNHELD_TICK}`).not.toBeNull();
   expect(pinned!.track).toBe('T1.22');
+});
+
+test("@readability a jump's named drones at the far tier: their forced labels and every other clear of one another, of the visible stage's edges and of its furniture, at every viewport (F34, R13)", async ({ page }) => {
+  // An opt-in check: five viewports, a load and three seeks each.
+  test.setTimeout(600_000);
+  const jumps: (Awaited<ReturnType<typeof labelFacts>> & { viewport: string })[] = [];
+  for (const vp of VIEWPORTS) {
+    await open(page, vp.width, vp.height);
+    // Simulated to T+05:10, so the handoff is in the log; then the far tier, where only the jump's naming labels a drone.
+    await seek(page, 3100);
+    const release = await holdNotices(page);
+    await page.getByRole('button', { name: 'Zoom out' }).click();
+    await expect.poll(() => mpp(page), { timeout: 20_000 }).toBeGreaterThan(16);
+    // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,012 (the jumps smoke test's premise).
+    await seek(page, 969);
+    await page.keyboard.press(']');
+    for (const d of [38, 7]) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(SETTLE_MS);
+    await page.screenshot({ path: join(OUT, `valley-watch-jump-${vp.width}x${vp.height}.png`) });
+    jumps.push({ viewport: `${vp.width}x${vp.height}`, ...(await labelFacts(page)) });
+    await release();
+  }
+  record({ jumps });
+  console.log(JSON.stringify({ jumps: jumps.map((j) => ({ viewport: j.viewport, labels: j.labels, tier: j.tier, minGapPx: j.minGapPx })) }));
+  expect(jumps.filter((j) => j.tier !== 'far').map((j) => j.viewport), 'every jump scene at the far tier').toEqual([]);
+  // Rule 4 and design §3.1, as the reference scenes gate them.
+  expect(jumps.filter((j) => j.overlaps > 0 || j.closePairs > 0).map((j) => `${j.viewport}: ${j.overlaps} overlapping, ${j.closePairs} closer than ${LABEL_GAP_PX} px`)).toEqual([]);
+  expect(jumps.filter((j) => j.hiddenHigh > 0).map((j) => j.viewport)).toEqual([]);
+  expect(jumps.filter((j) => j.outside + j.underChrome > 0).map((j) => `${j.viewport}: ${j.offStage.join('; ')}`)).toEqual([]);
 });
 
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {

@@ -28,13 +28,11 @@ import {
 } from './hudMath';
 import { ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
-import { FIGURE_HZ } from './rates';
+import { FIGURE_HZ, PULSE_MS } from './rates';
 import { shallowEqual, useSampled } from './useSampled';
 
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
 const BAR_PX = 120;
-/** The one pulse when the custody figure falls, ms (spec §9 rule 8): the CSS animation takes it as `--pulse`. */
-const PULSE_MS = 600;
 /** The fleet bar's searching drones: friendly, lighter, and 3:1 against the panel (`readability.test.ts`). */
 const SEARCH_INK = premixed('friendly', FLEET_SEARCH_ALPHA, 'panel');
 

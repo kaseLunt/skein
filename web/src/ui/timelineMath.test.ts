@@ -1,7 +1,22 @@
 import { describe as group, expect, test } from 'vitest';
 import type { SimEvent } from '../transport/types';
 import { numberIndex } from './trackNames';
-import { MARK_NAMES, describe, eventsToDraw, jumpNotice, markOf, nextEvent, noNextEvent, prevEvent, stripX, tipLeft } from './timelineMath';
+import {
+  MARK_NAMES,
+  describe,
+  eventsToDraw,
+  jumpNotice,
+  jumpTarget,
+  markName,
+  markOf,
+  markedTicks,
+  nextEvent,
+  noNextEvent,
+  prevEvent,
+  stripX,
+  tipLeft,
+  viewedTarget,
+} from './timelineMath';
 
 // Station number 39 is (3, 0), then (1, 2) from a rename at 700, dropped at 900. The log never numbers (5, 1).
 const events: SimEvent[] = [
@@ -119,6 +134,99 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     expect(eventsToDraw({ events: later, width: 800 }, first, 800)).toEqual({ clear: true, from: 0 });
     const rewritten = [...first.slice(0, 2), events[4], events[5]];
     expect(eventsToDraw({ events: first, width: 800 }, rewritten, 800)).toEqual({ clear: true, from: 0 });
+  });
+});
+
+group('a jump to an event (F34, R13; cold visitor #7)', () => {
+  test('a jump selects what its first marked event names and names the drones its handoffs name (F34, R13)', () => {
+    const t = { origin: 12, seq: 3 };
+    const at = (kind: SimEvent['kind']): SimEvent => ({ tick: 500, kind });
+    expect(jumpTarget([at({ Custody: { drone: 7, track: t, from: 4, number: 39 } }), at({ Custody: { drone: 9, track: t, from: 2, number: 39 } })], 500)).toEqual({
+      select: { kind: 'track', origin: 12, seq: 3 },
+      drones: [7, 4, 9, 2],
+    });
+    expect(jumpTarget([at({ Custody: { drone: 7, track: t, from: 4, number: null } })], 500).select).toEqual({ kind: 'drone', id: 7 });
+    expect(jumpTarget([at({ TrackConfirmed: { track: t, number: 39 } })], 500)).toEqual({ select: { kind: 'track', origin: 12, seq: 3 }, drones: [] });
+    expect(jumpTarget([at({ TrackDropped: { track: t, number: 39 } })], 500).select).toBeNull();
+  });
+
+  test('a priority input selects its track, an area input nothing; only the marked events at the tick count, each drone named once', () => {
+    const t = { origin: 5, seq: 1 };
+    expect(jumpTarget(events, 1000)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [] });
+    const area: SimEvent = { tick: 30, kind: { OperatorInput: { AddWatchArea: { name: 'Ford', priority: 2, polygon: [] } } } };
+    expect(jumpTarget([area], 30)).toEqual({ select: null, drones: [] });
+    // A drone's first custody is no mark (no handoff): it neither selects nor names. The same drone twice is named once.
+    const log: SimEvent[] = [
+      { tick: 70, kind: { Custody: { drone: 2, track: t, from: null, number: 41 } } },
+      { tick: 70, kind: { Custody: { drone: 8, track: t, from: 2, number: 41 } } },
+      { tick: 70, kind: { Custody: { drone: 2, track: { origin: 6, seq: 1 }, from: 8, number: 42 } } },
+      { tick: 71, kind: { Custody: { drone: 3, track: t, from: 8, number: 41 } } },
+    ];
+    expect(jumpTarget(log, 70)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [8, 2] });
+    expect(jumpTarget(log, 69)).toEqual({ select: null, drones: [] });
+  });
+
+  test('under View as it selects only what the viewed drone knows: a track its own picture holds, or the drone itself (design §5)', () => {
+    const view = {
+      id: 7,
+      tracks: [
+        { id: { origin: 12, seq: 3 }, confirmed: true },
+        { id: { origin: 4, seq: 1 }, confirmed: false },
+      ],
+    };
+    expect(viewedTarget({ kind: 'track', origin: 12, seq: 3 }, 7, view)).toEqual({ kind: 'track', origin: 12, seq: 3 });
+    expect(viewedTarget({ kind: 'drone', id: 7 }, 7, view)).toEqual({ kind: 'drone', id: 7 });
+    // Poison: the station's knowledge never reaches the selection. A track the drone holds only tentatively (the View-as
+    // card's rule: confirmed alone), one it does not hold, another drone, another drone's view or none: the drone itself.
+    expect(viewedTarget({ kind: 'track', origin: 4, seq: 1 }, 7, view)).toEqual({ kind: 'drone', id: 7 });
+    expect(viewedTarget({ kind: 'track', origin: 9, seq: 9 }, 7, view)).toEqual({ kind: 'drone', id: 7 });
+    expect(viewedTarget({ kind: 'drone', id: 9 }, 7, view)).toEqual({ kind: 'drone', id: 7 });
+    expect(viewedTarget({ kind: 'track', origin: 12, seq: 3 }, 8, view)).toEqual({ kind: 'drone', id: 8 });
+    expect(viewedTarget({ kind: 'track', origin: 12, seq: 3 }, 7, null)).toEqual({ kind: 'drone', id: 7 });
+    // An event that selects nothing selects nothing under any lens.
+    expect(viewedTarget(null, 7, view)).toBeNull();
+  });
+
+  test("under View as the notice and the strip name tracks by the drone's own identities, never a station number the log carries", () => {
+    // Poisoned: every event carries a number, 777, that no name under View as may show.
+    const poison: SimEvent[] = [
+      { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 }, number: 777 } } },
+      { tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: 777 } } },
+      { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 777 } } },
+      { tick: 1000, kind: { OperatorInput: { SetTrackPriority: { track: { origin: 3, seq: 0 }, high: true } } } },
+    ];
+    const at = numberIndex(poison).at;
+    expect(jumpNotice(poison, 400, 10, true)).toBe('Jumped to T+00:40 · D3 → D12 · D3·#0');
+    expect(poison.map((e) => describe(e, at, true))).toEqual(['D3·#0 confirmed', 'D3 → D12 · D3·#0', 'D1·#2 dropped', 'D3·#0 set to high priority']);
+    expect(markedTicks(poison).map((m) => markName(m.events, at, 10, true))).toEqual([
+      'Track confirmed D3·#0, T+00:05',
+      'Handover D3·#0, D3 to D12, T+00:40',
+      'Track dropped D1·#2, T+01:30',
+      'Operator input: D3·#0 set to high priority, T+01:40',
+    ]);
+    // The positive control: the same log in the operator's lenses names the station number.
+    expect(jumpNotice(poison, 400, 10)).toBe('Jumped to T+00:40 · D3 → D12 · T777');
+    expect(markName(markedTicks(poison)[3].events, at, 10)).toBe('Operator input: T777 set to high priority, T+01:40');
+  });
+
+  test('each marked tick is a button named for what happened, which track, the drones and when (WCAG 4.1.2)', () => {
+    const { at } = numberIndex(events);
+    // In tick order, as the log is: a second mark at 900, after the drop.
+    const two: SimEvent[] = [...events.slice(0, 5), { tick: 900, kind: { TrackConfirmed: { track: { origin: 7, seq: 1 }, number: 40 } } }, events[5]];
+    expect(markedTicks(two).map((m) => [m.tick, m.events.length])).toEqual([
+      [50, 1],
+      [400, 1],
+      [900, 2],
+      [1000, 1],
+    ]);
+    expect(markedTicks(two).map((m) => markName(m.events, at, 10))).toEqual([
+      'Track confirmed T039, T+00:05',
+      'Handover T039, D3 to D12, T+00:40',
+      'Track dropped T039, and 1 more, T+01:30',
+      'Operator input: D5·#1 set to high priority, T+01:40',
+    ]);
+    const area: SimEvent = { tick: 30, kind: { OperatorInput: { AddWatchArea: { name: 'Ford', priority: 2, polygon: [] } } } };
+    expect(markName([area], at, 10)).toBe('Operator input: watch area Ford, T+00:03');
   });
 });
 

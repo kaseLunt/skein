@@ -15,7 +15,9 @@ import {
 import { sameSelection } from '../state/selection';
 import { type Selection, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
-import { view } from './CameraRig';
+import { PULSE_MS } from '../ui/rates';
+import { MAX_NAMED } from '../ui/timelineMath';
+import { reducedMotion, view } from './CameraRig';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
@@ -23,6 +25,7 @@ import { heldInto } from './holders';
 import { findTrack } from './linkSegments';
 import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
 import { COLORS, FRESH_S, trackColorInto } from './palette';
+import { sceneStats } from './sceneStats';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
 import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
@@ -34,9 +37,13 @@ export const SYMBOL_RENDER_ORDER = 20;
 /**
  * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true
  * vehicle, the ground station, a foot and a frame for every drone, every track, the selected
- * symbol drawn again with its ring, and a list row's hover ring (R8).
+ * symbol drawn again with its ring, a list row's hover ring (R8), and the pulse of each drone a jump names (R13).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED;
+/** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
+const PULSE_GROWTH = 0.8;
+/** No drone named: the frames between jumps allocate nothing. */
+const NONE: readonly number[] = [];
 /** The foot marks the ground under a drone, quieter than the drone itself. */
 const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
@@ -115,11 +122,23 @@ function anchorOf(c: FrameCache, sel: Selection, out: Anchor): number {
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): a truth ghost at each vehicle `c` holds (only in the Truth lens: see
  * `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
- * fleet, then the selected symbol again with its ring, and last the ring of what a list row hovers (`hover`, R8). With
- * a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6), the ground station among them; a
- * ghost relates to it through the track that holds its vehicle. At most `SYMBOL_CAPACITY` instances. Allocates nothing.
+ * fleet, then the selected symbol again with its ring, the ring of what a list row hovers (`hover`, R8), and last the
+ * pulse of each drone a jump names (`named`, F34, R13) that the frame holds: a friendly ring at `phase` of its pulse
+ * (0 at its start, 1 and over once it ends, when none is drawn), growing from the symbol's box by `PULSE_GROWTH` as it
+ * fades out. With a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6), the ground station
+ * among them; a ghost relates to it through the track that holds its vehicle. At most `SYMBOL_CAPACITY` instances.
+ * Allocates nothing. M1.5c reads these parameters (sync point B4): keep them.
  */
-export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, station: Anchor, f: Focus, hover: Selection | null = null): void {
+export function writeSymbols(
+  w: SymbolWriter,
+  c: FrameCache,
+  s: SymbolScratch,
+  station: Anchor,
+  f: Focus,
+  hover: Selection | null = null,
+  named: readonly number[] = NONE,
+  phase = 1,
+): void {
   const selection = f.selection;
   // Truth ghosts first, beneath everything, hollow, dashed and grey: the evaluator's view is the
   // poorer layer (spec §7.3), haloed like every symbol (§9 rule 2). The mark carries the
@@ -195,6 +214,15 @@ export function writeSymbols(w: SymbolWriter, c: FrameCache, s: SymbolScratch, s
   // the selection's own ring.
   const hovered = hover !== null && !(selection && sameSelection(hover, selection)) && anchorOf(c, hover, at) >= 0;
   if (hovered) w.put(at.x, at.y, at.z, CELL.selection, s.control, 1, 0);
+  // A jump's pulse (R13): once, over everything, in the friendly blue; unrecorded, so it is neither picked nor labeled.
+  if (phase >= 1) return;
+  for (let i = 0; i < named.length && i < MAX_NAMED; i++) {
+    const row = findFleet(c.fleet, c.fleetCount, named[i]);
+    if (row < 0) continue;
+    const o = row * FLEET_STRIDE;
+    w.pulse(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], CELL.selection, s.friendly, 1 - phase, 1 + PULSE_GROWTH * phase);
+    sceneStats.pulsesDrawn++;
+  }
 }
 
 /**
@@ -248,7 +276,12 @@ export function Symbols({ session }: { session: SessionInfo }) {
     }
     const { width, height } = state.size;
     res.writer.begin(camera, width, height);
-    writeSymbols(res.writer, frameCache, res.scratch, station, focus, useStore.getState().hover);
+    const { hover, named } = useStore.getState();
+    // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
+    // reduced motion (design §4.12), where the named drones' labels alone show.
+    const t = named ? (frameCache.at - named.at) / PULSE_MS : 1;
+    const phase = t >= 1 || reducedMotion() ? 1 : Math.max(0, t);
+    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, phase);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });
