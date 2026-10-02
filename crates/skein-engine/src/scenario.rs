@@ -141,17 +141,27 @@ pub enum Fleet {
 }
 
 impl<'de> Deserialize<'de> for Fleet {
-    /// An object is one group and an array a list. Read through a JSON value rather than
-    /// `#[serde(untagged)]`, whose only error is "did not match any variant", so a misspelled field
-    /// is still named.
+    /// An object is one group and an array a list. The visitor hands the file's own stream to
+    /// `FleetSpec`'s derived code, so a misspelled or repeated field is refused by name at its line and
+    /// column, as before fleet groups. `#[serde(untagged)]` would say only "did not match any
+    /// variant", and a JSON value in between would keep a repeated field's last value.
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
-        let v = serde_json::Value::deserialize(d)?;
-        let fleet = if v.is_array() {
-            serde_json::from_value(v).map(Fleet::Groups)
-        } else {
-            serde_json::from_value(v).map(Fleet::One)
-        };
-        fleet.map_err(serde::de::Error::custom)
+        struct FleetVisitor;
+        impl<'de> serde::de::Visitor<'de> for FleetVisitor {
+            type Value = Fleet;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("a fleet group (an object) or a list of groups")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, map: A) -> Result<Fleet, A::Error> {
+                FleetSpec::deserialize(serde::de::value::MapAccessDeserializer::new(map))
+                    .map(Fleet::One)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, seq: A) -> Result<Fleet, A::Error> {
+                Vec::<FleetSpec>::deserialize(serde::de::value::SeqAccessDeserializer::new(seq))
+                    .map(Fleet::Groups)
+            }
+        }
+        d.deserialize_any(FleetVisitor)
     }
 }
 
@@ -891,6 +901,31 @@ mod tests {
     }
 
     #[test]
+    fn a_repeated_fleet_field_is_refused_where_it_stands() {
+        // The fleet is read from the file's own stream, as every other section is: a repeated field is refused at its
+        // line and column, in either form, never read as its last value.
+        let f = test_ridges_files();
+        let (once, twice) = ("\"count\": 8,", "\"count\": 8, \"count\": 3,");
+        let dup = f.scenario_json.replacen(once, twice, 1);
+        assert_ne!(dup, f.scenario_json, "the test repeats the fleet's count");
+        // serde_json places the error just past the repeated key.
+        let at = dup.find(twice).unwrap() + "\"count\": 8, \"count\"".len();
+        let line = dup[..at].matches('\n').count() + 1;
+        let column = at - dup[..at].rfind('\n').map_or(0, |i| i + 1);
+        assert_eq!(
+            Scenario::from_json(&dup).unwrap_err().to_string(),
+            format!("scenario JSON: duplicate field `count` at line {line} column {column}")
+        );
+        let list =
+            r#"[{"count":2,"launch_center":{"e":1.0,"n":1.0},"launch_radius":0.0,"count":3}]"#;
+        let err = serde_json::from_str::<Fleet>(list).unwrap_err().to_string();
+        assert!(
+            err.starts_with("duplicate field `count` at line 1"),
+            "{err}"
+        );
+    }
+
+    #[test]
     fn a_fleet_of_groups_numbers_its_drones_in_group_order() {
         let fleet: Fleet = serde_json::from_str(
             r#"[{"count":2,"launch_center":{"e":100.0,"n":100.0},"launch_radius":0.0,"policy":"custody"},
@@ -962,6 +997,39 @@ mod tests {
         assert!(
             one(|g| g.count = 0).is_ok(),
             "an empty one-group fleet passes, as before"
+        );
+    }
+
+    #[test]
+    fn validation_itself_refuses_a_radius_that_is_not_finite_and_a_total_past_u32() {
+        // JSON carries neither NaN nor infinity, but a bundle built in code is validated too. The total
+        // is summed in u64, so groups whose u32 sum would wrap past zero are still refused.
+        let b = with(|_| {}).unwrap();
+        let radius = |r: f64| {
+            let mut b = b.clone();
+            b.scenario.fleet.one_mut().unwrap().launch_radius = r;
+            b.validate().unwrap_err().to_string()
+        };
+        assert_eq!(
+            radius(f64::NAN),
+            "invalid scenario: fleet.launch_radius must be non-negative, found NaN"
+        );
+        assert_eq!(
+            radius(f64::INFINITY),
+            "invalid scenario: fleet.launch_radius must be non-negative, found inf"
+        );
+        let mut wide = b.clone();
+        let g = wide.scenario.fleet.groups()[0].clone();
+        wide.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: u32::MAX,
+                ..g.clone()
+            },
+            FleetSpec { count: 1, ..g },
+        ]);
+        assert_eq!(
+            wide.validate().unwrap_err().to_string(),
+            "invalid scenario: fleet.count must be at most 10000, found 4294967296"
         );
     }
 }

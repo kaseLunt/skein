@@ -3967,4 +3967,66 @@ mod tests {
             "drone 3: group 2's patrol"
         );
     }
+
+    #[test]
+    fn a_split_fleet_reads_n_as_the_object_does() {
+        // N is every group's drones wherever it is read. The radio bound counts both groups.
+        let mut big = test_ridges_bundle();
+        big.scenario.channel = ChannelKind::Radio;
+        let g = big.scenario.fleet.groups()[0].clone();
+        big.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: 600,
+                ..g.clone()
+            },
+            FleetSpec { count: 600, ..g },
+        ]);
+        let err = big.validate().unwrap_err().to_string();
+        assert!(
+            err.contains("the radio channel takes at most 1000 drones, found 1200"),
+            "{err}"
+        );
+        // A cut may name the second group's drones. Over a radio run through the cut, the 3 + 3 fleet
+        // and the one-element list keep the object form's state, station contact and MESH row.
+        let one = radio_crossing_bundle(vec![LinkCut {
+            nodes: vec![5, 6],
+            from_s: 5.0,
+            to_s: 20.0,
+        }]);
+        let g = one.scenario.fleet.groups()[0].clone();
+        let (mut split, mut list) = (one.clone(), one.clone());
+        split.scenario.fleet = Fleet::Groups(vec![
+            FleetSpec {
+                count: 3,
+                ..g.clone()
+            },
+            FleetSpec {
+                count: 3,
+                ..g.clone()
+            },
+        ]);
+        list.scenario.fleet = Fleet::Groups(vec![g]);
+        split
+            .validate()
+            .expect("a cut naming drones 5 and 6 of a 3 + 3 fleet is valid");
+        let mut sims = [one, split, list].map(|b| Sim::new(Arc::new(b), 4));
+        // The contact and the MESH row every tick; the state every 100 ticks, which keeps the debug build's
+        // hashing short.
+        let read = |s: &Sim| {
+            let mut mesh = Vec::new();
+            s.write_mesh(&mut mesh);
+            let contact: Vec<_> = s
+                .station_contact()
+                .map(|c| (c.id, c.heard, c.age))
+                .collect();
+            let digest = s.tick().is_multiple_of(100).then(|| s.digest());
+            (digest, contact, mesh)
+        };
+        for _ in 0..500 {
+            sims.iter_mut().for_each(Sim::step);
+            let want = read(&sims[0]);
+            assert_eq!(read(&sims[1]), want, "the split, tick {}", sims[0].tick());
+            assert_eq!(read(&sims[2]), want, "the list, tick {}", sims[0].tick());
+        }
+    }
 }

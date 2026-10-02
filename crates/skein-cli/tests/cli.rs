@@ -552,6 +552,35 @@ fn check_contact_passes_when_a_cut_pair_falls_silent_and_is_heard_again() {
 }
 
 #[test]
+fn check_contact_reads_every_group() {
+    // The cut names drones 5 and 6, both in the second group of a 3 + 3 fleet: the check finds them
+    // and reads the run as it reads the object form's.
+    let mut one = radio_crossing_bundle(vec![LinkCut {
+        nodes: vec![5, 6],
+        from_s: 10.0,
+        to_s: 25.0,
+    }]);
+    one.scenario.duration_s = 40.0;
+    let g = one.scenario.fleet.groups()[0].clone();
+    let mut two = one.clone();
+    two.scenario.fleet = Fleet::Groups(vec![
+        FleetSpec {
+            count: 3,
+            ..g.clone()
+        },
+        FleetSpec { count: 3, ..g },
+    ]);
+    let read = |b: ScenarioBundle| {
+        check_contact(&Arc::new(b), 1)
+            .map(|c| serde_json::to_string(&c).unwrap())
+            .map_err(|e| e.0)
+    };
+    let a = read(one);
+    assert!(a.is_ok(), "{a:?}");
+    assert_eq!(read(two), a);
+}
+
+#[test]
 fn a_cut_naming_the_station_separates_the_drones_it_does_not_name() {
     // The station keeps 5 and 6; drones 1–4 are cut off. Drone 1's heartbeat sent at tick 199
     // meets the cut at 200, so it is last heard from 189 and silent at 240; drone 2's, sent at 198,
