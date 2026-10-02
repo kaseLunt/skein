@@ -7,7 +7,9 @@
 use skein_engine::evaluator::{CUSTODY_GATE, CUSTODY_RULE};
 use skein_engine::frame::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, activity_code};
 use skein_engine::query::{CustodyView, DroneView, SensorLimits, ViewConfig, ViewTrack};
-use skein_engine::sim::{DroneInfo, Event, EventKind, TrackNumber};
+use skein_engine::sim::{
+    DroneInfo, Event, EventKind, LastMeasured, Neighbor, TRACK_STALE_S, TrackNumber,
+};
 use skein_model::geom::{Vec2, Vec3};
 use skein_model::mission::{CellGrid, MissionArea, MissionIntent};
 use skein_model::msg::{Claim, OperatorInput, PatrolArea, SlotId, TrackId};
@@ -65,6 +67,25 @@ fn events() -> Vec<Event> {
         EventKind::TrackDropped {
             track: U,
             number: 41,
+            last_measured: LastMeasured {
+                e: 1270.0,
+                n: 645.0,
+                tick: 2800,
+            },
+            neighbor: None,
+        },
+        EventKind::TrackDropped {
+            track: TrackId { origin: 9, seq: 2 },
+            number: 44,
+            last_measured: LastMeasured {
+                e: 1300.0,
+                n: 650.0,
+                tick: 2810,
+            },
+            neighbor: Some(Neighbor {
+                number: 39,
+                distance_m: 40.0,
+            }),
         },
         EventKind::TrackRenamed {
             old: U,
@@ -84,6 +105,24 @@ fn events() -> Vec<Event> {
             from: None,
             number: None,
         },
+        EventKind::CustodyShort {
+            track: T,
+            number: 39,
+            held: 1,
+            slots: 2,
+        },
+        EventKind::CustodyMet {
+            track: T,
+            number: 39,
+        },
+        EventKind::TrackStale {
+            track: T,
+            number: 39,
+        },
+        EventKind::TrackFresh {
+            track: T,
+            number: 39,
+        },
     ]);
     for k in &kinds {
         match k {
@@ -92,7 +131,11 @@ fn events() -> Vec<Event> {
             | EventKind::TrackConfirmed { .. }
             | EventKind::TrackDropped { .. }
             | EventKind::TrackRenamed { .. }
-            | EventKind::Custody { .. } => {}
+            | EventKind::Custody { .. }
+            | EventKind::CustodyShort { .. }
+            | EventKind::CustodyMet { .. }
+            | EventKind::TrackStale { .. }
+            | EventKind::TrackFresh { .. } => {}
         }
     }
     kinds
@@ -299,6 +342,7 @@ fn view_config() -> ViewConfig {
             gate_sigma: CUSTODY_GATE.sqrt(),
         },
         forecast_s: CustodyParams::default().horizon_s,
+        stale_after_s: TRACK_STALE_S,
     }
 }
 

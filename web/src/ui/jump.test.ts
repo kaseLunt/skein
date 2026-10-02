@@ -27,7 +27,7 @@ const id = (origin: number, seq: number) => ({ origin, seq });
 const log: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: id(3, 0), number: 39 } } },
   { tick: 400, kind: { Custody: { drone: 12, track: id(3, 0), from: 3, number: 39 } } },
-  { tick: 900, kind: { TrackDropped: { track: id(5, 5), number: 41 } } },
+  { tick: 900, kind: { TrackDropped: { track: id(5, 5), number: 41, last_measured: { e: 0, n: 0, tick: 600 }, neighbor: null } } },
   { tick: 1400, kind: { Custody: { drone: 2, track: id(8, 1), from: 8, number: 40 } } },
 ];
 

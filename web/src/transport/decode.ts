@@ -4,8 +4,10 @@ import type {
   Claim,
   CustodyRule,
   DecisionRecord,
+  DropNeighbor,
   DroneInfo,
   DroneView,
+  LastMeasuredAt,
   MissionArea,
   MissionIntent,
   OperatorInput,
@@ -311,7 +313,21 @@ export const EVENT_KINDS = [
   'TrackDropped',
   'TrackRenamed',
   'Custody',
+  'CustodyShort',
+  'CustodyMet',
+  'TrackStale',
+  'TrackFresh',
 ] as const;
+
+const lastMeasured = (v: unknown, p: string): LastMeasuredAt => {
+  const o = obj(v, p);
+  return { e: num(o.e, `${p}.e`), n: num(o.n, `${p}.n`), tick: num(o.tick, `${p}.tick`) };
+};
+
+const dropNeighbor = (v: unknown, p: string): DropNeighbor => {
+  const o = obj(v, p);
+  return { number: num(o.number, `${p}.number`), distance_m: num(o.distance_m, `${p}.distance_m`) };
+};
 
 function eventKind(v: unknown, p: string): SimEventKind {
   const [name, body] = variant(v, p);
@@ -324,7 +340,14 @@ function eventKind(v: unknown, p: string): SimEventKind {
     case 'TrackConfirmed':
       return { TrackConfirmed: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     case 'TrackDropped':
-      return { TrackDropped: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
+      return {
+        TrackDropped: {
+          track: track('track'),
+          number: num(o.number, `${p}.${name}.number`),
+          last_measured: lastMeasured(o.last_measured, `${p}.${name}.last_measured`),
+          neighbor: opt(o.neighbor, `${p}.${name}.neighbor`, dropNeighbor),
+        },
+      };
     case 'TrackRenamed':
       return {
         TrackRenamed: {
@@ -343,6 +366,21 @@ function eventKind(v: unknown, p: string): SimEventKind {
           number: opt(o.number, `${p}.${name}.number`, num),
         },
       };
+    case 'CustodyShort':
+      return {
+        CustodyShort: {
+          track: track('track'),
+          number: num(o.number, `${p}.${name}.number`),
+          held: num(o.held, `${p}.${name}.held`),
+          slots: num(o.slots, `${p}.${name}.slots`),
+        },
+      };
+    case 'CustodyMet':
+      return { CustodyMet: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
+    case 'TrackStale':
+      return { TrackStale: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
+    case 'TrackFresh':
+      return { TrackFresh: { track: track('track'), number: num(o.number, `${p}.${name}.number`) } };
     default:
       return fail(p, `one of ${EVENT_KINDS.join(', ')}`, v);
   }
@@ -395,5 +433,6 @@ export function decodeViewConfig(v: unknown, p = 'config'): ViewConfig {
       gate_sigma: num(custody.gate_sigma, `${p}.custody.gate_sigma`),
     },
     forecast_s: num(o.forecast_s, `${p}.forecast_s`),
+    stale_after_s: num(o.stale_after_s, `${p}.stale_after_s`),
   };
 }

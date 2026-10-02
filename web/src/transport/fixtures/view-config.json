@@ -17,5 +17,6 @@
     },
     "gate_sigma": 3.0
   },
-  "forecast_s": 20.0
+  "forecast_s": 20.0,
+  "stale_after_s": 10.0
 }

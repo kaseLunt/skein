@@ -400,7 +400,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     { tick: 91, kind: { Custody: { drone: 2, track: { origin: 5, seq: 1 }, from: 3, number: 777 } } },
     { tick: 92, kind: { OperatorInput: { AddWatchArea: area('777 station log', 0) } } },
     { tick: 93, kind: { TrackRenamed: { old: { origin: 777, seq: 1 }, new: { origin: 778, seq: 1 }, number: 778, retired: 777 } } },
-    { tick: 94, kind: { TrackDropped: { track: { origin: 778, seq: 1 }, number: 778 } } },
+    { tick: 94, kind: { TrackDropped: { track: { origin: 778, seq: 1 }, number: 778, last_measured: { e: 0, n: 0, tick: 0 }, neighbor: null } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 1 } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 2 } } },
     { tick: 95, kind: { ClearanceGuard: { drone: 3 } } },

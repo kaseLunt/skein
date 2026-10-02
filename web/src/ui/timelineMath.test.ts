@@ -24,7 +24,7 @@ const events: SimEvent[] = [
   { tick: 60, kind: { Custody: { drone: 3, track: { origin: 3, seq: 0 }, from: null, number: 39 } } },
   { tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: 39 } } },
   { tick: 700, kind: { TrackRenamed: { old: { origin: 3, seq: 0 }, new: { origin: 1, seq: 2 }, number: 39, retired: null } } },
-  { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 39 } } },
+  { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 39, last_measured: { e: 0, n: 0, tick: 600 }, neighbor: null } } },
   { tick: 1000, kind: { OperatorInput: { SetTrackPriority: { track: { origin: 5, seq: 1 }, high: true } } } },
 ];
 
@@ -64,7 +64,7 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
       { TrackConfirmed: { track: { origin: 1, seq: 0 }, number: 1 } },
       { TrackRenamed: { old: { origin: 1, seq: 0 }, new: { origin: 1, seq: 1 }, number: 1, retired: null } },
       { Custody: { drone: 2, track: { origin: 1, seq: 1 }, from: 4, number: null } },
-      { TrackDropped: { track: { origin: 1, seq: 1 }, number: 1 } },
+      { TrackDropped: { track: { origin: 1, seq: 1 }, number: 1, last_measured: { e: 0, n: 0, tick: 0 }, neighbor: null } },
     ];
     const log: SimEvent[] = [];
     let tick = 0;
@@ -156,7 +156,7 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
     });
     expect(jumpTarget([at({ Custody: { drone: 7, track: t, from: 4, number: null } })], 500).select).toEqual({ kind: 'drone', id: 7 });
     expect(jumpTarget([at({ TrackConfirmed: { track: t, number: 39 } })], 500)).toEqual({ select: { kind: 'track', origin: 12, seq: 3 }, drones: [] });
-    expect(jumpTarget([at({ TrackDropped: { track: t, number: 39 } })], 500).select).toBeNull();
+    expect(jumpTarget([at({ TrackDropped: { track: t, number: 39, last_measured: { e: 0, n: 0, tick: 200 }, neighbor: null } })], 500).select).toBeNull();
   });
 
   test('a priority input selects its track, an area input nothing; only the marked events at the tick count, each drone named once', () => {
@@ -201,7 +201,7 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
     const poison: SimEvent[] = [
       { tick: 50, kind: { TrackConfirmed: { track: { origin: 3, seq: 0 }, number: 777 } } },
       { tick: 400, kind: { Custody: { drone: 12, track: { origin: 3, seq: 0 }, from: 3, number: 777 } } },
-      { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 777 } } },
+      { tick: 900, kind: { TrackDropped: { track: { origin: 1, seq: 2 }, number: 777, last_measured: { e: 0, n: 0, tick: 600 }, neighbor: null } } },
       { tick: 1000, kind: { OperatorInput: { SetTrackPriority: { track: { origin: 3, seq: 0 }, high: true } } } },
     ];
     const at = numberIndex(poison).at;

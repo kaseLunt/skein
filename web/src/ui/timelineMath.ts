@@ -136,6 +136,10 @@ export function describe(e: SimEvent, at: NumberAt, own = false): string {
     // Never `T000`: the engine numbers a survivor that has none 0, and such a track reads its own identity (m-3).
     return r.retired === null ? `${trackName(r.new, r.number)} took a new identity` : `${trackName(r.old, r.retired)} merged into ${trackName(r.new, r.number)}`;
   }
+  if ('CustodyShort' in k) return `${name(k.CustodyShort.track, k.CustodyShort.number)} short of custody`;
+  if ('CustodyMet' in k) return `${name(k.CustodyMet.track, k.CustodyMet.number)} custody restored`;
+  if ('TrackStale' in k) return `${name(k.TrackStale.track, k.TrackStale.number)} not measured for 10 s`;
+  if ('TrackFresh' in k) return `${name(k.TrackFresh.track, k.TrackFresh.number)} measured again`;
   return `Clearance guard on D${k.ClearanceGuard.drone}`;
 }
 

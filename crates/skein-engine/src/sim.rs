@@ -2,6 +2,7 @@
 
 use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
+use crate::frame::LINK_MATCH_M;
 use crate::kinematics::{self, Kinematics};
 use crate::links::{self, LinkCache};
 use crate::scenario::{ChannelKind, Policy, ScenarioBundle};
@@ -11,7 +12,10 @@ use crate::vehicles::{self, VehicleState};
 use crate::{DT, TICK_HZ};
 use core::f64::consts::TAU;
 use serde::{Deserialize, Serialize};
-use skein_autonomy::ledger::PictureLedger;
+use skein_autonomy::custody::track_priority;
+/// A dropped track's last measurement, in its events: re-exported so the web fixtures (`skein-cli`) name it.
+pub use skein_autonomy::ledger::LastMeasured;
+use skein_autonomy::ledger::{PictureLedger, TRAIL_PERIOD_TICKS};
 use skein_autonomy::station::Contact;
 use skein_autonomy::{CustodyBrain, DroneAutonomy, FleetEntry, PatrolBrain, StationBrain, Track};
 use skein_model::geom::{Vec2, Vec3};
@@ -192,6 +196,10 @@ pub enum EventKind {
         track: TrackId,
         /// The station number the drop retired.
         number: u32,
+        /// Where and when it was last measured (the ledger's record): where the lost mark stands.
+        last_measured: LastMeasured,
+        /// The nearest other operator track within `LINK_MATCH_M` at that moment: a likely duplicate (`duplicate_of`).
+        neighbor: Option<Neighbor>,
     },
     /// An operator-picture track took another identity (a merge, or a lower reported identity).
     TrackRenamed {
@@ -213,6 +221,100 @@ pub enum EventKind {
         /// (then `track` is the drone's own identity).
         number: Option<u32>,
     },
+    /// A numbered track's custody fell below its slots, it entered the picture below them, or it moved between short and
+    /// unheld: `held` custodians (0 when no custody link reaches it at all) of `slots` (M1.5 notes §3.1). Presentation only.
+    CustodyShort {
+        track: TrackId,
+        number: u32,
+        held: u32,
+        slots: u32,
+    },
+    /// Its custody reached its slots again (a drone handing over alone holds it, so it is not short).
+    CustodyMet {
+        track: TrackId,
+        number: u32,
+    },
+    /// Its age reached `TRACK_STALE_S`.
+    TrackStale {
+        track: TrackId,
+        number: u32,
+    },
+    /// A measurement brought its age back under `TRACK_STALE_S`.
+    TrackFresh {
+        track: TrackId,
+        number: u32,
+    },
+}
+
+/// A track turns stale when its age (ticks since its last measurement) reaches this, s (M1.5 notes §3.1; standards ruling
+/// 3): the one threshold every view of age uses (`ViewConfig::stale_after_s`; the web's `trackState.ts`).
+pub const TRACK_STALE_S: f64 = 10.0;
+
+/// The nearest other operator track a dropped track lay beside at its last measurement (`duplicate_of`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Neighbor {
+    pub number: u32,
+    pub distance_m: f64,
+}
+
+/// A track's custody against its slots, as the operator view counts it (the web's `custodyClass`, the same rule): unheld
+/// when no custody link reaches it, short with at least one custodian and fewer than its slots, else met. A drone handing
+/// over holds the track (make-before-break) but is no custodian.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CustodyClass {
+    Met,
+    Short,
+    Unheld,
+}
+
+/// A numbered track's conditions at the end of a tick: what the next tick's transition events compare with (C1).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct TrackCondition {
+    track: TrackId,
+    class: CustodyClass,
+    custodians: u32,
+    slots: u32,
+    stale: bool,
+}
+
+/// An operator track as the duplicate rule compares it: its station number, its current estimate and its trail, newest
+/// first.
+type Candidate<'a> = (u32, Vec2, &'a [[f32; 2]]);
+
+/// The duplicate rule (M1.5 notes §3.1, I-A; F26): the nearest of `others` (number, current estimate, trail newest first
+/// at `trail_tick`) within `LINK_MATCH_M` of a dropped track at its last measurement `last`, both at the same moment. The
+/// other track stands where its trail sampled it at the last whole second at or before `last.tick` (at most 1 s earlier,
+/// under 20 m at 20 m/s); one with no sample that old is compared at the drop instead, the dropped track's coasted estimate
+/// `coasted` against its current estimate. Ties go to the smaller number. Presentation only.
+pub(crate) fn duplicate_of(
+    last: LastMeasured,
+    coasted: Vec2,
+    others: &[Candidate<'_>],
+    trail_tick: u64,
+) -> Option<Neighbor> {
+    let whole = last.tick - last.tick % TRAIL_PERIOD_TICKS;
+    let at = Vec2::new(last.e, last.n);
+    let mut best: Option<Neighbor> = None;
+    for &(number, now, trail) in others {
+        let sample = (whole <= trail_tick)
+            .then(|| ((trail_tick - whole) / TRAIL_PERIOD_TICKS) as usize)
+            .and_then(|k| trail.get(k));
+        let distance_m = match sample {
+            Some(&[e, n]) => (Vec2::new(f64::from(e), f64::from(n)) - at).norm(),
+            None => (now - coasted).norm(),
+        };
+        if distance_m <= LINK_MATCH_M
+            && best.is_none_or(|b| {
+                distance_m
+                    .total_cmp(&b.distance_m)
+                    .then(number.cmp(&b.number))
+                    .is_lt()
+            })
+        {
+            best = Some(Neighbor { number, distance_m });
+        }
+    }
+    best
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -266,8 +368,12 @@ pub struct Sim {
     detected: Vec<bool>,
     vehicle_ground: Vec<Vec2>,
     vehicle_truth: Vec<VehicleTruth>,
-    /// The operator picture's identities before this tick's station step.
-    picture_before: Vec<TrackId>,
+    /// The operator picture's identities and estimates before this tick's station step: a drop's coasted estimate, the
+    /// duplicate rule's fallback; refilled from the state in step 7, so exact after a restore.
+    picture_before: Vec<(TrackId, Vec2)>,
+    /// Each numbered track's conditions at the end of the latest tick (C1): the transition events' "before". Recomputed
+    /// from the state at the end of `load_snapshot`, so a restored run emits what a straight run does. Outside the state.
+    conditions: BTreeMap<u32, TrackCondition>,
     /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
     positions: Vec<Vec3>,
     /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
@@ -363,6 +469,7 @@ impl Sim {
             vehicle_ground: Vec::with_capacity(vehicle_count),
             vehicle_truth: Vec::with_capacity(vehicle_count),
             picture_before: Vec::new(),
+            conditions: BTreeMap::new(),
             positions: Vec::new(),
             heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
@@ -667,7 +774,7 @@ impl Sim {
         self.station_intents.outbox.clear();
         self.picture_before.clear();
         self.picture_before
-            .extend(st.station.picture().iter().map(|t| t.id));
+            .extend(st.station.picture().iter().map(|t| (t.id, t.est.pos())));
         st.station.decide(&station_view, &mut self.station_intents);
         for o in self.station_intents.outbox.drain(..) {
             let msg = Message {
@@ -719,10 +826,12 @@ impl Sim {
     }
 
     /// The timeline's events for tick `t` (spec §7.5), from the operator picture's changes during
-    /// the station step and the drones' custody wins. Presentation only, like frames. Custody
+    /// the station step, the drones' custody wins, and each numbered track's custody and age
+    /// against its conditions at the end of the last tick. Presentation only, like frames. Custody
     /// transfers also feed the evaluator's churn count, which nothing reads back, after the
     /// picture's renames, which come first in the order the picture made them.
     fn display_events(&mut self, t: u64) {
+        let now = self.track_conditions();
         let station = &self.state.station;
         let (picture, renames, ledger) = (
             station.picture(),
@@ -735,17 +844,43 @@ impl Sim {
             push(kind);
         }
         let has = |id: &TrackId| picture.binary_search_by(|t| t.id.cmp(id)).is_ok();
-        for id in &self.picture_before {
-            if !has(id) && !renames.iter().any(|(old, _)| old == id) {
-                // Every track of the picture before the step has a number.
-                let number = (ledger.dropped().iter())
-                    .find(|d| d.id == *id)
-                    .map_or(0, |d| d.number);
-                push(EventKind::TrackDropped { track: *id, number });
+        // Every operator track after the step, as the duplicate rule compares it (number, estimate, trail): built only on a
+        // tick that drops a track, so the other ticks allocate nothing for it (pre-flight L19).
+        let mut others: Option<Vec<Candidate<'_>>> = None;
+        for &(id, coasted) in &self.picture_before {
+            if !has(&id) && !renames.iter().any(|(old, _)| *old == id) {
+                // Every track of the picture before the step has a number and a last measurement.
+                let dropped = ledger.dropped().iter().find(|d| d.id == id);
+                let number = dropped.map_or(0, |d| d.number);
+                let last_measured = dropped.map_or(
+                    LastMeasured {
+                        e: coasted.e,
+                        n: coasted.n,
+                        tick: t,
+                    },
+                    |d| d.last,
+                );
+                let others = others.get_or_insert_with(|| {
+                    (picture.iter())
+                        .filter_map(|tr| {
+                            let n = ledger.number(tr.id)?;
+                            Some((n, tr.est.pos(), ledger.trail(n)))
+                        })
+                        .collect()
+                });
+                let neighbor = duplicate_of(last_measured, coasted, others, ledger.trail_tick());
+                push(EventKind::TrackDropped {
+                    track: id,
+                    number,
+                    last_measured,
+                    neighbor,
+                });
             }
         }
         for tr in picture {
-            let was = self.picture_before.binary_search(&tr.id).is_ok();
+            let was = (self.picture_before)
+                .binary_search_by(|(id, _)| id.cmp(&tr.id))
+                .is_ok();
             if !was && !renames.iter().any(|(_, new)| *new == tr.id) {
                 push(EventKind::TrackConfirmed {
                     track: tr.id,
@@ -775,6 +910,44 @@ impl Sim {
                 number,
             });
         }
+        // The transitions (M1.5 notes §3.1): each numbered track against its conditions at the end of the last tick. A
+        // track new to the picture compares with "met and fresh", so one that enters unheld reports it. A number a merge
+        // retired or a drop ended leaves `now` and emits nothing: the web closes its entries at the `TrackRenamed.retired`
+        // or the `TrackDropped` (notes §3.2).
+        for (&number, c) in &now {
+            let before = self.conditions.get(&number);
+            let was = before.map_or(CustodyClass::Met, |b| b.class);
+            if c.class != CustodyClass::Met && c.class != was {
+                let held = if c.class == CustodyClass::Unheld {
+                    0
+                } else {
+                    c.custodians
+                };
+                push(EventKind::CustodyShort {
+                    track: c.track,
+                    number,
+                    held,
+                    slots: c.slots,
+                });
+            } else if c.class == CustodyClass::Met && was != CustodyClass::Met {
+                push(EventKind::CustodyMet {
+                    track: c.track,
+                    number,
+                });
+            }
+            let was_stale = before.is_some_and(|b| b.stale);
+            if c.stale && !was_stale {
+                push(EventKind::TrackStale {
+                    track: c.track,
+                    number,
+                });
+            } else if !c.stale && was_stale {
+                push(EventKind::TrackFresh {
+                    track: c.track,
+                    number,
+                });
+            }
+        }
         for e in &out {
             match e.kind {
                 EventKind::TrackRenamed { old, new, .. } => self.state.evaluator.rename(old, new),
@@ -788,6 +961,53 @@ impl Sim {
             }
         }
         self.events.extend(out);
+        self.conditions = now;
+    }
+
+    /// Each numbered operator track's conditions now (C1, C2): its custody against its slots by the custody-link rule
+    /// (`custody_holders`), its slots by the station's own priority rule (as the TRACK layer's), and whether its age has
+    /// reached `TRACK_STALE_S`, counted in whole ticks.
+    fn track_conditions(&self) -> BTreeMap<u32, TrackCondition> {
+        // Per operator track: its custodians, and whether any link (a handover included) reaches it.
+        let mut links: BTreeMap<TrackId, (u32, bool)> = BTreeMap::new();
+        for (_, id, handover) in self.custody_holders() {
+            let l = links.entry(id).or_insert((0, false));
+            l.0 += u32::from(!handover);
+            l.1 = true;
+        }
+        let (intent, ledger) = (self.state.station.intent(), self.state.station.ledger());
+        let custody = &self.bundle().scenario.custody;
+        let stale_ticks = TrackingParams::ticks(TRACK_STALE_S, DT);
+        let now = self.tick();
+        let mut out = BTreeMap::new();
+        for t in self.operator_picture() {
+            let Some(number) = ledger.number(t.id) else {
+                continue;
+            };
+            let (_, slots) =
+                track_priority(intent, &self.mission().areas, custody, t.id, t.est.pos());
+            let slots = u32::from(slots);
+            let (custodians, linked) = links.get(&t.id).copied().unwrap_or((0, false));
+            let class = if !linked {
+                CustodyClass::Unheld
+            } else if custodians > 0 && custodians < slots {
+                CustodyClass::Short
+            } else {
+                CustodyClass::Met
+            };
+            let stale = now.saturating_sub(t.meas_tick) >= stale_ticks;
+            out.insert(
+                number,
+                TrackCondition {
+                    track: t.id,
+                    class,
+                    custodians,
+                    slots,
+                    stale,
+                },
+            );
+        }
+        out
     }
 }
 
@@ -1018,6 +1238,7 @@ impl Sim {
             list.clear();
         }
         self.events.clear();
+        self.conditions = self.track_conditions();
         Ok(())
     }
 
@@ -1064,7 +1285,7 @@ impl Sim {
 mod tests {
     use super::*;
     use crate::evaluator::Churn;
-    use crate::frame::LINK_MATCH_M;
+    use crate::frame::{LINK_STRIDE, TRACK_STRIDE};
     use crate::scenario::{LinkCut, MastSpec};
     use crate::testworld::{radio_crossing_bundle, test_ridges_bundle};
     use skein_autonomy::search::Coverage;
@@ -1796,6 +2017,11 @@ mod tests {
                         }
                         kinds[3] += 1;
                     }
+                    // The transitions have their own test against the frame layers.
+                    EventKind::CustodyShort { .. }
+                    | EventKind::CustodyMet { .. }
+                    | EventKind::TrackStale { .. }
+                    | EventKind::TrackFresh { .. } => {}
                     other => panic!("unexpected {other:?}"),
                 }
             }
@@ -1836,7 +2062,7 @@ mod tests {
                         EventKind::TrackConfirmed { track, number } => {
                             assert_eq!(ledger.number(track), Some(number))
                         }
-                        EventKind::TrackDropped { track, number } => {
+                        EventKind::TrackDropped { track, number, .. } => {
                             assert!(
                                 ledger
                                     .dropped()
@@ -2021,8 +2247,182 @@ mod tests {
                     .count();
                 assert!(handoffs > 0, "no handoff after the restore");
             }
+            // The transition events too: the patrol world's unheld tracks and staleness, the custody world's recoveries.
+            let any = |k: fn(&EventKind) -> bool| ea.iter().any(|e| k(&e.kind));
+            if world == 0 {
+                assert!(
+                    any(|k| matches!(k, EventKind::CustodyShort { .. }))
+                        && any(|k| matches!(k, EventKind::TrackStale { .. }))
+                );
+            } else {
+                assert!(
+                    any(|k| matches!(k, EventKind::CustodyMet { .. })),
+                    "no custody recovered after the restore"
+                );
+            }
             assert_eq!(ea, eb, "world {world}");
         }
+    }
+
+    #[test]
+    fn the_duplicate_rule_compares_both_tracks_at_the_last_measurement() {
+        // The dropped track was last measured at tick 1234 at (500, 500); the newest trail sample is at tick 1300.
+        let last = LastMeasured {
+            e: 500.0,
+            n: 500.0,
+            tick: 1234,
+        };
+        let coasted = Vec2::new(900.0, 500.0);
+        // Number 7's sample at the whole second 1230 (index (1300 − 1230) / 10 = 7) lay 60 m away; it has moved on since.
+        let mut near = vec![[0.0f32, 0.0]; 60];
+        near[7] = [560.0, 500.0];
+        // Number 3 stands 40 m from the coasted estimate now, but at 1230 it lay 400 m from the measurement.
+        let mut far = vec![[0.0f32, 0.0]; 60];
+        far[7] = [500.0, 900.0];
+        let others = [
+            (3, Vec2::new(940.0, 500.0), &far[..]),
+            (7, Vec2::new(2000.0, 0.0), &near[..]),
+        ];
+        assert_eq!(
+            duplicate_of(last, coasted, &others, 1300),
+            Some(Neighbor {
+                number: 7,
+                distance_m: 60.0
+            })
+        );
+        // A track younger than the measurement (no sample that old) is compared at the drop: coasted against its estimate.
+        let young = [(9, Vec2::new(950.0, 500.0), &near[..2])];
+        assert_eq!(
+            duplicate_of(last, coasted, &young, 1300),
+            Some(Neighbor {
+                number: 9,
+                distance_m: 50.0
+            })
+        );
+        // Beyond the custody links' 100 m, none; at equal distances, the smaller number.
+        assert_eq!(
+            duplicate_of(
+                last,
+                coasted,
+                &[(9, Vec2::new(1100.0, 500.0), &near[..2])],
+                1300
+            ),
+            None
+        );
+        let tie = [
+            (9, Vec2::new(950.0, 500.0), &near[..2]),
+            (4, Vec2::new(850.0, 500.0), &near[..2]),
+        ];
+        assert_eq!(
+            duplicate_of(last, coasted, &tie, 1300).map(|n| n.number),
+            Some(4)
+        );
+    }
+
+    #[test]
+    fn transition_events_agree_with_the_frame_layers_on_every_tick() {
+        // The web reads a track's custody from the LINK layer and its age from the TRACK layer (`trackState.ts`), and its
+        // alerts from these events: on every tick they must agree, or the map and the queue disagree (Review Focus 2). The
+        // stale test is the web's own predicate on the f32 age, against the engine's count of whole ticks. The patrol
+        // world's seed 3 is the first whose stale track is measured again (seed 1's one stale track drops); Crossing never
+        // goes stale, and gives the custody recoveries.
+        let worlds: [fn(u64) -> Sim; 2] = [sim, custody_sim];
+        let mut seen = [0usize; 4];
+        let (mut tracks, mut links) = (Vec::new(), Vec::new());
+        for (make, seed) in worlds.into_iter().zip([3, 1]) {
+            let mut s = make(seed);
+            // Per number, from the events alone: 0 met, 1 short, 2 unheld; and stale.
+            let mut from_events: BTreeMap<u32, (u8, bool)> = BTreeMap::new();
+            for _ in 0..3000 {
+                s.step();
+                for e in s.drain_events() {
+                    match e.kind {
+                        EventKind::CustodyShort { number, held, .. } => {
+                            from_events.entry(number).or_default().0 =
+                                if held == 0 { 2 } else { 1 };
+                            seen[0] += 1;
+                        }
+                        EventKind::CustodyMet { number, .. } => {
+                            from_events.entry(number).or_default().0 = 0;
+                            seen[1] += 1;
+                        }
+                        EventKind::TrackStale { number, .. } => {
+                            from_events.entry(number).or_default().1 = true;
+                            seen[2] += 1;
+                        }
+                        EventKind::TrackFresh { number, .. } => {
+                            from_events.entry(number).or_default().1 = false;
+                            seen[3] += 1;
+                        }
+                        _ => {}
+                    }
+                }
+                s.write_operator_tracks(&mut tracks);
+                s.write_custody_links(&mut links);
+                // TRACK: origin 0, seq 1, age 10, slots 12, number 13. LINK: drone 0, origin 1, seq 2, kind 3 (1: handover).
+                for row in tracks.chunks(TRACK_STRIDE) {
+                    let mine: Vec<&[f32]> = links
+                        .chunks(LINK_STRIDE)
+                        .filter(|l| l[1] == row[0] && l[2] == row[1])
+                        .collect();
+                    let custodians = mine.iter().filter(|l| l[3] == 0.0).count() as f32;
+                    let class = if mine.is_empty() {
+                        2
+                    } else if custodians > 0.0 && custodians < row[12] {
+                        1
+                    } else {
+                        0
+                    };
+                    let stale = f64::from(row[10]) >= TRACK_STALE_S - DT / 2.0;
+                    let number = row[13] as u32;
+                    let got = from_events.get(&number).copied().unwrap_or((0, false));
+                    assert_eq!(got, (class, stale), "tick {} T{number:03}", s.tick());
+                }
+            }
+        }
+        assert!(seen.iter().all(|&n| n > 0), "every kind occurs: {seen:?}");
+    }
+
+    #[test]
+    fn every_drop_reports_its_last_measurement_and_any_neighbor_within_link_range() {
+        let (mut drops, mut neighbors) = (0, 0);
+        let mut s = sim(1);
+        for _ in 0..3000 {
+            s.step();
+            let live: Vec<u32> = s
+                .operator_picture()
+                .iter()
+                .filter_map(|t| s.state.station.ledger().number(t.id))
+                .collect();
+            for e in s.drain_events() {
+                if let EventKind::TrackDropped {
+                    number,
+                    last_measured,
+                    neighbor,
+                    ..
+                } = e.kind
+                {
+                    drops += 1;
+                    assert!(
+                        number > 0 && last_measured.tick < e.tick,
+                        "tick {}: {last_measured:?}",
+                        e.tick
+                    );
+                    if let Some(n) = neighbor {
+                        neighbors += 1;
+                        assert!(
+                            n.distance_m <= LINK_MATCH_M
+                                && n.number != number
+                                && live.contains(&n.number),
+                            "{n:?}"
+                        );
+                    }
+                }
+            }
+        }
+        assert!(drops > 0, "the patrol world drops tracks");
+        // Recorded, not gated: the release note quotes how many drops the rule called likely duplicates.
+        println!("drops {drops}, likely duplicates {neighbors}");
     }
 
     #[test]

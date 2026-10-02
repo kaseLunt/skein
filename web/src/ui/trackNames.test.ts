@@ -24,7 +24,7 @@ describe('track names (F38)', () => {
     const events = [
       ev(10, { TrackConfirmed: { track: { origin: 7, seq: 1 }, number: 3 } }),
       ev(20, { TrackRenamed: { old: { origin: 7, seq: 1 }, new: { origin: 2, seq: 4 }, number: 3, retired: null } }),
-      ev(30, { TrackDropped: { track: { origin: 2, seq: 4 }, number: 3 } }),
+      ev(30, { TrackDropped: { track: { origin: 2, seq: 4 }, number: 3, last_measured: { e: 0, n: 0, tick: 0 }, neighbor: null } }),
       ev(40, { TrackConfirmed: { track: { origin: 7, seq: 1 }, number: 8 } }),
     ];
     const { at, identities, first } = numberIndex(events);

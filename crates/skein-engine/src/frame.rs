@@ -21,7 +21,7 @@ use skein_autonomy::custody::track_priority;
 pub use skein_autonomy::ledger::{TRAIL_PERIOD_TICKS, TRAIL_SAMPLES};
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
-use skein_model::msg::TrackId;
+use skein_model::msg::{NodeId, TrackId};
 use skein_model::radio::RadioParams;
 use skein_model::view::Activity;
 
@@ -226,21 +226,33 @@ impl Sim {
             .map(|(id, _)| id)
     }
 
+    /// Each drone's custody link (spec §7.2): the drone, the operator track its own held track links to
+    /// (`operator_track_for`), and whether it is handing that track over. One rule for the LINK layer and the custody
+    /// transition events (M1.5c's C2), so the map and the alert queue agree on every tick. Drone state (M1c departure 5)
+    /// until the M2a UI part moves this one function to the station's heard fleet.
+    pub(crate) fn custody_holders(&self) -> impl Iterator<Item = (NodeId, TrackId, bool)> + '_ {
+        self.drones().iter().filter_map(move |d| {
+            let b = d.brain.custody()?;
+            let (slot, handover) = match b.duty() {
+                Duty::Custody { slot, .. } => (slot, false),
+                Duty::Handover { slot, .. } => (slot, true),
+                Duty::Search { .. } => return None,
+            };
+            let own = b.perception().track(slot.track)?;
+            self.operator_track_for(own.id, own.est.pos())
+                .map(|id| (d.id, id, handover))
+        })
+    }
+
     pub fn write_custody_links(&self, out: &mut Vec<f32>) {
         out.clear();
-        for d in self.drones() {
-            let Some(b) = d.brain.custody() else { continue };
-            let (slot, kind) = match b.duty() {
-                Duty::Custody { slot, .. } => (slot, 0.0),
-                Duty::Handover { slot, .. } => (slot, 1.0),
-                Duty::Search { .. } => continue,
-            };
-            let Some(own) = b.perception().track(slot.track) else {
-                continue;
-            };
-            if let Some(id) = self.operator_track_for(own.id, own.est.pos()) {
-                out.extend_from_slice(&[d.id as f32, id.origin as f32, id.seq as f32, kind]);
-            }
+        for (drone, id, handover) in self.custody_holders() {
+            out.extend_from_slice(&[
+                drone as f32,
+                id.origin as f32,
+                id.seq as f32,
+                f32::from(u8::from(handover)),
+            ]);
         }
     }
 
