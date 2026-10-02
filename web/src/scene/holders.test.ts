@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { TRACK_STRIDE } from '../transport/frame';
-import { heldInto, holdersOf, holdingOf } from './holders';
+import { askedHolder, heldInto, holdersOf, holdingOf } from './holders';
 
 /** Operator tracks (origin, seq), ascending by identity, as the frame holds them. */
 const tracks = (...ids: [number, number][]) => {
@@ -33,5 +33,16 @@ test('the same rule read from the drone: what a drone holds is the track whose h
     const h = holdingOf(links, drone)!;
     const of = holdersOf(links, h.origin, h.seq);
     expect((h.handover ? of.handover : of.custody).includes(drone)).toBe(true);
+  }
+});
+
+test("the drone a track's card asks about: its first custodian in link order, else the first drone handing it over, else none (final review m-6)", () => {
+  // (1, 0): drone 6 hands it over, listed first, and drone 3 holds it. (2, 7): drone 40 alone hands it over. (4, 1): no link.
+  const links = new Float32Array([6, 1, 0, 1, 3, 1, 0, 0, 9, 1, 0, 0, 40, 2, 7, 1]);
+  expect([askedHolder(links, 1, 0), askedHolder(links, 2, 7), askedHolder(links, 4, 1)]).toEqual([3, 40, null]);
+  // The same answers `holdersOf` gives, the one rule read once.
+  for (const [origin, seq] of [[1, 0], [2, 7], [4, 1]]) {
+    const h = holdersOf(links, origin, seq);
+    expect(askedHolder(links, origin, seq)).toBe(h.custody[0] ?? h.handover[0] ?? null);
   }
 });

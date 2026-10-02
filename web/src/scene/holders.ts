@@ -3,9 +3,9 @@ import { findTrack } from './linkSegments';
 
 /*
  * Who holds an operator track: one rule for every view of custody (Task 4 review I-1). The map's symbol and its label
- * (`Symbols`), the HUD's custody figure (`hudMath`), the track card (`trackSnapshot`) and the lists (`lists`) all read it
- * here, so no two parts of the display disagree about a track. The links are drone state in every lens (plan departure
- * 5); under View as, the claims the viewed drone knows.
+ * (`Symbols`), the HUD's custody figure (`hudMath`), the track card (`trackSnapshot`) and the drone it asks about
+ * (`queriedDrone`), and the lists (`lists`) all read it here, so no two parts of the display disagree about a track. The
+ * links are drone state in every lens (plan departure 5); under View as, the claims the viewed drone knows.
  */
 
 /** The drones whose custody links reach a track, by kind, in link order: its custodians, and the drones handing it over. */
@@ -22,6 +22,16 @@ export function holdersOf(links: Float32Array, origin: number, seq: number): Hol
     (links[i + LINK.kind] === 1 ? out.handover : out.custody).push(links[i + LINK.drone]);
   }
   return out;
+}
+
+/**
+ * The drone to ask about track (origin, seq) by `links` (`queriedDrone`: the track card's filter, NIS and custodian): its
+ * first custodian in link order, else the first drone handing it over, which is then all there is to ask; null when no
+ * link reaches it. `holdersOf`'s partition, read once (the final review's m-6).
+ */
+export function askedHolder(links: Float32Array, origin: number, seq: number): number | null {
+  const h = holdersOf(links, origin, seq);
+  return h.custody[0] ?? h.handover[0] ?? null;
 }
 
 /** The track a drone's custody link reaches, and whether the drone is handing it over. */
