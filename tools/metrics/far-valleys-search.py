@@ -30,7 +30,7 @@ BIN = os.path.join(ROOT, "target", "release", "skein.exe" if os.name == "nt" els
 BASE = os.path.join(ROOT, "scenarios", "far-valleys.json")
 # Everything the readings need from the radio, the fleet and the tile comes from each map's own JSON: `margin_db` (h),
 # `drone_tx_dbm`, `search_agl`, `cell_m`, `cols` and `rows`. What follows is the plan's search (Task 2, Step 3).
-SITES =[(5115, 5115), (2558, 2558), (5115, 2558), (7673, 2558), (2558, 5115), (7673, 5115), (2558, 7673),
+SITES = [(5115, 5115), (2558, 2558), (5115, 2558), (7673, 2558), (2558, 5115), (7673, 5115), (2558, 7673),
          (5115, 7673), (7673, 7673)]
 LOW = {"search_agl": 150, "observation_agl": [150, 150, 150]}
 FAR_M, NEAR_M, STEP_M, LAUNCH_M, COMBOS = 1600, 2000, 200, 1500.0, 6
@@ -38,7 +38,7 @@ FAR_M, NEAR_M, STEP_M, LAUNCH_M, COMBOS = 1600, 2000, 200, 1500.0, 6
 
 def base():
     s = json.load(open(BASE, encoding="utf-8"))
-    rel =os.path.relpath(os.path.join(ROOT, "scenarios"), OUT).replace(os.sep, "/")
+    rel = os.path.relpath(os.path.join(ROOT, "scenarios"), OUT).replace(os.sep, "/")
     s["terrain"], s["roads"] = f"{rel}/{s['terrain']}", f"{rel}/{s['roads']}"
     return s
 

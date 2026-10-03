@@ -354,6 +354,31 @@ fn station_coverage_on_valley_watch_is_the_specs_table() {
             100.0 * c.share
         );
     }
+    // The committed figure D2 cites (`bench-links.json`, the release note's 54.0 → 90.8 %) is this
+    // function's, share for share: the table's tolerance alone would let a shifted closure rule pass.
+    let committed: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(repo().join("docs/perf/m2a/bench-links.json")).unwrap(),
+    )
+    .unwrap();
+    let committed = committed["coverage"].as_array().unwrap();
+    assert_eq!(committed.len(), measured.len());
+    for (c, k) in measured.iter().zip(committed) {
+        assert_eq!(
+            (c.drone_agl_m, c.antenna_m),
+            (
+                k["drone_agl_m"].as_f64().unwrap(),
+                k["antenna_m"].as_f64().unwrap()
+            )
+        );
+        let share = k["share"].as_f64().unwrap();
+        assert!(
+            (c.share - share).abs() <= 1e-12,
+            "{} m AGL, {} m: {} against the committed {share}",
+            c.drone_agl_m,
+            c.antenna_m,
+            c.share
+        );
+    }
 }
 
 #[test]
