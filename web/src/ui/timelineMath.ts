@@ -1,7 +1,7 @@
 import type { Selection } from '../state/store';
-import type { DroneView, SimEvent, TrackId } from '../transport/types';
+import type { DroneView, SimEvent } from '../transport/types';
 import { formatClock } from './format';
-import { type NumberAt, numberIndex, ownName, trackName } from './trackNames';
+import { type NumberAt, lensName, numberIndex, ownName, trackName } from './trackNames';
 
 /*
  * The timeline's events (spec §7.5): which events get a mark on the strip and what each stands for,
@@ -101,12 +101,6 @@ export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, sta
   return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at, staleAfterS, own)}${more}`;
 }
 
-/** How a lens names a track: by the station number (`trackName`), or under View as by its identity alone (`own`). */
-const namer =
-  (own: boolean) =>
-  (id: TrackId, number: number | null): string =>
-    own ? ownName(id) : trackName(id, number);
-
 /**
  * One line describing an event for the strip's tooltip, naming a track as the operator does (F38): a track event's by
  * the number it carries (none for a drone's own track: its own identity), a priority input's by the number `at` gives
@@ -116,7 +110,7 @@ const namer =
  * (`ViewConfig.stale_after_s`), which callers pass from the session as they pass `tickHz`.
  */
 export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = false): string {
-  const name = namer(own);
+  const name = lensName(own);
   const k = e.kind;
   if ('TrackConfirmed' in k) return `${name(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
   if ('TrackDropped' in k) return `${name(k.TrackDropped.track, k.TrackDropped.number)} dropped`;
@@ -173,7 +167,7 @@ export function markedTicks(events: SimEvent[]): MarkedTick[] {
  * events share the tick. Names follow the lens, as `describe`'s do. `marked` holds the tick's marked events, at least one.
  */
 export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, staleAfterS: number, own = false): string {
-  const name = namer(own);
+  const name = lensName(own);
   const e = marked[0];
   const k = e.kind;
   let what: string;

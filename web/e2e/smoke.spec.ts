@@ -3521,11 +3521,12 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(0);
   expect((await rows.first().boundingBox())!.height).toBe(28);
   expect(await slot.locator('.list-group h3').first().textContent()).toMatch(/^(Needs attention|Held|Not yet held) \d+$/);
-  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`.
+  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`. An unheld row reads
+  // `unheld 0:12`, and an unacknowledged loss sits in Needs attention as `lost 0:05`, no track (M1.5c Task 6).
   const agree = async () => {
     const hud = Number(/^(\d+)\//.exec((await page.getByTestId('custody').innerText()).trim())?.[1]);
     const statuses = await slot.locator('.list-row .status').allTextContents();
-    return { hud, list: statuses.filter((t) => t !== 'unheld').length };
+    return { hud, list: statuses.filter((t) => !/^(unheld|lost)\b/.test(t)).length };
   };
   await expect.poll(async () => { const a = await agree(); return a.hud === a.list && a.hud > 0; }, poll).toBe(true);
   // Hover: a ring on the map, nothing selected. It draws its frame, then nothing more while the list refreshes at 1 Hz.
@@ -3577,7 +3578,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).not.toHaveAttribute('data-selected', 'none', poll);
   // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's links taken out of a
-  // frame send it to Needs attention, and the frame given back returns it to Held.
+  // frame send it to Not yet held (unheld, with no custody entry in the log: under 10 s, M1.5c Task 6's C5), and the frame
+  // given back returns it to Held.
   const moved = (await rows.nth(1).getAttribute('data-key'))!;
   const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
@@ -3595,7 +3597,7 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
     (window as unknown as { __t4Frame: unknown }).__t4Frame = c;
     st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
   }, [own.origin, own.seq]);
-  await expect.poll(groupOf, poll).toBe('list-group-attention');
+  await expect.poll(groupOf, poll).toBe('list-group-young');
   expect(await kept()).toEqual({ focus: moved, hover: own });
   await page.evaluate(() => {
     const st = window.__skeinStore.getState();

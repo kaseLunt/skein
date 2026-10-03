@@ -1,0 +1,468 @@
+import { STALE_S } from '../scene/palette';
+import { FRESH_S } from '../scene/trackState';
+import type { SkeinState } from '../state/store';
+import type { SimEvent, TrackId } from '../transport/types';
+import { formatClock } from './format';
+import { ageClock } from './labels';
+import { gridText, localText, utmFrameOf } from './mgrs';
+import { type Grown, grow, lensName, numberName } from './trackNames';
+
+/*
+ * The alert queue (design §4.9; notes §3.2; standards ruling 6): a pure function of the event log, the tick it is read at
+ * and the view's configuration. A seek's preview is never an input, so nothing flickers while a seek settles, and a seek,
+ * a branch or a restore raises nothing (Review Focus 1). Two layers (C4): `alertLog` turns the log into episodes once,
+ * growing with it; `alertsAt` reads them at a tick. ISA-18.2's states: unacknowledged (counted), acknowledged (kept while
+ * the condition holds, not counted), returned to normal (CLEARED, kept 60 s); and its practices: an on-delay, one entry
+ * per entity and cause, a reopen counter for chattering. Info entries are a log, never counted.
+ */
+
+/** Unheld or short this long, s, before the entry opens (F25): ISA's on-delay. Stale has none: 10 s is its threshold (C6). */
+export const ON_DELAY_S = 10;
+/** A condition back within this many seconds of clearing reopens its entry, counted (`×2`) and unacknowledged. */
+export const REOPEN_S = 30;
+/** A cleared or ended entry, or a one-off (a guard, a likely duplicate, the run's end), stays under Active this long, s. */
+export const KEEP_S = 60;
+/** A lost track's mark stays on the map this long, s, unless acknowledged first (design §4.9). */
+export const LOST_MARK_S = 60;
+/** Lost tracks whose onsets lie within this many seconds of the first share one red toast (notes §3.2). */
+export const TOAST_GROUP_S = 5;
+/** The red toast closes after this long, ms (notes §4.1). */
+export const TOAST_MS = 8000;
+
+export type AlertLevel = 'alert' | 'attention' | 'info';
+export type AlertCause = 'lost' | 'custody' | 'stale' | 'guard' | 'duplicate' | 'complete';
+
+/** Where an entry's Go to takes the view: a track by its station number, a drone, a point, or a box (M2a's groups, S7). */
+export type AlertGo =
+  | { kind: 'number'; number: number }
+  | { kind: 'drone'; id: number }
+  | { kind: 'point'; e: number; n: number }
+  | { kind: 'box'; e0: number; n0: number; e1: number; n1: number };
+
+/** What an episode's words need. */
+export type EpisodeDetail =
+  | { kind: 'custody'; changes: { tick: number; held: number; slots: number }[] }
+  | { kind: 'stale' }
+  | { kind: 'guard' }
+  | { kind: 'lost'; last: { e: number; n: number; tick: number }; holder: number | null }
+  | { kind: 'duplicate'; of: number; distanceM: number }
+  | { kind: 'complete' };
+
+/** One condition of one entity, from the log alone: its spans of holding, reopened within `REOPEN_S`, until its number ends. */
+export interface Episode {
+  /** Stable across seeks: its cause, its number (or drone) and the tick it began. */
+  key: string;
+  /** `key#1`, its first acknowledgment's key, made once: the map's lost marks read it every frame. */
+  firstAck: string;
+  cause: AlertCause;
+  level: AlertLevel;
+  /** The station number it names; 0 for a guard and the run's end. */
+  number: number;
+  /** The identity the event that began it carried: how View as names it, as the timeline names each event (`ownName`). Null for a guard and the run's end. */
+  track: TrackId | null;
+  /** The drone a guard names; 0 otherwise. */
+  drone: number;
+  /** When the condition began. */
+  start: number;
+  /** When it became an entry: `start` and the on-delay for custody, else `start`. */
+  onset: number;
+  /** Its spans: [on, off], `off` null while it holds. The first opens at `start`; each later one is a reopen. */
+  spans: [number, number | null][];
+  /** The ticks it fell from short to unheld while it was an entry: re-annunciated (C5). */
+  worse: number[];
+  /** When its number ended (a drop, or a merge that retired it); null while it lives. */
+  ended: number | null;
+  /** Never an entry: it cleared or ended before its onset. */
+  void: boolean;
+  detail: EpisodeDetail;
+}
+
+/** The log as episodes, grown with it: what `alertsAt` and the map's helpers read. */
+export interface AlertLog {
+  hz: number;
+  episodes: Episode[];
+  /** Each number's episodes, in order. */
+  byNumber: Map<number, Episode[]>;
+  /** The lost entries, in onset order: the map's marks and the toasts read them. */
+  lost: Episode[];
+  /** The open episode of each cause and number (`custody:39`), while it holds. */
+  open: Map<string, Episode>;
+  /** Each number's latest custodian, from the `Custody` events: a lost entry's words. */
+  holder: Map<number, number>;
+  /**
+   * Each identity's station number (`12.3`), from the events that give one (`TrackConfirmed`, `TrackRenamed`), as
+   * `numberIndex` reads them: the number a rename leaves its survivor without ends there (Task 1 review n-1).
+   */
+  ids: Map<string, number>;
+}
+
+type Begin = Pick<Episode, 'cause' | 'level' | 'number' | 'track' | 'drone' | 'start' | 'onset' | 'detail'>;
+type CustodyDetail = Extract<EpisodeDetail, { kind: 'custody' }>;
+
+function newLog(hz: number): AlertLog {
+  return { hz, episodes: [], byNumber: new Map(), lost: [], open: new Map(), holder: new Map(), ids: new Map() };
+}
+
+const idKey = (id: TrackId) => `${id.origin}.${id.seq}`;
+
+/** Start an episode; a one-off (a guard, a drop) holds no span open. */
+function begin(log: AlertLog, b: Begin, oneOff: boolean): Episode {
+  const key = `${b.cause}:${b.number || b.drone}:${b.start}`;
+  const ep: Episode = { ...b, key, firstAck: `${key}#1`, spans: [[b.start, oneOff ? b.start : null]], worse: [], ended: null, void: false };
+  log.episodes.push(ep);
+  if (ep.number > 0) {
+    const list = log.byNumber.get(ep.number);
+    if (list) list.push(ep);
+    else log.byNumber.set(ep.number, [ep]);
+  }
+  if (!oneOff) log.open.set(`${ep.cause}:${ep.number}`, ep);
+  return ep;
+}
+
+/** Clear the open episode `slot` (`custody:39`) at `tick`; one cleared before its onset was never an entry. */
+function clear(log: AlertLog, slot: string, tick: number): Episode | undefined {
+  const ep = log.open.get(slot);
+  if (!ep) return undefined;
+  ep.spans[ep.spans.length - 1][1] = tick;
+  if (tick < ep.onset) ep.void = true;
+  log.open.delete(slot);
+  return ep;
+}
+
+/** Number `number`'s latest episode of `cause`, if it was an entry, its number lives, and it cleared within `REOPEN_S` of `tick`. */
+function reopenable(log: AlertLog, cause: AlertCause, number: number, tick: number): Episode | null {
+  const list = log.byNumber.get(number) ?? [];
+  for (let i = list.length - 1; i >= 0; i--) {
+    const ep = list[i];
+    if (ep.cause !== cause) continue;
+    const off = ep.spans[ep.spans.length - 1][1];
+    return !ep.void && ep.ended === null && off !== null && tick - off <= Math.round(REOPEN_S * log.hz) ? ep : null;
+  }
+  return null;
+}
+
+/** Reopen `ep` at `tick`, holding again. */
+function reopen(log: AlertLog, ep: Episode, tick: number): void {
+  ep.spans.push([tick, null]);
+  log.open.set(`${ep.cause}:${ep.number}`, ep);
+}
+
+/** Number `number` ended at `tick` (a drop, or a merge that retired it): its open episodes close there, ended. */
+function end(log: AlertLog, number: number, tick: number): void {
+  for (const cause of ['custody', 'stale'] as const) {
+    const ep = clear(log, `${cause}:${number}`, tick);
+    if (ep) ep.ended = tick;
+  }
+}
+
+/** Follow one event (`grow`'s step): the log is in tick order. */
+function add(log: AlertLog, { tick, kind }: SimEvent): void {
+  if ('Custody' in kind) {
+    if (kind.Custody.number !== null) log.holder.set(kind.Custody.number, kind.Custody.drone);
+  } else if ('TrackConfirmed' in kind) {
+    log.ids.set(idKey(kind.TrackConfirmed.track), kind.TrackConfirmed.number);
+  } else if ('CustodyShort' in kind) {
+    const { number, held, slots, track } = kind.CustodyShort;
+    const change = { tick, held, slots };
+    const open = log.open.get(`custody:${number}`);
+    if (open) {
+      // Already below its slots: new words, and a fall from short to unheld re-annunciates (C5).
+      const d = open.detail as CustodyDetail;
+      if (held === 0 && d.changes[d.changes.length - 1].held > 0 && tick >= open.onset) open.worse.push(tick);
+      d.changes.push(change);
+      return;
+    }
+    const again = reopenable(log, 'custody', number, tick);
+    if (again) {
+      reopen(log, again, tick);
+      (again.detail as CustodyDetail).changes.push(change);
+    } else {
+      const onset = tick + Math.round(ON_DELAY_S * log.hz);
+      begin(log, { cause: 'custody', level: 'attention', number, track, drone: 0, start: tick, onset, detail: { kind: 'custody', changes: [change] } }, false);
+    }
+  } else if ('CustodyMet' in kind) {
+    clear(log, `custody:${kind.CustodyMet.number}`, tick);
+  } else if ('TrackStale' in kind) {
+    const { number, track } = kind.TrackStale;
+    const again = reopenable(log, 'stale', number, tick);
+    if (again) reopen(log, again, tick);
+    else begin(log, { cause: 'stale', level: 'attention', number, track, drone: 0, start: tick, onset: tick, detail: { kind: 'stale' } }, false);
+  } else if ('TrackFresh' in kind) {
+    clear(log, `stale:${kind.TrackFresh.number}`, tick);
+  } else if ('ClearanceGuard' in kind) {
+    begin(log, { cause: 'guard', level: 'attention', number: 0, track: null, drone: kind.ClearanceGuard.drone, start: tick, onset: tick, detail: { kind: 'guard' } }, true);
+  } else if ('TrackDropped' in kind) {
+    const { number, track, last_measured: last, neighbor } = kind.TrackDropped;
+    end(log, number, tick);
+    log.ids.delete(idKey(track));
+    const base = { number, track, drone: 0, start: tick, onset: tick };
+    if (neighbor === null) log.lost.push(begin(log, { ...base, cause: 'lost', level: 'alert', detail: { kind: 'lost', last, holder: log.holder.get(number) ?? null } }, true));
+    else begin(log, { ...base, cause: 'duplicate', level: 'info', detail: { kind: 'duplicate', of: neighbor.number, distanceM: neighbor.distance_m } }, true);
+  } else if ('TrackRenamed' in kind) {
+    const { old, new: survivor, number, retired } = kind.TrackRenamed;
+    if (retired !== null) end(log, retired, tick);
+    // A rename then a drop in one step (Task 1 review n-1): the engine logs the rename alone, its survivor numbered 0, and
+    // no `TrackDropped`. The number the old identity held ends here all the same, as does any number its survivor lacks.
+    const was = log.ids.get(idKey(old));
+    if (was !== undefined && was !== number && was !== retired) end(log, was, tick);
+    log.ids.delete(idKey(old));
+    if (number > 0) log.ids.set(idKey(survivor), number);
+  }
+}
+
+const cache: Grown<AlertLog> = { events: null, n: 0, value: newLog(10) };
+
+/** The log as episodes (C4), grown as the log grows; a replaced log (a branch, a session) or another rate is read afresh. */
+export function alertLog(events: SimEvent[], hz: number): AlertLog {
+  if (cache.value.hz !== hz) cache.events = null;
+  return grow(cache, events, () => newLog(hz), add);
+}
+
+/** An entry from outside the log (M2a's comms rows, S7), read at the same tick from the landed frame. */
+export interface ExternalEntry {
+  key: string;
+  level: AlertLevel;
+  onset: number;
+  name: string;
+  message: string;
+  go: AlertGo | null;
+  /** Its condition holds now (an attention row while its group is silent); false for a one-off. */
+  holding: boolean;
+}
+
+export interface AlertEntry {
+  key: string;
+  /** What an acknowledgment names: `key#count`, so a reopened entry is unacknowledged again (ISA-18.2). */
+  ackKey: string;
+  level: AlertLevel;
+  cause: AlertCause | 'external';
+  /** When it became an entry: its time, which a click seeks to. */
+  onset: number;
+  name: string;
+  message: string;
+  go: AlertGo | null;
+  /** Holding and unacknowledged, holding and acknowledged, returned to normal, or ended with its number. */
+  state: 'active' | 'acknowledged' | 'cleared' | 'ended';
+  /** When it cleared or ended; null while it holds. */
+  at: number | null;
+  /** How often it opened by the tick read: reopens and falls to unheld (`×2`). */
+  count: number;
+  /** In the badge: attention or alert, holding, unacknowledged. */
+  counted: boolean;
+}
+
+export interface AlertView {
+  /** Holding entries, and those cleared, ended or one-off within `KEEP_S`; newest first. */
+  active: AlertEntry[];
+  /** The rest, newest first. */
+  earlier: AlertEntry[];
+  /** The worst level among the counted entries: the bell's ink; null for none. */
+  worst: AlertLevel | null;
+  /** The counted entries: the bell's number. */
+  count: number;
+}
+
+export interface AlertInput {
+  log: AlertLog;
+  /** The tick it is read at: the landed tick for the queue (notes §3.2), never a preview's. */
+  tick: number;
+  /** The run's last tick, where the run-complete entry opens. */
+  duration: number;
+  acks: ReadonlyMap<string, number>;
+  /** A position in the operator's coordinates (`gridText` or `localText`). */
+  place: (e: number, n: number) => string;
+  extra?: readonly ExternalEntry[];
+  /**
+   * Under View as: tracks named by the identity their events carry (`ownName`), never by station number, and a likely
+   * duplicate's second track by none (the Lenses constraint). The entries, their states and the count are the same.
+   */
+  own?: boolean;
+}
+
+const ONE_OFF: ReadonlySet<AlertCause> = new Set<AlertCause>(['guard', 'duplicate', 'complete']);
+
+function completeEpisode(duration: number): Episode {
+  const key = `complete:0:${duration}`;
+  return { key, firstAck: `${key}#1`, cause: 'complete', level: 'info', number: 0, track: null, drone: 0, start: duration, onset: duration, spans: [[duration, duration]], worse: [], ended: null, void: false, detail: { kind: 'complete' } };
+}
+
+/** An entry's name: its track as the lens names it (`lensName`: by station number, under View as by its identity); a guard's drone; the run. */
+function nameOf(ep: Episode, own: boolean): string {
+  // Every episode of a track carries the identity its first event named; a guard's and the run's carry none.
+  if (ep.track !== null) return lensName(own)(ep.track, ep.number);
+  return ep.drone > 0 ? `D${ep.drone}` : 'Run';
+}
+
+function goOf(ep: Episode): AlertGo | null {
+  const d = ep.detail;
+  if (d.kind === 'lost') return { kind: 'point', e: d.last.e, n: d.last.n };
+  if (d.kind === 'duplicate') return { kind: 'number', number: d.of };
+  if (d.kind === 'guard') return { kind: 'drone', id: ep.drone };
+  if (d.kind === 'complete') return null;
+  return { kind: 'number', number: ep.number };
+}
+
+/**
+ * A custody episode's current state by `until` (when it cleared or ended, else the tick read), and when that state began:
+ * back through the changes of its span then while it stayed unheld, or stayed short (C5). The one duration rule (D8): the
+ * entry's words (`unheld for 0:12`) and the Tracks list's row (`unheld 0:12`) both count from it. Null for any other cause.
+ */
+export function custodySince(ep: Episode, until: number): { since: number; held: number; slots: number } | null {
+  const d = ep.detail;
+  if (d.kind !== 'custody') return null;
+  const changes = d.changes;
+  let spanOn = ep.spans[0][0];
+  for (const [on] of ep.spans) if (on <= until) spanOn = on;
+  let i = changes.length - 1;
+  while (i > 0 && changes[i].tick > until) i--;
+  const now = changes[i];
+  let since = now.tick;
+  for (let j = i - 1; j >= 0 && changes[j].tick >= spanOn && (changes[j].held === 0) === (now.held === 0); j--) since = changes[j].tick;
+  return { since, held: now.held, slots: now.slots };
+}
+
+/** The entry's second line (notes §4.1): what holds, and for how long by `until` (when it cleared or ended, else `tick`). */
+function messageOf(ep: Episode, tick: number, until: number, hz: number, place: AlertInput['place'], own: boolean): string {
+  const d = ep.detail;
+  switch (d.kind) {
+    case 'custody': {
+      const { since, held, slots } = custodySince(ep, until)!;
+      const span = ageClock((until - since) / hz);
+      return held === 0 ? `unheld for ${span}` : `held by ${held} of ${slots} for ${span}`;
+    }
+    case 'stale': {
+      const spanOn = ep.spans.filter(([on]) => on <= tick).at(-1)![0];
+      return `not measured for ${ageClock(FRESH_S + (until - spanOn) / hz)}`;
+    }
+    case 'guard':
+      return 'terrain clearance guard intervened';
+    case 'lost':
+      return `lost: no measurement for ${STALE_S} s · last measured ${place(d.last.e, d.last.n)} at ${formatClock(d.last.tick, hz)}${d.holder === null ? '' : ` · last held by D${d.holder}`}`;
+    case 'duplicate':
+      // The neighbor is known by its number alone: under View as no second track is named.
+      return `dropped: likely duplicate of ${own ? 'another track' : numberName(d.of)}, ${Math.round(d.distanceM)} m away`;
+    case 'complete':
+      return 'the run is complete';
+  }
+}
+
+/** The queue at `input.tick` (notes §3.2): every entry by then, its state, and the badge. Allocates; read at `FIGURE_HZ`. */
+export function alertsAt(input: AlertInput): AlertView {
+  const { log, tick, acks } = input;
+  const own = input.own === true;
+  const hz = log.hz;
+  const keep = Math.round(KEEP_S * hz);
+  const rows: { entry: AlertEntry; active: boolean }[] = [];
+  const episodes = tick >= input.duration ? [...log.episodes, completeEpisode(input.duration)] : log.episodes;
+  for (const ep of episodes) {
+    if (ep.void || ep.onset > tick) continue;
+    const spans = ep.spans.filter(([on]) => on <= tick);
+    const count = spans.length + ep.worse.filter((w) => w <= tick).length;
+    const ackKey = `${ep.key}#${count}`;
+    const acked = acks.has(ackKey);
+    let holding: boolean;
+    let at: number | null = null;
+    let ended = false;
+    if (ep.cause === 'lost') {
+      // A lost track holds until it is acknowledged (notes §3.2), then moves to Earlier.
+      holding = !acked;
+    } else if (ONE_OFF.has(ep.cause)) {
+      holding = tick - ep.onset < keep;
+      at = holding ? null : ep.onset + keep;
+    } else {
+      const off = spans[spans.length - 1][1];
+      const endAt = ep.ended !== null && ep.ended <= tick ? ep.ended : null;
+      at = endAt ?? (off !== null && off <= tick ? off : null);
+      ended = endAt !== null;
+      holding = at === null;
+    }
+    const active = holding || (!ONE_OFF.has(ep.cause) && ep.cause !== 'lost' && tick - at! < keep);
+    const state = holding ? (acked ? 'acknowledged' : 'active') : ep.cause === 'lost' ? 'acknowledged' : ended ? 'ended' : 'cleared';
+    const entry: AlertEntry = { key: ep.key, ackKey, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(ep, own), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info' };
+    rows.push({ entry, active });
+  }
+  for (const x of input.extra ?? []) {
+    const acked = acks.has(x.key);
+    const holding = x.holding || tick - x.onset < keep;
+    const entry: AlertEntry = { ...x, ackKey: x.key, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info' };
+    rows.push({ entry, active: holding });
+  }
+  const newest = (a: AlertEntry, b: AlertEntry) => b.onset - a.onset || a.key.localeCompare(b.key);
+  const active = rows.filter((r) => r.active).map((r) => r.entry).sort(newest);
+  const earlier = rows.filter((r) => !r.active).map((r) => r.entry).sort(newest);
+  const counted = active.filter((e) => e.counted);
+  return { active, earlier, worst: counted.some((e) => e.level === 'alert') ? 'alert' : counted.length > 0 ? 'attention' : null, count: counted.length };
+}
+
+/** Whether a span of `ep` covers `tick` while its number lives. Allocates nothing. */
+function covers(ep: Episode, tick: number): boolean {
+  if (ep.ended !== null && ep.ended <= tick) return false;
+  for (let i = ep.spans.length - 1; i >= 0; i--) {
+    const s = ep.spans[i];
+    if (s[0] <= tick && (s[1] === null || s[1] > tick)) return true;
+  }
+  return false;
+}
+
+/** Number `number`'s custody episode holding at `tick`, an entry yet or not (the list's `unheld 0:05`); null for none. */
+export function custodyAt(log: AlertLog, number: number, tick: number): Episode | null {
+  const list = log.byNumber.get(number);
+  for (let i = (list?.length ?? 0) - 1; i >= 0; i--) if (list![i].cause === 'custody' && covers(list![i], tick)) return list![i];
+  return null;
+}
+
+/** Whether number `number`'s custody entry is open at `tick` (F44's short mark from 10 s; C5). Allocates nothing. */
+export function custodyOpenAt(log: AlertLog, number: number, tick: number): boolean {
+  const ep = custodyAt(log, number, tick);
+  return ep !== null && !ep.void && ep.onset <= tick;
+}
+
+/**
+ * Calls `put` for each lost mark at `tick` (ruling 4), newest first: a lost entry from its onset for `LOST_MARK_S`, until
+ * acknowledged, at most `max` of them (the writer reserves `MAX_LOST_MARKS`, so the selection's and the hover's rings drawn
+ * after them always fit). Allocates nothing.
+ */
+export function forEachLostMark(log: AlertLog, tick: number, acks: ReadonlyMap<string, number>, max: number, put: (ep: Episode) => void): void {
+  const span = Math.round(LOST_MARK_S * log.hz);
+  let n = 0;
+  for (let i = log.lost.length - 1; i >= 0 && n < max; i--) {
+    const ep = log.lost[i];
+    if (ep.onset > tick) continue;
+    if (tick - ep.onset >= span) break;
+    if (acks.has(ep.firstAck)) continue;
+    put(ep);
+    n++;
+  }
+}
+
+/** The lost entries playback crossed from `from` to `to` (from < onset ≤ to): what a red toast names (notes §3.2). */
+export function lostCrossed(log: AlertLog, from: number, to: number): Episode[] {
+  return log.lost.filter((ep) => ep.onset > from && ep.onset <= to);
+}
+
+/** The unacknowledged lost entries at `tick`: the Tracks list's lost rows (design §4.8). */
+export function lostRows(log: AlertLog, tick: number, acks: ReadonlyMap<string, number>): Episode[] {
+  return log.lost.filter((ep) => ep.onset <= tick && !acks.has(ep.firstAck));
+}
+
+let memo: { key: unknown[]; view: AlertView } | null = null;
+/** No entries from outside the log: one array, so a caller without M2a's `extra` keeps the memo's identity check true. */
+const NO_EXTRA: readonly ExternalEntry[] = [];
+
+/**
+ * The queue now: `alertsAt` at the landed tick (notes §3.2), in the operator's coordinates, memoized on what it reads, so
+ * the bell, the rail and the panel share one reading per change. Never a store value: derived alert state stays out of it.
+ * The operator's queue in every lens; under View as it names tracks by identity (`own`, the Lenses constraint).
+ */
+export function alertsNow(s: Pick<SkeinState, 'events' | 'landed' | 'acks' | 'coordFormat' | 'session' | 'lens'>, extra: readonly ExternalEntry[] = NO_EXTRA): AlertView {
+  const key = [s.events, s.landed, s.acks, s.coordFormat, s.session, s.lens, extra];
+  if (memo && memo.key.every((k, i) => k === key[i])) return memo.view;
+  const session = s.session;
+  const frame = session ? utmFrameOf(session.terrain.header) : null;
+  const place = (e: number, n: number) => (frame ? gridText(e, n, frame, s.coordFormat) : localText(e, n));
+  const view = session
+    ? alertsAt({ log: alertLog(s.events, session.tickHz), tick: s.landed ?? 0, duration: session.durationTicks, acks: s.acks, place, extra, own: s.lens === 'view' })
+    : { active: [], earlier: [], worst: null, count: 0 };
+  memo = { key, view };
+  return view;
+}

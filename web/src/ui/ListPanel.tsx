@@ -6,6 +6,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { sameSelection, selectionKey } from '../state/selection';
 import { type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { alertLog } from './alerts';
 import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
 import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, trackModel } from './lists';
@@ -30,22 +31,23 @@ const EMPTY: ListModel = { count: 0, groups: [], note: null };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** What the lists read from the store: these alone, so no row can take a card's answer (`droneInfo`, M16). */
-export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult'>;
+export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult' | 'acks'>;
 /** What the lists read from the session. */
 export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario: Pick<SessionInfo['scenario'], 'areas'> };
 
 /**
  * A panel's rows (design §4.8), read from display frame `c`, which the lens filled (`frameCache`), so the lenses drive them
- * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks (under View as
- * `trackModel` reads none); its clearance guards mark the drones in Picture and Truth, and none under View as: the engine
- * logs a guard from the world's kinematics, and the drone's query holds none (review I-1; a drone-side source waits for
- * M2a's heartbeat). The areas are those the lens draws (`stageAreas`: under View as the drone's own copy of the intent).
- * The store's part is typed to what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16);
- * `viewLens.test.ts` poisons the rest, through this function, in every lens.
+ * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks, and its alert entries
+ * group them, with the unacknowledged losses (under View as `trackModel` reads neither); its clearance guards mark the
+ * drones in Picture and Truth, and none under View as: the engine logs a guard from the world's kinematics, and the
+ * drone's query holds none (review I-1; a drone-side source waits for M2a's heartbeat). The areas are those the lens draws
+ * (`stageAreas`: under View as the drone's own copy of the intent). The store's part is typed to what it reads, so no list
+ * can show `DroneInfo.numbers`, the station's knowledge (M16); `viewLens.test.ts` poisons the rest, through this function,
+ * in every lens.
  */
 export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache): ListModel {
   const tick = s.curr?.tick ?? 0;
-  if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles);
+  if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles, { log: alertLog(s.events, session.tickHz), acks: s.acks });
   if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
   return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
 }
@@ -112,7 +114,10 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   // The seeks landed (`seeks`) that the display frame has shown: a seek or a jump reads the rows again, as a lens does.
   const seeks = useStore((s) => s.seeks);
   const [landedKey, setLandedKey] = useState(seeks);
-  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}`);
+  // An acknowledged loss leaves its row at once, not at the next 1 Hz read: the acknowledgments only grow between branches,
+  // and a branch replaces the log, which the landed tick follows.
+  const acks = useStore((s) => s.acks);
+  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}|${acks.size}`);
   useEffect(() => {
     // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
     let [raf, frames] = [0, 0];

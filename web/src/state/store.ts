@@ -9,7 +9,7 @@ import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
-import { numberIndex, ownName, trackName } from '../ui/trackNames';
+import { lensName, numberIndex } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 import { sameSelection, selectionKey } from './selection';
@@ -150,6 +150,18 @@ export interface SkeinState {
    */
   landed: number | null;
   /**
+   * The latest frame that was not a seek's preview, the frame at `landed`: the alert queue's frame (notes §3.2); M2a's comms
+   * rows read it (S7). Null at the start and in a new session.
+   */
+  landedFrame: Frame | null;
+  /**
+   * The acknowledged alert entries, each `ackKey` (`lost:41:400#1`) with its onset tick: they survive seeks; a branch clears
+   * those whose onset lies after it, since a new future can make the same key mean another event (notes §3.2).
+   */
+  acks: ReadonlyMap<string, number>;
+  /** Acknowledge an alert entry by its `ackKey`, with its onset; one acknowledged already changes nothing. */
+  ackAlert(ackKey: string, onset: number): void;
+  /**
    * The target of the seek on its way, until it lands: where the timeline shows the playhead. Past
    * the run's end it is the last tick, where the worker lands.
    */
@@ -159,7 +171,10 @@ export interface SkeinState {
    * later seek that takes it over keeps the time. Null with `seekTo`.
    */
   seekSince: number | null;
-  /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
+  /**
+   * A branch at `tick` discarded the events after it (and the horizon), the inputs pending after it, and the alert
+   * acknowledgments whose onset lies after it (`acks`).
+   */
   resetEvents(events: SimEvent[], tick: number): void;
   /**
    * The session's start, ms since the Unix epoch, UTC: the strip's DTG counts from it (C11). Set by `setSession` alone, so
@@ -334,6 +349,12 @@ export const useStore = create<SkeinState>()((set, get) => ({
   setViewResult: (viewResult) => set({ viewResult }),
   seeks: 0,
   landed: null,
+  landedFrame: null,
+  acks: new Map(),
+  ackAlert: (ackKey, onset) => {
+    // The same map when it holds the key already, so acknowledging twice draws nothing.
+    if (!get().acks.has(ackKey)) set({ acks: new Map(get().acks).set(ackKey, onset) });
+  },
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {
@@ -354,6 +375,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
       horizon: frame.stats.horizon,
       selection: frame.stats.preview ? selection : follow(selection, log, landed ?? undefined, frame.tick),
       landed: frame.stats.preview ? landed : frame.tick,
+      landedFrame: frame.stats.preview ? get().landedFrame : frame,
       // Its own event arrives after the worker answered its send (the worker answers first), and
       // is new to the log (an input after a seek branches the timeline), so the frame's events suffice.
       pending: stillPending(pending, frame.events),
@@ -374,14 +396,19 @@ export const useStore = create<SkeinState>()((set, get) => ({
       get().showToast(refusedAtEnd('Watch area'));
     }
   },
-  resetEvents: (events, tick) =>
+  resetEvents: (events, tick) => {
+    // A new future can make an acknowledged key mean another event: those whose onset lies after the branch go. The same
+    // map when nothing goes, so a branch draws nothing for it.
+    const acks = get().acks;
+    const kept = [...acks].some(([, onset]) => onset > tick) ? new Map([...acks].filter(([, onset]) => onset <= tick)) : acks;
     // The branch discards the inputs scheduled after it with the rest of that future; the input
     // that branched is not scheduled yet.
-    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
+    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick), acks: kept });
+  },
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -454,9 +481,13 @@ function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<
 /**
  * How a notice names track `id` (F38; the final review's m-1): in the operator's lenses by the station number the log gave
  * it by the tick shown, else its own identity; under View as by its own identity alone, as everything there names a track.
+ * The one lens-aware namer (`lensName`, D2), wrapped: it reads the store, and looks the number up at the tick shown, which
+ * the pure derivations cannot.
  */
 export function noticeTrackName(s: Pick<SkeinState, 'lens' | 'events' | 'curr'>, id: TrackId): string {
-  return s.lens === 'view' ? ownName(id) : trackName(id, numberIndex(s.events).at(id, s.curr?.tick ?? 0));
+  const own = s.lens === 'view';
+  // Under View as no number is looked up: the lens names the identity alone.
+  return lensName(own)(id, own ? null : numberIndex(s.events).at(id, s.curr?.tick ?? 0));
 }
 
 /** How long a notice stays, ms: one over the stage (`toast`) or the timeline's notice line (`jumpNote`). */

@@ -191,6 +191,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
 .glyph.truth { color: var(--truth); }
+.glyph.alert { color: var(--alert); }
 .glyph .attention-mark { color: var(--attention); }
 /* An area's swatch: its outline in the intent token, at the map's widths. */
 .swatch { color: var(--intent); }

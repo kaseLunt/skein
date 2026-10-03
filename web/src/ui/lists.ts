@@ -8,24 +8,24 @@ import { selectionKey } from '../state/selection';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
+import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from './alerts';
 import type { ShownArea } from './intent';
 import { ageClock, altitudeText } from './labels';
 import { priorityLabel } from './priority';
 import { contains } from './reasonText';
-import { type NumberIndex, ownName, trackName } from './trackNames';
+import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
 export type ListPanel = 'tracks' | 'drones' | 'areas';
 /** Rows are read this often, Hz: a list re-sorts at most once a second (design §4.8). */
 export const LIST_HZ = 1;
-/** Unheld, short or unmeasured this long, s, a track needs the operator (F25; R7). */
-export const ATTENTION_S = 10;
 
 /**
- * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, or a track's age, s,
- * which the map's two age inks colour: `trackColorInto`), or an area's outline at its weight.
+ * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, `alert` for a lost
+ * track's square, or a track's age, s, which the map's two age inks color: `trackColorInto`), or an area's outline at its
+ * weight.
  */
-export type RowIcon = { cell: number; ink: 'friendly' | 'truth' | number } | { weight: number; pending: boolean };
+export type RowIcon = { cell: number; ink: 'friendly' | 'truth' | 'alert' | number } | { weight: number; pending: boolean };
 
 export interface ListRow {
   /** Unique within its panel: `track:39`, `own:12.28`, `vehicle:7`, `drone:12`, `area:2`. */
@@ -61,6 +61,7 @@ export interface ListModel {
 }
 
 const GHOST = cellOf('ghost');
+const LOST = cellOf('lost');
 const drones = (ids: number[]) => ids.map((d) => `D${d}`).join(' ');
 
 /** The row a key moves to among the rows that select (a slot card's ↑ ↓ Home End, F3); null for another key. */
@@ -106,10 +107,21 @@ function identitiesOf(index: Pick<NumberIndex, 'identities'>, number: number, or
 }
 
 /**
- * The Tracks list (design §4.8, F23, F37) from the display frame the lens filled: its groups by the landed state (R7);
- * Truth's evaluator column and vehicles not in the picture; under View as, the drone's own tracks and their claimers.
+ * The Tracks list (design §4.8, F23, F37) from the display frame the lens filled: its groups by the alert entries at its
+ * tick (`alerts`, C5, C6): Needs attention holds the tracks stale or with an open custody entry, and in Picture and Truth the
+ * unacknowledged losses (F23); Truth's evaluator column and vehicles not in the picture; under View as, the drone's own
+ * tracks and their claimers, and no lost row (its frame numbers nothing, and a loss is the station's knowledge).
  */
-export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<NumberIndex, 'first' | 'identities'>, lens: Lens, viewDrone: number | null, declared: number): ListModel {
+export function trackModel(
+  c: FrameCache,
+  tick: number,
+  hz: number,
+  index: Pick<NumberIndex, 'identities'>,
+  lens: Lens,
+  viewDrone: number | null,
+  declared: number,
+  alerts: { log: AlertLog; acks: ReadonlyMap<string, number> },
+): ListModel {
   const [attention, kept, young, known, absent]: ListRow[][] = [[], [], [], [], []];
   const held = heldInto(new Uint8Array(c.trackCount), c.tracks, c.trackCount, c.links);
   for (let i = 0; i < c.trackCount; i++) {
@@ -122,11 +134,10 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
     const base = { select: { kind: 'track' as const, origin, seq }, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
     // Stale by the one predicate the map, the label and the card read (`trackState.ts`).
     const stale = isStale(age);
-    // The map's own symbol for it: held or not by the same rule, its attention mark by the one rule (Task 6 passes the
-    // custody entry).
-    const icon = { cell: trackCell({ held: isHeld, high, mark: needsMark(isHeld, stale, false) }), ink: age };
     if (lens === 'view') {
       // The drone's own record (F37): its identities, never a station number, which is the ground station's knowledge.
+      // Its frame numbers nothing, so no entry is open: the mark is the map's for unheld or stale (`needsMark`).
+      const icon = { cell: trackCell({ held: isHeld, high, mark: needsMark(isHeld, stale, false) }), ink: age };
       const status = isHeld ? `claimed by ${drones([...holders.custody, ...holders.handover])}` : 'unclaimed';
       known.push({ ...base, key: `own:${origin}.${seq}`, icon, name: ownName({ origin, seq }), status, attention: false, truth: null, number: null, ids: [{ origin, seq }] });
       continue;
@@ -136,22 +147,35 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
     // Short of its slots by the one custody rule (`custodyClass`), as the card and the engine count it: custodians only, so
     // a track only a handover reaches is held, not short (I-1).
     const short = custodyClass(holders, slots) === 'short';
-    const born = index.first.get(number);
-    // Unheld and young by the log's first event naming its number; one the log has numbered nothing yet is young (m-10).
-    const fresh = !isHeld && (number === 0 || (born !== undefined && (tick - born) / hz < ATTENTION_S));
-    const needs = !fresh && (!isHeld || stale || short);
-    // The status says stale on the tick the label and the symbol do; a young track's group still waits for ATTENTION_S.
+    // Its custody entry, open from 10 s below its slots (C5); one the log has numbered nothing yet has none (m-10).
+    const open = number > 0 && custodyOpenAt(alerts.log, number, tick);
+    // Needs attention: an open entry, stale or below its slots for 10 s (F23); unheld under 10 s is Not yet held.
+    const needs = stale || open;
+    const isYoung = !isHeld && !needs;
+    // Unheld since the state began, as the entry's words count it (`custodySince`, the one duration rule; D8).
+    const ep = number > 0 ? custodyAt(alerts.log, number, tick) : null;
+    const since = ep ? custodySince(ep, tick)!.since : tick;
+    // The status says stale on the tick the label and the symbol do.
     const status =
-      !isHeld ? 'unheld'
+      !isHeld ? `unheld ${ageClock((tick - since) / hz)}`
       : stale ? `stale ${ageClock(age)}`
       : short ? `${custody.length} of ${slots} · ${drones(custody)}`
       : custody.length === 0 ? `handing over · ${drones(holders.handover)}`
       : `held · ${drones(custody)}`;
+    // The map's own symbol for it: held or not by the same rule, its attention mark by the map's own rule, an open short
+    // entry's included (`needsMark`), so a short track's row and its symbol agree.
+    const icon = { cell: trackCell({ held: isHeld, high, mark: needsMark(isHeld, stale, open) }), ink: age };
     const truth = lens === 'truth' ? evaluatorOf(c, origin, seq) : null;
     // A track the log has numbered nothing yet (0) is named and keyed by its own identity, never `T000`.
     const row = { ...base, icon, status, attention: needs, truth };
     const named = number > 0 ? { key: `track:${number}`, number, ids: identitiesOf(index, number, origin, seq) } : { key: `track:${origin}.${seq}`, number: null, ids: [{ origin, seq }] };
-    (needs ? attention : fresh ? young : kept).push({ ...row, ...named, name: trackName({ origin, seq }, number) });
+    (needs ? attention : isYoung ? young : kept).push({ ...row, ...named, name: trackName({ origin, seq }, number) });
+  }
+  // In Picture and Truth the unacknowledged losses join Needs attention (F23; design §4.8): the track is gone, so its row
+  // selects nothing and flies to where it was last measured. Under View as none: a loss is the station's knowledge.
+  for (const ep of lens === 'view' ? [] : lostRows(alerts.log, tick, alerts.acks)) {
+    const d = ep.detail as { kind: 'lost'; last: { e: number; n: number } };
+    attention.push({ key: `lost:${ep.number}:${ep.onset}`, select: null, go: { kind: 'point', e: d.last.e, n: d.last.n }, icon: { cell: LOST, ink: 'alert' }, name: numberName(ep.number), mono: true, status: `lost ${ageClock((tick - ep.onset) / hz)}`, attention: true, aside: '', truth: null, number: ep.number, ids: [] });
   }
   for (let v = 0; lens === 'truth' && v < c.vehicleCount; v++) {
     const o = v * VEHICLE_STRIDE;

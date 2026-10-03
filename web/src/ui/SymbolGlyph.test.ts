@@ -51,6 +51,10 @@ test('its ink is a token: a class for friendly and truth, a ramp colour passed i
   expect(drone).toMatch(/^<svg class="glyph friendly"/);
   expect(drone).not.toMatch(/style=/);
   expect(markup(cellOf('ghost'), 'truth')).toMatch(/^<svg class="glyph truth"/);
+  // A lost track's row (M1.5c Task 6): the map's hollow square in the alert token, by class.
+  const lost = markup(cellOf('lost'), 'alert');
+  expect(lost).toMatch(/^<svg class="glyph alert"/);
+  expect(lost).not.toMatch(/style=/);
   // An unheld track: solid (no dash, whatever its age), its triangle in the attention class.
   const track = markup(trackCell({ held: false, high: false, mark: true }), '#e8c547');
   expect(track).toMatch(/^<svg class="glyph" style="color:#e8c547"/);

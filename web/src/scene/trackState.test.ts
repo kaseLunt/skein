@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import type { Lens } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, TerrainHeader } from '../transport/types';
+import { alertLog } from '../ui/alerts';
 import { unheldTracks } from '../ui/hudMath';
 import { type LabelState, collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
@@ -218,7 +219,9 @@ function mapOf(c: FrameCache, st: LabelState = newLabelState(measure), now = 0):
   return out;
 }
 
-const emptyIndex = { first: new Map<number, number>(), identities: new Map() };
+const emptyIndex = { identities: new Map() };
+/** No event in the log: no alert entry is open, so an unheld track is Not yet held (M1.5c Task 6; C5). */
+const noAlerts = () => ({ log: alertLog([], 10), acks: new Map<string, number>() });
 /** The card's store with `f` as the frame shown, in Picture. */
 const storeOf = (f: Frame) => ({ lens: 'picture' as const, viewDrone: null, viewResult: null, curr: f, events: [], coordFormat: 'mgrs' as const, info: null });
 const cellOfRow = (r: ListRow) => ('cell' in r.icon ? r.icon.cell : -1);
@@ -236,9 +239,10 @@ test('one frame, five readers, one answer at the 10 s step: the symbol (ink and 
   expect([39, 40, 41].map((n) => word(n).cell)).toEqual(cells);
   expect([39, 40, 41].map((n) => word(n).line2)).toEqual(['UNHELD', 'STALE 0:10', 'STALE 0:12']);
   // Its list row (status and glyph), its card (chip, glyph and its ink), and the HUD's unheld list (the HUD reads `curr`).
-  const rows = trackModel(c, 3100, 10, emptyIndex, 'picture', null, 3).groups.flatMap((g) => g.rows);
-  expect(rows.map((r) => r.status)).toEqual(['unheld', 'stale 0:10', 'stale 0:12']);
-  expect(rows.map(cellOfRow)).toEqual(cells);
+  // With no event in its log T039 is unheld under 10 s, so Not yet held, below Needs attention (M1.5c Task 6; C5).
+  const rows = trackModel(c, 3100, 10, emptyIndex, 'picture', null, 3, noAlerts()).groups.flatMap((g) => g.rows);
+  expect(rows.map((r) => r.status)).toEqual(['stale 0:10', 'stale 0:12', 'unheld 0:00']);
+  expect(rows.map(cellOfRow)).toEqual([cells[1], cells[2], cells[0]]);
   const cards = [39, 40, 41].map((n) => trackCard({ origin: 1, seq: n }, storeOf(f), session));
   expect(cards.map((x) => x.chips.map((y) => y.text).join(' '))).toEqual(['UNHELD', 'STALE', 'STALE']);
   expect(cards.map((x) => x.glyph!.cell)).toEqual(cells);
@@ -259,7 +263,7 @@ test('inside the 99→100-tick interval every reader agrees with the card on `cu
     for (const t of [0, 0.1, 0.25, 0.5, 0.6, 0.75, 0.9, 1]) {
       const c = shown(prev, curr, t);
       const w = mapOf(c, st, (now += 16)).get('1.40')!;
-      const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
+      const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1, noAlerts()).groups[0].rows[0].status;
       seen.push(w.line2!);
       const where = `${prev.tick} → ${curr.tick} at t = ${t}`;
       expect([w.ink === 'stale', w.cell === trackCell({ held: true, high: false, mark: true }), w.line2!.startsWith('STALE'), status.startsWith('stale')], where).toEqual([stale, stale, stale, stale]);
@@ -276,7 +280,7 @@ test('a measurement that resets the age lands on its frame too: 120 ticks, then 
   for (const t of [0, 0.1, 0.5, 1]) {
     const c = shown(prev, curr, t);
     const w = mapOf(c).get('1.40')!;
-    const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
+    const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1, noAlerts()).groups[0].rows[0].status;
     expect([w.ink, w.cell, w.line2, status], `t = ${t}`).toEqual(['fresh', trackCell({ held: true, high: false, mark: false }), '', 'held · D7']);
   }
 });

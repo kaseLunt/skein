@@ -5,6 +5,7 @@ import { trackCell } from '../scene/symbolGeometry';
 import type { Lens } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneInfo, SimEvent, TerrainHeader } from '../transport/types';
+import { alertLog } from './alerts';
 import { trackModel } from './lists';
 import { type TrackCard, trackCard } from './trackCard';
 import { numberIndex } from './trackNames';
@@ -164,7 +165,8 @@ describe('the track card (design §4.7, F20, F38)', () => {
     const cache = newFrameCache();
     cache.tracks.set(f.tracks);
     Object.assign(cache, { trackCount: f.tracks.length / TRACK_STRIDE, links: f.links });
-    const rows = trackModel(cache, 3000, 10, numberIndex(log), 'picture', null, 5).groups.flatMap((g) => g.rows.map((r) => [g.title, r.name, r.status, r.icon]));
+    // Its own log, with no `CustodyShort` in it, so no entry opens (M1.5c Task 6).
+    const rows = trackModel(cache, 3000, 10, numberIndex(log), 'picture', null, 5, { log: alertLog(log, 10), acks: new Map() }).groups.flatMap((g) => g.rows.map((r) => [g.title, r.name, r.status, r.icon]));
     expect(rows.find(([, name]) => name === 'T010')).toEqual(['Held', 'T010', 'handing over · D11', { cell: c.glyph!.cell, ink: 1.25 }]);
     expect(heldInto(new Uint8Array(5), f.tracks, 5, f.links)[3]).toBe(1);
   });

@@ -280,9 +280,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain).
       'ui/labels.ts': 8,
-      // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), and a drone's in the Drones
-      // list (`D12`, as its label), in the texts above.
-      'ui/lists.ts': 3,
+      // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
+      // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
+      'ui/lists.ts': 4,
       // The track card's Position fact (`mono: true`), a coordinate (above), in every lens.
       'ui/trackCard.ts': 1,
     });

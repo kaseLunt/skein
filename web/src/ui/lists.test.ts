@@ -1,9 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { type FrameCache, newFrameCache } from '../scene/frameCache';
 import { holdersOf } from '../scene/holders';
-import { droneCell, trackCell } from '../scene/symbolGeometry';
+import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
-import type { SimEvent } from '../transport/types';
+import type { SimEvent, SimEventKind } from '../transport/types';
+import { alertLog } from './alerts';
 import { heldTracks, unheldTracks } from './hudMath';
 import { type ListModel, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
 
@@ -31,17 +32,28 @@ function track(origin: number, seq: number, number: number, age: number, slots =
   return r;
 }
 
-const index = { first: new Map([[1, 0], [2, 995], [3, 0], [4, 0], [5, 0]]), identities: new Map() };
+const index = { identities: new Map() };
 const tracks = [track(1, 0, 1, 1), track(1, 1, 2, 0.5), track(2, 0, 3, 3), track(2, 1, 4, 1, 2), track(3, 0, 5, 12)];
 const links = [[5, 1, 0, 0], [6, 2, 1, 0], [7, 3, 0, 0]];
 
+/** The log's custody and age events (as `alerts.test.ts` builds them): the alert derivation reads only their numbers. */
+const T = { origin: 1, seq: 9 };
+const ev = (tick: number, kind: SimEventKind): SimEvent => ({ tick, kind });
+const short = (tick: number, number: number, held: number, slots = 2) => ev(tick, { CustodyShort: { track: T, number, held, slots } });
+const stale = (tick: number, number: number) => ev(tick, { TrackStale: { track: T, number } });
+const drop = (tick: number, number: number) => ev(tick, { TrackDropped: { track: T, number, last_measured: { e: 1270, n: 645, tick: tick - 300 }, neighbor: null } });
+/** The alert log and acknowledgments `trackModel` reads, from `events`. */
+const alerts = (events: SimEvent[] = [], acks = new Map<string, number>()) => ({ log: alertLog(events, 10), acks });
+/** The fixture's log: T003 unheld and T004 short of its two slots since tick 0, and T002 unheld since 995, under 10 s at 1000. */
+const fixtureLog = [short(0, 3, 0), short(0, 4, 1), short(995, 2, 0)];
+
 describe('the Tracks list (design §4.8, F23; R7)', () => {
   test('groups by the landed state: needs attention, held, not yet held; rows by number, with a note for the missing', () => {
-    const m = trackModel(cache(tracks, links), 1000, 10, index, 'picture', null, 7);
+    const m = trackModel(cache(tracks, links), 1000, 10, index, 'picture', null, 7, alerts(fixtureLog));
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)])).toEqual([
-      ['Needs attention', ['T003 unheld 3 s', 'T004 1 of 2 · D6 1 s', 'T005 stale 0:12 12 s']],
+      ['Needs attention', ['T003 unheld 1:40 3 s', 'T004 1 of 2 · D6 1 s', 'T005 stale 0:12 12 s']],
       ['Held', ['T001 held · D5 1 s']],
-      ['Not yet held', ['T002 unheld 0 s']],
+      ['Not yet held', ['T002 unheld 0:00 0 s']],
     ]);
     expect(m.note).toBe('At least 2 declared vehicles have no track');
     expect(m.groups[0].rows[0].select).toEqual({ kind: 'track', origin: 2, seq: 0 });
@@ -49,7 +61,7 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
 
   test("Truth adds the evaluator's column and the vehicles not in the picture, which fly to the ghost (F37)", () => {
     const vehicles = [[10, 20, 0, 0, 1, 0], [30, 40, 0, 0, -1, -1]];
-    const m = trackModel(cache(tracks, links, vehicles), 1000, 10, index, 'truth', null, 7);
+    const m = trackModel(cache(tracks, links, vehicles), 1000, 10, index, 'truth', null, 7, alerts(fixtureLog));
     expect(m.groups.find((g) => g.title === 'Held')!.rows[0].truth).toBe('V1');
     expect(m.groups.find((g) => g.title === 'Needs attention')!.rows[0].truth).toBe('—');
     const absent = m.groups.find((g) => g.title === 'Not in the picture')!.rows[0];
@@ -57,25 +69,25 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
   });
 
   test('the arrows step through the rows that select, clamped at the ends (F3)', () => {
-    const rows = trackModel(cache(tracks, links), 1000, 10, index, 'picture', null, 7).groups.flatMap((g) => g.rows);
+    const rows = trackModel(cache(tracks, links), 1000, 10, index, 'picture', null, 7, alerts(fixtureLog)).groups.flatMap((g) => g.rows);
     expect(stepRows(rows, 'track:2.0', 'ArrowDown')?.name).toBe('T004');
     expect([stepRows(rows, 'track:2.0', 'ArrowUp')?.name, stepRows(rows, null, 'End')?.name, stepRows(rows, null, 'x')]).toEqual(['T003', 'T002', null]);
   });
 
   test("View as lists the drone's own tracks by its own names, and who it knows claims them (F37)", () => {
-    const m = trackModel(cache([track(12, 28, 0, 2)], [[30, 12, 28, 0]]), 1000, 10, index, 'view', 12, 7);
+    const m = trackModel(cache([track(12, 28, 0, 2)], [[30, 12, 28, 0]]), 1000, 10, index, 'view', 12, 7, alerts());
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Known to D12', ['D12·#28 claimed by D30']]]);
     expect(m.note).toBeNull();
   });
 
   test("View as orders the drone's own tracks by origin, then sequence, as numbers: D2 before D12, #3 before #28 (review m-5)", () => {
-    const m = trackModel(cache([track(2, 20, 0, 1), track(12, 3, 0, 1), track(12, 28, 0, 1)]), 1000, 10, index, 'view', 12, 7);
+    const m = trackModel(cache([track(2, 20, 0, 1), track(12, 3, 0, 1), track(12, 28, 0, 1)]), 1000, 10, index, 'view', 12, 7, alerts());
     expect(m.groups[0].rows.map((r) => r.name)).toEqual(['D2·#20', 'D12·#3', 'D12·#28']);
   });
 
   test('a track only a handover reaches is held, as the map and the HUD count it: in Held, named by the drone handing over (review I-1)', () => {
     // T010 (27, 0): D40 hands it over, and no custodian holds it yet (make-before-break: D40 still watches).
-    const m = trackModel(cache([track(27, 0, 10, 1)], [[40, 27, 0, 1]]), 1000, 10, { ...index, first: new Map([[10, 0]]) }, 'picture', null, 1);
+    const m = trackModel(cache([track(27, 0, 10, 1)], [[40, 27, 0, 1]]), 1000, 10, index, 'picture', null, 1, alerts());
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Held', ['T010 handing over · D40']]]);
     const row = m.groups[0].rows[0];
     // Its glyph is the map's: the held frame, with no attention triangle.
@@ -84,35 +96,62 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
 
   test('custodians alone count against the slots: one custodian and a handover of 2 slots is short; a handover alone of 2 slots is held (the engine rule; M1.5b Task 4 review I-1)', () => {
     // T006 (4, 0): D5 holds it and D8 hands it over; T007 (4, 1): only D9 reaches it, handing it over. Both of 2 slots.
+    // The engine logged T006 short from tick 0, so its entry is open at 1000.
     const c = cache([track(4, 0, 6, 1, 2), track(4, 1, 7, 1, 2)], [[5, 4, 0, 0], [8, 4, 0, 1], [9, 4, 1, 1]]);
-    const m = trackModel(c, 1000, 10, { ...index, first: new Map([[6, 0], [7, 0]]) }, 'picture', null, 2);
+    const m = trackModel(c, 1000, 10, index, 'picture', null, 2, alerts([short(0, 6, 1)]));
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([
       ['Needs attention', ['T006 1 of 2 · D5']],
       ['Held', ['T007 handing over · D9']],
     ]);
+    // Its row carries the triangle the map draws for an open short entry (F44): held, fresh, and marked.
+    expect(m.groups[0].rows[0].icon).toEqual({ cell: trackCell({ held: true, high: false, mark: true }), ink: 1 });
+    // Short under 10 s, its entry not yet open: held, unmarked, in Held with its words (C5).
+    const young = trackModel(c, 1000, 10, index, 'picture', null, 2, alerts([short(950, 6, 1)]));
+    expect(young.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Held', ['T006 1 of 2 · D5', 'T007 handing over · D9']]]);
+    expect(young.groups[0].rows[0].icon).toEqual({ cell: trackCell({ held: true, high: false, mark: false }), ink: 1 });
   });
 
   test("the list's held and unheld tracks are the HUD's, on the same frame: one holder rule (review I-1)", () => {
     // The fixture's tracks, a sixth that only a handover reaches, and a link to a track not in the picture.
     const all = [...tracks, track(4, 0, 6, 2)];
     const c = cache(all, [...links, [40, 4, 0, 1], [9, 9, 9, 0]]);
-    const m = trackModel(c, 1000, 10, { ...index, first: new Map([...index.first, [6, 0]]) }, 'picture', null, 7);
+    const m = trackModel(c, 1000, 10, index, 'picture', null, 7, alerts(fixtureLog));
     const rows = m.groups.flatMap((g) => g.rows);
     const frame = { tracks: c.tracks.subarray(0, all.length * TRACK_STRIDE), links: c.links };
     // The list orders its rows by group, the HUD by identity: compared in identity order.
     const unheld = rows
-      .filter((r) => r.status === 'unheld')
+      .filter((r) => r.status.startsWith('unheld '))
       .map((r) => r.select as { origin: number; seq: number })
       .map(({ origin, seq }) => ({ origin, seq }))
       .sort((a, b) => a.origin - b.origin || a.seq - b.seq);
     expect(unheld).toEqual(unheldTracks(frame.tracks, frame.links));
     expect(rows.length - unheld.length).toBe(heldTracks(frame.tracks, frame.links));
-    expect(rows.filter((r) => r.status === 'unheld').length).toBe(2);
+    expect(rows.filter((r) => r.status.startsWith('unheld ')).length).toBe(2);
   });
 
-  test('a track the log has numbered nothing yet, unheld, is not yet held: no first tick says how long (review m-10)', () => {
-    const m = trackModel(cache([track(7, 1, 0, 2)]), 1000, 10, index, 'picture', null, 1);
-    expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Not yet held', ['D7·#1 unheld']]]);
+  test('a track the log has numbered nothing yet, unheld, is not yet held: no entry opens for a track with no number (review m-10)', () => {
+    const m = trackModel(cache([track(7, 1, 0, 2)]), 1000, 10, index, 'picture', null, 1, alerts());
+    expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Not yet held', ['D7·#1 unheld 0:00']]]);
+  });
+
+  test('Needs attention holds the tracks with an open entry and the unacknowledged losses; unheld under 10 s is Not yet held (F23; C5, C6)', () => {
+    // T039 and T040, unheld, 3 s since measured; T041 held by D7, 12 s since measured.
+    const c = cache([track(1, 39, 39, 3), track(1, 40, 40, 3), track(1, 41, 41, 12)], [[7, 1, 41, 0]]);
+    const events = [short(2000, 39, 0), short(2095, 40, 0), stale(2000, 41), drop(2050, 44)];
+    const m = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts(events));
+    expect(m.groups.map((g) => [g.id, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([
+      ['attention', ['T039 unheld 0:10', 'T041 stale 0:12', 'T044 lost 0:05']],
+      ['young', ['T040 unheld 0:00']],
+    ]);
+    // The lost row: the map's hollow square in the alert ink, selecting nothing (the track is gone), flying to where it was
+    // last measured.
+    const lost = m.groups[0].rows[2];
+    expect([lost.key, lost.select, lost.go, lost.icon, lost.attention, lost.number]).toEqual(['lost:44:2050', null, { kind: 'point', e: 1270, n: 645 }, { cell: cellOf('lost'), ink: 'alert' }, true, 44]);
+    const acked = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts(events, new Map([['lost:44:2050#1', 2050]])));
+    expect(acked.groups[0].rows.map((r) => r.name)).toEqual(['T039', 'T041']);
+    // Short, then unheld: the row counts from the fall, as the entry's words do (`custodySince`; D8), not from the entry's start.
+    const fell = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts([short(2000, 39, 1), short(2090, 39, 0)]));
+    expect(fell.groups[0].rows.map((r) => `${r.name} ${r.status}`)).toEqual(['T039 unheld 0:01', 'T041 stale 0:12']);
   });
 });
 

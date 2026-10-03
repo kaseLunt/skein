@@ -4,6 +4,7 @@ import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
 import type { DroneViewResult, TerrainHeader } from '../transport/types';
 import { collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
+import { alertLog } from '../ui/alerts';
 import { trackModel } from '../ui/lists';
 import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
@@ -102,7 +103,7 @@ test("with `isStale` moved to 12 s, every reader of the station's picture follow
   const labels = labelsOf(c);
   expect(NUMBERS.map((n) => labels.get(`1.${n}`))).toEqual(['', '', '', 'STALE 0:12']);
   // The list row's status and glyph, by number (a stale row stands first, in Needs attention).
-  const rows = trackModel(c, 3100, 10, { first: new Map<number, number>(), identities: new Map() }, 'picture', null, 4).groups.flatMap((g) => g.rows);
+  const rows = trackModel(c, 3100, 10, { identities: new Map() }, 'picture', null, 4, { log: alertLog([], 10), acks: new Map() }).groups.flatMap((g) => g.rows);
   const rowOf = (n: number) => rows.find((r) => r.number === n)!;
   expect(NUMBERS.map((n) => rowOf(n).status)).toEqual(['held · D9', 'held · D10', 'held · D11', 'stale 0:12']);
   expect(NUMBERS.map((n) => rowOf(n).icon)).toEqual(cells.map((cell, i) => ({ cell, ink: AGES[i] })));

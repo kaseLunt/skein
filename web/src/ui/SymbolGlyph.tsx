@@ -35,12 +35,13 @@ export function glyphGeometry(cell: number): { viewBox: string; paths: GlyphPath
 /**
  * A map symbol for a list row or a card's header (M7), drawn from the atlas's own shapes (`glyphGeometry`). Strokes keep
  * the atlas's widths at any size (`non-scaling-stroke`), so no line thins under rule 9's 1.5 px. Its ink is a palette
- * token: a class, `friendly` (D2's selector test sees it) or `truth`, or a track's color from the map's own two age inks
- * (`trackColorInto`); the attention mark takes `--attention`. No color is written here (spec §9 rule 1).
+ * token: a class, `friendly` (D2's selector test sees it), `truth`, or `alert` (a lost track's square, M1.5c), or a track's
+ * color from the map's own two age inks (`trackColorInto`); the attention mark takes `--attention`. No color is written
+ * here (spec §9 rule 1).
  */
 export function SymbolGlyph({ cell, ink, size = 20 }: { cell: number; ink: string; size?: 20 | 28 }) {
   const { viewBox, paths } = glyphGeometry(cell);
-  const named = ink === 'friendly' || ink === 'truth';
+  const named = ink === 'friendly' || ink === 'truth' || ink === 'alert';
   return (
     <svg className={named ? `glyph ${ink}` : 'glyph'} style={named ? undefined : { color: ink }} width={size} height={size} viewBox={viewBox} aria-hidden="true">
       {paths.map((p, i) =>

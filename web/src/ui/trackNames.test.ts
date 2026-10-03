@@ -1,8 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import type { SimEvent } from '../transport/types';
-import { droneCardNames, namesOf, numberIndex, numberName, originText, ownName, trackName } from './trackNames';
+import { droneCardNames, lensName, namesOf, numberIndex, numberName, originText, ownName, trackName } from './trackNames';
 
 describe('track names (F38)', () => {
+  test('one lens-aware namer: the station number in Picture and Truth, the identity where there is none, the identity alone under View as (D2)', () => {
+    const id = { origin: 12, seq: 3 };
+    expect([lensName(false)(id, 39), lensName(false)(id, 0), lensName(false)(id, null), lensName(true)(id, 39)]).toEqual(['T039', 'D12·#3', 'D12·#3', 'D12·#3']);
+    // Made once: the timeline, the notices and the alert queue call it per name, and it allocates nothing.
+    expect([lensName(false) === lensName(false), lensName(true) === lensName(true)]).toEqual([true, true]);
+  });
+
   test("a station number is T and at least three digits; a node's own identity never takes a T", () => {
     expect([numberName(7), numberName(39), numberName(1204)]).toEqual(['T007', 'T039', 'T1204']);
     expect([ownName({ origin: 12, seq: 26 }), ownName({ origin: 0, seq: 5 })]).toEqual(['D12·#26', 'GS·#5']);

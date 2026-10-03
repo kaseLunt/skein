@@ -74,6 +74,9 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // its tooltip read them; the canvas never. `setSession` sets both with the session, which is drawn.
   'epochMs',
   'epochIgnored',
+  // The alert queue's frame, the latest that was no preview (M1.5c Task 6; notes §3.2): it changes with `curr`, which is
+  // drawn; the queue and M2a's comms rows read it, the canvas never.
+  'landedFrame',
 ]);
 
 /**

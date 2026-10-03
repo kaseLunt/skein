@@ -427,7 +427,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
   function lists(lens: Lens, viewResult: DroneViewResult | null, readAs: Lens = lens, edit?: (f: Frame) => Frame): ListModel[] {
     const viewDrone = lens === 'view' ? 2 : null;
     const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
-    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame() };
+    const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame(), acks: new Map<string, number>() };
     return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
@@ -436,6 +436,8 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     const [tracks, drones, areas] = lists('view', heard);
     // No sentinel, no station number (a T name) and no vehicle (a V) in any field of any row.
     expect(JSON.stringify([tracks, drones, areas])).not.toMatch(/123456|65432|98765|777|778|\bT\d{3}|"V\d/);
+    // No lost row: the log's drop of 778.1 is the station's knowledge, whatever its words (M1.5c Task 6; the Lenses rule).
+    expect(JSON.stringify(tracks)).not.toMatch(/"status":"lost /);
     // What they hold instead. Its own tracks by its own names, and who it knows claims them. Itself alone, at its
     // navigation solution, holding its own track by its own name: no teammate, whose place is the station's. No guard,
     // its own in the log included: the engine logs a guard from the world's kinematics, and the drone's query holds none
@@ -454,6 +456,8 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     expect(text).toMatch(/"status":"guard 0 s ago · /);
     expect(text).toMatch(/777 station log/);
     expect(text).toMatch(/778 pending/);
+    // The log's drop of 778.1 at tick 94, unacknowledged: a lost row in Needs attention, 6 ticks on (M1.5c Task 6).
+    expect(text).toMatch(/"name":"T778","mono":true,"status":"lost 0:00"/);
   });
 
   test("under Picture the display frame holds no truth for a row to show, and poisoned truth changes no row; Truth's does (a positive control)", () => {

@@ -51,7 +51,7 @@ describe('the store', () => {
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
     useStore.setState({ horizon: 0, toast: null, jumpNote: null, keysOpen: false });
     useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
-    useStore.setState({ landed: null, seekTo: null, seekSince: null });
+    useStore.setState({ landed: null, seekTo: null, seekSince: null, landedFrame: null, acks: new Map() });
   });
 
   test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
@@ -526,6 +526,41 @@ describe('the store', () => {
     expect(useStore.getState().nisSamples).toEqual([0.5]);
     s.select({ kind: 'drone', id: 6 });
     expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
+  });
+
+  test('acknowledgments survive seeks; a branch clears those whose onset lies after it; acknowledging twice changes nothing (notes §3.2)', () => {
+    onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
+    const s = useStore.getState();
+    s.ackAlert('lost:41:400#1', 400);
+    s.ackAlert('custody:39:100#1', 200);
+    const once = useStore.getState().acks;
+    s.ackAlert('lost:41:400#1', 400);
+    expect(useStore.getState().acks).toBe(once);
+    // A seek, its preview and the frame it lands on keep them all: an acknowledgment holds across the seek.
+    void s.seek(100);
+    s.receiveFrame(frame(300, [], 0, true), 1);
+    s.receiveFrame(frame(100, [], 0, false), 2);
+    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400#1', 'custody:39:100#1']);
+    s.resetEvents([], 300);
+    expect([...useStore.getState().acks.keys()]).toEqual(['custody:39:100#1']);
+    // A branch that removes none keeps the map itself, so it draws nothing for it; a new session starts with none.
+    const kept = useStore.getState().acks;
+    s.resetEvents([], 250);
+    expect(useStore.getState().acks).toBe(kept);
+    s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
+    expect(useStore.getState().acks.size).toBe(0);
+  });
+
+  test('the landed frame is the latest frame that was no preview: a seek’s previews leave it; a new session drops it', () => {
+    onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
+    const s = useStore.getState();
+    s.receiveFrame(frame(500, [], 1, false), 1);
+    s.receiveFrame(frame(900, [], 0, true), 2);
+    expect(useStore.getState().landedFrame?.tick).toBe(500);
+    s.receiveFrame(frame(900, [], 0, false), 3);
+    expect(useStore.getState().landedFrame?.tick).toBe(900);
+    s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
+    expect(useStore.getState().landedFrame).toBeNull();
   });
 });
 
