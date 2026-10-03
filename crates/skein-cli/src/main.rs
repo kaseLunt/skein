@@ -686,19 +686,20 @@ mod tests {
 
     #[test]
     fn check_mast_fails_the_command_when_the_gate_fails() {
-        // Far Valleys with the mast raised at 60 s and the run ending a second after the gate's bound, as `mast`'s
-        // tests cut it: the team, silent since about 25 s, is heard within the bound.
+        // Far Valleys with the mast raised at 60 s and the run lasting 40 s past it, as `mast`'s tests cut it: the team,
+        // silent since about 25 s, is heard within the bound.
         let dir = Scratch::new("skein-cli-mast");
         let mut json = far_valleys_json();
         json["mast"]["up_at_s"] = 60.0.into();
-        json["duration_s"] = 66.0.into();
+        json["duration_s"] = 100.0.into();
         let scenario = dir.0.join("far-valleys.json");
         std::fs::write(&scenario, json.to_string()).unwrap();
         let path = scenario.to_str().unwrap();
         let check = || cli(&args(&["check-mast", "--scenario", path, "--seeds", "1"]));
         assert!(check().is_ok());
-        // Drone 6 cut from every node for the whole run is never heard: the gate fails, and the command with it.
-        json["link_cuts"] = serde_json::json!([{ "nodes": [6], "from_s": 0.0, "to_s": 67.0 }]);
+        // Drone 6 cut from every node until 8 s after the raise is not heard within the bound: the gate fails, and the
+        // command with it.
+        json["link_cuts"] = serde_json::json!([{ "nodes": [6], "from_s": 0.0, "to_s": 68.0 }]);
         std::fs::write(&scenario, json.to_string()).unwrap();
         let err = check().unwrap_err();
         assert!(

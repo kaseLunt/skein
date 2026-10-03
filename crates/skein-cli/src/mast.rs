@@ -15,11 +15,11 @@ use std::sync::Arc;
 pub const MAST_BOUND_S: f64 = 5.0;
 /// Silent drones in display groups of two or more the tick before the raise, at least (all 6 are out; OD38).
 pub const MAST_MIN_OUT: u32 = 3;
-/// After the raise, mesh contact with the mast exceeds the `--mast off` arm's by at least this much; never
-/// loosened. Measured from the raise to the end, 0.998 against 0.0 on seeds 1 to 20
-/// (`docs/perf/m2a-ui/check-mast.json`); the floor was sized from the whole run's mesh contact, 0.52 against
-/// about 0.025 on seeds 1 to 3.
-pub const MAST_MIN_GAIN: f64 = 0.3;
+/// The mesh contact the mast adds after the raise, at least: the share of drone-ticks the station hears from
+/// the raise to the end with the mast, less the `--mast off` arm's over the same ticks. Measured 0.998 against
+/// 0.0 on seeds 1 to 20 (`docs/perf/m2a-ui/check-mast.json`), a figure set by the heartbeat and link-refresh
+/// timing rather than the seed; 0.9 keeps clear of it and still fails a slower recovery. Never loosened.
+pub const MAST_MIN_GAIN: f64 = 0.9;
 
 #[derive(Debug, Serialize)]
 pub struct MastCheck {
@@ -296,11 +296,12 @@ mod tests {
     }
 
     /// Far Valleys with the mast raised at 60 s, once the team has been silent for about half a minute, and the run
-    /// ending a second after the gate's bound: the gate's shape in two arms of 660 ticks.
+    /// lasting 40 s past it, so the second the team takes to be heard costs the gain little (0.986): the gate's shape in
+    /// two arms of 1,000 ticks.
     fn far_valleys_raised_at_60() -> ScenarioBundle {
         let mut b = (*far_valleys()).clone();
         b.scenario.mast.as_mut().unwrap().up_at_s = 60.0;
-        b.scenario.duration_s = 60.0 + MAST_BOUND_S + 1.0;
+        b.scenario.duration_s = 100.0;
         b
     }
 
@@ -310,21 +311,26 @@ mod tests {
         let written = far_valleys_raised_at_60();
         let c = check_mast(&Arc::new(written.clone()), 1).unwrap();
         assert!(c.passed, "{c:?}");
-        // Drone 6 cut from every node for the whole run: the station never hears it, so CONTACT has no row for it and
-        // no display group holds it. A gate that read who it waits for, and who is still out, from CONTACT's silent
-        // rows would wait only for the five it heard and pass; through the station's contact rule it waits for drone 6
-        // too, which is never heard.
+        // Drone 6 cut from every node until 8 s after the raise: the station has never heard it by the raise, nor at
+        // the bound, so CONTACT has no row for it then and no display group holds it. Heard from then on, it leaves
+        // the gain above the floor. A gate that read who it waits for, and who is still out, from CONTACT's silent rows
+        // would wait only for the five it heard, count none out, and pass; through the station's contact rule it waits
+        // for drone 6 too, and fails on those two counts alone.
         let mut cut = written;
         cut.scenario.link_cuts = vec![LinkCut {
             nodes: vec![6],
             from_s: 0.0,
-            to_s: cut.scenario.duration_s + 1.0,
+            to_s: 68.0,
         }];
         cut.validate().unwrap();
         let c = check_mast(&Arc::new(cut), 1).unwrap();
         let s = &c.seeds[0];
         assert_eq!(s.out_before, 5, "the groups are CONTACT's: {s:?}");
-        assert_eq!((s.heard_after_s, s.out_after), (None, 1), "{s:?}");
+        assert!(
+            s.heard_after_s.is_some_and(|h| h > MAST_BOUND_S) && s.out_after == 1,
+            "{s:?}"
+        );
+        assert!(s.mesh_after_off + MAST_MIN_GAIN <= s.mesh_after_up, "{s:?}");
         assert!(!c.passed);
     }
 
@@ -369,30 +375,35 @@ mod tests {
 
     #[test]
     fn a_seed_passes_only_inside_every_bound() {
-        // Every figure at its bound, in the spec's numbers: 3 out in a group, heard within 5 s, a gain of 0.3.
+        // Every figure at its bound, in the gate's numbers: 3 out in a group, heard within 5 s, a gain of 0.9.
         let at_bounds = || SeedMast {
             seed: 1,
             out_before: 3,
             groups_before: 1,
             heard_after_s: Some(5.0),
             out_after: 0,
-            mesh_after_up: 0.3,
+            mesh_after_up: 0.9,
             mesh_after_off: 0.0,
-            groups_after: vec![[0.3, 0.0]],
+            groups_after: vec![[0.9, 0.0]],
         };
         assert!(at_bounds().passes());
-        let fails = |past: fn(&mut SeedMast)| {
+        let with = |change: fn(&mut SeedMast)| {
             let mut s = at_bounds();
-            past(&mut s);
-            !s.passes()
+            change(&mut s);
+            s.passes()
         };
-        assert!(fails(|s| s.out_before = 2));
-        assert!(fails(|s| s.groups_before = 0));
-        assert!(fails(|s| s.heard_after_s = Some(5.1)));
-        assert!(fails(|s| s.heard_after_s = None));
-        assert!(fails(|s| s.out_after = 1));
-        assert!(fails(|s| s.mesh_after_up = 0.29));
-        assert!(fails(|s| s.mesh_after_off = 0.01));
+        assert!(!with(|s| s.out_before = 2));
+        assert!(!with(|s| s.groups_before = 0));
+        assert!(!with(|s| s.heard_after_s = Some(5.1)));
+        assert!(!with(|s| s.heard_after_s = None));
+        assert!(!with(|s| s.out_after = 1));
+        assert!(!with(|s| s.mesh_after_up = 0.89));
+        assert!(!with(|s| s.mesh_after_off = 0.01));
+        // A gain of 0.95 passes and one of 0.85 fails, with the mast-off arm silent or not.
+        assert!(with(|s| s.mesh_after_up = 0.95));
+        assert!(!with(|s| s.mesh_after_up = 0.85));
+        assert!(with(|s| (s.mesh_after_up, s.mesh_after_off) = (1.0, 0.05)));
+        assert!(!with(|s| (s.mesh_after_up, s.mesh_after_off) = (1.0, 0.15)));
     }
 
     #[test]
