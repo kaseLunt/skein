@@ -1,0 +1,64 @@
+{
+  "scenario": "Far Valleys — Valley of Fire, NV",
+  "station": {
+    "e": 5115.0,
+    "n": 5115.0
+  },
+  "antenna_m": [
+    2.0,
+    90.0
+  ],
+  "cell_m": 100.0,
+  "cols": 102,
+  "rows": 102,
+  "layers": [
+    {
+      "agl_m": 150.0,
+      "base_share": 0.4931757016532103,
+      "mast_share": 0.817281814686659,
+      "gain_share": 0.32410611303344866,
+      "base_db": [],
+      "mast_db": []
+    },
+    {
+      "agl_m": 250.0,
+      "base_share": 0.5359477124183006,
+      "mast_share": 0.9036908881199539,
+      "gain_share": 0.3677431757016532,
+      "base_db": [],
+      "mast_db": []
+    },
+    {
+      "agl_m": 350.0,
+      "base_share": 0.5675701653210303,
+      "mast_share": 0.9406958861976163,
+      "gain_share": 0.3731257208765859,
+      "base_db": [],
+      "mast_db": []
+    }
+  ],
+  "areas": [
+    {
+      "area": "Far valley",
+      "agl_m": 150.0,
+      "cells": 256,
+      "base_share": 0.0,
+      "mast_share": 1.0
+    },
+    {
+      "area": "Far valley",
+      "agl_m": 250.0,
+      "cells": 256,
+      "base_share": 0.0,
+      "mast_share": 1.0
+    },
+    {
+      "area": "Far valley",
+      "agl_m": 350.0,
+      "cells": 256,
+      "base_share": 0.0,
+      "mast_share": 1.0
+    }
+  ],
+  "pairs": []
+}

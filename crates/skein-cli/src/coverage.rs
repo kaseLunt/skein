@@ -384,4 +384,120 @@ mod tests {
             assert_eq!((p.linked_share * 625.0).round() as usize, linked, "{p:?}");
         }
     }
+
+    /// Far Valleys (OD38: M2 §3.3's sparse team, the design's F3), designed from this map:
+    /// docs/perf/m2a-ui/far-valleys-design.md.
+    fn far_valleys() -> ScenarioBundle {
+        load_bundle(Path::new("../../scenarios/far-valleys.json")).unwrap()
+    }
+
+    /// The distance from `p` to the nearest edge of `a`'s polygon, m.
+    fn to_edge(a: &MissionArea, p: Vec2) -> f64 {
+        let n = a.polygon.len();
+        (0..n)
+            .map(|i| {
+                let (u, v) = (a.polygon[i], a.polygon[(i + 1) % n]);
+                let d = v - u;
+                let f = ((p - u).dot(d) / d.dot(d)).clamp(0.0, 1.0);
+                (p - (u + d * f)).norm()
+            })
+            .fold(f64::INFINITY, f64::min)
+    }
+
+    #[test]
+    fn far_valleys_keeps_its_design_rule_at_every_altitude_it_flies() {
+        let b = far_valleys();
+        let (sc, r) = (&b.scenario, &b.scenario.radio);
+        let h = reach_margin_db(r);
+        let m = coverage_map(&b, true, h);
+        // Its station's reach with h to spare, as the design record prints it (to the printed digit, ±0.05 points).
+        let printed = [
+            (150.0, 49.3, 81.7),
+            (250.0, 53.6, 90.4),
+            (350.0, 56.8, 94.1),
+        ];
+        assert_eq!(m.layers.len(), printed.len());
+        for ((agl, base, mast), l) in printed.into_iter().zip(&m.layers) {
+            let near = |share: f64, pct: f64| (100.0 * share - pct).abs() <= 0.05;
+            assert!(
+                l.agl_m == agl && near(l.base_share, base) && near(l.mast_share, mast),
+                "{l:?}"
+            );
+        }
+        assert_eq!(sc.areas.len(), 1, "the far team's valley alone (F3)");
+        let far = &sc.areas[0];
+        assert_eq!(far.name, "Far valley");
+        // R1 and R2 as the rule writes them, then cell by cell at both readings: no cell's 2 m link comes within h of
+        // closing, so a link up at launch cannot hold into the valley, and every cell closes with h to spare at 90 m.
+        assert!(
+            m.areas
+                .iter()
+                .all(|a| a.base_share <= 0.10 && a.mast_share >= 0.95),
+            "{:?}",
+            m.areas
+        );
+        let (cols, _, grid) = cell_centers(&b);
+        let inside: Vec<usize> = (0..grid.len()).filter(|&k| far.contains(grid[k])).collect();
+        assert_eq!(inside.len(), 256, "a 1.6 km square");
+        for l in &m.layers {
+            let (base, mast) = (
+                |k: usize| f64::from(l.base_db[k]),
+                |k: usize| f64::from(l.mast_db[k]),
+            );
+            assert!(
+                inside.iter().all(|&k| base(k) < -h && mast(k) >= h),
+                "{} m",
+                l.agl_m
+            );
+        }
+        // R5: the vehicles start on roads inside the valley.
+        let edges = &sc.vehicles.start_edges;
+        assert!(
+            !edges.is_empty()
+                && edges
+                    .iter()
+                    .all(|&e| b.roads.edge(e).points().iter().all(|&p| far.contains(p)))
+        );
+        // R6: one group, launched outside the valley and within 1.5 km of it, from a cell whose 2 m link closes with h
+        // to spare at the search altitude.
+        assert_eq!(sc.fleet.groups().len(), 1);
+        let c = sc.fleet.groups()[0].launch_center;
+        assert!(!far.contains(c) && to_edge(far, c) <= 1500.0, "{c:?}");
+        let search = m
+            .layers
+            .iter()
+            .find(|l| l.agl_m == sc.drone.search_agl)
+            .unwrap();
+        let cell =
+            (c.n / COVERAGE_CELL_M) as usize * cols as usize + (c.e / COVERAGE_CELL_M) as usize;
+        assert!((grid[cell] - c).norm() < COVERAGE_CELL_M && f64::from(search.base_db[cell]) >= h);
+    }
+
+    #[test]
+    fn far_valleys_team_is_heard_at_launch_then_falls_silent_in_one_group() {
+        use skein_engine::frame::CONTACT_STRIDE;
+        use skein_engine::sim::Sim;
+        // R6 in the engine: the station hears all six within 2 s of launch and none a minute in, all in one display
+        // group (the design record's timeline: the last falls silent by 27 s on seeds 1–3).
+        let mut sim = Sim::new(std::sync::Arc::new(far_valleys()), 1);
+        let heard = |sim: &Sim| sim.station_contact().filter(|c| c.heard).count();
+        let to = |sim: &mut Sim, s: u64| {
+            while sim.tick() < s * u64::from(skein_engine::TICK_HZ) {
+                sim.step();
+            }
+        };
+        to(&mut sim, 2);
+        assert_eq!(heard(&sim), 6);
+        to(&mut sim, 60);
+        assert_eq!(heard(&sim), 0);
+        let mut contact = Vec::new();
+        sim.write_contact(&mut contact);
+        let rows: Vec<&[f32]> = contact.chunks(CONTACT_STRIDE).collect();
+        assert_eq!(rows.len(), 6);
+        assert!(
+            rows.iter()
+                .all(|row| row[1] == 1.0 && row[6] > 0.0 && row[6] == rows[0][6]),
+            "{rows:?}"
+        );
+    }
 }

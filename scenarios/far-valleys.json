@@ -1,0 +1,63 @@
+{
+  "format": "skein-scenario-v1",
+  "name": "Far Valleys — Valley of Fire, NV",
+  "terrain": "tiles/valley-of-fire/tile.json",
+  "roads": "tiles/valley-of-fire/roads.json",
+  "duration_s": 960,
+  "ground_station": {
+    "e": 5115,
+    "n": 5115
+  },
+  "fleet": {
+    "count": 6,
+    "launch_center": {
+      "e": 9250,
+      "n": 7250
+    },
+    "launch_radius": 150,
+    "policy": "custody"
+  },
+  "vehicles": {
+    "count": 6,
+    "start_edges": [
+      1,
+      31
+    ]
+  },
+  "patrol": {
+    "center": {
+      "e": 5115,
+      "n": 5115
+    },
+    "radius": 4500
+  },
+  "areas": [
+    {
+      "name": "Far valley",
+      "priority": 1,
+      "polygon": [
+        {
+          "e": 8400,
+          "n": 8400
+        },
+        {
+          "e": 10000,
+          "n": 8400
+        },
+        {
+          "e": 10000,
+          "n": 10000
+        },
+        {
+          "e": 8400,
+          "n": 10000
+        }
+      ]
+    }
+  ],
+  "channel": "radio",
+  "mast": {
+    "height_m": 90,
+    "up_at_s": 481
+  }
+}
