@@ -142,18 +142,21 @@ export function AlertsPanel() {
   const seen = useRef<{ keys: Set<string>; seeks: number } | null>(null);
   const [pulsing, setPulsing] = useState<ReadonlySet<string>>(() => new Set());
   const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  /** Rows `keys` pulse once, for the whole `PULSE_MS`: a row the run played into, or one a jump brought into view. */
+  const pulse = (keys: string[]) => {
+    setPulsing((p) => new Set([...p, ...keys]));
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      setPulsing((p) => new Set([...p].filter((k) => !keys.includes(k))));
+    }, PULSE_MS);
+    timers.current.add(t);
+  };
   useEffect(() => {
     const was = seen.current;
     seen.current = { keys: new Set([...sample.view.active, ...sample.view.earlier].map((e) => e.key)), seeks: sample.seeks };
     if (was === null || was.seeks !== sample.seeks) return;
     const fresh = sample.view.active.filter((e) => !was.keys.has(e.key)).map((e) => e.key);
-    if (fresh.length === 0) return;
-    setPulsing((p) => new Set([...p, ...fresh]));
-    const t = setTimeout(() => {
-      timers.current.delete(t);
-      setPulsing((p) => new Set([...p].filter((k) => !fresh.includes(k))));
-    }, PULSE_MS);
-    timers.current.add(t);
+    if (fresh.length > 0) pulse(fresh);
   }, [sample]);
   useEffect(() => {
     const pending = timers.current;
@@ -197,13 +200,16 @@ export function AlertsPanel() {
     const row = body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(f.key)}"]`);
     (row?.querySelector<HTMLElement>(`[data-role="${f.role}"]`) ?? head.current)?.focus();
   }, [view]);
-  // A lost mark clicked or a drop jumped to (C7, C16): its row in view and its time focused, then the request cleared.
+  // A lost mark clicked or the red toast's Go to (C7): its row in view and its time focused. A drop jumped to (C16): its row
+  // in view and marked with the row's pulse, the focus left on the mark or button pressed (F34; the controller's ruling on
+  // Task 10 review I-2). Then the request cleared.
   useEffect(() => {
     if (focusKey === null) return;
     const row = body.current?.querySelector<HTMLElement>(`[data-key="${CSS.escape(focusKey)}"]`);
     if (!row) return;
     row.scrollIntoView({ block: 'nearest' });
-    row.querySelector<HTMLElement>('.alert-time')?.focus();
+    if (useStore.getState().alertFocusTakes) row.querySelector<HTMLElement>('.alert-time')?.focus();
+    else pulse([focusKey]);
     useStore.getState().focusAlert(null);
   }, [focusKey, view]);
   const empty = view.active.length + view.earlier.length === 0;

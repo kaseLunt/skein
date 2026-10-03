@@ -1,5 +1,7 @@
 import { describe as group, expect, test } from 'vitest';
+import { COLORS } from '../scene/palette';
 import type { SimEvent } from '../transport/types';
+import { MARK_INK } from './EventStrip';
 import { numberIndex } from './trackNames';
 import {
   LANES,
@@ -62,6 +64,10 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     expect(Object.keys(LANE_NAMES)).toEqual([...LANES]);
   });
 
+  test("each mark's ink is its meaning: a loss alone in the red, a likely duplicate in the muted ink, orders in the operator's intent (design §4.3; Task 10 review R1, R2)", () => {
+    expect(MARK_INK).toEqual({ detection: COLORS.trackFresh, handoff: COLORS.friendly, drop: COLORS.alert, duplicate: COLORS.boundary, input: COLORS.intent });
+  });
+
   test('each mark has its lane: a loss is a drop, a likely duplicate its own mark; the strip folds to one lane on a short screen (F32; C10)', () => {
     const drop = (neighbor: { number: number; distance_m: number } | null): SimEvent => ({ tick: 400, kind: { TrackDropped: { track: { origin: 1, seq: 1 }, number: 41, last_measured: { e: 0, n: 0, tick: 100 }, neighbor } } });
     expect([markOf(drop(null)), markOf(drop({ number: 39, distance_m: 40 }))]).toEqual(['drop', 'duplicate']);
@@ -75,11 +81,17 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
       { top: 1, height: 6, width: 6 },
       { top: 2, height: 8, width: null },
     ]);
-    expect([laneBox('detection', 3, 28), laneBox('duplicate', 3, 28), laneBox('input', 3, 28), laneBox('drop', 1, 12)]).toEqual([
-      { top: 0, height: 8, width: null },
+    expect([laneBox('detection', 3, 28), laneBox('input', 3, 28), laneBox('drop', 1, 12)]).toEqual([
       { top: 0, height: 8, width: null },
       { top: 20, height: 8, width: null },
       { top: 3, height: 6, width: 6 },
+    ]);
+    // A likely duplicate's tick: half a lane, centered, in its lane and folded alike, so the folded strip tells it from an
+    // order's full tick by its form, not by two close inks alone (spec §9 rule 1; Task 10 review m-2).
+    expect([laneBox('duplicate', 3, 28), laneBox('duplicate', 1, 12), laneBox('input', 1, 12)]).toEqual([
+      { top: 2, height: 4, width: null },
+      { top: 4, height: 4, width: null },
+      { top: 2, height: 8, width: null },
     ]);
     // The lane under a pointer: y 0–8 Tracks, 10–18 Custody, 20–28 Orders, the 2 px gaps none; one lane holds everything.
     expect([laneAt(4, 3, 28), laneAt(9, 3, 28), laneAt(14, 3, 28), laneAt(27, 3, 28), laneAt(6, 1, 12)]).toEqual(['tracks', null, 'custody', 'orders', null]);
@@ -120,7 +132,30 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
     expect(jumpTarget([duplicate], 400)).toMatchObject({ select: null, alert: null, frame: null });
     // The first marked event decides: a loss after a confirmation at the tick selects the track and opens nothing.
     const confirmed: SimEvent = { tick: 400, kind: { TrackConfirmed: { track: { origin: 2, seq: 7 }, number: 40 } } };
-    expect(jumpTarget([confirmed, lost], 400)).toEqual({ select: { kind: 'track', origin: 2, seq: 7 }, drones: [], alert: null, frame: null });
+    expect(jumpTarget([confirmed, lost], 400)).toEqual({ select: { kind: 'track', origin: 2, seq: 7 }, drones: [], alert: null, frame: null, order: null });
+    // An area input names its own input, by which the jump finds its order card (C16; Task 10 review m-4).
+    expect(jumpTarget([area], 500).order).toEqual((area.kind as { OperatorInput: object }).OperatorInput);
+  });
+
+  test("a click on a lane's mark acts on that lane's first mark at the tick, and names it first (Task 10 review m-3)", () => {
+    const t = 400;
+    const confirmed: SimEvent = { tick: t, kind: { TrackConfirmed: { track: { origin: 2, seq: 7 }, number: 40 } } };
+    const handoff: SimEvent = { tick: t, kind: { Custody: { drone: 6, track: { origin: 8, seq: 1 }, from: 4, number: 44 } } };
+    const lost: SimEvent = { tick: t, kind: { TrackDropped: { track: { origin: 1, seq: 1 }, number: 41, last_measured: { e: 1270, n: 645, tick: 100 }, neighbor: null } } };
+    const log = [confirmed, handoff, lost];
+    // The Custody lane: the handoff's track, and still every drone the tick's handoffs name.
+    expect(jumpTarget(log, t, 'custody')).toEqual({ select: { kind: 'track', origin: 8, seq: 1 }, drones: [6, 4], alert: null, frame: null, order: null });
+    // The Tracks lane, and no lane: the tick's first mark, the confirmation; a loss behind it opens nothing.
+    expect([jumpTarget(log, t, 'tracks'), jumpTarget(log, t)]).toEqual([jumpTarget(log, t, null), jumpTarget(log, t, null)]);
+    expect(jumpTarget(log, t).select).toEqual({ kind: 'track', origin: 2, seq: 7 });
+    // A loss first in its lane opens its entry when that lane's mark is clicked, and not for a handoff's.
+    expect([jumpTarget([handoff, lost], t, 'tracks').alert, jumpTarget([handoff, lost], t, 'custody').alert, jumpTarget([handoff, lost], t).alert]).toEqual(['lost:41:400', null, null]);
+    // The notice names the clicked lane's mark first; a lane with no mark at the tick names the tick's first.
+    expect([jumpNotice(log, t, 10, STALE_S, false, 'custody'), jumpNotice(log, t, 10, STALE_S), jumpNotice(log, t, 10, STALE_S, false, 'orders')]).toEqual([
+      'Jumped to T+00:40 · D4 → D6 · T044 (and 2 more)',
+      'Jumped to T+00:40 · T040 confirmed (and 2 more)',
+      'Jumped to T+00:40 · T040 confirmed (and 2 more)',
+    ]);
   });
 
   test('an appended run of events with no mark needs no redraw of the strip', () => {
@@ -250,17 +285,18 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
       drones: [7, 4, 9, 2],
       alert: null,
       frame: null,
+      order: null,
     });
     expect(jumpTarget([at({ Custody: { drone: 7, track: t, from: 4, number: null } })], 500).select).toEqual({ kind: 'drone', id: 7 });
-    expect(jumpTarget([at({ TrackConfirmed: { track: t, number: 39 } })], 500)).toEqual({ select: { kind: 'track', origin: 12, seq: 3 }, drones: [], alert: null, frame: null });
+    expect(jumpTarget([at({ TrackConfirmed: { track: t, number: 39 } })], 500)).toEqual({ select: { kind: 'track', origin: 12, seq: 3 }, drones: [], alert: null, frame: null, order: null });
     expect(jumpTarget([at({ TrackDropped: { track: t, number: 39, last_measured: { e: 0, n: 0, tick: 200 }, neighbor: null } })], 500).select).toBeNull();
   });
 
   test('a priority input selects its track, an area input nothing; only the marked events at the tick count, each drone named once', () => {
     const t = { origin: 5, seq: 1 };
-    expect(jumpTarget(events, 1000)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [], alert: null, frame: null });
+    expect(jumpTarget(events, 1000)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [], alert: null, frame: null, order: null });
     const area: SimEvent = { tick: 30, kind: { OperatorInput: { AddWatchArea: { name: 'Ford', priority: 2, polygon: [] } } } };
-    expect(jumpTarget([area], 30)).toEqual({ select: null, drones: [], alert: null, frame: null });
+    expect(jumpTarget([area], 30)).toEqual({ select: null, drones: [], alert: null, frame: null, order: null });
     // A drone's first custody is no mark (no handoff): it neither selects nor names. The same drone twice is named once.
     const log: SimEvent[] = [
       { tick: 70, kind: { Custody: { drone: 2, track: t, from: null, number: 41 } } },
@@ -268,8 +304,8 @@ group('a jump to an event (F34, R13; cold visitor #7)', () => {
       { tick: 70, kind: { Custody: { drone: 2, track: { origin: 6, seq: 1 }, from: 8, number: 42 } } },
       { tick: 71, kind: { Custody: { drone: 3, track: t, from: 8, number: 41 } } },
     ];
-    expect(jumpTarget(log, 70)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [8, 2], alert: null, frame: null });
-    expect(jumpTarget(log, 69)).toEqual({ select: null, drones: [], alert: null, frame: null });
+    expect(jumpTarget(log, 70)).toEqual({ select: { kind: 'track', origin: 5, seq: 1 }, drones: [8, 2], alert: null, frame: null, order: null });
+    expect(jumpTarget(log, 69)).toEqual({ select: null, drones: [], alert: null, frame: null, order: null });
   });
 
   test('under View as it selects only what the viewed drone knows: a track its own picture holds, or the drone itself (design §5)', () => {

@@ -1,6 +1,6 @@
 import { type FlyGoal, boxOf } from '../scene/flight';
 import type { Selection } from '../state/store';
-import type { DroneView, SimEvent } from '../transport/types';
+import type { DroneView, OperatorInput, SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { type NumberAt, lensName, numberIndex, numberName, ownName, trackName } from './trackNames';
 
@@ -39,6 +39,11 @@ export const LANE_NAMES: Readonly<Record<Lane, string>> = {
 export const LANE_PX = 8;
 export const LANE_GAP_PX = 2;
 export const DROP_PX = 6;
+/**
+ * A likely duplicate's tick, CSS px: half a lane, centered. Folded, it shares the one lane with an order's full tick in an
+ * ink close to its own (ΔE 13.6), so its form tells it apart, not its color alone (spec §9 rule 1; Task 10 review m-2).
+ */
+export const DUPLICATE_PX = LANE_PX / 2;
 /** The strip folded to one lane on a short screen (C10), CSS px: M1's strip, its one lane centered in it. */
 export const FOLDED_PX = 12;
 
@@ -55,7 +60,9 @@ export function stripHeightPx(lanes: number): number {
 export function laneBox(mark: Mark, lanes: number, heightPx: number): { top: number; height: number; width: number | null } {
   const lane = lanes === 1 ? 0 : LANES.indexOf(LANE_OF[mark]);
   const top = lanes === 1 ? (heightPx - LANE_PX) / 2 : lane * (LANE_PX + LANE_GAP_PX);
-  return mark === 'drop' ? { top: top + (LANE_PX - DROP_PX) / 2, height: DROP_PX, width: DROP_PX } : { top, height: LANE_PX, width: null };
+  if (mark === 'drop') return { top: top + (LANE_PX - DROP_PX) / 2, height: DROP_PX, width: DROP_PX };
+  if (mark === 'duplicate') return { top: top + (LANE_PX - DUPLICATE_PX) / 2, height: DUPLICATE_PX, width: null };
+  return { top, height: LANE_PX, width: null };
 }
 
 /** The lane at `y` px down a strip of `lanes` lanes: null in a gap, and with one lane, where no lane is named. */
@@ -136,14 +143,26 @@ export function prevEvent(events: SimEvent[], tick: number, tickHz: number): num
 }
 
 /**
+ * The marked events at `tick`, in log order, those in lane `lane` first when one is given: a click on a lane's mark acts on
+ * that lane's first mark there, which the hover named (Task 10 review m-3); with none (a key, a mark's button), the tick's
+ * first mark comes first.
+ */
+function markedAt(events: SimEvent[], tick: number, lane: Lane | null): SimEvent[] {
+  const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
+  if (lane === null) return at;
+  const inLane = (e: SimEvent) => LANE_OF[markOf(e)!] === lane;
+  return [...at.filter(inLane), ...at.filter((e) => !inLane(e))];
+}
+
+/**
  * The notice for a jump to `tick` (previous or next event, C6): `Jumped to`, the time and the first
- * marked event there, and how many more share the tick. The prefix keeps it from reading as the
- * strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
+ * marked event there (in lane `lane` first, `markedAt`), and how many more share the tick. The prefix keeps it from reading
+ * as the strip's hover tip, which names a mark as `T+05:08 · …` in the same line (readability rule 4).
  * Its tracks are named by station number, from the log's (`numberIndex`), or under View as by identity (`own`).
  * `staleAfterS` is the session's age threshold, which `describe` takes.
  */
-export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, staleAfterS: number, own = false): string {
-  const at = events.filter((e) => e.tick === tick && markOf(e) !== null);
+export function jumpNotice(events: SimEvent[], tick: number, tickHz: number, staleAfterS: number, own = false, lane: Lane | null = null): string {
+  const at = markedAt(events, tick, lane);
   if (at.length === 0) return `Jumped to ${formatClock(tick, tickHz)}`;
   const more = at.length > 1 ? ` (and ${at.length - 1} more)` : '';
   return `Jumped to ${formatClock(tick, tickHz)} · ${describe(at[0], numberIndex(events).at, staleAfterS, own)}${more}`;
@@ -257,12 +276,18 @@ export const MAX_NAMED = 8;
  * event's track (a detection, a handoff, a priority input), or a handoff's winning drone when its track has no number, and
  * nothing for a drop or an area input. It names every drone the tick's handoffs name, each once. A loss (a drop with no
  * neighbor) gives its entry's key (`alert`, the Alerts panel's `lost:` key) and its last measured position to frame; an
- * area input, its area's box (`boxOf`, the area order's card's own). A likely duplicate's drop opens and frames nothing.
- * In the operator's lenses; under View as, `viewedTarget` keeps what the viewed drone knows, and `jumpTo` neither opens nor
- * frames. M1.5c's alerts reuse it (sync point B4): keep its parameters; M1.5c added `alert` and `frame`.
+ * area input, its area's box (`boxOf`, the area order's card's own) and its input (`order`), by which `jumpTo` finds the
+ * card (`orderOf`). A likely duplicate's drop opens and frames nothing. "First" is the first in lane `lane` when a lane's
+ * mark was clicked (`markedAt`), else the tick's first. In the operator's lenses; under View as, `viewedTarget` keeps what
+ * the viewed drone knows, and `jumpTo` neither opens nor frames. M1.5c's alerts reuse it (sync point B4): keep its
+ * parameters; M1.5c added `lane` after them, and `alert`, `frame` and `order` to the result.
  */
-export function jumpTarget(events: SimEvent[], tick: number): { select: Selection | null; drones: number[]; alert: string | null; frame: FlyGoal | null } {
-  const marked = events.filter((e) => e.tick === tick && markOf(e) !== null);
+export function jumpTarget(
+  events: SimEvent[],
+  tick: number,
+  lane: Lane | null = null,
+): { select: Selection | null; drones: number[]; alert: string | null; frame: FlyGoal | null; order: OperatorInput | null } {
+  const marked = markedAt(events, tick, lane);
   const drones = marked.flatMap((e) => ('Custody' in e.kind && e.kind.Custody.from !== null ? [e.kind.Custody.drone, e.kind.Custody.from] : []));
   const k = marked[0]?.kind;
   let select: Selection | null = null;
@@ -271,14 +296,16 @@ export function jumpTarget(events: SimEvent[], tick: number): { select: Selectio
   else if (k && 'OperatorInput' in k && 'SetTrackPriority' in k.OperatorInput) select = { kind: 'track', ...k.OperatorInput.SetTrackPriority.track };
   let alert: string | null = null;
   let frame: FlyGoal | null = null;
+  let order: OperatorInput | null = null;
   if (k && 'TrackDropped' in k && k.TrackDropped.neighbor === null) {
     alert = `lost:${k.TrackDropped.number}:${tick}`;
     frame = { kind: 'point', e: k.TrackDropped.last_measured.e, n: k.TrackDropped.last_measured.n };
   } else if (k && 'OperatorInput' in k && 'AddWatchArea' in k.OperatorInput && k.OperatorInput.AddWatchArea.polygon.length > 0) {
     // An outline with no vertex has no box (`boxOf` would give infinite bounds): nothing to frame.
     frame = boxOf(k.OperatorInput.AddWatchArea.polygon);
+    order = k.OperatorInput;
   }
-  return { select, drones: [...new Set(drones)], alert, frame };
+  return { select, drones: [...new Set(drones)], alert, frame, order };
 }
 
 /**

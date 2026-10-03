@@ -252,9 +252,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alert-row .muted, .alert-row.acknowledged .alert-name, .alert-row.cleared .alert-name, .alert-row.ended .alert-name { color: var(--muted); }
 .alert-row .line2.muted .chip { border-color: var(--muted); color: var(--muted); }
 /* A row the run played into: one pulse on its ground, no blink (rule 8; C8); its duration, `--pulse`, from AlertsPanel.tsx. */
-.alert-row.onset { animation: onset var(--pulse) ease-out; }
+/* A row the run played into, or one a jump showed, pulses once; so does an order card a jump showed (Task 10 review m-4). */
+.alert-row.onset, .order-card.onset { animation: onset var(--pulse) ease-out; }
 @keyframes onset { from { background-color: var(--panel-raised); } to { background-color: transparent; } }
-@media (prefers-reduced-motion: reduce) { .alert-row.onset, .bell .onset { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .alert-row.onset, .order-card.onset, .bell .onset { animation: none; } }
 /*
  * The Orders panel (design §4.10; notes §4.1), in the list slot: the lists' head and body, then one card per input sent,
  * 12 px in, a rule in --line between cards. Line 1: the title, 13 px, wrapping, then Go to, a 28 px quiet button as an alert
@@ -520,7 +521,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .marks-legend, .lanes-legend { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
 /* Each mark's swatch in a 16 px column, centered on its words' line: the lines a bar, a lost track's drop its square. */
 .marks-legend li { display: grid; grid-template-columns: 16px 1fr; align-items: center; }
-.marks-legend .swatch { width: 4px; height: 12px; }
+.marks-legend .swatch { width: 4px; }
 .keys-overlay p { margin: 16px 0 0; font-size: 12px; color: var(--muted); }
 /* The first thing a visitor sees: static, the stage the start has reached. */
 .loading-screen { display: grid; place-content: center; justify-items: center; gap: 8px; height: 100%; }

@@ -271,16 +271,32 @@ export interface SkeinState {
    */
   setListPanel(listPanel: SlotPanel | null): void;
   /**
-   * The entry the Alerts panel brings into view and focuses, by its key (`lost:41:400`): a click on a lost mark, a jump to a
-   * drop (C7, C16); the panel clears it once it has. Null for none. The panel alone reads it; the canvas draws none of it.
+   * The entry the Alerts panel brings into view, by its key (`lost:41:400`): a click on a lost mark, the red toast's Go to, a
+   * jump to a drop (C7, C16); the panel clears it once it has. Null for none. The panel alone reads it; the canvas draws none
+   * of it.
    */
   alertFocus: string | null;
   /**
-   * Ask the Alerts panel to bring entry `key` into view and focus it, opening the panel (a new panel starts with no search);
-   * below 1500 px a card in the list slot gives way first (the one rule, `cardInSlot`), a plain deselect. Null clears the
-   * request and leaves the panel and the selection as they are.
+   * Whether the panel moves the keyboard's focus to that entry: true for a deliberate move into the panel (a lost square
+   * clicked, the toast's Go to), false for a jump, which shows the entry, marked, and leaves the focus on the mark or button
+   * pressed (F34; the controller's ruling on Task 10 review I-2). True again once the request is answered or dropped.
    */
-  focusAlert(key: string | null): void;
+  alertFocusTakes: boolean;
+  /**
+   * Ask the Alerts panel to bring entry `key` into view and focus it, opening the panel (a new panel starts with no search);
+   * below 1500 px a card in the list slot gives way first (the one rule, `cardInSlot`), a plain deselect. `take: false` (a
+   * jump) brings it into view and marks it, the focus left where it was. Null clears the request and leaves the panel and the
+   * selection as they are.
+   */
+  focusAlert(key: string | null, opts?: { take?: boolean }): void;
+  /**
+   * The order card the Orders panel brings into view and marks, by its order's id: a jump to an area input (C16; Task 10
+   * review m-4), which never takes the focus (F34). The panel clears it once it has; any other panel and a new session drop
+   * it. Null for none. The panel alone reads it.
+   */
+  orderReveal: number | null;
+  /** Ask the Orders panel to bring order `id`'s card into view and mark it (it does not open the panel: `openPanel` does). */
+  revealOrder(id: number | null): void;
   /**
    * A new Attention entry said politely to assistive technology (Task 7 review m-9; WCAG 4.1.3), by its name and message
    * (`attentionNote` in `AlertsPanel.tsx`): the toast's live region speaks it, and nothing on screen shows it. Null for none.
@@ -504,7 +520,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -545,13 +561,19 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
-  setListPanel: (listPanel) => set(listPanel === 'alerts' ? { listPanel, listQuery: '' } : { listPanel, listQuery: '', alertFocus: null }),
+  // A request goes with its panel: another panel, or the slot collapsed, never answers it later.
+  setListPanel: (listPanel) =>
+    set({ listPanel, listQuery: '', ...(listPanel === 'alerts' ? {} : { alertFocus: null, alertFocusTakes: true }), ...(listPanel === 'orders' ? {} : { orderReveal: null }) }),
   alertFocus: null,
-  focusAlert: (alertFocus) => {
+  alertFocusTakes: true,
+  focusAlert: (alertFocus, opts) => {
+    const alertFocusTakes = alertFocus === null || (opts?.take ?? true);
     if (alertFocus !== null && cardInSlot(get().selection)) get().select(null);
-    if (alertFocus === null || get().listPanel === 'alerts') set({ alertFocus });
-    else set({ alertFocus, listPanel: 'alerts', listQuery: '' });
+    if (alertFocus === null || get().listPanel === 'alerts') set({ alertFocus, alertFocusTakes });
+    else set({ alertFocus, alertFocusTakes, listPanel: 'alerts', listQuery: '', orderReveal: null });
   },
+  orderReveal: null,
+  revealOrder: (orderReveal) => set({ orderReveal }),
   attentionNote: null,
   attentionNoteSeq: 0,
   showAttentionNote: (attentionNote) => set({ attentionNote, attentionNoteSeq: get().attentionNoteSeq + 1 }),

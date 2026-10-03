@@ -5,10 +5,12 @@ import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
 import { clearOfFurniture, watchChrome } from './layout';
-import { LANES, LANE_NAMES, type Mark, MARK_NAMES, laneBox, stripHeightPx } from './timelineMath';
+import { LANES, LANE_NAMES, LANE_PX, type Mark, MARK_NAMES, laneBox, stripHeightPx } from './timelineMath';
 
 /** How far below a piece of the furniture a notice that would meet it stands, px: as View as's legend stands below the lens bar. */
 const NOTICE_STEP_PX = 12;
+/** A full lane's line in the keys list's legend, px tall: the strip's 8 px mark, drawn larger beside its words. */
+const SWATCH_PX = 12;
 
 /**
  * Stands the notice `pill` clear of the stage furniture (`clearOfFurniture`): where the stylesheet puts it, else below
@@ -149,9 +151,10 @@ function KeysDialog() {
       <h3>Timeline marks</h3>
       <ul className="marks-legend" data-testid="marks-legend">
         {(Object.keys(MARK_NAMES) as Mark[]).map((m) => {
-          // A mark with a width of its own (the lost track's square) shows at the strip's size; the lines as a swatch.
+          // The strip's own forms: a mark with a width of its own (the lost track's square) at the strip's size; a line as a
+          // swatch `SWATCH_PX` tall for a full lane, a likely duplicate's half tick half as tall (Task 10 review m-2).
           const box = laneBox(m, LANES.length, stripHeightPx(LANES.length));
-          const size = box.width === null ? {} : { width: box.width, height: box.height };
+          const size = box.width === null ? { height: (SWATCH_PX * box.height) / LANE_PX } : { width: box.width, height: box.height };
           return (
             <li key={m}>
               <span className="swatch" style={{ background: MARK_INK[m], ...size }} aria-hidden="true" />

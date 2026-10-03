@@ -2,7 +2,7 @@ import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, onTestFinished, test, vi } from 'vitest';
 import type { OperatorInput, SessionInfo, SimEvent } from '../transport/types';
-import { type OrderCard, type OrderRecord, ORDER_CHIP, inProgress, orderCards, ordersNow } from './orders';
+import { type OrderCard, type OrderRecord, ORDER_CHIP, inProgress, orderCards, orderOf, ordersNow } from './orders';
 import { type SkeinState, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
 import { OrderCardView, readOrders, rereads, subscribeOrders } from './OrdersPanel';
@@ -270,4 +270,27 @@ test('the shared reading reads every FIGURE_MS, and at once for a new record, a 
   // At once: a new record.
   useStore.setState({ orders: [...useStore.getState().orders, order(3, watch, 101, null)] });
   expect(readOrders().cards.length).toBe(3);
+});
+
+test('the order a logged input answers: the one this session sent, scheduled for that tick, with the same input, or none (C16; Task 10 review m-4)', () => {
+  const polygon = [
+    { e: 0, n: 0 },
+    { e: 10, n: 0 },
+    { e: 10, n: 20 },
+  ];
+  const ridge: OperatorInput = { AddWatchArea: { name: 'Ridge', priority: 2, polygon } };
+  const ford: OperatorInput = { AddWatchArea: { name: 'Ford', priority: 2, polygon } };
+  const orders: OrderRecord[] = [
+    { id: 1, input: ridge, sent: 10, tick: 12, refused: null },
+    { id: 2, input: ridge, sent: 20, tick: 25, refused: null },
+    { id: 3, input: ford, sent: 30, tick: null, refused: 'outside the exercise' },
+  ];
+  // As the engine decodes it: the same content in another object, vertices within the matching tolerance.
+  const logged: OperatorInput = { AddWatchArea: { name: 'Ridge', priority: 2, polygon: polygon.map((v) => ({ e: v.e + 1e-6, n: v.n })) } };
+  expect([orderOf(orders, logged, 12), orderOf(orders, logged, 25)]).toEqual([1, 2]);
+  // Another tick, another input, a refusal (never scheduled), no orders: none.
+  expect([orderOf(orders, logged, 13), orderOf(orders, ford, 12), orderOf(orders, ford, 30), orderOf([], logged, 12)]).toEqual([null, null, null, null]);
+  // The card's AT STATION reads the same rule from the other side: order 1 is at the station once the log holds its input.
+  const events: SimEvent[] = [{ tick: 12, kind: { OperatorInput: logged } }];
+  expect(orderCards(orders.slice(0, 1), events, 12, 10).map((c) => c.state)).toEqual(['at-station']);
 });

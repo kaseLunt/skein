@@ -1,10 +1,10 @@
-import { type FocusEvent, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from 'react';
+import { type CSSProperties, type FocusEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { type SkeinState, useStore } from '../state/store';
 import { goTo } from './goTo';
 import { CenterOnIcon } from './icons';
 import { TITLES, moveFocusIn } from './ListPanel';
 import { type OrderCard, type OrdersView, ORDER_CHIP, ordersNow } from './orders';
-import { FIGURE_MS } from './rates';
+import { FIGURE_MS, PULSE_MS } from './rates';
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -82,12 +82,30 @@ export function useOrders(): OrdersView {
  * included, each with its state's chip; its head counts the orders in progress, as the rail's badge does. The operator's in
  * every lens, as the alert queue is; under View as its cards name tracks by identity (the Lenses constraint). Go to frames a
  * watch area or selects a track, returning to the operator picture first (`goTo`). The focus never falls to the page (design
- * §10.1): a card a branch discards, or whose Go to turns off, hands it to the panel's heading.
+ * §10.1): a card a branch discards, or whose Go to turns off, hands it to the panel's heading. A jump to an area input asks
+ * for its card (`orderReveal`, C16): the panel brings it into view and marks it with the alert rows' pulse, and the focus
+ * stays on the mark or button pressed (F34; Task 10 review m-4).
  */
 export function OrdersPanel() {
   const { cards, count } = useOrders();
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
+  const reveal = useStore((s) => s.orderReveal);
+  // The card a jump showed, marked for the pulse's whole `PULSE_MS`.
+  const [marked, setMarked] = useState<number | null>(null);
+  useEffect(() => {
+    if (reveal === null) return;
+    const card = body.current?.querySelector<HTMLElement>(`[data-id="${reveal}"]`);
+    if (!card) return;
+    card.scrollIntoView({ block: 'nearest' });
+    setMarked(reveal);
+    useStore.getState().revealOrder(null);
+  }, [reveal, cards]);
+  useEffect(() => {
+    if (marked === null) return;
+    const t = setTimeout(() => setMarked(null), PULSE_MS);
+    return () => clearTimeout(t);
+  }, [marked]);
   // The card whose Go to had the focus, by its id.
   const focused = useRef<string | null>(null);
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
@@ -128,7 +146,7 @@ export function OrdersPanel() {
     }
   }, [cards]);
   return (
-    <section className="list-slot orders-panel" data-testid="orders-panel" aria-label={TITLES.orders}>
+    <section className="list-slot orders-panel" data-testid="orders-panel" aria-label={TITLES.orders} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
       <div className="list-head">
         <h2 ref={head} tabIndex={-1}>
           {TITLES.orders}
@@ -145,7 +163,7 @@ export function OrdersPanel() {
         ) : (
           <ul className="order-cards">
             {cards.map((c) => (
-              <OrderCardView key={c.id} c={c} />
+              <OrderCardView key={c.id} c={c} onset={c.id === marked} />
             ))}
           </ul>
         )}
@@ -158,12 +176,12 @@ export function OrdersPanel() {
  * An order's card (design §4.10; notes §4.1): its title and Go to, named for where it goes (`target`: after a merge, the
  * survivor); its state's chip, `REFUSED` outlined in the attention ink and every other state a filled neutral chip on the
  * raised ground, with the states before it in muted words beside it; then the refusal's words, what ended it, or the merge it
- * followed. One sent after the tick shown reads `AHEAD`, muted with its card.
+ * followed. One sent after the tick shown reads `AHEAD`, muted with its card. One a jump showed pulses once (`onset`).
  */
-export function OrderCardView({ c }: { c: OrderCard }) {
+export function OrderCardView({ c, onset = false }: { c: OrderCard; onset?: boolean }) {
   const tone = !c.ahead && c.state === 'refused' ? 'chip attention' : 'chip neutral filled';
   return (
-    <li className={c.ahead ? 'order-card ahead' : 'order-card'} data-testid="order-card" data-state={c.state} data-id={c.id}>
+    <li className={`order-card${c.ahead ? ' ahead' : ''}${onset ? ' onset' : ''}`} data-testid="order-card" data-state={c.state} data-id={c.id}>
       <div className="line1">
         <span className="order-title">{c.title}</span>
         <span className="spacer" />

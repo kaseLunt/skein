@@ -83,11 +83,24 @@ function highOf(events: SimEvent[], index: NumberIndex, number: number, track: T
   return { number: n, id, merged, end: null };
 }
 
+/**
+ * Whether the log's input `input`, applied at `tick`, is order `o`'s: scheduled for that tick, with its own content (the
+ * engine applies an input at the tick it was scheduled for, `sim.rs`). A refusal was never scheduled. The one rule: a card
+ * reads its AT STATION by it, and a jump to an area input finds its card by it (`orderOf`).
+ */
+function appliedAs(o: OrderRecord, input: OperatorInput, tick: number): boolean {
+  return o.tick === tick && sameInput(input, o.input);
+}
+
+/** The order this session sent whose input the log applied at `tick` (C16: a jump to it shows its card), by its id, or null. */
+export function orderOf(orders: readonly OrderRecord[], input: OperatorInput, tick: number): number | null {
+  return orders.find((o) => appliedAs(o, input, tick))?.id ?? null;
+}
+
 function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: number, hz: number, own: boolean): OrderCard {
   const i = o.input;
-  // Applied at the tick it was scheduled for, its own content (the engine applies an input at that tick, `sim.rs`), by the
-  // tick shown: after a seek back it waits again.
-  const at = o.tick === null ? -1 : events.findIndex((e) => e.tick === o.tick && 'OperatorInput' in e.kind && sameInput(e.kind.OperatorInput, i));
+  // Applied (`appliedAs`) by the tick shown: after a seek back it waits again.
+  const at = o.tick === null ? -1 : events.findIndex((e) => 'OperatorInput' in e.kind && appliedAs(o, e.kind.OperatorInput, e.tick));
   const appliedAt = at >= 0 && events[at].tick <= tick ? events[at].tick : null;
   let title = 'Patrol area';
   let go: AlertGo | null = null;

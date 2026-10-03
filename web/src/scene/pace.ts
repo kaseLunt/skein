@@ -77,9 +77,13 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // The alert queue's frame, the latest that was no preview (M1.5c Task 6; notes §3.2): it changes with `curr`, which is
   // drawn; the queue and M2a's comms rows read it, the canvas never.
   'landedFrame',
-  // The entry the Alerts panel brings into view and focuses (M1.5c Task 7; C7, C16): the panel alone reads it, and clears
-  // it. `focusAlert` may close a card below 1500 px, which changes the selection, drawn, with it.
+  // The entry the Alerts panel brings into view and focuses (M1.5c Task 7; C7, C16), and whether it takes the focus (Task 10
+  // fix round, I-2): the panel alone reads them, and clears them. `focusAlert` may close a card below 1500 px, which changes
+  // the selection, drawn, with it.
   'alertFocus',
+  'alertFocusTakes',
+  // The order card the Orders panel brings into view and marks (M1.5c Task 10 fix round, m-4): the panel alone reads it.
+  'orderReveal',
   // A new Attention entry's polite note and its count (M1.5c Task 7 review m-9): the toast's live region alone reads them,
   // and it is visually hidden; the canvas never.
   'attentionNote',

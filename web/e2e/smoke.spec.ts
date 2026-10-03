@@ -14,7 +14,7 @@ import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
-import { LANE_NAMES, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
+import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -112,6 +112,10 @@ interface TestStore {
     /** The entry the Alerts panel brings into view and focuses, and the request for it (M1.5c Task 7). */
     alertFocus: string | null;
     focusAlert(key: string | null): void;
+    /** Whether that request takes the keyboard's focus, and the order card the Orders panel brings into view (Task 10 fix round). */
+    alertFocusTakes: boolean;
+    orderReveal: number | null;
+    setListPanel(panel: string | null): void;
     /** The tick of the latest frame that was no seek's preview (`receiveFrame`). */
     landed: number | null;
     /** The list slot's panel (M1.5b Task 4; M1.5c Task 7's Alerts among them), null collapsed. */
@@ -234,9 +238,10 @@ test('loads the test world, renders and simulates without errors', async ({ page
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
   // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
-  // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons and seven hovers: 14.9–15.6 s alone over three
-  // runs, under that figure, which stays the budget's. The larger canvas and the context ring make every Valley Watch frame
-  // costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
+  // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons, nine hovers and its fix round's seek to 3,400
+  // and lane click: 14.5–16.0 s alone over three runs, under that figure, which stays the budget's. The larger canvas and
+  // the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s
+  // × 5.5 × 1.6 = 272 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -317,6 +322,11 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.mouse.move(loneX, stripBox.y + 4);
   await expect(laneTip).toHaveText(new RegExp(`^${formatClock(lone.tick, log.hz).replace('+', '\\+')} · \\S+ confirmed$`));
   await expect(page.locator('.event-strip')).toHaveClass(/over-mark/);
+  // The 2 px gaps between the lanes name nothing, even right over a mark (Task 10 review R4).
+  await page.mouse.move(loneX, stripBox.y + 9);
+  await expect(laneTip).toHaveCount(0);
+  await page.mouse.move(loneX, stripBox.y + 19);
+  await expect(laneTip).toHaveCount(0);
   await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
   await expect(laneTip).toHaveCount(0);
   // Next event: from 3 s before a track's first detection, the next mark is no later than it.
@@ -369,6 +379,22 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
   await page.evaluate(() => window.__skeinStore.getState().pause());
+  // A click on a lane's mark jumps to that lane's mark at its tick, the one its hover names, not the tick's first mark in
+  // any lane (Task 10 review m-3). Seed 1's first tick with marks in two lanes is 3,329: a confirmation, then a handoff. A
+  // seek simulates past it; the click on the handoff, in the Custody lane, names it first and selects its track.
+  await page.evaluate(() => window.__skeinStore.getState().seek(3400));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3400, undefined, { timeout: 20_000 });
+  const twoLanes = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
+  const lanesAt = (tick: number) => twoLanes.filter((e) => e.tick === tick && markOf(e) !== null).map((e) => LANE_OF[markOf(e)!]);
+  const sharedTick = twoLanes.find((e) => markOf(e) !== null && new Set(lanesAt(e.tick)).size > 1)?.tick;
+  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: seed 1 confirms, then hands over, at 3,329').toEqual([3329, ['tracks', 'custody']]);
+  const handoff = twoLanes.find((e) => e.tick === sharedTick && markOf(e) === 'handoff')!.kind as { Custody: { drone: number; from: number; number: number; track: { origin: number; seq: number } } };
+  const releaseShared = await holdNotices(page);
+  await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
+  await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · D${handoff.Custody.from} → D${handoff.Custody.drone} · ${numberName(handoff.Custody.number)} (and 1 more)`);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track });
+  await releaseShared();
+  await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
   // At the live edge nothing is simulated beyond: next is disabled and says why.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
   const nextButton = page.getByRole('button', { name: 'Next event' });
@@ -483,10 +509,10 @@ test("the strip's hover tip and the jump notice never show together in their sha
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
   // About 18.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. Re-timed with M1.5c Task 10's
-  // transition frame and the mark's pixels: 16.2–17.4 s alone over three runs, under that figure, which stays the
-  // budget's. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software
-  // run ~5.5× slower on CI, so 18.4 s × 5.5 × 1.6 = 162 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(18_400 * 5.5 * 1.6))));
+  // transition frame, the mark's pixels and its fix round's fold and duplicate's pixels: 17.6–18.9 s alone over three runs,
+  // past that figure, so 18.9 s is the budget's. The larger canvas and the context ring make every Valley Watch frame
+  // costlier, and frames drawn in software run ~5.5× slower on CI, so 18.9 s × 5.5 × 1.6 = 167 s.
+  test.setTimeout(onCi(ciTimeout(18_900)));
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -552,6 +578,45 @@ test('the event strip neither re-renders nor redraws its marks on frames without
     return { rows, dpr };
   }, { ...confirmed, thumb: THUMB_PX, yellow: [0xe8, 0xc5, 0x47] });
   expect(inked.rows).toEqual(Array.from({ length: Math.round(8 * inked.dpr) }, (_, y) => y));
+  // Folded (630 px tall, C10), a likely duplicate's drop shares the one lane with orders, in an ink close to theirs: its tick
+  // is half the lane, centered, so its form tells it apart (spec §9 rule 1; Task 10 review m-2). Its rows, by the canvas's
+  // pixels in the muted ink: the middle 4 of the folded lane's 8, and no others.
+  await page.setViewportSize({ width: 1280, height: 630 });
+  await expect(strip).toHaveAttribute('data-lanes', '1');
+  const duplicate = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const tick = c.tick + 1000;
+    const event = { tick, kind: { TrackDropped: { track: { origin: 98, seq: 98 }, number: 97, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor: { number: 96, distance_m: 30 } } } };
+    s.receiveFrame({ ...c, tick, events: [event], stats: { stepMs: 0, ticksStepped: 1000, droneMessages: 0, preview: false, at: 0, horizon: tick } }, performance.now());
+    return { tick, duration: s.session!.durationTicks };
+  });
+  const rowsOf = (mark: { tick: number; duration: number }, ink: number[]) =>
+    strip.evaluate(
+      (el, { tick, duration, thumb, ink }) => {
+        const c = el as HTMLCanvasElement;
+        const dpr = window.devicePixelRatio || 1;
+        const x = Math.round((thumb * dpr) / 2 + Math.min(1, tick / duration) * (c.width - thumb * dpr));
+        const px = c.getContext('2d')!.getImageData(x - 3, 0, 7, c.height).data;
+        const rows: number[] = [];
+        for (let y = 0; y < c.height; y++)
+          for (let i = 0; i < 7; i++) {
+            const k = (y * 7 + i) * 4;
+            if (px[k] === ink[0] && px[k + 1] === ink[1] && px[k + 2] === ink[2] && px[k + 3] === 255 && rows[rows.length - 1] !== y) rows.push(y);
+          }
+        return { rows, dpr };
+      },
+      { ...mark, thumb: THUMB_PX, ink },
+    );
+  const muted = [0x95, 0xa4, 0xb3];
+  await expect.poll(async () => (await rowsOf(duplicate, muted)).rows.length).toBeGreaterThan(0);
+  const half = await rowsOf(duplicate, muted);
+  // Literal geometry, not `laneBox`'s (which the unit test pins): the folded lane's 8 px start 2 px down the 12 px strip, so
+  // the half tick spans 4 px from 4 px down.
+  expect(half.rows).toEqual(Array.from({ length: Math.round(4 * half.dpr) }, (_, y) => Math.round(4 * half.dpr) + y));
+  // The confirmation drawn before the fold, redrawn in the folded lane: its full 8 px.
+  const full = await rowsOf(confirmed, [0xe8, 0xc5, 0x47]);
+  expect(full.rows).toEqual(Array.from({ length: Math.round(8 * full.dpr) }, (_, y) => Math.round(2 * full.dpr) + y));
 });
 
 test('the branch notice shows on the notice line only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
@@ -621,6 +686,9 @@ test('the notice line reads the same words again as a new notice: each in an ele
 });
 
 test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
+  // About 7.5 s here at its slowest of three (7.4–7.5 s; M1.5c Task 10's fix round added the lanes legend's order): a load
+  // and a few keys; frames drawn in software run ~5.5× slower on CI, so 7.5 s × 5.5 × 1.6 = 66 s.
+  test.setTimeout(onCi(ciTimeout(7_500)));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const map = page.getByRole('button', { name: 'Map', exact: true });
@@ -629,6 +697,8 @@ test('the keys list is a modal dialog: focus moves in and stays, a close button,
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog).toBeFocused();
+  // Its legend names the timeline's lanes top to bottom (notes §4.1; Task 10 review R3).
+  await expect(dialog.getByTestId('lanes-legend').getByRole('listitem')).toHaveText([LANE_NAMES.tracks, LANE_NAMES.custody, LANE_NAMES.orders]);
   // While it is open only ? and Esc act (F36): P leaves the view as it is. A key runs in its keydown, so a read after the
   // press sees what it did.
   await page.keyboard.press('p');
@@ -1173,8 +1243,9 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   // the Orders checks took 19.8, 15.5 and 16.5 s on the same build): the longest end-to-end test, it seeks 3,100 ticks,
   // then plays until each input applies, and reads each order's card at SENT and at AT STATION, and under View as. Frames
   // drawn in software run ~5.5× slower on CI, so 19.2 s × 5.5 × 1.6 = 169 s (it was 244 s from M1.5a's 27.7 s, before
-  // the scene's canvas, M1.5c Task 7a, drew its frames faster).
-  test.setTimeout(onCi(ciTimeout(19_200)));
+  // the scene's canvas, M1.5c Task 7a, drew its frames faster). M1.5c Task 10's fix round adds the jump to the area's input
+  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s.
+  test.setTimeout(onCi(ciTimeout(22_100)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1332,6 +1403,30 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('track');
   await expect.poll(() => newest.locator('.order-title').textContent()).toBe(named);
   expect(await words()).toMatch(/\bT\d{3}\b/);
+  // A jump to the area's input shows its order's card without taking the focus (C16; F34; Task 10 review m-4): from the
+  // Tracks panel, Enter on the input's mark on the strip opens Orders, the card in view and marked with the rows' pulse, and
+  // the focus still on the mark.
+  const areaTick = await page.evaluate(() => window.__skeinStore.getState().events.find((x) => 'OperatorInput' in x.kind && 'AddWatchArea' in (x.kind.OperatorInput as object))!.tick);
+  const areaCard = page.getByTestId('orders-panel').getByTestId('order-card').filter({ hasText: 'Watch area · Smoke watch' });
+  const areaId = (await areaCard.getAttribute('data-id'))!;
+  await page.evaluate(() => {
+    const w = window as unknown as { __cards: string[] };
+    w.__cards = [];
+    new MutationObserver(() => {
+      for (const c of document.querySelectorAll<HTMLElement>('.order-card.onset')) if (!w.__cards.includes(c.dataset.id!)) w.__cards.push(c.dataset.id!);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    window.__skeinStore.getState().setListPanel('tracks');
+  });
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
+  const inputMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: `Operator input: watch area Smoke watch, ${formatClock(areaTick, 10)}`, exact: true });
+  await inputMark.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed)).toBe(areaTick);
+  await expect(page.getByTestId('orders-panel')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __cards: string[] }).__cards)).toEqual([areaId]);
+  await expect(areaCard).toBeInViewport();
+  expect(await page.evaluate(() => window.__skeinStore.getState().orderReveal)).toBeNull();
+  await expect(inputMark).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -2745,8 +2840,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
 
 test("the red toast: a lost row's facts whole in MGRS and in latitude and longitude at 1600 and 1366; the toast closes 8 s after each raise, an acknowledgment leaving an entry keeps its time; its region says each raise once; whatever closes it hands the focus back where it came from, else to the bell (C7; design §4.9, §10.1; Task 8 review I-2, m-2, m-3)", async ({ page }) => {
   // Cut Off's load and a seek to its real loss, four readings of its row, then two timed toasts (8 and 13 s) and four quick
-  // closes: 35.3–37.1 s in three runs on a loaded machine; 37.1 s × 5.5 × 1.6 = 327 s.
-  test.setTimeout(onCi(ciTimeout(37_100)));
+  // closes: 35.3–37.1 s in three runs on a loaded machine. M1.5c Task 10's fix round adds two jumps onto the loss, a played
+  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s.
+  test.setTimeout(onCi(ciTimeout(43_200)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
@@ -2775,6 +2871,66 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
     }
   }
   await page.setViewportSize({ width: 1600, height: 900 });
+  // A jump shows its target without taking the focus (F34; the controller's ruling on Task 10 review I-2). Each entry asked
+  // for (its key, and whether it takes the focus) and each row that starts its pulse are recorded as the page changes.
+  await page.evaluate(() => {
+    const w = window as unknown as { __asked: string[]; __marked: string[] };
+    [w.__asked, w.__marked] = [[], []];
+    window.__skeinStore.subscribe((st, prev) => {
+      if (st.alertFocus !== null && st.alertFocus !== prev.alertFocus) w.__asked.push(`${st.alertFocus}|${st.alertFocusTakes ? 'takes' : 'shows'}`);
+    });
+    new MutationObserver(() => {
+      for (const r of document.querySelectorAll<HTMLElement>('.alert-row.onset')) if (!w.__marked.includes(r.dataset.key!)) w.__marked.push(r.dataset.key!);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { __asked: string[] }).__asked);
+  const focusedIn = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return `${el?.closest<HTMLElement>('[data-key]')?.dataset.key ?? el?.dataset.tick ?? el?.tagName}|${el?.dataset.role ?? ''}`;
+    });
+  // From 3,298, the focus on the page, `]` lands on T006's loss at 3,299: its entry in view and marked with the row's pulse,
+  // the request answered, and the focus still on the page, so Space plays (F36).
+  await page.evaluate(() => window.__skeinStore.getState().seek(3298));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3298, undefined, poll);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press(']');
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows']);
+  await expect(row).toBeInViewport(poll);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __marked: string[] }).__marked), poll).toContain('lost:6:3299');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
+  expect(await focusedIn(), 'the focus stays where it was').toBe('BODY|');
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // Enter on the loss's mark on the strip: the jump shows the entry again, and the focus stays on the mark, where the arrows
+  // go on along the strip (F34; WCAG 2.1.1).
+  const lossMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: 'Track dropped T006, T+05:29', exact: true });
+  await lossMark.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
+  await expect(lossMark).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3299);
+  // A deliberate move into the panel still takes the focus: a click on the lost square, framed by the row's Go to, focuses
+  // its entry's time (C7; Task 8).
+  await row.locator('[data-role="go"]').click();
+  await page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, poll);
+  await framesSettled(page);
+  const square = await page.evaluate((lostKind) => {
+    const m = window.__skeinMarks;
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === lostKind && m.a[i] === 6 && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+    return null;
+  }, MARK.lost);
+  expect(square, "T006's square on the map").not.toBeNull();
+  const stageBox = (await page.getByTestId('stage').boundingBox())!;
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.click(stageBox.x + square!.x, stageBox.y + square!.y);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows', 'lost:6:3299|takes']);
+  await expect.poll(focusedIn, poll).toBe('lost:6:3299|time');
   /**
    * Each raise and close of the red toast, timed as the store makes it, against the toast last seen; and each word the
    * assertive region gains (a span added or its words rewritten), never its emptying: what a screen reader would say.
@@ -3442,9 +3598,9 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
 test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
-  // Re-timed with the event strip's fold and its three lanes again (M1.5c Task 10): 9.8–10.2 s over three runs, under that
-  // figure. Frames drawn in software run ~5.5× slower on CI, so 10.3 s × 5.5 × 1.6 = 91 s.
-  test.setTimeout(onCi(ciTimeout(10_300)));
+  // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
+  // 10.0–10.8 s over three runs. Frames drawn in software run ~5.5× slower on CI, so 10.8 s × 5.5 × 1.6 = 96 s.
+  test.setTimeout(onCi(ciTimeout(10_800)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -3584,6 +3740,18 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
+  // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
+  // never below it on the slider (C10; Task 10 review R11).
+  await page.setViewportSize({ width: 1366, height: 630 });
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '1');
+  const folded = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
+  const foldedButtons = await page
+    .getByRole('toolbar', { name: 'Events' })
+    .getByRole('button')
+    .evaluateAll((els) => els.map((el) => ({ tick: Number((el as HTMLElement).dataset.tick), top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
+  const foldedBox = (tick: number) => laneBox(markOf(folded.find((e) => e.tick === tick && markOf(e) !== null)!)!, 1, 12);
+  expect(new Set(foldedButtons.map((b) => LANE_OF[markOf(folded.find((e) => e.tick === b.tick && markOf(e) !== null)!)!])), 'premise: Tracks and Custody marks').toEqual(new Set(['tracks', 'custody']));
+  expect(foldedButtons.map((b) => [b.tick, b.top, b.height])).toEqual(foldedButtons.map((b) => [b.tick, foldedBox(b.tick).top, foldedBox(b.tick).height]));
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {

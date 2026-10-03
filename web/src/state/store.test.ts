@@ -781,6 +781,35 @@ test('an entry to focus opens the Alerts panel, a card in the list slot giving w
   expect(useStore.getState().alertFocus).toBeNull();
 });
 
+test("a jump's entry or order is shown without taking the focus: focusAlert's take option, and an order card to bring into view that goes with its panel (F34; the controller's ruling on Task 10 review I-2; m-4)", () => {
+  onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null, alertFocus: null, alertFocusTakes: true, orderReveal: null }));
+  useStore.setState({ listPanel: 'tracks', selection: null, alertFocus: null, alertFocusTakes: true, orderReveal: null });
+  // A deliberate move into the panel (a lost square clicked, the red toast's Go to) takes the focus; a jump does not.
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes, useStore.getState().listPanel]).toEqual(['lost:41:400', true, 'alerts']);
+  useStore.getState().focusAlert('lost:41:400', { take: false });
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual(['lost:41:400', false]);
+  // Answered (or dropped), the next request takes the focus unless it says otherwise.
+  useStore.getState().focusAlert(null);
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, true]);
+  useStore.getState().focusAlert('lost:41:400', { take: false });
+  useStore.getState().setListPanel('tracks');
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, true]);
+  // An order card to bring into view: kept while Orders shows, answered by the panel, dropped by another panel and by a new
+  // session, so a request whose card never came is never answered on a later open.
+  useStore.setState({ listPanel: 'orders' });
+  useStore.getState().revealOrder(5);
+  expect(useStore.getState().orderReveal).toBe(5);
+  useStore.getState().revealOrder(null);
+  expect([useStore.getState().orderReveal, useStore.getState().listPanel]).toEqual([null, 'orders']);
+  useStore.getState().revealOrder(5);
+  useStore.getState().setListPanel('alerts');
+  expect(useStore.getState().orderReveal).toBeNull();
+  useStore.setState({ listPanel: 'orders', orderReveal: 6, alertFocus: 'lost:41:400', alertFocusTakes: false });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect([useStore.getState().orderReveal, useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, null, true]);
+});
+
 test("a new Attention entry's polite note: each shown counts, it clears, and a switch of lens or a new session drops it, whose words name tracks as the lens left did (Task 7 review m-9; the Lenses constraint)", () => {
   onTestFinished(() => useStore.setState({ attentionNote: null, lens: 'picture', viewDrone: null, selection: null }));
   const s = useStore.getState();
