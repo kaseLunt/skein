@@ -1,6 +1,6 @@
 import { ellipseInto } from '../scene/ellipse';
 import { trackCell } from '../scene/symbolGeometry';
-import { custodyClass, isStale } from '../scene/trackState';
+import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
@@ -129,7 +129,8 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     source: 'station',
     found: true,
     name,
-    glyph: { cell: trackCell(held, stale, t.high), age: t.age },
+    // Its attention mark by the one rule (`needsMark`); Task 8 passes the custody entry.
+    glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, false) }), age: t.age },
     chips,
     fresh: `measured ${agoFact(t.age)}`,
     summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),
@@ -166,7 +167,8 @@ function ownCard(id: TrackId, s: TrackCardStore, session: TrackCardSession, fram
     source: 'own',
     found: true,
     name,
-    glyph: { cell: trackCell(claimed.length > 0, isStale(age), high), age },
+    // The drone's own record: no station entry, so no short mark.
+    glyph: { cell: trackCell({ held: claimed.length > 0, high, mark: needsMark(claimed.length > 0, isStale(age), false) }), age },
     chips: high ? [{ text: 'HIGH', tone: 'neutral' }] : [],
     fresh: `measured ${agoFact(age)}`,
     summary: `In D${view.id}'s record, ${claimed.length > 0 ? `claimed by ${named(claimed).replace(/, (?=D\d+$)/, ' and ')}` : 'unclaimed'}. ${motion}`,

@@ -91,7 +91,8 @@ function labelsOf(c: FrameCache, st = newLabelState(measure), now = 0): Map<stri
 test("with `isStale` moved to 12 s, every reader of the station's picture follows it: none writes a threshold of its own (C3; Task 2 review I-2)", () => {
   const f = frameOf(3100, NUMBERS.map((n, i) => row(n, AGES[i])));
   const c = shown(f);
-  const cells = STALE.map((s) => trackCell(true, s, false));
+  // Held, so each one's attention mark is its staleness alone (`needsMark`), by the moved predicate.
+  const cells = STALE.map((mark) => trackCell({ held: true, high: false, mark }));
   // The map: the symbol's ink and cell, and the label (through the label layer's text key).
   const { m, w } = symbols(c);
   const index = (n: number) => Array.from(m.num.subarray(0, m.count)).indexOf(n);
@@ -130,7 +131,7 @@ test("under View as the drone's own card and map follow the predicate too (I-2)"
   };
   const f = frameOf(3100, []);
   const store = { lens: 'view' as const, viewDrone: 2, viewResult, curr: f, events: [], coordFormat: 'mgrs' as const, info: null };
-  const cells = [false, false, true].map((s) => trackCell(true, s, false));
+  const cells = [false, false, true].map((mark) => trackCell({ held: true, high: false, mark }));
   expect([1, 2, 3].map((seq) => trackCard({ origin: 5, seq }, store, session).glyph!.cell)).toEqual(cells);
   const c = shown(f, 'view', viewResult);
   const { m, w } = symbols(c);

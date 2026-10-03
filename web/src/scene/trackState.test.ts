@@ -221,7 +221,8 @@ test('one frame, five readers, one answer at the 10 s step: the symbol (ink and 
   const c = shown(f, f, 1);
   const map = mapOf(c);
   const word = (n: number) => map.get(`1.${n}`)!;
-  const cells = [trackCell(false, false, false), trackCell(true, true, false), trackCell(true, true, false)];
+  // T039 unheld carries the mark at once; T040 and T041, held, carry it for their staleness.
+  const cells = [trackCell({ held: false, high: false, mark: true }), trackCell({ held: true, high: false, mark: true }), trackCell({ held: true, high: false, mark: true })];
   // The map: the symbol in the stale ink and cell for 40 and 41 only; the label through the label layer.
   expect([39, 40, 41].map((n) => word(n).ink)).toEqual(['fresh', 'stale', 'stale']);
   expect([39, 40, 41].map((n) => word(n).cell)).toEqual(cells);
@@ -253,7 +254,7 @@ test('inside the 99→100-tick interval every reader agrees with the card on `cu
       const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
       seen.push(w.line2!);
       const where = `${prev.tick} → ${curr.tick} at t = ${t}`;
-      expect([w.ink === 'stale', w.cell === trackCell(true, true, false), w.line2!.startsWith('STALE'), status.startsWith('stale')], where).toEqual([stale, stale, stale, stale]);
+      expect([w.ink === 'stale', w.cell === trackCell({ held: true, high: false, mark: true }), w.line2!.startsWith('STALE'), status.startsWith('stale')], where).toEqual([stale, stale, stale, stale]);
     }
   }
   expect(seen.filter((s) => /STALE 0:0\d/.test(s))).toEqual([]);
@@ -268,7 +269,7 @@ test('a measurement that resets the age lands on its frame too: 120 ticks, then 
     const c = shown(prev, curr, t);
     const w = mapOf(c).get('1.40')!;
     const status = trackModel(c, curr.tick, 10, emptyIndex, 'picture', null, 1).groups[0].rows[0].status;
-    expect([w.ink, w.cell, w.line2, status], `t = ${t}`).toEqual(['fresh', trackCell(true, false, false), '', 'held · D7']);
+    expect([w.ink, w.cell, w.line2, status], `t = ${t}`).toEqual(['fresh', trackCell({ held: true, high: false, mark: false }), '', 'held · D7']);
   }
 });
 
@@ -284,7 +285,7 @@ test('under View as the age steps on the newer frame too, in the map and the car
   const [prev, curr] = [frameOf(3099, [], []), frameOf(3100, [], [])];
   // The card one tick on, from the query: 100 ticks, stale, as the map draws it.
   const store = { lens: 'view' as const, viewDrone: 2, viewResult, curr, events: [], coordFormat: 'mgrs' as const, info: null };
-  const stale = trackCell(true, true, false);
+  const stale = trackCell({ held: true, high: false, mark: true });
   expect([1, 2].map((seq) => trackCard({ origin: 5, seq }, store, session).glyph!.cell)).toEqual([stale, stale]);
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
     const map = mapOf(shown(prev, curr, t, 'view', viewResult));

@@ -79,7 +79,7 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Held', ['T010 handing over · D40']]]);
     const row = m.groups[0].rows[0];
     // Its glyph is the map's: the held frame, with no attention triangle.
-    expect([row.icon, row.attention]).toEqual([{ cell: trackCell(true, false, false), ink: 1 }, false]);
+    expect([row.icon, row.attention]).toEqual([{ cell: trackCell({ held: true, high: false, mark: false }), ink: 1 }, false]);
   });
 
   test('custodians alone count against the slots: one custodian and a handover of 2 slots is short; a handover alone of 2 slots is held (the engine rule; M1.5b Task 4 review I-1)', () => {

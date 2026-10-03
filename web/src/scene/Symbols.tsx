@@ -31,7 +31,7 @@ import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
 import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
-import { isStale } from './trackState';
+import { isStale, needsMark } from './trackState';
 
 /** Symbols draw after every line layer, over everything. */
 export const SYMBOL_RENDER_ORDER = 20;
@@ -65,10 +65,13 @@ function droneCellOf(c: FrameCache, id: number): number {
   return droneCell(droneState(activityOf(c, id)));
 }
 
-/** The atlas cell for track `i` of the display frame, `held` when a custody link reaches it, stale by the one predicate. */
+/**
+ * The atlas cell for track `i` of the display frame, `held` when a custody link reaches it, its attention mark by the one
+ * rule (`needsMark`: unheld, or stale by the one predicate; Task 8 passes the custody entry).
+ */
 function trackCellAt(c: FrameCache, i: number, held: boolean): number {
   const o = i * TRACK_STRIDE;
-  return trackCell(held, isStale(c.tracks[o + TRACK.age]), c.tracks[o + TRACK.high] === 1);
+  return trackCell({ held, high: c.tracks[o + TRACK.high] === 1, mark: needsMark(held, isStale(c.tracks[o + TRACK.age]), false) });
 }
 
 /** `writeSymbols`' working buffers and colours, allocated once. */
@@ -141,7 +144,7 @@ export function writeSymbols(
   phase = 1,
 ): void {
   const selection = f.selection;
-  // Truth ghosts first, beneath everything, hollow, dashed and grey: the evaluator's view is the
+  // Truth ghosts first, beneath everything, hollow, solid and gray: the evaluator's view is the
   // poorer layer (spec §7.3), haloed like every symbol (§9 rule 2). The mark carries the
   // vehicle's index and whether the selection relates to it.
   for (let v = 0; v < c.vehicleCount; v++) {

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { MARK, type Marks, marks, pick } from './marks';
+import { MARK, type Marks, marks, newMarks, pick, pickUnder } from './marks';
+import { BADGE_NW, BOX_PX, droneCell } from './symbolGeometry';
 
 function scene(list: [kind: number, x: number, y: number, visible?: boolean][]): Marks {
   marks.count = list.length;
@@ -44,4 +45,11 @@ describe('pick', () => {
     expect(pick(m, 101, 100, 14)).toBe(0);
     expect(pick(m, 90, 100, 14)).toBe(-1);
   });
+});
+
+test("a handover badge is clickable as part of its drone: the 48 px cell's extent covers it (ruling 1)", () => {
+  const m = newMarks();
+  m.count = 1;
+  [m.kind[0], m.a[0], m.x[0], m.y[0], m.visible[0], m.cell[0]] = [MARK.drone, 31, 100, 100, 1, droneCell('handover')];
+  expect(pickUnder(m, 100 + BADGE_NW[0] - BOX_PX / 2, 100 + BADGE_NW[1] - BOX_PX / 2)).toBe(0);
 });

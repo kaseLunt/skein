@@ -83,7 +83,7 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect([c.source, c.found, c.name]).toEqual(['station', true, 'T021']);
     // HIGH, and one custodian short of its two slots, as its list row says (Task 4's rules).
     expect(chips(c)).toEqual(['neutral HIGH', 'attention SHORT 1 OF 2']);
-    expect(c.glyph).toEqual({ cell: trackCell(true, false, true), age: 1.2 });
+    expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: true, mark: false }), age: 1.2 });
     expect(c.fresh).toBe('measured 1.2 s ago');
     expect(c.summary).toBe('Held by D7 since T+04:50, 1 of its 2 slots; D4 handing over. Last measured 1.2 s ago, moving NE at 5 m/s.');
     expect(facts(c)).toEqual([
@@ -132,11 +132,11 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(chips(unheld)).toEqual(['attention UNHELD']);
     expect(facts(unheld).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '0 of 1', true]);
     expect(unheld.summary).toBe('Unheld. Last measured 1.2 s ago, stationary.');
-    expect(unheld.glyph).toEqual({ cell: trackCell(false, false, false), age: 1.2 });
+    expect(unheld.glyph).toEqual({ cell: trackCell({ held: false, high: false, mark: true }), age: 1.2 });
     const stale = card(2, 5);
     expect(chips(stale)).toEqual(['attention STALE']);
     expect(stale.fresh).toBe('measured 12.5 s ago');
-    expect(stale.glyph).toEqual({ cell: trackCell(true, true, false), age: 12.5 });
+    expect(stale.glyph).toEqual({ cell: trackCell({ held: true, high: false, mark: true }), age: 12.5 });
     // Nothing logged of it: no history, and its identity unchanged since confirmed.
     expect([stale.history, stale.identity]).toEqual([[], []]);
   });
@@ -155,7 +155,7 @@ describe('the track card (design §4.7, F20, F38)', () => {
   test('a track only a handover reaches reads held, handing over, as its list row, the map and the HUD read it, never "0 of 1" in the attention ink (Task 4 review n-2)', () => {
     const c = card(2, 4, { info: query(11, 2.5) });
     expect(chips(c)).toEqual([]);
-    expect(c.glyph).toEqual({ cell: trackCell(true, false, false), age: 1.2 });
+    expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: false, mark: false }), age: 1.2 });
     expect(c.summary).toBe('Held by D11, handing over: it watches until a new custodian reports. Last measured 1.2 s ago, moving NE at 5 m/s.');
     expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', 'handing over · D11', false]);
     expect(c.facts.find((f) => f.label === 'Filter')!.value).toBe('NIS 2.5 at D11 · 95 % bound 5.99');

@@ -632,18 +632,18 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
       ['From GS', '1.0 km · 084° grid'],
     ]);
     expect([c.chips, c.history, c.identity, c.highLine]).toEqual([[], null, null, null]);
-    expect(c.glyph).toEqual({ cell: trackCell(true, false, false), age: 0.5 });
+    expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: false, mark: false }), age: 0.5 });
     // The track its copy of the intent holds HIGH, claimed by a teammate it has heard of, which the station holds by no link:
     // its symbol is held and HIGH by the drone's own knowledge.
     const high = card('view', { origin: 2, seq: 7 });
     expect([high.chips, high.summary]).toEqual([[{ text: 'HIGH', tone: 'neutral' }], "In D2's record, claimed by D9. Last measured 0.5 s ago, stationary."]);
-    expect(high.glyph).toEqual({ cell: trackCell(true, false, true), age: 0.5 });
+    expect(high.glyph).toEqual({ cell: trackCell({ held: true, high: true, mark: false }), age: 0.5 });
     expect(JSON.stringify(high)).not.toMatch(LEAK);
     // A track it knows no claim on, though the station links D3 to it and its estimate there is fresher: unclaimed, at its
     // own place and age, its symbol unheld (review m-1).
     const lone = card('view', { origin: 3, seq: 4 });
     expect(JSON.stringify(lone)).not.toMatch(LEAK);
-    expect([lone.name, lone.summary, lone.glyph]).toEqual(['D3·#4', "In D2's record, unclaimed. Last measured 0.5 s ago, stationary.", { cell: trackCell(false, false, false), age: 0.5 }]);
+    expect([lone.name, lone.summary, lone.glyph]).toEqual(['D3·#4', "In D2's record, unclaimed. Last measured 0.5 s ago, stationary.", { cell: trackCell({ held: false, high: false, mark: true }), age: 0.5 }]);
     expect(lone.facts.map((f) => [f.label, f.value]).slice(0, 3)).toEqual([
       ['Position', 'E 800 m N 100 m'],
       ['Speed', '0 m/s'],

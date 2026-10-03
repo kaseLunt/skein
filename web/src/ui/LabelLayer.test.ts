@@ -5,7 +5,7 @@ import { newFocus, updateFocus } from '../scene/focus';
 import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
-import { isStale } from '../scene/trackState';
+import { isStale, needsMark } from '../scene/trackState';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
@@ -65,7 +65,7 @@ function drone(id: number, x: number, y: number, activity: number, agl = 184): M
 
 function track(origin: number, seq: number, x: number, y: number, held: boolean, high = false, age = 1): Mark {
   const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0);
-  return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell(held, isStale(age), high), state: flags, value: age };
+  return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell({ held, high, mark: needsMark(held, isStale(age), false) }), state: flags, value: age };
 }
 
 /** `mark` with station number `num`: a track of the operator picture. */
@@ -154,13 +154,13 @@ describe('a click on a label (C5)', () => {
   test("a badge picks from its own screen bucket, never a drone of the next one inside the box round its drones", () => {
     const st = newLabelState(measure);
     // Three searchers in the 96 px bucket from (480, 384), and a fourth just over its right edge (x 576
-    // starts the next bucket): inside the box round the three, which their symbols widen past the edge.
-    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 566, 450, ACTIVITY_CODE.Search)];
+    // starts the next bucket): inside the box round the three, which their 20 px arches widen past the edge.
+    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 568, 450, ACTIVITY_CODE.Search)];
     const m = scene([...own, drone(30, 577, 405, ACTIVITY_CODE.Search)]);
     frame(st, m, 'mid', 0);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
     const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
-    // Right of the box (548–578 × 380–480), level with its centre.
+    // Right of the box (550–578 × 378.5–481.5), level with its center.
     expect([st.b.x[i], st.b.y[i]]).toEqual([584, 421]);
     // At the badge's top-left corner, drone 30 is the nearest drone of all, but not the badge's.
     const [cx, cy] = [584, 421];
@@ -203,10 +203,10 @@ describe('what a click selects (P8): the symbol under the pointer, then a label,
     const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(9, 236, 221, ACTIVITY_CODE.Search)]);
     frame(st, m, 'mid', 0);
     const i = st.keys.indexOf(KEY.drone + 5);
-    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 212 px edge.
-    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([218, 191, 22, 18]);
+    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 210 px edge.
+    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([216, 191, 22, 18]);
     expect(labelsOf(st, 'drone')).toHaveLength(1);
-    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 211 px).
+    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 209.5 px).
     expect(clickTarget(st, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 5 });
     // Inside the searcher's symbol, 3 px below the label: the symbol.
     expect(clickTarget(st, m, 236, 212, 14)).toEqual({ kind: 'drone', id: 9 });
@@ -225,20 +225,20 @@ describe('what the label layer keeps clear (D17)', () => {
     const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), track(2, 1, 400, 300, true, true), track(2, 2, 600, 300, false)]);
     frame(st, m, 'mid', 0);
     const box = (k: number) => Array.from(st.b.ob.subarray(k * 4, k * 4 + 4));
-    // The friendly air frame 18 × 14 with a 1 px half-stroke and a 2 px halo; a high-priority
-    // track's outer frame; an unheld track's attention mark, 20 px above the anchor.
-    expect(box(0)).toEqual([188, 190, 212, 210]);
-    expect(box(1)).toEqual([400 - 13.75, 300 - 13.75, 400 + 13.75, 300 + 13.75]);
-    expect(box(2)).toEqual([600 - 11, 300 - 20, 600 + 11, 300 + 11]);
+    // The friend-air arch 14 × 17 with a 1 px half-stroke and a 2 px halo; a high-priority
+    // track's outer frame; an unheld track's attention mark, its halo 23.2 px above the anchor.
+    expect(box(0)).toEqual([190, 188.5, 210, 211.5]);
+    expect(box(1)).toEqual([400 - 14.75, 300 - 14.75, 400 + 14.75, 300 + 14.75]);
+    box(2).forEach((v, k) => expect(v).toBeCloseTo([600 - 12, 300 - 23.2, 600 + 12, 300 + 12][k], 4));
     // Each label keeps clear of its own symbol's box.
     const d = labelsOf(st, 'drone');
     expect(d).toHaveLength(1);
     expect(st.b.own[0]).toBe(0);
     expect(Array.from(st.b.ref.subarray(0, 4))).toEqual(box(0));
-    expect(st.b.x[0]).toBe(212 + 6);
+    expect(st.b.x[0]).toBe(210 + 6);
 
     frame(st, m, 'mid', 1, { kind: 'drone', id: 5 });
-    expect(box(0)).toEqual([184, 184, 216, 216]);
+    expect(box(0)).toEqual([183, 183, 217, 217]);
   });
 
   // Under a docked panel a symbol is out of sight (design §3.1): nothing to keep clear, name or count. At the panel's
@@ -255,7 +255,7 @@ describe('what the label layer keeps clear (D17)', () => {
     // The same four 10 px left of it: each an obstacle at its drawn extent, the custodian labelled, the searchers counted.
     collectLabels(st, scene(at(310)), 'mid', newFocus(), 1, 800, 600, inside);
     expect(st.b.obstacles).toBe(4);
-    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([298, 190, 322, 210]);
+    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([300, 188.5, 320, 211.5]);
     expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D1']);
     expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
   });
@@ -384,9 +384,9 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     frame(st, m, 'mid', 0);
     const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
     // The badge's reference box is the cluster's: the union of its drones' boxes.
-    expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([98, 110, 164, 148]);
+    expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([100, 108.5, 162, 149.5]);
     expect(st.b.slot[i]).toBe(0);
-    expect(st.b.x[i]).toBe(164 + 6);
+    expect(st.b.x[i]).toBe(162 + 6);
   });
 });
 
@@ -703,13 +703,14 @@ describe('truth ghost labels (spec §7.3)', () => {
 
 describe('writing the labels (D8)', () => {
   /**
-   * A custodian with a neighbour on each near slot, the right one standing high enough to leave the
-   * way to the far right slot clear: its label goes out there, with a leader.
+   * A custodian with a neighbor on each near slot, the right one standing high enough to leave the
+   * way to the far right slot clear (its box ends at 298.5, the leader's stroke starts at 299): its
+   * label goes out there, with a leader.
    */
   const crowd = (dx: number) =>
     scene([
       drone(1, 400 + dx, 300, ACTIVITY_CODE.Custody),
-      drone(2, 424 + dx, 289, ACTIVITY_CODE.Search),
+      drone(2, 424 + dx, 287, ACTIVITY_CODE.Search),
       drone(3, 376 + dx, 300, ACTIVITY_CODE.Search),
       drone(4, 400 + dx, 278, ACTIVITY_CODE.Search),
       drone(5, 400 + dx, 322, ACTIVITY_CODE.Search),
@@ -725,8 +726,8 @@ describe('writing the labels (D8)', () => {
     expect(st.b.slot[0]).toBe(4);
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBeGreaterThan(0);
-    expect(pool[0].el.style.transform).toBe('translate(436px, 291px)');
-    expect([pool[0].leader, pool[0].lx1, pool[0].ly1, pool[0].lx2, pool[0].ly2]).toEqual([true, 436, 300, 412, 300]);
+    expect(pool[0].el.style.transform).toBe('translate(434px, 291px)');
+    expect([pool[0].leader, pool[0].lx1, pool[0].ly1, pool[0].lx2, pool[0].ly2]).toEqual([true, 434, 300, 410, 300]);
     expect(host.dataset.hiddenHigh).toBe('0');
     expect(host.dataset.tier).toBe('mid');
 
@@ -740,7 +741,7 @@ describe('writing the labels (D8)', () => {
     frame(st, crowd(1), 'mid', 20);
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBe(3);
-    expect(pool[0].el.style.transform).toBe('translate(437px, 291px)');
+    expect(pool[0].el.style.transform).toBe('translate(435px, 291px)');
   });
 
   test('counts in data-hidden-high every label of alert priority or more that found no place', () => {

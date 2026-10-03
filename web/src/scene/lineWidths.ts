@@ -30,9 +30,13 @@ export const LINE_PX = {
   /** Symbol frames (`symbolGeometry.ts`): the frame's stroke, and the dark halo beyond it on each side. */
   symbolStroke: 2,
   symbolHalo: 2,
-  /** A high-priority track's outer frame and the truth ghost's dashed frame: lighter than a frame's stroke. */
+  /** A high-priority track's outer frame and the truth ghost's frame: lighter than a frame's stroke. */
   symbolHighFrame: 1.5,
   symbolGhost: 1.5,
+  /** A drone's badge (design §4.5; ruling 1): handover's half-arrows now, M2a's and M2b's comms marks later. At least 10 px across. */
+  badge: 1.5,
+  /** An untracked truth ghost (design §4.5, cold visitor #6): bolder than a tracked one, so the most salient mark in Truth. */
+  symbolGhostUntracked: 2.5,
   /**
    * An event's mark on the timeline's strip (`EventStrip`): whole pixels, drawn on the device-pixel
    * grid, so each mark is its full colour rather than a blend with the panel.

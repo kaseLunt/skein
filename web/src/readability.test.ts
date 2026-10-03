@@ -641,17 +641,23 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
-  test("the truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
-    // Spec §9 rule 2: every symbol carries a dark halo, the ghost too (hollow, so not backed).
-    const ghost = SYMBOLS[cellOf('ghost')];
-    expect([ghost.halo, ghost.backed]).toEqual([true, false]);
+  test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
+    // Spec §9 rule 2: every symbol carries a dark halo, both ghosts too (hollow or translucent, so not backed): the tracked
+    // ghost and the untracked one (design §4.5), each solid, never dashed.
+    const ghosts = [SYMBOLS[cellOf('ghost')], SYMBOLS[cellOf('ghost-untracked')]];
+    expect(ghosts.map((g) => [g.name, g.halo, g.backed, g.shapes.some((s) => s.dashed)])).toEqual([
+      ['ghost', true, false, false],
+      ['ghost-untracked', true, false, false],
+    ]);
     // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
-    // beneath (the dashed stroke's gaps show it too); the stroke is the truth ink at full strength.
-    // A ghost sits on the terrain, or inside the ellipse of the track that follows its vehicle,
-    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh or stale.
+    // beneath; the stroke is the truth ink at full strength. A ghost sits on the terrain, or inside
+    // the ellipse of a track (the one that follows its vehicle, or another's), whose fill is the
+    // track's color at TRACK_FILL_ALPHA over the terrain, fresh or stale.
     const fills = AGES.map((age) => over(trackInkAt(age), TRACK_FILL_ALPHA, lit));
-    for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
-      expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground))).toBeGreaterThanOrEqual(3);
+    for (const ghost of ghosts) {
+      for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
+        expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground)), ghost.name).toBeGreaterThanOrEqual(3);
+      }
     }
   });
 

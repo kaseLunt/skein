@@ -3,7 +3,7 @@ import type { FlyGoal } from '../scene/flight';
 import { heldInto, holdersOf, holdingOf } from '../scene/holders';
 import { findTrack } from '../scene/linkSegments';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
-import { custodyClass, isStale } from '../scene/trackState';
+import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
 import type { Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
@@ -122,8 +122,9 @@ export function trackModel(c: FrameCache, tick: number, hz: number, index: Pick<
     const base = { select: { kind: 'track' as const, origin, seq }, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
     // Stale by the one predicate the map, the label and the card read (`trackState.ts`).
     const stale = isStale(age);
-    // The map's own symbol for it: held or not by the same rule.
-    const icon = { cell: trackCell(isHeld, stale, high), ink: age };
+    // The map's own symbol for it: held or not by the same rule, its attention mark by the one rule (Task 6 passes the
+    // custody entry).
+    const icon = { cell: trackCell({ held: isHeld, high, mark: needsMark(isHeld, stale, false) }), ink: age };
     if (lens === 'view') {
       // The drone's own record (F37): its identities, never a station number, which is the ground station's knowledge.
       const status = isHeld ? `claimed by ${drones([...holders.custody, ...holders.handover])}` : 'unclaimed';

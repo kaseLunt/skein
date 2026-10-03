@@ -156,8 +156,8 @@ describe('writeSymbols', () => {
     };
     const t1 = at(MARK.track, 1, 1);
     const t2 = at(MARK.track, 1, 2);
-    expect([marks.state[t1], marks.value[t1], marks.cell[t1]]).toEqual([TRACK_HELD, 3, trackCell(true, false, false)]);
-    expect([marks.state[t2], marks.value[t2], marks.cell[t2]]).toEqual([TRACK_HIGH, 13, trackCell(false, true, true)]);
+    expect([marks.state[t1], marks.value[t1], marks.cell[t1]]).toEqual([TRACK_HELD, 3, trackCell({ held: true, high: false, mark: false })]);
+    expect([marks.state[t2], marks.value[t2], marks.cell[t2]]).toEqual([TRACK_HIGH, 13, trackCell({ held: false, high: true, mark: true })]);
     // Each track's station number, which names its label (F38); every other mark carries none.
     expect([marks.num[t1], marks.num[t2]]).toEqual([39, 40]);
     const d1 = at(MARK.drone, 1);
