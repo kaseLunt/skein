@@ -36,7 +36,8 @@ this plan draws it:
 - a silent drone's card is the station's frozen record, under an "as last heard" banner; a drone the station has never
   heard is a `NO REPORT` row with a roster card (OD28);
 - the Truth lens draws the true radio links (`C`) and the silent drones' true positions;
-- the engine front adds fleet groups (D23) and Far Valleys, with a gate and a parity case across the mast's
+- the engine front adds fleet groups (D23), a landed engine feature that no committed scenario now uses, and Far
+  Valleys, a single 6-drone team alone in the far valley (OD38), with a gate and a parity case across the mast's
   raise (OD18, D2's headline).
 
 **Architecture.**
@@ -347,9 +348,10 @@ Decisions marked **(owner)** change what the owner sees; the rest are technical.
 - **U12. The mast badge** on the ground station, in its reserved NE slot (S5), appears once `station_antenna_m`
   reaches the scenario's mast height, and the station's label gains `MAST 90 M` (Task 8).
 - **U13. Far Valleys** keeps the Valley of Fire tile (M2 §12: no new data files) and, if a geometry passes,
-  Valley Watch's station site, so D2's 54.0 → 90.8 % is Far Valleys' own reach. Two fleet groups: a near
-  team the 2 m antenna hears, and a far team in the mast's gain region, out of the near team's reach. The
-  mast rises at 481 s; parity resumes at 480 s (Tasks 2, 3).
+  Valley Watch's station site, so D2's 54.0 → 90.8 % is Far Valleys' own reach. One fleet group, a single
+  6-drone team alone in the far valley (OD38, F3), launched at the radio shadow's edge where the 2 m antenna
+  hears it for about 20 s before it falls silent; no committed scenario uses two groups (fleet groups, Task 1,
+  stay a landed engine feature). The mast rises at 481 s; parity resumes at 480 s (Tasks 2, 3).
 - **U14. URL flags** `?lens=truth`, `?comms=1` and `?at=<s>` (seek to that simulated second, then play as the
   app does), applied once at session start, for tests, captures, the probe and OD30's cold visitor, who is given
   only a URL and must land on OD26's scene (Task 11), listed in `CLAUDE.md`.
@@ -700,7 +702,7 @@ before the main lane starts; a STOP, or reaching F3, goes to the owner then.
   `cell_centers` and `station_margin`, one rule for both).
 - Produces: `coverage::{coverage_map, cell_centers, station_margin, reach_margin_db, CoverageMap, CoverageLayer,
   AreaReach, AreaPair, COVERAGE_CELL_M, PAIR_STEP_M}`; `skein coverage-map --scenario FILE --out FILE [--cells true]`;
-  `scenarios/far-valleys.json`, whose areas are named `Near` and `Far valley`.
+  `scenarios/far-valleys.json`, whose one area is named `Far valley` (OD38; the plan first named two areas, `Near` and `Far valley`).
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -974,7 +976,12 @@ message; if it is over a minute, report it before the commit.
 
 - [ ] **Step 3: Design Far Valleys from the map**
 
-The design rule. Name the near team's area `Near` and the far team's `Far valley`; read every figure from
+**Superseded by OD38 (F3).** The rule below, R3, R4 and the `Near` area included, is kept as first written. The
+engine bridged the two-team candidate, and the strict reading left no two-team site, so Far Valleys is one 6-drone team
+alone in `Far valley`; R1, R2, R5 and R6 hold, R3 and R4 fall away. The landed scenario and the reasoning are in
+`docs/perf/m2a-ui/far-valleys-design.md`; where this step and that record differ, the record governs.
+
+The design rule (as first written, superseded). Name the near team's area `Near` and the far team's `Far valley`; read every figure from
 `coverage-map` on the candidate scenario (`./target/release/skein`, built first with `cargo build --release -p
 skein-cli`), at **every** altitude the scenario flies:
 - **R1, the far valley is shadowed at 2 m:** `Far valley`'s `base_share` ≤ 0.10.
@@ -1004,6 +1011,8 @@ custodians in the station's radio shadow"):
    criterion is fixed (M2 §17 item 1).
 
 - [ ] **Step 4: Write the scenario**
+
+*Superseded by OD38: the landed file has one group of 6 drones, no `Near` area, and no `drone` or `radio` section; the template below is the first draft.*
 
 `scenarios/far-valleys.json`, from the chosen candidate (the coordinates, polygons and edges are this
 step's measurements; the structure is fixed):
@@ -1053,7 +1062,7 @@ git commit -m "feat(cli): skein coverage-map, the station's reach before and aft
 
 The exit criterion (M2 §14, M2a): "With the mast down, Far Valleys shows at least one out-of-contact
 group … raising the mast brings it back within 5 s". `skein check-mast` gates it on 20 seeds, each
-against its own `--mast off` arm, which is the measurable difference: after the raise the far team is
+against its own `--mast off` arm, which is the measurable difference: after the raise the team is
 heard with the mast and stays silent without it. A Rust test resumes across the raise, and a parity case
 resumes 1 s before it. Reviewed by a fresh `autonomy-reviewer`.
 
@@ -1173,10 +1182,11 @@ use std::sync::Arc;
 
 /// Every drone silent before the raise is heard within this long after it, s (M2 §14, M2a).
 pub const MAST_BOUND_S: f64 = 5.0;
-/// Silent drones in display groups of two or more the tick before the raise, at least.
+/// Silent drones in display groups of two or more the tick before the raise, at least (all 6 are out; OD38).
 pub const MAST_MIN_OUT: u32 = 3;
-/// After the raise, mesh contact with the mast exceeds the `--mast off` arm's by at least this much.
-pub const MAST_MIN_GAIN: f64 = 0.1;
+/// After the raise, mesh contact with the mast exceeds the `--mast off` arm's by at least this much (measured
+/// about 0.49 on seeds 1 to 3: 0.52 against about 0.025; never loosened).
+pub const MAST_MIN_GAIN: f64 = 0.3;
 
 #[derive(Debug, Serialize)]
 pub struct MastCheck {
@@ -1200,7 +1210,7 @@ pub struct SeedMast {
     /// Drone-ticks heard over drone-ticks, from the raise to the end: as written, and `--mast off`.
     pub mesh_after_up: f64,
     pub mesh_after_off: f64,
-    /// The same per fleet group, `[up, off]`, in group order.
+    /// The same per fleet group, `[up, off]`, in group order (one entry under OD38, equal to `mesh_after_*`).
     pub groups_after: Vec<[f64; 2]>,
 }
 
@@ -1318,7 +1328,7 @@ printing the JSON and exiting 1 when `passed` is false, as `check-contact` does;
 Run: `cargo test -p skein-cli mast` in the debug build, timed.
 Expected: PASS. **If `far_valleys_outlines_a_group…` fails on seed 1, stop**: Far Valleys' geometry does
 not hold in the running model; return to Task 2, Step 3 with the failing figure. Put the debug-build time of the three
-tests in the commit message (about 10,800 ticks for the gate's two arms, 4,875 + 160 for the resume test); if it is
+tests in the commit message (about 10,800 ticks for the gate's two arms, 4,875 + 160 for the resume test; the fleet is 6 drones, not 18, so the times come out lower); if it is
 over two minutes, report it before the commit.
 
 - [ ] **Step 3: The gate's evidence, parity and metrics**
@@ -1329,7 +1339,7 @@ cargo build --release -p skein-cli
 ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20 > docs/perf/m2a-ui/check-mast.json
 ./target/release/skein run --scenario scenarios/far-valleys.json --seed 1 --mast off --out docs/perf/m2a-ui/far-valleys-mast-off.json
 ```
-Expected: `"passed": true` on all 20 seeds: a group out before the raise, no drone silent `MAST_BOUND_S` after it. Record the worst `heard_after_s`, the smallest gain, and each
+Expected: `"passed": true` on all 20 seeds: a group out before the raise, no drone silent `MAST_BOUND_S` after it. **STOP** if any of the 20 seeds gains less than `MAST_MIN_GAIN` (0.3): report the seed and its figures, and never loosen the threshold. Record the worst `heard_after_s`, the smallest gain, and each
 group's `[up, off]` in the commit message.
 
 `scenarios/inputs/far-valleys-parity.json` (identity-free, after the raise, inside the far valley):
@@ -1407,7 +1417,7 @@ SYNC S9 (`display_events` as M1.5c Task 1 and its fix round left it).
   `crates/skein-cli/src/fixtures.rs`; regenerated `web/src/transport/fixtures/*` (`events.json`; new `frame-codes.json`,
   `station-drone.json`); `web/src/transport/{frame.ts,types.ts,decode.ts,contract.test.ts,frame.test.ts}`,
   `web/src/ui/{timelineMath.ts,timelineMath.test.ts}` (`describe`), `web/src/worker/{sim.worker.ts,fakeEngine.ts}`, and
-  every unit test that builds a `Frame` (typecheck lists them).
+  every unit test that builds a `Frame` (typecheck lists them); `tools/metrics/mesh-timeline.mjs` (a carry from Task 2: it restates `RADIO_LINK_STRIDE` 5, so it reads the stride from `frameStrides()` (`radioLink`) once Task 4 adds it).
 
 **Interfaces:**
 - Consumes: `Sim::{station_contact, station_fleet, write_contact, write_radio_links, write_mesh,
@@ -4571,7 +4581,7 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
 
 ```ts
 test('Far Valleys: with the mast down a group is out, outlined and counted; raised, the station hears it within 5 s and shows its mast; a seek back brings the group back (M2a exit criterion)', async ({ page }) => {
-  // (est.) 40 s here: two seeks of Far Valleys, 18 drones, no look-ahead, and a seek back.
+  // (est.) 40 s here: two seeks of Far Valleys, 6 drones, no look-ahead, and a seek back.
   test.setTimeout(ciTimeout(40_000));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/far-valleys.json&seed=1&lookahead=0');
@@ -4621,7 +4631,7 @@ do, so the DTG is fixed:
 | Capture | Scene |
 |---|---|
 | `m2a-five-seconds-cut-off-1600`, `-1366`, `-1366x630` | Cut Off seed 1, T+06:00, Picture, nothing selected, at each viewport |
-| `m2a-far-valleys-before`, `m2a-far-valleys-after` | Far Valleys seed 1, the raise − 10 s and + 5 s, 1600 × 900 |
+| `m2a-far-valleys-before`, `m2a-far-valleys-after` | Far Valleys seed 1, the raise − 10 s and + 5 s, 1600 × 900; before, the whole 6-drone team silent and outlined at its last-heard positions near the launch island, not inside the valley |
 | `m2a-station-card` | Cut Off T+06:00, D36 selected (its card, banner and footprint) |
 | `m2a-truth-comms` | Cut Off T+06:00, `?lens=truth&comms=1`, D36 selected (ghosts, error lines, its broken cut links) |
 
@@ -4709,9 +4719,9 @@ named in the release note's carried-forward list.
 figure from a committed file):
 - **Headline (D2):** "Raise the mast and the station's direct reach grows from 54.0 % to 90.8 % of the tile
   at 250 m AGL (`docs/perf/m2a/bench-links.json`); in Far Valleys the group in its radio shadow is heard
-  again within X s of the raise on all 20 seeds, and after it the station hears Y of the far team's
-  drone-seconds against Z with the mast down (`docs/perf/m2a-ui/check-mast.json`)". If Task 2 took F2, the
-  sentence cites Far Valleys' own reach from `coverage-far-valleys.json` beside Valley Watch's.
+  again within X s of the raise on all 20 seeds, and after it the station hears Y of the team's
+  drone-seconds against Z with the mast down (`docs/perf/m2a-ui/check-mast.json`)". Far Valleys keeps Valley Watch's
+  site, so the 54.0 → 90.8 % is its own reach too (`coverage-far-valleys.json`).
 - **What a reviewer sees:** moment 3 (Cut Off at the cut: the group out, outlined, counted, frozen; Truth
   shows it working); moment 4's mast half (Far Valleys); the captures.
 - **Departure 5 retired:** the links, the custody alerts and the activity from heartbeats (`custody_holders`, one
@@ -4724,7 +4734,8 @@ figure from a committed file):
   the `check-mast` gate runner, the two smoke tests).
 - **Decisions:** U1–U14, each with its owner status (U1 OD27; U2 OD28, which overrode the draft; U7 OD29), and the
   design-lead's ruling on F41's two inks in Truth with Comms on (Task 11).
-- **Honest limits:** a heard drone's state lags its record by up to the contact time (one heartbeat on the ideal channel;
+- **Honest limits:** with the mast off, Far Valleys' team holds no custody (`custody_fraction` 0.0 on seeds 1 to 3,
+  `docs/perf/m2a-ui/far-valleys-mast-off.json`), because the station hears nobody and the operator picture holds no track; a heard drone's state lags its record by up to the contact time (one heartbeat on the ideal channel;
   on the radio, up to 5 s, the default `radio.contact_s` that Valley Watch (radio) and Cut Off keep), so a handover shorter than that may never
   show; the timeline's custody wins are still timed by the drone's record (at most that lag before the station knows
   them), carried to M2d with the display-event checker; a heard drone's clearance guard is timed by the truth step, and
@@ -4757,7 +4768,7 @@ figure from a committed file):
   drone never heard is a roster row and not a symbol (OD28); the mast's reach and why a mesh hides it (§3.3). Interview
   questions with answers: "Why does a silent custodian's card name its slot by the drone's own identity, and never by
   an operator track or station number?"; "Where could a stale match mislead an operator, and what stops it?"; "Why is
-  the Comms layer Truth-only in M2a?"; "Why does Far Valleys need a sparse geometry to show the mast?"; "What may a
+  the Comms layer Truth-only in M2a?"; "Why does Far Valleys need a sparse geometry to show the mast?" (answer from `docs/perf/m2a-ui/far-valleys-design.md`: the strict reading leaves no two-team site, and the paper pass is bridged in the engine, so one 6-drone team stands alone); "What may a
   card say about a drone the station has never heard?".
 - **Roadmap:** the M2 row's status ("M2a done: engine and UI"), moment 4's "Built in" ("its mast half in
   M2a's Far Valleys; the climb in M2c"), and OD26's line.
@@ -4817,7 +4828,7 @@ git commit -m "docs(release): M2a UI part: contact on the map, Mesh, the station
 | `LAST 0:42` ages from `reported_tick` | Tasks 6, 7 (FLEET's age, the heartbeat's); Task 9 (`reported_tick` on the card) |
 | Never-heard drones counted in N; with no symbol or CONTACT row, and a `NO REPORT` row with a roster card (OD28) | Tasks 8, 9 |
 | OD22's styling; the strides and fixtures in one commit, pinning both `held_kind` tables and the 13-key card | Task 6; Task 4, Step 6 |
-| Fleet groups (D23); D2's headline | Tasks 1, 2, 14 |
+| Fleet groups (D23), built and tested with the `fleet-groups.json` fixture, though no committed scenario now uses two (OD38); D2's headline | Tasks 1, 9, 14 |
 | `capture-m1d.spec.ts:113` | Re-pinned on M1.5b (`35d836c`, D18 at 03:48); confirmed in Task 13, Step 3 |
 | Render on demand: paused, ≤ 2 frames over a still window with every new layer on | Task 13, Step 1 |
 | The standing gates: custody ≥ 0.80, parity, the WASM tick, cargo, boundary, web tests and smoke, metrics, readability | Task 14, Step 6 |
@@ -4834,7 +4845,7 @@ git commit -m "docs(release): M2a UI part: contact on the map, Mesh, the station
 | 3. Truth's RADIO_LINK: up directions, weak, cut, flag 8 first | 11 (and 10's ghosts for the ends) |
 | 4. The station card: frozen fields, `picture_pos`, the footprint there; the roster card | 9 |
 | 5. Far Valleys (OD18): terrain choice, the mast's measurable difference, the mid-run parity case with a resume, the UI view | 2, 3, 8, 13 |
-| 6. Fleet groups and D2's headline | 1, 14 |
+| 6. Fleet groups (an engine feature, unused by any committed scenario under OD38) and D2's headline | 1, 14 |
 | 7. The fixture contract | 4 |
 | 8. The information boundary: every new layer poisoned | 5, 9, 11 (and 10's Picture case) |
 | 9. Render on demand: no periodic clock owing frames, no clamp-style event per frame | Global Constraints; 9 (`sameAnswer`), 7 and 11 (no timer or `requestFrame`); 13 (the still windows) |
@@ -4850,8 +4861,7 @@ Out of scope, as the slice order puts it: the exercise panel and lane, the degra
 links, the measured region (M2b); receipt chips and the climbed chevron (M2c); relays (M2e).
 
 **Placeholder scan.** Four kinds of value are measurements, each with its source step:
-- Far Valleys' coordinates, polygons, launch point and start edges (Task 2, Step 3; the scenario's
-  angle-bracketed fields may not survive Step 4);
+- Far Valleys' coordinates, the one polygon, launch point and start edges (landed, Task 2; one area and one launch under OD38);
 - `check-mast`'s figures (Task 3, Step 3), from which Task 14's release note fills its X, Y and Z (Task 14, Step 4);
 - the re-pinned smoke ticks (Task 5, Step 6, with `docs/perf/m2a-ui/unheld-scan.md`; OD26's fixed scenes never re-pinned);
 - the `(est.)` test timings, the debug-build test times, the CI minutes and the budgets (Tasks 2, 3, 13, 14).
