@@ -3743,7 +3743,7 @@ export function alertTarget(st: LabelState | null, m: Marks, x: number, y: numbe
 }
 ```
 and `clickTarget`'s first line becomes `if (under >= 0) return m.kind[under] === MARK.lost ? null : selectionOf(m, under);`
-(a lost mark selects nothing; `alertTarget` opens it). `Scene.tsx`'s `onPointerUp`, before its `select(…)`:
+(a lost mark selects nothing; `alertTarget` opens it). `Scene.tsx`'s `onPointerUp`, AFTER its existing `if (drawing) {…}` early return and before its `select(…)`. That early return is the map's one input-ownership gate: whatever tool owns the map (today the draw tool) suppresses this click as it suppresses selection, so generalizing the gate later stays a one-place change:
 ```ts
     // A lost mark or its label opens its entry in the Alerts panel and selects nothing (C7).
     const alert = alertTarget(labelHits.st, marks, x, y);
@@ -3753,7 +3753,7 @@ and `clickTarget`'s first line becomes `if (under >= 0) return m.kind[under] ===
       return;
     }
 ```
-and its cursor reads `clickTarget(…) || alertTarget(labelHits.st, marks, x, y) ? 'pointer' : ''`.
+and its cursor reads `clickTarget(…) || alertTarget(labelHits.st, marks, x, y) ? 'pointer' : ''` (the drawing branch still returns its crosshair first). A Scene test pins the gate: with `drawing` true, a pointer-up on a lost mark leaves `focusAlert` uncalled and the selection unchanged.
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`
 Expected: PASS.
@@ -4469,8 +4469,8 @@ only, before its View-as narrowing:
 `EventStrip.tsx`:
 - `MARK_INK` gains `duplicate: COLORS.boundary` (the muted ink, a tick) and `input` becomes `COLORS.intent` (design §4.3:
   orders in `--intent`); `palette.ts`'s `selection` comment drops "and operator inputs on the timeline".
-- `Marks` takes `lanes` (`useViewport().height < FRAME.shortBelowPx ? 1 : 3`), its height
-  `lanes === 3 ? 3 * LANE_PX + 2 * LANE_GAP_PX : 12` (28 or 12 CSS px), and draws each mark at `laneBox(mark, lanes, height)`
+- `Marks` takes `lanes` (`useViewport().height < FRAME.shortBelowPx ? 1 : LANES.length`), its height
+  `lanes > 1 ? lanes * LANE_PX + (lanes - 1) * LANE_GAP_PX : 12` (28 or 12 CSS px with three lanes; derived from `LANES` so a later lane is one entry in `LANES`, `LANE_OF` and `LANE_NAMES`, with no layout constant to change), and draws each mark at `laneBox(mark, lanes, height)`
   in device pixels: a drop a filled square, the rest `LINE_PX.eventMark` wide; the canvas carries `data-lanes`. A draw plan
   that only appends (`!plan.clear`) and whose appended events hold no mark (`!marksInAppended(events, plan.from)`) takes the
   new list as drawn and returns before drawing: the transition events arrive far more often than marks, and each would
