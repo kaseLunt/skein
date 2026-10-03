@@ -234,7 +234,9 @@ export const SYMBOLS: SymbolSpec[] = [
     backed: false,
     sidc: null,
   },
-  // The ring's halo outlines it without hiding the selected symbol inside; it clears the 17 px arch's halo by 2.5 px.
+  // The ring's halo outlines it without hiding the selected symbol inside. Its center line at r 14 stands 2.5 px beyond the
+  // arch's halo at the apex (r 11.5); at the legs' round caps (r 11.0, ink to r 12.0) its halo, from r 11, darkens about
+  // 1 px of each cap, the ring drawn over the symbol (Task 3 review m-5).
   { name: 'selection', shapes: [shape(circle(14))], attention: [], halo: true, backed: false, sidc: null },
   { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true, sidc: null },
   // A lost track (ruling 4): a point, not a frame. A hollow square at its last measured position: nothing is there now.

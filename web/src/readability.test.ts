@@ -644,21 +644,34 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
     // Spec §9 rule 2: every symbol carries a dark halo, both ghosts too (hollow or translucent, so not backed): the tracked
     // ghost and the untracked one (design §4.5), each solid, never dashed.
+    // Each as the figures below model it: one solid frame, its fill and its width (a change to either re-opens them).
     const ghosts = [SYMBOLS[cellOf('ghost')], SYMBOLS[cellOf('ghost-untracked')]];
-    expect(ghosts.map((g) => [g.name, g.halo, g.backed, g.shapes.some((s) => s.dashed)])).toEqual([
-      ['ghost', true, false, false],
-      ['ghost-untracked', true, false, false],
+    expect(ghosts.map((g) => [g.name, g.halo, g.backed, g.shapes.length, g.shapes[0].dashed, g.shapes[0].fill, g.shapes[0].width])).toEqual([
+      ['ghost', true, false, 1, false, 0, LINE_PX.symbolGhost],
+      ['ghost-untracked', true, false, 1, false, 0.3, LINE_PX.symbolGhostUntracked],
     ]);
-    // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
-    // beneath; the stroke is the truth ink at full strength. A ghost sits on the terrain, or inside
-    // the ellipse of a track (the one that follows its vehicle, or another's), whose fill is the
-    // track's color at TRACK_FILL_ALPHA over the terrain, fresh or stale.
+    // As the sprite shader draws a ghost (`spriteMaterial`): its stroke is the truth ink at full strength; outside it, the
+    // halo, the background at HALO_ALPHA over whatever lies beneath; inside it, the band the halo's wider stroke covers,
+    // where the ghost's own fill (its coverage `fill`) mixes the truth ink into the halo on linear channels (three.js holds
+    // colors linear; read off the canvas, a custodian's 0.35 fill over its backing matches this mix, not one on sRGB values:
+    // Task 3 fix round), at alpha max(fill, HALO_ALPHA). A ghost sits on the terrain, or inside the ellipse of a track (the
+    // one that follows its vehicle, or another's), whose fill is the track's color at TRACK_FILL_ALPHA over the terrain.
     const fills = AGES.map((age) => over(trackInkAt(age), TRACK_FILL_ALPHA, lit));
-    for (const ghost of ghosts) {
-      for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
-        expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground)), ghost.name).toBeGreaterThanOrEqual(3);
-      }
-    }
+    const grounds = [lit, floor, contourOnLit, hex('road'), ...fills];
+    const truth = hex('truth');
+    const sides = (fill: number) =>
+      grounds.map((ground) => ({
+        outside: contrast(truth, over(bg, HALO_ALPHA, ground)),
+        inside: contrast(truth, over(linearMix(bg, truth, fill), Math.max(fill, HALO_ALPHA), ground)),
+      }));
+    const [tracked, untracked] = ghosts.map((g) => sides(g.shapes[0].fill));
+    // The tracked ghost, hollow: 3:1 on both sides of its stroke, whatever the ground.
+    for (const s of tracked) expect([s.outside >= 3, s.inside >= 3]).toEqual([true, true]);
+    // The untracked ghost: 3:1 against its halo outside; inside, its 0.3 fill lifts the band to 2.24–2.57:1 (for Task 11 to
+    // settle against the cell's salience: design §4.5, cold visitor #6). Recorded here, so a change to its fill moves them.
+    for (const s of untracked) expect(s.outside, 'ghost-untracked').toBeGreaterThanOrEqual(3);
+    const band = untracked.map((s) => s.inside);
+    expect([Math.min(...band), Math.max(...band)].map((v) => Math.round(v * 100) / 100)).toEqual([2.24, 2.57]);
   });
 
   test('mission area outlines keep the intent hue and reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {

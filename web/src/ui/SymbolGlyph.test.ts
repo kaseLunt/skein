@@ -39,8 +39,9 @@ test("the drone's arch is open at its base with round ends, and the station's bl
 
 test("the rail's Drones icon is the map's arch: open at its base, never closed into a dome (2525D friend air)", () => {
   const d = /<path d="([^"]+)"/.exec(renderToStaticMarkup(createElement(DronesIcon)))![1];
-  // Two legs and the arc between them: it starts and ends on the base line, and no segment closes it.
+  // One stroke: a leg up, the arc over, a leg down, from the base line back to it; no close, no second stroke along the base.
   expect(/[zZ]/.test(d)).toBe(false);
+  expect(d.match(/[a-zA-Z]/g)).toEqual(['M', 'V', 'a', 'v']);
   expect([d.startsWith('M3.5 13.5'), d.endsWith('v6.5')]).toEqual([true, true]);
 });
 

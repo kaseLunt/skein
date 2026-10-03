@@ -71,8 +71,8 @@ const SWEEP_STEP = 100;
 /** The side of the crop about a drone, px. */
 const CROP_PX = 28;
 /**
- * A drone symbol keeps at least this many friendly-coloured pixels within 14 px of its centre: its
- * 2 px stroke, dashed while handing over, and never a sub-pixel dot.
+ * A drone symbol keeps at least this many friendly-colored pixels within 14 px of its center: its
+ * 2 px arch, always solid (handover is its NW badge, never a dash: TR1), and never a sub-pixel dot.
  */
 const MIN_FRIENDLY_PX = 40;
 /** A pixel is friendly-coloured within this RGB distance (8-bit channels) of the friendly token. */

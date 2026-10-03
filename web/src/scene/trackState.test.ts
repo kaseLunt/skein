@@ -66,13 +66,15 @@ test('the attention mark: at once while unheld, while stale, while short with it
 /**
  * `name` compared with anything, on either side (Task 2 re-review m-8): `<`, `<=`, `>`, `>=`, `==`, `===`, `!=`, `!==`, or a
  * difference (a spaced `-`, as the formatter writes one), its operand a name, a member (`t.slots`, `t?.slots`) or an index
- * read (`c.tracks[o + TRACK.slots]`). An arrow's `>` (`=>`) compares nothing, and `this.slots` is `labelSolver.ts`'s own
- * field, no track's.
+ * read (`c.tracks[o + TRACK.slots]`), with a non-null assertion (`t.slots!`) or in parentheses of its own (`(t.slots)`;
+ * Task 3 review m-3). An arrow's `>` (`=>`) compares nothing, a call's argument (`custodyClass(h, t.slots) === 'short'`)
+ * is no operand, and `this.slots` is `labelSolver.ts`'s own field, no track's.
  */
 function comparedWith(name: string): RegExp {
   const op = String.raw`(?:<=?|(?<![=>])>=?|[=!]==?|(?<=\s)-(?=\s))`;
-  const self = String.raw`(?<!this\.)\b${name}\b`;
-  return new RegExp(String.raw`${op}\s*(?:[\w$]+[?!]?\.)*(?:[\w$]+\[[^\]\n]*?)?${self}|${self}\]?\s*${op}`);
+  const ref = String.raw`(?:[\w$]+[?!]?\.)*(?:[\w$]+\[[^\]\n]*?)?(?<!this\.)\b${name}\b!?\]?`;
+  const operand = String.raw`(?:\(\s*${ref}\s*\)|${ref})`;
+  return new RegExp(String.raw`${op}\s*${operand}|${operand}\s*${op}`);
 }
 
 test("no file compares an age with FRESH_S, or a count with a track's slots, but trackState.ts: one rule for every view (C3)", () => {
@@ -113,6 +115,12 @@ test("the scans catch a count against slots in every form, either side, and pass
     'n < c.tracks[o + TRACK.slots]',
     'c.tracks[o + TRACK.slots] >= n',
     't?.slots > n',
+    // A parenthesized operand, and a non-null assertion on either side (Task 3 review m-3).
+    'n < (t.slots)',
+    '(t.slots) >= n',
+    'n === ( slots )',
+    't.slots! > n',
+    'n < t.slots!',
   ];
   for (const form of caught) expect(slots.test(form), form).toBe(true);
   // None a violation: `labelSolver.ts`'s own `slots` field, an arrow's `>`, an assignment, a call, a template, a class name.

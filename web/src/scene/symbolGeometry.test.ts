@@ -15,6 +15,8 @@ import {
   SIDC,
   SYMBOLS,
   STROKE_PX,
+  type Point,
+  type Shape,
   type SymbolSpec,
   cellOf,
   droneCell,
@@ -186,25 +188,72 @@ describe('symbols (spec §9 rule 2)', () => {
   });
 });
 
-/** What a symbol's first shapes draw, read from their geometry alone (2525D Table I): never from the spec's name. */
+/** A shape's bounding box of stroke center lines: x0, x1, y0, y1. */
+function boxOf(points: Point[]): [number, number, number, number] {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+}
+
+/** The reflex (concave) corners of a closed outline: where it turns against its own winding. A convex outline has none. */
+function reflexCorners(points: Point[]): number[] {
+  const n = points.length;
+  const area = points.reduce((sum, [x, y], i) => sum + x * points[(i + 1) % n][1] - points[(i + 1) % n][0] * y, 0);
+  return points.flatMap((b, i) => {
+    const [a, c] = [points[(i + n - 1) % n], points[(i + 1) % n]];
+    const turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+    return turn * Math.sign(area) < -1e-9 ? [i] : [];
+  });
+}
+
+/** Whether a closed shape is a rectangle on the axes: four distinct corners of its own box, each edge horizontal or vertical. */
+function isRectangle(s: Shape): boolean {
+  const [x0, x1, y0, y1] = boxOf(s.points);
+  const corners = s.points.every(([x, y]) => (x === x0 || x === x1) && (y === y0 || y === y1)) && new Set(s.points.map((p) => p.join())).size === 4;
+  return s.closed && s.points.length === 4 && corners && s.points.every((a, i) => a[0] === s.points[(i + 1) % 4][0] || a[1] === s.points[(i + 1) % 4][1]);
+}
+
+/**
+ * What a symbol's first shapes draw, read from their geometry alone (2525D Table I): never from the spec's name. Each family
+ * is recognized by what makes it, so a frame of another shape in the same box reads as `other` (I-2):
+ * - friend air: an upright arch. Open, its feet at its box's bottom corners, legs straight up to a semicircle whose every
+ *   point lies on one circle (within 0.01 px) spanning the box's width and reaching its top;
+ * - unknown ground: a quatrefoil. Closed, its four farthest reaches on the axes, and exactly four concave notches, one on
+ *   each diagonal at the least radius, deeper than a stroke. A convex outline (a square, a diamond, a circle) has none;
+ * - friend installation: a rectangle on the axes, wider than tall (a square is the neutral frame), and a filled rectangle
+ *   centered on its top edge, its ink standing on the edge's center line, no wider than a third of it.
+ */
 function familyOf(spec: SymbolSpec): 'friend-air' | 'unknown-ground' | 'friend-installation' | 'other' {
   const s = spec.shapes[0];
-  const xs = s.points.map((p) => p[0]);
-  const ys = s.points.map((p) => p[1]);
-  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
-  // An arch: open, taller than wide, both its ends standing on its base.
-  if (!s.closed && y1 - y0 > x1 - x0 && s.points[0][1] === y1 && s.points[s.points.length - 1][1] === y1) return 'friend-air';
-  // A quatrefoil: closed and lobed, its radius about the center dipping between the lobes by more than a stroke.
-  const r = s.points.map(([x, y]) => Math.hypot(x - (x0 + x1) / 2, y - (y0 + y1) / 2));
-  if (s.closed && s.points.length > 8 && Math.max(...r) - Math.min(...r) > STROKE_PX) return 'unknown-ground';
-  // An installation: a closed rectangle, and a filled block on its top edge's middle, no wider than a third of it.
+  const pts = s.points;
+  const [x0, x1, y0, y1] = boxOf(pts);
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.01;
+  if (!s.closed && pts.length >= 10) {
+    const arc = pts.slice(1, -1);
+    const [cx, cy, r] = [(x0 + x1) / 2, arc[0][1], (x1 - x0) / 2];
+    const feet = near(pts[0][0], x0) && pts[0][1] === y1 && near(pts[pts.length - 1][0], x1) && pts[pts.length - 1][1] === y1;
+    const legs = near(arc[0][0], x0) && near(arc[arc.length - 1][0], x1) && near(arc[arc.length - 1][1], cy) && y1 - cy > 0;
+    const semicircle = arc.every(([x, y]) => near(Math.hypot(x - cx, y - cy), r) && y <= cy + 0.01) && near(y0, cy - r);
+    if (feet && legs && semicircle && y1 - y0 > x1 - x0) return 'friend-air';
+  }
+  if (s.closed && pts.length >= 16) {
+    const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+    const radius = pts.map(([x, y]) => Math.hypot(x - cx, y - cy));
+    const [rMin, rMax] = [Math.min(...radius), Math.max(...radius)];
+    const degrees = (i: number) => ((Math.atan2(pts[i][1] - cy, pts[i][0] - cx) * 180) / Math.PI + 360) % 360;
+    const nearest = (deg: number) => pts.reduce((best, _, i) => (Math.abs(degrees(i) - deg) < Math.abs(degrees(best) - deg) ? i : best), 0);
+    const lobes = [0, 90, 180, 270].every((deg) => near(radius[nearest(deg)], rMax));
+    const notches = reflexCorners(pts);
+    const diagonals = notches.map((i) => Math.round(degrees(i))).sort((a, b) => a - b);
+    const deep = notches.every((i) => near(radius[i], rMin)) && rMax - rMin > STROKE_PX;
+    if (lobes && notches.length === 4 && diagonals.join() === '45,135,225,315' && deep) return 'unknown-ground';
+  }
   const b = spec.shapes[1];
-  if (s.closed && s.points.length === 4 && b?.fill === 1) {
-    const bx = b.points.map((p) => p[0]);
-    const by = b.points.map((p) => p[1]);
-    const centered = Math.abs((Math.min(...bx) + Math.max(...bx)) / 2 - (x0 + x1) / 2) < 0.01;
-    const onTop = Math.max(...by) <= y0 + STROKE_PX && Math.min(...by) < y0;
-    if (centered && onTop && Math.max(...bx) - Math.min(...bx) + STROKE_PX <= (x1 - x0) / 3) return 'friend-installation';
+  if (isRectangle(s) && x1 - x0 > 1.2 * (y1 - y0) && b !== undefined && isRectangle(b) && b.fill === 1) {
+    const [bx0, bx1, , by1] = boxOf(b.points);
+    const centered = near((bx0 + bx1) / 2, (x0 + x1) / 2);
+    const onTop = near(by1 + b.width / 2, y0);
+    if (centered && onTop && bx1 - bx0 + b.width <= (x1 - x0) / 3) return 'friend-installation';
   }
   return 'other';
 }
@@ -235,11 +284,13 @@ test('every symbol with a SIDC draws the frame its identity and symbol set name:
   expect(['ghost', 'ghost-untracked', 'lost', 'selection', 'foot'].map((n) => SYMBOLS[cellOf(n)].sidc)).toEqual([null, null, null, null, null]);
 });
 
-test('the frames read as 2525D draws them at their size: the arch open at its base, four lobes with notches deeper than a stroke, a block not a bar (rulings 1, 2)', () => {
+test('the frames read as 2525D draws them at their size: the arch open at its base, four lobes with notches 2.8 px deep, a block not a bar (rulings 1, 2)', () => {
   const arch = SYMBOLS[droneCell('search')].shapes[0];
   expect([arch.closed, arch.points[0], arch.points[arch.points.length - 1]]).toEqual([false, [BOX_PX / 2 - 7, BOX_PX / 2 + ARCH_BASE_PX], [BOX_PX / 2 + 7, BOX_PX / 2 + ARCH_BASE_PX]]);
   const q = SYMBOLS[trackCell({ held: true, high: false, mark: false })].shapes[0].points.map(([x, y]) => Math.hypot(x - BOX_PX / 2, y - BOX_PX / 2));
-  expect(Math.max(...q) - Math.min(...q)).toBeGreaterThan(2.7);
+  // The notch is ruled at 2.8 px (lobe centers ±4.6, radius 4.4: 2.78 sampled at 45°), pinned both ways: shallower reads as a
+  // circle at 18 px, deeper as four separate rings.
+  expect(Math.abs(Math.max(...q) - Math.min(...q) - 2.78)).toBeLessThan(0.05);
   expect(familyOf(SYMBOLS[cellOf('ground-station')])).toBe('friend-installation');
 });
 
@@ -253,22 +304,100 @@ test("the installation's block is exactly 4 × 3 px of ink, its base on the fram
   expect([y1, (x0 + x1) / 2, top - frame.width / 2 - y0]).toEqual([top, BOX_PX / 2, 2]);
 });
 
-test('familyOf reads the geometry, not the name: a closed arch, a round track and a bar on the installation read as no frame their SIDC names', () => {
-  // Each a wrong frame a regression could draw, its SIDC unchanged: the SIDC test above fails on any of them.
-  const drone = SYMBOLS[droneCell('search')];
-  const closedArch: SymbolSpec = { ...drone, shapes: [{ ...drone.shapes[0], closed: true }] };
-  const track = SYMBOLS[trackCell({ held: false, high: false, mark: false })];
-  const circle = track.shapes[0].points.map(([x, y]): [number, number] => {
-    const a = Math.atan2(y - BOX_PX / 2, x - BOX_PX / 2);
-    return [BOX_PX / 2 + 9 * Math.cos(a), BOX_PX / 2 + 9 * Math.sin(a)];
+/** `n` points along each edge of the closed polygon `corners`, from each corner on: a straight-sided outline sampled densely. */
+function dense(corners: Point[], n = 24): Point[] {
+  return corners.flatMap((a, e) => {
+    const b = corners[(e + 1) % corners.length];
+    return Array.from({ length: n }, (_, k): Point => [a[0] + ((b[0] - a[0]) * k) / n, a[1] + ((b[1] - a[1]) * k) / n]);
   });
-  const roundTrack: SymbolSpec = { ...track, shapes: [{ ...track.shapes[0], points: circle }] };
-  const station = SYMBOLS[cellOf('ground-station')];
+}
+
+test('familyOf reads the geometry, not the name: wrong frames in the right size read as no frame their SIDC names (I-2)', () => {
+  // Each a wrong frame a regression could draw, its SIDC unchanged: the SIDC test above fails on any of them.
   const C = BOX_PX / 2;
-  const bar: SymbolSpec = { ...station, shapes: [station.shapes[0], { ...station.shapes[1], points: [[C - 8, C - 7], [C + 8, C - 7], [C + 8, C - 6], [C - 8, C - 6]] }] };
+  const drone = SYMBOLS[droneCell('search')];
+  const track = SYMBOLS[trackCell({ held: false, high: false, mark: false })];
+  const station = SYMBOLS[cellOf('ground-station')];
+  const as = (spec: SymbolSpec, points: Point[], closed: boolean, name: string): SymbolSpec => ({ ...spec, name, shapes: [{ ...spec.shapes[0], points, closed }, ...spec.shapes.slice(1)] });
+  const circle = track.shapes[0].points.map(([x, y]): Point => {
+    const a = Math.atan2(y - C, x - C);
+    return [C + 9 * Math.cos(a), C + 9 * Math.sin(a)];
+  });
+  const wrong: SymbolSpec[] = [
+    // Friend air: the arch closed at its base; an open box with square shoulders; an inverted V. Each 14 × 17, its ends on
+    // the base.
+    as(drone, drone.shapes[0].points, true, 'closed arch'),
+    as(drone, [[C - 7, C + 8.5], [C - 7, C - 8.5], [C + 7, C - 8.5], [C + 7, C + 8.5]], false, 'open box'),
+    as(drone, [[C - 7, C + 8.5], [C, C - 8.5], [C + 7, C + 8.5]], false, 'inverted V'),
+    // Unknown ground: a circle; a square (2525's neutral frame) and a diamond (the hostile frame), each 18 px and sampled
+    // as densely as the quatrefoil.
+    as(track, circle, true, 'circle'),
+    as(track, dense([[C - 9, C - 9], [C + 9, C - 9], [C + 9, C + 9], [C - 9, C + 9]]), true, 'dense square'),
+    as(track, dense([[C, C - 9], [C + 9, C], [C, C + 9], [C - 9, C]]), true, 'dense diamond'),
+    // Friend installation: a bar for its block; its frame a square (neutral) with the block.
+    { ...station, name: 'bar', shapes: [station.shapes[0], { ...station.shapes[1], points: [[C - 8, C - 7], [C + 8, C - 7], [C + 8, C - 6], [C - 8, C - 6]] }] },
+    as(station, [[C - 8, C - 5], [C + 8, C - 5], [C + 8, C + 11], [C - 8, C + 11]], true, 'square frame'),
+  ];
   const named = (spec: SymbolSpec) => FAMILY[`${spec.sidc![3]}:${spec.sidc!.slice(4, 6)}`];
   expect([drone, track, station].map((spec) => familyOf(spec) === named(spec))).toEqual([true, true, true]);
-  for (const wrong of [closedArch, roundTrack, bar]) expect(familyOf(wrong), wrong.name).not.toBe(named(wrong));
+  expect(wrong.map((w) => [w.name, familyOf(w)])).toEqual(wrong.map((w) => [w.name, 'other']));
+});
+
+test('the lost mark is a hollow square, 10 px on a side, about the anchor: a point, never a diamond, never crossed (ruling 4; the content boundary)', () => {
+  const spec = SYMBOLS[cellOf('lost')];
+  expect([spec.shapes.length, spec.attention.length, spec.backed, spec.sidc]).toEqual([1, 0, false, null]);
+  const [sq] = spec.shapes;
+  expect([sq.closed, sq.fill, sq.dashed, sq.points.length]).toEqual([true, 0, false, 4]);
+  // Each edge horizontal or vertical and 10 px long, each corner 5 px from the anchor both ways: a square on the axes.
+  const edges = sq.points.map((a, i) => [a, sq.points[(i + 1) % 4]]);
+  expect(edges.map(([a, b]) => [a[0] === b[0] || a[1] === b[1], Math.abs(b[0] - a[0]) + Math.abs(b[1] - a[1])])).toEqual(Array(4).fill([true, 10]));
+  expect(sq.points.map(([x, y]) => [Math.abs(x - BOX_PX / 2), Math.abs(y - BOX_PX / 2)])).toEqual(Array(4).fill([5, 5]));
+});
+
+/** Whether a closed outline is a diamond, any rhombus on the axes (2525's hostile frame): each point on |dx|/hw + |dy|/hh = 1. */
+function isDiamond(points: Point[]): boolean {
+  const xs = points.map((p) => p[0]);
+  const ys = points.map((p) => p[1]);
+  const [cx, cy, hw, hh] = [(Math.min(...xs) + Math.max(...xs)) / 2, (Math.min(...ys) + Math.max(...ys)) / 2, (Math.max(...xs) - Math.min(...xs)) / 2, (Math.max(...ys) - Math.min(...ys)) / 2];
+  return points.every(([x, y]) => Math.abs(Math.abs(x - cx) / hw + Math.abs(y - cy) / hh - 1) < 0.02);
+}
+
+/** Whether segments ab and cd cross at a point inside both: touching at an end, or running along each other, is no crossing. */
+function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
+  const side = (p: Point, q: Point, r: Point) => Math.sign((q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]));
+  return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
+}
+
+/** Every segment a cell strokes: each shape's and mark's, a closed one's closing segment included. */
+function segmentsOf(spec: SymbolSpec): [Point, Point][] {
+  return [...spec.shapes, ...spec.attention].flatMap((s) => {
+    const n = s.points.length;
+    return Array.from({ length: s.closed ? n : n - 1 }, (_, i): [Point, Point] => [s.points[i], s.points[(i + 1) % n]]);
+  });
+}
+
+test('the content boundary over every cell: no diamond, no X or slash, no two strokes that cross (2525D: the hostile frame; destroyed and damaged)', () => {
+  const C = BOX_PX / 2;
+  // The checks see what they must: a 4-point diamond and a dense one, a square crossed corner to corner, a slash across a
+  // quatrefoil; and pass a square on the axes.
+  expect([isDiamond([[C, C - 5], [C + 5, C], [C, C + 5], [C - 5, C]]), isDiamond(dense([[C, C - 9], [C + 9, C], [C, C + 9], [C - 9, C]])), isDiamond([[C - 5, C - 5], [C + 5, C - 5], [C + 5, C + 5], [C - 5, C + 5]])]).toEqual([true, true, false]);
+  const lost = SYMBOLS[cellOf('lost')];
+  const crossed: SymbolSpec = { ...lost, shapes: [...lost.shapes, { ...lost.shapes[0], points: [[C - 5, C - 5], [C + 5, C + 5]] }, { ...lost.shapes[0], points: [[C + 5, C - 5], [C - 5, C + 5]] }] };
+  const slashed = segmentsOf(SYMBOLS[trackCell({ held: true, high: false, mark: false })]).concat([[[C - 12, C + 12], [C + 12, C - 12]]]);
+  const anyCross = (segs: [Point, Point][]) => segs.some(([a, b], i) => segs.slice(i + 1).some(([c, d]) => crosses(a, b, c, d)));
+  expect([anyCross(segmentsOf(crossed)), anyCross(slashed), anyCross(segmentsOf(lost))]).toEqual([true, true, false]);
+  for (const spec of SYMBOLS) {
+    for (const s of [...spec.shapes, ...spec.attention]) {
+      // No bare segment: a slash, or one stroke of an X.
+      expect(s.points.length, `${spec.name}: a bare segment`).toBeGreaterThan(2);
+      // Every closed four-point outline stands on the axes, so none is a diamond; and no closed outline of any sampling
+      // reads as one.
+      if (s.closed && s.points.length === 4) expect(s.points.every((a, i) => a[0] === s.points[(i + 1) % 4][0] || a[1] === s.points[(i + 1) % 4][1]), `${spec.name}: a tilted quadrilateral`).toBe(true);
+      if (s.closed) expect(isDiamond(s.points), `${spec.name}: a diamond`).toBe(false);
+    }
+    // No two strokes of one cell cross, its marks and badges included: no X across a frame.
+    expect(anyCross(segmentsOf(spec)), `${spec.name}: strokes that cross`).toBe(false);
+  }
 });
 
 /** Each stroke the atlas makes: whether its path was closed, and the line cap it was stroked with. */
