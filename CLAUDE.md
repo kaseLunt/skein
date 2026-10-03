@@ -39,6 +39,7 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `./target/release/skein bench-links --scenario scenarios/valley-watch.json` and `node tools/perf/bench-links.mjs scenarios/valley-watch.json` — link-budget cost (after parity)
 - Arm flags on `run`, `digest` and `check-custody`: `--channel ideal|radio`, `--mast off`, `--cuts off` — a paired arm of a radio scenario
 - `./target/release/skein custody-series --scenario scenarios/cut-off.json --seed 1 --out FILE --svg FILE` — custody per 10 s and its chart
+- `./target/release/skein export-run --scenario FILE --seed N --out FILE.jsonl [--every K] [--ticks N] [ARM]` — the run export for the independent verifier (format: the cleanroom package's EXPORT-FORMAT.md, not in this repo)
 - `node tools/metrics/arms.mjs [--check]` — the paired arms in `docs/perf/m2a/arms.json`; `node --test 'tools/metrics/*.test.mjs'` — their readings' tests
 - `./target/release/skein bench --scenario scenarios/valley-watch-radio.json --warm-up 3000 --ticks 300 --drones 200` — the scale probe at steady state, after an untimed warm-up
 - `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json` — WASM tick and snapshot size (after parity)
