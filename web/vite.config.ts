@@ -2,7 +2,7 @@
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { type Plugin, defineConfig } from 'vite';
-import { startChunkImports } from './src/bundleCheck';
+import { catalogueKept, startChunkImports } from './src/bundleCheck';
 
 /**
  * The commit the app is built from, which every §8.2 probe result carries (`__BUILD_COMMIT__`):
@@ -29,8 +29,21 @@ const oneStartChunk: Plugin = {
   },
 };
 
+/**
+ * Fails the build when a chunk keeps a three.js class only the whole catalogue keeps: something registers or reads all of
+ * THREE, as r3f's own `Canvas` does, and the 53 KB the scene's canvas saved are back (`src/bundleCheck.ts`).
+ */
+const noWholeThree: Plugin = {
+  name: 'no-whole-three',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const kept = catalogueKept(bundle);
+    if (kept.length > 0) this.error(`the bundle keeps three.js classes the scene never draws (${kept.join('; ')}): something registers or reads the whole THREE namespace, as r3f's own Canvas does; render the scene's canvas, SkeinCanvas, and import three's classes by name (src/bundleCheck.ts)`);
+  },
+};
+
 export default defineConfig({
-  plugins: [react(), oneStartChunk],
+  plugins: [react(), oneStartChunk, noWholeThree],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   // Scenario and tile files are served straight from the repository's scenarios/ directory.
   publicDir: '../scenarios',
