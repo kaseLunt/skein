@@ -550,6 +550,12 @@ impl Sim {
     pub fn observations(&self) -> &[Vec<Detection>] {
         &self.observations
     }
+    /// Which vehicles some drone's sensor detected in the latest tick's sensing step, by vehicle
+    /// index: world truth, for the evaluator and the run export. A `Sim` field outside `SimState`,
+    /// so the digest never reads it.
+    pub fn detected(&self) -> &[bool] {
+        &self.detected
+    }
     pub fn metrics(&self) -> &Metrics {
         &self.state.metrics
     }
