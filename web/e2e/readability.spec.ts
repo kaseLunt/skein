@@ -784,3 +784,19 @@ test('@readability a card holds at least three facts per 100 px of its facts gri
   console.log(JSON.stringify({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls }));
   for (const [scene, d] of Object.entries(density)) expect(d, scene).toBeGreaterThanOrEqual(3);
 });
+
+test('@readability the slot maps as drawn: each live condition changes its sprite inside its slot and nowhere else (notes §9 item 1)', async ({ page }) => {
+  // 0.3 s here (timed: 305, 287 and 296 ms, three local runs): one load, the atlas built once in the page. Opt-in, so no CI
+  // factor.
+  test.setTimeout(120_000);
+  await open(page, 1600, 900);
+  const sprites = await page.evaluate(() => (window as unknown as { __skeinSlotSprites: () => Promise<{ name: string; inside: number; outside: number }[]> }).__skeinSlotSprites());
+  record({ slotSprites: sprites });
+  // Every live atlas condition with a base: the drone's custody, idle and handover; the track's held, needs attention and
+  // high; the untracked ghost. Exact, so a condition the maps lose fails here.
+  expect(sprites.map((s) => s.name)).toHaveLength(7);
+  for (const s of sprites) {
+    expect(s.inside, s.name).toBeGreaterThan(8);
+    expect(s.outside, s.name).toBe(0);
+  }
+});

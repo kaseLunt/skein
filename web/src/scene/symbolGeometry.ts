@@ -46,7 +46,7 @@ const UNTRACKED_FILL = 0.3;
 /** A badge's ink box, CSS px (design §4.5: badges at least 10 px). */
 export const BADGE_PX = 10;
 /**
- * The badge anchors on every frame (ruling 1; S5): north-west for the role (handover now; M2d's relay), north-east for comms
+ * The badge anchors on every frame (ruling 1; S5): north-west for the role (handover now; M2e's relay), north-east for comms
  * (M2a's no contact, M2b's degraded) and the station's mast (M2a). Written once; every badge reads them.
  */
 export const BADGE_NW: Point = [C - 15, C - 13];
