@@ -1184,9 +1184,10 @@ use std::sync::Arc;
 pub const MAST_BOUND_S: f64 = 5.0;
 /// Silent drones in display groups of two or more the tick before the raise, at least (all 6 are out; OD38).
 pub const MAST_MIN_OUT: u32 = 3;
-/// After the raise, mesh contact with the mast exceeds the `--mast off` arm's by at least this much (measured
-/// about 0.49 on seeds 1 to 3: 0.52 against about 0.025; never loosened).
-pub const MAST_MIN_GAIN: f64 = 0.3;
+/// After the raise, mesh contact with the mast exceeds the `--mast off` arm's by at least this much, from
+/// the raise to the end (measured 0.998 against 0.0 on seeds 1 to 20, set by heartbeat and link-refresh timing
+/// rather than the seed; 0.9 keeps clear of it and still fails a slower recovery; never loosened).
+pub const MAST_MIN_GAIN: f64 = 0.9;
 
 #[derive(Debug, Serialize)]
 pub struct MastCheck {
@@ -1339,7 +1340,7 @@ cargo build --release -p skein-cli
 ./target/release/skein check-mast --scenario scenarios/far-valleys.json --seeds 20 > docs/perf/m2a-ui/check-mast.json
 ./target/release/skein run --scenario scenarios/far-valleys.json --seed 1 --mast off --out docs/perf/m2a-ui/far-valleys-mast-off.json
 ```
-Expected: `"passed": true` on all 20 seeds: a group out before the raise, no drone silent `MAST_BOUND_S` after it. **STOP** if any of the 20 seeds gains less than `MAST_MIN_GAIN` (0.3): report the seed and its figures, and never loosen the threshold. Record the worst `heard_after_s`, the smallest gain, and each
+Expected: `"passed": true` on all 20 seeds: a group out before the raise, no drone silent `MAST_BOUND_S` after it. **STOP** if any of the 20 seeds gains less than `MAST_MIN_GAIN` (0.9): report the seed and its figures, and never loosen the threshold. Record the worst `heard_after_s`, the smallest gain, and each
 group's `[up, off]` in the commit message.
 
 `scenarios/inputs/far-valleys-parity.json` (identity-free, after the raise, inside the far valley):
