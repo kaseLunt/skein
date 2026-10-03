@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "27fb89fbe9aa83d43b16c02be16ef3b8cd3a308399db182de0260249ad2289f5",
+  "final_digest": "1d1b7358bd55301dd1e6babdf24dd43061adaf25baf8513ef7061b163785c006",
   "drones": 8,
   "vehicles": 4,
   "metrics": {
@@ -117,7 +117,8 @@
       "bounds_position": [
         1.8137047232046246,
         2.195270665899651
-      ]
+      ],
+      "skipped": 0
     },
     "nees_maneuvering": {
       "samples": 43,
@@ -130,11 +131,12 @@
       "bounds_position": [
         1.4472637585593404,
         2.640615755369028
-      ]
+      ],
+      "skipped": 0
     },
     "position_error_m": {
-      "samples": 23266,
-      "mean": 7.544210265014961,
+      "samples": 23255,
+      "mean": 7.540163912170117,
       "p95": 20.0,
       "max": 418.6181675729022,
       "edges": [
@@ -148,7 +150,7 @@
       "counts": [
         13809,
         7481,
-        1517,
+        1506,
         136,
         86,
         103,
@@ -156,8 +158,8 @@
       ]
     },
     "position_error_fresh_m": {
-      "samples": 22622,
-      "mean": 4.872687550495253,
+      "samples": 22611,
+      "mean": 4.867226284506727,
       "p95": 20.0,
       "max": 41.19221512767137,
       "edges": [
@@ -171,7 +173,7 @@
       "counts": [
         13705,
         7383,
-        1460,
+        1449,
         74,
         0,
         0,

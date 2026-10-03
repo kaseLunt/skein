@@ -1080,7 +1080,8 @@ fn rename_events(
 /// series (custody per 10 s, and the counts behind mesh contact and picture age); M1.5's station
 /// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
 /// merged, M2a's state with M1.5's ledger after the station's display groups; 8: the evaluator's
-/// full association, its position error split fresh and stale, owner ruling OD39).
+/// full association, its position error split fresh and stale and its NEES skips counted, owner
+/// ruling OD39).
 const SNAPSHOT_FORMAT: u32 = 8;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which

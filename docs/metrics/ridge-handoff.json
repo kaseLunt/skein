@@ -2,7 +2,7 @@
   "scenario": "Ridge Handoff",
   "seed": 1,
   "ticks": 4000,
-  "final_digest": "b1b10a51cee65ef7f52c7b79879ea8c874e4316bb71aec0cde20612a8a383c49",
+  "final_digest": "72339ac07b2861cb14ed27fa0c2c5eabcc8a749d4a88558f60ccd8c81203b6d5",
   "drones": 5,
   "vehicles": 1,
   "metrics": {
@@ -111,7 +111,8 @@
       "bounds_position": [
         1.543482698783368,
         2.5147039812599297
-      ]
+      ],
+      "skipped": 0
     },
     "nees_maneuvering": {
       "samples": 15,
@@ -124,7 +125,8 @@
       "bounds_position": [
         1.1185685350952062,
         3.1321330371432876
-      ]
+      ],
+      "skipped": 0
     },
     "position_error_m": {
       "samples": 3995,
