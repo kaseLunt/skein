@@ -369,23 +369,60 @@ function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
 }
 
 /**
- * Whether every point of a shape lies within half a pixel of one line, the line through its two farthest-apart points: a
- * slash however many points it has, closed or bent by a fraction of a pixel, which its stroke draws as one straight line
- * (Task 3 re-review m-7). Points that all coincide count too.
+ * Whether every point of a shape lies within a tenth of its length of one line, the line through its two farthest-apart
+ * points: a slash however many points it has, closed, bent or drawn as a sliver, which its stroke draws as one straight
+ * bar (Task 3 re-review m-7; Task 4 review m-2). Relative, so it scales with the stroke: slashes spread 0.04 of their length
+ * at most, the thinnest real outline 0.30 (a handover half-arrow). Points that all coincide count too.
  */
 function onOneLine(points: Point[]): boolean {
   let [a, b] = [points[0], points[0]];
   for (const p of points) for (const q of points) if (Math.hypot(q[0] - p[0], q[1] - p[1]) > Math.hypot(b[0] - a[0], b[1] - a[1])) [a, b] = [p, q];
   const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
-  return points.every(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) <= 0.5 * len);
+  // Each point's distance from the line, |cross| / len, against 0.1 × len.
+  return points.every(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) <= 0.1 * len * len);
 }
 
 /** Every segment a cell strokes: each shape's and mark's, a closed one's closing segment included. */
 function segmentsOf(spec: SymbolSpec): [Point, Point][] {
-  return [...spec.shapes, ...spec.attention].flatMap((s) => {
-    const n = s.points.length;
-    return Array.from({ length: s.closed ? n : n - 1 }, (_, i): [Point, Point] => [s.points[i], s.points[(i + 1) % n]]);
-  });
+  return [...spec.shapes, ...spec.attention].flatMap((s) => strokesOf(s));
+}
+
+/** The segments one shape strokes, a closed one's closing segment included. */
+function strokesOf(s: Shape): [Point, Point][] {
+  const n = s.points.length;
+  return Array.from({ length: s.closed ? n : n - 1 }, (_, i): [Point, Point] => [s.points[i], s.points[(i + 1) % n]]);
+}
+
+/** Whether `p` lies inside the polygon `points` (closed back to its first point), by the even-odd rule. */
+function inPolygon(points: Point[], [px, py]: Point): boolean {
+  return points.reduce((odd, a, i) => {
+    const b = points[(i + 1) % points.length];
+    return a[1] > py !== b[1] > py && px < a[0] + ((py - a[1]) * (b[0] - a[0])) / (b[1] - a[1]) ? !odd : odd;
+  }, false);
+}
+
+/**
+ * The chords a cell strokes (Task 4 review m-3): each segment at least 4 px long whose midpoint, stepped both half-strokes
+ * to either side, lies inside an outline of the cell (any shape or mark of three points or more, an open one closed along
+ * its ends, as its fill is). A slash across a frame or a ring, though it touches the ring only at its ends or belongs to the
+ * ring's own path (traced twice, it cancels out of the even-odd inside). An outline's own edge has its inside on one side
+ * only, a stroke hugging an edge steps over it, and a mark outside a frame (a mast) is inside none.
+ */
+function chordsOf(spec: SymbolSpec): string[] {
+  const shapes = [...spec.shapes, ...spec.attention];
+  return shapes.flatMap((s, si) =>
+    strokesOf(s).flatMap(([a, b], i) => {
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      if (len < 4) return [];
+      const m: Point = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+      const [nx, ny] = [-(b[1] - a[1]) / len, (b[0] - a[0]) / len];
+      const across = shapes.some((o) => {
+        const gap = o.width / 2 + s.width / 2;
+        return o.points.length >= 3 && [1, -1].every((k) => inPolygon(o.points, [m[0] + k * nx * gap, m[1] + k * ny * gap]));
+      });
+      return across ? [`${spec.name} shape ${si} segment ${i}`] : [];
+    }),
+  );
 }
 
 test('the content boundary over every cell: no diamond, no X or slash, no two strokes that cross (2525D: the hostile frame; destroyed and damaged)', () => {
@@ -400,15 +437,40 @@ test('the content boundary over every cell: no diamond, no X or slash, no two st
   expect([anyCross(segmentsOf(crossed)), anyCross(slashed), anyCross(segmentsOf(lost))]).toEqual([true, true, false]);
   // A slash that touches no other stroke crosses nothing, so it is read by its geometry: every point on one line (m-7). The
   // closed three-point slash inside the selection ring crosses no stroke and is still caught, as are a bare segment, a
-  // densely sampled one, one bent 0.4 px and a point; the thinnest real outlines (the station's 2 × 1 block, a handover
-  // half-arrow, the lost square) are not.
+  // densely sampled one, ones bent 0.4, 0.71 and 0.85 px, a closed sliver 1 px wide and a point (spread 0.04 of the length
+  // at most; Task 4 review m-2). The rule is a tenth of the length: a triangle 0.09 as tall as it is long is a line, one
+  // 0.11 tall is not. The thinnest real outlines are not: a handover half-arrow (0.30), the station's 2 × 1 block (0.40),
+  // the lost square.
   const ring = SYMBOLS[cellOf('selection')];
   const ringSlashed: SymbolSpec = { ...ring, shapes: [...ring.shapes, { ...ring.shapes[0], points: [[C - 8, C + 8], [C, C], [C + 8, C - 8]] }] };
   expect([ringSlashed.shapes[1].closed, anyCross(segmentsOf(ringSlashed)), ringSlashed.shapes.some((s) => onOneLine(s.points))]).toEqual([true, false, true]);
-  expect(
-    [[[C - 8, C + 8], [C + 8, C - 8]], dense([[C - 8, C + 8], [C + 8, C - 8]]), [[C - 8, C + 8], [C + 0.28, C + 0.28], [C + 8, C - 8]], [[C, C], [C, C], [C, C]]].map((p) => onOneLine(p as Point[])),
-  ).toEqual([true, true, true, true]);
-  expect([SYMBOLS[cellOf('ground-station')].shapes[1], SYMBOLS[droneCell('handover')].shapes[1], lost.shapes[0]].map((s) => onOneLine(s.points))).toEqual([false, false, false]);
+  const slashes: Point[][] = [
+    [[C - 8, C + 8], [C + 8, C - 8]],
+    dense([[C - 8, C + 8], [C + 8, C - 8]]),
+    [[C - 8, C + 8], [C + 0.28, C + 0.28], [C + 8, C - 8]],
+    [[C - 8, C + 8], [C + 0.5, C + 0.5], [C + 8, C - 8]],
+    [[C - 8, C + 8], [C + 0.6, C + 0.6], [C + 8, C - 8]],
+    [[C - 8, C + 8], [C, C], [C + 8, C - 8], [C + 8.7, C - 7.3], [C - 7.3, C + 8.7]],
+    [[C, C], [C, C], [C, C]],
+    [[C - 10, C], [C, C + 1.8], [C + 10, C]],
+  ];
+  expect(slashes.map(onOneLine)).toEqual(slashes.map(() => true));
+  expect(onOneLine([[C - 10, C], [C, C + 2.2], [C + 10, C]])).toBe(false);
+  expect([SYMBOLS[droneCell('handover')].shapes[1], SYMBOLS[cellOf('ground-station')].shapes[1], lost.shapes[0]].map((s) => onOneLine(s.points))).toEqual([false, false, false]);
+  // A slash inside a larger shape is neither a line nor a crossing: a ring traced with its own diameter in one closed path
+  // touches the ring at two vertices only (m-3). The chord check reads it, as it reads a ring with a slash of its own (a
+  // slashed badge at the NE anchor) and a slash across the arch.
+  const at = (cx: number, cy: number, r: number, n: number) => Array.from({ length: n }, (_, k): Point => [cx + r * Math.cos((2 * Math.PI * k) / n), cy + r * Math.sin((2 * Math.PI * k) / n)]);
+  const disc = at(C, C, 10, 48);
+  const oneShape: SymbolSpec = { ...ring, name: 'ring and diameter', shapes: [{ ...ring.shapes[0], points: [...disc.slice(6), ...disc.slice(0, 7), disc[30]] }] };
+  expect([anyCross(segmentsOf(oneShape)), onOneLine(oneShape.shapes[0].points), chordsOf(oneShape).length > 0]).toEqual([false, false, true]);
+  const badge = at(BADGE_NE[0], BADGE_NE[1], (BADGE_PX - LINE_PX.badge) / 2, 24);
+  const d = ((BADGE_PX - LINE_PX.badge) / 2) * Math.SQRT1_2;
+  const search = SYMBOLS[droneCell('search')];
+  const badged: SymbolSpec = { ...search, name: 'slashed badge', shapes: [...search.shapes, { ...search.shapes[0], points: badge, closed: true, width: LINE_PX.badge }, { ...search.shapes[0], points: [[BADGE_NE[0] - d, BADGE_NE[1] - d], [BADGE_NE[0] + d, BADGE_NE[1] + d]], width: LINE_PX.badge }] };
+  const custody = SYMBOLS[droneCell('custody')];
+  const archSlashed: SymbolSpec = { ...custody, name: 'arch slashed', shapes: [...custody.shapes, { ...custody.shapes[0], points: [[C - 4, C + 5], [C + 4, C - 5], [C + 4.5, C - 4]] }] };
+  expect([badged, archSlashed].map((spec) => chordsOf(spec).length > 0)).toEqual([true, true]);
   for (const spec of SYMBOLS) {
     for (const s of [...spec.shapes, ...spec.attention]) {
       // No slash, nor one stroke of an X: no shape whose points all lie on one line, whether two of them or many (m-7).
@@ -420,6 +482,8 @@ test('the content boundary over every cell: no diamond, no X or slash, no two st
     }
     // No two strokes of one cell cross, its marks and badges included: no X across a frame.
     expect(anyCross(segmentsOf(spec)), `${spec.name}: strokes that cross`).toBe(false);
+    // No stroke runs across the inside of an outline: no slash through a frame, a badge or a ring (m-3).
+    expect(chordsOf(spec), `${spec.name}: a chord`).toEqual([]);
   }
 });
 
