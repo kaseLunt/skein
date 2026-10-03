@@ -8,9 +8,9 @@ import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
 import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
-import { ListSlot } from './ui/ListPanel';
 import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
+import { SlotPanel } from './ui/SlotPanel';
 import { Timeline } from './ui/Timeline';
 import { ToolRail } from './ui/ToolRail';
 import { sessionEpoch } from './ui/dtg';
@@ -105,7 +105,7 @@ export function App() {
       <Banner edge="top" />
       <Hud />
       <ToolRail />
-      {listPanel !== null && layout.card !== 'slot' && <ListSlot key={listPanel} panel={listPanel} />}
+      {listPanel !== null && layout.card !== 'slot' && <SlotPanel key={listPanel} panel={listPanel} />}
       <Scene session={session} />
       <Panel slot={layout.card} />
       <Timeline />

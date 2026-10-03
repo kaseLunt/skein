@@ -77,6 +77,9 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // The alert queue's frame, the latest that was no preview (M1.5c Task 6; notes §3.2): it changes with `curr`, which is
   // drawn; the queue and M2a's comms rows read it, the canvas never.
   'landedFrame',
+  // The entry the Alerts panel brings into view and focuses (M1.5c Task 7; C7, C16): the panel alone reads it, and clears
+  // it. `focusAlert` may close a card below 1500 px, which changes the selection, drawn, with it.
+  'alertFocus',
 ]);
 
 /**

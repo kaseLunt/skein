@@ -109,6 +109,30 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .rail-button:hover, .icon-button:hover { background: var(--panel-raised); color: var(--text); }
 .rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
 .rail-button:disabled { opacity: 0.5; cursor: default; }
+/* The Alerts button's badge (design §4.9; ruling 6): the worst unacknowledged level's mark and the count, at its top right, clear of the bell. */
+.rail-button { position: relative; }
+.rail-badge { position: absolute; top: 1px; right: 1px; display: inline-flex; gap: 1px; align-items: center; padding: 0 2px; border-radius: 2px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 12px; }
+.rail-badge svg { width: 10px; height: 10px; }
+/*
+ * The alert levels (design §4.9; ruling 6): each by its shape and its token together, on the icon alone; an entry's words
+ * stay in the text ink. Info is a log, in the muted ink.
+ */
+.severity.alert { color: var(--alert); }
+.severity.attention { color: var(--attention); }
+.severity.info { color: var(--muted); }
+/*
+ * The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token on the bell, muted with none; the count
+ * in Mono 12, tabular, in the text ink. One pulse when the count rises, the rows' keyframes, its duration (`--pulse`) set
+ * from Hud.tsx; none under reduced motion.
+ */
+.bell { display: inline-flex; gap: 4px; align-items: center; height: 28px; padding: 0 4px; border: none; border-radius: 4px; background: none; color: var(--text); cursor: pointer; }
+.bell:hover { background: var(--panel-raised); }
+.bell > span:first-child { display: grid; place-items: center; border-radius: 4px; }
+.bell.alert .icon { color: var(--alert); }
+.bell.attention .icon { color: var(--attention); }
+.bell.none .icon { color: var(--muted); }
+.bell .count { font-size: 12px; line-height: 16px; font-variant-numeric: tabular-nums; }
+.bell .onset { animation: onset var(--pulse) ease-out; }
 .rate-chip { display: inline-flex; gap: 4px; align-items: center; color: var(--muted); }
 .rate-chip svg { width: 12px; height: 12px; }
 /* The custody figure (spec §7.6), in the largest type. Amber when short; the evaluator's colour in Truth. */
@@ -188,6 +212,41 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* The age, and Truth's evaluator column (`V4` or a dash). */
 .list-row .aside, .list-row .evaluator { font-size: 12px; line-height: 16px; color: var(--muted); }
 .list-note { margin: 8px 12px; font-size: 12px; line-height: 16px; color: var(--muted); }
+/*
+ * The Alerts panel (design §4.9; notes §4.1; ruling 6), in the list slot: the lists' head, body and sticky group heads, and
+ * 44 px two-line rows, 12 px from the sides. Line 1 (24 px): the level's icon, the name, the time that seeks there (Mono 12,
+ * muted), the reopen and cleared chips, then Go to and Acknowledge, 28 px quiet buttons. Line 2 (18 px): the message, 13 px,
+ * truncating. Words in the text ink; muted once acknowledged, cleared or ended (6.29:1 on the raised ground, ruling 7).
+ */
+.alerts-panel h2:focus { outline: none; }
+.alerts-panel h2:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 2px; }
+.alert-rows { margin: 0; padding: 0; list-style: none; }
+.alert-row { display: flex; flex-direction: column; justify-content: center; height: 44px; padding: 0 12px; scroll-margin-top: 24px; }
+.alert-row:hover, .alert-row:focus-within { background: var(--panel-raised); }
+.alert-row .line1 { display: flex; gap: 8px; align-items: center; height: 24px; min-width: 0; white-space: nowrap; }
+.alert-row .severity-slot { flex: none; display: grid; place-items: center; width: 16px; height: 16px; }
+.alert-row .alert-name { flex: none; font-size: 13px; line-height: 18px; }
+.alert-row .alert-time { flex: none; padding: 0 2px; border: none; border-radius: 2px; background: none; color: var(--muted); font-size: 12px; line-height: 16px; cursor: pointer; }
+.alert-row .alert-time:hover { color: var(--text); text-decoration: underline; }
+.alert-row .alert-time:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 0; }
+.alert-row .spacer { flex: 1 0 0; }
+.alert-row .icon-button { flex: none; color: var(--control); }
+.alert-row .icon-button:hover:not(:disabled, [aria-disabled='true']) { background: var(--line); color: var(--text); }
+.alert-row .icon-button:disabled, .alert-row .icon-button[aria-disabled='true'] { color: var(--muted); background: none; cursor: default; }
+.alert-row .icon-button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
+/*
+ * Line 2: the reopen count and when it cleared or ended, as 12 px chips 18 px tall (line 1 has no room for them in the
+ * 272 px slot), then the message, truncating with an ellipsis; its tooltip holds the whole.
+ */
+.alert-row .line2 { display: flex; gap: 6px; align-items: center; height: 18px; min-width: 0; white-space: nowrap; font-size: 13px; line-height: 18px; }
+.alert-row .line2 .chip { flex: none; line-height: 14px; }
+.alert-row .line2 .message { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.alert-row .muted, .alert-row.acknowledged .alert-name, .alert-row.cleared .alert-name, .alert-row.ended .alert-name { color: var(--muted); }
+.alert-row .line2.muted .chip { border-color: var(--muted); color: var(--muted); }
+/* A row new since the panel opened: one pulse on its ground, no blink (rule 8; C8); its duration, `--pulse`, from AlertsPanel.tsx. */
+.alert-row.onset { animation: onset var(--pulse) ease-out; }
+@keyframes onset { from { background-color: var(--panel-raised); } to { background-color: transparent; } }
+@media (prefers-reduced-motion: reduce) { .alert-row.onset, .bell .onset { animation: none; } }
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
 .glyph.truth { color: var(--truth); }

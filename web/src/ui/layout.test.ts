@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
-import { describe, expect, test } from 'vitest';
+import { describe, expect, onTestFinished, test, vi } from 'vitest';
 import { render } from '../scene/demand';
-import { FRAME, type FrameLayout, clearOfFurniture, frameLayout, frameVars, publishStage, stageBounds } from './layout';
+import { FRAME, type FrameLayout, cardInSlot, clearOfFurniture, compactNow, frameLayout, frameVars, publishStage, stageBounds } from './layout';
 
 const width = (l: FrameLayout) => l.visible.right - l.visible.left;
 
@@ -65,6 +65,17 @@ describe('the frame layout (design §3)', () => {
     const card = frameLayout(1366, 768, { list: true, card: true });
     expect([card.card, card.slotPx, card.visible.left, width(card)]).toEqual(['slot', 320, 320, 998]);
     expect([frameLayout(1500, 900, { list: false, card: true }).card, frameLayout(1499, 900, { list: false, card: true }).card]).toEqual(['right', 'slot']);
+  });
+
+  test('a card stands in the list slot below 1500 px while something is selected, and nowhere without a window (F3; one rule)', () => {
+    expect([compactNow(), cardInSlot({ kind: 'drone', id: 1 })]).toEqual([false, false]);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    vi.stubGlobal('window', { innerWidth: 1366 });
+    expect([compactNow(), cardInSlot({ kind: 'drone', id: 1 }), cardInSlot(null)]).toEqual([true, true, false]);
+    vi.stubGlobal('window', { innerWidth: 1600 });
+    expect(cardInSlot({ kind: 'drone', id: 1 })).toBe(false);
   });
 
   test('below 720 px tall the timeline shrinks to 56 px: 1366 × 630 keeps a 490 px stage', () => {

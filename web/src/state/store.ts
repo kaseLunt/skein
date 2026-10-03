@@ -6,7 +6,8 @@ import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, 
 import { formatClock } from '../ui/format';
 import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
-import type { ListPanel } from '../ui/lists';
+import { cardInSlot } from '../ui/layout';
+import type { SlotPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
@@ -221,9 +222,20 @@ export interface SkeinState {
    * The list slot's panel (design §3.1, §4.8): `'tracks'` at the start, null collapsed. Below 1500 px a card takes the slot
    * while it shows (F3), and the panel comes back when it closes.
    */
-  listPanel: ListPanel | null;
+  listPanel: SlotPanel | null;
   /** Open a panel in the list slot, or collapse it (null); a new panel starts with no search. */
-  setListPanel(listPanel: ListPanel | null): void;
+  setListPanel(listPanel: SlotPanel | null): void;
+  /**
+   * The entry the Alerts panel brings into view and focuses, by its key (`lost:41:400`): a click on a lost mark, a jump to a
+   * drop (C7, C16); the panel clears it once it has. Null for none. The panel alone reads it; the canvas draws none of it.
+   */
+  alertFocus: string | null;
+  /**
+   * Ask the Alerts panel to bring entry `key` into view and focus it, opening the panel (a new panel starts with no search);
+   * below 1500 px a card in the list slot gives way first (the one rule, `cardInSlot`), a plain deselect. Null clears the
+   * request and leaves the panel and the selection as they are.
+   */
+  focusAlert(key: string | null): void;
   /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
   listQuery: string;
   setListQuery(query: string): void;
@@ -413,7 +425,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -455,6 +467,12 @@ export const useStore = create<SkeinState>()((set, get) => ({
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
   setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
+  alertFocus: null,
+  focusAlert: (alertFocus) => {
+    if (alertFocus !== null && cardInSlot(get().selection)) get().select(null);
+    if (alertFocus === null || get().listPanel === 'alerts') set({ alertFocus });
+    else set({ alertFocus, listPanel: 'alerts', listQuery: '' });
+  },
   listQuery: '',
   setListQuery: (listQuery) => set({ listQuery }),
   hover: null,

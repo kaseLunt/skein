@@ -265,18 +265,22 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(uses).toEqual({
+      // An alert entry's name (`T039`, under View as `D12·#26`) and its time (`T+05:10`), in the texts above (M1.5c Task 7).
+      'ui/AlertsPanel.tsx': 2,
       // The card's title (`D12`, the track card's `T039` or `D12·#3`) and a coordinate fact (a Position).
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
       'ui/CursorReadout.tsx': 2,
       // The drone card's Position fact (`mono: true`), a coordinate (above), which the card's facts set in Mono.
       'ui/DronePanel.tsx': 1,
-      // The time chip's head, the clock and the Zulu date-time group beside it.
-      'ui/Hud.tsx': 3,
+      // The time chip's head, the clock and the Zulu date-time group beside it, and the bell's count (digits; M1.5c Task 7).
+      'ui/Hud.tsx': 4,
       // The station's label, a label's first line, and the probe that measures it.
       'ui/LabelLayer.tsx': 3,
       // The clock.
       'ui/Timeline.tsx': 1,
+      // The Alerts button's badge count (digits; M1.5c Task 7).
+      'ui/ToolRail.tsx': 1,
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain).
       'ui/labels.ts': 8,

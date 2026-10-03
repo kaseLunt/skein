@@ -5,8 +5,8 @@ import { type Lens, type Selection, useStore } from '../state/store';
 import { DronePanel } from './DronePanel';
 import { CARD_CAPTION_ID } from './Card';
 import { ChevronLeftIcon, CloseIcon } from './icons';
-import { MOVE_KEYS, TITLES, modelOf } from './ListPanel';
-import { type ListPanel, stepRows } from './lists';
+import { MOVE_KEYS, TITLES, modelOf, railButtonOf } from './ListPanel';
+import { type ListPanel, type SlotPanel, stepRows } from './lists';
 import { filterGroups } from './search';
 import { TrackPanel } from './TrackPanel';
 import { useSelectionQuery } from './useSelectionQuery';
@@ -95,10 +95,11 @@ const focusHeading = (card: HTMLElement | null): void => card?.querySelector<HTM
  * from the card that went (its heading, a control in it, its close or back control) or from where it already was (a press
  * on the map): a focus elsewhere (the timeline's slider, a zoom button, a row) stays where the operator put it.
  */
-function handBack(key: string, listPanel: ListPanel | null): void {
+function handBack(key: string, listPanel: SlotPanel | null): void {
   const fell = fellToPage();
   const row = document.querySelector<HTMLElement>(`[data-testid="list-slot"] .list-row[data-sel="${key}"]`);
-  const rail = document.querySelector<HTMLElement>(`.tool-rail button[aria-label="${TITLES[listPanel ?? 'tracks']}"]`);
+  // By its `data-panel`, never its label, which a badge changes (`Alerts: 2 active`).
+  const rail = document.querySelector<HTMLElement>(railButtonOf(listPanel ?? 'tracks'));
   const to = [opener.el, row, rail].find(focusable);
   opener.el = null;
   if (fell) to?.focus();
@@ -109,8 +110,9 @@ function handBack(key: string, listPanel: ListPanel | null): void {
  * below 1500 px (F3). Hidden with no selection. `data-selected` names what it shows (`selectionKey`): `none`, `drone:12`
  * or `track:12.3`; a caption says whose knowledge it shows (`panelCaption`).
  * - Its close control, and Esc, close the card (`closeCard`), and the focus goes back where the card came from (`handBack`).
- * - In the list slot (the laptop) the close control is a back control to the list, named by the open panel (Tracks when
- *   none is open, which it opens), which hands the focus to the row of what the card showed; the card's heading takes the
+ * - In the list slot (the laptop) the close control is a back control to the slot's panel, named by the open one (`Back to
+ *   Alerts`; Tracks when none is open, which it opens), which hands the focus to the row of what the card showed, else to
+ *   the panel's rail button (`handBack`); the card's heading takes the
  *   focus as the operator selects (never at a rename the store follows, review I-2); and ↑ ↓ Home End step through the
  *   card's own list, Drones for a drone and Tracks for a track (review m-5), as the open list's search filters it, selecting
  *   each and flying to it (F3).

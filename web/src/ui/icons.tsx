@@ -96,3 +96,41 @@ export function DotIcon() {
     </svg>
   );
 }
+
+/*
+ * The three alert levels (design §4.9; standards ruling 6): each by its shape and its token together, the token set per
+ * level by the stylesheet (`.severity.alert` and its kin), on the icon alone; an entry's words stay in the text ink. 10 px
+ * shapes on the 16 px grid, 1.5 px strokes.
+ */
+
+/** The Alert level (design §4.9; ruling 6): a square, filled; hollow once acknowledged. A dropped track's, and nothing else's. */
+export function AlertIcon({ hollow = false }: { hollow?: boolean }) {
+  return (
+    <svg className="icon severity alert" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="3" y="3" width="10" height="10" fill={hollow ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={LINE_PX.icon} />
+    </svg>
+  );
+}
+
+/** The Attention level: a triangle, apex up, the map's own mark; hollow once acknowledged (ruling 6: the diamond leaves the system). */
+export function AttentionIcon({ hollow = false }: { hollow?: boolean }) {
+  return (
+    <svg className="icon severity attention" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3 13 12H3z" fill={hollow ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={LINE_PX.icon} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The Info level: a ring, in the muted ink. A log, never counted, so never hollowed: it stands in its kin's place, ignoring `hollow`. */
+export function InfoIcon() {
+  return (
+    <svg className="icon severity info" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" strokeWidth={LINE_PX.icon} />
+    </svg>
+  );
+}
+
+/** Alerts: a bell (design §4.12). */
+export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /><path d="M6.75 14h2.5" /></>);
+/** Acknowledge: a check. */
+export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);

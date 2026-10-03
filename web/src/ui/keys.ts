@@ -1,8 +1,10 @@
 import { useEffect } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
-import { FRAME } from './layout';
+import { cardInSlot } from './layout';
+import { isListPanel } from './lists';
 import { stepEvent, stepRate } from './Timeline';
+import { togglePanel } from './ToolRail';
 import { toggleHighPriority } from './TrackPanel';
 
 /** One keyboard shortcut: the key (`KeyboardEvent.key`, lower case), what it does, and the action. */
@@ -25,9 +27,11 @@ export function shortcuts(): Shortcut[] {
     {
       key: 'escape',
       label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.closeCard()),
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot(s.selection) ? s.setListQuery('') : s.closeCard()),
     },
     { key: '/', label: 'Search the open list', run: () => focusListSearch() },
+    // A panel key toggles its panel, as its rail button does (P38); the bell and an entry's focus request open it.
+    { key: 'n', label: 'The Alerts panel', run: () => togglePanel('alerts') },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -45,7 +49,6 @@ export function shortcuts(): Shortcut[] {
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
   l: 'M1.5c: the Layers panel',
-  n: 'M1.5c: the Alerts panel',
   o: 'M1.5c: the Orders panel',
   b: 'M1.5d: Relief or Imagery',
   c: 'M2: the Comms layer',
@@ -54,23 +57,18 @@ export const KEY_PLAN: Readonly<Record<string, string>> = {
   d: 'M3: answer a decision',
 };
 
-/** Whether a card stands in the list slot now, where the list would be (below 1500 px, F3): the list is hidden. */
-function cardInSlot(): boolean {
-  return useStore.getState().selection !== null && typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx;
-}
-
 /** How many animation frames `focusListSearch` waits for the search to mount (a panel just opened, a card just closed). */
 const SEARCH_MOUNT_FRAMES = 10;
 
 /**
- * `/` (design §5): the open list's search, Tracks when no list is open. At the laptop's size a card in the list slot gives
- * way to it, as its back control does. The search is focused at once when it stands open, so the keys typed next reach it
- * (review m-4), else once it has mounted, a frame or two after the panel opens.
+ * `/` (design §5): the open list's search, Tracks when no list is open or the open panel is no list (Alerts). At the
+ * laptop's size a card in the list slot gives way to it, as its back control does. The search is focused at once when it
+ * stands open, so the keys typed next reach it (review m-4), else once it has mounted, a frame or two after the panel opens.
  */
 export function focusListSearch(): void {
   const s = useStore.getState();
-  if (cardInSlot()) s.select(null);
-  if (s.listPanel === null) s.setListPanel('tracks');
+  if (cardInSlot(s.selection)) s.select(null);
+  if (s.listPanel === null || !isListPanel(s.listPanel)) s.setListPanel('tracks');
   if (typeof document === 'undefined') return;
   let frames = 0;
   const focus = () => {

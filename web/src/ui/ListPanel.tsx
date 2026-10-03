@@ -9,16 +9,21 @@ import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
 import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
-import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
+import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
 import { filterGroups } from './search';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
-/** Each panel's title, and what its search asks for (design §4.8). */
-export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
+/** Each slot panel's title (design §3.1, §4.8): its heading, its rail button's name and the slot card's back control's. */
+export const TITLES: Record<SlotPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas', alerts: 'Alerts' };
+
+/** The rail's button for panel `p` (`ToolRail`'s `data-panel`): never by its label, which a badge changes (`Alerts: 2 active`). */
+export function railButtonOf(p: SlotPanel): string {
+  return `.tool-rail button[data-panel="${p}"]`;
+}
 /**
- * What each search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
+ * What each list's search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
  * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
  */
 const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };

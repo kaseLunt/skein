@@ -606,6 +606,32 @@ test('the list slot opens on Tracks; a new panel or a new session clears its sea
   expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
 });
 
+test('an entry to focus opens the Alerts panel, a card in the list slot giving way first below 1500 px; the panel clears it, and so does a new session (C7, C16; F3)', () => {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null, alertFocus: null });
+  });
+  useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: { kind: 'drone', id: 3 }, alertFocus: null });
+  // At the desktop the card docks at the right and stays.
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().alertFocus, useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().selection]).toEqual(['lost:41:400', 'alerts', '', { kind: 'drone', id: 3 }]);
+  // The panel brought it into view and cleared the request: the panel stays.
+  useStore.getState().focusAlert(null);
+  expect([useStore.getState().alertFocus, useStore.getState().listPanel]).toEqual([null, 'alerts']);
+  // Below 1500 px the card stands in the slot, where the panel would be: it gives way, a plain deselect (no focus handed back).
+  vi.stubGlobal('window', { innerWidth: 1366 });
+  useStore.setState({ listPanel: 'tracks' });
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().selection, useStore.getState().returnTo, useStore.getState().listPanel]).toEqual([null, null, 'alerts']);
+  // Clearing the request leaves a selection made since alone.
+  useStore.setState({ selection: { kind: 'drone', id: 3 } });
+  useStore.getState().focusAlert(null);
+  expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 3 });
+  useStore.setState({ alertFocus: 'lost:41:400' });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().alertFocus).toBeNull();
+});
+
 test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {
   onTestFinished(() => useStore.setState({ factorsOpen: { drone: false }, selection: null }));
   const s = useStore.getState();

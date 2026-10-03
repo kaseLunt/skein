@@ -17,6 +17,14 @@ import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
 export type ListPanel = 'tracks' | 'drones' | 'areas';
+/** What the list slot shows (design §3.1): a list, or the Alerts panel; Orders and Layers join it (Tasks 9, 13). */
+export type SlotPanel = ListPanel | 'alerts';
+
+/** Whether slot panel `p` is a list (Tracks, Drones, Areas), with rows, a search and a count of its entities. */
+export function isListPanel(p: SlotPanel): p is ListPanel {
+  return p === 'tracks' || p === 'drones' || p === 'areas';
+}
+
 /** Rows are read this often, Hz: a list re-sorts at most once a second (design §4.8). */
 export const LIST_HZ = 1;
 

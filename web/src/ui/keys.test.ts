@@ -9,6 +9,7 @@ import type { Frame } from '../transport/frame';
 import { trackPriorityInput } from '../transport/inputs';
 import type { OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { KEY_PLAN, pressesSpace, shortcutFor, shortcuts, typing } from './keys';
+import { openPanel, togglePanel } from './ToolRail';
 
 const press = (key: string) => shortcuts().find((k) => k.key === key)!.run();
 
@@ -93,6 +94,10 @@ describe('the operator input keys (spec §7.5)', () => {
     expect([useStore.getState().listQuery, useStore.getState().selection]).toEqual(['', { kind: 'drone', id: 3 }]);
     press('escape');
     expect(useStore.getState().selection).toBeNull();
+    // The Alerts panel has no search: `/` opens Tracks for its own (M1.5c Task 7).
+    useStore.setState({ listPanel: 'alerts', listQuery: '' });
+    press('/');
+    expect(useStore.getState().listPanel).toBe('tracks');
   });
 
   test("at the laptop's size a card in the list slot hides the list: Esc closes the card first, and the search waits for the list (design §3.2, §5)", () => {
@@ -121,6 +126,23 @@ describe('the operator input keys (spec §7.5)', () => {
     press('h');
     expect(send).not.toHaveBeenCalled();
     expect([useStore.getState().toast, useStore.getState().lens]).toEqual(['High priority is set from the operator picture: press 1 to return to it', 'view']);
+  });
+
+  test('the rail and N toggle a panel; the bell, an entry and the jumps open it and never collapse it (P38)', () => {
+    useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null });
+    onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
+    openPanel('alerts');
+    openPanel('alerts');
+    expect(useStore.getState().listPanel).toBe('alerts');
+    press('n');
+    expect(useStore.getState().listPanel).toBeNull();
+    press('n');
+    togglePanel('tracks');
+    expect(useStore.getState().listPanel).toBe('tracks');
+    // Opening the panel that is open keeps its search: `setListPanel` would clear it.
+    useStore.setState({ listQuery: 'T03' });
+    openPanel('tracks');
+    expect(useStore.getState().listQuery).toBe('T03');
   });
 
   test('3 with no drone selected says why rather than doing nothing (M11)', () => {
@@ -167,6 +189,15 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+  });
+
+  test('N is bound once, to the Alerts panel, and the plan no longer reserves it (design §5; M1.5c Task 7)', () => {
+    expect(shortcuts().filter((k) => k.key === 'n').map((k) => k.label)).toEqual(['The Alerts panel']);
+    expect('n' in KEY_PLAN).toBe(false);
+    useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null });
+    onTestFinished(() => useStore.setState({ listPanel: 'tracks' }));
+    shortcutFor('N', false)!.run();
+    expect(useStore.getState().listPanel).toBe('alerts');
   });
 
   test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {

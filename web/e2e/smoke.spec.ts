@@ -105,6 +105,16 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
+    /** The acknowledged annunciations, each `ackKey` with the tick it names (M1.5c Task 6). */
+    acks: Map<string, number>;
+    ackAlert(key: string): void;
+    /** The entry the Alerts panel brings into view and focuses, and the request for it (M1.5c Task 7). */
+    alertFocus: string | null;
+    focusAlert(key: string | null): void;
+    /** The list slot's panel (M1.5b Task 4; M1.5c Task 7's Alerts among them), null collapsed. */
+    listPanel: string | null;
+    /** The session's UTC start, ms (M1.5c Task 5). */
+    epochMs: number;
   };
 }
 
@@ -1999,6 +2009,173 @@ test('playback continues after reaching the end and seeking back', async ({ page
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
 });
 
+test('alerts: a seek to a lost track shows its entry and the bell, and no toast; acknowledging dims it, keeps the focus and lowers the count; a seek before it hides it and after it shows it acknowledged; a branch before it clears the acknowledgment (design §4.9; notes §3.2; Review Focus 1)', async ({ page }) => {
+  // About 4.4 s here at its slowest of three (4.3–4.4 s, one worker): the test world's load, six seeks, two
+  // acknowledgments, an input and a resize in a paused scene; 4.4 s × 5.5 × 1.6 = 39 s, under the 60 s floor. Task 8
+  // extends it.
+  test.setTimeout(onCi(ciTimeout(4_400)));
+  const poll = { timeout: 20_000 };
+  // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // The app plays at session start and a seek does not pause: paused, the seeks below settle and stay still.
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await page.evaluate(() => window.__skeinStore.getState().seek(6000));
+  await framesSettled(page);
+  const lost = await page.evaluate(() => {
+    for (const e of window.__skeinStore.getState().events) {
+      type Drop = { number: number; track: { origin: number; seq: number }; last_measured: { e: number; n: number }; neighbor: unknown };
+      const k = e.kind as { TrackDropped?: Drop };
+      const d = k.TrackDropped;
+      if (d && d.neighbor === null) return { tick: e.tick, number: d.number, track: d.track, e: d.last_measured.e, n: d.last_measured.n };
+    }
+    return null;
+  });
+  expect(lost, 'the test world loses a track with no neighbor by T+10:00').not.toBeNull();
+  const name = `T${String(lost!.number).padStart(3, '0')}`;
+  const key = `lost:${lost!.number}:${lost!.tick}`;
+  const row = page.locator(`[data-testid="alert-row"][data-key="${key}"]`);
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), lost!.tick);
+  // Nor does a seek pulse the bell, though the seeks raised its count from none: a rise a landing brings is no news
+  // (Review Focus 1), as the custody figure never pulses across one (C7).
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  await expect(page.locator('[data-testid="bell"] .onset')).toHaveCount(0);
+  // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
+  // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
+  // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
+  const lostRow = page.getByTestId('list-slot').locator(`.list-row[data-key="${key}"]`);
+  await expect(lostRow).toBeVisible(poll);
+  const atOnce = await page.evaluate(async (k) => {
+    const shown = () => document.querySelector(`[data-testid="list-slot"] .list-row[data-key="${k}"]`) !== null;
+    const before = shown();
+    window.__skeinStore.getState().ackAlert(`${k}@${k.slice(k.lastIndexOf(':') + 1)}`);
+    // React renders a store change in a microtask: a task on, the list has read again, or it waits for its interval.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { before, after: shown() };
+  }, key);
+  expect(atOnce, "an acknowledged loss leaves the Tracks list's Needs attention at once").toEqual({ before: true, after: false });
+  await page.evaluate(() => window.__skeinStore.setState({ acks: new Map() }));
+  await expect(lostRow).toBeVisible(poll);
+  await page.keyboard.press('n');
+  await expect(row).toHaveAttribute('data-state', 'active', poll);
+  // The bell opens the panel and never collapses it (P38): pressed with the panel open, it stays.
+  await page.getByTestId('bell').click();
+  expect(await page.evaluate(() => window.__skeinStore.getState().listPanel)).toBe('alerts');
+  await expect(row).toContainText(name);
+  await expect(row).toContainText(/^.*lost: no measurement for 30 s · last measured /);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  // A seek never toasts (notes §3.2).
+  expect(await page.getByTestId('alert-toast').count()).toBe(0);
+  /**
+   * The badge beside the panel's own reading, in one read: the panel's count, the bell's level and count, the rail's mark,
+   * count and name, and the worst level among the panel's rows that are active (holding and unacknowledged).
+   */
+  const badge = () =>
+    page.evaluate(() => {
+      const bell = document.querySelector<HTMLElement>('[data-testid="bell"]')!;
+      const rail = document.querySelector<HTMLElement>('.tool-rail button[data-panel="alerts"]')!;
+      const counted = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="active"]')].map((r) => r.dataset.level);
+      return {
+        panel: Number(document.querySelector('[data-testid="alerts-count"]')!.textContent),
+        bell: [...bell.classList].find((c) => c !== 'bell'),
+        bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
+        rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
+        railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
+        railName: rail.getAttribute('aria-label'),
+        worst: counted.includes('alert') ? 'alert' : counted.includes('attention') ? 'attention' : 'none',
+      };
+    });
+  const before = await badge();
+  expect(before).toMatchObject({ bell: 'alert', worst: 'alert', railMark: 'alert', bellCount: before.panel, rail: before.panel, railName: `Alerts: ${before.panel} active` });
+  /**
+   * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
+   * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink. The problems found.
+   */
+  const icons = () =>
+    page.evaluate(() => {
+      const token = (name: string) => {
+        const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+      };
+      const ink: Record<string, string> = { alert: token('--alert'), attention: token('--attention'), info: token('--muted') };
+      const shape: Record<string, string> = { alert: 'rect', attention: 'path', info: 'circle' };
+      return [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"]')].flatMap((r) => {
+        const level = r.dataset.level!;
+        const svg = r.querySelector<SVGElement>('svg.severity')!;
+        const drawn = svg.querySelector('rect, path, circle')!;
+        const hollow = r.dataset.state === 'acknowledged' || level === 'info';
+        const problems: string[] = [];
+        if (drawn.tagName !== shape[level]) problems.push(`${r.dataset.key}: a ${drawn.tagName} for ${level}`);
+        if (getComputedStyle(svg).color !== ink[level]) problems.push(`${r.dataset.key}: ${getComputedStyle(svg).color} for ${level}`);
+        if ((drawn.getAttribute('fill') === 'none') !== hollow) problems.push(`${r.dataset.key}: fill ${drawn.getAttribute('fill')} while ${r.dataset.state}`);
+        if (r.dataset.state === 'active' && getComputedStyle(r.querySelector('.alert-name')!).color !== token('--text')) problems.push(`${r.dataset.key}: its name not in the text ink`);
+        return problems;
+      });
+    });
+  expect(await icons()).toEqual([]);
+  await row.getByRole('button', { name: `Acknowledge ${name}` }).click();
+  await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  await expect(page.getByTestId('alerts-count')).toHaveText(String(before.panel - 1), poll);
+  // The row moved from Active to Earlier and was mounted again there: its Acknowledge, now aria-disabled, keeps the focus
+  // (design §10.1: focus never lands on the page).
+  const focusedIn = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return `${a?.closest<HTMLElement>('[data-key]')?.dataset.key ?? a?.tagName}|${a?.dataset.role ?? ''}`;
+    });
+  await expect.poll(focusedIn, poll).toBe(`${key}|ack`);
+  await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'true');
+  expect(await row.evaluate((r) => r.closest('[role="group"]')!.getAttribute('aria-labelledby'))).toBe('alerts-earlier');
+  // Dimmed, never deleted: its icon hollow, its words muted; the badge counts it no more, and the bell's level is the worst
+  // still unacknowledged, no longer the loss's (ruling 6).
+  await expect(row.locator('.line2')).toHaveClass(/\bmuted\b/);
+  expect(await icons()).toEqual([]);
+  const after = await badge();
+  expect(after.worst, 'no other loss is active at the drop').not.toBe('alert');
+  expect(after).toMatchObject({ panel: before.panel - 1, bell: after.worst, bellCount: before.panel - 1, rail: before.panel - 1, railName: `Alerts: ${before.panel - 1} active` });
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 50), lost!.tick);
+  await expect(row).toHaveCount(0, poll);
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t + 50), lost!.tick);
+  await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  // Go to frames the loss's last measured position: read as the click asks the camera (`flyTo`), before a frame takes it.
+  const asked = await page.evaluate((k) => {
+    document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="go"]`)!.click();
+    return window.__skeinFlight.asked;
+  }, key);
+  expect(asked).toEqual({ kind: 'point', e: lost!.e, n: lost!.n });
+  await page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, poll);
+  // A lost mark clicked or a drop jumped to asks for its entry (C7, C16; Tasks 8 and 10): the panel brings it into view, its
+  // time takes the focus, and the request is cleared.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate((k) => window.__skeinStore.getState().focusAlert(k), key);
+  await expect.poll(focusedIn, poll).toBe(`${key}|time`);
+  expect(await page.evaluate(() => window.__skeinStore.getState().alertFocus)).toBeNull();
+  // Its time seeks there, paused (design §4.9).
+  await row.locator('[data-role="time"]').click();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(lost!.tick);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  // A branch before the drop (an input behind the horizon) discards that future, and the acknowledgment with it.
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 100), lost!.tick);
+  await framesSettled(page);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const t = s.curr!.tracks;
+    return s.sendInput({ SetTrackPriority: { track: { origin: t[0], seq: t[1] }, high: true } });
+  });
+  await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
+  // At the laptop a card takes the slot, its back control named for the panel it gave way to; back hands the focus to that
+  // panel's rail button, found by `data-panel` (its name carries the count), never to the page (design §3.2 F3, §10.1).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  const back = page.getByTestId('panel').getByTestId('back');
+  await expect(back).toHaveAccessibleName('Back to Alerts', poll);
+  await back.click();
+  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.panel), poll).toBe('alerts');
+});
+
 test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -2568,10 +2745,11 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5)", async ({ page }) => {
-  // About 2.6 s here at its slowest of three (M1.5c Task 5's fix round): a Valley Watch load, paused at once, and two
-  // resizes; frames drawn in software run ~5.5× slower on CI, so 2.6 s × 5.5 × 1.6 = 23 s, under the 60 s floor.
-  test.setTimeout(onCi(ciTimeout(2_600)));
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
+  // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
+  // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks; frames
+  // drawn in software run ~5.5× slower on CI, so 10.3 s × 5.5 × 1.6 = 91 s.
+  test.setTimeout(onCi(ciTimeout(10_300)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -2601,9 +2779,10 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
    * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
-   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3; Task 7 adds the bell); no part ending past its
-   * content edge; the exercise whole, so no squeeze hides behind its ellipsis; and the DTG's type, Plex Mono 13 px in the
-   * muted ink `--muted` names (the Global Constraints' DTG; Task 5 review m-4). One read: each costs a round trip.
+   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7); no part ending
+   * past its content edge; whether the exercise is cut, and by how much, so no squeeze hides behind its ellipsis; the DTG
+   * whole; and the DTG's type, Plex Mono 13 px in the muted ink `--muted` names (the Global Constraints' DTG; Task 5 review
+   * m-4). One read: each costs a round trip.
    */
   const fit = () =>
     strip.evaluate((el) => {
@@ -2619,16 +2798,18 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         ['custody', '[data-testid="custody"]'],
         ['fleet', '.fleet'],
         ['message rate', '[data-testid="message-rate"]'],
+        ['bell', '[data-testid="bell"]'],
         ['keys', 'button[aria-label="Keys"]'],
       ];
       const at = named
         .map(([name, sel]) => ({ name, e: el.querySelector(sel)! }))
         .filter(({ e }) => !e.classList.contains('visually-hidden'))
         .map(({ name, e }) => ({ name, e, r: e.getBoundingClientRect() }));
-      const required = ['clock', 'dtg', 'chip', 'keys'];
+      const required = ['clock', 'dtg', 'chip', 'bell', 'keys'];
       const inside = (r: DOMRect) => r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
       const parts = [...el.children, ...el.querySelector('.mission-time')!.children].filter((c) => !c.classList.contains('visually-hidden'));
       const exercise = el.querySelector('.exercise')!;
+      const dtgShown = el.querySelector('[data-testid="dtg"]')!;
       const dtgStyle = getComputedStyle(el.querySelector('[data-testid="dtg"]')!);
       const token = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
       const muted = `rgb(${[1, 3, 5].map((i) => parseInt(token.slice(i, i + 2), 16)).join(', ')})`;
@@ -2639,14 +2820,16 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         hidden: at.filter((p) => required.includes(p.name) && !p.e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((p) => p.name),
         past: parts.filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName),
         cut: exercise.scrollWidth > exercise.clientWidth,
+        cutPx: exercise.scrollWidth - exercise.clientWidth,
+        dtgCut: dtgShown.scrollWidth > dtgShown.clientWidth,
         slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
       };
     });
-  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'keys'];
+  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
   await expect(dtgShown).toBeVisible();
   const short = await fit();
-  expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false });
+  expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
   await page.getByRole('button', { name: 'Keys' }).click();
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -2656,7 +2839,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(dtgShown).toBeVisible();
   const tall = await fit();
-  expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false });
+  expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
   console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768`);
   // At 1600 px: the scenario and its place, and the rate in the strip again.
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2667,8 +2850,27 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
-  // S10's tail, the message rate shown again between the fleet and the keys (Task 5 review m-5; Task 7's bell joins it).
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: [...S10.slice(0, -1), 'message rate', 'keys'], outside: [], hidden: [], past: [], cut: false });
+  // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
+  const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
+  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
+  // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
+  // way, ruling 5's first drop, behind its ellipsis, its tooltip holding the whole (the slack and the cut are logged).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
+  const replay = await fit();
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+  await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
+  const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
+  console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {

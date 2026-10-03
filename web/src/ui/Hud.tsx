@@ -27,9 +27,11 @@ import {
   timeStateWords,
   unheldTracks,
 } from './hudMath';
-import { ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
+import { useAlertBadge } from './AlertsPanel';
+import { BellIcon, ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
 import { FIGURE_HZ, PULSE_MS } from './rates';
+import { openPanel } from './ToolRail';
 import { shallowEqual, useSampled } from './useSampled';
 
 /** The fleet bar segments' total width, px; the gaps between them come on top. */
@@ -163,9 +165,36 @@ function TimeChip() {
 }
 
 /**
+ * The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token and the count, the rail's badge's reading
+ * (`useAlertBadge`); a click opens Alerts and never collapses it (`openPanel`; `N` toggles it). One pulse when the count
+ * rises as the run plays (rule 8; C8), never across a seek that lands, which raises nothing (Review Focus 1), as the custody
+ * figure never pulses across one (C7): CSS, so no canvas frame; none under reduced motion.
+ */
+function Bell() {
+  // The count and the landings counted are read together (`useAlertBadge`): a rise that came with a landing came by a seek.
+  const v = useAlertBadge();
+  const label = v.count === 0 ? 'Alerts: nothing flagged' : `Alerts: ${v.count} active, the worst ${v.worst === 'alert' ? 'a lost track' : 'needing attention'}`;
+  const [pulse, setPulse] = useState(0);
+  const last = useRef({ count: v.count, seeks: v.seeks });
+  useEffect(() => {
+    if (v.count > last.current.count && v.seeks === last.current.seeks) setPulse((n) => n + 1);
+    last.current = { count: v.count, seeks: v.seeks };
+  }, [v.count, v.seeks]);
+  return (
+    <button type="button" className={`bell ${v.worst ?? 'none'}`} data-testid="bell" aria-label={label} title={`${label} (N)`} onClick={() => openPanel('alerts')} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
+      {/* A new key restarts the pulse if one still runs. */}
+      <span key={pulse} className={pulse > 0 ? 'onset' : undefined}>
+        <BellIcon />
+      </span>
+      {v.count > 0 && <span className="count mono">{v.count}</span>}
+    </button>
+  );
+}
+
+/**
  * The status strip (design §4.3; main §7.6), left to right (S10): the wordmark and exercise, the mission clock with the Zulu
- * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate, the alerts bell's
- * place and the keys: the first half of the five-second test, how many vehicles are held. The custody figure is set in the
+ * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate, the alerts bell
+ * and the keys: the first half of the five-second test, how many vehicles are held. The custody figure is set in the
  * largest type (20 px); amber when short; in the Truth lens the evaluator's count, styled as the evaluator's and saying so.
  * When it falls short as the timeline plays, it pulses once in amber. A click selects the next unheld track, cycling.
  */
@@ -271,7 +300,7 @@ export function Hud() {
       <span className={compact ? 'message-rate visually-hidden' : 'message-rate'} data-testid="message-rate" title={rateTitle}>
         {rateText}
       </span>
-      {/* M1.5c's alerts bell stands here. */}
+      <Bell />
       <button type="button" className="icon-button" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
         <KeysIcon />
       </button>
