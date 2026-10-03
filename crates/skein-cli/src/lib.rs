@@ -1,7 +1,10 @@
 //! Native tools: headless runs, digest streams, benchmarks, test-world files and the web
 //! contract's fixtures.
 
+pub mod coverage;
 pub mod fixtures;
+
+pub use coverage::coverage_map;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
@@ -1130,35 +1133,28 @@ pub fn bench_links(
 }
 
 /// Station coverage (M2 spec §3.3's table) at 150 and 250 m AGL for antennas of 2–100 m, with the
-/// model's loss and the default radio. The tile is sampled at the centre of each whole 100 m cell, so
-/// each sample stands for its own cell.
+/// model's loss and the default radio, on `coverage::cell_centers` by `coverage::station_margin`
+/// (a cell closes at 0 dB or more), the one grid and rule `coverage-map` reads too.
 pub fn station_coverage(bundle: &ScenarioBundle) -> Vec<StationCoverage> {
-    let (t, r) = (&bundle.terrain, RadioParams::default());
-    let gs = bundle.scenario.ground_station;
-    let (cols, rows) = ((t.width_m() / 100.0) as u32, (t.depth_m() / 100.0) as u32);
-    let centre = |i: u32| f64::from(i) * 100.0 + 50.0;
-    let grid: Vec<Vec2> = (0..rows)
-        .flat_map(|row| (0..cols).map(move |col| Vec2::new(centre(col), centre(row))))
-        .collect();
-    let mut coverage = Vec::new();
+    let r = RadioParams::default();
+    let (_, _, grid) = coverage::cell_centers(bundle);
+    let mut out = Vec::new();
     for drone_agl_m in [150.0, 250.0] {
         for antenna_m in [2.0, 30.0, 60.0, 90.0, 100.0] {
-            let station = gs.with_up(t.height_at(gs) + antenna_m);
             let closed = grid
                 .iter()
                 .filter(|&&q| {
-                    let drone = q.with_up(t.height_at(q) + drone_agl_m);
-                    radio::link_loss_db(t, drone, station, &r) <= r.l_max_db(1, GROUND_STATION)
+                    coverage::station_margin(bundle, &r, q, drone_agl_m, antenna_m) >= 0.0
                 })
                 .count();
-            coverage.push(StationCoverage {
+            out.push(StationCoverage {
                 drone_agl_m,
                 antenna_m,
                 share: closed as f64 / grid.len() as f64,
             });
         }
     }
-    coverage
+    out
 }
 
 /// Every generated world: its name and files.

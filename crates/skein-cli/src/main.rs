@@ -1,7 +1,8 @@
+use skein_cli::coverage::reach_margin_db;
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs, ridge_world,
-    run, write_test_world, write_web_fixtures,
+    coverage_map, custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs,
+    ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -22,6 +23,7 @@ commands:
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
+  coverage-map  --scenario FILE --out FILE [--cells true]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -289,6 +291,18 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                     .map_err(|e| CliError(format!("{path}: {e}"))),
                 None => Ok(()),
             }
+        }
+        "coverage-map" => {
+            flags.accept(command, &["scenario", "out", "cells"])?;
+            let out = flags.required("out")?;
+            let cells = match flags.get("cells") {
+                None => false,
+                Some("true") => true,
+                Some(v) => return Err(CliError(format!("--cells takes true, found {v}"))),
+            };
+            let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
+            let map = coverage_map(&bundle, cells, reach_margin_db(&bundle.scenario.radio));
+            emit(to_json(&map), Some(out))
         }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
@@ -562,6 +576,28 @@ mod tests {
         assert!(
             err.0.starts_with("unknown flag --seeds for custody-series"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn coverage_map_takes_cells_true_or_nothing_and_needs_its_out_file() {
+        // Both are refused before the scenario is read, so no map is computed.
+        let err = |list: &[&str]| cli(&args(list)).unwrap_err().0;
+        let base = [
+            "coverage-map",
+            "--scenario",
+            "none.json",
+            "--out",
+            "map.json",
+        ];
+        assert_eq!(
+            err(&[&base[..], &["--cells", "yes"]].concat()),
+            "--cells takes true, found yes"
+        );
+        assert!(err(&base[..3]).starts_with("missing --out"));
+        assert!(
+            err(&base).starts_with("none.json: "),
+            "only then is the scenario read"
         );
     }
 
