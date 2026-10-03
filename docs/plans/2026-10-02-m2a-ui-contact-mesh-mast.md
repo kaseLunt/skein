@@ -101,8 +101,11 @@ a task meets them, read from M1.5c's merged code and re-checked at that task: `c
 the lens bar's `untracked-count` (M1.5c Task 11; Task 11), `alertCount.test.ts` and `c-alerts.json`'s `queueAt0510`
 (M1.5c Task 14; Task 5), and the Lenses constraint (Global Constraints).
 **Re-checked 2026-10-03 against M1.5c Tasks 1–6 as landed** on `m1-5c-alerts` at `95fc05d`: S5 and S6 have landed there,
-as have S7's Task 6 half (the alert derivation and its acknowledgment key) and S10's order and DTG (Task 5). Tasks 4–14
-follow that code. A name an unlanded M1.5c task (7–16) produces keeps the M1.5c plan's form, and carries the marker
+as have S7's Task 6 half (the alert derivation and its acknowledgment key) and S10's order and DTG (Task 5). **Re-checked
+again against M1.5c Tasks 7–11 and the controller's Task 7a as landed** on `m1-5c-alerts` at `478fd83` (Task 11 still in
+review there): S5's `MARK.lost`, S7's Task 7 half and `boxOf`, and S10's bell, `openPanel`, `togglePanel` and `cardInSlot`
+have landed, and the scene draws in its own canvas (Global Constraints, "The scene's own canvas"). Tasks 4–14 follow
+that code. A name an unlanded M1.5c task (12–16) produces keeps the M1.5c plan's form, and carries the marker
 "re-check at the M1.5c merge (M1.5c Task N)" where a task meets it.
 
 | Id | Status | The API this plan builds on | If the merged code differs |
@@ -111,12 +114,12 @@ follow that code. A name an unlanded M1.5c task (7–16) produces keeps the M1.5
 | S2 | **Landed** at `3684c3e` (M1.5b Task 7 and the final-review fix round) | `Panel.tsx`: below 1500 px the card takes the list slot (`data-slot="slot"`) with a back control (`back`, `Back to Drones`); `headingTakesFocus` (`:60`), `rescuesFocus` (`:73`: a control that goes away with the focus hands it to the card's `h2`), `handBack` (`:98`: back to the row, `data-sel`; Esc and close to the opener); ↑ ↓ Home End step the open list's rows (`:180–193`: `stepRows`, then `s.select(to.select)` and `flyTo`). The store's `closeCard()` sets `returnTo` (quiet), `focusReturned()` clears it; `noticeTrackName` (`store.ts:442`); `askedHolder` (`holders.ts:32`). `trackCard.ts` and `TrackPanel.tsx` are the pattern for a pure card and its panel | Task 9's station and roster cards render inside `DronePanel`, so they take the slot rule unchanged. Their Silent↔Heard swap unmounts a focused action button and relies on `rescuesFocus` (Task 13 checks it in the browser) |
 | S3 | **Landed** at `3684c3e` (M1.5b Task 9, `2aac318`, `811f3dc`) | `scene/footprintOutline.ts`, position-independent: `outlineLoops(cells, grid)`, `chaikin(loop, passes)`, `CHAIKIN_PASSES` 2, `smoothOutline(cells, grid)`, `drapeLoopsInto(out, capacity, loops, liftM, height)`, `OutlineInputs`, `newOutlineInputs()`, `outlineDue(m, cells, grid, terrain)`. `scene/Footprint.tsx`: `FOOTPRINT_OUTLINE_ALPHA` 0.6, `FOOTPRINT_RING_ALPHA` 0.4, `FOOTPRINT_STYLES { outline, ring }`; `FootprintState = Pick<SkeinState, 'lens' \| 'selection' \| 'showFootprint' \| 'droneInfo' \| 'curr'>`; `drawsFootprint(lens)`; `footprintAnswer(s): DroneInfo \| null` (gated on `drawsFootprint`, a drone selection, `showFootprint` and `usableInfo`), which `Footprint({ session })` reads by `useStore(footprintAnswer)`, skipping a repeat by `sameAnswer` and drawing the ring at `info.pos`, radius `fieldOfRegardM(session.sensor, info.agl)`. The M1.5b ledger: "M2a swaps footprintAnswer(s)" | Task 9 extends `footprintAnswer` (pre-flight H-3): `FootprintState` adds `'stationInfo'`, and a silent drone's answer is its station record |
 | S4 | **Landed** at `3684c3e` (the OD25 merge, `99480c5`; verified at `skein-wasm/src/lib.rs:49–53`, `:187–215`, `frame.rs:1–10`) | `frameStrides()` is `{drone 6, vehicle 6, fleet 5, track 14, link 4, trail 121}`; `SNAPSHOT_FORMAT` 7; `frame.rs` has `write_contact`, `write_radio_links`, `write_mesh`, and its module comment's last sentence still keeps the three layers out of `frameStrides()`; the WASM exports `contact()`, `radioLinks()`, `mesh()`, `stationDroneJson(id)`. M1.5c adds no layer | Task 4 appends its three entries to the landed set |
-| S5 | **Landed** at `95fc05d` (M1.5c Tasks 3–4 and their fix rounds), except `MARK.lost` (M1.5c Task 8) | `BOX_PX` 48. In `scene/symbolGeometry.ts`: `BADGE_NW` (C − 15, C − 13), `BADGE_NE` (C + 15, C − 13), `BADGE_PX` 10, both anchors `Point`s; `LINE_PX.badge` 1.5 is M1.5c's (M2a reuses it, never redefines it); `archPoints()` and `stationShapes()` exported for `drone-ghost` and `ground-station-mast`; `SymbolSpec.sidc`. Handover is the NW badge; **no cell is dashed**. Drone cells 0–3, track cells 4–11 (`trackCell({ held, high, mark })`, `4 + 4·held + 2·high + mark`), then `ground-station`, `ghost`, `ghost-untracked`, `selection`, `foot`, `lost`: **M2a appends after `lost`**. `scene/slotMaps.ts` (`SLOT_MAPS`) reserves the drone's `no contact` (NE, **broken ring**, `reserved('M2a', 'atlas')`; never a slash, which M1.5c's content-boundary tests reject on any symbol), `silent` (tone, "friendly at 0.78 luminance") and `last heard` (line 2, `LAST 0:42`), and the station's `mast up` (NE) for M2a; M2a moves each live in `slotMaps.ts` and `slotMaps.test.ts`, and the no-contact badge takes the reserved NE slot. `marks.ts`: `MARK.lost` is 5 (M2a's `MARK.group` 6, `MARK.droneGhost` 7); the landed `MARK` ends at `ghost` 4, and M1.5c Task 8 adds `lost` (re-check at the M1.5c merge (M1.5c Task 8)). The landed pins a new live cell extends: `slotMaps.test.ts`'s list of the atlas conditions drawn now ("Seven against a base"), `readability.spec.ts`'s slot-map sprite count (`toHaveLength(7)`), and `symbolGeometry.test.ts`'s count of the atlas's open strokes (`2 * (4 + 2)`). **The `ground-station-mast` cell draws its stalk and ring as one open path** (a separate stalk is a bare two-point stroke and fails M1.5c's collinearity rule; Task 8). `symbolGeometry.test.ts`'s width-role rule, as M1.5c Task 3 rewrites it, names `symbolGhost`, `symbolGhostUntracked`, `symbolHighFrame`, `badge` (the handover's NW badge) and `symbolStroke` by cell name, and checks every attention stroke at `symbolStroke` | **If `BOX_PX` is still 40, STOP**: the badge needs the 48 px cell, and M2a does not resize the atlas. The width-role rule and the open-stroke count learn M2a's cells (Tasks 6, 8, 10), and the two drawn-condition pins its live conditions (Tasks 6, 8) |
+| S5 | **Landed** at `95fc05d` (M1.5c Tasks 3–4 and their fix rounds); `MARK.lost` at `478fd83` (M1.5c Task 8) | `BOX_PX` 48. In `scene/symbolGeometry.ts`: `BADGE_NW` (C − 15, C − 13), `BADGE_NE` (C + 15, C − 13), `BADGE_PX` 10, both anchors `Point`s; `LINE_PX.badge` 1.5 is M1.5c's (M2a reuses it, never redefines it); `archPoints()` and `stationShapes()` exported for `drone-ghost` and `ground-station-mast`; `SymbolSpec.sidc`. Handover is the NW badge; **no cell is dashed**. Drone cells 0–3, track cells 4–11 (`trackCell({ held, high, mark })`, `4 + 4·held + 2·high + mark`), then `ground-station`, `ghost`, `ghost-untracked`, `selection`, `foot`, `lost`: **M2a appends after `lost`**. `scene/slotMaps.ts` (`SLOT_MAPS`) reserves the drone's `no contact` (NE, **broken ring**, `reserved('M2a', 'atlas')`; never a slash, which M1.5c's content-boundary tests reject on any symbol), `silent` (tone, "friendly at 0.78 luminance") and `last heard` (line 2, `LAST 0:42`), and the station's `mast up` (NE) for M2a; M2a moves each live in `slotMaps.ts` and `slotMaps.test.ts`, and the no-contact badge takes the reserved NE slot. `marks.ts`: the landed `MARK` ends at `lost` 5 (M1.5c Task 8), so M2a takes `group` 6 and `droneGhost` 7; M1.5c Task 8 added `MAX_LOST_MARKS` (16) to `MAX_MARKS`, and Task 11 a ghost mark's `state` bits `GHOST_RELATED` 1 and `GHOST_UNTRACKED` 2 (`MARK.ghost`'s alone). `labelKeys.ts`'s `KEY` ends at `lost` (`8 * KEY_SPAN`, M1.5c Task 8): M2a takes `group` 9 (Task 7) and `droneGhost` 10 (Task 10). The landed pins a new live cell extends: `slotMaps.test.ts`'s list of the atlas conditions drawn now ("Seven against a base"), `readability.spec.ts`'s slot-map sprite count (`toHaveLength(7)`), and `symbolGeometry.test.ts`'s count of the atlas's open strokes (`2 * (4 + 2)`). **The `ground-station-mast` cell draws its stalk and ring as one open path** (a separate stalk is a bare two-point stroke and fails M1.5c's collinearity rule; Task 8). `symbolGeometry.test.ts`'s width-role rule, as M1.5c Task 3 rewrites it, names `symbolGhost`, `symbolGhostUntracked`, `symbolHighFrame`, `badge` (the handover's NW badge) and `symbolStroke` by cell name, and checks every attention stroke at `symbolStroke` | **If `BOX_PX` is still 40, STOP**: the badge needs the 48 px cell, and M2a does not resize the atlas. The width-role rule and the open-stroke count learn M2a's cells (Tasks 6, 8, 10), and the two drawn-condition pins its live conditions (Tasks 6, 8) |
 | S6 | **Landed** at `95fc05d` (M1.5c Task 2; `lensName` with Task 6) | `FRESH_S` 10 in `scene/trackState.ts`, beside `isStale` and `custodyClassOf(custodians, linked, slots)`, the one age rule and the one custody-class rule (C3; the engine's `custody_class` is the same rule). M2a adds no threshold of its own beyond `MESH_ATTENTION_S`. Map amplifiers are upper case: label line 2 and cluster badges, so M2a's word is `LAST` (`LAST 0:42`), its badge part `3 OUT`, its group label `4 OUT`, the mast `MAST 90 M`, a drone ghost `TRUE POSITION`; panels, cards, tooltips and the strip keep sentence case (`last 0:42` in a list row or a banner). `ageClock(s)` (whole seconds, floored) and `altitudeAmplifier(aglM)` (`250 M AGL`, rounded to 10 m) exist in `ui/labels.ts`: M2a adds no copy. `lensName(own)` in `ui/trackNames.ts` is the one pure track namer (a station number in Picture and Truth, the identity under View as): any M2a surface that names a track calls it | Apply the landed case |
-| S7 | Task 6's half **landed** at `95fc05d` (`e525907`, `57351c9`, `95fc05d`); Task 7's settled (the M1.5c plan at `95fc05d`), `boxOf` Task 9's | `ui/alerts.ts`, landed: `alertLog(events, hz)`, `alertsAt(input: AlertInput): AlertView` (`AlertInput { log, tick, duration, acks, place, extra?, own? }`), `alertsNow(s, extra?)` (memoized on what it reads, `extra` by identity; `s` picks `events`, `landed`, `acks`, `coordFormat`, `session` and `lens`), `custodySince(ep, until)` (the custody entries' one duration rule; M2a's comms rows date from FLEET's age, not from it), `AlertEntry` (with `ackKey`, `annunciated`, `state`, `count`, `counted`), `AlertGo` (`number`, `drone`, `point`, `box`) and `ExternalEntry { key, level, onset, name, message, go, holding }`, which `AlertInput.extra` takes (`cause: 'external'`, `count` 1, `counted` while holding and unacknowledged; `KEEP_S` 60). An acknowledgment names one annunciation, `ackKey` = `key@annunciated`; an entry from outside the log annunciates once, at its onset, so `alertsAt` gives it `` `${key}@${onset}` ``. The store, landed: `landedFrame` (quiet), `acks` (drawn: each `ackKey` with the tick `ackTick` reads after its last `@`) and `ackAlert(ackKey)`, the key alone; `resetEvents` drops an acknowledgment annunciated after the branch. M2a feeds its rows as `ExternalEntry`s from **`landedFrame`**, `holding: level === 'attention'`. Settled by M1.5c Task 7 (re-check at the M1.5c merge (M1.5c Task 7)): icons in `ui/icons.tsx`, `AlertIcon`, `AttentionIcon`, `InfoIcon`, each `{ hollow? }`; **one caller**, `AlertsPanel.tsx`'s `const read = () => alertsNow(useStore.getState())`, which the panel and `useAlertBadge()` share (the rail's badge and the strip's `Bell` both call `useAlertBadge()`); each row's Acknowledge calls `ackAlert(e.ackKey)`; `goTo(go)` (`ui/goTo.ts`) returns to Picture under View as, then sends a point or a box straight to `flyTo` (no fallback) and selects and centers on a drone. `boxOf(polygon)` in `scene/flight.ts` is the one box rule (`Extract<FlyGoal, { kind: 'box' }>`; re-check at the M1.5c merge (M1.5c Task 9)) | Task 12 maps into the landed type and edits `read` alone. (M1.5c's own S7 row still says "three callers"; its Task 7 code has the one `read`, which this plan targets) |
-| S8 | Settled (`d6042fe`: Tasks 12–13); not landed at `95fc05d`: re-check at the M1.5c merge (M1.5c Tasks 12 and 13) | `ui/layers.ts`: `layerGroups(ctx: LayersContext): LayerGroup[]`, a group `{ id: 'basemap' \| 'picture' \| 'truth' \| 'view'; title; rows; foot? }`, a row `{ id, label, caption?, swatch: Swatch, toggle: LayerToggle \| 'footprint' \| null }`; `LayerToggle = 'contours' \| 'roads' \| 'context' \| 'trails' \| 'links' \| 'errorLines'`; `Swatch` a glyph `{ kind: 'glyph', cell, ink: 'friendly' \| 'truth' \| 'alert' \| number }` or a line `{ kind: 'line', color, widthPx, opacity, dash }`; `LAYER_DEFAULTS`; the store's `layers` (drawn) and `toggleLayer(id)`; `TruthLens.tsx` draws the error lines only while `layers.errorLines` is on (C13); `LINE_PX.contour` 1.5; the glossary's `<dl data-glossary>`. M1.5c Task 12: `WideLineStyle.dash` (px, at `scaleDashes(w, mpp)`) with `dynamicDash`, a dashed layer rewritten every frame whose distances `segmentDistancesInto(w, count)` writes (`DR_STYLE`, the dotted dead-reckoned tail). M2a appends rows to `picture` and `truth`, adds **`'comms'` to `LayerToggle`** (default off), so the Comms layer is `layers.comms`, not a store key of its own, and draws weak links with the dash | Tasks 10, 11 and 12 use the landed names |
+| S7 | Task 6's half **landed** at `95fc05d` (`e525907`, `57351c9`, `95fc05d`); Task 7's at `478fd83` (`3297762`, `6dbe80c`), `boxOf` with Task 9 (`eb28180`) | `ui/alerts.ts`, landed: `alertLog(events, hz)`, `alertsAt(input: AlertInput): AlertView` (`AlertInput { log, tick, duration, acks, place, short?, extra?, own? }`; `short`, M1.5c Task 8's, is optional, so M2a's callers leave it out), `alertsNow(s, extra?)` (memoized on what it reads, `extra` by identity; `s` picks `events`, `landed`, `acks`, `coordFormat`, `session` and `lens`), `custodySince(ep, until)` (the custody entries' one duration rule; M2a's comms rows date from FLEET's age, not from it), `AlertEntry` (with `ackKey`, `annunciated`, `state`, `count`, `counted`), `AlertGo` (`number`, `drone`, `point`, `box`) and `ExternalEntry { key, level, onset, name, message, go, holding }`, which `AlertInput.extra` takes (`cause: 'external'`, `count` 1, `counted` while holding and unacknowledged; `KEEP_S` 60). An acknowledgment names one annunciation, `ackKey` = `key@annunciated`; an entry from outside the log annunciates once, at its onset, so `alertsAt` gives it `` `${key}@${onset}` ``. The store, landed: `landedFrame` (quiet), `acks` (drawn: each `ackKey` with the tick `ackTick` reads after its last `@`) and `ackAlert(ackKey)`, the key alone; `resetEvents` drops an acknowledgment annunciated after the branch. M2a feeds its rows as `ExternalEntry`s from **`landedFrame`**, `holding: level === 'attention'`. Landed with M1.5c Task 7 (`478fd83`): icons in `ui/icons.tsx`, `AlertIcon` and `AttentionIcon`, each `{ hollow? }`, and `InfoIcon` (a ring, no `hollow`); `AlertsPanel.tsx` reads `alertsNow(s)` in **two** places: the one badge reading the bell and the rail share (`sampleBadge`, behind `useAlertBadge()`, which the strip's `Bell` and the rail's badge both call; Task 7 review m-12) and the panel's own (`readPanel`, through `useSampled`); a new counted Attention entry is said politely in the toast's live region (`attentionNote`, from the badge reading), and a loss assertively by the red toast alone (`AlertToast.tsx`, M1.5c Task 8, its own region); an entry's name is set in Plex Mono (`alert-name mono`); each row's Acknowledge calls `ackAlert(e.ackKey)`; `goTo(go)` (`ui/goTo.ts`) returns to Picture under View as, then sends a point or a box straight to `flyTo` (no fallback) and selects and centers on a drone; `focusAlert(key, { take })` brings an entry into view, focusing it unless `take` is false (M1.5c Task 10's fix round: a timeline jump shows its entry without taking the focus). `boxOf(polygon)` in `scene/flight.ts` is the one box rule (`Extract<FlyGoal, { kind: 'box' }>`; M1.5c Task 9), which the Areas list and `jumpTarget` read | Task 12 maps into the landed type and routes both readings through one `queueNow(s)` (Task 12, Step 3), so the bell, the rail and the panel count one queue |
+| S8 | Settled (`d6042fe`: Tasks 12–13); not landed at `478fd83`: re-check at the M1.5c merge (M1.5c Tasks 12 and 13) | `ui/layers.ts`: `layerGroups(ctx: LayersContext): LayerGroup[]`, a group `{ id: 'basemap' \| 'picture' \| 'truth' \| 'view'; title; rows; foot? }`, a row `{ id, label, caption?, swatch: Swatch, toggle: LayerToggle \| 'footprint' \| null }`; `LayerToggle = 'contours' \| 'roads' \| 'context' \| 'trails' \| 'links' \| 'errorLines'`; `Swatch` a glyph `{ kind: 'glyph', cell, ink: 'friendly' \| 'truth' \| 'alert' \| number }` or a line `{ kind: 'line', color, widthPx, opacity, dash }`; `LAYER_DEFAULTS`; the store's `layers` (drawn) and `toggleLayer(id)`; `TruthLens.tsx` draws the error lines only while `layers.errorLines` is on (C13); `LINE_PX.contour` 1.5; the glossary's `<dl data-glossary>`. M1.5c Task 12: `WideLineStyle.dash` (px, at `scaleDashes(w, mpp)`) with `dynamicDash`, a dashed layer rewritten every frame whose distances `segmentDistancesInto(w, count)` writes (`DR_STYLE`, the dotted dead-reckoned tail). M2a appends rows to `picture` and `truth`, adds **`'comms'` to `LayerToggle`** (default off), so the Comms layer is `layers.comms`, not a store key of its own, and draws weak links with the dash | Tasks 10, 11 and 12 use the landed names |
 | S9 | **Landed** at `004a977` (M1.5c Task 1, C2), its fix round at `313ec0c` | `Sim::custody_holders()` (`pub(crate)`, `frame.rs:233`) is **one** function: it feeds `write_custody_links` (`frame.rs:247`) and `track_conditions` (`sim.rs:1002` at `313ec0c`, through the pure `custody_counts`), hence `CustodyShort` / `CustodyMet`; nothing in `SimState` reads it, so the swap moves no digest. The fix round added the pure `custody_class(custodians, linked, slots)` (`sim.rs:273`, the web's `custodyClassOf`) and `custody_counts`, both fed by `custody_holders`. **Task 5 Step 2 swaps its body** to the station's heard fleet (`picture_held_track`), which makes the LINK layer and the custody events station knowledge together. (M1.5c's S9 and C2 call it "Task 5 Step 6", the draft's numbering; it is Step 2 here.) Two engine tests read the links as drone state and are restated by the controller's H-2 ruling | Swap the landed function's body; never add a second rule |
-| S10 | Task 5's half **landed** at `95fc05d` (`3b31353`, `6484a79`: the order and the DTG); Task 7's settled (the bell, `openPanel`, `cardInSlot`) | The strip is `<header className="status-strip">` (`Hud.tsx:226` at `95fc05d`, a class M1.5c keeps), left to right: `SKEIN` · exercise · [clock `T+05:10` · DTG · rate chip · time chip] · spacer · custody · **(Mesh)** · fleet · message rate · bell · keys. `Hud.tsx:268`'s comment (at `95fc05d`) reserves the Mesh slot between the custody summary and the fleet bar. Settled by M1.5c Task 7 (re-check at the M1.5c merge (M1.5c Task 7)): the bell, and `ToolRail.tsx`'s `openPanel(p)` opens a slot panel and keeps it open (a second call changes nothing, its search included), a card in the slot giving way first by `cardInSlot(selection)` (`ui/layout.ts`, the one card-in-slot rule); `togglePanel(p)` is the rail's and the keys' | Task 8 puts Mesh in that slot, at 1600 and 1366; its click is `openPanel('drones')`, with no rule of its own |
+| S10 | Task 5's half **landed** at `95fc05d` (`3b31353`, `6484a79`: the order and the DTG); Task 7's at `478fd83` (the bell, `openPanel`, `togglePanel`, `cardInSlot`) | The strip is `<header className="status-strip">` (`Hud.tsx:263` at `478fd83`, a class M1.5c keeps), left to right: `SKEIN` · exercise · [clock `T+05:10` · DTG · rate chip · time chip] · spacer · custody · **(Mesh)** · fleet · message rate · bell · keys. `Hud.tsx:305`'s comment (at `478fd83`) reserves the Mesh slot between the custody summary and the fleet bar. Landed with M1.5c Task 7: the bell (`Hud.tsx`'s `Bell`, reading `useAlertBadge()`, its click `openPanel('alerts')`), and `ToolRail.tsx`'s `openPanel(p: SlotPanel)` opens a slot panel and keeps it open (a second call changes nothing, its search included), a card in the slot giving way first by `cardInSlot(selection)` (`ui/layout.ts`, the one card-in-slot rule); `togglePanel(p)` is the rail's and the keys' (`N`, `O`), and hands a focus in the list slot to the panel's rail button first (`railButtonOf`, M1.5c Task 9's fix round). At 1500 px in replay the strip has no slack left (M1.5c Task 7's review, m-10; Task 8) | Task 8 puts Mesh in that slot, at 1600 and 1366; its click is `openPanel('drones')`, with no rule of its own; the strip's room at 1500 px waits on the controller's ruling (Task 8) |
 
 ### The parallel lane
 
@@ -207,6 +210,23 @@ follow that code. A name an unlanded M1.5c task (7–16) produces keeps the M1.5
   terrain; neither file holds it yet, so Task 7 adds it to both), true links in `--truth`. Red stays the dropped track's
   alone. Design §6 (F41) keeps `--link` and `--truth` out of one lens; Truth with Comms on draws both (outlines and true
   links), which the design-lead rules on before Task 11 (Task 11, Step 3).
+- **The scene's own canvas** (M1.5c Task 7a, `64aa8a8` and its fix round to `5ceaebd`). `Scene.tsx` renders the map inside
+  `<SkeinCanvas>` (`scene/SkeinCanvas.tsx`), never r3f's `Canvas`, and `SkeinCanvas.tsx` alone calls `extend`, registering
+  only `Group`, `InstancedMesh` and `Mesh`, so three's whole catalogue stays out of the bundle (about 53 KB of gzip). A
+  scene layer writes three.js objects as `<primitive object={…} />` (each `wideLines` set's `line`, as `Links`,
+  `TruthLens`, `Footprint` and `Stalks` do) or as `<group>`, `<mesh>` or `<instancedMesh>`, and no other lowercase tag
+  (`<lineSegments>`, `<line>`, `<points>`, `<sprite>` and the rest throw as the scene mounts, in dev and in the built app
+  alike); it reads no React context (`useContext`, `use` on a context, a `Consumer`): the canvas carries none into its
+  root. `threeIntrinsics.test.ts` fails first: it reads the canvas's tree from what `Scene.tsx` renders inside
+  `<SkeinCanvas>`, through the components and `use…` hooks it reaches (`LabelDriver` in `ui/` among them), and fails on an
+  unregistered tag there, a class registered and never written, `extend` anywhere else, r3f's `Canvas` imported in any
+  form (aliased, lazily, re-exported) and a context read in the canvas. The build fails (`vite.config.ts` over
+  `bundleCheck.ts`) when the entry chunk imports another chunk at start (`one-start-chunk`) or a chunk keeps a class only
+  the whole catalogue keeps (`no-whole-three`; so never read the `THREE` namespace as a value, as `Object.keys(THREE)`
+  would). A `THREE.Color` or a geometry made in code is no tag and needs no registration. M2a's new three.js objects are
+  wide-line sets (Tasks 7, 10, 11), each written as `<primitive>`, and atlas cells drawn by `Symbols`' one instanced mesh
+  (Tasks 6, 7, 8, 10); no M2a task registers a class, which would be a change to `SkeinCanvas.tsx` and its guard,
+  reviewed as a bundle change.
 - **Line widths** only in `scene/lineWidths.ts` (none under 1.5 px). New: `groupOutline: 1.5`,
   `radioLink: 1.5`. `badge: 1.5` is M1.5c's (S5).
 - **US English** in every user-facing string (center, color, gray, behavior, acknowledged). Map amplifiers are
@@ -225,8 +245,10 @@ follow that code. A name an unlanded M1.5c task (7–16) produces keeps the M1.5
     `droneInfo` has); none quiet. The Comms layer is `layers.comms`, inside M1.5c's drawn `layers` (S8);
   - no new timer, interval or `requestFrame` loop that can invalidate the canvas. The station card's poller runs
     through the existing `usePolledQuery` at `FIGURE_HZ`, and its answer for the same drone and tick is no drawn change.
-    Chrome-only samplers are allowed: `useSampled` at `FIGURE_HZ`, as M1.5c's queue, bell and `OrdersPanel` sample,
-    re-renders DOM and never invalidates the canvas (Task 11's cut count in the lens bar); `pace.test.ts`'s tripwire is
+    Chrome-only samplers are allowed: a read at `FIGURE_HZ` that re-renders DOM and never invalidates the canvas, as
+    M1.5c's are (the Alerts panel's `useSampled`; the badge reading the bell and the rail share and the Orders panel's
+    `useOrders`, each a `FIGURE_HZ` interval behind `useSyncExternalStore`, the badge's polite note a quiet store key,
+    `attentionNote`). Task 11's cut count in the lens bar is one, through `useSampled`; `pace.test.ts`'s tripwire is
     unaffected;
   - no scene layer writes the store, and nothing in a frame loop fires an event that asks for the next
     frame (the clamp bug).
@@ -251,6 +273,11 @@ follow that code. A name an unlanded M1.5c task (7–16) produces keeps the M1.5
   `@perf`). The axe checks on the contested states run inside the contested smoke test, not as a second Cut Off load in
   `a11y.spec.ts`. The parity job gains one case (Task 3); `check-mast` joins the `gates` matrix as a third runner,
   flagged for the owner at the PR (the controller's CI ruling). Record the minutes each adds in its commit message.
+  At `478fd83` shards 1–3 split the smoke tests not tagged `@heavy` by count, in file order (`--fully-parallel
+  --shard=n/3`: 21/20/20 tests), and M1.5c Tasks 7–11's long tests (the alerts, the red toast, the orders, the jumps, a
+  Truth window in paused-and-still) have already brought shards 2 and 3 near or past the ~15 min a shard (M1.5c's M20
+  ruling) by their ledger's CI estimates; M1.5c Task 16 rebalances them (re-check at the M1.5c merge (M1.5c Task 16)). A
+  test appended to `smoke.spec.ts` lands in the last shard, so Task 13's two would land together there (Task 13, Step 2).
 - **Captures** run with `--workers=1` (`CAPTURE=1 npx playwright test … --workers=1`): three workers time out on long
   seeks (the OD25 merge's finding).
 - **Code.** Anchors are exact and occur once; if a review has moved one, apply the stated intent. Before
@@ -1606,17 +1633,19 @@ the ideal channel, where no drone falls silent; the arm keeps a radio world from
 
 Neither event is a timeline mark: `timelineMath.ts`'s `markOf` returns null for every kind it does not name, so the
 strip's mark buttons stay as many as before (M1.5b's carry, "watch MarkButtons on long contested runs", is M2b's, whose
-exercise lane adds marks). `describe` narrows over every kind and ends on `ClearanceGuard`, so two new kinds fail the
-typecheck until it names them: before its final `ClearanceGuard` line,
+exercise lane adds marks), and no lane draws them: M1.5c Task 10's lanes take marks alone (`LANE_OF`), and a later lane is
+one entry in `LANES`, `LANE_OF` and `LANE_NAMES`, the strip's height following (`stripHeightPx`). `describe` narrows
+over every kind and ends on `ClearanceGuard`, so two new kinds fail the typecheck until it names them: before its final
+`ClearanceGuard` line,
 ```ts
   if ('ContactLost' in k) return `D${k.ContactLost.drone} out of contact`;
   if ('ContactRegained' in k) return `D${k.ContactRegained.drone} back in contact`;
 ```
 (drones by id: no track named, so no lens rule applies), and `timelineMath.test.ts` gains
 `expect([describe({ tick: 3000, kind: { ContactLost: { drone: 37, last: 2980 } } }, () => null, 10), describe({ tick: 3010, kind: { ContactRegained: { drone: 37, last: 2980 } } }, () => null, 10), markOf({ tick: 3000, kind: { ContactLost: { drone: 37, last: 2980 } } })]).toEqual(['D37 out of contact', 'D37 back in contact', null]);`
-(`describe(e, at, staleAfterS, own = false)` since M1.5c Task 1's fix round, `95b44b3`, and unchanged at `95fc05d`, where
-Task 6 folded its private namer into `lensName`; M1.5c Task 10 edits `timelineMath.ts` again: re-check at the M1.5c merge
-(M1.5c Task 10), and follow the merged signature).
+(`describe(e, at, staleAfterS, own = false)` since M1.5c Task 1's fix round, `95b44b3`, unchanged at `95fc05d`, where
+Task 6 folded its private namer into `lensName`, and at `478fd83`: M1.5c Task 10 added the lanes, `markedAt` and
+`jumpTarget`'s trailing `lane` beside it, and `describe` still ends on its `ClearanceGuard` line).
 
 `frame.rs` gains, and its writers use (`write_contact`, `write_custody_links`, `radio_link_rows`):
 ```rust
@@ -1661,12 +1690,16 @@ The module comment's last sentence ("The radio-link, contact and mesh layers sta
 
 Run: `cargo test --workspace && cargo clippy --workspace --all-targets -- -D warnings && bash tools/metrics/summaries.sh --check && bash tools/parity/parity.sh && node tools/fixtures/alert-logs.mjs --check && cargo run --release -p skein-cli -- web-fixtures --out web/src/transport/fixtures && cd web && npm run typecheck && npm test -- contract timelineMath`
 Expected: PASS; `summaries.sh --check` regenerates nothing (Cut Off's `final_digest` and `evaluation.churn` among
-them: a filter placed before the evaluator loop fails here), and 9 cases `parity ok`. `alert-logs.mjs --check` (M1.5c Task
-6's real logs from the engine, read by `alerts.test.ts`; it runs on the Node package `parity.sh` builds) reports them
-current: its two excerpts leave out Custody events and name only numbered tracks, so no guard or contact event, and Test
-Ridges' whole log, on the ideal channel, held no guard or Custody event at `95fc05d`. If it is not current, regenerate it
-(`node tools/fixtures/alert-logs.mjs`), run `cd web && npm test -- alerts`, and stage `web/src/ui/fixtures/alert-logs.json`
-with the commit; an `alerts.test.ts` expectation the new log breaks is reported, not edited.
+them: a filter placed before the evaluator loop fails here), and 9 cases `parity ok`. `alert-logs.mjs --check` (M1.5c's
+real logs from the engine: Task 6's custody, reopens and patrol logs, read by `alerts.test.ts`, and Task 8's lost and
+likely-duplicate excerpts, read by `Symbols.test.ts` and `store.test.ts`; it runs on the Node package `parity.sh` builds)
+should report them current: an excerpt keeps only the events naming its tracks by number, so no guard or contact event;
+all but the lost excerpt leave out Custody events; Test Ridges' whole log, on the ideal channel, held no guard or Custody
+event at `95fc05d`; and the lost excerpt (Cut Off seed 1, T006's events from 2,900 to its drop at 3,299) keeps its
+Custody events through the cut, so the filter changes it only if a cut drone (36 to 50) won T006 while the station did
+not hear it (its last custodian, D33, is heard). If it is not current, regenerate it (`node tools/fixtures/alert-logs.mjs`),
+run `cd web && npm test -- alerts Symbols store`, and stage `web/src/ui/fixtures/alert-logs.json` with the commit; an
+expectation the new log breaks is reported, not edited.
 
 - [ ] **Step 3: Commit the events**
 
@@ -1904,8 +1937,9 @@ only what reached the station. A fresh `autonomy-reviewer` reviews the engine co
 **Interfaces:**
 - Consumes: M1.5c's `Sim::custody_holders()` and `write_custody_links` (S9); `Sim::{station_fleet,
   picture_held_track, contact_ticks, write_contact}`; `FleetEntry::{held, contact}`; `LINK_MATCH_M`; Task 4's tables
-  and `Frame` fields; `holders.ts` (`heldInto`, `holdersOf`, `holdingOf`, M1.5c's `custodiansInto`: re-check at the M1.5c
-  merge (M1.5c Task 8)); M1.5c Task 6's real-log fixture (`tools/fixtures/alert-logs.mjs`).
+  and `Frame` fields; `holders.ts` (`heldInto`, `holdersOf`, `holdingOf`, and M1.5c Task 8's `custodiansInto(out,
+  tracks, count, links)`, which `Symbols.tsx` reads for the short rule); M1.5c Task 6's real-log fixture
+  (`tools/fixtures/alert-logs.mjs`).
 - Produces: `custody_holders` over the station's heard fleet; `FrameCache.{contact, contactCount, mesh}`;
   `ContactLayer`; `rowActivity(c, i)`, `rowSilent(c, i)`, `rowGroup(c, i)` (each over a `ContactLayer`),
   `contactOf(contact, id)`; `fleetCounts(contact)`.
@@ -2074,18 +2108,21 @@ Expected: PASS; nothing regenerated (links and events are outside the state; if 
 layer and moves, stop and report); 9 cases `parity ok`; custody_quality's wrong links 0 on seeds 1–3, its silent links
 printed (0 by construction). Put its (c) lines before and after the swap in the commit message.
 
-Then M1.5c Task 6's real-log fixture, which the swap moves: its custody excerpt (Valley Watch seed 1, T008 to T010 from
-2,450 to 3,315) and its reopens excerpt (seed 2, T013) carry `CustodyShort` and `CustodyMet`, which `custody_holders` now
-times by the heartbeats. Run `bash tools/parity/parity.sh && node tools/fixtures/alert-logs.mjs --check`; if it reports the
-file out of date, as a lag of up to a heartbeat should make it, regenerate it (`node tools/fixtures/alert-logs.mjs`) and
-run `cd web && npm test -- alerts`. Where a check fails only because a tick moved (a custody spell's key, the one-unheld
+Then M1.5c's real-log fixture, which the swap moves: Task 6's custody excerpt (Valley Watch seed 1, T008 to T010 from
+2,450 to 3,315) and reopens excerpt (seed 2, T013), and Task 8's lost excerpt (Cut Off seed 1, T006 from 2,900 to its
+drop at 3,299, through the cut) and likely-duplicate excerpts, carry `CustodyShort` and `CustodyMet`, which
+`custody_holders` now times by the heartbeats. Run `bash tools/parity/parity.sh && node tools/fixtures/alert-logs.mjs
+--check`; if it reports the file out of date, as a lag of up to a heartbeat should make it, regenerate it (`node
+tools/fixtures/alert-logs.mjs`) and run `cd web && npm test -- alerts Symbols store`. Task 8's cases read only their drops
+(T006's square, `lost:6:3299`, last measured at 2,999; the three duplicates' Info entries), which the swap cannot move:
+if one moves, stop and report. Where a check fails only because a tick moved (a custody spell's key, the one-unheld
 scene's `custody:10:2596` among them; the scene tick `at(CUSTODY, 2600)`; their comments), re-pin that tick to the
 regenerated log, never the check. If a check's premise no longer holds (a custody spell of seed 1 now outlasts the 10 s
 on-delay, or seed 2's from 4,514 no longer does), stop and report. Put the spells before and after in the commit message.
 (The browser's one-unheld scene pins the same spell at `95fc05d`; Step 6 re-pins it by its own rule.)
 
 Then M1.5c's opt-in alert count (re-check at the M1.5c merge (M1.5c Task 14): `alertCount.test.ts` and `c-alerts.json`
-are not landed at `95fc05d`), whose frame-event check reads the Node build's `custodyLinks()`:
+are not landed at `478fd83`), whose frame-event check reads the Node build's `custodyLinks()`:
 `bash tools/parity/parity.sh && cd web && ALERTS=1 npx vitest run src/alertCount.test.ts`. Its frame-event check must
 pass on every tick (events and links share the function). It rewrites `docs/perf/m1-5/c-alerts.json`: copy that to
 `docs/perf/m2a-ui/alerts.json`, restore M1.5c's file (`git checkout docs/perf/m1-5/c-alerts.json`), and put ISA-18.2's
@@ -2249,13 +2286,12 @@ rows); its comment ("The custody links and the drones' activity codes are drone 
 links and counts are the station's.
 
 **Every departure-5 comment.** Run `git grep -n "departure 5" -- web crates` and reword each hit to what is now true;
-none may survive. At `95fc05d` (M1.5c Task 6) the grep finds, besides the ones above (`Symbols.tsx:55`, `lists.ts:245`,
-`labels.ts:100`, `holders.ts:8`, `Hud.tsx:65`, `hudMath.ts:22,193`, `frame.rs:7,167,231`): `scene/Links.tsx:46`,
-`scene/focus.ts:26`, `scene/frameCache.ts:49`, `transport/frame.ts:46`, `ui/LabelLayer.tsx:332,346`,
+none may survive. At `478fd83` (M1.5c Task 11) the grep finds, besides the ones above (`Symbols.tsx:71`, `lists.ts:254`,
+`labels.ts:120`, `holders.ts:8`, `Hud.tsx:67`, `hudMath.ts:22,193`, `frame.rs:7,167,231`): `scene/Links.tsx:46`,
+`scene/focus.ts:26`, `scene/frameCache.ts:49`, `transport/frame.ts:46`, `ui/LabelLayer.tsx:357,371`,
 `ui/trackSnapshot.ts:35` and `ui/useSelectionQuery.ts:10`. Each says the links or the activity code are "drone state in
 every lens"; each becomes "the station's in Picture and Truth (`Sim::custody_holders`, CONTACT's activity); under View as,
-the viewed drone's own". M1.5c's later tasks may move a line (re-check at the M1.5c merge (M1.5c Task 8), which edits
-`holders.ts`, `Symbols.tsx` and `LabelLayer.tsx`): follow the grep, not the numbers.
+the viewed drone's own". M1.5c's Tasks 12–16 may still move a line: follow the grep, not the numbers.
 
 Run: `cd web && npm run lint && npm run typecheck && npm test && git grep -n "departure 5" -- web crates`
 Expected: PASS once the unit tests that pinned drone-record activity are re-pointed at CONTACT rows; the grep finds
@@ -2297,8 +2333,8 @@ at those ticks still shows nothing in trouble, OD26's "all held"; the contested 
 
 `probe/probe.ts` (lines reading `store().curr!.links`), `DronePanel.tsx`'s `heldName(s.curr.links, …)`, the track card,
 M1.5c Task 6's Tracks list (its Needs attention reads the custody entries, whose events Step 2 made the station's) and
-M1.5c's `custodiansInto` (re-check at the M1.5c merge (M1.5c Task 8)) need no change: `curr.links` is now the station's,
-read through `holders.ts`.
+M1.5c Task 8's `custodiansInto` (the symbol layer's short rule, over the display frame's links) need no change:
+`curr.links` is now the station's, read through `holders.ts`.
 
 - [ ] **Step 8: Run everything**
 
@@ -2445,7 +2481,7 @@ test('no two drone states share a stroke or modifier (M2 §9; main §9 validatio
   expect(contrast(parseHex(COLORS.friendlySilent), parseHex(COLORS.terrainLit))).toBeGreaterThanOrEqual(3);
 });
 ```
-(`contrast` takes two `Rgb`s, as `readability.test.ts:440`'s call does at `95fc05d`; `parseHex` and `contrast` are already
+(`contrast` takes two `Rgb`s, as `readability.test.ts:443`'s call does at `478fd83`; `parseHex` and `contrast` are already
 imported there.)
 `Symbols.test.ts`: a frame cache with two fleet rows, drone 1 heard holding and drone 2 silent holding
 (group 2, its fleet age 42): `writeSymbols` puts drone 1 in `droneCell('custody')` tinted friendly with
@@ -2533,9 +2569,12 @@ array.) In the loop:
     const flags = (silent ? DRONE_SILENT : 0) | (grouped ? DRONE_GROUPED : 0);
     w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, silent ? s.silent : s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i], c.fleet[o + FLEET.age]);
 ```
-and the selected drone's redraw uses the same cell and tint. (`put`'s arguments at `95fc05d` are `x, y, z, cell, color,
-alpha, kind, a, b, state, value, num`, as here; M1.5c Task 8 adds a lost-mark writer beside it: re-check at the M1.5c
-merge (M1.5c Task 8).)
+and the selected drone's redraw uses the same cell and tint. (`put`'s arguments at `478fd83` are `x, y, z, cell, color,
+alpha, kind, a, b, state, value, num`, as here: M1.5c Task 8's lost-mark writer, `s.putLost`, and Task 11's untracked
+ghosts call it in that order, the ghosts' flags in `state`, while a drone's `state` keeps its activity, so its flags take
+`b`.) The silent cells add no three.js object or tag: they draw through `Symbols`' one instanced mesh
+(`<primitive object={res.mesh} />`), and the silent tint is a `THREE.Color` on the scratch, as the friendly one is
+(Global Constraints, "The scene's own canvas").
 
 `labels.ts` (S6: `ageClock` and `altitudeAmplifier` are M1.5c's, here already):
 ```ts
@@ -2609,14 +2648,14 @@ rows run it on the landed frame; under View as no row is silent, so there are no
 
 **Interfaces:**
 - Consumes: `ContactLayer`, `rowSilent`, `rowGroup` (Task 5); Task 6's silent symbol loop and its `DRONE_GROUPED` flag;
-  `FLEET.age`; `view.mpp`, carried to `writeSymbols` on its scratch (M1.5c's sync point B4 keeps its parameters; M1.5c
-  Task 8 appends `alerts` after `phase`, and M2a appends none: re-check at the M1.5c merge (M1.5c Task 8));
-  `wideLines`.
+  `FLEET.age`; `view.mpp`, carried to `writeSymbols` on its scratch (M1.5c's sync point B4 keeps its parameters, which
+  read `w, c, s, station, f, hover, named, phase, alerts` at `478fd83`: M1.5c Task 8 appended `alerts` after `phase`, and
+  M2a appends none); `wideLines`; `SkeinCanvas`'s registered classes (Global Constraints, "The scene's own canvas").
 - Produces: in `contact.ts`, `ContactRows`, `SilentGroups`, `newSilentGroups(rows)`, `collectGroups(c)`, `MAX_GROUPS`;
   `FrameCache.{groups, groupLabel, groupSize, groupAge, groupTop, rowGroupIndex}` (a `SilentGroups`); in
   `groupOutlines.ts`, `labeledGroup(c, g)`, `convexHull`, `roundedOutlineInto`, `OUTLINE_PAD_PX`; `SymbolScratch.mpp`;
-  `SymbolWriter.mark(…)`; `MARK.group` (6: M1.5c's `MARK.lost` is 5, re-check at the M1.5c merge (M1.5c Task 8));
-  `KEY.group`; `groupLabel(count, newestS)`; `COLORS.link` and `--link`; `LINE_PX.groupOutline`; the cell `group-anchor`.
+  `SymbolWriter.mark(…)`; `MARK.group` (6, after M1.5c Task 8's `MARK.lost` 5); `KEY.group` (9, after M1.5c Task 8's
+  `KEY.lost`); `groupLabel(count, newestS)`; `COLORS.link` and `--link`; `LINE_PX.groupOutline`; the cell `group-anchor`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -2871,8 +2910,10 @@ Create `web/src/scene/GroupOutlines.tsx`: two `wideLines(4096, …)` sets in `CO
 `Float64Array(MAX_DRONES)` and their mean `u`, run `convexHull`, then `roundedOutlineInto` with
 `pad = OUTLINE_PAD_PX * view.mpp`, into the full set when any member relates to the selection
 (`droneRelated(focus, id)`) or nothing is selected, else the dim set; upload and show both, as `Links`
-does. It calls no `requestFrame`, sets no timer and writes no store value. `Scene.tsx` mounts it after
-`Links`.
+does. It calls no `requestFrame`, sets no timer and writes no store value. Its JSX is each set's `line` as
+`<primitive object={…} />`, as `Links` writes its sets (in a `<group>` if wanted), and no other tag: `SkeinCanvas`
+registers only `Group`, `InstancedMesh` and `Mesh` (Global Constraints, "The scene's own canvas"; `threeIntrinsics.test.ts`
+reads the new layer once `Scene.tsx` renders it). `Scene.tsx` mounts it inside `<SkeinCanvas>`, after `<Links />`.
 
 `symbolGeometry.ts` appends, after the silent cells, an empty cell `{ name: 'group-anchor', shapes: [], attention: [],
 halo: false, backed: false, sidc: null }`, and `EXTENTS` writes `[0, 0, 0, 0]` for a cell with no points (today it would write
@@ -2906,12 +2947,12 @@ gains:
     m.behind[i] = 0;
   }
 ```
-`marks.ts`: `MARK.group = 6` (after M1.5c's `MARK.lost = 5`, which M1.5c Task 8 adds: the landed `MARK` ends at
-`ghost: 4`, re-check at the M1.5c merge (M1.5c Task 8); `a` the group's label, `b` its size, `value` its newest heartbeat
-age);
-`MAX_MARKS` adds `MAX_GROUPS` (imported from `./contact`). `CELL` gains `groupAnchor: cellOf('group-anchor')`.
-`writeSymbols`, after the fleet, for each labeled group, anchored above its northmost member by the outline's pad
-(`groupTop` is e, n, u; three.js is x = e, y = u, z = −n):
+`marks.ts`: `MARK.group = 6` (after M1.5c Task 8's `MARK.lost = 5`, where the landed `MARK` ends; `a` the group's label,
+`b` its size, `value` its newest heartbeat age); `pick` takes drones and tracks alone, and `pickUnder` (the click's,
+behind `mapClick`'s drawing gate, M1.5c Task 8) those and lost squares, so an anchor is never clicked;
+`MAX_MARKS` adds `MAX_GROUPS` (imported from `./contact`) beside M1.5c's `MAX_LOST_MARKS`. `CELL` gains `groupAnchor:
+cellOf('group-anchor')`. `writeSymbols`, after the fleet loop and before M1.5c's lost marks, for each labeled group,
+anchored above its northmost member by the outline's pad (`groupTop` is e, n, u; three.js is x = e, y = u, z = −n):
 ```ts
   for (let g = 0; g < c.groups; g++) {
     if (!labeledGroup(c, g)) continue;
@@ -2922,10 +2963,12 @@ age);
 `Symbols.test.ts`'s worst case, which fills every mark (`marks.count` equal to `MAX_MARKS`), gains the anchors: its full
 frame's drones are silent, in `MAX_GROUPS` display groups of `MAX_DRONES / MAX_GROUPS` (4) each (CONTACT rows
 `[id, 1, activity, -1, -1, 0, label]`, the label each group's lowest id, `contactCount` `MAX_DRONES`), with
-`collectGroups(c)` run before `writeSymbols`, and it expects `count(MARK.group)` to be `MAX_GROUPS`; its
-`SYMBOL_CAPACITY` expectation is unchanged (an anchor is a mark with no instance). If M1.5c's merged test builds its
-worst case otherwise (M1.5c Task 8 adds `MAX_LOST_MARKS` to it: re-check at the M1.5c merge (M1.5c Task 8)), add the
-groups to it in its form.
+`collectGroups(c)` run before `writeSymbols`, and it expects `count(MARK.group)` to be `MAX_GROUPS` beside its landed
+counts; its `SYMBOL_CAPACITY` expectation is unchanged (an anchor is a mark with no instance). At `478fd83` the test
+passes M1.5c Task 8's alert marks (`MAX_LOST_MARKS + 4` losses, `sceneStats.lostUndrawn` 4) and reads the newest lost
+marks and then every untracked vehicle's ghost (M1.5c Task 11, all of its full frame's vehicles) from the end of the
+marks (`marks.count - MAX_VEHICLES - MAX_LOST_MARKS`): the anchors, recorded before the lost marks, leave that tail as it
+is.
 
 `labels.ts`:
 ```ts
@@ -2934,10 +2977,12 @@ export function groupLabel(count: number, newestS: number): LabelText {
   return { line1: `${count} OUT`, mono: false, line2: `${LAST_WORD} ${ageClock(newestS)}`, tone: 'attention', priority: PRIORITY.alert };
 }
 ```
-`labelKeys.ts`, where the label layer's `KEY` lives: a `group` base, the next free range after M1.5c Task 8's `KEY.lost`
-(`8 * KEY_SPAN`; re-check at the M1.5c merge (M1.5c Task 8)), a group label's key `KEY.group` plus its label.
+`labelKeys.ts`, where the label layer's `KEY` lives: `group: 9 * KEY_SPAN`, the next free range after M1.5c Task 8's
+`KEY.lost` (`8 * KEY_SPAN`, where the landed `KEY` ends), a group label's key `KEY.group` plus its label; `labelTarget`
+and `alertTarget` take no such key, so a click on a group label selects nothing.
 `LabelLayer.tsx`: the mark loop's branch `else if (kind === MARK.group)` adds
-`groupLabel(m.b[k], m.value[k])` at its priority at every tier, dimmed when focused and no member relates.
+`groupLabel(m.b[k], m.value[k])` at its priority at every tier, dimmed when focused and no member relates. At the alert
+priority, a group label the solver leaves out counts as a hidden alert (`countsHidden`, M1.5c Task 11's one rule).
 
 Run: `cd web && npm run lint && npm run typecheck && npm test`, then the dev server on Cut Off at T+06:00.
 Expected: PASS; each group of the cut drones ringed in a light neutral line with `n OUT` over `LAST 0:5x`
@@ -2971,8 +3016,8 @@ frame's MESH row is zeros under View as).
   `web/e2e/readability.spec.ts` (the slot-map sprite count, S5).
 
 **Interfaces:**
-- Consumes: `MESH`, `CONTACT` (Task 4); M1.5c's `ageClock` (S6); M1.5c's `openPanel` (`ui/ToolRail.tsx`, Task 7; S10)
-  and `AttentionIcon` (`ui/icons.tsx`, S7), neither landed at `95fc05d` (re-check at the M1.5c merge (M1.5c Task 7)); the
+- Consumes: `MESH`, `CONTACT` (Task 4); M1.5c's `ageClock` (S6); M1.5c Task 7's `openPanel(p: SlotPanel)`
+  (`ui/ToolRail.tsx`, S10) and `AttentionIcon({ hollow? })` (`ui/icons.tsx`, S7), both landed at `478fd83`; the
   strip's reserved Mesh slot (S10), `stationShapes()`, `BADGE_NE`,
   `BADGE_PX`, `LINE_PX.badge`, `SIDC.station` (S5); `writeSymbols`' `station: Anchor`.
 - Produces: `MESH_ATTENTION_S`, `neverHeard(contact, fleet)`, `listedNeverHeard(mesh, contact)` (the one L-15 rule),
@@ -3097,9 +3142,9 @@ export function meshReadout(mesh: Float32Array, contact: Float32Array): MeshRead
 `Hud.tsx`: `HudFigures` gains `meshText`, `meshCompact`, `meshTitle` (strings, `''` for none) and
 `meshAttention` (boolean), filled in `readFigures` from `meshReadout(c.mesh, c.contact)` (`c` is `curr`, the engine
 frame, the same in every lens), so the shallow comparison sees plain values; `NO_FIGURES` gains
-`meshText: '', meshCompact: '', meshTitle: '', meshAttention: false`. In the strip, in the slot `Hud.tsx:268`'s comment
-(at `95fc05d`) reserves between the custody summary and the fleet bar (S10: … custody · Mesh · fleet · message rate ·
-bell · keys), the comment giving way to it:
+`meshText: '', meshCompact: '', meshTitle: '', meshAttention: false`. In the strip, in the slot `Hud.tsx:305`'s comment
+(at `478fd83`) reserves between the custody summary and the fleet bar (S10: … custody · Mesh · fleet · message rate ·
+bell · keys; the bell is M1.5c Task 7's `Bell`), the comment giving way to it:
 ```tsx
 {f.meshText !== '' && (
   <button type="button" className={`mesh${f.meshAttention ? ' attention' : ''}`} data-testid="mesh" title={f.meshTitle} onClick={() => openPanel('drones')}>
@@ -3108,9 +3153,23 @@ bell · keys), the comment giving way to it:
   </button>
 )}
 ```
-importing `openPanel` from `./ToolRail` (M1.5c Task 7, S10; re-check at the M1.5c merge (M1.5c Task 7)): it opens the
-Drones list and keeps it open (a second click changes nothing, the search kept), and at the laptop's size a card in the
-slot gives way first by M1.5c's one card-in-slot rule (`cardInSlot`). The click writes no rule of its own.
+with `openPanel`, which `Hud.tsx` already imports from `./ToolRail` for the bell (M1.5c Task 7, S10), and
+`AttentionIcon` added to its import from `./icons`. `openPanel('drones')` opens the Drones list and keeps it open (a
+second click changes nothing, the search kept), and at the laptop's size a card in the slot gives way first by M1.5c's
+one card-in-slot rule (`cardInSlot`). The click writes no rule of its own.
+
+**The strip's room at 1500 px (M1.5c Task 7's review, m-10, carried to this task): the controller rules before this
+step's code.** At `478fd83`, at 1500 px in replay, the strip's spacer has 0 px left and only the exercise name can give
+way (`.status-strip .exercise { min-width: 0 }`): it shows 137 px, cut by 47. M1.5c's laptop-strip smoke test is a
+tripwire (nothing past the strip's edge; `T+`, the whole DTG, the chip, the bell and the keys visible), which a 0 px
+exercise name passes. The readout is full-width from 1500 px (U9: `compact` below it), and the full text with its
+triangle (`Mesh 35/50 · 1 group out`, the triangle and the 24 px gap) is wider than the 137 px the exercise can give, so
+at 1500 px in replay the strip overflows or the exercise vanishes. The review's carry: the readout fits in those 137 px,
+or Task 8 brings a crowding rule, and the 1500 px case logs or floors the exercise's shown width. Which rule (the
+compact text up to a wider breakpoint, the compact text whenever the strip lacks room, or a floor on the exercise with
+ruling 5's second drop) is a design ruling this plan does not make, nor where its check runs (M1.5c's 1500 px strip test
+or Task 13's contested test, which adds no page load either way).
+
 `app.css`: the readout is a button reset as `.custody-figure` is (no border, no background, no padding, `cursor:
 pointer`), in the strip's quiet segment type, Plex Sans tabular:
 `.status-strip .mesh { border: none; background: none; padding: 0; display: inline-flex; gap: 6px; align-items: center; font-variant-numeric: tabular-nums; cursor: pointer; }`
@@ -3136,14 +3195,16 @@ base becomes nine, and `readability.spec.ts`'s slot-map sprites `toHaveLength(9)
 rule classes the mast's one path as `badge`:
 `spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'`, before its
 other branches; its atlas test's open strokes gain the path's two passes, `2 * (4 + 2 + 4 + 2 + 4 + 1)`.
-`Symbols.tsx`: `writeSymbols`' `station` parameter (M1.5c's sync point B4 keeps the parameter list; M1.5c Task 8 appends
-`alerts` after `phase`: re-check at the M1.5c merge (M1.5c Task 8)) becomes a `StationAnchor`, `Anchor & { mastM: number |
-null }`, the scenario's mast height or null without a mast, built in `Symbols`' `station` memo from
-`session.scenario.mast?.height_m ?? null`. The station takes the mast cell, and its mark's
+`Symbols.tsx`: `writeSymbols`' `station` parameter (M1.5c's sync point B4 keeps the parameter list, `w, c, s, station, f,
+hover, named, phase, alerts` at `478fd83`, M1.5c Task 8 having appended `alerts` after `phase`) becomes a
+`StationAnchor`, `Anchor & { mastM: number | null }`, the scenario's mast height or null without a mast, built in
+`Symbols`' `station` memo from `session.scenario.mast?.height_m ?? null`. The station takes the mast cell, and its mark's
 `value` the height, while `station.mastM !== null && c.mesh[MESH.antenna] >= station.mastM` (`c` the display frame: its
 MESH row is zeros under View as, so no mast is drawn there):
 `w.put(station.x, station.y, station.z, up ? CELL.stationMast : CELL.station, s.friendly, focusAlpha(f, false), MARK.station, 0, 0, 0, up ? station.mastM : 0);`
-(`CELL.stationMast` is `cellOf('ground-station-mast')`; `put`'s argument order is unchanged at `95fc05d`).
+(`CELL.stationMast` is `cellOf('ground-station-mast')`; `put`'s argument order is unchanged at `478fd83`). The mast adds no
+three.js object or tag: its cell draws through `Symbols`' one instanced mesh (Global Constraints, "The scene's own
+canvas").
 `labels.ts`:
 ```ts
 /** The ground station's label (U12): `GS`, and `MAST 90 M` beneath it while its tethered mast is up (a map amplifier, C14). */
@@ -3477,7 +3538,9 @@ row is a new Mono use (`mono: true`, its name `D44`, the Drones list's `D12` for
 the row's `title` takes `row.flyNote` when set; `row.chip` renders in the status's place as
 `<span className="chip neutral" data-testid="row-chip">{row.chip}</span>`; `RowMark` passes `friendly-silent` to
 `SymbolGlyph` (Task 6 named it). `Panel.tsx`'s slot stepping (S2): after `s.select(to.select)`, it flies only when
-`to.go !== null` (M1.5c Task 7 reworks `Panel.tsx` for its slot panels: re-check at the M1.5c merge (M1.5c Task 7)).
+`to.go !== null` (`Panel.tsx:189–194` at `478fd83`: M1.5c Task 7 reworked `handBack` for its slot panels, finding the
+rail's button by `railButtonOf` and typing the open panel a `SlotPanel`, and left the stepping as it was: `stepRows`, then
+`s.select(to.select)` and `flyTo({ kind: 'selection' })`).
 `keys.ts`'s `f`: when `noPosition(s.selection, s.lens, s.curr?.contact ?? EMPTY)`, it shows `D${id}: no position
 reported` (`showToast`) and flies nowhere. `app.css`: `.list-row .chip` fits the 28 px row.
 
@@ -3768,15 +3831,19 @@ it keeps no drone layer (Task 5); View as neither (it follows `frameCache.lens`)
 
 **Files:**
 - Modify: `web/src/scene/{symbolGeometry.ts,symbolGeometry.test.ts,Symbols.tsx,Symbols.test.ts,marks.ts,TruthLens.tsx,
-  TruthLens.test.ts}`, `web/src/ui/{labels.ts,labels.test.ts,LabelLayer.tsx}`, `web/src/fontCoverage.test.ts` (a Mono use
-  counted).
+  TruthLens.test.ts}`, `web/src/ui/{labels.ts,labels.test.ts,labelKeys.ts,LabelLayer.tsx}`, `web/src/fontCoverage.test.ts`
+  (a Mono use counted).
 
 **Interfaces:**
 - Consumes: the drone layer under Truth (`c.drones`, `c.droneCount`); `CONTACT`, `contactCount`;
   `rowSilent`; `LINE_PX.symbolGhost`; `errorLinesInto`; M1.5c's `archPoints()` (S5); M1.5c's `layers.errorLines`
-  toggle, as `TruthLens` reads it for the vehicles' error lines (S8, C13; re-check at the M1.5c merge (M1.5c Task 13)).
-- Produces: the cell `drone-ghost`; `MARK.droneGhost` (7, after M1.5c's `MARK.lost` 5 and Task 7's `MARK.group` 6:
-  re-check at the M1.5c merge (M1.5c Task 8)); `droneGhostLabel(id)`; `droneErrorLinesInto(full, dim, counts, c, f)`.
+  toggle, as `TruthLens` reads it for the vehicles' error lines (S8, C13; re-check at the M1.5c merge (M1.5c Task 13));
+  M1.5c Task 11's Truth salience as landed at `478fd83` (`writeSymbols`' two vehicle-ghost loops, `GHOST_UNTRACKED`,
+  `PRIORITY.untracked`, `countsHidden`); `SkeinCanvas`'s registered classes (Global Constraints, "The scene's own
+  canvas").
+- Produces: the cell `drone-ghost`; `MARK.droneGhost` (7, after M1.5c Task 8's `MARK.lost` 5 and Task 7's `MARK.group`
+  6); `KEY.droneGhost` (10, after Task 7's `KEY.group` 9); `droneGhostLabel(id)`; `droneErrorLinesInto(full, dim,
+  counts, c, f)`.
 
 - [ ] **Step 1: Write the failing tests**
 
@@ -3813,10 +3880,14 @@ cells' arch, hollow, solid; no SIDC, as M1.5c's ghosts have none: the evaluator'
 `symbolGeometry.test.ts`'s width-role rule classes it as the vehicle ghost is: `spec.name === 'ghost' || spec.name ===
 'drone-ghost' ? 'symbolGhost'`, and its atlas test's open strokes gain the arch's two passes, `2 * (4 + 2 + 4 + 2 + 4 + 1 +
 1)`; the readability test's "no two drone states" check already leaves `drone-ghost` out (Task 6). `marks.ts`:
-`MARK.droneGhost = 7` (`a` the drone's id; re-check at the M1.5c merge (M1.5c Task 8)); `pick` never takes it;
+`MARK.droneGhost = 7` (`a` the drone's id; its `state` 0: `GHOST_RELATED` and `GHOST_UNTRACKED` are `MARK.ghost`'s, M1.5c
+Task 11's); neither `pick` nor `pickUnder` takes it, so a click on a drone ghost (behind `mapClick`'s drawing gate,
+M1.5c Task 8) selects nothing and `mapClick` needs no change;
 `MAX_MARKS` adds `MAX_DRONES`, one mark per ghost, as `SYMBOL_CAPACITY` adds one instance per ghost (below): `put`
 records no mark once `MAX_MARKS` are taken, which would drop a ghost's label. `Symbols.tsx`, `writeSymbols`, after the
-vehicle ghosts:
+tracked vehicle ghosts' loop, the first, beneath the picture (M1.5c Task 11 split the vehicle ghosts: the tracked ones
+first, the untracked ones in the bold cell after the lost marks, over every picture symbol; a drone ghost is the poorer
+layer, as a tracked ghost is, and goes with the first):
 ```ts
   // Truth's drone ghosts (U1): each drone the station does not hear (silent, or never heard), at its true position, hollow in
   // the truth gray. Only Truth's display frame holds the drone layer (`displayFrame`), so no other lens draws one.
@@ -3834,7 +3905,9 @@ vehicle ghosts:
 with `heard: new Uint8Array(MAX_DRONES + 1)` in the scratch and `SYMBOL_CAPACITY` growing by `MAX_DRONES`.
 `Symbols.test.ts`'s worst case learns the ghosts: its full frame (every drone silent since Task 7) holds Truth's drone
 layer, `droneCount` `MAX_DRONES`, so every drone also has its ghost; its capacity expectation gains `+ MAX_DRONES`,
-`count(MARK.droneGhost)` is `MAX_DRONES`, and `marks.count` stays equal to `MAX_MARKS`, now grown by the same.
+`count(MARK.droneGhost)` is `MAX_DRONES`, and `marks.count` stays equal to `MAX_MARKS`, now grown by the same. The ghosts,
+drawn before the station, leave the tail M1.5c Task 11's test reads from the end of the marks (the newest lost marks,
+then every untracked vehicle's ghost) as it is, and the last instance still the last pulse.
 `labels.ts`:
 ```ts
 /** A drone ghost's label (U1): its id, `TRUE POSITION` (a map amplifier, C14), in the truth gray at the lowest priority, as a vehicle ghost's. */
@@ -3842,9 +3915,16 @@ export function droneGhostLabel(id: number): LabelText {
   return { line1: `D${id}`, mono: true, line2: 'TRUE POSITION', tone: 'truth', priority: PRIORITY.ghost };
 }
 ```
-and `LabelLayer.tsx` labels `MARK.droneGhost` with it (never dimmed, as a vehicle ghost's name is not). It is a new Mono
-use, so `fontCoverage.test.ts`'s per-file count for `ui/labels.ts` grows by one, its comment naming the drone ghost's
-label (line 1 `D37`, the drone's form, already in the Mono list).
+and `LabelLayer.tsx` labels `MARK.droneGhost` with it (never dimmed, as M1.5c Task 11 made a vehicle ghost's name),
+under its own key: `labelKeys.ts` gains `droneGhost: 10 * KEY_SPAN`, after Task 7's `group`, and the label's key is
+`KEY.droneGhost` plus the drone's id. Never `KEY.ghost`, whose range holds the vehicle ghosts by vehicle index (and their
+`TEXT_UNTRACKED` text keys, M1.5c Task 11), nor `KEY.drone`, which a silent drone's own label (`LAST 0:42`) holds: drone 5's
+ghost and vehicle 5's, or drone 5's two labels, would share a remembered slot and a cached text. `labelTarget` and
+`alertTarget` take no such key, so a click on the label selects nothing, as on its mark. At `PRIORITY.ghost` the label
+is neither a hidden alert (`countsHidden`) nor counted among the untracked vehicles (`writeLabels` counts the shown labels
+at `PRIORITY.untracked`, and `collectLabels` the `MARK.ghost` marks with `GHOST_UNTRACKED`): the lens bar's `not in
+picture` count stays the vehicles'. It is a new Mono use, so `fontCoverage.test.ts`'s per-file count for `ui/labels.ts`
+grows by one, its comment naming the drone ghost's label (line 1 `D37`, the drone's form, already in the Mono list).
 `TruthLens.tsx`:
 ```ts
 /**
@@ -3877,7 +3957,8 @@ export function droneErrorLinesInto(full: Float32Array, dim: Float32Array, count
   return counts;
 }
 ```
-`TruthLens` draws them in two more wide-line sets of `MAX_DRONES` in `ERROR_LINE_STYLE` (and its dim twin), shown only
+`TruthLens` draws them in two more wide-line sets of `MAX_DRONES` in `ERROR_LINE_STYLE` (and its dim twin), each written
+as `<primitive object={set.line} />` beside its two (Global Constraints, "The scene's own canvas"), shown only
 while `layers.errorLines` is on, read where `TruthLens` reads it for the vehicles' error lines (C13): one toggle, one
 Layers row, for every error line Truth draws. (The pure `droneErrorLinesInto` stays ungated; the gate sits beside the
 vehicles'.) `TruthLens.test.ts` (or the component's own test, where M1.5c Task 13 put the vehicles' gate: re-check at the
@@ -3889,7 +3970,7 @@ Expected: PASS.
 - [ ] **Step 3: Commit**
 
 ```bash
-git add web/src/scene/symbolGeometry.ts web/src/scene/symbolGeometry.test.ts web/src/scene/Symbols.tsx web/src/scene/Symbols.test.ts web/src/scene/marks.ts web/src/scene/TruthLens.tsx web/src/scene/TruthLens.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/LabelLayer.tsx web/src/fontCoverage.test.ts
+git add web/src/scene/symbolGeometry.ts web/src/scene/symbolGeometry.test.ts web/src/scene/Symbols.tsx web/src/scene/Symbols.test.ts web/src/scene/marks.ts web/src/scene/TruthLens.tsx web/src/scene/TruthLens.test.ts web/src/ui/labels.ts web/src/ui/labels.test.ts web/src/ui/labelKeys.ts web/src/ui/LabelLayer.tsx web/src/fontCoverage.test.ts
 git commit -m "feat(web): the Truth lens shows each drone the station does not hear at its true position, joined to where the picture holds it"
 ```
 
@@ -3921,8 +4002,11 @@ links inside one count badge is not built here (U5: carried to M2b).
   `view.mpp`; `focus`; M1.5c's `LayerToggle`, `LAYER_DEFAULTS`, the store's `layers` and `toggleLayer` (S8; re-check at
   the M1.5c merge (M1.5c Task 13)); M1.5c Task 12's `WideLineStyle.dash` with `dynamicDash` and `segmentDistancesInto`
   (S8; re-check at the M1.5c merge (M1.5c Task 12)), and `scaleDashes` (landed); `StageChrome.tsx`'s lens bar (landed) and
-  M1.5c Task 11's reserved-width count beside the tag (`untracked-count`; re-check at the M1.5c merge (M1.5c Task 11));
-  `useSampled`, `FIGURE_HZ`.
+  M1.5c Task 11's reserved-width count beside the tag (landed at `478fd83`: in Truth, a `<span className="untracked-count">`
+  holding a hidden `reserve` span with the longest words, `notInPictureText(declared)`, and the live
+  `<span data-untracked-count data-testid="untracked-count" />`, which the label layer's driver writes on change, never
+  through React); `useSampled`, `FIGURE_HZ`; `SkeinCanvas`'s registered classes (Global Constraints, "The scene's own
+  canvas").
 - Produces: `'comms'` in `LayerToggle` (default off); `FrameCache.radioLinks`; `linkStyle(flags)`, `linkStyleIn(rules, flags)`,
   `LINK_STYLES`, `DEFAULT_KIND_STYLE`, `LinkStyle`, `linkKind(flags)`, `LinkKind`,
   `isWeak(flags)`, `cutCount(rows)`, `commsSegmentsInto(out, c, station, selected, mpp)`, `CommsOut`, `newCommsOut()`,
@@ -4024,8 +4108,9 @@ describe('the true links stay in Truth (M2 §10, D1)', () => {
 });
 ```
 (`show` gains a `comms = false` argument, written into `DisplayState`'s `layers.comms`.) `keys.test.ts`: `c` is
-bound once, to `toggleLayer('comms')`, and `KEY_PLAN` (M1.5c's `b`, `c`, `x`, `a`, `d`, once its Tasks 7, 9 and 13 bind
-`n`, `o` and `l`, which it still lists at `95fc05d`: re-check at the M1.5c merge (M1.5c Task 13)) no longer lists it.
+bound once, to `toggleLayer('comms')`, and `KEY_PLAN` no longer lists it (at `478fd83` M1.5c Tasks 7 and 9 have bound `n`
+and `o` and dropped them from it, which then lists `l`, `b`, `c`, `x`, `a` and `d`; `l` goes once M1.5c Task 13 binds it:
+re-check at the M1.5c merge (M1.5c Task 13)).
 `store.test.ts`: `toggleLayer('comms')` flips it alone, and `setSession` restores `LAYER_DEFAULTS` (comms off).
 `startParams.test.ts`: `startFlags('?lens=truth&comms=1&at=360')` is `{ lens: 'truth', comms: true, at: 360 }`,
 `startFlags('')` is `{ lens: 'picture', comms: false, at: null }`, `?at=-5` and `?at=x` read `null`, and `?lens=view`
@@ -4218,8 +4303,8 @@ Truth lens in M2a"), `LAYER_DEFAULTS.comms` is `false`; the store's `layers` rec
 `layers.test.ts` is untouched here: it builds its toggled list from the rows themselves (`toggle !== null`), and the
 `comms` row arrives in Task 12, which adds `comms` to that list with it. `frameCache.ts`:
 `radioLinks: EMPTY as Float32Array` (`EMPTY = new Float32Array(0)`); `DisplayState` adds `'layers'` if M1.5c's does
-not already pick it (at `95fc05d` it picks `prev`, `curr`, `selection`, `lens` and `viewResult`; re-check at the M1.5c
-merge (M1.5c Task 13)); `displayFrame` sets `c.radioLinks = s.lens === 'truth' && s.layers.comms ? curr.radioLinks :
+not already pick it (at `478fd83` it still picks `prev`, `curr`, `selection`, `lens` and `viewResult`; re-check at the
+M1.5c merge (M1.5c Task 13)); `displayFrame` sets `c.radioLinks = s.lens === 'truth' && s.layers.comms ? curr.radioLinks :
 EMPTY`, Picture and View as never copying it. `lineWidths.ts`: `radioLink: 1.5`.
 
 Create `web/src/scene/Comms.tsx`, with
@@ -4229,7 +4314,10 @@ and three `wideLines(MAX_COMMS_SEGMENTS, …)` sets: solid and broken in `COMMS_
 `frameCache.radioLinks.length > 0`, write `commsSegmentsInto(out, frameCache, station, selectedDrone(focus.selection),
 view.mpp)` into the three sets' own position buffers, `uploadWideLines(set, count)` each, then for the weak set
 `segmentDistancesInto(weak, counts.weak)` and `scaleDashes(weak, view.mpp)`, and show each by its count; else show 0. No
-timer, no `requestFrame`, no store write. `Scene.tsx` mounts it under `TruthLens`.
+timer, no `requestFrame`, no store write. Its JSX is the three sets' `line`s as `<primitive object={…} />`, as `Links`
+writes its sets, and no other tag (Global Constraints, "The scene's own canvas": `SkeinCanvas` registers only `Group`,
+`InstancedMesh` and `Mesh`, and `threeIntrinsics.test.ts` reads the layer once `Scene.tsx` renders it); it reads no
+React context. `Scene.tsx` mounts it inside `<SkeinCanvas>`, under `<TruthLens />`.
 
 `keys.ts`: `c` toggles the Comms layer (`toggleLayer('comms')`), listed in the keys dialog as
 `C · the Comms layer: true radio links (Truth)`; `KEY_PLAN` drops `c`.
@@ -4251,7 +4339,10 @@ export function commsTag(lens: Lens, comms: boolean, cut: number): string {
 in that count's pattern: a box that reserves the width of its longest words, so no label solve and no count resizes the
 bar and `watchChrome` never fires from it (Render on demand). The cut count is sampled at `FIGURE_HZ` by `useSampled`, a
 chrome-only sampler, which the Render-on-demand constraint allows: it re-renders the lens bar's DOM and never invalidates
-the canvas, as M1.5c's `OrdersPanel` sampler does (re-check at the M1.5c merge (M1.5c Task 9)):
+the canvas, as M1.5c's Alerts panel reads its queue (`useSampled` at `FIGURE_HZ`) and the Orders panel and the rail's
+badge share `useOrders`' `FIGURE_MS` reading (M1.5c Task 9), none writing a drawn store value. (The `untracked-count`
+beside it is written by the label layer's driver instead, since the label solve alone knows which untracked ghosts no
+label shows; the cut count needs no solve.)
 ```tsx
         {comms && (
           <span className={`comms-count ${lens}`}>
@@ -4319,9 +4410,9 @@ and their Go to, a point, a box or a drone, returns to Picture under View as thr
 
 **Files:**
 - Create: `web/src/ui/commsAlerts.ts`, `commsAlerts.test.ts`.
-- Modify: `web/src/ui/AlertsPanel.tsx` (its one `read`, which the panel and `useAlertBadge` share, S7; re-check at the
-  M1.5c merge (M1.5c Task 7)), `web/src/ui/{layers.ts,layers.test.ts,LayersPanel.tsx}` (S8; `layers.test.ts`'s toggled
-  rows gain `comms`, moved here from Task 11; re-check at the M1.5c merge (M1.5c Task 13)),
+- Modify: `web/src/ui/AlertsPanel.tsx` (its two readings of the queue, the badge's `sampleBadge` and the panel's
+  `readPanel`, through one `queueNow`, S7), `web/src/ui/{layers.ts,layers.test.ts,LayersPanel.tsx}` (S8;
+  `layers.test.ts`'s toggled rows gain `comms`, moved here from Task 11; re-check at the M1.5c merge (M1.5c Task 13)),
   `web/src/scene/GroupOutlines.tsx` (its style exported for the swatch), `web/src/fontCoverage.test.ts` (`dronesName`'s
   text joins the Mono list: the alert row's name is set in Plex Mono).
 
@@ -4330,9 +4421,9 @@ and their Go to, a point, a box or a drone, returns to Picture under View as thr
   the one gatherer of silent groups); `MESH_ATTENTION_S` (Task 8); `COMMS_STYLE` (Task 11); M1.5c's
   `ageClock` (S6); M1.5c's `ExternalEntry`, `AlertGo`, `alertLog`, `alertsAt`, `alertsNow`, `AlertEntry.ackKey`, the
   store's `landedFrame`, `landed`, `acks`, `ackAlert(ackKey)` and `resetEvents` (S7, landed at `95fc05d`);
-  `AlertsPanel.tsx`'s `read` and `useAlertBadge`, `goTo` (S7; re-check at the M1.5c merge (M1.5c Task 7)); M1.5c's `boxOf`
-  (`scene/flight.ts`, S7; re-check at the M1.5c merge (M1.5c Task 9)); M1.5c's `layerGroups`, `LayerRow`, `Swatch` and its
-  `line` helper (S8; re-check at the M1.5c merge (M1.5c Task 13)).
+  `AlertsPanel.tsx`'s `sampleBadge` (behind `useAlertBadge`) and `readPanel`, its `attentionNote`, and `goTo` (S7, M1.5c
+  Task 7, landed at `478fd83`); M1.5c Task 9's `boxOf` (`scene/flight.ts`, S7); M1.5c's `layerGroups`, `LayerRow`, `Swatch`
+  and its `line` helper (S8; re-check at the M1.5c merge (M1.5c Task 13)).
 - Produces: `commsEntries(events, contact, fleet, tick, hz): ExternalEntry[]`, `commsExtra(s)`, `dronesName(ids)`,
   `REGAIN_BATCH_S`; `OUTLINE_STYLE` (GroupOutlines); the Layers rows `droneSilent`, `groupOut`, `mast`, `droneGhost`,
   `comms`.
@@ -4404,8 +4495,8 @@ describe("the alert queue's comms rows (design §4.9; notes §3.2)", () => {
   });
 });
 ```
-`fontCoverage.test.ts`'s "the text set in Plex Mono draws in Plex Mono" (M1.5c sets an alert row's name in Mono,
-`alert-name mono`; re-check at the M1.5c merge (M1.5c Task 7)): `shown` gains, after M1.5c's entries, a drone run and a
+`fontCoverage.test.ts`'s "the text set in Plex Mono draws in Plex Mono" (M1.5c Task 7 sets an alert row's name in Mono,
+`<span className="alert-name mono">`, landed at `478fd83`): `shown` gains, after M1.5c's entries, a drone run and a
 pair as the comms rows name them, `dronesName(Array.from({ length: 15 }, (_, i) => 36 + i))` and `dronesName([7, 9])`,
 and the expected texts gain
 `'D36-D50'` and `'D7, D9'` in the same places (import `dronesName` from `./ui/commsAlerts`). An en dash there would fail
@@ -4547,25 +4638,27 @@ group ages are `collectGroups`' `Float32Array`, as FLEET's own ages are, so the 
 
 - [ ] **Step 3 (S7): Into the queue**
 
-`ui/alerts.ts` is unchanged. M1.5c has one caller of `alertsNow`: `AlertsPanel.tsx`'s module-level `read`, which the
-panel and `useAlertBadge()` share, and which the rail's badge and the strip's `Bell` both read through `useAlertBadge()`
-(M1.5c Task 7, not landed at `95fc05d`: re-check at the M1.5c merge (M1.5c Task 7)). It becomes
+`ui/alerts.ts` is unchanged. At `478fd83` M1.5c reads `alertsNow(s)` in two places, both in `AlertsPanel.tsx` (M1.5c
+Task 7 and its fix round): the one badge reading the bell and the rail share (`sampleBadge`, behind `useAlertBadge()`,
+which the rail's badge and the strip's `Bell` both call; it also says a new Attention entry politely, `attentionNote`),
+and the panel's own (`readPanel`, sampled by `useSampled`). Both read the queue through one module-local function:
 ```ts
 /** The queue now, as the panel, the bell and the rail read it (`alertsNow`, with M2a's comms rows: one memoized reading per change). */
-const read = () => {
-  const s = useStore.getState();
-  return alertsNow(s, commsExtra(s));
-};
+const queueNow = (s: SkeinState): AlertView => alertsNow(s, commsExtra(s));
 ```
-so the three surfaces share the comms rows with no change of their own (`ToolRail.tsx` and `Hud.tsx` stay as M1.5c left
-them). `commsExtra` returns the same array until the landed frame, the log or the session changes, so `alertsNow`'s
-identity check on `extra` holds. M1.5c's queue then gives them its own: the Attention triangle and the Info ring (ruling
-6), `T+` from `onset`, Go to through `goTo(go)` (a box, a point or a drone, back to Picture under View as),
+(with `type SkeinState` beside `useStore` in its import from `../state/store`, and `commsExtra` from `./commsAlerts`).
+`sampleBadge`'s `const v = alertsNow(s)` becomes `const v = queueNow(s)`, and `readPanel` returns `{ view: queueNow(s),
+seeks: s.seeks }`, so the three surfaces share the comms rows with no change of their own (`ToolRail.tsx` and `Hud.tsx`
+stay as M1.5c left them), and the badge never counts a row the panel does not list. `commsExtra` returns the same array
+until the landed frame, the log or the session changes, so `alertsNow`'s identity check on `extra` holds for both.
+M1.5c's queue then gives them its own: the Attention triangle and the Info ring (ruling 6), `T+` from `onset`, Go to through `goTo(go)` (a box, a point or a drone, back to Picture under View as),
 acknowledgment by `ackKey`, `key@onset` for these rows, which each row's Acknowledge passes to `ackAlert` alone and which
 survives seeks (the store keeps `ackTick(ackKey)`, the onset, so a branch before it drops the acknowledgment), Info never
-counted, Attention counted while holding and unacknowledged, no toast (only a drop toasts). M2a writes no acknowledgment
-code of its own. The browser check at Cut Off's landed tick 3600 (the attention row naming the cut's drones)
-is the contested smoke test's (Task 13), which already stands there.
+counted, Attention counted while holding and unacknowledged, a new counted Attention row said politely in the toast's
+live region when the run plays into it (`attentionNote`, never across a landing), and no red toast (only a loss raises
+one, `AlertToast.tsx`). M2a writes no acknowledgment or announcement code of its own. The browser check at Cut Off's
+landed tick 3600 (the attention row naming the cut's drones) is the contested smoke test's (Task 13), which already
+stands there.
 
 - [ ] **Step 4 (S8): The Layers rows**
 
@@ -4622,8 +4715,10 @@ hovers at 03:48); Step 3 runs it once beside the M2a captures to confirm it stan
 - Modify: `web/e2e/{smoke.spec.ts,readability.spec.ts}`.
 
 **Interfaces:**
-- Consumes: the test ids `mesh`, `bell`, `alerts-panel` (M1.5c; re-check at the M1.5c merge (M1.5c Task 7)),
-  `contact-banner`, `last-report`, `center-on`, `list-slot`, `panel`, `back`, `summary` and `comms-count`; the strip's
+- Consumes: the test ids `mesh`, `bell` (its class the worst unacknowledged level, `bell alert` or `bell attention`),
+  `alerts-panel` and its rows' `alert-row` (`data-key`, `data-level`, `data-state`; the Acknowledge button
+  `[data-role="ack"]`) (M1.5c Task 7, landed at `478fd83`), `contact-banner`, `last-report`, `center-on`, `list-slot`,
+  `panel`, `back`, `summary` and `comms-count`; the strip's
   `.status-strip`; M1.5c's `[data-glossary]` and its page-wide View-as read (re-check at the M1.5c merge (M1.5c Task
   13)); `startFlags` (`?lens=truth&comms=1&at=`); `framesDrawn`, `frameMs`, `framesWhileStill`, `FRAME_WAIT`,
   `ciTimeout`, `labelsOutside`, `framesSettled`; `AxeBuilder` (`@axe-core/playwright`, already a dependency).
@@ -4702,11 +4797,23 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   expect(linked.filter((d) => d >= 36)).toEqual([]);
   await expect.poll(() => page.locator('.label:not([hidden])', { hasText: /^\d+ OUT/ }).count(), FRAME_WAIT).toBeGreaterThan(0);
   expect(await labelsOutside(page)).toEqual([]);
-  // The silence alert (Task 12): the bell in the attention token, the queue naming the cut's drones; the strip's contrast with Mesh in attention.
-  await expect(page.getByTestId('bell')).toHaveClass(/attention/, FRAME_WAIT);
+  // The silence alert (Task 12): the queue naming the cut's drones. M1.5c's Alerts panel is its own section
+  // (`alerts-panel`), not the list slot.
   await page.keyboard.press('n');
-  // M1.5c's Alerts panel is its own section (`alerts-panel`), not the list slot.
-  await expect(page.getByTestId('alerts-panel')).toContainText(/out of contact for \d+:\d\d · \d+ drones?/, FRAME_WAIT);
+  const panel = page.getByTestId('alerts-panel');
+  await expect(panel).toContainText(/out of contact for \d+:\d\d · \d+ drones?/, FRAME_WAIT);
+  // The bell shows the worst unacknowledged level (M1.5c Task 7). At 3600 T006's loss (dropped at 3,299: M1.5c Task 8's
+  // real case, `lost:6:3299`, its square on the map until 3,898) is unacknowledged, so the bell reads `alert`; each loss
+  // acknowledged, the silence alert's level remains: `attention`.
+  await expect(panel.locator('[data-testid="alert-row"][data-key="lost:6:3299"]')).toBeVisible(FRAME_WAIT);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, FRAME_WAIT);
+  const losses = panel.locator('[data-testid="alert-row"][data-level="alert"][data-state="active"]');
+  for (let n = await losses.count(); n > 0; n--) {
+    await losses.first().locator('[data-role="ack"]').click();
+    await expect(losses).toHaveCount(n - 1, FRAME_WAIT);
+  }
+  await expect(page.getByTestId('bell')).toHaveClass(/attention/, FRAME_WAIT);
+  // The strip's contrast with Mesh in attention.
   await mesh.focus();
   await contrastOk(page, '.status-strip');
   // The Mesh readout opens the Drones list at Out of contact, 15 rows (M1.5c's `openPanel('drones')`).
@@ -4750,8 +4857,9 @@ test('contested, Cut Off at the cut: the group out, outlined and counted, Mesh a
   expect(await framesWhileStill(page, frame), 'frames paused: Picture, outlines, the station card').toBeLessThanOrEqual(2);
 });
 ```
-(`comms-count` is Task 11's live span in the lens bar, beside the tag; `.status-strip` is the strip's class, `Hud.tsx:226`
-at `95fc05d`.
+(`comms-count` is Task 11's live span in the lens bar, beside the tag; `.status-strip` is the strip's class, `Hud.tsx:263`
+at `478fd83`. The losses are acknowledged before the View-as read and the still windows, so T006's square is off the map
+in both; the red toast never rises here, since a paused seek crosses no loss as playback does (M1.5c Task 8).
 `smoke.spec.ts`'s `TestStore` type gains what these tests read, where M1.5c's type lacks it: `curr.contact`, `curr.mesh`,
 `curr.links`, `session.scenario.mast?: { height_m: number; up_at_s: number }`, and `select`, `pause` and `seek`.)
 
@@ -4788,7 +4896,11 @@ Run: `cd web && npm run build && npx playwright test e2e/smoke.spec.ts -g "conte
 times for the timing (replace each `(est.)` with the slowest), then the full smoke suite. Put the two tests' local
 times and their CI estimate (×5.5, the shards' software-render factor) in the commit message, with the shard each
 lands in under M1.5c Task 16's balance (re-check at the M1.5c merge (M1.5c Task 16)): they are what M2a adds to a shard
-of about 15 min; if one would push its shard past 15 min, report it (M1.5c's fifth-runner rule is the owner's).
+of about 15 min; if one would push its shard past 15 min, report it (M1.5c's fifth-runner rule is the owner's). On the
+split as it stands at `478fd83` (shards 1–3 by count in file order, 21/20/20; Global Constraints, "CI time is tight"),
+both tests, appended to `smoke.spec.ts`, land in shard 3, which M1.5c Tasks 7–11 have already brought near or past 15 min:
+about 6 and 3.7 more minutes there by their `(est.)` times ×5.5. Report that projection with the timings; where they go is
+M1.5c Task 16's balance and, past it, the owner's call.
 Expected: PASS.
 
 - [ ] **Step 3: OD26's five-second scene, and the captures**
@@ -4800,8 +4912,10 @@ answers as design §1's criterion 2 defines them: how many vehicles are held (th
 which one is in trouble (the first Out of contact group's drones, with the Tracks list's first Needs-attention row, which
 since M1.5c Task 6 holds the tracks with an open alert entry and the unacknowledged losses, and the queue's first row if
 any: all read from the app at 3600); where the swarm is working (the areas with three or more drones
-inside, from the Areas list). The cold visitor's run of it is this plan's close-out (OD30, Task 14, Step 6); this task
-fixes the scene and its answers.
+inside, from the Areas list). Since M1.5c Task 8 the scene also holds a loss: T006, dropped at 3,299 (T+05:29), its
+hollow red square at its last measured position until 3,898 and its row in the queue, unacknowledged at the scene's load;
+the record names it as the app shows it, beside the silent group. The cold visitor's run of it is this plan's close-out
+(OD30, Task 14, Step 6); this task fixes the scene and its answers.
 
 Create `web/e2e/capture-m2a.spec.ts`, in `capture-m1-5.spec.ts`'s pattern (`openAt`, `shot`, the `still`
 wait), each `@capture`, into `web/captures/m2a/`, each opening with `?epoch=2026-09-30T13:59:50Z` as M1.5c's captures
@@ -4818,7 +4932,8 @@ merge (M1.5c Task 16)):
 Run: `cd web && npm run build && CAPTURE=1 npx playwright test e2e/capture-m2a.spec.ts --workers=1`, then
 `CAPTURE=1 npx playwright test e2e/capture-m1d.spec.ts --grep "hovering" --workers=1`.
 Expected: seven PNGs; look at each: no label overlaps, the badge and tone legible at 1×, outlines clear of the
-symbols, the banner text in text ink; and `capture-m1d.spec.ts:113` passes (D18 at 03:48 is a heard drone, whose card
+symbols, the banner text in text ink (Cut Off's T+06:00 shots carry T006's hollow red square and its `LOST` label, M1.5c
+Task 8's, as the scene does); and `capture-m1d.spec.ts:113` passes (D18 at 03:48 is a heard drone, whose card
 reads its own record).
 
 - [ ] **Step 4: Readability**
@@ -5062,7 +5177,8 @@ ContactRegained}` with `{ drone, last }`; `contact_code`, `held_kind_code`, `lin
 `rowGroup`, `contactOf`, `lensContact`, `ContactRows`, `SilentGroups`, `newSilentGroups`, `collectGroups`, `MAX_GROUPS`
 (all `scene/contact.ts`); `FrameCache.{contact, contactCount, mesh, radioLinks, groups, groupLabel, groupSize, groupAge,
 groupTop, rowGroupIndex}`; `fleetCounts(contact)`; `COLORS.{friendlySilent, link}`, `SILENT_TONE`; `droneCell(state,
-silent)`, `DRONE_SILENT`, `DRONE_GROUPED`, `MARK.{group (6), droneGhost (7)}`; `LAST_WORD`, `droneLabel(…, silentS,
+silent)`, `DRONE_SILENT`, `DRONE_GROUPED`, `MARK.{group (6), droneGhost (7)}`, `KEY.{group (9), droneGhost (10)}`;
+`LAST_WORD`, `droneLabel(…, silentS,
 grouped)`, `groupLabel`, `stationLabel`, `droneGhostLabel`, `badgeText(…, out)`; `labeledGroup`, `convexHull`,
 `roundedOutlineInto`, `OUTLINE_PAD_PX`; `SymbolScratch.mpp`; `SymbolWriter.mark`; `StationAnchor` (`mastM`);
 `MESH_ATTENTION_S`, `neverHeard`, `listedNeverHeard`, `meshReadout`, `HudFigures.{meshText, meshCompact, meshTitle,
@@ -5074,13 +5190,16 @@ meshAttention}`;
 `'stationInfo'`), `footprintAnswer`, `FootprintAnswer`, `isStationRecord`, `footprintCenter`; `droneErrorLinesInto`;
 `linkKind`, `isWeak`, `cutCount`, `commsSegmentsInto`, `newCommsOut`, `CommsOut.{solid, weak, broken}`, `WEAK_DASH_PX`;
 `commsTag`; `startFlags` (`lens`, `comms`, `at`); `commsEntries` (returning `ExternalEntry[]`), `commsExtra`,
-`dronesName`, `REGAIN_BATCH_S`; `OUTLINE_STYLE`, `COMMS_STYLE`; `LINE_PX.{groupOutline, radioLink}`; the smoke file's
+`queueNow` (`AlertsPanel.tsx`), `dronesName`, `REGAIN_BATCH_S`; `OUTLINE_STYLE`, `COMMS_STYLE`; `LINE_PX.{groupOutline,
+radioLink}`; the smoke file's
 `seekTo` (paused) and `noStationNumberShown`. M1.5c's, used and never redefined: `BOX_PX`, `BADGE_NE`, `BADGE_PX`,
 `LINE_PX.badge`, `LINE_PX.contour`, `archPoints`, `stationShapes`, `SIDC`, `SLOT_MAPS`, `FRESH_S`, `custodyClassOf`,
 `ageClock`, `altitudeAmplifier`, `lensName`, `ExternalEntry`, `AlertGo`, `alertLog`, `alertsAt`, `alertsNow`,
-`AlertEntry.ackKey`, the store's `acks` and `ackAlert(ackKey)`, `custodySince`, `useAlertBadge`,
-`goTo`, `boxOf`, `openPanel`, `togglePanel`, `cardInSlot`, `landedFrame`, `layerGroups`, `Swatch`, `line`,
-`segmentDistancesInto`, `WideLineStyle.dynamicDash`, `AttentionIcon`, `[data-glossary]`, `MARK.lost` (5); and the engine's
+`AlertEntry.ackKey`, the store's `acks` and `ackAlert(ackKey)`, `custodySince`, `useAlertBadge`, `sampleBadge`,
+`readPanel`, `attentionNote`, `goTo`, `boxOf`, `openPanel`, `togglePanel`, `cardInSlot`, `landedFrame`, `layerGroups`,
+`Swatch`, `line`, `segmentDistancesInto`, `WideLineStyle.dynamicDash`, `AttentionIcon`, `[data-glossary]`, `MARK.lost`
+(5), `KEY.lost` (8), `MAX_LOST_MARKS`, `custodiansInto`, `GHOST_UNTRACKED`, `PRIORITY.untracked`, `countsHidden`, the
+`untracked-count` span, `SkeinCanvas` and its three registered classes; and the engine's
 `custody_class` (M1.5c Task 1's fix round). M1.5b's, extended and never forked: `footprintAnswer`, `FootprintState`,
 `rescuesFocus`, the `aria-disabled` action pattern.
 
@@ -5099,6 +5218,37 @@ OD28, against the spec's "no row"); U5 (Truth's links without M2 §9's far-tier 
 card's RADIO section reads the station's copy of `heard_station`, not the drone's live record.
 
 ## Sync log
+
+**2026-10-03, M1.5c Tasks 7–11 and 7a as landed** (`m1-5c-alerts` at `478fd83`, Task 11 still in review there; its plan
+and ledger as amended; this lane at `ca0fddd`). Every "re-check at the M1.5c merge" marker for M1.5c Tasks 7, 7a, 8, 9,
+10 and 11, and every name Tasks 4–14 cite from them, checked against that code; Tasks 1–3, the engine sections, the gates,
+the thresholds and the rulings unchanged. What changed:
+- **The scene's own canvas** (Task 7a): a Global Constraint, and a line in each task that draws three.js objects (Tasks
+  6, 7, 8, 10, 11): wide-line sets as `<primitive>`, atlas cells through `Symbols`' one mesh, no class registered.
+- **S5, S7, S10** say what has landed: `MARK.lost`, `MAX_LOST_MARKS`, the ghost bits, `KEY.lost`; the icons (`InfoIcon`
+  takes no `hollow`), `AlertInput.short`, `focusAlert(key, { take })`, `boxOf`; the bell, `openPanel`, `togglePanel` and
+  its focus hand-off, `cardInSlot`; the strip's lines re-anchored (`Hud.tsx:263`, `:305`).
+- **Two readings of the queue, not one** (Task 7's m-12 shares the badge's reading between the bell and the rail; the
+  panel reads its own): Task 12 routes `sampleBadge` and `readPanel` through one `queueNow(s)`, and its rows meet Task 7's
+  polite Attention note.
+- **Truth salience** (Task 11): Task 10's drone ghosts are drawn after the tracked vehicle ghosts, beneath the picture,
+  so the worst-case symbol test's tail (lost marks, then the untracked ghosts) holds; their labels take their own key
+  range, `KEY.droneGhost` (10), never `KEY.ghost` or `KEY.drone`, and stand clear of `PRIORITY.untracked`'s count.
+- **The lost square** (Task 8): Cut Off seed 1's T006 is lost at 3,299 and still unacknowledged at T+06:00, so Task 13's
+  contested test reads the bell as `alert` until it acknowledges the losses, then `attention`; the five-second record and
+  the captures expect the square. Group anchors and drone ghosts are never clicked (`pickUnder`, behind `mapClick`'s gate).
+- **The real-log fixture** (Task 8 added its lost and likely-duplicate excerpts, the lost one Cut Off seed 1's T006
+  through the cut, Custody events kept): Task 4's filter can touch it and Task 5's swap moves its custody conditions, so
+  both run the `alerts`, `Symbols` and `store` tests when it regenerates, and stop if a drop moves.
+- **Smaller:** `custodiansInto` landed (Task 5); the departure-5 grep re-anchored at `478fd83`; `describe` unchanged
+  beside Task 10's lanes (Task 4); `Panel.tsx`'s stepping unchanged beside Task 7's `handBack` (Task 9); `KEY_PLAN` without
+  `n` and `o` (Task 11); the untracked count's landed form and the chrome samplers' (Task 11, Global Constraints);
+  `alert-name mono` (Task 12); the shard split and its pressure (Global Constraints; Task 13).
+- **Kept for the controller:** the strip's room at 1500 px in replay (M1.5c Task 7 review m-10, carried to Task 8): a
+  crowding rule is a design ruling, written as an open item in Task 8.
+- **Markers kept:** M1.5c Tasks 12 (the dynamic dash), 13 (the Layers names and `layers.errorLines`, `DisplayState`,
+  `KEY_PLAN`'s `l`, `[data-glossary]` and the page-wide View-as read), 14 (`alertCount.test.ts`, `queueAt0510`) and 16
+  (the shard balance, `openAt`'s epoch).
 
 **2026-10-03, M1.5c Tasks 1–6 as landed** (`m1-5c-alerts` at `95fc05d`, its plan as amended at `32ed060`; this lane at
 `ace6ce0`, Tasks 1–3 and `export-run` done). Tasks 4–14 checked name by name against that code; Tasks 1–3, the engine's
