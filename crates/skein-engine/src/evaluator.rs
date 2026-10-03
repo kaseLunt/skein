@@ -5,10 +5,18 @@
 //! gate (spec §6.8) and the track passes `CUSTODY_RULE` (an owner decision, see its comment). The
 //! other candidate rules' custody fractions are reported beside the selected one.
 //!
-//! NEES is sampled only while the vehicle is held, that is with its true position inside the 3σ
-//! gate of its associated operator track. That truncates the overconfident tail, so the reported
-//! NEES is conditioned on custody and biased low. The samples left out are the sample ticks
-//! without custody, so the truncated share is bounded by 1 − custody fraction.
+//! NEES and position error (owner ruling OD39) use the *full association*: the same one-to-one
+//! rule as custody's (the most pairs, then the least total d²), over every vehicle and every
+//! operator track whose 2 × 2 position covariance is positive definite, with no age or gate
+//! condition (`full_pairs`). Sampling only held vehicles, as M1 did, kept only the samples whose
+//! truth lay inside the track's 3σ gate. That truncated the overconfident tail and biased NEES
+//! low; the full association keeps the tail. Position error is reported over all pairs, and split
+//! by the track's measurement age: fresh within `FRESH_TICKS` (5 s), stale after.
+//!
+//! The maneuvering NEES class is reported, not gated (spec §13). On Straight Road its pooled
+//! position mean is above its upper bound: the constant-velocity filter lags the vehicle after
+//! each reversal, the failure at turns that spec §13 records as the IMM upgrade case
+//! (`tests/straight_road.rs` prints both classes).
 //!
 //! Contact and age (M2 spec §13): after every tick it also samples whether the station hears each
 //! drone (`mesh_contact`), how old the station's picture is (`picture_age`, Age of Information) and
@@ -58,9 +66,25 @@ impl CustodyRule {
 }
 
 /// Owner decision (M1b plan review, 2026-09-25): the custody rule behind every custody figure,
-/// breaks, identity changes, NEES sampling and position error. The M1 Valley Watch threshold is
-/// set from the baseline measured under this rule.
+/// breaks, identity changes and swaps. The M1 Valley Watch threshold is set from the baseline
+/// measured under this rule. NEES and position error use the full association instead (OD39).
 pub const CUSTODY_RULE: CustodyRule = CustodyRule::MaxAge { max_age_s: 5.0 };
+
+/// A full-association pair is *fresh* while its track's newest contributing measurement is at
+/// most this many ticks old, `now − meas_tick ≤ FRESH_TICKS`, and *stale* after (spec §6.8, owner
+/// ruling OD39): 5 s, the age `CUSTODY_RULE` admits.
+pub const FRESH_TICKS: u64 = 50;
+const _: () = assert!(matches!(
+    CUSTODY_RULE,
+    CustodyRule::MaxAge { max_age_s } if FRESH_TICKS as f64 * crate::DT == max_age_s
+));
+
+/// The full association's cost ceiling. Every d² is capped here, so each cost `assign` sees is
+/// finite and allowed: an overflow to infinity, or a NaN from one, would read as forbidden, and
+/// `assign`'s stand-in cost for a forbidden pair (1e6) is below many real ungated d² (6 km off a
+/// 5 m track is 1.44e6), so a forbidden pair could win and be dropped. The cap also keeps the
+/// assignment's sums of costs far from overflow. No real d² comes near it.
+const D2_CAP: f64 = 1.0e150;
 
 /// Every candidate rule; `Evaluation::custody_by_rule` reports each one's custody fraction.
 pub const CUSTODY_RULES: [CustodyRule; 5] = [
@@ -71,8 +95,8 @@ pub const CUSTODY_RULES: [CustodyRule; 5] = [
     CustodyRule::MaxSigma { max_sigma_m: 50.0 },
 ];
 /// NEES is sampled this far apart (5 s), long enough for the samples to be treated as
-/// independent when the chi-square bounds are computed, and only while the vehicle is held (see
-/// the module comment).
+/// independent when the chi-square bounds are computed, once per pair of the full association
+/// (see the module comment).
 pub const NEES_PERIOD_TICKS: u64 = 50;
 /// A vehicle is steady (straight road, constant speed) once its velocity has changed by at most
 /// `STEADY_DV` per tick for `STEADY_TICKS` ticks (10 s).
@@ -262,6 +286,20 @@ impl Histogram {
         let bin = edges.iter().position(|e| value < *e).unwrap_or(edges.len());
         self.counts[bin] += 1;
     }
+
+    /// The samples of both: the counts, samples and sums add, and the maximum is the larger.
+    fn merged(&self, other: &Self) -> Self {
+        let mut counts = self.counts;
+        for (c, o) in counts.iter_mut().zip(other.counts) {
+            *c += o;
+        }
+        Self {
+            samples: self.samples + other.samples,
+            sum: self.sum + other.sum,
+            max: self.max.max(other.max),
+            counts,
+        }
+    }
 }
 
 /// Ages in whole ticks. `counts[a]` holds the samples `a` ticks old, and the last bin every age of
@@ -359,7 +397,9 @@ pub struct Evaluator {
     last_vehicle: BTreeMap<TrackId, u32>,
     nees_steady: NeesAccumulator,
     nees_maneuver: NeesAccumulator,
-    error: Histogram,
+    /// Position error over the full association's fresh pairs and its stale ones (`FRESH_TICKS`).
+    error_fresh: Histogram,
+    error_stale: Histogram,
     age: Histogram,
     churn: Churn,
     /// Drone-ticks the station heard each drone by its contact rule, out of `drone_ticks`.
@@ -414,6 +454,36 @@ impl Evaluator {
         })
     }
 
+    /// The full association (spec §6.8, owner ruling OD39): for each vehicle, the index of its
+    /// paired track. One-to-one over every vehicle and every track whose 2 × 2 position covariance
+    /// is positive definite, with no age or gate condition: the most pairs, then the least total
+    /// d². The other tracks are left out before the assignment, so every pair it sees is allowed:
+    /// it is never given `None`, and every d² is finite under `D2_CAP`.
+    fn full_pairs(truth: &[VehicleTruth], picture: &[Track]) -> Vec<Option<usize>> {
+        // Each kept track with its d² to every vehicle. `mahalanobis2` is `None` exactly when the
+        // covariance has no Cholesky factor (it is not positive definite), whatever the vehicle,
+        // and such a track is left out.
+        let cols: Vec<(usize, Vec<f64>)> = picture
+            .iter()
+            .enumerate()
+            .filter_map(|(k, t)| {
+                let (x, cov) = (t.est.x, t.est.pos_cov());
+                let d2 = truth
+                    .iter()
+                    .map(|v| {
+                        let d = [v.pos.e - x[0], v.pos.n - x[1]];
+                        linalg::mahalanobis2(&d, &cov).map(|d2| d2.min(D2_CAP))
+                    })
+                    .collect::<Option<Vec<f64>>>()?;
+                Some((k, d2))
+            })
+            .collect();
+        assign(truth.len(), cols.len(), |v, c| Some(cols[c].1[v]))
+            .into_iter()
+            .map(|c| c.map(|c| cols[c].0))
+            .collect()
+    }
+
     pub fn vehicles(&self) -> &[VehicleRecord] {
         &self.vehicles
     }
@@ -446,17 +516,20 @@ impl Evaluator {
         detected: &[bool],
     ) {
         self.ticks += 1;
+        // The custody association under every candidate rule, keeping the selected rule's.
+        let mut selected = None;
         for (k, rule) in CUSTODY_RULES.iter().enumerate() {
-            for (v, pick) in Self::pairs(*rule, tick, dt, truth, picture)
-                .iter()
-                .enumerate()
-            {
+            let pairs = Self::pairs(*rule, tick, dt, truth, picture);
+            for (v, pick) in pairs.iter().enumerate() {
                 if pick.is_some() {
                     self.held_by_rule[k][v] += 1;
                 }
             }
+            if *rule == self.rule && selected.is_none() {
+                selected = Some(pairs);
+            }
         }
-        let pairs = Self::pairs(self.rule, tick, dt, truth, picture);
+        let pairs = selected.unwrap_or_else(|| Self::pairs(self.rule, tick, dt, truth, picture));
         let bin = (tick.saturating_sub(1) / SERIES_BIN_TICKS) as usize;
         if self.held_by_bin.len() <= bin {
             self.held_by_bin.resize(bin + 1, 0);
@@ -504,28 +577,42 @@ impl Evaluator {
             rec.holder = Some(t.id);
             rec.last_holder = Some(t.id);
             self.last_vehicle.insert(t.id, v as u32);
-            self.error
-                .add(&ERROR_EDGES_M, (t.est.pos() - now.pos).norm());
-            if tick.is_multiple_of(NEES_PERIOD_TICKS) {
-                let e = [
-                    t.est.x[0] - now.pos.e,
-                    t.est.x[1] - now.pos.n,
-                    t.est.x[2] - now.vel.e,
-                    t.est.x[3] - now.vel.n,
-                ];
-                if let (Some(full), Some(pos)) = (
-                    linalg::mahalanobis2(&e, &t.est.p),
-                    linalg::mahalanobis2(&[e[0], e[1]], &t.est.pos_cov()),
-                ) {
-                    let acc = if tick - rec.steady_since >= STEADY_TICKS {
-                        &mut self.nees_steady
-                    } else {
-                        &mut self.nees_maneuver
-                    };
-                    acc.samples += 1;
-                    acc.sum += full;
-                    acc.sum_position += pos;
-                }
+        }
+        // Position error and NEES over the full association, after every vehicle's steadiness
+        // is brought up to this tick above.
+        let nees_tick = tick.is_multiple_of(NEES_PERIOD_TICKS);
+        for (v, pick) in Self::full_pairs(truth, picture).into_iter().enumerate() {
+            let Some(t) = pick.map(|k| &picture[k]) else {
+                continue;
+            };
+            let now = truth[v];
+            let error = if tick.saturating_sub(t.meas_tick) <= FRESH_TICKS {
+                &mut self.error_fresh
+            } else {
+                &mut self.error_stale
+            };
+            error.add(&ERROR_EDGES_M, (t.est.pos() - now.pos).norm());
+            if !nees_tick {
+                continue;
+            }
+            let e = [
+                t.est.x[0] - now.pos.e,
+                t.est.x[1] - now.pos.n,
+                t.est.x[2] - now.vel.e,
+                t.est.x[3] - now.vel.n,
+            ];
+            if let (Some(full), Some(pos)) = (
+                linalg::mahalanobis2(&e, &t.est.p),
+                linalg::mahalanobis2(&[e[0], e[1]], &t.est.pos_cov()),
+            ) {
+                let acc = if tick - self.vehicles[v].steady_since >= STEADY_TICKS {
+                    &mut self.nees_steady
+                } else {
+                    &mut self.nees_maneuver
+                };
+                acc.samples += 1;
+                acc.sum += full;
+                acc.sum_position += pos;
             }
         }
         for t in picture {
@@ -627,7 +714,12 @@ impl Evaluator {
             crowded_swaps: vehicles.iter().map(|v| v.crowded_swaps).sum(),
             nees_steady: NeesSummary::of(&self.nees_steady),
             nees_maneuvering: NeesSummary::of(&self.nees_maneuver),
-            position_error_m: HistogramSummary::of(&self.error, &ERROR_EDGES_M),
+            position_error_m: ErrorSummary::of(
+                &self.error_fresh.merged(&self.error_stale),
+                &ERROR_EDGES_M,
+            ),
+            position_error_fresh_m: ErrorSummary::of(&self.error_fresh, &ERROR_EDGES_M),
+            position_error_stale_m: ErrorSummary::of(&self.error_stale, &ERROR_EDGES_M),
             track_age_s: HistogramSummary::of(&self.age, &AGE_EDGES_S),
             churn: self
                 .churn
@@ -710,6 +802,42 @@ impl HistogramSummary {
     }
 }
 
+/// A position-error summary (spec §6.8): `HistogramSummary`'s figures and a 95th percentile.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct ErrorSummary {
+    pub samples: u64,
+    pub mean: Option<f64>,
+    /// The nearest rank over the bins (owner ruling OD39): the upper edge of the first bin at
+    /// which the bins' running count reaches ⌈0.95·n⌉ of the n samples. `None` with no samples,
+    /// or when that bin is the last, which has no upper edge (at least 200 m).
+    pub p95: Option<f64>,
+    pub max: f64,
+    /// Upper bin edges; `counts` has one more entry for values at or above the last edge.
+    pub edges: Vec<f64>,
+    pub counts: Vec<u64>,
+}
+
+impl ErrorSummary {
+    fn of(h: &Histogram, edges: &[f64; 6]) -> Self {
+        let n = h.samples;
+        let (need, mut seen) = ((n * 95).div_ceil(100), 0);
+        let rank = h.counts.iter().position(|&c| {
+            seen += c;
+            seen >= need
+        });
+        Self {
+            samples: n,
+            mean: (n > 0).then(|| h.sum / n as f64),
+            p95: rank
+                .filter(|_| n > 0)
+                .and_then(|bin| edges.get(bin).copied()),
+            max: h.max,
+            edges: edges.to_vec(),
+            counts: h.counts.to_vec(),
+        }
+    }
+}
+
 /// One custody rule's custody fraction.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct RuleCustody {
@@ -743,11 +871,16 @@ pub struct Evaluation {
     pub swaps: u64,
     /// Swaps made while another vehicle was within `CROWDED_M` of the swapped vehicle.
     pub crowded_swaps: u64,
-    /// NEES while the vehicle was steady (straight, constant speed) and while it maneuvered.
+    /// NEES of the full association's pairs against their tracks, every 5 s (spec §6.8): while
+    /// the vehicle was steady (straight, constant speed) and while it maneuvered.
     pub nees_steady: NeesSummary,
     pub nees_maneuvering: NeesSummary,
-    /// Position error of held vehicles' tracks, m.
-    pub position_error_m: HistogramSummary,
+    /// Position error of the full association's pairs, m, on every tick (spec §6.8).
+    pub position_error_m: ErrorSummary,
+    /// The same over the fresh pairs (the track measured within `FRESH_TICKS`, 5 s) and over the
+    /// stale ones; the two add up to `position_error_m`.
+    pub position_error_fresh_m: ErrorSummary,
+    pub position_error_stale_m: ErrorSummary,
     /// Age of every operator track since its last contributing measurement, s: M1's histogram. The
     /// same samples' canonical summary is `picture_age.track`.
     pub track_age_s: HistogramSummary,
@@ -976,6 +1109,236 @@ mod tests {
         assert_eq!(s.position_error_m.counts, vec![1, 0, 0, 0, 0, 0, 0]);
         assert!((s.position_error_m.mean.unwrap() - 3.0).abs() < 1e-9);
         assert_eq!(s.vehicles[0].first_detection_s, None);
+        // The vehicle pairs with the track 3 m off, measured 0.5 s ago: a fresh sample. The far
+        // track, 10 s old, has no vehicle left to pair with.
+        assert_eq!(s.position_error_fresh_m, s.position_error_m);
+        assert_eq!(
+            (
+                s.position_error_stale_m.samples,
+                s.position_error_stale_m.mean,
+                s.position_error_stale_m.p95
+            ),
+            (0, None, None)
+        );
+    }
+
+    #[test]
+    fn a_pair_is_fresh_up_to_fifty_ticks_after_its_measurement_and_stale_after() {
+        // Three vehicles 1 km apart, 1, 2 and 4 m from their own tracks, measured 49, 50 and 51
+        // ticks before tick 100. Kills stale samples counted as fresh, and the boundary moved
+        // either way (< 50 makes the 50-tick pair stale; ≤ 51 makes the 51-tick pair fresh).
+        let mut ev = Evaluator::new(3);
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0), truth(2000.0, 0.0)];
+        let picture = [
+            track(id(1, 0), Vec2::new(1.0, 0.0), Vec2::ZERO, 51),
+            track(id(2, 0), Vec2::new(1002.0, 0.0), Vec2::ZERO, 50),
+            track(id(3, 0), Vec2::new(2004.0, 0.0), Vec2::ZERO, 49),
+        ];
+        ev.update(100, DT, &v, &picture, &[false; 3]);
+        let s = ev.summary(DT);
+        let (all, fresh, stale) = (
+            &s.position_error_m,
+            &s.position_error_fresh_m,
+            &s.position_error_stale_m,
+        );
+        assert_eq!((fresh.samples, fresh.mean, fresh.max), (2, Some(1.5), 2.0));
+        assert_eq!((stale.samples, stale.mean, stale.max), (1, Some(4.0), 4.0));
+        // All pairs: the two together.
+        assert_eq!((all.samples, all.max), (3, 4.0));
+        assert!((all.mean.unwrap() - 7.0 / 3.0).abs() < 1e-12);
+        assert_eq!(all.counts, vec![3, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(
+            (all.p95, fresh.p95, stale.p95),
+            (Some(5.0), Some(5.0), Some(5.0))
+        );
+        // NEES is not split: one sample per pair.
+        assert_eq!(s.nees_maneuvering.samples, 3);
+    }
+
+    #[test]
+    fn the_error_p95_is_the_nearest_rank_over_the_bins() {
+        let summary = |values: &[f64]| {
+            let mut h = Histogram::default();
+            values.iter().for_each(|&x| h.add(&ERROR_EDGES_M, x));
+            ErrorSummary::of(&h, &ERROR_EDGES_M)
+        };
+        // ⌈0.95 · 20⌉ = 19: 19 samples under 5 m reach the rank in the first bin. Kills a rank one
+        // higher (the 20th sample is in [5, 10)).
+        let mut v = vec![1.0; 19];
+        v.push(7.0);
+        assert_eq!(summary(&v).p95, Some(5.0));
+        // ⌈0.95 · 21⌉ = 20: the 20th sample is in [5, 10). Kills a rank one lower, or ⌊0.95·n⌋.
+        v.push(7.0);
+        assert_eq!(summary(&v).p95, Some(10.0));
+        // 100 samples, 5 of them at 200 m or more: the 95th is in [100, 200).
+        let mut w = vec![150.0; 95];
+        w.extend([200.0, 250.0, 300.0, 1000.0, 5000.0]);
+        assert_eq!(summary(&w).p95, Some(200.0));
+        // A sixth there: the rank falls in the last bin, which has no upper edge.
+        w[0] = 900.0;
+        let s = summary(&w);
+        assert_eq!((s.p95, s.max, s.counts[6]), (None, 5000.0, 6));
+        // No samples, no percentile (the rank of none would otherwise be the first bin).
+        assert_eq!(summary(&[]).p95, None);
+    }
+
+    /// A track at `pos`, still, with position variance `var` m² on each axis.
+    fn tight(id: TrackId, pos: Vec2, var: f64, meas_tick: u64) -> Track {
+        Track::confirmed(
+            id,
+            Estimate {
+                x: [pos.e, pos.n, 0.0, 0.0],
+                p: linalg::diag([var, var, 1.0, 1.0]),
+            },
+            meas_tick,
+        )
+    }
+
+    /// A still track at `pos` whose 2 × 2 position covariance, `[[25, 25], [25, 25]]`, is
+    /// singular: not positive definite.
+    fn singular(id: TrackId, pos: Vec2, meas_tick: u64) -> Track {
+        let mut p = linalg::diag([25.0, 25.0, 1.0, 1.0]);
+        (p[0][1], p[1][0]) = (25.0, 25.0);
+        Track::confirmed(
+            id,
+            Estimate {
+                x: [pos.e, pos.n, 0.0, 0.0],
+                p,
+            },
+            meas_tick,
+        )
+    }
+
+    #[test]
+    fn nees_and_error_sample_every_pair_of_the_full_association_stale_or_outside_the_gate() {
+        // Kills held-only sampling (M1's rule), which samples neither pair. Vehicle 0's track is
+        // inside its 3σ gate (3 m off, σ = 5 m) but last measured 10 s ago; vehicle 1's is fresh
+        // but 30 m off, d² = 36, outside the gate. Neither vehicle is held.
+        let mut ev = Evaluator::new(2);
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let picture = [
+            track(id(1, 0), Vec2::new(3.0, 0.0), Vec2::ZERO, 0),
+            track(id(2, 0), Vec2::new(1030.0, 0.0), Vec2::ZERO, 100),
+        ];
+        ev.update(100, DT, &v, &picture, &[false, false]);
+        let s = ev.summary(DT);
+        // Custody stays on the custody association: nobody is held under the 5 s rule, and the
+        // 3σ gate alone holds vehicle 0.
+        assert_eq!((s.custody_fraction, s.breaks, s.id_changes), (0.0, 0, 0));
+        assert_eq!(s.custody_by_10s, vec![0.0]);
+        let gate_alone = s
+            .custody_by_rule
+            .iter()
+            .find(|r| r.rule == CustodyRule::ThreeSigma)
+            .unwrap();
+        assert_eq!(gate_alone.custody_fraction, 0.5);
+        // Both pairs are sampled: errors 3 m and 30 m. Tick 100 is a NEES tick, and the vehicles
+        // are first seen on it, so both samples are maneuvering: 9/25 and 900/25.
+        assert_eq!(s.position_error_m.samples, 2);
+        assert_eq!(s.position_error_m.counts, vec![1, 0, 0, 1, 0, 0, 0]);
+        assert_eq!(s.position_error_m.max, 30.0);
+        assert_eq!((s.nees_maneuvering.samples, s.nees_steady.samples), (2, 0));
+        assert!((s.nees_maneuvering.mean.unwrap() - 18.18).abs() < 1e-9);
+        assert!((s.nees_maneuvering.mean_position.unwrap() - 18.18).abs() < 1e-9);
+    }
+
+    #[test]
+    fn custody_keeps_its_own_association_while_the_full_one_pairs_the_nearest_track() {
+        // Track 1 is 2 m off (d² = 0.16) but last measured 10 s ago; track 2 is 10 m off (d² = 4),
+        // fresh and inside the gate. Custody may use only track 2; the full association, the
+        // least d², takes track 1. Kills custody read from the full association (holder track 1)
+        // and error read from the custody association (10 m).
+        let mut ev = Evaluator::new(1);
+        let picture = [
+            track(id(1, 0), Vec2::new(2.0, 0.0), Vec2::ZERO, 0),
+            track(id(2, 0), Vec2::new(10.0, 0.0), Vec2::ZERO, 100),
+        ];
+        ev.update(100, DT, &[truth(0.0, 0.0)], &picture, &[false]);
+        assert_eq!(ev.vehicles()[0].holder(), Some(id(2, 0)));
+        let s = ev.summary(DT);
+        assert_eq!(s.custody_fraction, 1.0);
+        assert_eq!(
+            (s.position_error_m.samples, s.position_error_m.max),
+            (1, 2.0)
+        );
+        assert!((s.nees_maneuvering.mean_position.unwrap() - 0.16).abs() < 1e-12);
+    }
+
+    #[test]
+    fn a_track_whose_position_covariance_is_not_positive_definite_is_left_out() {
+        // Vehicle 0 sits on a singular track; vehicle 1's track is 30 m off (d² = 36), outside the
+        // gate. Only vehicle 1 pairs. Kills keeping the singular track as a column at any cost:
+        // two rows and two columns then make two pairs.
+        let mut ev = Evaluator::new(2);
+        let v = [truth(0.0, 0.0), truth(1000.0, 0.0)];
+        let picture = [
+            singular(id(1, 0), Vec2::new(0.0, 0.0), 100),
+            track(id(2, 0), Vec2::new(1030.0, 0.0), Vec2::ZERO, 100),
+        ];
+        ev.update(100, DT, &v, &picture, &[false, false]);
+        let s = ev.summary(DT);
+        assert_eq!(
+            (s.position_error_m.samples, s.position_error_m.max),
+            (1, 30.0)
+        );
+        assert_eq!(s.nees_maneuvering.samples, 1);
+    }
+
+    #[test]
+    fn a_far_tight_pair_above_the_assignments_forbidden_cost_still_pairs() {
+        // 6 km off with σ = 5 m: d² = 6000² / 25 = 1.44e6, above the cost `assign` stands in for a
+        // forbidden pair (1e6). Kills passing `None` for the singular track, or for any pair:
+        // that placeholder undercuts the real pair, wins, and is dropped, leaving the vehicle
+        // unpaired.
+        let mut ev = Evaluator::new(1);
+        let picture = [
+            singular(id(1, 0), Vec2::new(0.0, 0.0), 100),
+            track(id(2, 0), Vec2::new(6000.0, 0.0), Vec2::ZERO, 100),
+        ];
+        ev.update(100, DT, &[truth(0.0, 0.0)], &picture, &[false]);
+        let s = ev.summary(DT);
+        assert_eq!(
+            (s.position_error_m.samples, s.position_error_m.max),
+            (1, 6000.0)
+        );
+        assert_eq!(s.nees_maneuvering.samples, 1);
+        assert!((s.nees_maneuvering.mean_position.unwrap() - 1.44e6).abs() < 1e-6);
+        // Two vehicles and two tracks, every d² above 1e6: both pair, at the least total d²
+        // (vehicle 0 with the west track, 1.44e6, and vehicle 1 with the east one, 1.3924e6),
+        // not the other way round (1.44e6 + 1.4884e6).
+        let mut ev = Evaluator::new(2);
+        let picture = [
+            track(id(1, 0), Vec2::new(6000.0, 0.0), Vec2::ZERO, 100),
+            track(id(2, 0), Vec2::new(-6000.0, 0.0), Vec2::ZERO, 100),
+        ];
+        ev.update(
+            99,
+            DT,
+            &[truth(0.0, 0.0), truth(100.0, 0.0)],
+            &picture,
+            &[false; 2],
+        );
+        let s = ev.summary(DT);
+        assert_eq!(
+            (s.position_error_m.samples, s.position_error_m.max),
+            (2, 6000.0)
+        );
+        assert_eq!(s.position_error_m.mean, Some(5950.0));
+    }
+
+    #[test]
+    fn a_squared_distance_too_large_for_a_double_still_pairs() {
+        // σ² = 1e-300 m² at 100 km: d² = 1e10 / 1e-300 overflows to infinity, which `assign`
+        // treats as forbidden. Capped, the pair stays allowed. Kills passing the raw d², which
+        // leaves the vehicle unpaired. Tick 99 takes no NEES sample.
+        let mut ev = Evaluator::new(1);
+        let picture = [tight(id(1, 0), Vec2::new(1.0e5, 0.0), 1.0e-300, 99)];
+        ev.update(99, DT, &[truth(0.0, 0.0)], &picture, &[false]);
+        let s = ev.summary(DT);
+        assert_eq!(
+            (s.position_error_m.samples, s.position_error_m.max),
+            (1, 1.0e5)
+        );
     }
 
     /// Controller-mandated (ruling R3): the brief's test set never drives `crowded_swaps` above

@@ -1079,8 +1079,9 @@ fn rename_events(
 /// from `FleetEntry.reported_tick` and is not stored, nor is the groups' link memo) and evaluator
 /// series (custody per 10 s, and the counts behind mesh contact and picture age); M1.5's station
 /// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
-/// merged, M2a's state with M1.5's ledger after the station's display groups).
-const SNAPSHOT_FORMAT: u32 = 7;
+/// merged, M2a's state with M1.5's ledger after the station's display groups; 8: the evaluator's
+/// full association, its position error split fresh and stale, owner ruling OD39).
+const SNAPSHOT_FORMAT: u32 = 8;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.

@@ -314,6 +314,17 @@ fn run_summary_reports_tracking_quality_and_message_load() {
     );
     let json = serde_json::to_value(&summary).unwrap();
     assert!(json["evaluation"]["nees_steady"]["samples"].is_u64());
+    // Position error over the full association, and its fresh and stale parts (spec §6.8).
+    let (fresh, stale) = (&e.position_error_fresh_m, &e.position_error_stale_m);
+    assert_eq!(e.position_error_m.samples, fresh.samples + stale.samples);
+    for key in [
+        "position_error_m",
+        "position_error_fresh_m",
+        "position_error_stale_m",
+    ] {
+        assert!(json["evaluation"][key]["samples"].is_u64(), "{key}");
+        assert!(json["evaluation"][key].get("p95").is_some(), "{key}");
+    }
 }
 
 #[test]

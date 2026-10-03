@@ -14,15 +14,19 @@ fn run(seed: u64) -> Sim {
     sim
 }
 
-/// Spec §13: "NEES within chi-square bounds on straight road segments; failures at turns recorded
-/// as the IMM upgrade case." A constant-velocity filter whose process noise allows for road-vehicle
-/// maneuvers is conservative on a segment where the vehicle holds its speed exactly, so the test
-/// gates the side that matters to an operator, overconfidence, and prints both sides; the release
-/// note records them (`cargo test -p skein-engine --test straight_road -- --nocapture`).
+/// Spec §13 (owner ruling OD39): "Steady NEES (§6.8) does not exceed its chi-square upper bound
+/// (no overconfidence). … Over Straight Road seeds 1–10, the steady samples of the ten runs are
+/// pooled, n of them; the criterion holds when n ≥ 500, the mean ε ≤ q(0.975, 4n) / n and the mean
+/// ε_pos ≤ q(0.975, 2n) / n." The samples are the full association's pairs (§6.8). A
+/// constant-velocity filter whose process noise allows for road-vehicle maneuvers is conservative
+/// while the vehicle holds its speed exactly, so the test gates the side that matters to an
+/// operator, overconfidence, and prints both sides, and the maneuvering class, which is reported,
+/// not gated; the release note records them
+/// (`cargo test -p skein-engine --test straight_road -- --nocapture`).
 #[test]
 fn operator_tracks_are_not_overconfident_on_straight_steady_road() {
     let (mut n, mut sum, mut sum_pos) = (0u64, 0.0, 0.0);
-    let (mut m, mut msum) = (0u64, 0.0);
+    let (mut m, mut msum, mut msum_pos) = (0u64, 0.0, 0.0);
     for seed in 1..=10 {
         let e = run(seed).evaluation();
         let s = &e.nees_steady;
@@ -32,13 +36,20 @@ fn operator_tracks_are_not_overconfident_on_straight_steady_road() {
         let t = &e.nees_maneuvering;
         m += t.samples;
         msum += t.mean.unwrap_or(0.0) * t.samples as f64;
+        msum_pos += t.mean_position.unwrap_or(0.0) * t.samples as f64;
     }
     let (lo, hi) = mean_bounds_95(4.0, n);
     let (plo, phi) = mean_bounds_95(2.0, n);
     let (mean, mean_pos) = (sum / n as f64, sum_pos / n as f64);
     println!("steady NEES over {n} samples: {mean:.3} (95 % bounds {lo:.3}–{hi:.3})");
     println!("steady position NEES: {mean_pos:.3} (95 % bounds {plo:.3}–{phi:.3})");
-    println!("maneuvering NEES over {m} samples: {:.3}", msum / m as f64);
+    let ((mlo, mhi), (mplo, mphi)) = (mean_bounds_95(4.0, m), mean_bounds_95(2.0, m));
+    println!(
+        "maneuvering NEES over {m} samples: {:.3} (95 % bounds {mlo:.3}–{mhi:.3}); position {:.3} \
+         ({mplo:.3}–{mphi:.3}); reported, not gated",
+        msum / m as f64,
+        msum_pos / m as f64
+    );
     assert!(n >= 500, "only {n} steady samples");
     assert!(mean <= hi, "overconfident on straight road: {mean} > {hi}");
     assert!(

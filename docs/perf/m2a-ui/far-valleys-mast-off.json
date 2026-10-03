@@ -2,7 +2,7 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "seed": 1,
   "ticks": 9600,
-  "final_digest": "0af392d032f0dc1607fe55e89b6e6b462b10cec31933170c281147b135a52acf",
+  "final_digest": "fc9213f0d76c75d325b64469fa7c78ad7513f238805dba013c37c8bbca5a056f",
   "drones": 6,
   "vehicles": 6,
   "metrics": {
@@ -119,6 +119,53 @@
     "position_error_m": {
       "samples": 0,
       "mean": null,
+      "p95": null,
+      "max": 0.0,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "position_error_fresh_m": {
+      "samples": 0,
+      "mean": null,
+      "p95": null,
+      "max": 0.0,
+      "edges": [
+        5.0,
+        10.0,
+        20.0,
+        50.0,
+        100.0,
+        200.0
+      ],
+      "counts": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "position_error_stale_m": {
+      "samples": 0,
+      "mean": null,
+      "p95": null,
       "max": 0.0,
       "edges": [
         5.0,
