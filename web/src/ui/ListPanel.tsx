@@ -16,7 +16,7 @@ import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
 /** Each slot panel's title (design §3.1, §4.8): its heading, its rail button's name and the slot card's back control's. */
-export const TITLES: Record<SlotPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas', alerts: 'Alerts' };
+export const TITLES: Record<SlotPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas', alerts: 'Alerts', orders: 'Orders' };
 
 /** The rail's button for panel `p` (`ToolRail`'s `data-panel`): never by its label, which a badge changes (`Alerts: 2 unacknowledged`). */
 export function railButtonOf(p: SlotPanel): string {

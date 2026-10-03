@@ -200,6 +200,20 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(useStore.getState().listPanel).toBe('alerts');
   });
 
+  test('O is bound once, to the Orders panel, which it toggles as its rail button does; the plan no longer reserves it, and the keys list holds it back (design §5; M1.5c Task 9)', () => {
+    expect(shortcuts().filter((k) => k.key === 'o').map((k) => k.label)).toEqual(['The Orders panel']);
+    expect('o' in KEY_PLAN).toBe(false);
+    useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
+    onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
+    shortcutFor('O', false)!.run();
+    // A new panel starts with no search (`setListPanel`).
+    expect([useStore.getState().listPanel, useStore.getState().listQuery]).toEqual(['orders', '']);
+    shortcutFor('o', false)!.run();
+    expect(useStore.getState().listPanel).toBeNull();
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('o', true)).toBeUndefined();
+  });
+
   test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {
     onTestFinished(() => {
       flight.asked = null;

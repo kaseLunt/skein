@@ -15,6 +15,7 @@ import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
 import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
+import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
@@ -1074,13 +1075,13 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   expect(errors).toEqual([]);
 });
 
-test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
-  // About 27.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): the longest end-to-end test, it seeks 3,100 ticks, then plays until each input applies
-  // (25.9 s at most in Task 8's runs, 27.7 s in Task 1's: the larger). The larger canvas and the context ring make
-  // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 27.7 s × 5.5 × 1.6 = 244
-  // s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(27_700 * 5.5 * 1.6))));
+test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it; each is an order card that reads SENT, then AT STATION (F30)', async ({ page }) => {
+  // About 19.2 s here at its slowest of three runs on one worker (M1.5c Task 9: 19.2, 17.9 and 19.2 s; the test before
+  // the Orders checks took 19.8, 15.5 and 16.5 s on the same build): the longest end-to-end test, it seeks 3,100 ticks,
+  // then plays until each input applies, and reads each order's card at SENT and at AT STATION, and under View as. Frames
+  // drawn in software run ~5.5× slower on CI, so 19.2 s × 5.5 × 1.6 = 169 s (it was 244 s from M1.5a's 27.7 s, before
+  // the scene's canvas, M1.5c Task 7a, drew its frames faster).
+  test.setTimeout(onCi(ciTimeout(19_200)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1131,6 +1132,20 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
   await expect.poll(async () => (await areas()).dashed).toBe(1);
   expect((await areas()).texts).toContain('Smoke watch · pending');
+  // Its order (design §4.10, F30). Typed into a field that takes letters, `o` is a letter: the Tracks list keeps the slot.
+  // Pressed on the page, it opens Orders, whose newest card is the area, SENT while it waits; the rail counts it in progress.
+  const search = page.getByTestId('list-search');
+  await search.focus();
+  await page.keyboard.type('o');
+  await expect(search).toHaveValue('o');
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
+  await search.press('Escape');
+  await page.keyboard.press('o');
+  const newest = page.getByTestId('orders-panel').getByTestId('order-card').first();
+  await expect(newest.locator('.order-title')).toHaveText('Watch area · Smoke watch · P1');
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('orders-count')).toHaveText('1');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
   // knowledge: no dashed outline, no pending label, no Smoke watch at all.
   await page.evaluate(() => {
@@ -1155,20 +1170,25 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
   await expect.poll(async () => (await areas()).dashed).toBe(0);
   expect((await areas()).texts).toContain('Smoke watch · P1');
+  // At the station: its card says so, the time it was sent beside the chip, and nothing is in progress.
+  await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
+  await expect(newest.locator('.past')).toHaveText('sent T+05:10');
+  await expect(page.getByTestId('orders-count')).toHaveText('0');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
     .toContain('Smoke watch');
 
   // High priority on the track the first custodian holds: an operator track at this tick, not HIGH yet.
-  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high };
+  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high, number: TRACK.number };
   const track = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
     s.pause();
     const { links: l, tracks: t } = s.curr!;
-    let high = -1;
-    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) high = t[o + k.high];
+    let [high, number] = [-1, 0];
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) [high, number] = [t[o + k.high], t[o + k.number]];
     s.select({ kind: 'track', origin: l[1], seq: l[2] });
-    return { origin: l[1], seq: l[2], high };
+    return { origin: l[1], seq: l[2], high, number };
   }, layout);
   expect(track.high).toBe(0);
   const button = page.getByTestId('high-priority');
@@ -1176,12 +1196,20 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await page.keyboard.press('h');
   await expect(button).toHaveText('Pending…');
   await expect(button).toBeDisabled();
+  // Its order, the newest card, named by the track's station number: SENT, and in progress.
+  const named = `High priority · ${numberName(track.number)}`;
+  await expect(newest.locator('.order-title')).toHaveText(named);
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // Paused, it stays pending; the frame's HIGH flag has not moved.
   await page.waitForTimeout(1200);
   await expect(button).toHaveText('Pending…');
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
   await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
   // The station applied it: the selected track (renames followed) is HIGH in the frame.
@@ -1193,12 +1221,32 @@ test('an operator draws a watch area and sets a track to high priority, each pen
     return -1;
   }, layout);
   expect(high).toBe(1);
+  // Under View as the Orders panel stays, the operator's in every lens, and shows no station number, its Go to's names and
+  // tooltips included: the track by its own identity (the Lenses constraint). Back in the picture, by its number.
+  const words = () =>
+    page.getByTestId('orders-panel').evaluate((p) => [p.textContent ?? '', ...[...p.querySelectorAll('[aria-label], [title]')].flatMap((el) => [el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? ''])].join(' | '));
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[0] });
+  });
+  await page.keyboard.press('3');
+  await expect.poll(() => newest.locator('.order-title').textContent()).toBe(`High priority · ${ownName(track)}`);
+  expect(await words()).not.toMatch(/\bT\d{3}\b/);
+  // Its Go to returns to the operator picture first, as every Go to under View as does, and selects the track (`goTo`).
+  await newest.getByRole('button', { name: `Go to High priority · ${ownName(track)}` }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('track');
+  await expect.poll(() => newest.locator('.order-title').textContent()).toBe(named);
+  expect(await words()).toMatch(/\bT\d{3}\b/);
   expect(errors).toEqual([]);
 });
 
 test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason in the operator's words and does not stay pending", async ({
   page,
 }) => {
+  // About 1.2 s here at its slowest of three runs on one worker (M1.5c Task 9: 1.0, 1.2 and 1.1 s; 0.9 s before the Orders
+  // checks): the load, the drawing refused, the inputs refused, their order cards, and two branches. Under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(1_200)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -1238,6 +1286,13 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(pending).toBe(0);
   // The engine's reason in the operator's words: the form's parts, no input or field names (#10).
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the outline needs at least 3 points, found 2');
+  // Its order keeps its card (design §4.10, F30): REFUSED, in the same words; nothing in progress.
+  await page.keyboard.press('o');
+  const cards = page.getByTestId('orders-panel').getByTestId('order-card');
+  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Line · P1');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('the outline needs at least 3 points, found 2');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
   // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
   // checks between it and its own, which CI's pace can make longer than its 4 s.
@@ -1252,12 +1307,15 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   // Said as the run having ended, not as ticks (#10).
   expect(end.tick).toBe(await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks));
   await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
-  // There the view refuses a watch area at once, before anything is drawn, and its button is off.
-  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('the run has ended, so nothing more can be applied');
+  // There the view refuses a watch area at once, before anything is drawn, and its button is off (by its exact name: an
+  // order card's Go to names a watch area too).
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toBeDisabled();
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
-  await expect(page.getByRole('button', { name: 'Watch area' })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
   const gone = await page.evaluate(async (input) => {
@@ -1269,6 +1327,34 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(gone).toBe(0);
   // A station identity the log never numbered reads as its own, never as the engine's `T999.999` (F38, H5).
   await expect(page.getByTestId('toast')).toHaveText('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped');
+  // Its card says the same; the one refused at the run's end, sent after the tick now shown, reads AHEAD (notes §4.1). The
+  // view's own refusal of a drawing sent nothing, so it has no card.
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().locator('.order-title')).toHaveText('High priority · D999·#999');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('D999·#999 is not in the operator picture; it may have been renamed or dropped');
+  await expect(cards.nth(1).getByTestId('order-chip')).toHaveText('AHEAD');
+  await expect(cards.nth(1)).toHaveClass(/\bahead\b/);
+  // An area sent here branches the timeline, and scheduled after 1,000 it waits, paused: SENT, in progress. A branch
+  // discards nothing of the orders: none was scheduled after 1,000, so the notice line says nothing of them.
+  const spur = (name: string) => watchAreaInput(name, [{ e: 1000, n: 1000 }, { e: 1600, n: 1000 }, { e: 1600, n: 1600 }], 2);
+  await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), spur('Spur'));
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded');
+  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Spur · P1');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
+  // A second branch, at 500, discards it, and says so (C12); its Go to had the focus, which goes to the panel's heading,
+  // never to the page (design §10.1).
+  await cards.first().getByRole('button', { name: 'Go to Watch area · Spur · P1' }).focus();
+  await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(500);
+    await s.sendInput(input);
+  }, spur('Spur 2'));
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+00:50; the earlier future is discarded, with 1 order');
+  await expect(cards.filter({ hasText: 'Watch area · Spur · P1' })).toHaveCount(0);
+  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Spur 2 · P1');
+  await expect(page.getByTestId('orders-panel').getByRole('heading', { name: 'Orders' })).toBeFocused();
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time; the Zulu DTG beside it is the same instant, 12 px after it (ruling 5)', async ({ page }) => {

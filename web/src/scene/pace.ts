@@ -84,6 +84,9 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // and it is visually hidden; the canvas never.
   'attentionNote',
   'attentionNoteSeq',
+  // Every input sent and what became of it (M1.5c Task 9; C12): the Orders panel and the rail's badge read it; the map draws
+  // pending geometry from `pending`, which `sendInput` changes with it.
+  'orders',
 ]);
 
 /**

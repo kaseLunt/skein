@@ -282,8 +282,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/LabelLayer.tsx': 3,
       // The clock.
       'ui/Timeline.tsx': 1,
-      // The Alerts button's badge count (digits; M1.5c Task 7).
-      'ui/ToolRail.tsx': 1,
+      // The Alerts button's badge count (digits; M1.5c Task 7), and the Orders button's count in progress (digits; M1.5c Task 9).
+      'ui/ToolRail.tsx': 2,
       'ui/app.css': 1,
       // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain),
       // and a lost track's (M1.5c Task 8).

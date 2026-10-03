@@ -9,6 +9,7 @@ import { type Pending, inputName, stillPending } from '../ui/intent';
 import { cardInSlot } from '../ui/layout';
 import type { SlotPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
+import type { OrderRecord } from '../ui/orders';
 import { RUN_ENDED, refusalText } from '../ui/refusal';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { lensName, numberIndex } from '../ui/trackNames';
@@ -111,11 +112,18 @@ export interface SkeinState {
    * refuses it.
    */
   pending: Pending[];
-  /** Counts the inputs sent, naming each pending one. */
+  /** Counts the inputs sent, naming each pending one and its order. Never reset, so an old session's late answer finds nothing. */
   pendingSeq: number;
   /**
+   * Every input sent this session, oldest first, with what became of it: the Orders panel's record (C12). Each takes its
+   * pending entry's id, its tick when the worker schedules it, or the engine's reason as the engine gave it when refused
+   * (worded when read, in the lens it is read in); a branch discards those scheduled after it. The map draws pending geometry
+   * from `pending`, so the canvas never reads this.
+   */
+  orders: OrderRecord[];
+  /**
    * Send an operator input through the transport (spec §7.5), pending until the ground station
-   * applies it. A refusal shows the engine's reason as a notice (`Watch area refused: …`).
+   * applies it, and kept as an order (`orders`). A refusal shows the engine's reason as a notice (`Watch area refused: …`).
    */
   sendInput(input: OperatorInput): Promise<void>;
   /** Drawing a priority watch area on the map (`DrawTool`). */
@@ -210,8 +218,9 @@ export interface SkeinState {
    */
   seekSince: number | null;
   /**
-   * A branch at `tick` discarded the events after it (and the horizon), the inputs pending after it, and the alert
-   * acknowledgments of annunciations after it (`acks`): one at or before it is the same event in every future, and stays.
+   * A branch at `tick` discarded the events after it (and the horizon), the inputs scheduled after it, pending and as orders,
+   * and the alert acknowledgments of annunciations after it (`acks`): one at or before it is the same event in every future,
+   * and stays.
    */
   resetEvents(events: SimEvent[], tick: number): void;
   /**
@@ -333,25 +342,30 @@ export const useStore = create<SkeinState>()((set, get) => ({
   jumpSeq: 0,
   pending: [],
   pendingSeq: 0,
+  orders: [],
   sendInput: async (input) => {
-    const { transport, pending, pendingSeq, curr } = get();
+    const { transport, pending, pendingSeq, curr, orders } = get();
     if (!transport) return;
     const id = pendingSeq + 1;
-    set({ pending: [...pending, { id, sent: curr?.tick ?? 0, tick: null, input }], pendingSeq: id });
+    const sent = curr?.tick ?? 0;
+    // An order beside its pending entry, by the same id: a new session clears both, and an old answer then finds neither.
+    set({ pending: [...pending, { id, sent, tick: null, input }], pendingSeq: id, orders: [...orders, { id, input, sent, tick: null, refused: null }] });
     try {
       const tick = await transport.send(input);
       // Scheduled: from now its own event in the log clears it (one already there too).
       const mine = get().pending.map((p) => (p.id === id ? { ...p, tick } : p));
-      set({ pending: stillPending(mine, get().events) });
+      set({ pending: stillPending(mine, get().events), orders: get().orders.map((o) => (o.id === id ? { ...o, tick } : o)) });
     } catch (e) {
       // A new session dropped it already, and its old transport's refusal is no news.
       if (!get().pending.some((p) => p.id === id)) return;
-      set({ pending: get().pending.filter((p) => p.id !== id) });
+      // The order keeps the engine's reason as it came: worded once, it would keep the lens it was refused in.
+      const reason = e instanceof Error ? e.message : String(e);
+      set({ pending: get().pending.filter((p) => p.id !== id), orders: get().orders.map((o) => (o.id === id ? { ...o, refused: reason } : o)) });
       // The engine's reason in the operator's words: no ticks, no input or field names (#10), and a track named as the
       // operator names it, by the station number the log gave it (F38), or by its own identity under View as (m-1).
       const track = 'SetTrackPriority' in input ? input.SetTrackPriority.track : null;
       const name = track ? noticeTrackName(get(), track) : undefined;
-      get().showToast(`${inputName(input)} refused: ${refusalText(e instanceof Error ? e.message : String(e), name)}`);
+      get().showToast(`${inputName(input)} refused: ${refusalText(reason, name)}`);
     }
   },
   drawing: false,
@@ -482,14 +496,15 @@ export const useStore = create<SkeinState>()((set, get) => ({
     const acks = get().acks;
     const left = new Map([...acks].filter(([, at]) => at <= tick));
     const kept = left.size === acks.size ? acks : left;
-    // The branch discards the inputs scheduled after it with the rest of that future; the input
-    // that branched is not scheduled yet.
-    set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick), acks: kept });
+    // The branch discards the inputs scheduled after it with the rest of that future, pending and as orders; the input that
+    // branched is not scheduled yet, and a refusal never was.
+    const s = get();
+    set({ events, horizon: tick, pending: s.pending.filter((p) => !scheduledAfter(p, tick)), orders: s.orders.filter((o) => !scheduledAfter(o, tick)), acks: kept });
   },
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -631,7 +646,8 @@ export function refusedAtEnd(what: string): string {
 /**
  * A branch at `tick` (an input after a seek back): the worker sent the event log that remains. The
  * log and the horizon go back to `tick`, and the notice line says the earlier future is discarded
- * (design §4.3: the branch notice is chrome). The worker branches only for an input behind the
+ * (design §4.3: the branch notice is chrome), with the orders it held (notes §4.1: `…, with 2 orders`;
+ * nothing of orders when none). The worker branches only for an input behind the
  * horizon (`InputLog.beginLiveInput`), so an input at it (after a seek to it, or after playing past
  * the old horizon) sends no reset; the check here stays, so a reset at the horizon would still show
  * nothing.
@@ -639,6 +655,18 @@ export function refusedAtEnd(what: string): string {
 export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();
   const discarded = tick < s.horizon;
+  // The orders the branch discards, counted before the reset drops them, by the one rule it drops them by (notes §4.1).
+  const orders = s.orders.filter((o) => scheduledAfter(o, tick)).length;
   s.resetEvents(events, tick);
-  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded`);
+  const tail = orders === 0 ? '' : `, with ${orders} order${orders === 1 ? '' : 's'}`;
+  if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded${tail}`);
+}
+
+/**
+ * Whether a branch at `tick` discards an input sent (a pending entry or an order): scheduled for a tick after it, in the
+ * future the branch discards. One not yet scheduled (the input that branched, whose answer comes after the reset) stays, as
+ * does a refusal, which never was.
+ */
+function scheduledAfter(x: { tick: number | null }, tick: number): boolean {
+  return x.tick !== null && x.tick > tick;
 }

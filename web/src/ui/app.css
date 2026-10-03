@@ -255,6 +255,31 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alert-row.onset { animation: onset var(--pulse) ease-out; }
 @keyframes onset { from { background-color: var(--panel-raised); } to { background-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .alert-row.onset, .bell .onset { animation: none; } }
+/*
+ * The Orders panel (design §4.10; notes §4.1), in the list slot: the lists' head and body, then one card per input sent,
+ * 12 px in, a rule in --line between cards. Line 1: the title, 13 px, wrapping, then Go to, a 28 px quiet button as an alert
+ * row's. Line 2: the state's chip, a filled neutral chip on the raised ground (`REFUSED` outlined in the attention ink, notes
+ * §4.1's chips), then the past states in muted 12 px words. Then the refusal's words, or what ended it. A card sent after the
+ * tick shown (`AHEAD`) is muted, its chip too (6.29:1 on the raised ground, ruling 7).
+ */
+.orders-panel h2:focus { outline: none; }
+.orders-panel h2:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 2px; }
+.order-cards { margin: 0; padding: 0; list-style: none; }
+.order-card { display: flex; flex-direction: column; gap: 4px; padding: 12px; font-size: 13px; line-height: 18px; }
+.order-card + .order-card { border-top: var(--line-rule) solid var(--line); }
+.order-card .line1 { display: flex; gap: 8px; align-items: center; min-height: 28px; }
+.order-card .order-title { min-width: 0; overflow-wrap: anywhere; }
+.order-card .spacer { flex: 1 0 0; }
+.order-card .icon-button { flex: none; color: var(--control); }
+.order-card .icon-button:hover:not(:disabled) { background: var(--panel-raised); color: var(--text); }
+.order-card .icon-button:disabled { color: var(--muted); background: none; cursor: default; opacity: 0.5; }
+.order-card .icon-button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
+.order-card .line2 { display: flex; flex-wrap: wrap; gap: 4px 8px; align-items: center; }
+.order-card .chip { line-height: 16px; }
+.order-card .chip.filled { border-color: var(--panel-raised); background: var(--panel-raised); }
+.order-card .past { font-size: 12px; line-height: 16px; }
+.order-card .detail { overflow-wrap: anywhere; }
+.order-card .muted, .order-card.ahead, .order-card.ahead .chip.filled { color: var(--muted); }
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
 .glyph.truth { color: var(--truth); }

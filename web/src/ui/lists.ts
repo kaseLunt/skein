@@ -1,5 +1,5 @@
 import type { FrameCache } from '../scene/frameCache';
-import type { FlyGoal } from '../scene/flight';
+import { type FlyGoal, boxOf } from '../scene/flight';
 import { heldInto, holdersOf, holdingOf } from '../scene/holders';
 import { findTrack } from '../scene/linkSegments';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
@@ -17,8 +17,8 @@ import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
 export type ListPanel = 'tracks' | 'drones' | 'areas';
-/** What the list slot shows (design §3.1): a list, or the Alerts panel; Orders and Layers join it (Tasks 9, 13). */
-export type SlotPanel = ListPanel | 'alerts';
+/** What the list slot shows (design §3.1): a list, the Alerts panel or the Orders panel; Layers joins it (Task 13). */
+export type SlotPanel = ListPanel | 'alerts' | 'orders';
 
 /** Whether slot panel `p` is a list (Tracks, Drones, Areas), with rows, a search and a count of its entities. */
 export function isListPanel(p: SlotPanel): p is ListPanel {
@@ -278,8 +278,7 @@ export function areaModel(shown: ShownArea[], c: FrameCache): ListModel {
     const p = a.area.polygon;
     let inside = 0;
     for (let k = 0; k < c.fleetCount; k++) if (contains(p, { e: c.fleet[k * FLEET_STRIDE + FLEET.e], n: c.fleet[k * FLEET_STRIDE + FLEET.n] })) inside++;
-    const [es, ns] = [p.map((v) => v.e), p.map((v) => v.n)];
-    const go = { kind: 'box' as const, e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+    const go = boxOf(p);
     const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
     return { key: `area:${i}`, select: null, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
   });

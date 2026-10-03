@@ -20,6 +20,21 @@ const triangle = [
 /** A transport whose `send` is `send`; nothing else is called. */
 const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
 
+/** A transport that answers each `send` with the next of `answers`: the tick it schedules the input for, or the error it refuses it with. */
+const transportScheduling = (answers: (number | Error)[]) => {
+  let next = 0;
+  return transportWith(() => {
+    const answer = answers[next++];
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  });
+};
+
+/** A session as the store's tests need one: the run's length and its rate. */
+const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+
+/** A watch area as the draw tool sends one. */
+const watchInput = () => watchAreaInput('Junction west', triangle, 1);
+
 /** A frame at `tick`; `horizon` is the worker's, where its timeline has simulated to (the tick by default). */
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false, horizon = tick): Frame {
   const none = new Float32Array(0);
@@ -52,7 +67,7 @@ describe('the store', () => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
     useStore.setState({ horizon: 0, toast: null, jumpNote: null, keysOpen: false });
-    useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
+    useStore.setState({ transport: null, session: null, pending: [], orders: [], drawing: false, viewMode: 'map' });
     useStore.setState({ landed: null, seekTo: null, seekSince: null, landedFrame: null, acks: new Map() });
   });
 
@@ -431,6 +446,84 @@ describe('the store', () => {
     answer(1001);
     await second;
     expect(useStore.getState().pending.map((p) => p.tick)).toEqual([1001]);
+  });
+
+  test('every input sent is an order: scheduled, refused with its words, and dropped by a branch before its tick (C12)', async () => {
+    useStore.getState().setSession(transportScheduling([501, new Error('invalid operator input: area outside the tile')]), fakeSession());
+    await useStore.getState().sendInput(watchInput());
+    await useStore.getState().sendInput(watchInput());
+    expect(useStore.getState().orders.map((o) => [o.tick, o.refused !== null])).toEqual([
+      [501, false],
+      [null, true],
+    ]);
+    // An order's id is its pending entry's (`pendingSeq + 1`), which no session resets: read relative to the first.
+    const [first, second] = useStore.getState().orders.map((o) => o.id);
+    expect(second).toBe(first + 1);
+    useStore.getState().resetEvents([], 400);
+    expect(useStore.getState().orders.map((o) => o.id)).toEqual([second]);
+  });
+
+  test("an order keeps what it was: the tick shown when sent, the input, and the engine's reason as the engine gave it, worded only when read (C12; the Lenses constraint)", async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100, [], 0), 0);
+    const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+    useStore.setState({ transport: transportScheduling([3101, new Error(reason)]), events: [{ tick: 3000, kind: { TrackConfirmed: { track: t(2, 3), number: 39 } } }] });
+    const input = trackPriorityInput(t(2, 3), true);
+    const sent = s.sendInput(watchInput());
+    // Recorded at the send, before the worker answers, beside its pending entry and with its id.
+    expect(useStore.getState().orders).toEqual([{ id: useStore.getState().pending[0].id, input: watchInput(), sent: 3100, tick: null, refused: null }]);
+    await sent;
+    await s.sendInput(input);
+    // The reason unworded: the card words it in the lens it is read in (a refusal made in the picture would read T039 under View as).
+    expect(useStore.getState().orders.map((o) => [o.input, o.sent, o.tick, o.refused])).toEqual([
+      [watchInput(), 3100, 3101, null],
+      [input, 3100, null, reason],
+    ]);
+    // The toast still says it at once, as before (`refusalText`, named as the lens names the track).
+    expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+    // A non-Error reason is kept as its text.
+    useStore.setState({ transport: transportWith(() => Promise.reject('no simulation is loaded')) });
+    await s.sendInput(watchInput());
+    expect(useStore.getState().orders.at(-1)?.refused).toBe('no simulation is loaded');
+    // A new session starts with none, and its first order's id still follows the last: an old answer finds nothing.
+    const last = useStore.getState().orders.at(-1)!.id;
+    let answer: (tick: number) => void = () => {};
+    useStore.setState({ transport: transportWith(() => new Promise<number>((resolve) => (answer = resolve))) });
+    const late = s.sendInput(watchInput());
+    s.setSession(transportScheduling([7]), fakeSession());
+    expect(useStore.getState().orders).toEqual([]);
+    answer(3200);
+    await late;
+    expect(useStore.getState().orders).toEqual([]);
+    await useStore.getState().sendInput(watchInput());
+    expect(useStore.getState().orders.map((o) => [o.id, o.tick])).toEqual([[last + 2, 7]]);
+  });
+
+  test('a branch says how many orders it discards: those scheduled after it, never one refused or one not yet scheduled (C12; notes §4.1)', async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(3000), 100);
+    useStore.setState({ transport: transportScheduling([2001, 2501, new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 1001, 1000]), session: fakeSession() });
+    for (let i = 0; i < 5; i++) await s.sendInput(watchInput());
+    // One more on its way: the worker branches before it answers.
+    useStore.setState({ transport: transportWith(() => new Promise<number>(() => {})) });
+    void s.sendInput(watchInput());
+    applyBranch([], 1500);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+02:30; the earlier future is discarded, with 2 orders');
+    expect(useStore.getState().orders.map((o) => o.tick)).toEqual([null, 1001, 1000, null]);
+    // One, said as one. An order scheduled for the branch's own tick stays: the branch keeps that tick's events (as pending).
+    applyBranch([], 1000);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    expect([useStore.getState().orders.map((o) => o.tick), useStore.getState().pending.map((p) => p.tick)]).toEqual([
+      [null, 1000, null],
+      [1000, null],
+    ]);
+    applyBranch([], 500);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+00:50; the earlier future is discarded, with 1 order');
+    // None: the notice says nothing of orders.
+    applyBranch([], 400);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+00:40; the earlier future is discarded');
+    expect(useStore.getState().orders.map((o) => o.tick)).toEqual([null, null]);
   });
 
   test('drawing a watch area switches to the map; a new session drops the drawing and the pending inputs', async () => {

@@ -134,3 +134,5 @@ export function InfoIcon() {
 export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /><path d="M6.75 14h2.5" /></>);
 /** Acknowledge: a check. */
 export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);
+/** Orders: a page of lines (design §4.10; C15). */
+export const OrdersIcon = stroked(<><rect x="3" y="2.5" width="10" height="11" rx="1" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" /></>);

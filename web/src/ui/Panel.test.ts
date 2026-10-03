@@ -45,7 +45,7 @@ describe("the panel's caption", () => {
   });
 
   test('every slot panel has a title, and its rail button is found by data-panel, never by its label (the Alerts button reads "Alerts: 2 unacknowledged")', () => {
-    expect(Object.keys(TITLES).sort()).toEqual(['alerts', 'areas', 'drones', 'tracks']);
+    expect(Object.keys(TITLES).sort()).toEqual(['alerts', 'areas', 'drones', 'orders', 'tracks']);
     expect(railButtonOf('alerts')).toBe('.tool-rail button[data-panel="alerts"]');
   });
 });
