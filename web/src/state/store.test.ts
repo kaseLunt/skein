@@ -528,7 +528,7 @@ describe('the store', () => {
     expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
   });
 
-  test('acknowledgments survive seeks; a branch clears those whose onset lies after it; acknowledging twice changes nothing (notes §3.2)', () => {
+  test('acknowledgments survive seeks; a branch clears those annunciated after it, by the tick each key names; acknowledging twice changes nothing (notes §3.2)', () => {
     onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
     const s = useStore.getState();
     // Each key names the annunciation it acknowledges, and the store keeps that tick for a branch's rule.
@@ -553,6 +553,10 @@ describe('the store', () => {
     const kept = useStore.getState().acks;
     s.resetEvents([], 200);
     expect(useStore.getState().acks).toBe(kept);
+    // A branch one tick before it drops it, the only one after the branch (re-review m-5).
+    s.resetEvents([], 199);
+    expect([...useStore.getState().acks.keys()]).toEqual([]);
+    s.ackAlert('custody:39:100@200');
     s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
     expect(useStore.getState().acks.size).toBe(0);
   });

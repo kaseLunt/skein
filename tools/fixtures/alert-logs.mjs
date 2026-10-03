@@ -3,6 +3,8 @@
 // committed as web/src/ui/fixtures/alert-logs.json, so they come from the engine rather than by hand:
 // - a custody world: Valley Watch, seed 1, its events for T008, T009 and T010 from tick 2,450 to 3,315, Custody events
 //   aside (each event naming one of those numbers, or retiring one);
+// - an entry annunciated four times: Valley Watch, seed 2, T013's events from tick 3,880 to 4,619, Custody events aside
+//   (its staleness reopens three times; Task 6 re-review m-1);
 // - a patrol world: Test Ridges, seed 1, the whole log.
 // They pin the derivation, never the engine: if the engine's events change, `--check` fails and the file is regenerated
 // (and the tests' expectations reread). Build the Node package first (`bash tools/parity/parity.sh` does).
@@ -42,10 +44,14 @@ const names = (e, numbers) => {
   return [k.number, k.retired].some((n) => numbers.includes(n));
 };
 
+/** An excerpt's events: those from `from` to `to` naming one of its `numbers`, Custody events aside. */
+const excerpt = (x) =>
+  events(x.scenario, x.seed, x.to + 1).filter((e) => e.tick >= x.from && e.tick <= x.to && !('Custody' in e.kind) && names(e, x.numbers));
+
 const custody = { scenario: 'scenarios/valley-watch.json', seed: 1, from: 2450, to: 3315, numbers: [8, 9, 10] };
-const custodyEvents = events(custody.scenario, custody.seed, custody.to + 1).filter(
-  (e) => e.tick >= custody.from && e.tick <= custody.to && !('Custody' in e.kind) && names(e, custody.numbers),
-);
+const custodyEvents = excerpt(custody);
+const reopens = { scenario: 'scenarios/valley-watch.json', seed: 2, from: 3880, to: 4619, numbers: [13] };
+const reopensEvents = excerpt(reopens);
 const patrol = { scenario: 'scenarios/test-ridges.json', seed: 1 };
 const patrolEvents = events(patrol.scenario, patrol.seed);
 
@@ -63,6 +69,7 @@ const text = [
   '{',
   `  "generator": "node tools/fixtures/alert-logs.mjs",`,
   `  "custody": ${block(custody, custodyEvents)},`,
+  `  "reopens": ${block(reopens, reopensEvents)},`,
   `  "patrol": ${block(patrol, patrolEvents)}`,
   '}',
   '',
@@ -79,8 +86,8 @@ if (process.argv.includes('--check')) {
     console.error(`${OUT} is out of date: run node tools/fixtures/alert-logs.mjs`);
     process.exit(1);
   }
-  console.log(`${OUT}: up to date (${custodyEvents.length} + ${patrolEvents.length} events)`);
+  console.log(`${OUT}: up to date (${custodyEvents.length} + ${reopensEvents.length} + ${patrolEvents.length} events)`);
 } else {
   writeFileSync(OUT, text);
-  console.log(`wrote ${OUT} (${custodyEvents.length} + ${patrolEvents.length} events)`);
+  console.log(`wrote ${OUT} (${custodyEvents.length} + ${reopensEvents.length} + ${patrolEvents.length} events)`);
 }

@@ -401,10 +401,11 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   resetEvents: (events, tick) => {
-    // A new future can make an acknowledged key mean another event: those annunciated after the branch go. The same map
-    // when nothing goes, so a branch draws nothing for it.
+    // A new future can make an acknowledged key mean another event: those annunciated after the branch go, by one rule.
+    // The same map when nothing goes, so a branch draws nothing for it.
     const acks = get().acks;
-    const kept = [...acks].some(([, at]) => at > tick) ? new Map([...acks].filter(([, at]) => at <= tick)) : acks;
+    const left = new Map([...acks].filter(([, at]) => at <= tick));
+    const kept = left.size === acks.size ? acks : left;
     // The branch discards the inputs scheduled after it with the rest of that future; the input
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick), acks: kept });

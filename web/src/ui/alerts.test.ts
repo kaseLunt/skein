@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { useStore } from '../state/store';
 import type { DropNeighbor, SessionInfo, SimEvent, SimEventKind, TerrainHeader } from '../transport/types';
-import { type AlertView, ackTick, alertLog, alertsAt, alertsNow, custodyAt, custodyOpenAt, custodySince, forEachLostMark, lostCrossed } from './alerts';
+import { type AlertView, type ExternalEntry, ackTick, alertLog, alertsAt, alertsNow, custodyAt, custodyOpenAt, custodySince, forEachLostMark, lostCrossed } from './alerts';
 
 const T = { origin: 1, seq: 9 };
 const ev = (tick: number, kind: SimEventKind): SimEvent => ({ tick, kind });
@@ -102,6 +102,24 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
     expect([at(cleared, 899).active.length, at(cleared, 900).active.length, at(cleared, 900).earlier.length]).toEqual([1, 0, 1]);
   });
 
+  test('the annunciation an entry shows is its latest by the tick read: onset, fall, reopen, fall again, each a new key (re-review m-1)', () => {
+    // Short from 100 (open at 200), unheld at 250, met at 300, unheld again at 400 (a reopen), short at 450, unheld at 470.
+    const log = [short(100, 39, 1), short(250, 39, 0), met(300, 39), short(400, 39, 0), short(450, 39, 1), short(470, 39, 0)];
+    const read = (tick: number) => {
+      const e = at(log, tick).active[0];
+      return [tick, e.annunciated, e.count, e.state, e.ackKey];
+    };
+    expect([200, 249, 250, 350, 400, 469, 470].map(read)).toEqual([
+      [200, 200, 1, 'active', 'custody:39:100@200'],
+      [249, 200, 1, 'active', 'custody:39:100@200'],
+      [250, 250, 2, 'active', 'custody:39:100@250'],
+      [350, 250, 2, 'cleared', 'custody:39:100@250'],
+      [400, 400, 3, 'active', 'custody:39:100@400'],
+      [469, 400, 3, 'active', 'custody:39:100@400'],
+      [470, 470, 4, 'active', 'custody:39:100@470'],
+    ]);
+  });
+
   test('a drop ends its number’s entries; a lost track holds until acknowledged; a likely duplicate is info, never counted', () => {
     const log = [ev(90, { Custody: { drone: 37, track: T, from: null, number: 41 } }), short(100, 41, 0), drop(400, 41)];
     const v = at(log, 400);
@@ -173,6 +191,10 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
 
   test("an acknowledgment key names its annunciation's tick; one that names none is dropped by the next branch (`ackTick`)", () => {
     expect([ackTick('stale:10:2545@2701'), ackTick('silent:2:3480@3480'), ackTick('lost:41:400'), ackTick('lost:41:400@'), ackTick('x@1.5')]).toEqual([2701, 3480, Infinity, Infinity, Infinity]);
+    // The tick follows the last `@`, so a key from outside the log may hold `@` itself (S7).
+    expect([ackTick('a@b@5'), ackTick('comms:a@b:3480@3480'), ackTick('x@0'), ackTick('x@007')]).toEqual([5, 3480, 0, 7]);
+    // Only an unsigned decimal integer names a tick: no space, sign, hex, exponent or fraction (re-review m-4).
+    expect(['x@ ', 'x@  ', 'x@-5', 'x@+7', 'x@0x10', 'x@1e3', 'x@3480 ', 'x@ 3480', 'x@3.0'].map(ackTick)).toEqual(Array.from({ length: 9 }, () => Infinity));
   });
 
   test('the episodes are read afresh at another rate: the on-delay is in seconds (review m-7)', () => {
@@ -223,11 +245,16 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
     const [a, b] = [{ origin: 1, seq: 1 }, { origin: 2, seq: 2 }];
     const log = [ev(10, { TrackConfirmed: { track: a, number: 3 } }), ev(20, { CustodyShort: { track: a, number: 3, held: 0, slots: 1 } }), ev(300, { TrackRenamed: { old: a, new: b, number: 3, retired: null } })];
     expect([at(log, 250, new Map(), 12_000, true).active[0].name, at(log, 310, new Map(), 12_000, true).active[0].name, at(log, 310).active[0].name]).toEqual(['D1·#1', 'D2·#2', 'T003']);
+    // On the rename tick itself the rename is history: the survivor; a tick before, the old identity (re-review m-3).
+    expect([at(log, 299, new Map(), 12_000, true).active[0].name, at(log, 300, new Map(), 12_000, true).active[0].name]).toEqual(['D1·#1', 'D2·#2']);
+    // A rename within one origin, (1, 1) to (1, 2), as Test Ridges' merges are: the survivor's own sequence.
+    const same = [...log.slice(0, 2), ev(300, { TrackRenamed: { old: a, new: { origin: 1, seq: 2 }, number: 3, retired: null } })];
+    expect(at(same, 310, new Map(), 12_000, true).active[0].name).toBe('D1·#2');
   });
 });
 
 /** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (`--check` says whether they are current). */
-const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as { custody: { events: SimEvent[] }; patrol: { events: SimEvent[] } };
+const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', import.meta.url), 'utf8')) as Record<'custody' | 'reopens' | 'patrol', { events: SimEvent[] }>;
 
 /*
  * A custody world's real log, for contrast (Task 1 review n-3): Valley Watch, seed 1, its events for T008, T009 and T010
@@ -273,10 +300,52 @@ describe("a custody world's real log: the on-delay keeps a track unheld only bri
     expect(at(first, 2710, new Map(useStore.getState().acks)).active[0].state).toBe('acknowledged');
     // A seek back to 2,650 and an input there: the branch discards the reopen it acknowledged.
     useStore.getState().resetEvents(past, 2650);
-    // The new future: T010 goes stale again at 2,730, an annunciation the operator never saw.
-    const second = [...past, ev(2730, { TrackStale: { track: { origin: 1, seq: 22 }, number: 10 } })];
-    const v = at(second, 2740, new Map(useStore.getState().acks));
-    expect([v.active[0].key, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:10:2545', 2, 'active', true, 1]);
+    // The new future goes stale again at 2,701, the very tick: the same key, `stale:10:2545@2701`, for an annunciation the
+    // operator never saw. Only the branch rule tells them apart (re-review m-5).
+    const second = [...past, ev(2701, { TrackStale: { track: { origin: 1, seq: 22 }, number: 10 } })];
+    const v = at(second, 2710, new Map(useStore.getState().acks));
+    expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:10:2545@2701', 2, 'active', true, 1]);
+  });
+});
+
+/*
+ * An entry annunciated four times, from the real log (re-review m-1): Valley Watch, seed 2, T013's events from 3,880 to
+ * 4,619 (Custody events aside). Its staleness opens at 3,982 and reopens at 4,139, 4,303 and 4,463, each within 30 s of the
+ * measurement before; and one of its custody spells, from 4,514, outlasts the on-delay.
+ */
+const REOPENS: SimEvent[] = LOGS.reopens.events;
+
+describe("an entry annunciated four times, from the real log: each reopen is a new annunciation (re-review m-1)", () => {
+  const stale = (tick: number, acks = new Map<string, number>()) => at(REOPENS, tick, acks).active.find((e) => e.cause === 'stale')!;
+
+  test('the key names the latest annunciation by the tick read', () => {
+    expect([3982, 4138, 4139, 4302, 4303, 4462, 4463].map((t) => [t, stale(t).ackKey, stale(t).count, stale(t).state])).toEqual([
+      [3982, 'stale:13:3982@3982', 1, 'active'],
+      [4138, 'stale:13:3982@3982', 1, 'cleared'],
+      [4139, 'stale:13:3982@4139', 2, 'active'],
+      [4302, 'stale:13:3982@4139', 2, 'cleared'],
+      [4303, 'stale:13:3982@4303', 3, 'active'],
+      [4462, 'stale:13:3982@4303', 3, 'cleared'],
+      [4463, 'stale:13:3982@4463', 4, 'active'],
+    ]);
+  });
+
+  test('the ×2 acknowledged, the ×3 arrives unacknowledged and counted (I-1 for a third annunciation)', () => {
+    const acks = new Map([['stale:13:3982@4139', 4139]]);
+    expect([stale(4150, acks).state, at(REOPENS, 4150, acks).count]).toEqual(['acknowledged', 0]);
+    expect([stale(4310, acks).state, stale(4310, acks).counted, at(REOPENS, 4310, acks).count]).toEqual(['active', true, 1]);
+  });
+
+  test('the custody spell from 4,514 outlasts the on-delay: an entry from 4,614, cleared at 4,619; the shorter ones never open', () => {
+    const custody = (tick: number) => at(REOPENS, tick).active.filter((e) => e.cause === 'custody').map((e) => [e.key, e.state, e.annunciated]);
+    expect([custody(4613), custody(4614), custody(4619)]).toEqual([[], [['custody:13:4514', 'active', 4614]], [['custody:13:4514', 'cleared', 4614]]]);
+    expect(alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'custody').map((e) => [e.key, e.void])).toEqual([
+      ['custody:13:3880', true],
+      ['custody:13:4033', true],
+      ['custody:13:4190', true],
+      ['custody:13:4354', true],
+      ['custody:13:4514', false],
+    ]);
   });
 });
 
@@ -347,7 +416,32 @@ describe("the queue now: `alertsNow` reads the log at the landed tick, in the op
     expect(alertsNow({ ...base, coordFormat: 'latlon' }).active[0].message).toMatch(/last measured [\d.]+° N [\d.]+° W at T\+00:10$/);
   });
 
+  test('each input of its memo, changed alone, reads the queue afresh, whatever was read before (re-review m-2)', () => {
+    type Now = Parameters<typeof alertsNow>[0];
+    const names = (v: AlertView) => v.active.map((e) => e.name);
+    /** The Picture view of `base`, then the one with `patch` alone changed (or `extra` alone given). */
+    const afresh = (patch: Partial<Now>, extra?: readonly ExternalEntry[]) => {
+      const before = alertsNow(base);
+      expect(names(before)).toEqual(['T041']);
+      const after = alertsNow({ ...base, ...patch }, extra);
+      expect(after).not.toBe(before);
+      return after;
+    };
+    // Paused, View as changes the lens alone: no station number may come back from the memo.
+    expect(names(afresh({ lens: 'view' }))).toEqual(['D1·#9']);
+    expect(names(afresh({ landed: 399 }))).toEqual([]);
+    // A new log at the same landed tick (a branch's, or another loss logged at it).
+    expect(names(afresh({ events: [drop(400, 41), drop(400, 43)] }))).toEqual(['T041', 'T043']);
+    expect(names(afresh({ session: null }))).toEqual([]);
+    expect(afresh({ acks: new Map([['lost:41:400@400', 400]]) }).count).toBe(0);
+    expect(afresh({ coordFormat: 'latlon' }).active[0].message).toMatch(/° N /);
+    // M2a's entries from outside the log (S7).
+    const extra = [{ key: 'silent:2:390', level: 'attention' as const, onset: 390, name: 'D2, D3', message: 'out of contact for 0:01 · 2 drones', go: null, holding: true }];
+    expect(names(afresh({}, extra))).toEqual(['T041', 'D2, D3']);
+  });
+
   test('under View as the same entries and count, named by identity: no station number (the Lenses constraint)', () => {
+    expect(alertsNow(base).active[0].name).toBe('T041');
     const view = alertsNow({ ...base, lens: 'view' });
     expect([view.count, view.active.map((e) => e.name)]).toEqual([1, ['D1·#9']]);
     expect(JSON.stringify(view)).not.toMatch(/\bT\d{3}\b/);

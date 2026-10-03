@@ -23,6 +23,34 @@
       {"tick":3315,"kind":{"CustodyMet":{"track":{"origin":27,"seq":1},"number":8}}}
     ]
   },
+  "reopens": {
+    "scenario": "scenarios/valley-watch.json",
+    "seed": 2,
+    "from": 3880,
+    "to": 4619,
+    "numbers": [13],
+    "events": [
+      {"tick":3880,"kind":{"TrackConfirmed":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":3880,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":3886,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":3982,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4033,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4040,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4041,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4139,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4190,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4205,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4208,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4303,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4354,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4365,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4368,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4463,"kind":{"TrackStale":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4514,"kind":{"CustodyShort":{"track":{"origin":16,"seq":5},"number":13,"held":0,"slots":1}}},
+      {"tick":4619,"kind":{"CustodyMet":{"track":{"origin":16,"seq":5},"number":13}}},
+      {"tick":4619,"kind":{"TrackFresh":{"track":{"origin":16,"seq":5},"number":13}}}
+    ]
+  },
   "patrol": {
     "scenario": "scenarios/test-ridges.json",
     "seed": 1,

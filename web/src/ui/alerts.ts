@@ -342,7 +342,8 @@ function completeEpisode(duration: number): Episode {
  * its number has then, the survivor after a rename); a guard's drone; the run.
  */
 function nameOf(log: AlertLog, ep: Episode, own: boolean, tick: number): string {
-  // Every episode of a track carries the identity its first event named; a guard's and the run's carry none.
+  // A track's entry: the identity its number has at `tick`, else the one the event that began it named. A guard's and the
+  // run's name no track.
   if (ep.track !== null) return lensName(own)(identityAt(log, ep.number, tick) ?? ep.track, ep.number);
   return ep.drone > 0 ? `D${ep.drone}` : 'Run';
 }
@@ -457,13 +458,14 @@ export function alertsAt(input: AlertInput): AlertView {
 
 /**
  * The tick an acknowledgment key names (`AlertEntry.ackKey`, `key@annunciated`), which the store keeps for a branch's rule
- * (`resetEvents`). A key that names none reads as never annunciated before any branch, so the next branch drops it rather
- * than carry it into another future.
+ * (`resetEvents`): the unsigned decimal integer after its last `@`, so a key from outside the log may hold `@` itself (S7).
+ * A key that names none (no `@`, or anything else after it: empty, a space, a sign, hex, an exponent, a fraction) reads as
+ * never annunciated before any branch, so the next branch drops it rather than carry it into another future.
  */
 export function ackTick(ackKey: string): number {
   const at = ackKey.lastIndexOf('@');
-  const tick = at < 0 ? NaN : Number(ackKey.slice(at + 1));
-  return Number.isInteger(tick) && at < ackKey.length - 1 ? tick : Infinity;
+  const digits = at < 0 ? '' : ackKey.slice(at + 1);
+  return /^\d+$/.test(digits) ? Number(digits) : Infinity;
 }
 
 /** Whether a span of `ep` covers `tick` while its number lives. Allocates nothing. */
