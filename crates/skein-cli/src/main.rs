@@ -2,8 +2,8 @@ use skein_cli::coverage::reach_margin_db;
 use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    check_mast, coverage_map, custody_series, custody_svg, digest_stream, handoff, load_bundle,
-    read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
+    check_mast, coverage_map, custody_series, custody_svg, digest_stream, export_run, handoff,
+    load_bundle, read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -26,6 +26,7 @@ commands:
   check-mast    --scenario FILE --seeds N
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
+  export-run    --scenario FILE --seed N --out FILE [--every K] [--ticks N] [ARM]
   gen-test-tile --out DIR
   web-fixtures  --out DIR
   help
@@ -318,6 +319,33 @@ fn cli(args: &[String]) -> Result<(), CliError> {
             let bundle = load_bundle(Path::new(flags.required("scenario")?))?;
             let map = coverage_map(&bundle, cells, reach_margin_db(&bundle.scenario.radio));
             emit(to_json(&map), Some(out))
+        }
+        "export-run" => {
+            flags.accept(
+                command,
+                &[
+                    &["scenario", "seed", "out", "every", "ticks"][..],
+                    &ARM_FLAGS,
+                ]
+                .concat(),
+            )?;
+            // Refused before the scenario is read, so a typo costs no run.
+            let out = flags.required("out")?;
+            let every = flags.number("every", 1u64)?;
+            if every == 0 {
+                return Err(CliError("--every must be at least 1".into()));
+            }
+            let arm = arm(&flags)?;
+            let bundle = arm_bundle(&flags, &arm)?;
+            let seed = flags.number("seed", 1u64)?;
+            let ticks = flags.number("ticks", bundle.duration_ticks())?;
+            let scenario = Path::new(flags.required("scenario")?);
+            let end = export_run(bundle, scenario, seed, ticks, every, &arm, Path::new(out))?;
+            println!(
+                "wrote {out}: {} tick records to tick {}, final digest {}",
+                end.records, end.last_tick, end.final_digest
+            );
+            Ok(())
         }
         "gen-test-tile" => {
             flags.accept(command, &["out"])?;
@@ -711,6 +739,76 @@ mod tests {
         assert!(
             err.0.starts_with("unknown flag --min for check-mast"),
             "{err}"
+        );
+    }
+
+    #[test]
+    fn export_run_writes_the_arm_and_refuses_every_0_an_unknown_flag_and_a_missing_out() {
+        let err = |list: &[&str]| cli(&args(list)).unwrap_err().0;
+        // Each refused before the scenario is read: there is none.
+        let base = [
+            "export-run",
+            "--scenario",
+            "none.json",
+            "--out",
+            "run.jsonl",
+        ];
+        assert!(err(&base[..3]).starts_with("missing --out"));
+        assert_eq!(
+            err(&[&base[..], &["--every", "0"]].concat()),
+            "--every must be at least 1"
+        );
+        assert_eq!(
+            err(&[&base[..], &["--every", "x"]].concat()),
+            "--every: not a number: x"
+        );
+        assert!(
+            err(&[&base[..], &["--seeds", "2"]].concat())
+                .starts_with("unknown flag --seeds for export-run")
+        );
+        assert!(
+            err(&base).starts_with("none.json: "),
+            "only then is the scenario read"
+        );
+        // Crossing for 20 ticks, a record every 10, on its radio arm: the header names the arm. A cadence
+        // longer than the run is refused.
+        let dir = World::new("skein-cli-export-run");
+        let (scenario, out) = (dir.join("crossing.json"), dir.join("run.jsonl"));
+        let (scenario, out) = (scenario.to_str().unwrap(), out.to_str().unwrap());
+        let export = |extra: &[&str]| {
+            let base = ["export-run", "--scenario", scenario, "--out", out];
+            cli(&args(&[&base[..], &["--ticks", "20"], extra].concat()))
+        };
+        export(&["--every", "10", "--channel", "radio", "--seed", "3"]).unwrap();
+        let text = std::fs::read_to_string(out).unwrap();
+        let lines: Vec<serde_json::Value> = (text.lines())
+            .map(|l| serde_json::from_str(l).unwrap())
+            .collect();
+        let header = &lines[0];
+        assert_eq!(
+            (
+                &header["scenario"]["file"],
+                &header["arm"],
+                &header["channel"],
+                &header["seed"],
+                &header["ticks"],
+                &header["every"]
+            ),
+            (
+                &"crossing.json".into(),
+                &"radio".into(),
+                &"radio".into(),
+                &3.into(),
+                &20.into(),
+                &10.into()
+            )
+        );
+        let ticks: Vec<&serde_json::Value> = lines[1..3].iter().map(|r| &r["tick"]).collect();
+        assert_eq!(ticks, [10, 20]);
+        assert_eq!((lines.len(), &lines[3]["records"]), (4, &2.into()));
+        assert_eq!(
+            export(&["--every", "21"]).unwrap_err().0,
+            format!("{out}: an export every 21 ticks of a 20-tick run would hold no tick record")
         );
     }
 
