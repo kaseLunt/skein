@@ -28,11 +28,9 @@ ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 OUT = os.path.join(ROOT, "target", "far-valleys-search")
 BIN = os.path.join(ROOT, "target", "release", "skein.exe" if os.name == "nt" else "skein")
 BASE = os.path.join(ROOT, "scenarios", "far-valleys.json")
-# The default radio's figures the readings need (M2 3.3; `RadioParams::default`): the base scenario sets no radio, so
-# the map's margin is this hysteresis, and the -h reading raises this transmit power.
-H_DB = 2.0
-DRONE_TX_DBM = 27.0
-SITES = [(5115, 5115), (2558, 2558), (5115, 2558), (7673, 2558), (2558, 5115), (7673, 5115), (2558, 7673),
+# Everything the readings need from the radio, the fleet and the tile comes from each map's own JSON: `margin_db` (h),
+# `drone_tx_dbm`, `search_agl`, `cell_m`, `cols` and `rows`. What follows is the plan's search (Task 2, Step 3).
+SITES =[(5115, 5115), (2558, 2558), (5115, 2558), (7673, 2558), (2558, 5115), (7673, 5115), (2558, 7673),
          (5115, 7673), (7673, 7673)]
 LOW = {"search_agl": 150, "observation_agl": [150, 150, 150]}
 FAR_M, NEAR_M, STEP_M, LAUNCH_M, COMBOS = 1600, 2000, 200, 1500.0, 6
@@ -40,8 +38,7 @@ FAR_M, NEAR_M, STEP_M, LAUNCH_M, COMBOS = 1600, 2000, 200, 1500.0, 6
 
 def base():
     s = json.load(open(BASE, encoding="utf-8"))
-    assert "radio" not in s and "drone" not in s, "the readings assume the default radio and fleet"
-    rel = os.path.relpath(os.path.join(ROOT, "scenarios"), OUT).replace(os.sep, "/")
+    rel =os.path.relpath(os.path.join(ROOT, "scenarios"), OUT).replace(os.sep, "/")
     s["terrain"], s["roads"] = f"{rel}/{s['terrain']}", f"{rel}/{s['roads']}"
     return s
 
@@ -61,10 +58,14 @@ def coverage(tag, s, cells=False):
 
 
 def both(tag, s):
-    """The map as written (+h) and at the shadow side (-h)."""
+    """The map as written (+h) and at the shadow side (-h): the drones' transmit power raised by 2h, h unchanged."""
+    written = coverage(tag, s)
+    h, tx = written["margin_db"], written["drone_tx_dbm"]
     shadow = json.loads(json.dumps(s))
-    shadow["radio"] = {"drone_tx_dbm": DRONE_TX_DBM + 2 * H_DB}
-    return coverage(tag, s), coverage(tag + "-shadow", shadow)
+    shadow["radio"] = {**shadow.get("radio", {}), "drone_tx_dbm": tx + 2 * h}
+    read = coverage(tag + "-shadow", shadow)
+    assert (read["margin_db"], read["drone_tx_dbm"]) == (h, tx + 2 * h), (tag, read["margin_db"], read["drone_tx_dbm"])
+    return written, read
 
 
 def site(gs, low):
@@ -105,23 +106,26 @@ def to_rect(x, y, r):
     return (dx * dx + dy * dy) ** 0.5
 
 
-def squares(ok, side, cols):
+def squares(ok, side, m):
+    """The squares of `side` m, corners on the `STEP_M` grid, over the map's whole cells, every cell `ok`, crossed by a
+    road."""
+    cell, cols, rows = int(m["cell_m"]), m["cols"], m["rows"]
     out = []
-    for y0 in range(0, 10231 - side, STEP_M):
-        for x0 in range(0, 10231 - side, STEP_M):
+    for y0 in range(0, rows * cell - side + 1, STEP_M):
+        for x0 in range(0, cols * cell - side + 1, STEP_M):
             r = (x0, y0, x0 + side, y0 + side)
-            cs = [row * cols + c for row in range(y0 // 100, r[3] // 100) for c in range(x0 // 100, r[2] // 100)]
+            cs = [row * cols + c for row in range(y0 // cell, r[3] // cell) for c in range(x0 // cell, r[2] // cell)]
             if all(ok[k] for k in cs) and roads_in(r):
                 out.append(r)
     return out
 
 
-def launch(m, r, agl, h):
-    """R6: the best cell within 1.5 km of `r` whose 2 m link closes with `h` to spare at the search altitude."""
-    layer = next(l for l in m["layers"] if l["agl_m"] == agl)
-    cols, best = m["cols"], None
+def launch(m, r):
+    """R6: the best cell within 1.5 km of `r` whose 2 m link closes with the map's margin at its search altitude."""
+    layer = next(l for l in m["layers"] if l["agl_m"] == m["search_agl"])
+    cell, cols, h, best = int(m["cell_m"]), m["cols"], m["margin_db"], None
     for k, v in enumerate(layer["base_db"]):
-        x, y = (k % cols) * 100 + 50, (k // cols) * 100 + 50
+        x, y = (k % cols) * cell + cell // 2, (k // cols) * cell + cell // 2
         d = to_rect(x, y, r)
         if v >= h and 0 < d <= LAUNCH_M and (best is None or v > best[2]):
             best = (x, y, v, round(d))
@@ -147,13 +151,12 @@ def search(gs, low):
     tag = f"site-{gs[0]}-{gs[1]}" + ("-low" if low else "")
     m = coverage(tag + "-cells", site(gs, low), cells=True)
     alts = [l["agl_m"] for l in m["layers"]]
-    n = m["cols"] * m["rows"]
-    gain = [all(l["base_db"][k] < H_DB <= l["mast_db"][k] for l in m["layers"]) for k in range(n)]
-    heard = [all(l["base_db"][k] >= H_DB for l in m["layers"]) for k in range(n)]
-    agl = LOW["search_agl"] if low else 250.0
-    fars = [(r, launch(m, r, agl, H_DB)) for r in squares(gain, FAR_M, m["cols"])]
+    n, h = m["cols"] * m["rows"], m["margin_db"]
+    gain = [all(l["base_db"][k] < h <= l["mast_db"][k] for l in m["layers"]) for k in range(n)]
+    heard = [all(l["base_db"][k] >= h for l in m["layers"]) for k in range(n)]
+    fars = [(r, launch(m, r)) for r in squares(gain, FAR_M, m)]
     fars = [f for f in fars if f[1]]
-    nears = squares(heard, NEAR_M, m["cols"])
+    nears = squares(heard, NEAR_M, m)
     layers = ", ".join(f"{l['agl_m']:.0f} m {100 * l['base_share']:.1f} -> {100 * l['mast_share']:.1f} %" for l in m["layers"])
     print(f"\n== {'F1' if gs == (5115, 5115) else 'F2'} site {gs}, {'fleet at 150 m' if low else 'fleet as written'}: {layers}")
     print(f"   cells closed only after the mast at every altitude {sum(gain)}, closed at 2 m at every altitude "

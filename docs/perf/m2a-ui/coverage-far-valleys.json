@@ -8,6 +8,9 @@
     2.0,
     90.0
   ],
+  "margin_db": 2.0,
+  "search_agl": 250.0,
+  "drone_tx_dbm": 27.0,
   "cell_m": 100.0,
   "cols": 102,
   "rows": 102,

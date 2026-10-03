@@ -13,7 +13,9 @@ pub const COVERAGE_CELL_M: f64 = 100.0;
 pub const PAIR_STEP_M: f64 = 200.0;
 
 /// The margin, dB, by which a link must clear its budget to count as closed in the design: the radio's own hysteresis
-/// (§3.4, `RadioParams::hysteresis_db`, 2 dB by default), so a closed link does not toggle with its refresh.
+/// (§3.4, `RadioParams::hysteresis_db`, 2 dB by default), so a closed link does not toggle with its refresh. That
+/// reads reach; a shadow or no-bridge claim is read at −h instead, because a link in [−h, +h) stays up once it is up
+/// (docs/perf/m2a-ui/far-valleys-design.md, "Why one margin cannot serve the whole rule").
 pub fn reach_margin_db(r: &RadioParams) -> f64 {
     r.hysteresis_db
 }
@@ -24,6 +26,12 @@ pub struct CoverageMap {
     pub station: Vec2,
     /// The station's antenna before and after the mast, m above the ground.
     pub antenna_m: [f64; 2],
+    /// The margin, dB, a link had to clear to count as closed in this map (the command passes `reach_margin_db`).
+    pub margin_db: f64,
+    /// The drones' search altitude, m AGL, and their transmit power, dBm, from which both drone budgets the map reads
+    /// start (drone to station, `l_max_db(1, GROUND_STATION)`, and drone to drone, `l_max_db(1, 2)`).
+    pub search_agl: f64,
+    pub drone_tx_dbm: f64,
     pub cell_m: f64,
     pub cols: u32,
     pub rows: u32,
@@ -58,7 +66,8 @@ pub struct AreaReach {
 }
 
 /// Drone-to-drone links between two areas at one altitude: the share of lattice pairs whose two-way
-/// link closes (the map's margin to spare).
+/// link closes (the map's margin to spare). A no-bridge claim reads it at −h, not +h: a pair in [−h, +h) stays linked
+/// once it is up (docs/perf/m2a-ui/far-valleys-design.md).
 #[derive(Debug, Serialize)]
 pub struct AreaPair {
     pub a: String,
@@ -211,6 +220,9 @@ pub fn coverage_map(b: &ScenarioBundle, cells: bool, margin_db: f64) -> Coverage
         scenario: sc.name.clone(),
         station: sc.ground_station,
         antenna_m: [base, mast],
+        margin_db,
+        search_agl: sc.drone.search_agl,
+        drone_tx_dbm: r.drone_tx_dbm,
         cell_m: COVERAGE_CELL_M,
         cols,
         rows,
@@ -385,6 +397,43 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_map_reads_the_scenarios_mast_and_says_what_it_read() {
+        // One altitude (200 m) to keep the debug build quick; a 60 m mast and a 28 dBm drone radio, read at 1.25 dB.
+        let mut b = valley_watch(Vec::new());
+        b.scenario.drone.search_agl = 200.0;
+        b.scenario.drone.observation_agl = [200.0; 3];
+        b.scenario.radio.drone_tx_dbm = 28.0;
+        b.scenario.mast = Some(skein_engine::scenario::MastSpec {
+            height_m: 60.0,
+            up_at_s: 0.0,
+        });
+        let m = coverage_map(&b, false, 1.25);
+        assert_eq!(
+            (m.antenna_m, m.margin_db, m.search_agl, m.drone_tx_dbm),
+            ([2.0, 60.0], 1.25, 200.0, 28.0)
+        );
+        assert_eq!(
+            m.layers.iter().map(|l| l.agl_m).collect::<Vec<_>>(),
+            [200.0]
+        );
+        // With no mast the station keeps its 2 m antenna: the "after" layer is the "before" one, and nothing is gained.
+        b.scenario.mast = None;
+        let none = coverage_map(&b, false, 1.25);
+        assert_eq!(none.antenna_m, [2.0, 2.0]);
+        assert!(
+            none.layers
+                .iter()
+                .all(|l| l.mast_share == l.base_share && l.gain_share == 0.0 && l.base_share > 0.0),
+            "{:?}",
+            none.layers
+        );
+        assert!(
+            m.layers[0].mast_share > none.layers[0].mast_share,
+            "a 60 m mast reaches farther than 2 m"
+        );
+    }
+
     /// Far Valleys (OD38: M2 §3.3's sparse team, the design's F3), designed from this map:
     /// docs/perf/m2a-ui/far-valleys-design.md.
     fn far_valleys() -> ScenarioBundle {
@@ -424,6 +473,44 @@ mod tests {
                 "{l:?}"
             );
         }
+        // The committed summary (docs/perf/m2a-ui/coverage-far-valleys.json) is this map: its margin, and its shares
+        // within rounding.
+        let committed: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string("../../docs/perf/m2a-ui/coverage-far-valleys.json").unwrap(),
+        )
+        .unwrap();
+        assert_eq!(committed["margin_db"].as_f64(), Some(h));
+        let shares = |rows: &serde_json::Value, keys: &[&str]| -> Vec<f64> {
+            let rows = rows.as_array().unwrap();
+            rows.iter()
+                .flat_map(|row| keys.iter().map(|k| row[*k].as_f64().unwrap()))
+                .collect()
+        };
+        let computed = serde_json::to_value(&m).unwrap();
+        for (part, keys) in [
+            (
+                "layers",
+                &["agl_m", "base_share", "mast_share", "gain_share"][..],
+            ),
+            ("areas", &["agl_m", "base_share", "mast_share"][..]),
+        ] {
+            let (was, now) = (
+                shares(&committed[part], keys),
+                shares(&computed[part], keys),
+            );
+            assert!(
+                was.len() == now.len() && was.iter().zip(&now).all(|(x, y)| (x - y).abs() <= 1e-12),
+                "{part}"
+            );
+        }
+        // The record's timeline was measured on exactly this run: 960 s, the mast up at 481 s, six drones within 150 m
+        // of their launch point, six vehicles.
+        assert_eq!(
+            (sc.duration_s, sc.mast.map(|m| (m.height_m, m.up_at_s))),
+            (960.0, Some((90.0, 481.0)))
+        );
+        let g = &sc.fleet.groups()[0];
+        assert_eq!((g.count, g.launch_radius, sc.vehicles.count), (6, 150.0, 6));
         assert_eq!(sc.areas.len(), 1, "the far team's valley alone (F3)");
         let far = &sc.areas[0];
         assert_eq!(far.name, "Far valley");

@@ -601,6 +601,63 @@ mod tests {
         );
     }
 
+    /// A directory of this test process's own under the system's temporary directory, removed when dropped.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn coverage_map_writes_the_map_at_the_scenarios_own_margin_and_no_cells_unless_asked() {
+        // Far Valleys with its tiles by absolute path and a radio whose hysteresis is 3.5 dB: the command reads the map
+        // at the scenario's own margin (`reach_margin_db`), and without `--cells` writes no cell margins.
+        let dir = Scratch(
+            std::env::temp_dir().join(format!("skein-cli-coverage-{}", std::process::id())),
+        );
+        let _ = std::fs::remove_dir_all(&dir.0);
+        std::fs::create_dir_all(&dir.0).unwrap();
+        let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
+        let mut json: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(scenarios.join("far-valleys.json")).unwrap(),
+        )
+        .unwrap();
+        for key in ["terrain", "roads"] {
+            json[key] = scenarios
+                .join(json[key].as_str().unwrap())
+                .to_str()
+                .unwrap()
+                .into();
+        }
+        json["radio"] = serde_json::json!({ "hysteresis_db": 3.5 });
+        let (scenario, out) = (dir.0.join("far-valleys.json"), dir.0.join("map.json"));
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        cli(&args(&[
+            "coverage-map",
+            "--scenario",
+            scenario.to_str().unwrap(),
+            "--out",
+            out.to_str().unwrap(),
+        ]))
+        .unwrap();
+        let written: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&out).unwrap()).unwrap();
+        // The same map through the same JSON, so equal values mean equal figures.
+        let map = coverage_map(&load_bundle(&scenario).unwrap(), false, 3.5);
+        let expected: serde_json::Value = serde_json::from_str(&to_json(&map)).unwrap();
+        assert_eq!(written["margin_db"], 3.5);
+        assert_eq!(written["layers"], expected["layers"]);
+        assert_eq!(written["areas"], expected["areas"]);
+        let layers = written["layers"].as_array().unwrap();
+        assert!(
+            !layers.is_empty()
+                && layers.iter().all(|l| l["base_db"] == serde_json::json!([])
+                    && l["mast_db"] == serde_json::json!([]))
+        );
+    }
+
     #[test]
     fn rejects_a_flag_the_command_does_not_accept() {
         let err = cli(&args(&["run", "--scenario", "x.json", "--seeed", "5"])).unwrap_err();

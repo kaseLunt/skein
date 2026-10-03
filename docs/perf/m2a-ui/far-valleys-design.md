@@ -2,13 +2,15 @@
 
 Far Valleys (`scenarios/far-valleys.json`) is the M2a scene in which raising the station's 90 m mast changes contact
 (M2 §17 item 1, the M2a exit criterion). It came out of the map `skein coverage-map` measures with the model's own loss.
-This record gives the rule, every candidate the plan's search order tried and its figures, why the plan's two-team
-layout fails in the running model, and the owner's choice, OD38. Every figure below comes from one of the commands in
-the next section, named in brackets.
+This record gives the rule, the candidates the plan's search order tried and their figures, why the plan's two-team
+layout fails in the running model, and the owner's choice, OD38. R3 was measured on each site's six farthest-apart
+pairs of areas (see "Scope", below). Every figure below comes from one of the commands in the next section, named in
+brackets.
 
 ## The commands
 
-Build first with `cargo build --release -p skein-cli`. The Node package for C6 is built by `bash tools/parity/parity.sh`.
+Build first with `cargo build --release -p skein-cli`. The Node package that C4 and C6 read is built by
+`bash tools/parity/parity.sh`.
 
 | | Command | What it gives |
 |---|---|---|
@@ -43,6 +45,10 @@ radio's hysteresis h, 2 dB here. This record reads the rule two ways:
 
   A link the scratch map counts as closed at +h is one whose real margin is at least −h. The radio holds such a link
   once it is up.
+
+  C3 takes h, the drones' transmit power, their search altitude and the cell grid from each map's own JSON
+  (`margin_db`, `drone_tx_dbm`, `search_agl`, `cell_m`, `cols`, `rows`), and checks that the scratch map kept h and
+  raised the power by exactly 2h.
 
 R5 is geometry, so it reads the same both ways. R6 holds at −h whenever it holds at +h, since −h is the weaker
 threshold.
@@ -96,6 +102,10 @@ that no teammate can reach. The search order is:
 - **F2:** eight other sites.
 - **F3:** a sparse team.
 - **STOP** if none passes.
+
+**Scope.** At each site and fleet, R3 was measured on the six Far × Near pairs farthest apart (`COMBOS = 6` in C3),
+each square used at most once. They are taken as R3's best case: drone links here run near line of sight, so loss grows
+with distance, and a closer pair links at least as often. Pairs closer together were not measured.
 
 ### F1: Valley Watch's site [C3]
 
@@ -160,7 +170,8 @@ As written:
 - Lowered to 150 m: the same five sites have no square, and the other three read 0.527–0.938 at +h and 1.000 at −h.
 - R1, R2 and R4 pass everywhere they are read. For R1 at −h, the worst is 0.035, at (5115, 2558).
 
-F2 fails R3 at either reading, so none of its sites passes.
+No measured F2 pair passes R3 at either reading. Since these are the farthest-apart pairs, the best case above, no F2
+layout is expected to pass.
 
 ## Why one margin cannot serve the whole rule
 
@@ -181,7 +192,8 @@ The committed scenario does not depend on that band:
 
 ## The choice: F3 (OD38)
 
-With the shadow side read honestly, no two-team layout in F1 or F2 passes. Far Valleys is therefore M2 §3.3's other
+With the shadow side read honestly, no measured two-team layout in F1 or F2 passes, including each site's
+farthest-apart pairs (the best case, "Scope" above). Far Valleys is therefore M2 §3.3's other
 named case, the sparse team: the far team alone, in Valley Watch's shadow. The owner chose it as OD38: F3 at Valley
 Watch's site, from the candidate above.
 
@@ -203,6 +215,9 @@ Command: `cargo test -p skein-cli far_valleys` [C8], in `crates/skein-cli/src/co
 
 **`far_valleys_keeps_its_design_rule_at_every_altitude_it_flies`** checks:
 - the station's reach at +h as printed above, to the printed digit;
+- that C1's committed JSON is this map: its margin, and its layer and area shares within 1e-12;
+- the run the timeline was measured on: 960 s, the mast at 90 m from 481 s, 6 drones within 150 m of their launch
+  point, 6 vehicles;
 - one area, named `Far valley`;
 - R1 and R2 as the rule writes them;
 - every Far valley cell below −h at 2 m and closed with h to spare at 90 m, at every altitude;
@@ -213,3 +228,13 @@ Command: `cargo test -p skein-cli far_valleys` [C8], in `crates/skein-cli/src/co
 **`far_valleys_team_is_heard_at_launch_then_falls_silent_in_one_group`** runs the engine:
 - all 6 heard at 2 s;
 - none heard at 60 s, all in one display group.
+
+The command itself is checked too.
+- **`coverage_map_writes_the_map_at_the_scenarios_own_margin_and_no_cells_unless_asked`** (`cargo test -p skein-cli
+  --bin skein coverage_map`) runs `coverage-map` on a scratch copy of Far Valleys whose hysteresis is 3.5 dB. The
+  written `margin_db`, layers and areas must equal `coverage_map` at 3.5 dB, with no cell margins unless `--cells true`
+  is given.
+- **`the_map_reads_the_scenarios_mast_and_says_what_it_read`** checks:
+  - a 60 m mast gives `antenna_m` [2, 60];
+  - with no mast, nothing is gained;
+  - the map reports the margin, search altitude and drone transmit power it read.
