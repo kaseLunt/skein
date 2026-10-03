@@ -108,7 +108,38 @@ describe('writeSymbols', () => {
     expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone), count(MARK.lost)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES, MAX_LOST_MARKS]);
     expect(Array.from(marks.a.subarray(marks.count - MAX_LOST_MARKS, marks.count))).toEqual(Array.from({ length: MAX_LOST_MARKS }, (_, i) => 100 + MAX_LOST_MARKS + 3 - i));
     expect(marks.count).toBe(MAX_MARKS);
-    expect(w.cell.getX(SYMBOL_CAPACITY - 1)).toBe(cellOf('selection'));
+    // Exactly `MAX_LOST_MARKS` squares among the instances drawn, not only among the marks recorded, and the 4 older ones
+    // counted, not dropped unseen (Task 8 review m-4, RM6); the last instance is the last pulse, whole.
+    const cells = Array.from({ length: SYMBOL_CAPACITY }, (_, i) => w.cell.getX(i));
+    expect([cells.filter((x) => x === cellOf('lost')).length, sceneStats.lostUndrawn]).toEqual([MAX_LOST_MARKS, 4]);
+    expect([w.cell.getX(SYMBOL_CAPACITY - 1), w.size.getX(SYMBOL_CAPACITY - 1), w.anchor.getX(SYMBOL_CAPACITY - 1)]).toEqual([cellOf('selection'), BOX_PX, MAX_NAMED - 1]);
+    // Within the cap, none is left undrawn.
+    c.tick = 500;
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, alerts);
+    expect([count(MARK.lost), sceneStats.lostUndrawn]).toEqual([1, 0]);
+  });
+
+  test('the triangle on the tick its entry opens, a tick that is no whole second: the display frame\'s own tick, not a rounded one (C4; Task 8 review P1)', () => {
+    const c = frameOneTrack({ number: 39, slots: 2, custodians: [7] });
+    const log = alertLog([{ tick: 107, kind: { CustodyShort: { track: { origin: 1, seq: 1 }, number: 39, held: 1, slots: 2 } } }], 10);
+    const cellAt = (tick: number) => {
+      c.tick = tick;
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log, acks: new Map(), ground: () => 0 });
+      return w.cell.getX(markOf(MARK.track));
+    };
+    expect([cellAt(206), cellAt(207)]).toEqual([trackCell({ held: true, high: false, mark: false }), trackCell({ held: true, high: false, mark: true })]);
+  });
+
+  test('the lost square stands on the ground at its last measured (e, n), not (n, e) (Task 8 review P3)', () => {
+    const c = newFrameCache();
+    c.tick = 500;
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(false), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null), null, [], 1, { log: alertLog([dropped(500, 41, 1270, 645, 200)], 10), acks: new Map(), ground: (e, n) => e / 10 + n / 100 });
+    expect(w.anchor.getY(markOf(MARK.lost))).toBeCloseTo(127 + 6.45 + LIFT_M, 4);
   });
 
   test('a short track carries the attention mark once its custody entry is open, not before (F44; C5)', () => {

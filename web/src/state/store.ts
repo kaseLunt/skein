@@ -58,7 +58,10 @@ export interface AlertToastEntry {
   n: number;
 }
 
-/** The red toast shown: its losses, the first one's onset (the grouping rule's, `TOAST_GROUP_S`), and the toasts counted. */
+/**
+ * The red toast shown: its losses, the first one's onset (the grouping rule's, `TOAST_GROUP_S`), and its raise's count
+ * (`seq`), counted on across closes: a grown toast is a new raise, an acknowledgment that leaves entries is not.
+ */
 export interface AlertToastState {
   entries: AlertToastEntry[];
   onset: number;
@@ -189,8 +192,8 @@ export interface SkeinState {
   ackAlert(ackKey: string): void;
   /**
    * The red toast (design §4.9): the losses playback crossed (`watchAlertToasts`), each entry's identity naming it under View
-   * as, and the first one's onset; `seq` counts the toasts raised, so the live region announces each. Null at the start and
-   * in a new session. A lens switch leaves it up: an alarm is annunciated in every view (the Lenses constraint), and its
+   * as, and the first one's onset; `seq` counts the toasts raised, across closes, so the live region announces each raise
+   * and nothing else. Null at the start and in a new session. A lens switch leaves it up: an alarm is annunciated in every view (the Lenses constraint), and its
    * words follow the lens. The canvas draws it, as the neutral toast: stage furniture the labels keep clear of.
    */
   alertToast: AlertToastState | null;
@@ -302,6 +305,12 @@ export interface SkeinState {
   nameDrones(ids: number[]): void;
 }
 
+/**
+ * The red toasts raised since the app loaded (`AlertToastState.seq`): never reset, by a close or a session, so each raise is
+ * new to the live region, and a toast raised after one closed is never taken for it (Task 8 review m-2).
+ */
+let toastsRaised = 0;
+
 export const useStore = create<SkeinState>()((set, get) => ({
   transport: null,
   session: null,
@@ -412,16 +421,20 @@ export const useStore = create<SkeinState>()((set, get) => ({
   acks: new Map(),
   ackAlert: (ackKey) => {
     const { acks, alertToast } = get();
-    // The same map when it holds the key already, so acknowledging twice draws nothing.
-    if (acks.has(ackKey)) return;
-    // Its entry leaves the red toast, which closes when none is left; its count kept, so the live region says nothing new.
-    // The toast itself when the key is none of its entries, so it draws nothing for it.
+    // Its entry leaves the red toast, which closes when none is left; its `seq` kept, so the live region, whose words were
+    // taken at the raise, says nothing new. An entry acknowledged already leaves it too, so the toast's own Acknowledge
+    // always closes it (Task 8 review I-1). The toast itself when the key is none of its entries, so it draws nothing for it.
     const left = alertToast?.entries.filter((x) => x.ackKey !== ackKey) ?? [];
     const toast = alertToast === null || left.length === alertToast.entries.length ? {} : { alertToast: left.length > 0 ? { ...alertToast, entries: left } : null };
+    // The same map when it holds the key already, so acknowledging twice draws nothing.
+    if (acks.has(ackKey)) {
+      if ('alertToast' in toast) set(toast);
+      return;
+    }
     set({ acks: new Map(acks).set(ackKey, ackTick(ackKey)), ...toast });
   },
   alertToast: null,
-  showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: (get().alertToast?.seq ?? 0) + 1 } }),
+  showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: ++toastsRaised } }),
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {

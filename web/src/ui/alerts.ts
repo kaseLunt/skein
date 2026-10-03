@@ -4,7 +4,7 @@ import type { SkeinState } from '../state/store';
 import type { SimEvent, TrackId } from '../transport/types';
 import { formatClock } from './format';
 import { ageClock } from './labels';
-import { gridText, localText, utmFrameOf } from './mgrs';
+import { gridText, gridTextShort, localText, utmFrameOf } from './mgrs';
 import { type Grown, grow, lensName, numberName } from './trackNames';
 
 /*
@@ -328,6 +328,11 @@ export interface AlertInput {
   acks: ReadonlyMap<string, number>;
   /** A position in the operator's coordinates (`gridText` or `localText`). */
   place: (e: number, n: number) => string;
+  /**
+   * The same position in a row's room (`gridTextShort`): a lost row's facts (C7), with both hemispheres whole in latitude
+   * and longitude (Task 8 review m-3). `place` when left out.
+   */
+  short?: (e: number, n: number) => string;
   extra?: readonly ExternalEntry[];
   /**
    * Under View as: tracks named by the identity their events carry (`ownName`), never by station number, and a likely
@@ -445,7 +450,7 @@ export function alertsAt(input: AlertInput): AlertView {
     const active = holding || (!ONE_OFF.has(ep.cause) && ep.cause !== 'lost' && tick - at! < keep);
     const state = holding ? (acked ? 'acknowledged' : 'active') : ep.cause === 'lost' ? 'acknowledged' : ended ? 'ended' : 'cleared';
     const d = ep.detail;
-    const lost = d.kind === 'lost' ? { place: input.place(d.last.e, d.last.n), measured: formatClock(d.last.tick, hz), holder: d.holder === null ? null : `D${d.holder}` } : null;
+    const lost = d.kind === 'lost' ? { place: (input.short ?? input.place)(d.last.e, d.last.n), measured: formatClock(d.last.tick, hz), holder: d.holder === null ? null : `D${d.holder}` } : null;
     const entry: AlertEntry = { key: ep.key, ackKey, annunciated, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(log, ep, own, tick), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info', lost };
     rows.push({ entry, active });
   }
@@ -502,19 +507,24 @@ export function custodyOpenAt(log: AlertLog, number: number, tick: number): bool
 /**
  * Calls `put` for each lost mark at `tick` (ruling 4), newest first: a lost entry from its onset for `LOST_MARK_S`, until
  * acknowledged, at most `max` of them (the writer reserves `MAX_LOST_MARKS`, so the selection's and the hover's rings drawn
- * after them always fit). Allocates nothing.
+ * after them always fit). Returns how many more were due, the older ones past `max`: counted, never dropped unseen (Task 8
+ * review m-4). Allocates nothing.
  */
-export function forEachLostMark(log: AlertLog, tick: number, acks: ReadonlyMap<string, number>, max: number, put: (ep: Episode) => void): void {
+export function forEachLostMark(log: AlertLog, tick: number, acks: ReadonlyMap<string, number>, max: number, put: (ep: Episode) => void): number {
   const span = Math.round(LOST_MARK_S * log.hz);
   let n = 0;
-  for (let i = log.lost.length - 1; i >= 0 && n < max; i--) {
+  let over = 0;
+  for (let i = log.lost.length - 1; i >= 0; i--) {
     const ep = log.lost[i];
     if (ep.onset > tick) continue;
     if (tick - ep.onset >= span) break;
     if (acks.has(ep.firstAck)) continue;
-    put(ep);
-    n++;
+    if (n < max) {
+      put(ep);
+      n++;
+    } else over++;
   }
+  return over;
 }
 
 /** The lost entries playback crossed from `from` to `to` (from < onset ≤ to): what a red toast names (notes §3.2). */
@@ -542,8 +552,9 @@ export function alertsNow(s: Pick<SkeinState, 'events' | 'landed' | 'acks' | 'co
   const session = s.session;
   const frame = session ? utmFrameOf(session.terrain.header) : null;
   const place = (e: number, n: number) => (frame ? gridText(e, n, frame, s.coordFormat) : localText(e, n));
+  const short = (e: number, n: number) => (frame ? gridTextShort(e, n, frame, s.coordFormat) : localText(e, n));
   const view = session
-    ? alertsAt({ log: alertLog(s.events, session.tickHz), tick: s.landed ?? 0, duration: session.durationTicks, acks: s.acks, place, extra, own: s.lens === 'view' })
+    ? alertsAt({ log: alertLog(s.events, session.tickHz), tick: s.landed ?? 0, duration: session.durationTicks, acks: s.acks, place, short, extra, own: s.lens === 'view' })
     : { active: [], earlier: [], worst: null, count: 0 };
   memo = { key, view };
   return view;

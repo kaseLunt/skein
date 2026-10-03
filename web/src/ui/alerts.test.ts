@@ -418,6 +418,10 @@ describe("the queue now: `alertsNow` reads the log at the landed tick, in the op
     // The place in the operator's coordinates: MGRS, then latitude and longitude.
     expect(alertsNow(base).active[0].message).toMatch(/^lost: no measurement for 30 s · last measured 11S [A-Z]{2} \d{4} \d{4} at T\+00:10$/);
     expect(alertsNow({ ...base, coordFormat: 'latlon' }).active[0].message).toMatch(/last measured [\d.]+° N [\d.]+° W at T\+00:10$/);
+    // Its row's facts in the same coordinates, latitude and longitude to four places with both hemispheres, the message
+    // keeping the full form (Task 8 review m-3).
+    expect(alertsNow(base).active[0].lost?.place).toMatch(/^11S [A-Z]{2} \d{4} \d{4}$/);
+    expect(alertsNow({ ...base, coordFormat: 'latlon' }).active[0].lost?.place).toMatch(/^\d{1,2}\.\d{4}°N \d{1,3}\.\d{4}°W$/);
   });
 
   test('each input of its memo, changed alone, reads the queue afresh, whatever was read before (re-review m-2)', () => {

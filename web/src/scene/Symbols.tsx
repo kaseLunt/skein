@@ -240,8 +240,10 @@ export function writeSymbols(
   }
 
   // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
-  // the selection's ring. An alert: never dimmed. At most `MAX_LOST_MARKS`, the newest, so the rings after them fit. The
-  // mark carries the station number and the drop's tick (its entry's key) and the last measured tick (its label's time).
+  // the selection's ring. An alert: never dimmed. At most `MAX_LOST_MARKS`, the newest, so the rings after them fit; any
+  // older ones due are counted (`sceneStats.lostUndrawn`), never dropped unseen. The mark carries the station number and the
+  // drop's tick (its entry's key) and the last measured tick (its label's time).
+  sceneStats.lostUndrawn = 0;
   if (a !== null) {
     s.lost.w = w;
     s.lost.ground = a.ground;
@@ -249,7 +251,7 @@ export function writeSymbols(
       const d = ep.detail as Extract<EpisodeDetail, { kind: 'lost' }>;
       s.lost.w!.put(d.last.e, s.lost.ground(d.last.e, d.last.n) + LIFT_M, -d.last.n, CELL.lost, s.alert, 1, MARK.lost, ep.number, ep.onset, 0, d.last.tick);
     };
-    forEachLostMark(a.log, c.tick, a.acks, MAX_LOST_MARKS, s.putLost);
+    sceneStats.lostUndrawn = forEachLostMark(a.log, c.tick, a.acks, MAX_LOST_MARKS, s.putLost);
   }
 
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.

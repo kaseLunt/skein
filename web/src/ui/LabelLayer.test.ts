@@ -27,7 +27,7 @@ import {
   readsFurniture,
   writeLabels,
 } from './LabelLayer';
-import { KEY, KEY_SPAN } from './labelKeys';
+import { KEY, KEY_SPAN, isKey } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
 import { FIGURE_MS } from './rates';
@@ -136,6 +136,26 @@ describe("a lost track's mark and label (ruling 4; C7)", () => {
     expect([alertTarget(st, m, 600, 400), clickTarget(st, m, 600, 400, 14)]).toEqual([null, { kind: 'drone', id: 5 }]);
     // With no label layer mounted, the mark still opens its entry, and nothing else does.
     expect([alertTarget(null, m, 300, 300), alertTarget(null, m, 600, 400)]).toEqual(['lost:41:500', null]);
+  });
+
+  test("with two losses drawn, a click on the second one's label opens the second entry, by its number (Task 8 review P2)", () => {
+    const st = newLabelState(measure);
+    const m = scene([lostMark(41, 500, 200, 300, 200), lostMark(42, 520, 500, 300, 200)]);
+    frame(st, m, 'near', 0);
+    for (const [num, onset] of [[41, 500], [42, 520]] as const) {
+      const i = st.keys.indexOf(KEY.lost + num);
+      expect(st.b.slot[i], `T0${num}'s label placed`).toBeGreaterThanOrEqual(0);
+      expect(alertTarget(st, m, st.b.x[i] + 2, st.b.y[i] + 2)).toBe(`lost:${num}:${onset}`);
+    }
+  });
+
+  test('every kind of label keys a range of its own, a lost square\'s among them: no label is taken for another kind (Task 8 review P2)', () => {
+    const starts = Object.values(KEY);
+    expect(new Set(starts).size).toBe(starts.length);
+    expect(starts.every((k) => k > 0 && k % KEY_SPAN === 0)).toBe(true);
+    // A lost label is no boundary's, track's or badge's, and a click on one's key names it alone.
+    expect((['track', 'drone', 'station', 'badge', 'area', 'ghost', 'boundary'] as const).filter((kind) => isKey(KEY.lost + 41, kind))).toEqual([]);
+    expect(isKey(KEY.lost + 41, 'lost')).toBe(true);
   });
 
   test('a drone drawn over a lost mark takes the click as it is drawn on top; a track label over a lost mark is no alert (P8)', () => {

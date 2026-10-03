@@ -101,6 +101,23 @@ export function gridText(e: number, n: number, frame: UtmFrame, format: CoordFor
 }
 
 /**
+ * Latitude and longitude to four places (about 10 m, inside a track's 2σ), each hemisphere letter against its figure:
+ * `36.4195°N 114.5162°W`, 20 characters at most on any hemisphere, for a row with no room for `latLonText` (a lost row's
+ * facts, C7; Task 8 review m-3).
+ */
+export function latLonShort(lat: number, lon: number): string {
+  return `${Math.abs(lat).toFixed(4)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(4)}°${lon >= 0 ? 'E' : 'W'}`;
+}
+
+/** A ground point (ENU m) as a row with little room writes it: MGRS as `gridText` does (10 m already), latitude and longitude by `latLonShort`. */
+export function gridTextShort(e: number, n: number, frame: UtmFrame, format: CoordFormat): string {
+  if (format !== 'latlon') return gridText(e, n, frame, format);
+  const zone = utmZone(frame.epsg);
+  const { lat, lon } = utmToLatLon(frame.origin_easting + e, frame.origin_northing + n, zone);
+  return latLonShort(lat, lon);
+}
+
+/**
  * A ground point on a tile with no UTM frame the view reads (a synthetic test world, pre-flight H4; or a southern zone's):
  * whole metres east and north of its south-west corner, truncated as the grid's digits are, each with its unit so it
  * cannot be read as a grid reference cut short (Task 6 review M7), `E 1270 m N 645 m`.

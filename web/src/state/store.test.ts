@@ -7,7 +7,7 @@ import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
+import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -701,6 +701,10 @@ describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
     const first = useStore.getState().alertToast!.seq;
     useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
     expect(useStore.getState().alertToast!.seq).toBe(first + 1);
+    // Counted across a close too, never from 1 again: each raise is new to the live region (Task 8 review m-2).
+    useStore.getState().showAlertToast(null);
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    expect(useStore.getState().alertToast!.seq).toBe(first + 2);
     // An alarm is annunciated in every view: View as keeps it (its words follow the lens), as the operator's lenses do.
     useStore.setState({ selection: { kind: 'drone', id: 4 } });
     useStore.getState().setLens('view');
@@ -765,6 +769,90 @@ describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
       expect([d.seed, useStore.getState().alertToast]).toEqual([d.seed, null]);
     }
   });
+
+  /** One loss at 500 (T041), the watcher on, the frame at 450: the replay cases' start (Task 8 review I-1, m-1). */
+  const replayFrom450 = () => {
+    const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }) });
+    onTestFinished(watchAlertToasts());
+    /** A seek back to 450 (a landing), then playing across the loss to 510. */
+    return () => {
+      useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+      useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    };
+  };
+
+  test('playing again across a loss already acknowledged raises no red toast: an acknowledgment survives seeks, and an acknowledged alarm is never annunciated again (Task 8 review I-1; ISA-18.2)', () => {
+    const replay = replayFrom450();
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+    useStore.getState().ackAlert('lost:41:500@500');
+    expect(useStore.getState().alertToast).toBeNull();
+    replay();
+    expect(useStore.getState().alertToast, 'a toast for an acknowledged loss').toBeNull();
+    // Not vacuous: without the acknowledgment the same replay raises it.
+    useStore.setState({ acks: new Map() });
+    replay();
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+  });
+
+  test('an entry acknowledged already still leaves the toast on its Acknowledge, which closes it; the acknowledgments stay as they were (Task 8 review I-1)', () => {
+    useStore.getState().ackAlert('lost:41:400@400');
+    const acks = useStore.getState().acks;
+    useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
+    // What the toast's Acknowledge does: each entry, the one held already among them.
+    useStore.getState().ackAlert('lost:41:400@400');
+    expect([useStore.getState().alertToast?.entries.map((x) => x.number), useStore.getState().acks]).toEqual([[42], acks]);
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().alertToast).toBeNull();
+    // A key held already and on no toast changes nothing: the same map, nothing drawn.
+    const held = useStore.getState().acks;
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().acks).toBe(held);
+  });
+
+  test('playing again across a loss while its toast is still up names it once, not twice, and raises nothing new (Task 8 review m-1)', () => {
+    const replay = replayFrom450();
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    const shown = useStore.getState().alertToast;
+    replay();
+    expect(useStore.getState().alertToast).toBe(shown);
+    expect(shown?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+  });
+
+  test('a frame landing on a loss’s own tick, then a step on, raises one toast, once (Task 8 review P4)', () => {
+    replayFrom450();
+    useStore.setState({ curr: frameAt(500, { preview: false, ticksStepped: 50 }) });
+    const seq = useStore.getState().alertToast?.seq;
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 10 }) });
+    expect([seq !== undefined, useStore.getState().alertToast?.seq, useStore.getState().alertToast?.entries.length]).toEqual([true, seq, 1]);
+  });
+});
+
+/*
+ * A tripwire on zustand's own behavior, which a store subscriber must not assume away (Task 8 review m-5): a `set` made
+ * inside a listener (the red toast's watcher raising a toast as a frame arrives) reaches the listeners after it twice,
+ * first nested, with the frame already in their previous state, then in the outer loop, with the newest state against
+ * the outer set's previous one. So a listener after the watcher that diffs `alertToast` against its `prev` sees the raise
+ * twice; one that diffs `curr` sees the frame once. A subscriber that acts on such a change must compare with the state
+ * it last saw, as the smoke test's toast recorder does, or be idempotent, as the toast's focus hand-back is.
+ */
+test('a set made inside a store listener reaches later listeners twice, the second time against the outer previous state (zustand; Task 8 review m-5)', () => {
+  const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+  useStore.setState({ alertToast: null, acks: new Map(), session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }) });
+  const seen: Record<'before' | 'after', string[]> = { before: [], after: [] };
+  const note = (who: 'before' | 'after') => (s: SkeinState, p: SkeinState) => {
+    if (s.curr !== p.curr) seen[who].push(`curr ${p.curr?.tick}->${s.curr?.tick}`);
+    if (s.alertToast !== p.alertToast) seen[who].push(`toast ${p.alertToast === null ? 'none' : 'up'}->${s.alertToast === null ? 'none' : 'up'}`);
+  };
+  const offs = [useStore.subscribe(note('before')), watchAlertToasts(), useStore.subscribe(note('after'))];
+  try {
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+  } finally {
+    for (const off of offs) off();
+    useStore.setState({ alertToast: null, session: null, events: [], curr: null });
+  }
+  expect(seen).toEqual({ before: ['curr 450->510', 'toast none->up'], after: ['toast none->up', 'curr 450->510', 'toast none->up'] });
 });
 
 test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {
