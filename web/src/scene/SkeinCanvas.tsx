@@ -17,11 +17,13 @@ type Props = Pick<RenderProps<HTMLCanvasElement>, 'frameloop' | 'dpr' | 'flat'> 
 };
 
 /**
- * The scene's canvas: r3f's `Canvas` on r3f's public API, less its catalogue of all of three (above), its measuring hook
- * and its context bridge (the scene reads no React context). What it keeps, as r3f's `Canvas` does it:
+ * The scene's canvas: r3f 9.8.0's `Canvas` on r3f's public API, less its catalogue of all of three (above), its measuring
+ * hook and its context bridge (the scene reads no React context). What it keeps, as r3f's `Canvas` does it:
  * - its root on its own `<canvas>`, made once the box it fills has an area, sized to that box and resized with it (a
  *   `ResizeObserver` on the box, where r3f's hook also tracks scrolling: nothing reads the root's `top` or `left`). The
- *   box is measured as it mounts too, so the first paint is sized (r3f's hook waits for the observer, 50 ms debounced);
+ *   box is first measured after the page has painted with the stage in it: building the scene (the renderer and every
+ *   layer) is the start's longest task, and the chrome and the first engine frame paint before it, as with r3f's hook,
+ *   which waited 50 ms for the observer (Task 7a review I-2);
  * - r3f's pointer events, connected to the outer box (the map's own input is on the stage: `Scene.tsx`);
  * - the scene under `StrictMode`, as r3f's bridge carries it from the page (`main.tsx`), and in a boundary and a
  *   `Suspense`: a render error, or a loader that suspends, is raised in the page's tree, where this component throws it;
@@ -39,16 +41,31 @@ export function SkeinCanvas({ children, className, ...config }: Props) {
   const [block, setBlock] = useState<Promise<never> | false>(false);
   const [failure, setFailure] = useState<unknown>(false);
 
-  useLayoutEffect(() => {
+  // The box, measured and watched from a task after the next paint (the frame's callback runs before it), and behind the
+  // tasks that frame's callbacks queued: the probe's first-frame stamp is one (`noteFirstFrame`), and the first engine
+  // frame arrives with the stage. Not in this effect, which React may run before that paint: the store mounts the stage.
+  useEffect(() => {
     const el = box.current!;
     const measure = () => {
       const { width, height, top, left } = el.getBoundingClientRect();
       setSize((s) => (s && s.width === width && s.height === height && s.top === top && s.left === left ? s : { width, height, top, left }));
     };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
+    let observer: ResizeObserver | undefined;
+    let task: ReturnType<typeof setTimeout> | undefined;
+    const frame = requestAnimationFrame(() => {
+      task = setTimeout(() => {
+        task = setTimeout(() => {
+          measure();
+          observer = new ResizeObserver(measure);
+          observer.observe(el);
+        });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      clearTimeout(task);
+      observer?.disconnect();
+    };
   }, []);
 
   // After every render, as r3f's: the settings and the size reach the root, and the scene is rendered into it.
