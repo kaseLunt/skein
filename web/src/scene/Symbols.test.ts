@@ -8,7 +8,7 @@ import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
-import { GHOST_RELATED, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
@@ -282,17 +282,19 @@ describe('writeSymbols', () => {
     expect(marks.kind[1]).toBe(MARK.station);
 
     // With a track selected, the ghost of the vehicle it holds stays at full strength, and so does the untracked one, which
-    // never dims; with another selected, the held vehicle's ghost dims.
+    // never dims; with another selected, the held vehicle's ghost dims. Whatever is selected, the tracked ghost keeps its own
+    // thin cell and no untracked flag, its own track's selection included: only an untracked vehicle is drawn bold (C9).
     const ghosts = (selection: Selection) => {
       w.begin(camera(false), 800, 600);
       writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
       w.finish();
+      // Looking straight down every instance before the untracked ghost is a mark, so mark i is instance i.
       const at = Array.from({ length: marks.count }, (_, i) => i).filter((i) => marks.kind[i] === MARK.ghost);
-      // The mark carries whether the selection relates to it, and whether it is untracked, for its label.
-      return at.map((i) => [marks.a[i], w.alpha.getX(i), marks.state[i]]);
+      return at.map((i) => [marks.a[i], w.cell.getX(i), w.alpha.getX(i), marks.state[i]]);
     };
-    expect(ghosts({ kind: 'track', origin: 1, seq: 1 })).toEqual([[0, 1, GHOST_RELATED], [1, 1, GHOST_UNTRACKED]]);
-    expect(ghosts({ kind: 'track', origin: 1, seq: 2 })).toEqual([[0, Math.fround(DIM), 0], [1, 1, GHOST_UNTRACKED]]);
+    const [thin, bold] = [cellOf('ghost'), cellOf('ghost-untracked')];
+    expect(ghosts({ kind: 'track', origin: 1, seq: 1 })).toEqual([[0, thin, 1, 0], [1, bold, 1, GHOST_UNTRACKED]]);
+    expect(ghosts({ kind: 'track', origin: 1, seq: 2 })).toEqual([[0, thin, Math.fround(DIM), 0], [1, bold, 1, GHOST_UNTRACKED]]);
   });
 
   test('in Truth an untracked vehicle draws its bold cell once, over every picture symbol, undimmed; a tracked one its own cell beneath them (C9)', () => {

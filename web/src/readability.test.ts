@@ -695,7 +695,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.81, 4.62]);
   });
 
-  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
+  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens; Truth\'s count beside it takes the truth ink', () => {
     const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
     // Picture, Truth and View as.
     const inks = [parseHex(tokens.muted), hex('truth'), hex('friendly')];
@@ -703,6 +703,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       const behind = over(pill.c, pill.a, ground);
       for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
     }
+    // Truth's `not in picture` count (design §4.5), on the same pill: the evaluator's ink, as the Truth tag's, never a hue
+    // kept for attention (spec §9 rule 1). Its contrast is the truth ink's above.
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const count = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s.trim() === '.untracked-count').map(([, , d]) => d);
+    expect(count).toHaveLength(1);
+    expect([...count[0].matchAll(/(?:^|;)\s*color:\s*([^;]+)/g)].map((m) => m[1].trim())).toEqual(['var(--truth)']);
   });
 
   test('label leader lines draw whole pixels of the label ink, at least 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {

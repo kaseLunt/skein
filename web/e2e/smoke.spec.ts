@@ -4,7 +4,7 @@ import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent } from '../src/transport/types';
 import { dtg, dtgTitle } from '../src/ui/dtg';
@@ -1000,7 +1000,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
         // Named by station number (F38): `T039`.
         tracks: texts.filter((t) => /^T\d{3,}/.test(t)).length,
         badges: texts.filter((t) => /SEARCHING|CUSTODY/.test(t)).length,
-        ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
+        ghosts: texts.filter((t) => /^V\d+(NOT IN PICTURE)?$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
         alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
         selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
@@ -1151,18 +1151,75 @@ test('the panel explains a selected custodian and inspects the track it holds', 
 });
 
 test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
-  // About 16.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses. The larger canvas
-  // and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI,
-  // so 16.1 s × 5.5 × 1.6 = 142 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(16_100 * 5.5 * 1.6))));
+  // About 19.1 s here at its slowest, over three runs on one worker on a loaded machine (M1.5c Task 11's minor round, which
+  // added Truth's count at tick 100 and a short play): it seeks Valley Watch 100 ticks, then 3,100 and back to 1,000
+  // through three lenses. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
+  // in software run ~5.5× slower on CI, so 19.1 s × 5.5 × 1.6 = 169 s.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(19_100 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
+  // 1600 × 900: the reference framing (the readability sweep's), where Truth's count at tick 100 below is known.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Truth's `not in picture` count in the lens bar (design §4.5; M1.5c Task 11 review m-1): at tick 100 no track holds 11
+  // vehicles, 9 of them labeled NOT IN PICTURE, so the count reads the 2 out of sight; none in the operator picture.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(100);
+  });
+  const count = page.getByTestId('untracked-count');
+  await expect(count).toHaveCount(0);
+  await page.keyboard.press('2');
+  await expect(count).toHaveText('2 not in picture', { timeout: 20_000 });
+  const untracked = await page.evaluate(
+    ({ stride, holder }) => {
+      const v = window.__skeinStore.getState().curr!.vehicles;
+      let n = 0;
+      for (let o = 0; o + stride <= v.length; o += stride) if (v[o + holder] < 0) n++;
+      const labeled = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])')).filter((el) => el.querySelector('.l2')?.textContent === 'NOT IN PICTURE').length;
+      return { untracked: n, labeled };
+    },
+    { stride: VEHICLE_STRIDE, holder: VEHICLE.holderOrigin },
+  );
+  // Every untracked vehicle labeled or counted: the count is those no label shows, not all of them.
+  expect(untracked).toEqual({ untracked: 11, labeled: 9 });
+  // A lens round trip mounts a new count, which reads the same at once.
+  await page.keyboard.press('1');
+  await expect(count).toHaveCount(0);
+  await page.keyboard.press('2');
+  await expect(count).toHaveText('2 not in picture', { timeout: 20_000 });
+  // Written only when its words change, never once a frame: playing, the count records no more writes than changes.
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-untracked-count]')!;
+    const w = window as unknown as { __countWrites: { writes: number; changes: number; last: string | null; frames: number } };
+    w.__countWrites = { writes: 0, changes: 0, last: el.textContent, frames: window.__skeinRender.frames };
+    new MutationObserver((records) => {
+      w.__countWrites.writes += records.length;
+      if (el.textContent !== w.__countWrites.last) {
+        w.__countWrites.changes++;
+        w.__countWrites.last = el.textContent;
+      }
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+    const s = window.__skeinStore.getState();
+    s.setRate(20);
+    s.play();
+  });
+  type CountWrites = { __countWrites: { writes: number; changes: number; frames: number } };
+  await expect
+    .poll(() => page.evaluate(() => window.__skeinRender.frames - (window as unknown as CountWrites).__countWrites.frames), { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(8);
+  const writes = await page.evaluate(() => {
+    window.__skeinStore.getState().pause();
+    return (window as unknown as CountWrites).__countWrites;
+  });
+  expect(writes.writes, `count writes, for ${writes.changes} changes of its words`).toBeLessThanOrEqual(writes.changes);
+  await page.keyboard.press('1');
+  await expect(count).toHaveCount(0);
   const drone = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
@@ -1202,6 +1259,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  // Truth's count is Truth's alone: no box for it, not even an empty one, in View as's lens bar.
+  await expect(page.locator('.untracked-count')).toHaveCount(0);
   await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
   // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
   await expect.poll(async () => (await kinds()).drones).toBe(1);

@@ -23,7 +23,7 @@ import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './foc
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
 import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { GHOST_RELATED, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
 import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
@@ -181,8 +181,8 @@ export function writeSymbols(
   // triangle, whatever the caller passes.
   const a = c.lens === 'view' ? null : alerts;
   // Tracked truth ghosts first, beneath everything, hollow, solid and gray: a vehicle the picture holds is the poorer
-  // layer (spec §7.3; C9), haloed like every symbol (§9 rule 2). The untracked ones are drawn after the picture, below. The
-  // mark carries the vehicle's index and whether the selection relates to it (`GHOST_RELATED`).
+  // layer (spec §7.3; C9), haloed like every symbol (§9 rule 2), dimmed unless the selection relates to the track holding
+  // its vehicle. The untracked ones are drawn after the picture, below. The mark carries the vehicle's index.
   for (let v = 0; v < c.vehicleCount; v++) {
     const o = v * VEHICLE_STRIDE;
     const origin = c.vehicles[o + VEHICLE.holderOrigin];
@@ -191,7 +191,7 @@ export function writeSymbols(
     const x = c.vehicles[o + VEHICLE.e];
     const y = c.vehicles[o + VEHICLE.u] + LIFT_M;
     const z = -c.vehicles[o + VEHICLE.n];
-    w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v, 0, related ? GHOST_RELATED : 0);
+    w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
   }
   // The ground station, in every lens: its position is public mission data
   // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak.

@@ -25,11 +25,9 @@ export const TRACK_SHORT = 4;
 export const TRACK_MARK = 8;
 
 /**
- * Truth ghost flags in `marks.state` (design §4.5): the selection relates to the track holding its vehicle, for which the
- * ghost's symbol keeps its strength; and no operator track holds its vehicle, by the evaluator's rule, for which it is
- * drawn in the bold cell over every picture symbol and labeled `NOT IN PICTURE`.
+ * A truth ghost's flag in `marks.state` (design §4.5): no operator track holds its vehicle, by the evaluator's rule, so it
+ * is drawn in the bold cell over every picture symbol and labeled `NOT IN PICTURE`, or counted in the lens bar.
  */
-export const GHOST_RELATED = 1;
 export const GHOST_UNTRACKED = 2;
 
 /** Buffers for `MAX_MARKS` marks, allocated once. */
@@ -52,7 +50,7 @@ export function newMarks() {
     cell: new Uint8Array(MAX_MARKS),
     /**
      * A drone's activity code; a track's flags (`TRACK_HELD`, `TRACK_HIGH`, `TRACK_SHORT`, `TRACK_MARK`); a ghost's
-     * (`GHOST_RELATED`, `GHOST_UNTRACKED`).
+     * (`GHOST_UNTRACKED`).
      */
     state: new Uint8Array(MAX_MARKS),
     /** A drone's height above ground, m; a track's age, s; a lost track's last measured tick. */

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import type { AreaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
-import { GHOST_RELATED, GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
+import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
@@ -72,12 +72,10 @@ function track(origin: number, seq: number, x: number, y: number, held: boolean,
 
 /**
  * A truth ghost of vehicle `v`, as `writeSymbols` writes it: untracked (no operator track holds it, by the evaluator's
- * rule) in the bold cell with `GHOST_UNTRACKED` in its state, else in the tracked cell, `GHOST_RELATED` when the selection
- * relates to the track holding it.
+ * rule) in the bold cell with `GHOST_UNTRACKED` in its state, else in the tracked cell with none.
  */
-function ghost(v: number, x: number, y: number, untracked = false, related = false): Mark {
-  const state = (untracked ? GHOST_UNTRACKED : 0) | (related ? GHOST_RELATED : 0);
-  return { kind: MARK.ghost, a: v, x, y, cell: cellOf(untracked ? 'ghost-untracked' : 'ghost'), state };
+function ghost(v: number, x: number, y: number, untracked = false): Mark {
+  return { kind: MARK.ghost, a: v, x, y, cell: cellOf(untracked ? 'ghost-untracked' : 'ghost'), state: untracked ? GHOST_UNTRACKED : 0 };
 }
 
 /** `mark` with station number `num`: a track of the operator picture. */
@@ -762,12 +760,12 @@ describe('truth ghost labels (spec §7.3; design §4.5)', () => {
     expect(labelsOf(st, 'ghost')).toEqual([]);
   });
 
-  test('never dim, whether or not the track holding the vehicle relates to the selection, and draw in the truth class (D3)', () => {
+  test('never dim, whatever is selected, and draw in the truth class (D3)', () => {
     const writes = { n: 0 };
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
     const st = newLabelState(measure);
-    frame(st, scene([ghost(0, 200, 300, false, true), ghost(1, 600, 300)]), 'mid', 0, { kind: 'track', origin: 1, seq: 1 });
+    frame(st, scene([ghost(0, 200, 300), ghost(1, 600, 300)]), 'mid', 0, { kind: 'track', origin: 1, seq: 1 });
     expect(Array.from(st.dim.subarray(0, 2))).toEqual([0, 0]);
     // At their own priority: no dimmed label's penalty either.
     expect(Array.from(st.b.priority.subarray(0, 2))).toEqual([PRIORITY.ghost, PRIORITY.ghost]);
