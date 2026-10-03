@@ -368,6 +368,18 @@ function crosses(a: Point, b: Point, c: Point, d: Point): boolean {
   return side(a, b, c) * side(a, b, d) < 0 && side(c, d, a) * side(c, d, b) < 0;
 }
 
+/**
+ * Whether every point of a shape lies within half a pixel of one line, the line through its two farthest-apart points: a
+ * slash however many points it has, closed or bent by a fraction of a pixel, which its stroke draws as one straight line
+ * (Task 3 re-review m-7). Points that all coincide count too.
+ */
+function onOneLine(points: Point[]): boolean {
+  let [a, b] = [points[0], points[0]];
+  for (const p of points) for (const q of points) if (Math.hypot(q[0] - p[0], q[1] - p[1]) > Math.hypot(b[0] - a[0], b[1] - a[1])) [a, b] = [p, q];
+  const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  return points.every(([x, y]) => Math.abs((b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0])) <= 0.5 * len);
+}
+
 /** Every segment a cell strokes: each shape's and mark's, a closed one's closing segment included. */
 function segmentsOf(spec: SymbolSpec): [Point, Point][] {
   return [...spec.shapes, ...spec.attention].flatMap((s) => {
@@ -386,10 +398,21 @@ test('the content boundary over every cell: no diamond, no X or slash, no two st
   const slashed = segmentsOf(SYMBOLS[trackCell({ held: true, high: false, mark: false })]).concat([[[C - 12, C + 12], [C + 12, C - 12]]]);
   const anyCross = (segs: [Point, Point][]) => segs.some(([a, b], i) => segs.slice(i + 1).some(([c, d]) => crosses(a, b, c, d)));
   expect([anyCross(segmentsOf(crossed)), anyCross(slashed), anyCross(segmentsOf(lost))]).toEqual([true, true, false]);
+  // A slash that touches no other stroke crosses nothing, so it is read by its geometry: every point on one line (m-7). The
+  // closed three-point slash inside the selection ring crosses no stroke and is still caught, as are a bare segment, a
+  // densely sampled one, one bent 0.4 px and a point; the thinnest real outlines (the station's 2 × 1 block, a handover
+  // half-arrow, the lost square) are not.
+  const ring = SYMBOLS[cellOf('selection')];
+  const ringSlashed: SymbolSpec = { ...ring, shapes: [...ring.shapes, { ...ring.shapes[0], points: [[C - 8, C + 8], [C, C], [C + 8, C - 8]] }] };
+  expect([ringSlashed.shapes[1].closed, anyCross(segmentsOf(ringSlashed)), ringSlashed.shapes.some((s) => onOneLine(s.points))]).toEqual([true, false, true]);
+  expect(
+    [[[C - 8, C + 8], [C + 8, C - 8]], dense([[C - 8, C + 8], [C + 8, C - 8]]), [[C - 8, C + 8], [C + 0.28, C + 0.28], [C + 8, C - 8]], [[C, C], [C, C], [C, C]]].map((p) => onOneLine(p as Point[])),
+  ).toEqual([true, true, true, true]);
+  expect([SYMBOLS[cellOf('ground-station')].shapes[1], SYMBOLS[droneCell('handover')].shapes[1], lost.shapes[0]].map((s) => onOneLine(s.points))).toEqual([false, false, false]);
   for (const spec of SYMBOLS) {
     for (const s of [...spec.shapes, ...spec.attention]) {
-      // No bare segment: a slash, or one stroke of an X.
-      expect(s.points.length, `${spec.name}: a bare segment`).toBeGreaterThan(2);
+      // No slash, nor one stroke of an X: no shape whose points all lie on one line, whether two of them or many (m-7).
+      expect(onOneLine(s.points), `${spec.name}: a slash`).toBe(false);
       // Every closed four-point outline stands on the axes, so none is a diamond; and no closed outline of any sampling
       // reads as one.
       if (s.closed && s.points.length === 4) expect(s.points.every((a, i) => a[0] === s.points[(i + 1) % 4][0] || a[1] === s.points[(i + 1) % 4][1]), `${spec.name}: a tilted quadrilateral`).toBe(true);
