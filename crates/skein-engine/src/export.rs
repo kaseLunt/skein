@@ -286,8 +286,9 @@ pub struct EndRecord {
     pub final_digest: String,
 }
 
-/// A heading in radians, clockwise from north in (−π, π] as `Vec2::heading` gives it, in degrees
-/// in [0, 360): times 180/π, plus 360 when negative. No float remainder.
+/// A heading in radians, clockwise from north in [−π, π] as `Vec2::heading` gives it (`atan2` returns
+/// −π for a −0 east and a negative north; both ±π are 180), in degrees in [0, 360): times 180/π, plus
+/// 360 when negative. No float remainder.
 pub fn heading_deg(rad: f64) -> f64 {
     let deg = rad * (180.0 / core::f64::consts::PI);
     let deg = if deg < 0.0 { deg + 360.0 } else { deg };
@@ -489,8 +490,10 @@ pub struct Exporter {
 }
 
 impl Exporter {
-    /// An export of a run from tick 0. `every` 0 is refused, and so is a cadence longer than the run,
-    /// whose export would hold no tick record and so no last record's tick.
+    /// An export of a run from tick 0. Refused: `every` 0; a cadence longer than the run, whose
+    /// export would hold no tick record and so no last record's tick; and a cadence that does not
+    /// divide the run, whose changes after the last record would be written nowhere, though the
+    /// format lists each change exactly once.
     pub fn new(run: &RunInfo) -> Result<Self, ExportError> {
         if run.every == 0 {
             return Err(ExportError("the export cadence must be at least 1".into()));
@@ -499,6 +502,15 @@ impl Exporter {
             return Err(ExportError(format!(
                 "an export every {} ticks of a {}-tick run would hold no tick record",
                 run.every, run.ticks
+            )));
+        }
+        if !run.ticks.is_multiple_of(run.every) {
+            return Err(ExportError(format!(
+                "an export every {} ticks of a {}-tick run would drop the changes after its last \
+                 record, at tick {}: the cadence must divide the run",
+                run.every,
+                run.ticks,
+                run.ticks / run.every * run.every
             )));
         }
         Ok(Self {
@@ -674,6 +686,7 @@ impl Exporter {
                 cov: fin.matrix(tr.est.p, field("cov")),
                 meas_tick: tr.meas_tick,
                 slots,
+                // A known limit: `skein export-run` takes no operator inputs, so `high` is always false there.
                 high: intent.is_high(tr.id),
             });
         }
@@ -920,52 +933,89 @@ mod tests {
             Exporter::new(&run(7, 6)).unwrap_err().0,
             "an export every 7 ticks of a 6-tick run would hold no tick record"
         );
+        // A cadence that does not divide the run would drop the changes after its last record, which
+        // the format lists exactly once (the controller's M-4 ruling). Kills that refusal turned off.
+        for ticks in [20, 22] {
+            assert_eq!(
+                Exporter::new(&run(7, ticks)).unwrap_err().0,
+                format!(
+                    "an export every 7 ticks of a {ticks}-tick run would drop the changes after \
+                     its last record, at tick {}: the cadence must divide the run",
+                    ticks / 7 * 7
+                )
+            );
+        }
+        for ticks in [7, 21] {
+            assert!(Exporter::new(&run(7, ticks)).is_ok(), "{ticks} ticks");
+        }
         let b = Arc::new(cut_world());
         let mut sim = Sim::new(Arc::clone(&b), 1);
-        let mut ex = Exporter::new(&run(2, 3)).unwrap();
+        let mut ex = Exporter::new(&run(2, 4)).unwrap();
         sim.step();
         assert_eq!(ex.observe(&sim).unwrap(), None);
         sim.step();
         assert_eq!(ex.observe(&sim).unwrap().map(|r| r.tick), Some(2));
         assert_eq!(
             ex.end(&sim).unwrap_err().0,
-            "the run is at tick 2, but the export is of 3 ticks"
+            "the run is at tick 2, but the export is of 4 ticks"
         );
         sim.step();
         assert_eq!(ex.observe(&sim).unwrap(), None);
+        sim.step();
+        assert_eq!(ex.observe(&sim).unwrap().map(|r| r.tick), Some(4));
         let end = ex.end(&sim).unwrap();
         assert_eq!(
             (end.records, end.last_tick, end.final_digest),
-            (1, 2, sim.digest_hex())
+            (2, 4, sim.digest_hex())
         );
         sim.step();
         assert_eq!(
             ex.observe(&sim).unwrap_err().0,
-            "tick 4 is past the export's last tick, 3"
+            "tick 5 is past the export's last tick, 4"
         );
         // A step left unobserved would lose its renames and fleet changes.
         let mut ex = Exporter::new(&run(1, 10)).unwrap();
         assert_eq!(
             ex.observe(&sim).unwrap_err().0,
-            "tick 4 observed after tick 0: every step must be observed"
+            "tick 5 observed after tick 0: every step must be observed"
         );
     }
 
     #[test]
+    fn the_last_tick_of_a_dwell_is_at_rest_and_not_dwelling() {
+        // On the step a dwell runs out, `dwell_s` reaches 0 with the vehicle still at rest: it is no
+        // longer dwelling (the evaluator splits its samples by this flag). Kills `dwelling` read from a
+        // zero speed (review M-2's R12), and inverted or never true (R10, R11).
+        let b = Arc::new(cut_world());
+        let mut sim = Sim::new(Arc::clone(&b), 1);
+        let mut ex = Exporter::new(&run(1, 10)).unwrap();
+        sim.state.vehicles[0].dwell_s = 0.05;
+        sim.step();
+        let r = ex.observe(&sim).unwrap().unwrap();
+        let v = &sim.vehicles()[0];
+        assert_eq!((v.dwell_s, v.speed), (0.0, 0.0));
+        assert!(!r.vehicles[0].dwelling, "the dwell is over, at rest");
+        sim.state.vehicles[0].dwell_s = 5.0;
+        sim.step();
+        let r = ex.observe(&sim).unwrap().unwrap();
+        assert!(r.vehicles[0].dwelling);
+    }
+
+    #[test]
     fn records_read_the_sim_after_each_step() {
-        // Every tick on the cut world: links through `custody_holders`, each drone's duty from its own
-        // brain, detections, station numbers and slots, and the step's renames. Beside it, an export at
-        // a 7-tick cadence holds the same state at its ticks and the renames of every step since its
-        // last record. Kills renames read only at record ticks (the first is at tick 211).
+        // Every tick of 294 (42 × 7) on the cut world: links through `custody_holders`, each drone's
+        // duty from its own brain, detections, station numbers and slots, and the step's renames. Beside
+        // it, an export at a 7-tick cadence holds the same state at its ticks and the renames of every
+        // step since its last record. Kills renames read only at record ticks (the first is at tick 211).
         let b = Arc::new(cut_world());
         let mut sim = Sim::new(Arc::clone(&b), 1);
         let (mut ex, mut ex7) = (
-            Exporter::new(&run(1, 300)).unwrap(),
-            Exporter::new(&run(7, 300)).unwrap(),
+            Exporter::new(&run(1, 294)).unwrap(),
+            Exporter::new(&run(7, 294)).unwrap(),
         );
         let mut renames = Vec::new();
         let (mut renames_off_cadence, mut handovers, mut links) = (0, 0, 0);
-        for _ in 0..300 {
+        for _ in 0..294 {
             sim.step();
             let t = sim.tick();
             let step: Vec<Rename> = (sim.state.station.picture_renames().iter())

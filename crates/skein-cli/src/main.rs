@@ -771,7 +771,7 @@ mod tests {
             "only then is the scenario read"
         );
         // Crossing for 20 ticks, a record every 10, on its radio arm: the header names the arm. A cadence
-        // longer than the run is refused.
+        // longer than the run, or one that does not divide it, is refused.
         let dir = World::new("skein-cli-export-run");
         let (scenario, out) = (dir.join("crossing.json"), dir.join("run.jsonl"));
         let (scenario, out) = (scenario.to_str().unwrap(), out.to_str().unwrap());
@@ -809,6 +809,36 @@ mod tests {
         assert_eq!(
             export(&["--every", "21"]).unwrap_err().0,
             format!("{out}: an export every 21 ticks of a 20-tick run would hold no tick record")
+        );
+        assert_eq!(
+            export(&["--every", "7"]).unwrap_err().0,
+            format!(
+                "{out}: an export every 7 ticks of a 20-tick run would drop the changes after its \
+                 last record, at tick 14: the cadence must divide the run"
+            )
+        );
+    }
+
+    #[test]
+    fn export_run_runs_the_scenarios_duration_at_seed_1_by_default() {
+        // Crossing 2 s long, with neither `--ticks` nor `--seed`: the run is the scenario's 20 ticks at
+        // seed 1, as `skein run`'s. Kills a default `--ticks` other than the scenario's duration (review
+        // M-3's R20); full-length exports rely on it.
+        let dir = World::new("skein-cli-export-run-defaults");
+        let path = dir.join("crossing.json");
+        let mut json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        json["duration_s"] = 2.0.into();
+        std::fs::write(&path, json.to_string()).unwrap();
+        let out = dir.join("run.jsonl");
+        let (path, out) = (path.to_str().unwrap(), out.to_str().unwrap());
+        cli(&args(&["export-run", "--scenario", path, "--out", out])).unwrap();
+        let text = std::fs::read_to_string(out).unwrap();
+        let line = |l: Option<&str>| serde_json::from_str::<serde_json::Value>(l.unwrap()).unwrap();
+        let (header, end) = (line(text.lines().next()), line(text.lines().last()));
+        assert_eq!(
+            (&header["ticks"], &header["seed"], &end["last_tick"]),
+            (&20.into(), &1.into(), &20.into())
         );
     }
 

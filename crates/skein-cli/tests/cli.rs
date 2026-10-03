@@ -1933,29 +1933,31 @@ fn cut_world_file(dir: &Path) -> PathBuf {
 
 #[test]
 fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
-    // Ridge Handoff for 300 ticks and the cut world, each at every tick and at every 7th, and an arm.
-    // Kills a dropped, renamed or extra field (the strict reader); fields out of the format's order;
-    // fleet updates emitted at every record, or missed; renames lost between records at a cadence
-    // over 1 (the cut world renames at tick 211); a heading in radians or in (−180, 180] (its
-    // vehicles drive west); and links other than the LINK layer's.
+    // Ridge Handoff and the cut world, each for 300 ticks at every tick and for 294 (42 × 7) at every
+    // 7th, and an arm. Kills a dropped, renamed or extra field (the strict reader); fields out of the
+    // format's order; fleet updates emitted at every record, or missed; renames lost between records
+    // at a cadence over 1 (the cut world renames at tick 211); a heading in radians or in (−180, 180]
+    // (its vehicles drive west); and links other than the LINK layer's.
     let dir = world_copy("skein-cli-export-format");
     let ridge = dir.join("ridge-handoff.json");
     let cut = cut_world_file(&dir);
     for (scenario, is_ridge) in [(&ridge, true), (&cut, false)] {
         let bundle = Arc::new(load_bundle(scenario).unwrap());
         for every in [1, 7] {
+            // A cadence must divide the run.
+            let ticks = 300 / every * every;
             let out = dir.join(format!("export-{every}.jsonl"));
             let end = export_run(
                 Arc::clone(&bundle),
                 scenario,
                 1,
-                300,
+                ticks,
                 every,
                 &Arm::default(),
                 &out,
             )
             .unwrap();
-            let seen = check_export(scenario, Arm::default(), 1, 300, every, is_ridge, &out);
+            let seen = check_export(scenario, Arm::default(), 1, ticks, every, is_ridge, &out);
             assert_eq!(end.records, seen.records as u64);
             if !is_ridge {
                 // Handovers last a few ticks, none on a multiple of 7; renames fall between those.
@@ -1974,8 +1976,8 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
         }
     }
     // The cut world with one area of priority 2 over the whole tile, so every track has two slots, as
-    // its arm without cuts, at another seed, 120 ticks at every 50th: records at 50 and 100, and the
-    // digest after 120. Kills slots not counted by the station's slot rule.
+    // its arm without cuts, at another seed, 100 ticks at every 50th: records at 50 and 100. Kills
+    // slots not counted by the station's slot rule.
     let mut json: serde_json::Value =
         serde_json::from_str(&std::fs::read_to_string(&cut).unwrap()).unwrap();
     json["areas"] = serde_json::json!([{
@@ -1991,9 +1993,39 @@ fn an_export_reads_back_as_the_format_says_beside_a_second_run() {
     };
     let bundle = Arc::new(arm.apply(&load_bundle(&high).unwrap()).unwrap());
     let out = dir.join("arm.jsonl");
-    export_run(bundle, &high, 2, 120, 50, &arm, &out).unwrap();
-    let seen = check_export(&high, arm, 2, 120, 50, false, &out);
+    export_run(bundle, &high, 2, 100, 50, &arm, &out).unwrap();
+    let seen = check_export(&high, arm, 2, 100, 50, false, &out);
     assert!(seen.records == 2 && seen.two_slot_tracks > 0, "{seen:?}");
+}
+
+#[test]
+fn an_export_carries_the_mast_and_the_fleet_groups_as_written_and_as_the_mast_off_arm() {
+    // The cut world with a mast of 90 m from 10 s and a fleet of two groups, 2 and 4 drones, as
+    // written and as `--mast off`, 60 ticks: the header's mast is the arm's, its two numbers in
+    // place, and its groups the scenario's. Kills the mast read before the arm, its height and time
+    // swapped, and the groups written as one (review M-1's R15, R16, R19).
+    let dir = world_copy("skein-cli-export-mast");
+    let cut = cut_world_file(&dir);
+    let mut json: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&cut).unwrap()).unwrap();
+    json["mast"] = serde_json::json!({ "height_m": 90.0, "up_at_s": 10.0 });
+    let (mut first, mut second) = (json["fleet"].clone(), json["fleet"].clone());
+    first["count"] = 2.into();
+    second["count"] = 4.into();
+    json["fleet"] = serde_json::json!([first, second]);
+    let path = dir.join("crossing-mast.json");
+    std::fs::write(&path, json.to_string()).unwrap();
+    let mast_off = Arm {
+        mast_off: true,
+        ..Arm::default()
+    };
+    for arm in [Arm::default(), mast_off] {
+        let bundle = Arc::new(arm.apply(&load_bundle(&path).unwrap()).unwrap());
+        assert_eq!(bundle.scenario.mast.is_some(), !arm.mast_off);
+        let out = dir.join("mast.jsonl");
+        export_run(bundle, &path, 1, 60, 1, &arm, &out).unwrap();
+        check_export(&path, arm, 1, 60, 1, false, &out);
+    }
 }
 
 #[test]
