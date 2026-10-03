@@ -1,8 +1,9 @@
 use skein_cli::coverage::reach_margin_db;
+use skein_cli::mast::{MAST_MIN_GAIN, MAST_MIN_OUT};
 use skein_cli::{
     Arm, CliError, CustodyCheck, bench_links, bench_los, bench_steps, check_contact, check_custody,
-    coverage_map, custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs,
-    ridge_world, run, write_test_world, write_web_fixtures,
+    check_mast, coverage_map, custody_series, custody_svg, digest_stream, handoff, load_bundle,
+    read_inputs, ridge_world, run, write_test_world, write_web_fixtures,
 };
 use skein_engine::ScenarioBundle;
 use skein_engine::handoff::not_a_ridge_world;
@@ -22,6 +23,7 @@ commands:
   handoff       (--scenario FILE | --ridge-height M) [--seeds N] [--first N] [--min F]
   check-custody --scenario FILE --seeds N --min F [ARM]
   check-contact --scenario FILE --seeds N
+  check-mast    --scenario FILE --seeds N
   custody-series --scenario FILE --seed N --out FILE [--svg FILE]
   coverage-map  --scenario FILE --out FILE [--cells true]
   gen-test-tile --out DIR
@@ -276,6 +278,19 @@ fn cli(args: &[String]) -> Result<(), CliError> {
                 return Err(CliError(format!(
                     "a cut drone did not fall silent within {} s or stay silent through its cut, or a drone stayed silent longer than {} s with no cut to explain it",
                     c.contact_s, c.bound_s
+                )));
+            }
+            Ok(())
+        }
+        "check-mast" => {
+            flags.accept(command, &["scenario", "seeds"])?;
+            let bundle = Arc::new(load_bundle(Path::new(flags.required("scenario")?))?);
+            let c = check_mast(&bundle, flags.number("seeds", 20u64)?)?;
+            emit(to_json(&c), None)?;
+            if !c.passed {
+                return Err(CliError(format!(
+                    "before the raise fewer than {MAST_MIN_OUT} silent drones were in groups of two or more, a drone the station did not hear was still unheard {} s after it, or the station heard less than {MAST_MIN_GAIN} more of the fleet with the mast than without it",
+                    c.bound_s
                 )));
             }
             Ok(())
@@ -604,21 +619,23 @@ mod tests {
     /// A directory of this test process's own under the system's temporary directory, removed when dropped.
     struct Scratch(std::path::PathBuf);
 
+    impl Scratch {
+        fn new(name: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).unwrap();
+            Self(dir)
+        }
+    }
+
     impl Drop for Scratch {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(&self.0);
         }
     }
 
-    #[test]
-    fn coverage_map_writes_the_map_at_the_scenarios_own_margin_and_no_cells_unless_asked() {
-        // Far Valleys with its tiles by absolute path and a radio whose hysteresis is 3.5 dB: the command reads the map
-        // at the scenario's own margin (`reach_margin_db`), and without `--cells` writes no cell margins.
-        let dir = Scratch(
-            std::env::temp_dir().join(format!("skein-cli-coverage-{}", std::process::id())),
-        );
-        let _ = std::fs::remove_dir_all(&dir.0);
-        std::fs::create_dir_all(&dir.0).unwrap();
+    /// Far Valleys' scenario with its tiles by absolute path, so a copy runs from a scratch directory.
+    fn far_valleys_json() -> serde_json::Value {
         let scenarios = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scenarios");
         let mut json: serde_json::Value = serde_json::from_str(
             &std::fs::read_to_string(scenarios.join("far-valleys.json")).unwrap(),
@@ -631,6 +648,15 @@ mod tests {
                 .unwrap()
                 .into();
         }
+        json
+    }
+
+    #[test]
+    fn coverage_map_writes_the_map_at_the_scenarios_own_margin_and_no_cells_unless_asked() {
+        // Far Valleys with its tiles by absolute path and a radio whose hysteresis is 3.5 dB: the command reads the map
+        // at the scenario's own margin (`reach_margin_db`), and without `--cells` writes no cell margins.
+        let dir = Scratch::new("skein-cli-coverage");
+        let mut json = far_valleys_json();
         json["radio"] = serde_json::json!({ "hysteresis_db": 3.5 });
         let (scenario, out) = (dir.0.join("far-valleys.json"), dir.0.join("map.json"));
         std::fs::write(&scenario, json.to_string()).unwrap();
@@ -655,6 +681,35 @@ mod tests {
             !layers.is_empty()
                 && layers.iter().all(|l| l["base_db"] == serde_json::json!([])
                     && l["mast_db"] == serde_json::json!([]))
+        );
+    }
+
+    #[test]
+    fn check_mast_fails_the_command_when_the_gate_fails() {
+        // Far Valleys with the mast raised at 60 s and the run ending a second after the gate's bound, as `mast`'s
+        // tests cut it: the team, silent since about 25 s, is heard within the bound.
+        let dir = Scratch::new("skein-cli-mast");
+        let mut json = far_valleys_json();
+        json["mast"]["up_at_s"] = 60.0.into();
+        json["duration_s"] = 66.0.into();
+        let scenario = dir.0.join("far-valleys.json");
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let path = scenario.to_str().unwrap();
+        let check = || cli(&args(&["check-mast", "--scenario", path, "--seeds", "1"]));
+        assert!(check().is_ok());
+        // Drone 6 cut from every node for the whole run is never heard: the gate fails, and the command with it.
+        json["link_cuts"] = serde_json::json!([{ "nodes": [6], "from_s": 0.0, "to_s": 67.0 }]);
+        std::fs::write(&scenario, json.to_string()).unwrap();
+        let err = check().unwrap_err();
+        assert!(
+            err.0
+                .contains("a drone the station did not hear was still unheard 5 s after it"),
+            "{err}"
+        );
+        let err = cli(&args(&["check-mast", "--scenario", path, "--min", "1"])).unwrap_err();
+        assert!(
+            err.0.starts_with("unknown flag --min for check-mast"),
+            "{err}"
         );
     }
 

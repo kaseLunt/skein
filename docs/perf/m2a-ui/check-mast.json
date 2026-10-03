@@ -1,0 +1,308 @@
+{
+  "scenario": "Far Valleys — Valley of Fire, NV",
+  "raise_tick": 4810,
+  "bound_s": 5.0,
+  "seeds": [
+    {
+      "seed": 1,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 2,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 3,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 4,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 5,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 6,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 7,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 8,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 9,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 10,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 11,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 12,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 13,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 14,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 15,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 16,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 17,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 18,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 19,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    },
+    {
+      "seed": 20,
+      "out_before": 6,
+      "groups_before": 1,
+      "heard_after_s": 1.0,
+      "out_after": 0,
+      "mesh_after_up": 0.9984345648090169,
+      "mesh_after_off": 0.0,
+      "groups_after": [
+        [
+          0.9984345648090169,
+          0.0
+        ]
+      ]
+    }
+  ],
+  "passed": true
+}

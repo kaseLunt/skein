@@ -3,8 +3,10 @@
 
 pub mod coverage;
 pub mod fixtures;
+pub mod mast;
 
 pub use coverage::coverage_map;
+pub use mast::check_mast;
 
 use serde::Serialize;
 use skein_engine::channel::ChannelStats;
