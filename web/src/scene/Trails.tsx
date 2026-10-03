@@ -85,7 +85,7 @@ export interface TrailBuffers {
   positions: Float32Array;
   colors: Float32Array;
   alpha: Float32Array;
-  /** Each segment end's tick (`trailSegmentsInto`'s `spans`): its age, for its colour, and whether it coasted (the dotted tail). */
+  /** Each segment end's tick (`trailSegmentsInto`'s `spans`): its age, for its color, and whether it coasted (the dotted tail). */
   spans: Float64Array;
   ink: THREE.Color;
   mix: THREE.Color;
@@ -339,6 +339,12 @@ export function trailLayers(): TrailLayers {
   return { lines, out: trailBuffers(lines), drLines, dr: deadReckonedBuffers(drLines), rows: newTrailRows(), inputs: newTrailInputs() };
 }
 
+/** Free both layers' GPU buffers and programs, solid and dotted (about 0.86 MB the dotted one alone): on unmount. */
+export function disposeTrailLayers(res: TrailLayers): void {
+  disposeWideLines(res.lines);
+  disposeWideLines(res.drLines);
+}
+
 /**
  * One frame of the trails: both layers rebuilt and uploaded only when what they draw from has changed (`trailsDue`; Task 8
  * review m-4), the dotted one's distances with them; every frame, the lines sized to the canvas (`width` × `height` px)
@@ -386,13 +392,7 @@ export function drawTrails(
  */
 export function Trails({ session }: { session: SessionInfo }) {
   const res = useMemo(trailLayers, []);
-  useEffect(
-    () => () => {
-      disposeWideLines(res.lines);
-      disposeWideLines(res.drLines);
-    },
-    [res],
-  );
+  useEffect(() => () => disposeTrailLayers(res), [res]);
 
   useFrame((state) => drawTrails(res, frameCache, focus, useStore.getState(), session, state.size.width, state.size.height, view.mpp));
 

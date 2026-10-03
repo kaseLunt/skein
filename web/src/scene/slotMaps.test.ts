@@ -6,6 +6,8 @@ import { type Condition, SLOT_MAPS, type SlotMap, slotBox } from './slotMaps';
 import { BOX_PX, SYMBOLS, type Point, type Shape, cellOf, droneCell, trackCell } from './symbolGeometry';
 
 const C = BOX_PX / 2;
+/** `web/src/`, as a URL path: module names in the import walk are read relative to it (Task 12 review m-4). */
+const SRC_ROOT = new URL('../', import.meta.url).pathname;
 /** A shape, a list of them or an outline's points, as text: two compare equal only when every field and point does. */
 const key = (s: Shape | Shape[] | Shape['points']) => JSON.stringify(s);
 const inside = (box: number[], [x, y]: [number, number]) => x >= box[0] && x <= box[2] && y >= box[1] && y <= box[3];
@@ -212,7 +214,8 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     const reached = new Set<string>();
     const barred: string[] = [];
     const walk = (url: URL) => {
-      const name = url.pathname.split('/src/')[1];
+      // The module's path under `src/`, cut at this file's own root, not at the first `/src/` in the checkout's path.
+      const name = url.pathname.slice(SRC_ROOT.length);
       if (reached.has(name)) return;
       reached.add(name);
       for (const [, typeOnly, from] of readFileSync(url, 'utf8').matchAll(specifier)) {

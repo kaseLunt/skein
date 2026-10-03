@@ -1898,7 +1898,9 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
   // The dead-reckoning tail (M1.5c Task 12; 2525D amplifier AI; ruling 4): a stale track's trail since its last measurement
   // dotted, the rest solid. Crossing keeps its tracks fresh, so the test world's first track to go stale, from its log
   // (Test Ridges seed 1: T001 from tick 1,049 to its drop at 1,250, measured): a tick before, fresh, nothing dotted; at the
-  // step, its last 10 s (10 segments there, measured); drawn paused, the dots ask no frame; View as draws neither layer.
+  // step, its last 10 s, exactly 10 segments (samples 1,040 back to 950, since the measurement at 949; a step on a whole
+  // second would add the zero-length segment to its own sample, 11); drawn paused, the dots ask no frame; View as draws
+  // neither layer.
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const stale = await page.evaluate(async () => {
@@ -1918,7 +1920,7 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
   const [freshSolid, freshDotted] = await drawnAt(stale! - 1);
   expect([freshSolid > 0, freshDotted], 'a tick before the step: solid trails, none dotted').toEqual([true, 0]);
   const [solid, dots] = await drawnAt(stale!);
-  expect([solid > 0, dots >= 10], 'at the step: its 10 s since the measurement dotted, the rest solid').toEqual([true, true]);
+  expect([solid > 0, dots], 'at the step: its 10 s since the measurement dotted, one segment a second, the rest solid').toEqual([true, 10]);
   // Settled already (`drawnAt`), over the same window as the solid trails above.
   const still = await page.evaluate(() => window.__skeinRender.frames);
   await page.waitForTimeout(1500);

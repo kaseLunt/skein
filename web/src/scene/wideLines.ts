@@ -18,8 +18,9 @@ export interface WideLines {
   positions: Float32Array;
   colors: Float32Array | null;
   /**
-   * A dynamic dashed layer's line distances (`dynamicDash`), two a segment (its start and end, m), written in place by
-   * `segmentDistancesInto`; null for any other layer (a static dashed line measures its own once).
+   * A dynamic dashed layer's line distances (`dynamicDash`), two a segment (its start and end, m, each run of joined
+   * segments measured from its older end), written in place by `segmentDistancesInto`; null for any other layer (a static
+   * dashed line measures its own once).
    */
   distances: Float32Array | null;
   capacity: number;
@@ -52,7 +53,7 @@ export interface WideLineStyle {
   /**
    * A dashed layer rewritten every frame (the dead-reckoning tail): its distances are written per
    * segment by `segmentDistancesInto` into a buffer made once, run on along each chain of joined
-   * segments and afresh where one does not join. Without `dash`, nothing.
+   * segments from the chain's older end, and afresh where one does not join. Without `dash`, nothing.
    */
   dynamicDash?: boolean;
 }
@@ -124,24 +125,35 @@ export function scaleDashes(w: WideLines, mpp: number): void {
 /**
  * A dynamic dashed layer's line distances (the dead-reckoning tail), m, for its first `count` segments, written into the
  * buffer `wideLines` made once (`computeLineDistances` would allocate on every call), and flagged to be sent as
- * `uploadWideLines` sends the segments. Each segment runs on from the one before when it starts exactly where that one
- * ends, as a track's tail does sample to sample, so its dots keep their spacing along the whole tail; one that starts
- * elsewhere (another track's tail, or past a merge's break) starts afresh at 0, a dot at its newer end. Call after
- * rewriting the segments; allocates nothing.
+ * `uploadWideLines` sends the segments. Segments run newer end first; a run of them, each starting exactly where the one
+ * before ends (a track's tail, sample to sample), is measured as one line from its OLDER end, 0 there, so its dots keep
+ * their spacing along the whole tail and their places on the ground: while a track coasts, its tail's older end (the first
+ * sample since its last measurement) stays put and only the newest segment, at the moving symbol, grows (spec §9 rule 8;
+ * Task 12 review I-1: measured from the symbol, every dot slid along the tail as the track moved). A segment that starts
+ * elsewhere (another track's tail, or past a merge's break) begins another run. The shader takes the distance's remainder,
+ * so it falling along a segment draws the same. Call after rewriting the segments; allocates nothing.
  */
 export function segmentDistancesInto(w: WideLines, count: number): void {
   const d = w.distances;
   const n = Math.max(0, Math.min(count, w.capacity));
   if (d === null || n === 0) return;
   const p = w.positions;
-  for (let k = 0; k < n; k++) {
+  // Each run [from, k) ends where segment k does not start at segment k − 1's older end, or at the last segment.
+  let from = 0;
+  for (let k = 1; k <= n; k++) {
     const o = k * 6;
-    const joined = k > 0 && p[o] === p[o - 3] && p[o + 1] === p[o - 2] && p[o + 2] === p[o - 1];
-    const dx = p[o + 3] - p[o];
-    const dy = p[o + 4] - p[o + 1];
-    const dz = p[o + 5] - p[o + 2];
-    d[k * 2] = joined ? d[k * 2 - 1] : 0;
-    d[k * 2 + 1] = d[k * 2] + Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (k < n && p[o] === p[o - 3] && p[o + 1] === p[o - 2] && p[o + 2] === p[o - 1]) continue;
+    let along = 0;
+    for (let j = k - 1; j >= from; j--) {
+      const q = j * 6;
+      const dx = p[q + 3] - p[q];
+      const dy = p[q + 4] - p[q + 1];
+      const dz = p[q + 5] - p[q + 2];
+      d[j * 2 + 1] = along;
+      along += Math.sqrt(dx * dx + dy * dy + dz * dz);
+      d[j * 2] = along;
+    }
+    from = k;
   }
   send((w.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute).data, w.ranges.distances, n * 2);
 }
