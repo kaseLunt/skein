@@ -327,10 +327,13 @@ const tooSmall = ({ px }: { px: number | null }) => px !== null && !(px >= MIN_T
 /** `text` without comments, so a commented-out attribute cannot pass a check. */
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 
-/** The opening tag of every `<Canvas` element, up to the first `>` outside braces. */
+/**
+ * The opening tag of every `<Canvas` or `<SkeinCanvas` element (the scene's own, which hands `flat` to r3f's root: Task
+ * 7a), up to the first `>` outside braces.
+ */
 function canvasTags(text: string): string[] {
   const tags: string[] = [];
-  for (const m of text.matchAll(/<Canvas\b/g)) {
+  for (const m of text.matchAll(/<(?:Skein)?Canvas\b/g)) {
     let depth = 0;
     let i = m.index;
     for (; i < text.length; i++) {
@@ -461,7 +464,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
   });
 
   test('the flat check finds every canvas and ignores comments and flat={false}', () => {
-    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>'];
+    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>', '<SkeinCanvas className="scene" flat>'];
     for (const text of flat) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([true]);
     const toneMapped = [
       '<Canvas>',
@@ -470,9 +473,10 @@ describe('colour discipline (spec §9 rule 1)', () => {
       '<Canvas>{/* flat */}',
       '<Canvas\n  // flat\n  dpr={1}\n>',
       '<Canvas className="scene" /* flat */>',
+      '<SkeinCanvas\n  // flat\n  dpr={1}\n>',
     ];
     for (const text of toneMapped) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([false]);
-    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>')).toHaveLength(2);
+    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>\n<SkeinCanvas flat>')).toHaveLength(3);
   });
 
   test('every canvas draws the tokens as written: flat, without tone mapping', () => {

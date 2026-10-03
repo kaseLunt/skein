@@ -1,4 +1,3 @@
-import { Canvas } from '@react-three/fiber';
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
@@ -18,6 +17,7 @@ import { PICK_PX, marks } from './marks';
 import { pointer } from './pointer';
 import { RenderPacer } from './RenderPacer';
 import { Roads } from './Roads';
+import { SkeinCanvas } from './SkeinCanvas';
 import { Stalks } from './Stalks';
 import { Symbols } from './Symbols';
 import { Terrain } from './Terrain';
@@ -125,7 +125,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       }}
       onPointerCancel={() => clicks.cancel()}
     >
-      <Canvas
+      {/* The scene's own canvas, which registers only the three.js classes the scene uses (Task 7a): never r3f's Canvas. */}
+      <SkeinCanvas
         className="scene"
         // On demand (Task 8b, CD1): a frame when what it shows changes, frame after frame only while something moves
         // (`RenderPacer`). Paused and still, it draws nothing.
@@ -152,7 +153,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Stalks />
         <Symbols session={session} />
         <LabelDriver />
-      </Canvas>
+      </SkeinCanvas>
       <LabelLayer session={session} />
       <StageChrome />
       <DrawTool session={session} />
