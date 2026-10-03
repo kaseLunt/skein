@@ -374,11 +374,12 @@ through an exhaustive `match` and asserts that the generated fixture samples cov
 
 ### 5.1 The problem
 
-Over Valley Watch seeds 1–3, M1b measured 24 duplicate-custody episodes longer than 30 s, the longest
-552 s; 98.6 % of their vehicle-ticks were cross-node identity collisions, one `(origin, seq)` naming
-different vehicles at different nodes (M1b study note §6). Claims name slots by identity, so the
-auction sees two slots on one vehicle. A partition creates collisions by construction, because each
-side names new tracks by itself.
+Over Valley Watch seeds 1–3, M1b measured 24 duplicate-custody episodes longer than 30 s, counted on
+slot 0 only (§13's measure takes every slot index), the longest 552 s; 98.6 % of their vehicle-ticks
+were cross-node identity collisions, one `(origin, seq)` naming different vehicles at different
+nodes (M1b study note §6). Claims name slots by identity, so the auction sees two slots on one
+vehicle. A partition creates collisions by construction, because each side names new tracks by
+itself.
 
 ### 5.2 Position-carrying claims
 
@@ -902,7 +903,7 @@ median and the 96th for p90; over 34 seeds, the 34th for p90 (1 − 0.9³⁴ = 9
 | Group and task ids | Group ids are inherited by overlap and unique in every grouping; no task id is ever reused; a leftover group never takes the id of a current group or of a task not yet withdrawn. Cases: split, merge, rename, a lone drone dropping out, and a dissolved group whose task is still live | Unit test (§7.2) | **Gate** | M2d |
 | Relay non-oscillation | The world is static from round R0; within 90 rounds of R0 (*proposed*, D5), no drone changes task or climbed state for the next 100 rounds. The window covers the release pipeline for k helpers, 10 s trigger + 10·(k − 1) s stagger + 30 s decay ≤ 90 for k ≤ 6, so the worlds start with at most six helpers already in place | Property test, random static partitioned worlds with parallel relays and a relay beside a climbed drone | **Gate**; report task and climb switches per drone in Stranded | M2d |
 | Measured region (D24) | A *raise* is any report whose rounded `noise_dbm` is ≥ N + 6 dB. It is *explained* when the largest of the three true NI rises at the reporter's true positions and altitudes, over the measurements behind it, is ≥ 1 dB. Only a raise that is not explained can be *noise-explained*: each of its three measurement errors exceeds 5.5 dB minus that measurement's true rise. Explained takes precedence, since a strong real rise also meets the noise condition (5 dB needs errors above 0.5 dB, Q(0.25)³ ≈ 0.064). A raise that is neither is *unexplained*. Noise alone clears the 1 dB bar with probability at most 1.8 × 10⁻⁶ per report (a 3 dB bar would trip on correct reports near the footprint's edge), and quiet reports give about 0.03 expected noise-explained raises per 20-seed arm. Conditions: with no jammer on and none in the last 60 s, no raised cell other than a noise-explained one; with a jammer on, ≥ 1 raised cell within 60 s of switch-on | Valley Watch (radio), 1–20; Valley Watch (contested), 1–20 | **Gate:** those conditions, no unexplained raise, and at most one noise-explained raise per arm. Report noise-explained raises and raised cells against the true footprint at 250 m AGL | M2c |
-| Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age. Operator-track age: one sample per track per tick while the track is in the operator picture, t − `meas_tick`. Heartbeat age: one sample per drone per tick, t − s for the newest heartbeat the station holds from it (s its sent tick, as for *heard*, §7.2), or t while it holds none. Each is pooled over the run. The p95 is the nearest rank: the smallest age with at least ⌈0.95 n⌉ of the n samples at or below it, counted in whole ticks. It is not reported when that age is 60 s or more; the samples at or past 60 s are counted instead (owner ruling OD39, 2026-10-03) | All new scenarios | Report | M2a |
+| Picture age | Age of Information (Kaul, Yates & Gruteser 2012): mean and p95 of operator-track and heartbeat age. Operator-track age: one sample per track per tick while the track is in the operator picture, t − `meas_tick`. Heartbeat age: one sample per drone per tick, t − s for the newest heartbeat the station holds from it (s its sent tick, as for *heard*, §7.2), or t while it holds none. Each is pooled over the run. The p95 is the nearest rank: the smallest age with at least ⌈0.95 n⌉ of the n samples at or below it, counted in whole ticks. It is not reported when there are no samples, or when that age is 60 s or more; the samples at or past 60 s are counted instead (owner ruling OD39, 2026-10-03) | All new scenarios | Report | M2a |
 | Mesh contact; mast coverage | Drone-ticks heard (§7.2) over drone-ticks: one sample per drone per tick from tick 1 to the run's end, a drone the station has not yet heard from counting as silent (owner ruling OD39, 2026-10-03); mast up and down (a mast-off arm); direct station coverage at 150 m and 250 m AGL, 2 m against 90 m | Valley Watch (radio), Far Valleys; `bench-links` | Report (54.0 % → 90.8 % at 250 m, §3.3) | M2a |
 | Cut Off contact | Each scripted cut is active over the ticks from round(10 · `from_s`) up to, but not including, round(10 · `to_s`). It separates from the station each drone for which exactly one of the drone and the station is in its `nodes`. *Silence:* per separated drone, from the cut's first tick to the first tick of the cut on which the station does not hear it (§7.2); the figure is the longest over those drones. *Recovery:* from the first tick after the cut to the first tick from then on on which the station hears the drone; the longest. *Stayed silent:* once silent, each separated drone stays silent until its cut ends. *Unexplained silence:* from tick 61 on (5 s of contact, one heartbeat period and one tick), the drone-ticks on which a drone is silent while no active cut separates it, and the longest run of them for one drone (owner ruling OD39, 2026-10-03) | Cut Off, 1–20 | **Gate** every seed: silence ≤ 5 s, stayed silent, recovery ≤ 5 s, and no run of unexplained silence longer than 5 s. Report each figure | M2a |
 | Delivery by class; jam classification | Sent, delivered, shed, lost to error and unreachable, per class; drone-seconds classified jammed inside and outside the true footprint | Valley Watch (contested), 1–20 | Report | M2c |
@@ -914,6 +915,8 @@ a drone is a *custodian* of vehicle v on slot index i when all three hold, by th
 - it holds an estimate of that track under the slot's identity;
 - v is the true vehicle nearest that estimate's position (horizontal distance, ties to the lower
   vehicle id), at most 50 m from it.
+
+This custodian is duplicate custody's; main §13's Ridge Handoff defines its own.
 
 Vehicle v is *duplicated* on a tick when two or more of its custodians share a slot index. An
 *episode* is a maximal run of consecutive duplicated ticks of one vehicle; one still open when the
