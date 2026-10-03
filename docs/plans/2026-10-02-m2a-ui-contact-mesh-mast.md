@@ -107,7 +107,7 @@ the lens bar's `untracked-count` (M1.5c Task 11; Task 11), `alertCount.test.ts` 
 | S2 | **Landed** at `3684c3e` (M1.5b Task 7 and the final-review fix round) | `Panel.tsx`: below 1500 px the card takes the list slot (`data-slot="slot"`) with a back control (`back`, `Back to Drones`); `headingTakesFocus` (`:60`), `rescuesFocus` (`:73`: a control that goes away with the focus hands it to the card's `h2`), `handBack` (`:98`: back to the row, `data-sel`; Esc and close to the opener); ↑ ↓ Home End step the open list's rows (`:180–193`: `stepRows`, then `s.select(to.select)` and `flyTo`). The store's `closeCard()` sets `returnTo` (quiet), `focusReturned()` clears it; `noticeTrackName` (`store.ts:442`); `askedHolder` (`holders.ts:32`). `trackCard.ts` and `TrackPanel.tsx` are the pattern for a pure card and its panel | Task 9's station and roster cards render inside `DronePanel`, so they take the slot rule unchanged. Their Silent↔Heard swap unmounts a focused action button and relies on `rescuesFocus` (Task 13 checks it in the browser) |
 | S3 | **Landed** at `3684c3e` (M1.5b Task 9, `2aac318`, `811f3dc`) | `scene/footprintOutline.ts`, position-independent: `outlineLoops(cells, grid)`, `chaikin(loop, passes)`, `CHAIKIN_PASSES` 2, `smoothOutline(cells, grid)`, `drapeLoopsInto(out, capacity, loops, liftM, height)`, `OutlineInputs`, `newOutlineInputs()`, `outlineDue(m, cells, grid, terrain)`. `scene/Footprint.tsx`: `FOOTPRINT_OUTLINE_ALPHA` 0.6, `FOOTPRINT_RING_ALPHA` 0.4, `FOOTPRINT_STYLES { outline, ring }`; `FootprintState = Pick<SkeinState, 'lens' \| 'selection' \| 'showFootprint' \| 'droneInfo' \| 'curr'>`; `drawsFootprint(lens)`; `footprintAnswer(s): DroneInfo \| null` (gated on `drawsFootprint`, a drone selection, `showFootprint` and `usableInfo`), which `Footprint({ session })` reads by `useStore(footprintAnswer)`, skipping a repeat by `sameAnswer` and drawing the ring at `info.pos`, radius `fieldOfRegardM(session.sensor, info.agl)`. The M1.5b ledger: "M2a swaps footprintAnswer(s)" | Task 9 extends `footprintAnswer` (pre-flight H-3): `FootprintState` adds `'stationInfo'`, and a silent drone's answer is its station record |
 | S4 | **Landed** at `3684c3e` (the OD25 merge, `99480c5`; verified at `skein-wasm/src/lib.rs:49–53`, `:187–215`, `frame.rs:1–10`) | `frameStrides()` is `{drone 6, vehicle 6, fleet 5, track 14, link 4, trail 121}`; `SNAPSHOT_FORMAT` 7; `frame.rs` has `write_contact`, `write_radio_links`, `write_mesh`, and its module comment's last sentence still keeps the three layers out of `frameStrides()`; the WASM exports `contact()`, `radioLinks()`, `mesh()`, `stationDroneJson(id)`. M1.5c adds no layer | Task 4 appends its three entries to the landed set |
-| S5 | Settled (`d6042fe`: the settlement table, Tasks 3–4) | `BOX_PX` 48. In `scene/symbolGeometry.ts`: `BADGE_NW` (C − 15, C − 13), `BADGE_NE` (C + 15, C − 13), `BADGE_PX` 10, both anchors `Point`s; `LINE_PX.badge` 1.5 is M1.5c's (M2a reuses it, never redefines it); `archPoints()` and `stationShapes()` exported for `drone-ghost` and `ground-station-mast`; `SymbolSpec.sidc`. Handover is the NW badge; **no cell is dashed**. Drone cells 0–3, track cells 4–11 (`trackCell({ held, high, mark })`, `4 + 4·held + 2·high + mark`), then `ground-station`, `ghost`, `ghost-untracked`, `selection`, `foot`, `lost`: **M2a appends after `lost`**. `scene/slotMaps.ts` (`SLOT_MAPS`) reserves the drone's `no contact` (NE, slashed ring, `reserved('M2a', 'atlas')`), `silent` (tone, "friendly at 0.78 luminance") and `last heard` (line 2, `LAST 0:42`), and the station's `mast up` (NE) for M2a; M2a moves each live in `slotMaps.ts` and `slotMaps.test.ts`, and the no-contact badge takes the reserved NE slot. `marks.ts`: `MARK.lost` is 5 (M2a's `MARK.group` 6, `MARK.droneGhost` 7). `symbolGeometry.test.ts`'s width-role rule, as M1.5c Task 3 rewrites it, names `symbolGhost`, `symbolGhostUntracked`, `symbolHighFrame`, `badge` (the handover's NW badge) and `symbolStroke` by cell name, and checks every attention stroke at `symbolStroke` | **If `BOX_PX` is still 40, STOP**: the badge needs the 48 px cell, and M2a does not resize the atlas. The width-role rule learns M2a's cells (Tasks 6, 8, 10) |
+| S5 | Settled (`d6042fe`: the settlement table, Tasks 3–4) | `BOX_PX` 48. In `scene/symbolGeometry.ts`: `BADGE_NW` (C − 15, C − 13), `BADGE_NE` (C + 15, C − 13), `BADGE_PX` 10, both anchors `Point`s; `LINE_PX.badge` 1.5 is M1.5c's (M2a reuses it, never redefines it); `archPoints()` and `stationShapes()` exported for `drone-ghost` and `ground-station-mast`; `SymbolSpec.sidc`. Handover is the NW badge; **no cell is dashed**. Drone cells 0–3, track cells 4–11 (`trackCell({ held, high, mark })`, `4 + 4·held + 2·high + mark`), then `ground-station`, `ghost`, `ghost-untracked`, `selection`, `foot`, `lost`: **M2a appends after `lost`**. `scene/slotMaps.ts` (`SLOT_MAPS`) reserves the drone's `no contact` (NE, **broken ring**, `reserved('M2a', 'atlas')`; never a slash, which M1.5c's content-boundary tests reject on any symbol), `silent` (tone, "friendly at 0.78 luminance") and `last heard` (line 2, `LAST 0:42`), and the station's `mast up` (NE) for M2a; M2a moves each live in `slotMaps.ts` and `slotMaps.test.ts`, and the no-contact badge takes the reserved NE slot. `marks.ts`: `MARK.lost` is 5 (M2a's `MARK.group` 6, `MARK.droneGhost` 7). **The `ground-station-mast` cell draws its stalk and ring as one open path** (a separate stalk is a bare two-point stroke and fails M1.5c's collinearity rule; Task 8). `symbolGeometry.test.ts`'s width-role rule, as M1.5c Task 3 rewrites it, names `symbolGhost`, `symbolGhostUntracked`, `symbolHighFrame`, `badge` (the handover's NW badge) and `symbolStroke` by cell name, and checks every attention stroke at `symbolStroke` | **If `BOX_PX` is still 40, STOP**: the badge needs the 48 px cell, and M2a does not resize the atlas. The width-role rule learns M2a's cells (Tasks 6, 8, 10) |
 | S6 | Settled (`d6042fe`: Task 2, C3, C14) | `FRESH_S` 10 in `scene/trackState.ts`, beside `isStale` and `custodyClassOf(custodians, linked, slots)`, the one age rule and the one custody-class rule (C3; the engine's `custody_class` is the same rule). M2a adds no threshold of its own beyond `MESH_ATTENTION_S`. Map amplifiers are upper case: label line 2 and cluster badges, so M2a's word is `LAST` (`LAST 0:42`), its badge part `3 OUT`, its group label `4 OUT`, the mast `MAST 90 M`, a drone ghost `TRUE POSITION`; panels, cards, tooltips and the strip keep sentence case (`last 0:42` in a list row or a banner). `ageClock(s)` (whole seconds, floored) and `altitudeAmplifier(aglM)` (`250 M AGL`, rounded to 10 m) exist in `ui/labels.ts`: M2a adds no copy. `lensName(own)` in `ui/trackNames.ts` is the one pure track namer (a station number in Picture and Truth, the identity under View as): any M2a surface that names a track calls it | Apply the landed case |
 | S7 | Settled (`d6042fe`: Tasks 6–7) | `ui/alerts.ts`: `alertLog(events, hz)`, `alertsAt(input: AlertInput): AlertView`, `alertsNow(s, extra?)` (memoized on what it reads, `extra` by identity), `custodySince(ep, until)` (the custody entries' one duration rule; M2a's comms rows date from FLEET's age, not from it), `AlertEntry`, `AlertGo` (`number`, `drone`, `point`, `box`) and `ExternalEntry { key, level, onset, name, message, go, holding }`, which `AlertInput.extra` takes (`cause: 'external'`, `counted` while holding and unacknowledged; `KEEP_S` 60). M2a feeds its rows as `ExternalEntry`s from the store's **`landedFrame`** (quiet), `holding: level === 'attention'`. Icons in `ui/icons.tsx`: `AlertIcon`, `AttentionIcon`, `InfoIcon`, each `{ hollow? }`. **One caller:** `AlertsPanel.tsx`'s `const read = () => alertsNow(useStore.getState())`, which the panel and `useAlertBadge()` share; the rail's badge and the strip's `Bell` both call `useAlertBadge()`. `goTo(go)` (`ui/goTo.ts`) returns to Picture under View as, then sends a point or a box straight to `flyTo` (no fallback) and selects and centers on a drone. `boxOf(polygon)` in `scene/flight.ts` is the one box rule (`Extract<FlyGoal, { kind: 'box' }>`) | Task 12 maps into the landed type and edits `read` alone. (M1.5c's own S7 row still says "three callers"; its Task 7 code has the one `read`, which this plan targets) |
 | S8 | Settled (`d6042fe`: Tasks 12–13) | `ui/layers.ts`: `layerGroups(ctx: LayersContext): LayerGroup[]`, a group `{ id: 'basemap' \| 'picture' \| 'truth' \| 'view'; title; rows; foot? }`, a row `{ id, label, caption?, swatch: Swatch, toggle: LayerToggle \| 'footprint' \| null }`; `LayerToggle = 'contours' \| 'roads' \| 'context' \| 'trails' \| 'links' \| 'errorLines'`; `Swatch` a glyph `{ kind: 'glyph', cell, ink: 'friendly' \| 'truth' \| 'alert' \| number }` or a line `{ kind: 'line', color, widthPx, opacity, dash }`; `LAYER_DEFAULTS`; the store's `layers` (drawn) and `toggleLayer(id)`; `TruthLens.tsx` draws the error lines only while `layers.errorLines` is on (C13); `LINE_PX.contour` 1.5; the glossary's `<dl data-glossary>`. M1.5c Task 12: `WideLineStyle.dash` (px, at `scaleDashes(w, mpp)`) with `dynamicDash`, a dashed layer rewritten every frame whose distances `segmentDistancesInto(w, count)` writes (`DR_STYLE`, the dotted dead-reckoned tail). M2a appends rows to `picture` and `truth`, adds **`'comms'` to `LayerToggle`** (default off), so the Comms layer is `layers.comms`, not a store key of its own, and draws weak links with the dash | Tasks 10, 11 and 12 use the landed names |
@@ -299,7 +299,7 @@ Decisions marked **(owner)** change what the owner sees; the rest are technical.
   tooltip still counts them (Tasks 8, 9).
 - **U3. Two tones, not a ramp.** OD22 and the M1.5c ruling replace M2 §9's "ramp by luminance and
   opacity": heard drones in `--friendly`, silent ones in `--friendly-silent` (a 1.23:1 tone step, relative
-  luminance 0.3499 against 0.2744, not a code; 3.16:1 on lit terrain). The code is the NE badge, a slashed ring, and `LAST 0:42` in `--attention` (Task 6). Stalks and
+  luminance 0.3499 against 0.2744, not a code; 3.16:1 on lit terrain). The code is the NE badge, a broken ring (a ring with a gap at the upper right, no slash), and `LAST 0:42` in `--attention` (Task 6). Stalks and
   feet keep the identity tint at their 0.45 opacity, where the step would not show.
 - **U4. The outline** is the rounded convex hull of the group's held symbols, padded 16 px on screen,
   solid 1.5 px `--link` (solid: present). Its label reads `4 OUT` over `LAST 0:42` (map amplifiers, upper case
@@ -1774,7 +1774,7 @@ export const HELD_KIND = { none: 0, custody: 1, handover: 2 } as const;
 export const LINK_KIND = { custody: 0, handover: 1 } as const;
 /** One true radio link, `a < b` by node id (0 the station): the Truth lens only (M2 D1). */
 export const RADIO_LINK = { a: 0, b: 1, sinrAb: 2, sinrBa: 3, flags: 4 } as const;
-/** `RADIO_LINK.flags` bits. A cut row keeps bits 1 and 2, so a drawer reads `cut` first (`linkKind`). */
+/** `RADIO_LINK.flags` bits. A cut row keeps bits 1 and 2, so a drawer reads `cut` first (`linkKind`). Bit 16 is M2b's, reserved for a bridge flag. `scene/radioLinks.ts`'s `LINK_STYLES` is the one place a bit maps to a style (Task 11). */
 export const RADIO_FLAG = { abUp: 1, baUp: 2, weak: 4, cut: 8 } as const;
 /** The one MESH row: the `Mesh 46/50 · 1 group out` readout and the station's antenna, m. `fleet` is N, never-heard drones in it. */
 export const MESH = { heard: 0, fleet: 1, groupsOut: 2, longestSilent: 3, antenna: 4 } as const;
@@ -2347,7 +2347,7 @@ describe('a silent drone says how long since the station heard it (M2 §9, OD22;
 badge drawn in the mark channel:
 ```ts
     const drone = SLOT_MAPS.find((m) => m.symbol === 'drone')!.conditions;
-    expect(drone.find((c) => c.name === 'no contact')).toMatchObject({ slot: 'ne', since: 'M2a', cell: droneCell('search', true), base: droneCell('search') });
+    expect(drone.find((c) => c.name === 'no contact')).toMatchObject({ slot: 'ne', value: 'broken ring', since: 'M2a', cell: droneCell('search', true), base: droneCell('search') });
     expect(drone.filter((c) => c.since === 'M2a').map((c) => c.name).sort()).toEqual(['last heard', 'no contact', 'silent']);
 ```
 with its `live` predicate reading `c.since === 'M1' || c.since === 'M1.5' || c.since === 'M2a'`. In "each live
@@ -2366,14 +2366,26 @@ outer branches, and the `nw`/`ne` branch reads:
 ```
 `symbolGeometry.test.ts` (`BADGE_NE`, `BADGE_PX`, `BOX_PX` are M1.5c's):
 ```ts
-test('each drone state has a silent cell: the same frame, fill and NW badge, the no-contact badge in the mark channel at the NE anchor, inside the cell', () => {
+test('each drone state has a silent cell: the same frame, fill and NW badge, the no-contact badge (one broken ring) in the mark channel at the NE anchor, inside the cell', () => {
   for (const state of ['search', 'custody', 'handover', 'idle'] as const) {
     const [heard, silent] = [SYMBOLS[droneCell(state)], SYMBOLS[droneCell(state, true)]];
     expect(silent.shapes).toEqual(heard.shapes);
-    expect(silent.attention.length).toBe(2);
+    // One open arc: a ring with a gap, never a slash, a chord or a second stroke (M1.5c's content-boundary rule).
+    expect(silent.attention.length).toBe(1);
+    const [ring] = silent.attention;
+    expect(ring.closed).toBe(false);
+    expect(ring.points.length).toBeGreaterThan(3);
+    const r = (BADGE_PX - LINE_PX.badge) / 2;
+    expect(ring.points.every((p) => Math.abs(Math.hypot(p[0] - BADGE_NE[0], p[1] - BADGE_NE[1]) - r) < 1e-6)).toBe(true);
+    // The gap is about 60 degrees, centered on the upper right (screen y down: -45 degrees), and no point lies inside it.
+    const ang = (p: Point) => (Math.atan2(p[1] - BADGE_NE[1], p[0] - BADGE_NE[0]) * 180) / Math.PI;
+    expect(ring.points.some((p) => ang(p) > -75 + 1e-6 && ang(p) < -15 - 1e-6)).toBe(false);
+    const [a0, a1] = [ang(ring.points[0]), ang(ring.points[ring.points.length - 1])];
+    expect(Math.abs(a0 - -15)).toBeLessThan(1e-6);
+    expect(Math.abs(a1 - -75)).toBeLessThan(1e-6);
     const xs = silent.attention.flatMap((s) => s.points.map((p) => p[0]));
     const ys = silent.attention.flatMap((s) => s.points.map((p) => p[1]));
-    // The ink box, its stroke included, is the badge's (the ring's center line is BADGE_PX − the stroke across).
+    // The ink box, its stroke included, is the badge's (the 7.5 degree steps hit every axis, so its box is the full ring's: BADGE_PX − the stroke across).
     expect(Math.max(...xs) - Math.min(...xs) + LINE_PX.badge).toBeCloseTo(BADGE_PX, 1);
     expect((Math.max(...xs) + Math.min(...xs)) / 2).toBeCloseTo(BADGE_NE[0], 1);
     expect((Math.max(...ys) + Math.min(...ys)) / 2).toBeCloseTo(BADGE_NE[1], 1);
@@ -2420,16 +2432,19 @@ and `export const SILENT_TONE = 0.78;`. `app.css`'s `:root`: `--friendly-silent:
 `symbolGeometry.ts`, after M1.5c's `handoverBadge` (S5: `BADGE_NE`, `BADGE_PX` and `LINE_PX.badge` are M1.5c's; this
 task defines none of them):
 ```ts
-/** The no-contact badge (design §4.5, the NE comms slot; F17): a slashed ring, drawn in the mark channel, so the attention ink. */
+/**
+ * The no-contact badge (design §4.5, the NE comms slot; F17): a broken ring, one open arc of `BADGE_PX` across with a gap
+ * of 60 degrees at the upper right, drawn in the mark channel, so the attention ink. No slash: a slash across a symbol
+ * echoes the damaged marker, which the content boundary bans, and M1.5c's tests reject it.
+ */
 function noContactBadge(): Shape[] {
   const [cx, cy] = BADGE_NE;
   const r = (BADGE_PX - LINE_PX.badge) / 2;
-  const ring = Array.from({ length: 24 }, (_, k): Point => [cx + r * Math.cos((Math.PI * k) / 12), cy + r * Math.sin((Math.PI * k) / 12)]);
-  const d = r * Math.SQRT1_2;
-  return [
-    shape(ring, { width: LINE_PX.badge }),
-    shape([[cx - d, cy - d], [cx + d, cy + d]], { closed: false, width: LINE_PX.badge }),
-  ];
+  // Screen angles, y down: the gap runs from -75 to -15 degrees (centered on -45, the upper right); the arc is the other 300.
+  const from = (-15 * Math.PI) / 180;
+  const sweep = (300 * Math.PI) / 180;
+  const arc = Array.from({ length: 41 }, (_, k): Point => [cx + r * Math.cos(from + (sweep * k) / 40), cy + r * Math.sin(from + (sweep * k) / 40)]);
+  return [shape(arc, { closed: false, width: LINE_PX.badge })];
 }
 ```
 M1.5c's `drone(state)` gains `silent = false`: the name gains `-silent` and `attention` is `noContactBadge()` when
@@ -2525,8 +2540,8 @@ Expected: PASS; the slot-map sprites name `drone: no contact` with pixels inside
 - [ ] **Step 3: See it**
 
 Run `cd web && npm run wasm && npm run dev` and open `/?scenario=/cut-off.json&seed=1&lookahead=0`;
-seek to T+06:00. Expected: the cut drones held, a darker blue with an amber slashed ring at the
-upper right, `LAST 0:5x` under them at the near tier; the rest unchanged. Take no capture yet (Task 13).
+seek to T+06:00. Expected: the cut drones held, a darker blue with an amber broken ring (a gap at the
+upper right, no slash), `LAST 0:5x` under them at the near tier; the rest unchanged. Take no capture yet (Task 13).
 
 - [ ] **Step 4: Commit**
 
@@ -3060,12 +3075,17 @@ and `.status-strip .mesh.attention { color: var(--attention); }` (7.35:1 on `--p
 `types.ts`: `ScenarioFile` gains `mast?: { height_m: number; up_at_s: number }`.
 `symbolGeometry.ts` appends, after `group-anchor`, `{ name: 'ground-station-mast', shapes: [...stationShapes(),
 ...mastBadge()], attention: [], halo: true, backed: true, sidc: SIDC.station }` (S5): M1.5c's installation frame plus a
-mast in the NE slot in the frame's ink, `mastBadge()` being a `LINE_PX.badge` vertical line `BADGE_PX` tall at
-`BADGE_NE[0]` with a 3 px ring at its top (center `(BADGE_NE[0], BADGE_NE[1] − 3.5)`, radius 1.5; its points written
-as `noContactBadge`'s are). `slotMaps.ts`: the station's `mast up` becomes
+mast in the NE slot in the frame's ink. `mastBadge()` returns **one open path** (M1.5c's collinearity rule rejects a
+separate vertical stalk, a bare two-point stroke), drawn at `LINE_PX.badge`: it starts at the stalk's foot
+`(BADGE_NE[0], BADGE_NE[1] + 5)`, runs straight up to the ring's bottom `(BADGE_NE[0], BADGE_NE[1] − 2)`, then goes once
+around the ring (center `(BADGE_NE[0], BADGE_NE[1] − 3.5)`, radius 1.5, 25 points at 15 degree steps from the bottom, the
+last on the first) and ends there. The visible result is the same: a stalk `BADGE_PX` tall with a 3 px ring at its top.
+The cell has exactly one shape more than `ground-station` (`SYMBOLS[cellOf('ground-station-mast')].shapes.length ===
+SYMBOLS[cellOf('ground-station')].shapes.length + 1`), that shape is not collinear (its points do not lie on one
+line) and has more than two points, and its ink box is inside the NE badge box. `slotMaps.ts`: the station's `mast up` becomes
 `...live('M2a', 'atlas', cellOf('ground-station-mast'), cellOf('ground-station'))`, pinned by its own expectation in
 `slotMaps.test.ts` (Step 1; the frame-ink badge branch of "each live condition changes its symbol inside its own slot"
-checks its geometry). `symbolGeometry.test.ts`'s width-role rule classes the mast's strokes as `badge`:
+checks its geometry). `symbolGeometry.test.ts`'s width-role rule classes the mast's one path as `badge`:
 `spec.name === 'ground-station-mast' && i >= SYMBOLS[cellOf('ground-station')].shapes.length ? 'badge'`, before its
 other branches.
 `Symbols.tsx`: `writeSymbols`' `station` parameter (M1.5c's sync point B4 keeps the parameter list) becomes a
@@ -3845,7 +3865,8 @@ links inside one count badge is not built here (U5: carried to M2b).
   `view.mpp`; `focus`; M1.5c's `LayerToggle`, `LAYER_DEFAULTS`, the store's `layers` and `toggleLayer` (S8); M1.5c Task
   12's `WideLineStyle.dash` with `dynamicDash`, `segmentDistancesInto`, and `scaleDashes` (S8); `StageChrome.tsx`'s lens
   bar and M1.5c Task 11's reserved-width count beside the tag (`untracked-count`); `useSampled`, `FIGURE_HZ`.
-- Produces: `'comms'` in `LayerToggle` (default off); `FrameCache.radioLinks`; `linkKind(flags)`, `LinkKind`,
+- Produces: `'comms'` in `LayerToggle` (default off); `FrameCache.radioLinks`; `linkStyle(flags)`, `linkStyleIn(rules, flags)`,
+  `LINK_STYLES`, `DEFAULT_KIND_STYLE`, `LinkStyle`, `linkKind(flags)`, `LinkKind`,
   `isWeak(flags)`, `cutCount(rows)`, `commsSegmentsInto(out, c, station, selected, mpp)`, `CommsOut`, `newCommsOut()`,
   `WEAK_DASH_PX`; `commsTag(lens, comms, cut)` (`LensSwitch.tsx`); the lens bar's `comms-count`; `startFlags(search)` with
   `lens`, `comms` and `at`; `LINE_PX.radioLink`.
@@ -3856,13 +3877,46 @@ Create `web/src/scene/radioLinks.test.ts`:
 ```ts
 import { describe, expect, test } from 'vitest';
 import { newFrameCache } from './frameCache';
-import { commsSegmentsInto, cutCount, linkKind, newCommsOut } from './radioLinks';
+import { DEFAULT_KIND_STYLE, LINK_STYLES, commsSegmentsInto, cutCount, isWeak, linkKind, linkStyle, linkStyleIn, newCommsOut } from './radioLinks';
 
 describe('the true links (M2 §9, D25 and F41; M2a Task 12)', () => {
   test('a cut row is read by its flag 8 first, though it keeps the radio bits 1 and 2', () => {
     expect([linkKind(11), linkKind(9), linkKind(15)]).toEqual(['cut', 'cut', 'cut']);
     expect([linkKind(3), linkKind(7), linkKind(1), linkKind(2), linkKind(0)]).toEqual(['twoWay', 'twoWay', 'oneWayAB', 'oneWayBA', 'down']);
     expect(cutCount(new Float32Array([0, 1, 20, 20, 11, 1, 2, 20, 20, 3, 2, 3, 20, 20, 9]))).toBe(2);
+  });
+
+  test('flags map to styles through one table: an unknown or extra bit takes a defined default, and a new flag is one entry', () => {
+    // An unknown bit alone (bit 16, M2b's reserved bridge flag) has the default style: not drawn, and not an error.
+    expect(linkKind(16)).toBe('down');
+    expect(linkStyle(16)).toEqual(DEFAULT_KIND_STYLE);
+    expect(linkStyle(0xfff0)).toEqual(DEFAULT_KIND_STYLE);
+    // An extra bit beside known ones leaves their style as it was.
+    expect([linkKind(16 | 3), linkKind(16 | 1), linkKind(16 | 2), linkKind(16 | 8), linkKind(0x80 | 11)]).toEqual(['twoWay', 'oneWayAB', 'oneWayBA', 'cut', 'cut']);
+    expect(isWeak(16)).toBe(false);
+    expect(isWeak(16 | 4)).toBe(true);
+    // A later slice adds a flag by adding a rule ahead of the others, with no change to the renderer: bit 16 draws as its own style.
+    const bridge = { kind: 'twoWay', draw: 'line', chevron: 0, selectedOnly: false, weakShows: false } as const;
+    const withBridge = [{ mask: 16, style: bridge }, ...LINK_STYLES];
+    expect(linkStyleIn(withBridge, 16 | 3).selectedOnly).toBe(false);
+    expect(linkStyleIn(withBridge, 3)).toEqual(linkStyle(3));
+    // The table is the only place a flag bit maps to a style: no other non-test source reads RADIO_FLAG, and in radioLinks.ts it appears only between the table's markers.
+    const sources = import.meta.glob('../**/*.{ts,tsx}', { query: '?raw', import: 'default', eager: true }) as Record<string, string>;
+    const readers = Object.keys(sources).filter((p) => !/\.test\.tsx?$/.test(p) && !p.endsWith('/transport/frame.ts') && /RADIO_FLAG/.test(sources[p]));
+    expect(readers).toEqual(['../scene/radioLinks.ts']);
+    const own = sources['../scene/radioLinks.ts'];
+    const table = own.slice(own.indexOf('// LINK_STYLES begin'), own.indexOf('// LINK_STYLES end'));
+    expect(table.length).toBeGreaterThan(0);
+    expect(own.replace(table, '')).not.toMatch(/RADIO_FLAG/);
+  });
+
+  test('a row with an unknown flag bit is drawn as its known bits say, and a bare unknown bit draws nothing', () => {
+    const c = newFrameCache();
+    c.drones.set([1000, 0, 300, 0, 0, 2]);
+    c.droneCount = 1;
+    c.radioLinks = new Float32Array([0, 1, 30, 25, 16 | 3, 0, 1, 30, 25, 16]);
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, null, 10) }).toEqual({ solid: 0, weak: 0, broken: 0 });
+    expect({ ...commsSegmentsInto(newCommsOut(), c, { x: 0, y: 0, z: 0 }, 1, 10) }).toEqual({ solid: 1, weak: 0, broken: 0 });
   });
 
   test('weak links whole in the dashed set, one-way solid with a chevron, healthy and cut ones only at the selected drone', () => {
@@ -3930,21 +3984,57 @@ import type { FrameCache } from './frameCache';
 
 export type LinkKind = 'cut' | 'twoWay' | 'oneWayAB' | 'oneWayBA' | 'down';
 
-/** A RADIO_LINK row's kind (M2a Task 12): a cut row keeps the radio's bits 1 and 2 though no traffic crosses it, so the cut bit is read first. */
-export function linkKind(flags: number): LinkKind {
-  if (flags & RADIO_FLAG.cut) return 'cut';
-  const ab = (flags & RADIO_FLAG.abUp) !== 0;
-  const ba = (flags & RADIO_FLAG.baUp) !== 0;
-  return ab && ba ? 'twoWay' : ab ? 'oneWayAB' : ba ? 'oneWayBA' : 'down';
+/** How a row is drawn (M2a Task 11): the renderer reads these fields and never a flag bit. */
+export interface LinkStyle {
+  kind: LinkKind;
+  /** `'none'`: not drawn; `'line'`: one segment; `'broken'`: two halves with a break at the midpoint. */
+  draw: 'none' | 'line' | 'broken';
+  /** A chevron at the midpoint toward the end that hears: 1 toward `b`, -1 toward `a`, 0 none. */
+  chevron: -1 | 0 | 1;
+  /** Drawn only where the row touches the selected drone. */
+  selectedOnly: boolean;
+  /** A weak row of this style is drawn whole anyway (the weak line is the attention signal, D25). */
+  weakShows: boolean;
 }
 
-/** Whether its weaker up direction is below the weak line (19 dB, D25): packet error is non-zero. */
-export const isWeak = (flags: number) => (flags & RADIO_FLAG.weak) !== 0;
+// LINK_STYLES begin
+/**
+ * The one table from RADIO_LINK flag bits to styles (M2 §9, D25, F41). The first rule whose bits are all set wins, so a
+ * more specific rule goes first: a cut row keeps the radio's bits 1 and 2 though no traffic crosses it, so `cut` leads.
+ * A bit no rule names is ignored; a row no rule matches takes `DEFAULT_KIND_STYLE`. A later slice (M2b reserves bit 16 for
+ * a bridge flag) adds a flag by adding a rule here, with no change to the drawing code.
+ */
+export const LINK_STYLES: readonly { mask: number; style: LinkStyle }[] = [
+  { mask: RADIO_FLAG.cut, style: { kind: 'cut', draw: 'broken', chevron: 0, selectedOnly: true, weakShows: false } },
+  { mask: RADIO_FLAG.abUp | RADIO_FLAG.baUp, style: { kind: 'twoWay', draw: 'line', chevron: 0, selectedOnly: true, weakShows: true } },
+  { mask: RADIO_FLAG.abUp, style: { kind: 'oneWayAB', draw: 'line', chevron: 1, selectedOnly: false, weakShows: true } },
+  { mask: RADIO_FLAG.baUp, style: { kind: 'oneWayBA', draw: 'line', chevron: -1, selectedOnly: false, weakShows: true } },
+];
+/** A row no rule matches (no direction up, or only bits this build does not know): down, not drawn. */
+export const DEFAULT_KIND_STYLE: LinkStyle = { kind: 'down', draw: 'none', chevron: 0, selectedOnly: false, weakShows: false };
+/** The bits that mark a row weak: its weaker up direction is below the weak line (19 dB, D25), so packet error is non-zero. */
+const WEAK_MASK = RADIO_FLAG.weak;
+// LINK_STYLES end
+
+/** The style of `flags` in `rules`: the first rule all of whose bits are set, else the default. */
+export function linkStyleIn(rules: readonly { mask: number; style: LinkStyle }[], flags: number): LinkStyle {
+  for (const r of rules) if ((flags & r.mask) === r.mask) return r.style;
+  return DEFAULT_KIND_STYLE;
+}
+
+/** A RADIO_LINK row's style (M2a Task 11), from `LINK_STYLES`. */
+export const linkStyle = (flags: number): LinkStyle => linkStyleIn(LINK_STYLES, flags);
+
+/** A RADIO_LINK row's kind. */
+export const linkKind = (flags: number): LinkKind => linkStyle(flags).kind;
+
+/** Whether the row is weak: below the weak line (D25). */
+export const isWeak = (flags: number): boolean => (flags & WEAK_MASK) !== 0;
 
 /** How many rows a script cut (the lens bar's count, U7). */
 export function cutCount(rows: Float32Array): number {
   let n = 0;
-  for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) if (rows[o + RADIO_LINK.flags] & RADIO_FLAG.cut) n++;
+  for (let o = 0; o + RADIO_LINK_STRIDE <= rows.length; o += RADIO_LINK_STRIDE) if (linkKind(rows[o + RADIO_LINK.flags]) === 'cut') n++;
   return n;
 }
 
@@ -3992,9 +4082,10 @@ export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: nu
     const a = rows[o + RADIO_LINK.a];
     const b = rows[o + RADIO_LINK.b];
     const flags = rows[o + RADIO_LINK.flags];
-    const kind = linkKind(flags);
+    const st = linkStyle(flags);
+    const weak = isWeak(flags);
     const touches = selected !== null && (a === selected || b === selected);
-    if (kind === 'down' || ((kind === 'cut' || (kind === 'twoWay' && !isWeak(flags))) && !touches)) continue;
+    if (st.draw === 'none' || (st.selectedOnly && !touches && !(weak && st.weakShows))) continue;
     // Ends: the station's anchor, or a drone's true position; a row naming a drone the frame does not hold is skipped.
     if (a > c.droneCount || b > c.droneCount) continue;
     const x0 = endX(c, station, a);
@@ -4009,17 +4100,17 @@ export function commsSegmentsInto(out: CommsOut, c: FrameCache, station: { x: nu
     const mx = (x0 + x1) / 2;
     const my = (y0 + y1) / 2;
     const mz = (z0 + z1) / 2;
-    if (kind === 'cut') {
+    if (st.draw === 'broken') {
       const g = (BREAK_PX * mpp) / 2;
       k.broken = put(out.broken, k.broken, x0, y0, z0, mx - ux * g, my, mz - uz * g);
       k.broken = put(out.broken, k.broken, mx + ux * g, my, mz + uz * g, x1, y1, z1);
       continue;
     }
-    if (isWeak(flags)) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
+    if (weak) k.weak = put(out.weak, k.weak, x0, y0, z0, x1, y1, z1);
     else k.solid = put(out.solid, k.solid, x0, y0, z0, x1, y1, z1);
-    if (kind === 'oneWayAB' || kind === 'oneWayBA') {
+    if (st.chevron !== 0) {
       // The chevron points to the end that hears: b for a -> b. Its arms run back from the midpoint, 0.6 of their length aside.
-      const sign = kind === 'oneWayAB' ? 1 : -1;
+      const sign = st.chevron;
       const dx = ux * sign;
       const dz = uz * sign;
       const arm = CHEVRON_PX * mpp;
