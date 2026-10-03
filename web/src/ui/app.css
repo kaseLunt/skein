@@ -215,8 +215,9 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /*
  * The Alerts panel (design §4.9; notes §4.1; ruling 6), in the list slot: the lists' head, body and sticky group heads, and
  * 44 px two-line rows, 12 px from the sides. Line 1 (24 px): the level's icon, the name, the time that seeks there (Mono 12,
- * muted), the reopen and cleared chips, then Go to and Acknowledge, 28 px quiet buttons. Line 2 (18 px): the message, 13 px,
- * truncating. Words in the text ink; muted once acknowledged, cleared or ended (6.29:1 on the raised ground, ruling 7).
+ * muted), then Go to and Acknowledge, 28 px quiet buttons (ruling 6's line). Line 2 (18 px): the reopen and closed chips,
+ * then the message, 13 px, truncating. Words in the text ink; muted once acknowledged, cleared or ended (6.29:1 on the raised
+ * ground, ruling 7).
  */
 .alerts-panel h2:focus { outline: none; }
 .alerts-panel h2:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 2px; }
@@ -232,18 +233,21 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .alert-row .spacer { flex: 1 0 0; }
 .alert-row .icon-button { flex: none; color: var(--control); }
 .alert-row .icon-button:hover:not(:disabled, [aria-disabled='true']) { background: var(--line); color: var(--text); }
-.alert-row .icon-button:disabled, .alert-row .icon-button[aria-disabled='true'] { color: var(--muted); background: none; cursor: default; }
+/* A control that acts on nothing looks it (Task 7 review m-2): dimmed as the rail's disabled buttons are, exempt from the contrast minimum. */
+.alert-row .icon-button:disabled, .alert-row .icon-button[aria-disabled='true'] { color: var(--muted); background: none; cursor: default; opacity: 0.5; }
 .alert-row .icon-button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
 /*
- * Line 2: the reopen count and when it cleared or ended, as 12 px chips 18 px tall (line 1 has no room for them in the
- * 272 px slot), then the message, truncating with an ellipsis; its tooltip holds the whole.
+ * Line 2: the reopen count (`×2`) and whether it cleared or ended (`CLEARED`, its time on its tooltip), as 12 px chips
+ * 18 px tall (line 1 has no room for them in the 272 px slot), then the message, the cause and its duration, whole in every
+ * row measured; it truncates with an ellipsis where it must, its tooltip holding the whole.
  */
-.alert-row .line2 { display: flex; gap: 6px; align-items: center; height: 18px; min-width: 0; white-space: nowrap; font-size: 13px; line-height: 18px; }
-.alert-row .line2 .chip { flex: none; line-height: 14px; }
+.alert-row .line2 { display: flex; gap: 4px; align-items: center; height: 18px; min-width: 0; white-space: nowrap; font-size: 13px; line-height: 18px; }
+/* Tighter than a header chip (4 px in, 4 px apart), so a reopened, cleared entry's message shows whole beside both chips. */
+.alert-row .line2 .chip { flex: none; padding: 0 4px; line-height: 14px; }
 .alert-row .line2 .message { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .alert-row .muted, .alert-row.acknowledged .alert-name, .alert-row.cleared .alert-name, .alert-row.ended .alert-name { color: var(--muted); }
 .alert-row .line2.muted .chip { border-color: var(--muted); color: var(--muted); }
-/* A row new since the panel opened: one pulse on its ground, no blink (rule 8; C8); its duration, `--pulse`, from AlertsPanel.tsx. */
+/* A row the run played into: one pulse on its ground, no blink (rule 8; C8); its duration, `--pulse`, from AlertsPanel.tsx. */
 .alert-row.onset { animation: onset var(--pulse) ease-out; }
 @keyframes onset { from { background-color: var(--panel-raised); } to { background-color: transparent; } }
 @media (prefers-reduced-motion: reduce) { .alert-row.onset, .bell .onset { animation: none; } }

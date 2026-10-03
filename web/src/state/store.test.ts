@@ -630,6 +630,34 @@ test('an entry to focus opens the Alerts panel, a card in the list slot giving w
   useStore.setState({ alertFocus: 'lost:41:400' });
   useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().alertFocus).toBeNull();
+  // A request whose row never came goes with the panel: another panel, or the slot collapsed, never answers it later
+  // (Task 7 review m-12). Opening Alerts again keeps none.
+  for (const panel of ['tracks', null] as const) {
+    useStore.setState({ listPanel: 'alerts', alertFocus: 'lost:41:400' });
+    useStore.getState().setListPanel(panel);
+    expect(useStore.getState().alertFocus, String(panel)).toBeNull();
+  }
+  useStore.setState({ listPanel: 'tracks', alertFocus: null });
+  useStore.getState().setListPanel('alerts');
+  expect(useStore.getState().alertFocus).toBeNull();
+});
+
+test("a new Attention entry's polite note: each shown counts, it clears, and a switch of lens or a new session drops it, whose words name tracks as the lens left did (Task 7 review m-9; the Lenses constraint)", () => {
+  onTestFinished(() => useStore.setState({ attentionNote: null, lens: 'picture', viewDrone: null, selection: null }));
+  const s = useStore.getState();
+  const seq = s.attentionNoteSeq;
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  expect([useStore.getState().attentionNote, useStore.getState().attentionNoteSeq]).toEqual(['Needs attention: T006, unheld for 0:10', seq + 2]);
+  s.showAttentionNote(null);
+  expect(useStore.getState().attentionNote).toBeNull();
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  useStore.setState({ selection: { kind: 'drone', id: 4 } });
+  s.setLens('view');
+  expect(useStore.getState().attentionNote).toBeNull();
+  s.showAttentionNote('Needs attention: D4·#2, unheld for 0:10');
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().attentionNote).toBeNull();
 });
 
 test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {

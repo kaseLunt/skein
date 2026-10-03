@@ -223,7 +223,10 @@ export interface SkeinState {
    * while it shows (F3), and the panel comes back when it closes.
    */
   listPanel: SlotPanel | null;
-  /** Open a panel in the list slot, or collapse it (null); a new panel starts with no search. */
+  /**
+   * Open a panel in the list slot, or collapse it (null); a new panel starts with no search, and any panel but Alerts drops
+   * an entry's focus request (`alertFocus`), so a request whose row never came is never answered on a later open.
+   */
   setListPanel(listPanel: SlotPanel | null): void;
   /**
    * The entry the Alerts panel brings into view and focuses, by its key (`lost:41:400`): a click on a lost mark, a jump to a
@@ -236,6 +239,16 @@ export interface SkeinState {
    * request and leaves the panel and the selection as they are.
    */
   focusAlert(key: string | null): void;
+  /**
+   * A new Attention entry said politely to assistive technology (Task 7 review m-9; WCAG 4.1.3), by its name and message
+   * (`attentionNote` in `AlertsPanel.tsx`): the toast's live region speaks it, and nothing on screen shows it. Null for none.
+   * It clears after `NOTICE_MS`, and a switch of lens or a new session drops it, since its words name tracks as the lens it
+   * was made in does. Read by the live region alone; the canvas draws none of it.
+   */
+  attentionNote: string | null;
+  /** Counts the notes said, so the same words said again are read again. */
+  attentionNoteSeq: number;
+  showAttentionNote(text: string | null): void;
   /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
   listQuery: string;
   setListQuery(query: string): void;
@@ -425,7 +438,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -466,13 +479,16 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   focusReturned: () => set({ returnTo: null }),
   listPanel: 'tracks',
-  setListPanel: (listPanel) => set({ listPanel, listQuery: '' }),
+  setListPanel: (listPanel) => set(listPanel === 'alerts' ? { listPanel, listQuery: '' } : { listPanel, listQuery: '', alertFocus: null }),
   alertFocus: null,
   focusAlert: (alertFocus) => {
     if (alertFocus !== null && cardInSlot(get().selection)) get().select(null);
     if (alertFocus === null || get().listPanel === 'alerts') set({ alertFocus });
     else set({ alertFocus, listPanel: 'alerts', listQuery: '' });
   },
+  attentionNote: null,
+  attentionNoteSeq: 0,
+  showAttentionNote: (attentionNote) => set({ attentionNote, attentionNoteSeq: get().attentionNoteSeq + 1 }),
   listQuery: '',
   setListQuery: (listQuery) => set({ listQuery }),
   hover: null,
@@ -490,7 +506,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
 /**
  * What a switch to `lens` viewing `viewDrone` clears (Task 10 review I-1): the notice line and the drones the last jump
  * named, made in the lens left, whose words are in its names (a station number in Picture would show under View as); and
- * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1). Cleared
+ * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1), and a new
+ * Attention entry's note for assistive technology, for the same reason (M1.5c Task 7 review m-9). Cleared
  * directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too. Nothing when
  * nothing switches, or nothing shows.
  */
@@ -498,7 +515,9 @@ function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<
   const switched = lens !== s.lens || viewDrone !== s.viewDrone;
   if (!switched) return {};
   const line = s.jumpNote !== null || s.named !== null ? { jumpNote: null, jumpSeq: s.jumpSeq + 1, named: null } : {};
-  return s.toast !== null ? { ...line, toast: null } : line;
+  // The toast and an Attention entry's note name tracks as the lens left does (Task 7 review m-9): both go.
+  const toast = s.toast !== null ? { ...line, toast: null } : line;
+  return s.attentionNote !== null ? { ...toast, attentionNote: null } : toast;
 }
 
 /**

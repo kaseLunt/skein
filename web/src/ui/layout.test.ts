@@ -76,6 +76,11 @@ describe('the frame layout (design §3)', () => {
     expect([compactNow(), cardInSlot({ kind: 'drone', id: 1 }), cardInSlot(null)]).toEqual([true, true, false]);
     vi.stubGlobal('window', { innerWidth: 1600 });
     expect(cardInSlot({ kind: 'drone', id: 1 })).toBe(false);
+    // The edge as `frameLayout` draws it: at 1500 px the card docks at the right, at 1499 it takes the slot (Task 7 review m-7).
+    vi.stubGlobal('window', { innerWidth: 1500 });
+    expect(cardInSlot({ kind: 'drone', id: 1 })).toBe(false);
+    vi.stubGlobal('window', { innerWidth: 1499 });
+    expect(cardInSlot({ kind: 'drone', id: 1 })).toBe(true);
   });
 
   test('below 720 px tall the timeline shrinks to 56 px: 1366 × 630 keeps a 490 px stage', () => {

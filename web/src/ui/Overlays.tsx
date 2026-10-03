@@ -51,19 +51,28 @@ export function Toast() {
   const toast = useStore((s) => s.toast);
   const seq = useStore((s) => s.toastSeq);
   const clear = useStore((s) => s.showToast);
+  // A new Attention entry, said to assistive technology alone in the same polite region (Task 7 review m-9): no pill shows.
+  const note = useStore((s) => s.attentionNote);
+  const noteSeq = useStore((s) => s.attentionNoteSeq);
   const pill = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => clear(null), NOTICE_MS);
     return () => clearTimeout(id);
   }, [toast, seq, clear]);
+  useEffect(() => {
+    if (!note) return;
+    const id = setTimeout(() => useStore.getState().showAttentionNote(null), NOTICE_MS);
+    return () => clearTimeout(id);
+  }, [note, noteSeq]);
   // Placed before it paints, and again as the furniture moves while it shows.
   useLayoutEffect(() => (pill.current ? keepClear(pill.current) : undefined), [toast, seq]);
   return (
     <>
-      {/* Keyed by the notice's count, so the same words shown again arrive as new words, and are read again. */}
+      {/* Keyed by each one's count, so the same words shown again arrive as new words, and are read again. */}
       <div className="visually-hidden" role="status" data-testid="toast-announce">
         {toast && <span key={seq}>{toast}</span>}
+        {note && <span key={`note-${noteSeq}`}>{note}</span>}
       </div>
       {toast && (
         <div ref={pill} className="toast" aria-hidden="true" data-testid="toast" data-chrome>

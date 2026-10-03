@@ -111,6 +111,8 @@ interface TestStore {
     /** The entry the Alerts panel brings into view and focuses, and the request for it (M1.5c Task 7). */
     alertFocus: string | null;
     focusAlert(key: string | null): void;
+    /** The tick of the latest frame that was no seek's preview (`receiveFrame`). */
+    landed: number | null;
     /** The list slot's panel (M1.5b Task 4; M1.5c Task 7's Alerts among them), null collapsed. */
     listPanel: string | null;
     /** The session's UTC start, ms (M1.5c Task 5). */
@@ -2009,11 +2011,39 @@ test('playback continues after reaching the end and seeking back', async ({ page
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
 });
 
+/**
+ * The Alerts panel's closed rows (cleared or ended), in one read (M1.5c Task 7 review D1, m-1, m-2): the chip carries the word
+ * alone, its end time on its tooltip and in its words for a screen reader, as ruling 5 puts the DTG on a row's time, so the
+ * message, the cause and its duration, shows whole beside it, a reopen count's chip included; its Acknowledge says why it acts
+ * on nothing, and looks it, while a live one looks live. How many closed rows, and the problems found.
+ */
+async function closedRows(page: Page): Promise<{ rows: number; problems: string[] }> {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="cleared"], [data-testid="alert-row"][data-state="ended"]')];
+    const problems = rows.flatMap((r) => {
+      const state = r.dataset.state!;
+      const word = state.toUpperCase();
+      const chip = r.querySelector<HTMLElement>('.line2 .chip.closed');
+      const message = r.querySelector<HTMLElement>('.line2 .message')!;
+      const ack = r.querySelector<HTMLElement>('[data-role="ack"]')!;
+      const out: string[] = [];
+      if (!chip || chip.childNodes[0].textContent !== word) out.push(`${r.dataset.key}: the chip shows "${chip?.childNodes[0].textContent}"`);
+      if (!chip || !new RegExp(`^${word} T\\+\\d\\d:\\d\\d$`).test(chip.textContent ?? '') || chip.title !== chip.textContent) out.push(`${r.dataset.key}: the chip says "${chip?.textContent}", its tooltip "${chip?.title}"`);
+      if (message.scrollWidth > message.clientWidth) out.push(`${r.dataset.key}: the message "${message.textContent}" cut by ${message.scrollWidth - message.clientWidth} px`);
+      if (ack.title !== `${word[0]}${state.slice(1)}: nothing to acknowledge`) out.push(`${r.dataset.key}: Acknowledge titled "${ack.title}"`);
+      if (getComputedStyle(ack).opacity !== '0.5') out.push(`${r.dataset.key}: Acknowledge at opacity ${getComputedStyle(ack).opacity}`);
+      return out;
+    });
+    const live = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="active"]:not([data-level="info"]) [data-role="ack"]')].filter((b) => getComputedStyle(b).opacity !== '1');
+    return { rows: rows.length, problems: [...problems, ...live.map((b) => `${b.closest<HTMLElement>('[data-key]')!.dataset.key}: a live Acknowledge dimmed`)] };
+  });
+}
+
 test('alerts: a seek to a lost track shows its entry and the bell, and no toast; acknowledging dims it, keeps the focus and lowers the count; a seek before it hides it and after it shows it acknowledged; a branch before it clears the acknowledgment (design §4.9; notes §3.2; Review Focus 1)', async ({ page }) => {
-  // About 4.4 s here at its slowest of three (4.3–4.4 s, one worker): the test world's load, six seeks, two
-  // acknowledgments, an input and a resize in a paused scene; 4.4 s × 5.5 × 1.6 = 39 s, under the 60 s floor. Task 8
-  // extends it.
-  test.setTimeout(onCi(ciTimeout(4_400)));
+  // About 8.5 s here at its slowest of three (8.3–8.5 s, one worker; Task 7's fix round added the pulses as the run plays
+  // at 4×, the seeks with the panel open, the focus, Info and closed-row checks and every entry acknowledged): the test
+  // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it.
+  test.setTimeout(onCi(ciTimeout(8_500)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2021,8 +2051,54 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // The app plays at session start and a seek does not pause: paused, the seeks below settle and stay still.
   await page.evaluate(() => window.__skeinStore.getState().pause());
-  await page.evaluate(() => window.__skeinStore.getState().seek(6000));
-  await framesSettled(page);
+  /**
+   * A seek, paused, to `tick`, waited for until it lands and two frames on: the panel and the badge read a landing at once
+   * (D3), so React has drawn what it brought. The canvas is waited for (`framesSettled`) only where a step reads it.
+   */
+  const seekLanded = async (tick: number) => {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, poll);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  };
+  /**
+   * Every pulse that starts (the bell's and each row's, with its computed animation, and how long its class stays) and every
+   * polite announcement (the toast's live region), recorded as the page changes: a MutationObserver, no timer, so nothing
+   * between two reads is missed.
+   */
+  await page.evaluate(() => {
+    const w = window as unknown as { __alertsSeen: { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[] } };
+    const s: { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[] } = { pulses: [], on: {}, lifetimes: {}, notes: [] };
+    w.__alertsSeen = s;
+    const note = () => {
+      const now = performance.now();
+      const live = new Map<string, Element>();
+      const bell = document.querySelector('[data-testid="bell"] .onset');
+      if (bell) live.set('bell', bell);
+      for (const r of document.querySelectorAll<HTMLElement>('.alert-row.onset')) live.set(r.dataset.key!, r);
+      for (const [id, el] of live) {
+        if (id in s.on) continue;
+        s.on[id] = now;
+        s.pulses.push(`${id}:${getComputedStyle(el).animationName}:${getComputedStyle(el).animationDuration}`);
+      }
+      for (const id of Object.keys(s.on)) {
+        if (live.has(id)) continue;
+        s.lifetimes[id] = Math.round(now - s.on[id]);
+        delete s.on[id];
+      }
+      const words = document.querySelector('[data-testid="toast-announce"]')?.textContent ?? '';
+      if (words && s.notes[s.notes.length - 1] !== words) s.notes.push(words);
+    };
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  });
+  const seen = () => page.evaluate(() => (window as unknown as { __alertsSeen: { pulses: string[]; lifetimes: Record<string, number>; notes: string[] } }).__alertsSeen);
+  const forget = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as { __alertsSeen: { pulses: string[]; lifetimes: Record<string, number>; notes: string[] } }).__alertsSeen;
+      s.pulses.length = 0;
+      s.notes.length = 0;
+      for (const k of Object.keys(s.lifetimes)) delete s.lifetimes[k];
+    });
+  await seekLanded(6000);
   const lost = await page.evaluate(() => {
     for (const e of window.__skeinStore.getState().events) {
       type Drop = { number: number; track: { origin: number; seq: number }; last_measured: { e: number; n: number }; neighbor: unknown };
@@ -2036,11 +2112,12 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   const name = `T${String(lost!.number).padStart(3, '0')}`;
   const key = `lost:${lost!.number}:${lost!.tick}`;
   const row = page.locator(`[data-testid="alert-row"][data-key="${key}"]`);
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t), lost!.tick);
-  // Nor does a seek pulse the bell, though the seeks raised its count from none: a rise a landing brings is no news
-  // (Review Focus 1), as the custody figure never pulses across one (C7).
+  const panel = page.getByTestId('alerts-panel');
+  await seekLanded(lost!.tick);
+  // Nor does a seek pulse the bell or announce anything, though the seeks raised its count from none: a rise a landing
+  // brings is no news (Review Focus 1), as the custody figure never pulses across one (C7).
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
-  await expect(page.locator('[data-testid="bell"] .onset')).toHaveCount(0);
+  expect(await seen()).toMatchObject({ pulses: [], notes: [] });
   // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
   // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
   // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
@@ -2062,14 +2139,47 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // The bell opens the panel and never collapses it (P38): pressed with the panel open, it stays.
   await page.getByTestId('bell').click();
   expect(await page.evaluate(() => window.__skeinStore.getState().listPanel)).toBe('alerts');
+  // With the panel open, a seek that lands brings its rows in without a pulse, as it raises the bell without one (Task 7
+  // review I-1).
+  await seekLanded(1000);
+  await expect(panel.locator('[data-testid="alert-row"]').first()).toBeVisible(poll);
+  await forget();
+  await seekLanded(3000);
+  expect(await panel.locator('[data-testid="alert-row"]').count()).toBeGreaterThan(5);
+  expect(await seen(), 'a landing pulses no row and announces nothing').toMatchObject({ pulses: [], notes: [] });
+  // Playing across an entry's onset (C8; Task 7 review I-2, m-6, m-9): `custody:6:1361` opens after its on-delay as the run
+  // plays at 4×. The bell pulses once and the new row once, the rows' keyframes for `PULSE_MS` (600 ms), and the row's pulse
+  // runs its whole length; a screen reader hears the entry, politely, in the toast's live region, while no notice shows.
+  await seekLanded(1420);
+  await forget();
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(40);
+    s.play();
+  });
+  await expect.poll(async () => (await seen()).lifetimes['custody:6:1361'] ?? null, { timeout: 60_000 }).not.toBeNull();
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const played = await seen();
+  expect(played.pulses).toContain('bell:onset:0.6s');
+  expect(played.pulses).toContain('custody:6:1361:onset:0.6s');
+  expect(played.lifetimes['custody:6:1361'], "the row's pulse is not cut short by the panel's next read").toBeGreaterThanOrEqual(550);
+  expect(played.notes.some((n) => /^Needs attention: T006, unheld for \d+:\d\d$/.test(n)), JSON.stringify(played.notes)).toBe(true);
+  expect(await page.getByTestId('toast').count()).toBe(0);
+  console.log(`alerts: as the run played, pulses ${played.pulses.join(', ')}; the row's class held ${played.lifetimes['custody:6:1361']} ms; heard ${JSON.stringify(played.notes)}`);
+  // An entry's time pauses a playing run and seeks there (design §4.9; Task 7 review m-7).
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await row.locator('[data-role="time"]').click();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed), poll).toBe(lost!.tick);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await framesSettled(page);
   await expect(row).toContainText(name);
   await expect(row).toContainText(/^.*lost: no measurement for 30 s · last measured /);
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
   // A seek never toasts (notes §3.2).
   expect(await page.getByTestId('alert-toast').count()).toBe(0);
   /**
-   * The badge beside the panel's own reading, in one read: the panel's count, the bell's level and count, the rail's mark,
-   * count and name, and the worst level among the panel's rows that are active (holding and unacknowledged).
+   * The badge beside the panel's own reading, in one read: the panel's count, the bell's level, count and spoken name, the
+   * rail's mark, count and name, and the worst level among the panel's rows that are active (holding and unacknowledged).
    */
   const badge = () =>
     page.evaluate(() => {
@@ -2080,17 +2190,30 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
         panel: Number(document.querySelector('[data-testid="alerts-count"]')!.textContent),
         bell: [...bell.classList].find((c) => c !== 'bell'),
         bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
+        bellName: bell.getAttribute('aria-label'),
         rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
         railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
         railName: rail.getAttribute('aria-label'),
         worst: counted.includes('alert') ? 'alert' : counted.includes('attention') ? 'attention' : 'none',
       };
     });
+  // The count is named for what it counts, the unacknowledged entries, apart from the Active section's rows (Task 7 review
+  // m-11); the bell's name says the worst level (m-7).
   const before = await badge();
-  expect(before).toMatchObject({ bell: 'alert', worst: 'alert', railMark: 'alert', bellCount: before.panel, rail: before.panel, railName: `Alerts: ${before.panel} active` });
+  expect(before).toMatchObject({
+    bell: 'alert',
+    worst: 'alert',
+    railMark: 'alert',
+    bellCount: before.panel,
+    bellName: `Alerts: ${before.panel} unacknowledged, the worst a lost track`,
+    rail: before.panel,
+    railName: `Alerts: ${before.panel} unacknowledged`,
+  });
+  await expect(panel.locator('.list-head [title="Unacknowledged"]')).toHaveText(`${before.panel} unacknowledged`);
   /**
    * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
-   * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink. The problems found.
+   * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink, of an acknowledged one muted
+   * (D2); the level spoken with the row's state, where it is not active (Task 7 review m-1). The problems found.
    */
   const icons = () =>
     page.evaluate(() => {
@@ -2100,23 +2223,37 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
       };
       const ink: Record<string, string> = { alert: token('--alert'), attention: token('--attention'), info: token('--muted') };
       const shape: Record<string, string> = { alert: 'rect', attention: 'path', info: 'circle' };
+      const word: Record<string, string> = { alert: 'Alert', attention: 'Needs attention', info: 'Info' };
       return [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"]')].flatMap((r) => {
-        const level = r.dataset.level!;
+        const [level, state] = [r.dataset.level!, r.dataset.state!];
         const svg = r.querySelector<SVGElement>('svg.severity')!;
         const drawn = svg.querySelector('rect, path, circle')!;
-        const hollow = r.dataset.state === 'acknowledged' || level === 'info';
+        const hollow = state === 'acknowledged' || level === 'info';
+        const nameInk = getComputedStyle(r.querySelector('.alert-name')!).color;
+        const spoken = r.querySelector('.severity-slot .visually-hidden')!.textContent;
         const problems: string[] = [];
         if (drawn.tagName !== shape[level]) problems.push(`${r.dataset.key}: a ${drawn.tagName} for ${level}`);
         if (getComputedStyle(svg).color !== ink[level]) problems.push(`${r.dataset.key}: ${getComputedStyle(svg).color} for ${level}`);
-        if ((drawn.getAttribute('fill') === 'none') !== hollow) problems.push(`${r.dataset.key}: fill ${drawn.getAttribute('fill')} while ${r.dataset.state}`);
-        if (r.dataset.state === 'active' && getComputedStyle(r.querySelector('.alert-name')!).color !== token('--text')) problems.push(`${r.dataset.key}: its name not in the text ink`);
+        if ((drawn.getAttribute('fill') === 'none') !== hollow) problems.push(`${r.dataset.key}: fill ${drawn.getAttribute('fill')} while ${state}`);
+        if (nameInk !== token(state === 'active' ? '--text' : '--muted')) problems.push(`${r.dataset.key}: its name in ${nameInk} while ${state}`);
+        if (spoken !== (state === 'active' ? word[level] : `${word[level]}, ${state}`)) problems.push(`${r.dataset.key}: spoken "${spoken}" while ${state}`);
         return problems;
       });
     });
   expect(await icons()).toEqual([]);
-  await row.getByRole('button', { name: `Acknowledge ${name}` }).click();
+  // Acknowledged from the keyboard's focus: the count falls at once, a task on, in the panel, the bell and the rail alike,
+  // never at their next 2 Hz read (D3; the badge's one reading, Task 7 review m-12).
+  await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'false');
+  const atAck = await page.evaluate(async (k) => {
+    const ack = document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="ack"]`)!;
+    ack.focus();
+    ack.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const n = (sel: string) => Number(document.querySelector(sel)?.textContent ?? 0);
+    return { panel: n('[data-testid="alerts-count"]'), bell: n('[data-testid="bell"] .count'), rail: n('[data-testid="rail-alerts"] .mono') };
+  }, key);
+  expect(atAck, 'the count falls at once everywhere it shows').toEqual({ panel: before.panel - 1, bell: before.panel - 1, rail: before.panel - 1 });
   await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
-  await expect(page.getByTestId('alerts-count')).toHaveText(String(before.panel - 1), poll);
   // The row moved from Active to Earlier and was mounted again there: its Acknowledge, now aria-disabled, keeps the focus
   // (design §10.1: focus never lands on the page).
   const focusedIn = () =>
@@ -2126,18 +2263,38 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     });
   await expect.poll(focusedIn, poll).toBe(`${key}|ack`);
   await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'true');
+  await expect(row.locator('[data-role="ack"]')).toHaveAttribute('title', 'Acknowledged');
   expect(await row.evaluate((r) => r.closest('[role="group"]')!.getAttribute('aria-labelledby'))).toBe('alerts-earlier');
-  // Dimmed, never deleted: its icon hollow, its words muted; the badge counts it no more, and the bell's level is the worst
-  // still unacknowledged, no longer the loss's (ruling 6).
+  // Dimmed, never deleted: its icon hollow, its words muted; the badge counts it no more, and the bell's level, ink and
+  // spoken name, is the worst still unacknowledged, no longer the loss's (ruling 6).
   await expect(row.locator('.line2')).toHaveClass(/\bmuted\b/);
   expect(await icons()).toEqual([]);
   const after = await badge();
-  expect(after.worst, 'no other loss is active at the drop').not.toBe('alert');
-  expect(after).toMatchObject({ panel: before.panel - 1, bell: after.worst, bellCount: before.panel - 1, rail: before.panel - 1, railName: `Alerts: ${before.panel - 1} active` });
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 50), lost!.tick);
+  expect(after.worst, 'no other loss is active at the drop').toBe('attention');
+  expect(after).toMatchObject({
+    panel: before.panel - 1,
+    bell: 'attention',
+    bellCount: before.panel - 1,
+    bellName: `Alerts: ${before.panel - 1} unacknowledged, the worst needing attention`,
+    rail: before.panel - 1,
+    railName: `Alerts: ${before.panel - 1} unacknowledged`,
+  });
+  // An acknowledged Attention entry stays in Active while its condition holds, hollow, its name muted (D2; Task 7 review m-7).
+  const attention = panel.locator('[data-testid="alert-row"][data-state="active"][data-level="attention"]').first();
+  const attentionKey = (await attention.getAttribute('data-key'))!;
+  await attention.locator('[data-role="ack"]').click();
+  const held = panel.locator(`[data-testid="alert-row"][data-key="${attentionKey}"]`);
+  await expect(held).toHaveAttribute('data-state', 'acknowledged', poll);
+  expect(await held.evaluate((r) => r.closest('[role="group"]')!.getAttribute('aria-labelledby'))).toBe('alerts-active');
+  expect(await icons()).toEqual([]);
+  await seekLanded(lost!.tick - 50);
   await expect(row).toHaveCount(0, poll);
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t + 50), lost!.tick);
+  await seekLanded(lost!.tick + 50);
   await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  const closed = () => closedRows(page);
+  const wide = await closed();
+  expect(wide.rows, 'closed rows at the drop plus 5 s').toBeGreaterThanOrEqual(2);
+  expect(wide.problems).toEqual([]);
   // Go to frames the loss's last measured position: read as the click asks the camera (`flyTo`), before a frame takes it.
   const asked = await page.evaluate((k) => {
     document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="go"]`)!.click();
@@ -2151,12 +2308,28 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.evaluate((k) => window.__skeinStore.getState().focusAlert(k), key);
   await expect.poll(focusedIn, poll).toBe(`${key}|time`);
   expect(await page.evaluate(() => window.__skeinStore.getState().alertFocus)).toBeNull();
-  // Its time seeks there, paused (design §4.9).
-  await row.locator('[data-role="time"]').click();
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(lost!.tick);
-  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  // A row gone from under the focus hands it to the panel's heading; a press on the map ends the memory, so a row that moves
+  // next leaves the focus where the press put it (design §10.1; D5; Task 7 review m-7).
+  await seekLanded(4600);
+  await panel.locator('[data-key="stale:2:4404"] [data-role="time"]').focus();
+  await seekLanded(4300);
+  await expect.poll(focusedIn, poll).toBe('H2|');
+  await seekLanded(4600);
+  await panel.locator('[data-key="stale:2:4404"] [data-role="ack"]').focus();
+  await page.mouse.click(1100, 500);
+  await seekLanded(5200);
+  // Nothing to wait for but a sample (`FIGURE_MS`): the row moved at the landing, and the next reading leaves the focus too.
+  await page.waitForTimeout(FIGURE_MS + 100);
+  expect(await focusedIn()).toBe('BODY|');
+  // An Info entry (the run complete) has nothing to acknowledge, and says so; its Go to, with nowhere to go, looks disabled
+  // (Task 7 review m-12, m-2).
+  await seekLanded(6000);
+  const info = panel.locator('[data-testid="alert-row"][data-level="info"]').first();
+  await expect(info.locator('[data-role="ack"]')).toHaveAttribute('aria-disabled', 'true', poll);
+  await expect(info.locator('[data-role="ack"]')).toHaveAttribute('title', 'Info: nothing to acknowledge');
+  expect(await info.locator('[data-role="ack"]').evaluate((b) => getComputedStyle(b).opacity)).toBe('0.5');
   // A branch before the drop (an input behind the horizon) discards that future, and the acknowledgment with it.
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t - 100), lost!.tick);
+  await seekLanded(lost!.tick - 100);
   await framesSettled(page);
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
@@ -2172,8 +2345,32 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   const back = page.getByTestId('panel').getByTestId('back');
   await expect(back).toHaveAccessibleName('Back to Alerts', poll);
   await back.click();
-  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
+  await expect(panel).toBeVisible(poll);
   await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.panel), poll).toBe('alerts');
+  // The bell at the laptop closes a card in the slot and shows Alerts (P38; Task 7 review m-7).
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 2 }));
+  await expect(back).toBeVisible(poll);
+  await page.getByTestId('bell').click();
+  await expect(panel).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  // The closed rows at the laptop's width: the same chips, every message whole.
+  const narrow = await closed();
+  expect(narrow.rows, 'closed rows at the laptop').toBeGreaterThanOrEqual(1);
+  expect(narrow.problems).toEqual([]);
+  console.log(`alerts: closed rows checked, ${wide.rows} at 1600 px and ${narrow.rows} at 1366 px`);
+  // Every counted entry acknowledged: the panel counts 0, the bell is muted with no count, the rail has no badge (ruling 6;
+  // Task 7 review m-7).
+  for (;;) {
+    const next = panel.locator('[data-testid="alert-row"][data-state="active"]:not([data-level="info"]) [data-role="ack"]').first();
+    if ((await next.count()) === 0) break;
+    await next.click();
+  }
+  await expect(page.getByTestId('alerts-count')).toHaveText('0', poll);
+  await expect(page.getByTestId('bell')).toHaveClass(/\bnone\b/, poll);
+  await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Alerts: nothing flagged');
+  expect(await page.locator('[data-testid="bell"] .count').count()).toBe(0);
+  expect(await page.getByTestId('rail-alerts').count()).toBe(0);
+  expect(await panel.locator('[data-testid="alert-row"][data-state="acknowledged"]').count()).toBeGreaterThanOrEqual(2);
 });
 
 test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
@@ -4121,13 +4318,22 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
 });
 
-test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus (F3; review I-1, I-2, m-2, m-5)", async ({ page }) => {
-  // About 26.0 s here at its slowest of three (24.9–26.0 s, one worker; Task 7's fix round 1 added the focus checks and the
-  // rename, about 4 s, and the desktop's rename about 1.5 s more): the load, one seek, keys and clicks in a paused scene at
-  // 1366 × 768 with two still windows, then three short seeks to a rename of the selected track, and two more at 1600 × 900.
-  test.setTimeout(onCi(ciTimeout(26_000)));
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
+  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
+  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
+  // three short seeks to a rename of the selected track, and two more at 1600 × 900.
+  test.setTimeout(onCi(ciTimeout(27_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page, 1366, 768);
+  // Valley Watch at T+05:10 holds a reopened, cleared entry (`stale:10:2545`, ×2 and CLEARED): the widest second line an
+  // Alerts row has drawn in the scenes measured. Its message shows whole at the laptop, and at 1600 px below (closedRows).
+  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:10:2545"]');
+  await page.keyboard.press('n');
+  await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+  await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
+  expect(await closedRows(page)).toMatchObject({ problems: [] });
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   const rows = page.getByTestId('list-slot').locator('button.list-row');
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
   const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
@@ -4239,4 +4445,8 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   await twoFrames();
   await expect(heading).toBeFocused();
   await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
+  // The reopened, cleared entry at 1600 px: its message whole beside both chips (M1.5c Task 7 review D1).
+  await page.keyboard.press('n');
+  await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+  expect(await closedRows(page)).toMatchObject({ problems: [] });
 });

@@ -98,7 +98,7 @@ const focusHeading = (card: HTMLElement | null): void => card?.querySelector<HTM
 function handBack(key: string, listPanel: SlotPanel | null): void {
   const fell = fellToPage();
   const row = document.querySelector<HTMLElement>(`[data-testid="list-slot"] .list-row[data-sel="${key}"]`);
-  // By its `data-panel`, never its label, which a badge changes (`Alerts: 2 active`).
+  // By its `data-panel`, never its label, which a badge changes (`Alerts: 2 unacknowledged`).
   const rail = document.querySelector<HTMLElement>(railButtonOf(listPanel ?? 'tracks'));
   const to = [opener.el, row, rail].find(focusable);
   opener.el = null;

@@ -173,17 +173,25 @@ function TimeChip() {
 function Bell() {
   // The count and the landings counted are read together (`useAlertBadge`): a rise that came with a landing came by a seek.
   const v = useAlertBadge();
-  const label = v.count === 0 ? 'Alerts: nothing flagged' : `Alerts: ${v.count} active, the worst ${v.worst === 'alert' ? 'a lost track' : 'needing attention'}`;
-  const [pulse, setPulse] = useState(0);
+  // The count named for what it counts, apart from the Active section's rows (Task 7 review m-11).
+  const label = v.count === 0 ? 'Alerts: nothing flagged' : `Alerts: ${v.count} unacknowledged, the worst ${v.worst === 'alert' ? 'a lost track' : 'needing attention'}`;
+  // The pulse's class stays its `PULSE_MS` and then goes, as the custody figure's does, so a later read finds none.
+  const [pulse, setPulse] = useState({ count: 0, on: false });
+  const pulseEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const last = useRef({ count: v.count, seeks: v.seeks });
+  useEffect(() => () => clearTimeout(pulseEnd.current), []);
   useEffect(() => {
-    if (v.count > last.current.count && v.seeks === last.current.seeks) setPulse((n) => n + 1);
+    const rose = v.count > last.current.count && v.seeks === last.current.seeks;
     last.current = { count: v.count, seeks: v.seeks };
+    if (!rose) return;
+    setPulse((p) => ({ count: p.count + 1, on: true }));
+    clearTimeout(pulseEnd.current);
+    pulseEnd.current = setTimeout(() => setPulse((p) => ({ ...p, on: false })), PULSE_MS);
   }, [v.count, v.seeks]);
   return (
     <button type="button" className={`bell ${v.worst ?? 'none'}`} data-testid="bell" aria-label={label} title={`${label} (N)`} onClick={() => openPanel('alerts')} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
       {/* A new key restarts the pulse if one still runs. */}
-      <span key={pulse} className={pulse > 0 ? 'onset' : undefined}>
+      <span key={pulse.count} className={pulse.on ? 'onset' : undefined}>
         <BellIcon />
       </span>
       {v.count > 0 && <span className="count mono">{v.count}</span>}

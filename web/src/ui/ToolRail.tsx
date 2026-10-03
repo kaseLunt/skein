@@ -64,7 +64,7 @@ export function ToolRail() {
         </button>
       ))}
       <hr className="rail-rule" />
-      <button type="button" className="rail-button" data-panel="alerts" aria-label={`Alerts: ${badge.count} active`} title="Alerts (N)" aria-pressed={listPanel === 'alerts' && !cardTakesSlot} onClick={() => togglePanel('alerts')}>
+      <button type="button" className="rail-button" data-panel="alerts" aria-label={`Alerts: ${badge.count} unacknowledged`} title="Alerts (N)" aria-pressed={listPanel === 'alerts' && !cardTakesSlot} onClick={() => togglePanel('alerts')}>
         <BellIcon size={20} />
         {badge.count > 0 && (
           <span className="rail-badge" data-testid="rail-alerts">

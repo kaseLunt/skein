@@ -80,6 +80,10 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // The entry the Alerts panel brings into view and focuses (M1.5c Task 7; C7, C16): the panel alone reads it, and clears
   // it. `focusAlert` may close a card below 1500 px, which changes the selection, drawn, with it.
   'alertFocus',
+  // A new Attention entry's polite note and its count (M1.5c Task 7 review m-9): the toast's live region alone reads them,
+  // and it is visually hidden; the canvas never.
+  'attentionNote',
+  'attentionNoteSeq',
 ]);
 
 /**

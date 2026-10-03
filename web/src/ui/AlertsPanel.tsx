@@ -1,6 +1,6 @@
-import { type CSSProperties, type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { type CSSProperties, type FocusEvent, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useStore } from '../state/store';
-import { type AlertEntry, type AlertLevel, alertsNow } from './alerts';
+import { type AlertEntry, type AlertLevel, type AlertView, alertsNow } from './alerts';
 import { dtg } from './dtg';
 import { formatClock } from './format';
 import { goTo } from './goTo';
@@ -12,28 +12,87 @@ import { shallowEqual, useSampled } from './useSampled';
 const SEVERITY: Record<AlertLevel, typeof AlertIcon> = { alert: AlertIcon, attention: AttentionIcon, info: InfoIcon };
 const LEVEL_WORD: Record<AlertLevel, string> = { alert: 'Alert', attention: 'Needs attention', info: 'Info' };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-/** The queue now, as the panel, the bell and the rail read it (`alertsNow`: one memoized reading per change). */
-const read = () => alertsNow(useStore.getState());
+
+/** The counted Attention entries of `view` (holding, unacknowledged), each by its annunciation (`ackKey`): what a note tells apart. */
+export function attentionKeys(view: AlertView): Set<string> {
+  return new Set(view.active.filter((e) => e.counted && e.level === 'attention').map((e) => e.ackKey));
+}
+
+/**
+ * What a screen reader hears of the counted Attention entries in `view` not among `heard` (Task 7 review m-9; WCAG 4.1.3):
+ * each by its name and message, in the queue's order (`Needs attention: T006, unheld for 0:10`); null for none. A reopened
+ * entry is annunciated anew, so it is heard again. A loss is the red toast's to say (Task 8), and Info is a log.
+ */
+export function attentionNote(view: AlertView, heard: ReadonlySet<string>): string | null {
+  const fresh = view.active.filter((e) => e.counted && e.level === 'attention' && !heard.has(e.ackKey));
+  return fresh.length === 0 ? null : `${LEVEL_WORD.attention}: ${fresh.map((e) => `${e.name}, ${e.message}`).join('; ')}`;
+}
+
+/** The badge: the counted entries, the worst level among them, and the landings counted when it was read. */
+interface Badge {
+  count: number;
+  worst: AlertLevel | null;
+  seeks: number;
+}
+
+/**
+ * The one badge reading the bell and the rail share (Task 7 review m-12), sampled at `FIGURE_HZ` while either shows, and
+ * read again at once on an acknowledgment or a seek that lands, so the badge never lags the clock after a paused jump (#13).
+ * Each reading also says a new Attention entry to assistive technology (`attentionNote`), only when the run played into it:
+ * never across a landing, which raises nothing (Review Focus 1).
+ */
+const badge = {
+  value: { count: 0, worst: null, seeks: -1 } as Badge,
+  listeners: new Set<() => void>(),
+  stop: null as (() => void) | null,
+  heard: null as { keys: Set<string>; seeks: number } | null,
+};
+
+function sampleBadge(): void {
+  const s = useStore.getState();
+  const v = alertsNow(s);
+  const was = badge.heard;
+  badge.heard = { keys: attentionKeys(v), seeks: s.seeks };
+  if (was !== null && was.seeks === s.seeks) {
+    const note = attentionNote(v, was.keys);
+    if (note !== null) s.showAttentionNote(note);
+  }
+  const next: Badge = { count: v.count, worst: v.worst, seeks: s.seeks };
+  if (shallowEqual(next, badge.value)) return;
+  badge.value = next;
+  for (const l of badge.listeners) l();
+}
+
+function subscribeBadge(listener: () => void): () => void {
+  badge.listeners.add(listener);
+  if (badge.listeners.size === 1) {
+    sampleBadge();
+    const timer = setInterval(sampleBadge, 1000 / FIGURE_HZ);
+    const off = useStore.subscribe((s, p) => {
+      if (s.acks !== p.acks || s.seeks !== p.seeks) sampleBadge();
+    });
+    badge.stop = () => {
+      clearInterval(timer);
+      off();
+      badge.heard = null;
+    };
+  }
+  return () => {
+    badge.listeners.delete(listener);
+    if (badge.listeners.size > 0) return;
+    badge.stop?.();
+    badge.stop = null;
+  };
+}
 
 /**
  * The bell's and the rail's badge (design §4.3, §4.9; ruling 6): the counted entries and the worst level among them, the
- * worst unacknowledged, sampled at `FIGURE_HZ` and read again at once on an acknowledgment or a seek that lands, so the
- * badge never lags the clock after a paused jump (#13). One hook, so the two never disagree. It carries no name, so no
- * lens changes it. `seeks` is the landings counted when it was read, in the same read: the bell tells a count that rose as
- * the run played from one a seek brought (`Hud`'s `Bell`).
+ * worst unacknowledged; one reading for both, so the two never disagree, at any instant. It carries no name, so no lens
+ * changes it. `seeks` is the landings counted when it was read, in the same read: the bell tells a count that rose as the run
+ * played from one a seek brought (`Hud`'s `Bell`).
  */
-export function useAlertBadge(): { count: number; worst: AlertLevel | null; seeks: number } {
-  const acks = useStore((s) => s.acks.size);
-  const seeks = useStore((s) => s.seeks);
-  return useSampled(
-    () => {
-      const v = read();
-      return { count: v.count, worst: v.worst, seeks: useStore.getState().seeks };
-    },
-    FIGURE_HZ,
-    shallowEqual,
-    `${acks}:${seeks}`,
-  );
+export function useAlertBadge(): Badge {
+  return useSyncExternalStore(subscribeBadge, () => badge.value);
 }
 
 /** A seek to an entry's time (design §4.9: "its time seeks there"): paused, as a jump to an event is (F34). */
@@ -43,14 +102,26 @@ function seekTo(tick: number): void {
   void s.seek(tick);
 }
 
+/** The queue now and the landings counted then, read together: the rows a landing brings in are told from those play brings. */
+interface Reading {
+  view: AlertView;
+  seeks: number;
+}
+
+const readPanel = (): Reading => {
+  const s = useStore.getState();
+  return { view: alertsNow(s), seeks: s.seeks };
+};
+
 /**
  * The Alerts panel (design §4.9; notes §4.1; ruling 6): Active, newest first (holding entries, and those cleared or ended in
  * the last minute), then Earlier. The queue is the operator's in every lens, read at the landed tick and sampled at
  * `FIGURE_HZ` (F37); under View as its rows name tracks by identity (the Lenses constraint). An entry's time seeks there; Go
  * to selects or frames what it names; Acknowledge dims it and lowers the count, never deletes it. A row's icon carries its
- * level by shape and token; its words stay in the text ink. A row new since the panel opened pulses once (C8). The focus
- * never falls to the page (design §10.1): a row that moves between Active and Earlier is mounted again there, and the
- * control that had the focus takes it back; a row gone hands it to the panel's heading.
+ * level by shape and token; its words stay in the text ink. A row the run played into pulses once, for its whole `PULSE_MS`
+ * (C8); one a seek brought in does not, as the bell does not (Review Focus 1; C7). The focus never falls to the page (design
+ * §10.1): a row that moves between Active and Earlier is mounted again there, and the control that had the focus takes it
+ * back; a row gone hands it to the panel's heading.
  */
 export function AlertsPanel() {
   const acks = useStore((s) => s.acks.size);
@@ -61,16 +132,35 @@ export function AlertsPanel() {
   const epochMs = useStore((s) => s.epochMs);
   // Read again at once on an acknowledgment (the row moves to Earlier as the button is pressed), a lens (its names) and a
   // seek that lands; else at `FIGURE_HZ`.
-  const view = useSampled(read, FIGURE_HZ, sameJson, `${acks}:${lens}:${seeks}`);
+  const sample = useSampled(readPanel, FIGURE_HZ, sameJson, `${acks}:${lens}:${seeks}`);
+  const view = sample.view;
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
-  // The rows seen since the panel opened: a key not among them is new, and pulses once (rule 8; C8).
-  const seen = useRef<Set<string> | null>(null);
-  const fresh = new Set<string>();
-  for (const e of view.active) if (seen.current !== null && !seen.current.has(e.key)) fresh.add(e.key);
+  // The rows at the last reading, and the landings counted then: a row new since, with no landing between, pulses once
+  // (rule 8; C8). Its class stays its whole `PULSE_MS`, whatever the panel draws meanwhile (Task 7 review m-6: the next
+  // reading, a second's message, used to cut it at about 510 ms).
+  const seen = useRef<{ keys: Set<string>; seeks: number } | null>(null);
+  const [pulsing, setPulsing] = useState<ReadonlySet<string>>(() => new Set());
+  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
   useEffect(() => {
-    seen.current = new Set([...view.active, ...view.earlier].map((e) => e.key));
-  }, [view]);
+    const was = seen.current;
+    seen.current = { keys: new Set([...sample.view.active, ...sample.view.earlier].map((e) => e.key)), seeks: sample.seeks };
+    if (was === null || was.seeks !== sample.seeks) return;
+    const fresh = sample.view.active.filter((e) => !was.keys.has(e.key)).map((e) => e.key);
+    if (fresh.length === 0) return;
+    setPulsing((p) => new Set([...p, ...fresh]));
+    const t = setTimeout(() => {
+      timers.current.delete(t);
+      setPulsing((p) => new Set([...p].filter((k) => !fresh.includes(k))));
+    }, PULSE_MS);
+    timers.current.add(t);
+  }, [sample]);
+  useEffect(() => {
+    const pending = timers.current;
+    return () => {
+      for (const t of pending) clearTimeout(t);
+    };
+  }, []);
   // The control that had the focus in the list: its row's key and its role (`data-role`).
   const focused = useRef<{ key: string; role: string } | null>(null);
   const onFocus = (e: FocusEvent<HTMLDivElement>) => {
@@ -123,8 +213,10 @@ export function AlertsPanel() {
         <h2 ref={head} tabIndex={-1}>
           Alerts
         </h2>
-        <span data-testid="alerts-count" title="Active and unacknowledged">
-          {view.count}
+        {/* What the bell and the rail count, named apart from the Active section's rows (Task 7 review m-11). */}
+        <span title="Unacknowledged">
+          <span data-testid="alerts-count">{view.count}</span>
+          <span className="visually-hidden"> unacknowledged</span>
         </span>
       </div>
       <div ref={body} className="list-body" onFocus={onFocus} onBlur={onBlur} onKeyDown={(e) => moveFocusIn(e.currentTarget, '.alert-time', e)}>
@@ -137,7 +229,7 @@ export function AlertsPanel() {
               </h3>
               <ul className="alert-rows">
                 {view[part].map((e) => (
-                  <AlertRow key={e.key} e={e} hz={hz} epochMs={epochMs} onset={fresh.has(e.key)} />
+                  <AlertRow key={e.key} e={e} hz={hz} epochMs={epochMs} onset={pulsing.has(e.key)} />
                 ))}
               </ul>
             </div>
@@ -148,24 +240,35 @@ export function AlertsPanel() {
   );
 }
 
+/** Why an entry's Acknowledge acts on nothing, or that it can (Task 7 review m-1, m-12). */
+function ackTitle(e: AlertEntry): string {
+  if (e.state === 'acknowledged') return 'Acknowledged';
+  if (e.state === 'cleared' || e.state === 'ended') return `${e.state === 'ended' ? 'Ended' : 'Cleared'}: nothing to acknowledge`;
+  return e.level === 'info' ? 'Info: nothing to acknowledge' : 'Acknowledge';
+}
+
 /**
  * An entry (design §4.9; ruling 6): 44 px, two lines. Line 1: its level's icon (shape and token; hollow once acknowledged),
  * its name, the time it became an entry (a click seeks there; the full DTG on its tooltip, ruling 5), then Go to and
- * Acknowledge. Line 2: its reopen count (`×2`) and when it cleared or ended (`CLEARED T+05:40`) as 12 px chips, then its
- * message, truncating: line 1 has no room for them in the 272 px slot (49 px left by a station number, less by a drone's own
- * name under View as). Its words in the text ink, muted once acknowledged, cleared or ended.
+ * Acknowledge. Line 2: its reopen count (`×2`) and whether it cleared or ended (`CLEARED`, its time on the chip's tooltip and
+ * in its words for a screen reader, as ruling 5 puts the DTG on the row's time) as 12 px chips, then its message, the cause
+ * and its duration, truncating: line 1 has no room for them in the 272 px slot (48 px left by a station number, less by a
+ * drone's own name under View as). Its words in the text ink, muted once acknowledged, cleared or ended; its level spoken
+ * with its state (Task 7 review m-1). Acknowledge acts on an active Attention or Alert entry alone; elsewhere it stays in the
+ * tab order, `aria-disabled`, and says why.
  */
 function AlertRow({ e, hz, epochMs, onset }: { e: AlertEntry; hz: number; epochMs: number; onset: boolean }) {
   const Icon = SEVERITY[e.level];
   const quiet = e.state !== 'active';
-  const ackable = e.state === 'active';
-  const closed = e.at === null ? null : `${e.state === 'ended' ? 'ENDED' : 'CLEARED'} ${formatClock(e.at, hz)}`;
+  const ackable = e.state === 'active' && e.level !== 'info';
+  const spoken = e.state === 'active' ? LEVEL_WORD[e.level] : `${LEVEL_WORD[e.level]}, ${e.state}`;
+  const closed = e.at === null ? null : { word: e.state === 'ended' ? 'ENDED' : 'CLEARED', at: formatClock(e.at, hz) };
   return (
     <li className={`alert-row ${e.state}${onset ? ' onset' : ''}`} data-testid="alert-row" data-key={e.key} data-level={e.level} data-state={e.state}>
       <div className="line1">
-        <span className="severity-slot" title={LEVEL_WORD[e.level]}>
+        <span className="severity-slot" title={spoken}>
           <Icon hollow={e.state === 'acknowledged'} />
-          <span className="visually-hidden">{LEVEL_WORD[e.level]}</span>
+          <span className="visually-hidden">{spoken}</span>
         </span>
         <span className="alert-name mono">{e.name}</span>
         {/* T+ on the row; the full DTG on the time's tooltip (ruling 5). */}
@@ -182,7 +285,7 @@ function AlertRow({ e, hz, epochMs, onset }: { e: AlertEntry; hz: number; epochM
           className="icon-button quiet"
           data-role="ack"
           aria-label={`Acknowledge ${e.name}`}
-          title={ackable ? 'Acknowledge' : 'Acknowledged'}
+          title={ackTitle(e)}
           aria-disabled={!ackable}
           onClick={() => ackable && useStore.getState().ackAlert(e.ackKey)}
         >
@@ -191,7 +294,12 @@ function AlertRow({ e, hz, epochMs, onset }: { e: AlertEntry; hz: number; epochM
       </div>
       <div className={quiet ? 'line2 muted' : 'line2'}>
         {e.count > 1 && <span className="chip neutral">×{e.count}</span>}
-        {closed !== null && <span className="chip neutral">{closed}</span>}
+        {closed !== null && (
+          <span className="chip neutral closed" title={`${closed.word} ${closed.at}`}>
+            {closed.word}
+            <span className="visually-hidden"> {closed.at}</span>
+          </span>
+        )}
         <span className="message" title={e.message}>
           {e.message}
         </span>
