@@ -166,8 +166,16 @@ export interface SkeinState {
    * a seek, a branch or a replay never moves it.
    */
   epochMs: number;
-  /** A new session, started at `epochMs` (UTC, ms): by default the moment it starts, or the URL's `?epoch=` (`epochParam`). */
-  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number): void;
+  /**
+   * Whether the URL gave an `?epoch=` that was refused, so the session's start is its own (`sessionEpoch`): the DTG's
+   * tooltip says so (Task 5 review m-1). Set by `setSession` alone, with `epochMs`.
+   */
+  epochIgnored: boolean;
+  /**
+   * A new session, started at `epochMs` (UTC, ms): by default the moment it starts, or the URL's `?epoch=` (`sessionEpoch`);
+   * `epochIgnored` when the URL's was refused.
+   */
+  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number, epochIgnored?: boolean): void;
   setError(message: string): void;
   play(): void;
   pause(): void;
@@ -371,8 +379,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
   epochMs: 0,
-  setSession: (transport, session, epochMs = Date.now()) =>
-    set({ transport, session, epochMs, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
+  epochIgnored: false,
+  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

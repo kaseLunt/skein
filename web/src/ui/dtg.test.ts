@@ -1,5 +1,5 @@
 import { expect, onTestFinished, test } from 'vitest';
-import { dtg, dtgTitle, epochParam } from './dtg';
+import { dtg, dtgTitle, epochParam, sessionEpoch } from './dtg';
 
 const EPOCH = Date.UTC(2026, 8, 30, 13, 59, 50);
 
@@ -34,4 +34,27 @@ test('a URL may fix the epoch (tests, captures, M3’s share links) in UTC or wi
   expect([epochParam(''), epochParam('?epoch=soon'), epochParam('?epoch=2026-09-30T13:59:50')]).toEqual([null, null, null]);
   // A zone on something that is no instant (hour 25, month 13) falls back too, rather than starting the clock at NaN.
   expect([epochParam('?epoch=2026-09-30T25:00:00Z'), epochParam('?epoch=2026-13-01T00:00:00Z')]).toEqual([null, null]);
+});
+
+test('an offset written unencoded is still read: its `+` reaches the page as a space; the minutes and fractions of the ISO form pass (Task 5 review m-1)', () => {
+  expect(epochParam('?epoch=2026-09-30T15:59:50+02:00')).toBe(EPOCH);
+  expect(epochParam('?epoch=2026-09-30T06:59:50-07:00')).toBe(EPOCH);
+  expect(epochParam('?epoch=2026-09-30T13:59Z')).toBe(EPOCH - 50_000);
+  expect(epochParam('?epoch=2026-09-30T13:59:50.250Z')).toBe(EPOCH + 250);
+});
+
+test('only the whole ISO form names an epoch: junk `Date.parse` would take (`1Z` as 2001, 30 February as 2 March, an expanded year ending in the plain form as year −2026 or 12026), a lowercase z, an offset without its colon and a spaced date are refused (Task 5 review m-1)', () => {
+  const refused = ['1Z', '2026-02-30T00:00:00Z', '2026-09-31T12:00:00Z', '2026-09-30T13:59:50z', '2026-09-30T13:59:50+0200', '2026-09-30%2013:59:50Z', '2026-09-30T13:59:60Z', '-002026-09-30T13:59:50Z', '%2B012026-09-30T13:59:50Z'];
+  expect(refused.map((v) => [v, epochParam(`?epoch=${v}`)])).toEqual(refused.map((v) => [v, null]));
+});
+
+test('a refused epoch is never silent: the session starts when it starts, and the tooltip says the URL’s epoch was ignored (Task 5 review m-1)', () => {
+  expect(sessionEpoch('?seed=1', 5)).toEqual({ epochMs: 5, ignored: false });
+  expect(sessionEpoch('?epoch=2026-09-30T13:59:50Z', 5)).toEqual({ epochMs: EPOCH, ignored: false });
+  expect(sessionEpoch('?epoch=2026-09-30T15:59:50+02:00', 5)).toEqual({ epochMs: EPOCH, ignored: false });
+  expect([sessionEpoch('?epoch=2026-09-30T13:59:50', 5), sessionEpoch('?epoch=1Z', 5), sessionEpoch('?epoch=', 5)]).toEqual(Array(3).fill({ epochMs: 5, ignored: true }));
+  expect(dtgTitle(EPOCH, 3100, 10, true)).toBe(
+    "301405Z SEP 26: the Zulu date-time group of the playhead. The session began 301359Z SEP 26 (UTC); T+ counts from it. The URL's ?epoch= is not an ISO 8601 time with Z or an offset: epoch ignored; session start used.",
+  );
+  expect(dtgTitle(EPOCH, 3100, 10, false)).toBe(dtgTitle(EPOCH, 3100, 10));
 });

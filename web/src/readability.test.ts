@@ -117,6 +117,89 @@ function colourLiterals(text: string, script: boolean): string[] {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Muted text on --line (ruling 7; Task 5 review m-6)
+
+/** `text` cut at each character `sep` matches at its top level: never inside (), [] or a quoted string. */
+function splitTop(text: string, sep: RegExp): string[] {
+  const parts: string[] = [];
+  let [depth, quote, start] = [0, '', 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && sep.test(c)) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter((p) => p !== '');
+}
+
+/** A selector as its compounds, the subject last; each compound the set of its simple selectors (tag, class, attribute, pseudo). */
+type Compounds = Set<string>[];
+const SIMPLE = /::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?|\.[\w-]+|#[\w-]+|\[[^\]]*\]|\*|[a-zA-Z][\w-]*/g;
+const compounds = (selector: string): Compounds => splitTop(selector, /[\s>+~]/).map((c) => new Set(c.match(SIMPLE) ?? []));
+const within = (a: Set<string>, b: Set<string>) => [...a].every((s) => b.has(s));
+/** Whether a rule on `rule` reaches an element in the context `context`: its subject within the context's, its ancestors in order. */
+function reaches(rule: Compounds, context: Compounds): boolean {
+  if (!within(rule[rule.length - 1], context[context.length - 1])) return false;
+  let j = context.length - 2;
+  for (let i = rule.length - 2; i >= 0; i--) {
+    while (j >= 0 && !within(rule[i], context[j])) j--;
+    if (j < 0) return false;
+    j--;
+  }
+  return true;
+}
+
+/**
+ * Each selector context in `css` whose text is muted (`color: var(--muted)`) on a `--line` ground, as the cascade reads
+ * them: the most specific rule that reaches the context (its simple selectors counted, the later one on a tie) sets its
+ * ink and its ground; no ink, or `inherit`, takes the enclosing context's, and no ground, `none` or `transparent` shows
+ * the enclosing context's. Its limit: an element that joins two rules' classes no selector names is not seen, which
+ * the a11y suite's live page covers in the states it visits.
+ */
+function mutedOnLine(css: string): string[] {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, head, block], order) => {
+    const decls = new Map<string, string>();
+    for (const d of splitTop(block, /;/)) {
+      const at = d.indexOf(':');
+      if (at > 0) decls.set(d.slice(0, at).trim(), d.slice(at + 1).trim());
+    }
+    return { selectors: splitTop(head, /,/).map(compounds), decls, order };
+  });
+  const winner = (context: Compounds, props: string[]): string | null => {
+    let best: { weight: number; order: number; value: string } | null = null;
+    for (const r of rules) {
+      const prop = props.find((p) => r.decls.has(p));
+      if (!prop) continue;
+      for (const s of r.selectors) {
+        if (!reaches(s, context)) continue;
+        const weight = s.reduce((n, c) => n + c.size, 0);
+        if (!best || weight > best.weight || (weight === best.weight && r.order >= best.order)) best = { weight, order: r.order, value: r.decls.get(prop)! };
+      }
+    }
+    return best?.value ?? null;
+  };
+  const ink = (context: Compounds): string => {
+    const v = winner(context, ['color']);
+    if (v !== null && v !== 'inherit') return v;
+    return context.length > 1 ? ink(context.slice(0, -1)) : 'var(--text)';
+  };
+  const ground = (context: Compounds): string => {
+    const v = winner(context, ['background', 'background-color']);
+    if (v !== null && v !== 'none' && v !== 'transparent') return v;
+    return context.length > 1 ? ground(context.slice(0, -1)) : 'var(--bg)';
+  };
+  const named = (context: Compounds) => context.map((c) => [...c].join('')).join(' ');
+  return rules.flatMap((r) => r.selectors).filter((c) => ink(c).includes('var(--muted)') && ground(c).includes('var(--line)')).map(named);
+}
+
+// ---------------------------------------------------------------------------------------------
 // Line widths
 
 /**
@@ -432,6 +515,31 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(COLORS.boundary).toBe(tokens.muted);
   });
 
+  test('the muted-on-line check reads the cascade: a rule, a state of it, a descendant and an inherited ink are caught; another context, or a state with its own ink or ground, passes (Task 5 review m-6)', () => {
+    const caught = [
+      '.a { background: var(--line); color: var(--muted); }',
+      '.a { color: var(--muted); } .a:hover { background: var(--line); }',
+      '.a { color: var(--muted); } .a.b { background: var(--line); }',
+      '.a { background-color: var(--line); } .a .b { color: var(--muted); }',
+      '.a { color: var(--muted); } .a .c:focus { background: var(--line); }',
+      '.a { color: var(--muted); } @media (max-width: 1499px) { .a { background: var(--line); } }',
+    ];
+    for (const css of caught) expect(mutedOnLine(css), css).not.toEqual([]);
+    const passed = [
+      '.a { background: var(--line); color: var(--text); }',
+      '.a { color: var(--muted); } .a.b { color: var(--text); } .a.b:hover { background: var(--line); }',
+      '.x button { color: var(--muted); } .y button { background: var(--line); }',
+      '.a { background: var(--line); } .a .b { background: var(--panel); color: var(--muted); }',
+      '.a { color: var(--muted); background: var(--panel); } .b:not(.a, .c) { background: var(--line); }',
+    ];
+    for (const css of passed) expect(mutedOnLine(css), css).toEqual([]);
+  });
+
+  test('no muted text sits on --line, where it reads 5.19:1, under 1472H’s 6:1 (ruling 7; Task 5 review m-6)', () => {
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.line))).toBeLessThan(6);
+    expect(mutedOnLine(read(STYLESHEET))).toEqual([]);
+  });
+
   test('the fleet bar: each segment reaches 3:1 against the panel, the only colour it borders (WCAG 1.4.11)', () => {
     // Holding (friendly; handing over is friendly hatched on the panel), searching and the rest.
     const search = parseHex(premixed('friendly', FLEET_SEARCH_ALPHA, 'panel'));
@@ -708,7 +816,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2; the exercise boundary between the two areas, its place recorded (Task 5 review m-9)', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
@@ -717,6 +825,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contour).toBeLessThan(road);
     expect(road).toBeLessThan(normal);
     expect(normal).toBeLessThanOrEqual(high);
+    // Recorded, not ruled: in 1472H's muted ink (ruling 7) the boundary reads 4.01:1, above a weight-1 area outline's
+    // 3.39:1 and below a weight-2's. Whether it should out-contrast a mission area is M1.5d's question; a change to
+    // either figure, or to the order, shows here first.
+    const boundary = on(hex('boundary'));
+    expect([boundary, normal].map((v) => v.toFixed(2))).toEqual(['4.01', '3.39']);
+    expect([normal < boundary, boundary < high]).toEqual([true, true]);
   });
 
   test('the map stays below every symbol in luminance', () => {

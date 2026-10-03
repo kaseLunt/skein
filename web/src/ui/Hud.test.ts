@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { useStore } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
@@ -42,4 +43,20 @@ describe('a click on the short custody figure', () => {
     selectNextUnheld();
     expect([useStore.getState().lens, useStore.getState().selection]).toEqual(['truth', null]);
   });
+});
+
+// Task 5 review m-2: one clock, checked without timing. The strip's `T+`, its DTG and the DTG's tooltip take the one
+// identifier `useClockTick()` returns, in the same render: a DTG fed by the store's frame tick, its own sampler or any
+// other time source names another identifier here and fails, whatever the frames' pace.
+test('one clock: the tick useClockTick returns is the one T+, the DTG and its tooltip read (ruling 5; M1.5a C1)', () => {
+  const source = readFileSync(new URL('./Hud.tsx', import.meta.url), 'utf8');
+  const hud = source.slice(source.indexOf('export function Hud()'));
+  const clocks = [...hud.matchAll(/const (\w+) = useClockTick\(\);/g)].map((m) => m[1]);
+  expect(clocks).toHaveLength(1);
+  const reads = (call: RegExp) => [...hud.matchAll(call)].map((m) => m[1]);
+  expect({
+    clock: reads(/\bformatClock\((\w+), /g),
+    dtg: reads(/\bdtg\(epochMs, (\w+), /g),
+    title: reads(/\bdtgTitle\(epochMs, (\w+), /g),
+  }).toEqual({ clock: clocks, dtg: clocks, title: clocks });
 });

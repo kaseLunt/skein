@@ -692,3 +692,16 @@ test('the session keeps the epoch it started with; seeks and branches never move
   expect(useStore.getState().epochMs).toBeGreaterThanOrEqual(before);
   expect(useStore.getState().epochMs).toBeLessThanOrEqual(Date.now());
 });
+
+test('a URL epoch refused is a fact of the session, kept for the DTG’s tooltip through seeks and branches; a new session starts without it (Task 5 review m-1)', () => {
+  onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, epochIgnored: false, seekTo: null, seekSince: null, events: [], horizon: 0 }));
+  const fakeTransport = () => ({ setRate: () => {}, seek: () => Promise.resolve() }) as unknown as SimTransport;
+  const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+  expect(useStore.getInitialState().epochIgnored).toBe(false);
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000, true);
+  void useStore.getState().seek(500);
+  useStore.getState().resetEvents([], 400);
+  expect([useStore.getState().epochMs, useStore.getState().epochIgnored]).toEqual([1_790_000_000_000, true]);
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
+  expect(useStore.getState().epochIgnored).toBe(false);
+});

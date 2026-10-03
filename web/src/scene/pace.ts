@@ -70,9 +70,10 @@ export const QUIET_KEYS: ReadonlySet<keyof SkeinState> = new Set<keyof SkeinStat
   // Where a closed card hands the keyboard's focus back (M1.5b Task 7; H3, R10): read by the panel alone. `closeCard`
   // changes the selection, which is drawn, with it; a row the focus lands on rings its entity through `hover`, drawn.
   'returnTo',
-  // The session's UTC start (M1.5c Task 5; C11): the strip's DTG reads it; the canvas never. `setSession` sets it with the
-  // session, which is drawn.
+  // The session's UTC start (M1.5c Task 5; C11), and whether the URL's epoch was refused (review m-1): the strip's DTG and
+  // its tooltip read them; the canvas never. `setSession` sets both with the session, which is drawn.
   'epochMs',
+  'epochIgnored',
 ]);
 
 /**

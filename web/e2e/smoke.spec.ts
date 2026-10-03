@@ -1258,7 +1258,7 @@ test('the header and the timeline show one clock, and the slider reads out as th
   // beside it): most of it 90 display frames of Valley Watch at 16×, then the frames in flight at the pause waited out.
   // The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run
   // ~5.5× slower on CI, so 21.7 s × 5.5 × 1.6 = 191 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(21_700 * 5.5 * 1.6))));
+  test.setTimeout(onCi(ciTimeout(21_700)));
   // The session's start the URL fixes (C11): 13:59:50Z, so the DTG's minute turns at T+00:10, T+01:10, and so on.
   const EPOCH = Date.UTC(2026, 8, 30, 13, 59, 50);
   await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
@@ -1284,6 +1284,10 @@ test('the header and the timeline show one clock, and the slider reads out as th
   // The DTG is the instant of the same sample's `T+` on every frame (no second clock): its minute turns with `T+`'s second.
   const seconds = (clock: string) => clock.slice(2).split(':').reduce((m, v) => m * 60 + Number(v), 0);
   expect(pairs.filter(([h, , d]) => d !== dtg(EPOCH, seconds(h) * 10, 10, true))).toEqual([]);
+  // That check bites only across a minute's turn, so one must fall inside the frames (Task 5 review m-2): the loop starts
+  // near T+00:00 and runs 24 simulated seconds or more at 16×, past the first turn at T+00:10. `Hud.test.ts` holds the
+  // same one-clock rule without timing.
+  expect(new Set(pairs.map(([, , d]) => d)).size, 'a minute turned inside the 90 frames').toBeGreaterThan(1);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   // The frames in flight at the pause land first, so the tick read is the one the strip settles on, a minute's turn
   // included. The paused canvas then draws nothing, the DTG's clock among what it does not wait on (Review Focus 3).
@@ -1292,6 +1296,8 @@ test('the header and the timeline show one clock, and the slider reads out as th
   // At the default 1280 px the strip is compact (below 1500 px): `301405Z`, the day, hour and minute of that tick. The full
   // form in the strip is the laptop's strip test's, at 1600 px, where its frames cost this loop nothing.
   await expect(page.getByTestId('dtg')).toHaveText(dtg(EPOCH, at, 10, true), { timeout: 20_000 });
+  // Shown, not only present: neither `visibility: hidden` nor a zero box (Task 5 review m-3).
+  await expect(page.getByTestId('dtg')).toBeVisible();
   // Its tooltip leads with the same instant in full, then the session's start (the Global Constraints' DTG).
   await expect(page.getByTestId('dtg')).toHaveAttribute('title', dtgTitle(EPOCH, at, 10));
   // One baseline group (ruling 8): the DTG stands the group's 12 px after `T+`.
@@ -2562,13 +2568,19 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the keys fit at 630 and 768 px tall; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5)", async ({ page }) => {
-  // About 8.8 s here at its slowest of six runs (M1.5c Task 5): a Valley Watch load and two resizes, each waiting out
-  // frames drawn in software, which run ~5.5× slower on CI, so 8.8 s × 5.5 × 1.6 = 77 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(8_800 * 5.5 * 1.6))));
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5)", async ({ page }) => {
+  // About 2.6 s here at its slowest of three (M1.5c Task 5's fix round): a Valley Watch load, paused at once, and two
+  // resizes; frames drawn in software run ~5.5× slower on CI, so 2.6 s × 5.5 × 1.6 = 23 s, under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(2_600)));
   await page.setViewportSize({ width: 1366, height: 630 });
-  await page.goto('/?seed=1&lookahead=0');
+  // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
+  // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
+  const loaded = Date.now();
+  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50');
   await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  // Paused, so the page answers each read at once: Valley Watch playing in software holds every read about 1.3 s here, and
+  // nothing the strip shows needs the run to move.
+  await page.evaluate(() => window.__skeinStore.getState().pause());
   const strip = page.locator('.status-strip');
   const exercise = strip.locator('.exercise');
   const rate = page.getByTestId('message-rate');
@@ -2583,11 +2595,15 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // The compact DTG (ruling 5): the day, hour and minute, with the full form, month and year, leading its tooltip.
   const dtgShown = page.getByTestId('dtg');
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
-  await expect(dtgShown).toHaveAttribute('title', /^\d{6}Z [A-Z]{3} \d\d: /);
+  await expect(dtgShown).toHaveAttribute('title', /^\d{6}Z [A-Z]{3} \d\d: .*: epoch ignored; session start used\.$/);
+  const began = /The session began (\d{6}Z [A-Z]{3} \d\d) \(UTC\)/.exec((await dtgShown.getAttribute('title'))!)![1];
+  expect([dtg(loaded, 0, 1), dtg(Date.now(), 0, 1)]).toContain(began);
   /**
-   * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right; `T+`, the DTG, the time chip
-   * and the keys button inside its box (Task 7 adds the bell); no part ending past its content edge; and the exercise
-   * whole, so no squeeze hides behind its ellipsis.
+   * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
+   * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
+   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3; Task 7 adds the bell); no part ending past its
+   * content edge; the exercise whole, so no squeeze hides behind its ellipsis; and the DTG's type, Plex Mono 13 px in the
+   * muted ink `--muted` names (the Global Constraints' DTG; Task 5 review m-4). One read: each costs a round trip.
    */
   const fit = () =>
     strip.evaluate((el) => {
@@ -2602,23 +2618,35 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         ['chip', '[data-testid="time-chip"]'],
         ['custody', '[data-testid="custody"]'],
         ['fleet', '.fleet'],
+        ['message rate', '[data-testid="message-rate"]'],
         ['keys', 'button[aria-label="Keys"]'],
       ];
-      const at = named.map(([name, sel]) => ({ name, r: el.querySelector(sel)!.getBoundingClientRect() }));
+      const at = named
+        .map(([name, sel]) => ({ name, e: el.querySelector(sel)! }))
+        .filter(({ e }) => !e.classList.contains('visually-hidden'))
+        .map(({ name, e }) => ({ name, e, r: e.getBoundingClientRect() }));
+      const required = ['clock', 'dtg', 'chip', 'keys'];
       const inside = (r: DOMRect) => r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
       const parts = [...el.children, ...el.querySelector('.mission-time')!.children].filter((c) => !c.classList.contains('visually-hidden'));
       const exercise = el.querySelector('.exercise')!;
+      const dtgStyle = getComputedStyle(el.querySelector('[data-testid="dtg"]')!);
+      const token = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+      const muted = `rgb(${[1, 3, 5].map((i) => parseInt(token.slice(i, i + 2), 16)).join(', ')})`;
       return {
+        type: { family: dtgStyle.fontFamily.split(',')[0].trim(), size: dtgStyle.fontSize, ink: dtgStyle.color === muted ? '--muted' : dtgStyle.color },
         order: [...at].sort((a, b) => a.r.left - b.r.left).map((p) => p.name),
-        outside: at.filter((p) => ['clock', 'dtg', 'chip', 'keys'].includes(p.name) && !inside(p.r)).map((p) => p.name),
+        outside: at.filter((p) => required.includes(p.name) && !inside(p.r)).map((p) => p.name),
+        hidden: at.filter((p) => required.includes(p.name) && !p.e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((p) => p.name),
         past: parts.filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName),
         cut: exercise.scrollWidth > exercise.clientWidth,
         slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
       };
     });
   const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'keys'];
+  const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
+  await expect(dtgShown).toBeVisible();
   const short = await fit();
-  expect(short).toMatchObject({ order: S10, outside: [], past: [], cut: false });
+  expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false });
   await page.getByRole('button', { name: 'Keys' }).click();
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -2626,8 +2654,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // The laptop's taller screen: the same strip, as the width alone decides it.
   await page.setViewportSize({ width: 1366, height: 768 });
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
+  await expect(dtgShown).toBeVisible();
   const tall = await fit();
-  expect(tall).toMatchObject({ order: S10, outside: [], past: [], cut: false });
+  expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false });
   console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768`);
   // At 1600 px: the scenario and its place, and the rate in the strip again.
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2638,6 +2667,8 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
+  // S10's tail, the message rate shown again between the fleet and the keys (Task 5 review m-5; Task 7's bell joins it).
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: [...S10.slice(0, -1), 'message rate', 'keys'], outside: [], hidden: [], past: [], cut: false });
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {

@@ -176,6 +176,7 @@ export function Hud() {
   const rate = useStore((s) => s.rate);
   // The session's UTC start: the DTG beside the clock is the clock's own tick from it (ruling 5, C11), never a second clock.
   const epochMs = useStore((s) => s.epochMs);
+  const epochIgnored = useStore((s) => s.epochIgnored);
   const compact = useCompact();
   // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
   const tick = useClockTick();
@@ -231,7 +232,7 @@ export function Hud() {
         <span className="clock mono" data-testid="clock">
           {formatClock(tick, session.tickHz)}
         </span>
-        <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs, tick, session.tickHz)}>
+        <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs, tick, session.tickHz, epochIgnored)}>
           {dtg(epochMs, tick, session.tickHz, compact)}
         </span>
         <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
