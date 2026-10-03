@@ -102,7 +102,7 @@ describe('InputLog', () => {
     log.seeked();
     expect(log.beginLiveInput(3100, 3100)).toBe(false);
     log.push({ tick: 3101, input: input(2) });
-    expect(log.after(3100).map((s) => s.input)).toEqual([input(1), input(2)]);
+    expect(log.after(3100).map((s) => 'input' in s ? s.input : null)).toEqual([input(1), input(2)]);
   });
 });
 

@@ -14,7 +14,9 @@ import {
 } from '../transport/frame';
 import { sameSelection } from '../state/selection';
 import { type Selection, useStore } from '../state/store';
-import type { SessionInfo } from '../transport/types';
+import type { InterferenceTruth, SessionInfo } from '../transport/types';
+import { useRadio } from '../state/radio';
+import { custodyDependsOn, fleetAge, radioCondition } from './radio';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
 import { heightAt } from './coords';
@@ -28,7 +30,7 @@ import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
-import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
+import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, radioDroneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 import { isStale } from './trackState';
@@ -40,7 +42,7 @@ export const SYMBOL_RENDER_ORDER = 20;
  * vehicle, the ground station, a foot and a frame for every drone, every track, the selected
  * symbol drawn again with its ring, a list row's hover ring (R8), and the pulse of each drone a jump names (R13).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES * 2 + 3 + 1 + MAX_NAMED + 4;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
 /** No drone named: the frames between jumps allocate nothing. */
@@ -52,8 +54,7 @@ const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selectio
 
 /**
  * Drone `id`'s activity code in the display frame (drones are listed in id order from 1): drone
- * state, not station knowledge, in the Picture and Truth lenses (plan departure 5); under View as,
- * the viewed drone's own activity from its query.
+ * from station heartbeats in Picture and Truth; under View as, the viewed drone's own activity.
  */
 function activityOf(c: FrameCache, id: number): number {
   const d = id - 1;
@@ -80,6 +81,7 @@ export function newSymbolScratch() {
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
+    attention: new THREE.Color(COLORS.attention),
     truth: new THREE.Color(COLORS.truth),
     trackColor: new THREE.Color(),
     /** Where the selection or the hovered entity stands this frame (`anchorOf`). */
@@ -139,8 +141,10 @@ export function writeSymbols(
   hover: Selection | null = null,
   named: readonly number[] = NONE,
   phase = 1,
+  jammers: InterferenceTruth['jammers'] = [],
 ): void {
   const selection = f.selection;
+  for (const j of jammers) if(j.active) w.put(j.pos.e,j.pos.u,-j.pos.n,cellOf('jammer-ghost'),s.truth,1,MARK.jammer,j.id,0,0,j.power_w);
   // Truth ghosts first, beneath everything, hollow, dashed and grey: the evaluator's view is the
   // poorer layer (spec §7.3), haloed like every symbol (§9 rule 2). The mark carries the
   // vehicle's index and whether the selection relates to it.
@@ -188,23 +192,33 @@ export function writeSymbols(
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
-  // navigation puts it); each symbol's state is the drone's own activity (`activityOf`), not
-  // station knowledge. The mark carries that activity and the height above ground, the label's
+  // navigation puts it); each symbol's state comes from the heartbeat in the operator lenses.
+  // The mark carries that activity and the height above ground, the label's
   // altitude figure.
   for (let i = 0; i < c.fleetCount; i++) {
     const o = i * FLEET_STRIDE;
     const id = c.fleet[o + FLEET.id];
     const activity = activityOf(c, id);
-    const cell = droneCell(droneState(activity));
-    const alpha = focusAlpha(f, droneRelated(f, id));
-    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
+    const condition=radioCondition(id,c.contact,c.radioNodes);
+    const cell = condition ? radioDroneCell(droneState(activity),condition==='silent'?'silent':'degraded') : droneCell(droneState(activity));
+    const alpha = focusAlpha(f, droneRelated(f, id)) * (condition==='silent'?.78:1);
+    const caution=condition==='silent'||custodyDependsOn(id,c.contact);
+    const flags=(condition==='silent'?1:condition==='deaf'?2:condition==='jammed'?3:0)+(caution?4:0);
+    const heardStation=c.radioNodes.find((n)=>n.id===id)?.heard_station;
+    const age=condition==='deaf'?(c.tick-(heardStation??0))/10:fleetAge(id,c.fleet);
+    w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, flags, activity, c.fleetAgl[i],age);
+    if(condition) w.put(c.fleet[o+FLEET.e],c.fleet[o+FLEET.u],-c.fleet[o+FLEET.n],cellOf(condition==='silent'?'radio-silent':'radio-degraded'),caution?s.attention:s.control,alpha,0);
   }
 
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
   if (selection?.kind === 'drone' && row >= 0) {
-    w.put(at.x, at.y, at.z, droneCellOf(c, selection.id), s.friendly, 1, 0);
+    const condition = radioCondition(selection.id, c.contact, c.radioNodes);
+    const alpha = condition === 'silent' ? .78 : 1;
+    const cell = condition ? radioDroneCell(droneState(activityOf(c, selection.id)), condition === 'silent' ? 'silent' : 'degraded') : droneCellOf(c, selection.id);
+    w.put(at.x, at.y, at.z, cell, s.friendly, alpha, 0);
+    if (condition) w.put(at.x, at.y, at.z, cellOf(condition === 'silent' ? 'radio-silent' : 'radio-degraded'), condition === 'silent' || custodyDependsOn(selection.id, c.contact) ? s.attention : s.control, alpha, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);
@@ -280,7 +294,9 @@ export function Symbols({ session }: { session: SessionInfo }) {
     const { hover, named } = useStore.getState();
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
     // reduced motion (design §4.12), where the named drones' labels alone show.
-    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, pulsePhase(named, frameCache.at, reducedMotion()));
+    const truth=useRadio.getState().truth;
+    const jammers=frameCache.lens==='truth'&&truth&&truth.tick<=frameCache.tick?truth.jammers:[];
+    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, pulsePhase(named, frameCache.at, reducedMotion()),jammers);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });

@@ -3,6 +3,9 @@ import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
+import { ExercisePanel, exerciseClicks } from '../ui/ExercisePanel';
+import { RadioLayer } from './RadioLayer';
+import { useRadio } from '../state/radio';
 import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
@@ -88,6 +91,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     const y = e.clientY - r.top;
     if (!clicks.up(x, y) || e.button !== 0) return;
     const { select, drawing } = useStore.getState();
+    if (useRadio.getState().placing) { exerciseClicks.add?.(x,y); return; }
     // Drawing a watch area, a click on the map adds a vertex rather than selecting.
     if (drawing) {
       drawClicks.add?.(x, y);
@@ -110,7 +114,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       drawClicks.x = x;
       drawClicks.y = y;
     }
-    e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
+    e.target.style.cursor = drawing || useRadio.getState().placing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
   };
   return (
     <main
@@ -151,11 +155,13 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <Links />
         <Stalks />
         <Symbols session={session} />
+        <RadioLayer session={session} />
         <LabelDriver />
       </Canvas>
       <LabelLayer session={session} />
       <StageChrome />
       <DrawTool session={session} />
+      <ExercisePanel session={session} />
     </main>
   );
 });

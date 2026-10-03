@@ -4,7 +4,7 @@
   "valley_watch_radio_seed_1": {
     "mast_up": {
       "arm": "as written",
-      "final_digest": "b861f7bcf4f4bf7a7b92a8479212107893b924ecf7bb79dbec579f8107166af7",
+      "final_digest": "245cb70ec15625d1139203bb61a69347c5fd9e847241c6c634204ab07f65a222",
       "custody": 0.8796736111111111,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
@@ -30,12 +30,44 @@
       "channel": {
         "lost_to_error": 129406,
         "unreachable": 0,
-        "max_hops": 2
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961816,
+            "lost_to_error": 37934,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30441,
+            "delivered": 1505233,
+            "lost_to_error": 16717,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3022141,
+            "lost_to_error": 37559,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2962554,
+            "lost_to_error": 37196,
+            "unreachable": 0
+          }
+        }
       }
     },
     "mast_off": {
       "arm": "mast off",
-      "final_digest": "cc474f24e86400c4bdc4ff2b8518724ef4e7c29465ddf3780e4146aa2dba283c",
+      "final_digest": "574601c9985300d957307f484aa91010ce83bb2136343bee4cccb1756c70e143",
       "custody": 0.8796736111111111,
       "mesh_contact": 0.9995416666666667,
       "picture_age": {
@@ -61,7 +93,39 @@
       "channel": {
         "lost_to_error": 130343,
         "unreachable": 0,
-        "max_hops": 2
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 60000,
+            "delivered": 2961577,
+            "lost_to_error": 38173,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 30441,
+            "delivered": 1505066,
+            "lost_to_error": 16884,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 61200,
+            "delivered": 3021860,
+            "lost_to_error": 37840,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 60000,
+            "delivered": 2962304,
+            "lost_to_error": 37446,
+            "unreachable": 0
+          }
+        }
       }
     }
   },
@@ -229,7 +293,7 @@
   "cut_off_seed_1": {
     "ideal": {
       "arm": "ideal",
-      "final_digest": "2b1457dfab58a7b057e400d3f4c43061750d3eb4cd23bdc1dc863a4d2fa35fc0",
+      "final_digest": "2a0ebc4b4de7f6881e7f5a1845c6a0f5cf78251756b18085c4596f9524b5b756",
       "custody": 0.8067708333333332,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
@@ -257,7 +321,7 @@
     },
     "radio_no_cut": {
       "arm": "cuts off",
-      "final_digest": "6c19d3c87908fcb0b3ace2fcdc74f86aa23791e7756f8954552aa3371eb083d5",
+      "final_digest": "c1d446a237c2d6b70fe2a46d1ad731c82aa4761e5a75aaa056684186e68bac4b",
       "custody": 0.8067824074074074,
       "mesh_contact": 0.9992361111111111,
       "picture_age": {
@@ -283,12 +347,44 @@
       "channel": {
         "lost_to_error": 70471,
         "unreachable": 0,
-        "max_hops": 2
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 36000,
+            "delivered": 1778943,
+            "lost_to_error": 20807,
+            "unreachable": 0
+          },
+          "reports": {
+            "sent": 16502,
+            "delivered": 816421,
+            "lost_to_error": 8529,
+            "unreachable": 0
+          },
+          "heartbeat": {
+            "sent": 36720,
+            "delivered": 1815150,
+            "lost_to_error": 20550,
+            "unreachable": 0
+          },
+          "coverage": {
+            "sent": 36000,
+            "delivered": 1779165,
+            "lost_to_error": 20585,
+            "unreachable": 0
+          }
+        }
       }
     },
     "radio_with_cut": {
       "arm": "as written",
-      "final_digest": "fe68a050aecb37a69e340c25c9de65a0fdddb13b6b2b10e86074a055ebc23415",
+      "final_digest": "b52206a8239c3615314663336fe84fa9f8a0b33d08a9c8ba25a8e0e7abd5d214",
       "custody": 0.7908912037037036,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
@@ -314,12 +410,44 @@
       "channel": {
         "lost_to_error": 59541,
         "unreachable": 526386,
-        "max_hops": 2
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 36000,
+            "delivered": 1654721,
+            "lost_to_error": 17229,
+            "unreachable": 127800
+          },
+          "reports": {
+            "sent": 19297,
+            "delivered": 815383,
+            "lost_to_error": 8181,
+            "unreachable": 141186
+          },
+          "heartbeat": {
+            "sent": 36720,
+            "delivered": 1689033,
+            "lost_to_error": 17067,
+            "unreachable": 129600
+          },
+          "coverage": {
+            "sent": 36000,
+            "delivered": 1654886,
+            "lost_to_error": 17064,
+            "unreachable": 127800
+          }
+        }
       }
     },
     "radio_with_cut_mast_off": {
       "arm": "mast off",
-      "final_digest": "fc894a5d68847c8938d592fa61160e292ad9e93c14fa04c9aa1dd3a64fbec5eb",
+      "final_digest": "52ca22d7589841593f1d8d3579e4072e1b895aa7b05d8cab220a639f967728eb",
       "custody": 0.7908912037037036,
       "mesh_contact": 0.9509027777777778,
       "picture_age": {
@@ -345,7 +473,39 @@
       "channel": {
         "lost_to_error": 59846,
         "unreachable": 526386,
-        "max_hops": 2
+        "max_hops": 2,
+        "by_class": {
+          "intent": {
+            "sent": 0,
+            "delivered": 0,
+            "lost_to_error": 0,
+            "unreachable": 0
+          },
+          "coordination": {
+            "sent": 36000,
+            "delivered": 1654638,
+            "lost_to_error": 17312,
+            "unreachable": 127800
+          },
+          "reports": {
+            "sent": 19297,
+            "delivered": 815349,
+            "lost_to_error": 8215,
+            "unreachable": 141186
+          },
+          "heartbeat": {
+            "sent": 36720,
+            "delivered": 1688931,
+            "lost_to_error": 17169,
+            "unreachable": 129600
+          },
+          "coverage": {
+            "sent": 36000,
+            "delivered": 1654800,
+            "lost_to_error": 17150,
+            "unreachable": 127800
+          }
+        }
       }
     },
     "around_the_cut": {

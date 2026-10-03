@@ -5,6 +5,7 @@ use crate::mission::{CellGrid, MissionArea, SearchCell, search_cells};
 use crate::msg::{Claim, Dest, Message, NodeId, OperatorInput, PatrolArea, Payload, SlotId};
 use crate::params::{CustodyParams, DroneParams, SearchParams, SensorParams, TrackingParams};
 use crate::radio::RadioParams;
+use crate::radio_observation::RadioObservation;
 use crate::rng::{AgentKey, AgentRng};
 use crate::roads::RoadGraph;
 use crate::sensor::Detection;
@@ -72,6 +73,9 @@ pub struct LocalView<'a> {
     pub tracking: &'a TrackingParams,
     pub search: &'a SearchParams,
     pub custody: &'a CustodyParams,
+    /// This node's own radio type parameters and measured sensor output, never true links.
+    pub radio: &'a RadioParams,
+    pub radio_observation: Option<&'a RadioObservation>,
     pub rng_key: AgentKey,
 }
 
@@ -249,6 +253,7 @@ pub struct StationView<'a> {
     /// predicts links between silent drones' last reports. Public parameters only: never the
     /// engine's links, components or cuts.
     pub radio: &'a RadioParams,
+    pub radio_observation: Option<&'a RadioObservation>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

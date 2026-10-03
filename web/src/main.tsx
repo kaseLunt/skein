@@ -8,6 +8,7 @@ import { render } from './scene/demand';
 import { marks } from './scene/marks';
 import { sceneStats } from './scene/sceneStats';
 import { useStore } from './state/store';
+import { useRadio } from './state/radio';
 import { labelSwitches } from './ui/LabelLayer';
 import { stageBounds } from './ui/layout';
 import './ui/app.css';
@@ -17,6 +18,7 @@ import './ui/app.css';
 // readability suite turns, to measure what the label solver's cover fallback saves; and the visible
 // stage, the canvas less the panels docked over it (design §3.1).
 (window as unknown as { __skeinStore: typeof useStore }).__skeinStore = useStore;
+(window as unknown as { __skeinRadio: typeof useRadio }).__skeinRadio = useRadio;
 (window as unknown as { __skeinMarks: typeof marks }).__skeinMarks = marks;
 (window as unknown as { __skeinAreas: typeof areaLabels }).__skeinAreas = areaLabels;
 (window as unknown as { __skeinLabelSwitches: typeof labelSwitches }).__skeinLabelSwitches = labelSwitches;

@@ -10,6 +10,7 @@ pub mod forecast;
 pub mod ledger;
 pub mod observe;
 pub mod patrol;
+pub mod radio;
 pub mod search;
 pub mod station;
 pub mod track;

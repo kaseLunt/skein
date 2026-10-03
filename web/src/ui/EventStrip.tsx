@@ -22,6 +22,7 @@ export const MARK_INK: Readonly<Record<Mark, string>> = {
   handoff: COLORS.friendly,
   drop: COLORS.alert,
   input: COLORS.selection,
+  exercise: COLORS.truth,
 };
 
 /**
@@ -58,11 +59,12 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
     const c = canvas.current;
     const ctx = c?.getContext('2d');
     if (!c || !ctx || width === 0) return;
-    const plan = eventsToDraw(drawn.current, events, width);
-    if (!plan) return;
     // Device pixels throughout, marks on whole pixels: each draws its full colour.
     const dpr = window.devicePixelRatio || 1;
-    const height = Math.round(HEIGHT_PX * dpr);
+    const exercise=events.some((e)=>'ExerciseInput' in e.kind);
+    const height = Math.round(HEIGHT_PX * (exercise?2:1) * dpr);
+    const plan = eventsToDraw(c.height===height?drawn.current:null, events, width);
+    if (!plan) return;
     // Setting the size clears the canvas.
     if (plan.clear) {
       c.width = width;
@@ -70,11 +72,11 @@ const Marks = memo(function Marks({ duration }: { duration: number }) {
     }
     const w = Math.max(1, Math.round(LINE_PX.eventMark * dpr));
     const h = Math.round(MARK_H_PX * dpr);
-    const top = Math.round((height - h) / 2);
     const thumb = THUMB_PX * dpr;
     for (let i = plan.from; i < events.length; i++) {
       const mark = markOf(events[i]);
       if (!mark) continue;
+      const top=Math.round(((HEIGHT_PX-MARK_H_PX)/2+(mark==='exercise'?HEIGHT_PX:0))*dpr);
       ctx.fillStyle = MARK_INK[mark];
       ctx.fillRect(Math.round(stripX(events[i].tick, duration, width, thumb) - w / 2), top, w, h);
     }
@@ -154,6 +156,7 @@ const MarkButtons = memo(function MarkButtons({ duration, tickHz, staleAfterS, o
           tabIndex={i === stopAt ? 0 : -1}
           aria-label={names[i].name}
           data-tick={m.tick}
+          data-lane={m.events.every((e)=>'ExerciseInput' in e.kind)?'exercise':'mission'}
           style={{ '--at': Math.min(1, Math.max(0, m.tick / duration)).toFixed(4) } as CSSProperties}
           onFocus={() => {
             setStop(m.tick);
@@ -196,6 +199,7 @@ function nearest(x: number, width: number, duration: number): { event: SimEvent;
  * moves.
  */
 export function EventStrip() {
+  const exercise=useStore((s)=>s.events.some((e)=>'ExerciseInput' in e.kind));
   const duration = useStore((s) => s.session?.durationTicks ?? 1);
   const tickHz = useStore((s) => s.session?.tickHz ?? 10);
   // The session's age threshold, which an event's words may name; with no session there are no events to describe.
@@ -234,7 +238,7 @@ export function EventStrip() {
 
   return (
     <div
-      className={`event-strip${tip ? ' over-mark' : ''}`}
+      className={`event-strip${exercise?' has-exercise':''}${tip ? ' over-mark' : ''}`}
       onMouseMove={(e) => {
         const h = hit(e);
         if (!h) setTip(null);

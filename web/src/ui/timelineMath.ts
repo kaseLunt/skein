@@ -13,7 +13,7 @@ import { type NumberAt, numberIndex, ownName, trackName } from './trackNames';
  */
 
 /** What an event is on the strip: a detection, a handoff, a drop or an operator input. */
-export type Mark = 'detection' | 'handoff' | 'drop' | 'input';
+export type Mark = 'detection' | 'handoff' | 'drop' | 'input' | 'exercise';
 
 /** What each mark stands for, in the keys list's legend. */
 export const MARK_NAMES: Readonly<Record<Mark, string>> = {
@@ -21,6 +21,7 @@ export const MARK_NAMES: Readonly<Record<Mark, string>> = {
   handoff: 'Custody handed over',
   drop: 'Track dropped',
   input: 'Operator input',
+  exercise: 'Exercise input (white cell)',
 };
 
 /** The strip's mark for an event, or `null` for events the strip leaves out. */
@@ -29,6 +30,7 @@ export function markOf(e: SimEvent): Mark | null {
   if ('TrackConfirmed' in k) return 'detection';
   if ('TrackDropped' in k) return 'drop';
   if ('OperatorInput' in k) return 'input';
+  if ('ExerciseInput' in k) return 'exercise';
   if ('Custody' in k && k.Custody.from !== null) return 'handoff';
   return null;
 }
@@ -118,6 +120,10 @@ const namer =
 export function describe(e: SimEvent, at: NumberAt, staleAfterS: number, own = false): string {
   const name = namer(own);
   const k = e.kind;
+  if ('ExerciseInput' in k) {
+    const i = k.ExerciseInput;
+    return 'PlaceJammer' in i ? `Exercise: placed ${i.PlaceJammer.power_w} W jammer` : `Exercise: lifted jammer ${i.LiftJammer.id}`;
+  }
   if ('TrackConfirmed' in k) return `${name(k.TrackConfirmed.track, k.TrackConfirmed.number)} confirmed`;
   if ('TrackDropped' in k) return `${name(k.TrackDropped.track, k.TrackDropped.number)} dropped`;
   if ('Custody' in k) {
@@ -182,7 +188,7 @@ export function markName(marked: SimEvent[], at: NumberAt, tickHz: number, stale
   else if ('Custody' in k) what = `Handover ${name(k.Custody.track, k.Custody.number)}, D${k.Custody.from} to D${k.Custody.drone}`;
   else if ('OperatorInput' in k && 'AddWatchArea' in k.OperatorInput) what = `Operator input: watch area ${k.OperatorInput.AddWatchArea.name}`;
   else if ('OperatorInput' in k && 'SetPatrolArea' in k.OperatorInput) what = 'Operator input: patrol area';
-  else what = `Operator input: ${describe(e, at, staleAfterS, own)}`;
+  else what = 'ExerciseInput' in k ? describe(e, at, staleAfterS, own) : `Operator input: ${describe(e, at, staleAfterS, own)}`;
   const more = marked.length > 1 ? `, and ${marked.length - 1} more` : '';
   return `${what}${more}, ${formatClock(e.tick, tickHz)}`;
 }

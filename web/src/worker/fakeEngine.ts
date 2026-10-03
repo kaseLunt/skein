@@ -5,7 +5,7 @@ interface FakeState {
   tick: number;
   /** Every input applied, as `tick:json`, in order: the state a future depends on. */
   applied: string[];
-  pending: { tick: number; json: string }[];
+  pending: { tick: number; json: string; exercise?: boolean }[];
 }
 
 /**
@@ -30,7 +30,7 @@ export class FakeEngine implements Engine {
     this.steps++;
     for (const p of this.s.pending.filter((q) => q.tick === t)) {
       this.s.applied.push(`${t}:${p.json}`);
-      this.events.push({ tick: t, kind: { OperatorInput: JSON.parse(p.json) } });
+      if (!p.exercise) this.events.push({ tick: t, kind: { OperatorInput: JSON.parse(p.json) } });
     }
     this.s.pending = this.s.pending.filter((q) => q.tick !== t);
     if (t % 7 === 0) this.events.push({ tick: t, kind: { TrackConfirmed: { track: { origin: this.s.applied.length, seq: t }, number: t } } });
@@ -63,6 +63,21 @@ export class FakeEngine implements Engine {
     this.checkInput(inputJson);
     this.s.pending.push({ tick: this.s.tick + 1, json: inputJson });
     return BigInt(this.s.tick + 1);
+  }
+
+  checkExercise(json: string): void {
+    if (json.includes('"power_w":0')) throw new Error('power must be positive');
+    if (this.s.tick >= this.duration) throw new Error('the run has ended');
+  }
+
+  inject(json: string): bigint {
+    this.checkExercise(json);
+    this.scheduleExercise(BigInt(this.s.tick + 1), json);
+    return BigInt(this.s.tick + 1);
+  }
+
+  scheduleExercise(tick: bigint, json: string): void {
+    this.s.pending.push({ tick: Number(tick), json, exercise: true });
   }
 
   drainEventsJson(): string {

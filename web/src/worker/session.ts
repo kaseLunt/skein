@@ -1,10 +1,7 @@
-import type { OperatorInput, SimEvent } from '../transport/types';
+import type { RecordedInput, SimEvent } from '../transport/types';
 import { DEFAULT_SNAPSHOT_BUDGET, MIN_SNAPSHOT_BUDGET } from '../transport/workerOptions';
 
-export interface ScheduledInput {
-  tick: number;
-  input: OperatorInput;
-}
+export type ScheduledInput = RecordedInput;
 
 export const SNAPSHOT_INTERVAL = 100;
 
@@ -42,6 +39,13 @@ export class InputLog {
 
   after(tick: number): ScheduledInput[] {
     return this.items.filter((s) => s.tick > tick);
+  }
+
+  all(): ScheduledInput[] { return this.items.slice(); }
+
+  exerciseEvents(after: number, through: number): SimEvent[] {
+    return this.items.flatMap((s) => 'exercise' in s && s.tick > after && s.tick <= through
+      ? [{ tick: s.tick, kind: { ExerciseInput: s.exercise } }] : []);
   }
 }
 

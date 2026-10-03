@@ -1,0 +1,373 @@
+{
+  "scenario_path": "scenarios/valley-watch-contested.json",
+  "node_version": "v22.23.2",
+  "wasm_sha256": "4f89ca3ff17c53ed87d11c8f1145617115e28fb0168c5f9594cce3502a64677e",
+  "cpu": {
+    "Name": "Intel(R) Core(TM) Ultra 7 265KF",
+    "NumberOfLogicalProcessors": 20
+  },
+  "measurement": {
+    "scenario": "Valley Watch (contested) — Valley of Fire, NV",
+    "ticks": 12000,
+    "meanTickMs": 2.260549724999999,
+    "sourceOnTicks": 6000,
+    "sourceOnMeanTickMs": 2.444753916666668,
+    "worstWindowMs": 4.0881580000000035,
+    "snapshotBytes": 779106,
+    "snapshotMs": 2.0587900000002266,
+    "loadSnapshotMs": 0.7503899999999704,
+    "sourceOnSnapshot": {
+      "tick": 6099,
+      "mesh": [
+        50,
+        50,
+        0,
+        0,
+        90
+      ],
+      "snapshotBytes": 968041,
+      "snapshotMs": 2.906600000000071,
+      "loadSnapshotMs": 1.8098799999999755
+    },
+    "peakTracks": 13,
+    "trailBytes": 5808
+  },
+  "guard": {
+    "rule": "No Rust build, CLI or engine-test process; every pre-window sample <15%; mean CPU <15%, no two consecutive samples >=15%. Node measurement itself is included.",
+    "accepted": false,
+    "mean_cpu_percent": 47.12647445728672,
+    "max_cpu_percent": 99.76655522645179,
+    "samples": [
+      {
+        "utc": "2026-10-02T23:52:11.0530240Z",
+        "phase": "before",
+        "cpu_percent": 9.319307720535441,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-02T23:52:12.3212241Z",
+        "phase": "before",
+        "cpu_percent": 8.815194605207488,
+        "intruders": []
+      },
+      {
+        "utc": "2026-10-02T23:52:13.6039728Z",
+        "phase": "before",
+        "cpu_percent": 10.643657604292223,
+        "intruders": [
+          "cargo"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:14.9751873Z",
+        "phase": "before",
+        "cpu_percent": 27.614676665030714,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:16.2889098Z",
+        "phase": "before",
+        "cpu_percent": 80.3007795178537,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:17.6132865Z",
+        "phase": "during",
+        "cpu_percent": 84.15377741135511,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:18.9463129Z",
+        "phase": "during",
+        "cpu_percent": 53.81410291499258,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:20.2490066Z",
+        "phase": "during",
+        "cpu_percent": 48.52997253082295,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:21.5742780Z",
+        "phase": "during",
+        "cpu_percent": 48.18060303685235,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "clippy-driver",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:22.8746207Z",
+        "phase": "during",
+        "cpu_percent": 52.08684282995883,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "clippy-driver",
+          "clippy-driver",
+          "clippy-driver",
+          "clippy-driver",
+          "clippy-driver",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:24.1386418Z",
+        "phase": "during",
+        "cpu_percent": 49.75900624750324,
+        "intruders": [
+          "cargo",
+          "cargo",
+          "clippy-driver",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:25.4460426Z",
+        "phase": "during",
+        "cpu_percent": 38.518052829795224,
+        "intruders": [
+          "cargo"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:26.8568781Z",
+        "phase": "during",
+        "cpu_percent": 99.76655522645179,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:28.2871545Z",
+        "phase": "during",
+        "cpu_percent": 88.0920815026687,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:29.5771389Z",
+        "phase": "during",
+        "cpu_percent": 43.243439590263044,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:30.8721302Z",
+        "phase": "during",
+        "cpu_percent": 40.60768051374225,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:32.1454263Z",
+        "phase": "during",
+        "cpu_percent": 46.38547380105841,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:33.4516677Z",
+        "phase": "during",
+        "cpu_percent": 56.719337354017554,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:34.7493361Z",
+        "phase": "during",
+        "cpu_percent": 96.06496960962868,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:36.1104498Z",
+        "phase": "during",
+        "cpu_percent": 68.81142703203058,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:37.4840971Z",
+        "phase": "during",
+        "cpu_percent": 68.199487476224,
+        "intruders": [
+          "cargo",
+          "rustc",
+          "rustc",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:38.7205783Z",
+        "phase": "during",
+        "cpu_percent": 45.68775868189115,
+        "intruders": [
+          "cargo",
+          "rustc"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:39.9996231Z",
+        "phase": "during",
+        "cpu_percent": 39.128031609422706,
+        "intruders": [
+          "cargo",
+          "skein_autonomy-b275e0cddb84ade7"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:41.2561860Z",
+        "phase": "during",
+        "cpu_percent": 20.38008971360824,
+        "intruders": [
+          "cargo",
+          "skein_autonomy-b275e0cddb84ade7"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:42.5394358Z",
+        "phase": "during",
+        "cpu_percent": 18.059555434873985,
+        "intruders": [
+          "cargo",
+          "skein_autonomy-b275e0cddb84ade7"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:43.8094937Z",
+        "phase": "during",
+        "cpu_percent": 15.971173556300112,
+        "intruders": [
+          "cargo",
+          "skein_autonomy-b275e0cddb84ade7"
+        ]
+      },
+      {
+        "utc": "2026-10-02T23:52:45.0773463Z",
+        "phase": "after",
+        "cpu_percent": 13.561775330360259,
+        "intruders": [
+          "cargo"
+        ]
+      }
+    ]
+  },
+  "target_ms": 3,
+  "passed": false
+}

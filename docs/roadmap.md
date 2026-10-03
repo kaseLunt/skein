@@ -24,6 +24,13 @@ and M1.5b done, M1.5c next), then M2 Contested, whose M2a engine part is done.**
 (2026-10-01): keep-station custody, the radio channel, partitions and the station's contact
 knowledge. Its UI part follows M1.5c.
 
+M2b jamming is implemented in the isolated `m2b` lane, with the owner's authorization to proceed
+ahead of the remaining M2a UI tasks. Its [release note](releases/m2b-jamming.md) records the gates,
+the measured-region expiry clarification and the scope left to later slices. Release closure
+awaits the owner's reconciliation signal, rendered boundary proof, the region legend row, hosted
+CI, a fresh formal boundary review and accepted performance measurements. The owner assigned the
+generic OD36 delivery log to M2c Heal; M2b keeps its existing per-class counters.
+
 Links:
 - [System design](specs/2026-09-24-skein-design.md)
 - M0: [plan](plans/2026-09-24-m0-foundations.md) · [release note](releases/m0.md)
@@ -42,6 +49,8 @@ Links:
 - M2: [spec](specs/2026-09-28-m2-contested-design.md)
 - M2a, engine part: [plan](plans/2026-09-30-m2a-radio-engine.md) ·
   [release note](releases/m2a-radio-engine.md) · [study note](study/m2a-radio.md)
+- M2b, jamming: [plan](plans/2026-10-02-m2b-jamming.md) ·
+  [release note](releases/m2b-jamming.md) · [study note](study/m2b-jamming.md)
 
 Every milestone ships a working local demo, a one-page release note and a study note that
 explains its mechanisms for interview preparation. Each later milestone gets its own short spec

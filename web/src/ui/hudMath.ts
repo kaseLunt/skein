@@ -19,8 +19,7 @@ function heldOf(tracks: Float32Array, links: Float32Array): Uint8Array {
  * The operator picture's custody figure: how many operator tracks are held, by the one holder rule the map and the lists
  * follow (`heldInto`: a custody link reaches them, custody or handover). More than the vehicles declared means duplicate
  * tracks; the count is not clamped to the declared vehicles.
- * The links are drone state, as in every lens (plan departure 5): the station does not keep the
- * drones' claims.
+ * The caller supplies the custody links from the heartbeats the station has received.
  */
 export function heldTracks(tracks: Float32Array, links: Float32Array): number {
   return heldOf(tracks, links).reduce((n, h) => n + h, 0);

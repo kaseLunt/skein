@@ -7,3 +7,4 @@ crossing scenarios/crossing.json 3 6000 scenarios/inputs/crossing-parity.json
 valley-watch scenarios/valley-watch.json 1 12000 scenarios/inputs/valley-watch-parity.json
 valley-watch-radio scenarios/valley-watch-radio.json 1 12000 scenarios/inputs/valley-watch-parity.json
 cut-off scenarios/cut-off.json 1 7200 scenarios/inputs/cut-off-parity.json
+valley-watch-contested scenarios/valley-watch-contested.json 1 12000 scenarios/inputs/valley-watch-contested-parity.json

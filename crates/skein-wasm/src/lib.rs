@@ -1,8 +1,10 @@
 //! Browser facade over the Skein engine. Thin by design: all behavior lives in `skein-engine`.
 
 use skein_engine::frame::{
-    DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE,
+    CONTACT_STRIDE, DRONE_STRIDE, FLEET_STRIDE, LINK_STRIDE, MESH_STRIDE, RADIO_LINK_STRIDE,
+    TRACK_STRIDE, TRAIL_STRIDE, VEHICLE_STRIDE,
 };
+use skein_engine::jamming::{ExerciseInput, ScheduledExercise};
 use skein_engine::links::{LossMethod, bench_nodes, bench_round};
 use skein_engine::scenario::ScenarioBundle;
 use skein_engine::sim::Sim;
@@ -49,8 +51,38 @@ impl WasmSim {
     #[wasm_bindgen(js_name = frameStrides)]
     pub fn frame_strides() -> String {
         format!(
-            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE},"trail":{TRAIL_STRIDE}}}"#
+            r#"{{"drone":{DRONE_STRIDE},"vehicle":{VEHICLE_STRIDE},"fleet":{FLEET_STRIDE},"track":{TRACK_STRIDE},"link":{LINK_STRIDE},"trail":{TRAIL_STRIDE},"contact":{CONTACT_STRIDE},"radioLink":{RADIO_LINK_STRIDE},"mesh":{MESH_STRIDE}}}"#
         )
+    }
+
+    /// White-cell exercise control; never delivered as an operator input.
+    #[wasm_bindgen(js_name = checkExercise)]
+    pub fn check_exercise(&self, json: &str) -> Result<(), JsError> {
+        let exercise: ExerciseInput = serde_json::from_str(json).map_err(js_err)?;
+        self.sim.check_exercise(&exercise).map_err(js_err)
+    }
+
+    pub fn inject(&mut self, json: &str) -> Result<u64, JsError> {
+        let exercise: ExerciseInput = serde_json::from_str(json).map_err(js_err)?;
+        self.sim.inject(exercise).map(|s| s.tick).map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = scheduleExercise)]
+    pub fn schedule_exercise(&mut self, tick: u64, json: &str) -> Result<(), JsError> {
+        let exercise: ExerciseInput = serde_json::from_str(json).map_err(js_err)?;
+        self.sim
+            .schedule_exercise(ScheduledExercise { tick, exercise })
+            .map_err(js_err)
+    }
+
+    #[wasm_bindgen(js_name = radioPicture)]
+    pub fn radio_picture(&self) -> String {
+        serde_json::to_string(&self.sim.radio_picture()).expect("finite station radio facts")
+    }
+
+    #[wasm_bindgen(js_name = interferenceTruth)]
+    pub fn interference_truth(&self) -> String {
+        serde_json::to_string(&self.sim.interference_truth()).expect("validated source facts")
     }
 
     pub fn tick(&self) -> u64 {
@@ -379,6 +411,7 @@ mod tests {
             [
                 "activity",
                 "contact",
+                "deaf",
                 "footprint",
                 "group",
                 "heard_station",
@@ -387,6 +420,7 @@ mod tests {
                 "id",
                 "picture_pos",
                 "pos",
+                "radio",
                 "reported_tick",
                 "tick",
                 "vel"
@@ -409,7 +443,7 @@ mod tests {
         let v: serde_json::Value = serde_json::from_str(&WasmSim::frame_strides()).unwrap();
         assert_eq!(
             v,
-            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121 })
+            serde_json::json!({ "drone": 6, "vehicle": 6, "fleet": 5, "track": 14, "link": 4, "trail": 121, "contact": 7, "radioLink": 5, "mesh": 5 })
         );
     }
 }

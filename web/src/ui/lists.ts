@@ -1,4 +1,5 @@
 import type { FrameCache } from '../scene/frameCache';
+import { radioCondition } from '../scene/radio';
 import type { FlyGoal } from '../scene/flight';
 import { heldInto, holdersOf, holdingOf } from '../scene/holders';
 import { findTrack } from '../scene/linkSegments';
@@ -209,20 +210,22 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const { tick: at, kind } = events[i];
     if (at <= tick && 'ClearanceGuard' in kind && !guards.has(kind.ClearanceGuard.drone)) guards.set(kind.ClearanceGuard.drone, at);
   }
-  const groups: Record<'attention' | DroneState, ListRow[]> = { attention: [], custody: [], handover: [], search: [], idle: [] };
+  const groups: Record<'attention' | 'silent' | DroneState, ListRow[]> = { attention: [], silent:[], custody: [], handover: [], search: [], idle: [] };
   for (let i = 0; i < c.fleetCount; i++) {
     const id = c.fleet[i * FLEET_STRIDE + FLEET.id];
-    // Its activity is drone state (plan departure 5), classed as the map's symbol classes it; under View as, the query's.
+    // Activity is the station's received report, classed as the map's symbol classes it; under View as, the query's.
     const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
     const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
-    const status = guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
+    const condition=radioCondition(id,c.contact,c.radioNodes);
+    const status = condition==='silent'?`out of contact · last ${ageClock(c.fleet[i*FLEET_STRIDE+FLEET.age])}`:condition?`${condition.toUpperCase()} · ${task}`:guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
     const icon = { cell: droneCell(state), ink: 'friendly' as const };
     const row: ListRow = { key: `drone:${id}`, select: { kind: 'drone', id }, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
-    groups[guard !== undefined ? 'attention' : state].push(row);
+    groups[condition==='silent'?'silent':guard !== undefined || condition ? 'attention' : state].push(row);
   }
   const list = [
     { id: 'attention', title: 'Needs attention', rows: groups.attention },
+    { id:'silent',title:'Out of contact',rows:groups.silent },
     { id: 'custody', title: 'Custody', rows: [...groups.custody, ...groups.handover].sort((a, b) => a.key.localeCompare(b.key, 'en', { numeric: true })) },
     { id: 'search', title: 'Searching', rows: groups.search },
     { id: 'idle', title: 'Idle', rows: groups.idle },

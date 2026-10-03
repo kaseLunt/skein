@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { runEnded, useStore } from '../state/store';
+import { toggleComms, toggleExercise, useRadio } from '../state/radio';
 import { AreasIcon, DrawIcon, DronesIcon, TracksIcon } from './icons';
 import { useCompact } from './layout';
 import { moveFocusIn } from './ListPanel';
@@ -21,6 +22,8 @@ const PANEL: Record<ListPanel, { name: string; icon: ReactNode }> = {
  * last tick nothing drawn could be applied (`runEnded`): Draw is off, and says why.
  */
 export function ToolRail() {
+  const comms = useRadio((s) => s.comms);
+  const exercise = useRadio((s) => s.exerciseOpen);
   const drawing = useStore((s) => s.drawing);
   const setDrawing = useStore((s) => s.setDrawing);
   const ended = useStore(runEnded);
@@ -55,6 +58,8 @@ export function ToolRail() {
       >
         <DrawIcon size={20} />
       </button>
+      <button className="rail-button" aria-label="Comms layer" title="Comms layer (C)" aria-pressed={comms} onClick={toggleComms}>C</button>
+      <button className="rail-button" aria-label="Exercise control" title="Exercise control · white cell (X)" aria-pressed={exercise} onClick={toggleExercise}>X</button>
     </nav>
   );
 }

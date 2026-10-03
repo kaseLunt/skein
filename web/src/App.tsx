@@ -1,8 +1,9 @@
 import { type CSSProperties, useEffect, useLayoutEffect, useState } from 'react';
 import { noteFirstFrame } from './probe/observe';
 import { Scene } from './scene/Scene';
-import { startParams } from './startParams';
+import { replayInputs, startParams } from './startParams';
 import { applyBranch, useStore } from './state/store';
+import { useRadio } from './state/radio';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
@@ -39,6 +40,7 @@ export function App() {
     // The first frame is marked: the context ring waits for it, and the smoke test times the ring's fetch against it.
     let firstFrame = true;
     const offFrame = transport.onFrame((f) => {
+      if(f.stats.ticksStepped===0)useRadio.setState({truth:null,stationDrone:null});
       useStore.getState().receiveFrame(f, performance.now());
       noteFirstFrame();
       if (firstFrame) {
@@ -49,6 +51,9 @@ export function App() {
     const offReset = transport.onEventsReset(applyBranch);
     const offError = transport.onError((m) => useStore.getState().setError(m));
     const offNotice = transport.onNotice((m) => useStore.getState().showToast(m));
+    const layers=()=>transport.setLayers(useRadio.getState().comms,useStore.getState().lens==='truth');
+    const offLayers=useRadio.subscribe((s,p)=>{if(s.comms!==p.comms)layers();}),offLens=useStore.subscribe((s,p)=>{if(s.lens!==p.lens)layers();});
+    layers();
     // The worker's look-ahead waits while the page is hidden, a tab opened in the background included.
     const onVisibility = () => transport.setHidden(document.visibilityState === 'hidden');
     onVisibility();
@@ -58,9 +63,11 @@ export function App() {
       transport
         .start(scenario, seed, (st) => {
           if (active) setStage(st);
-        })
+        }, replayInputs())
         .then((s) => {
           if (!active) return;
+          const expected=new URLSearchParams(window.location.search).get('engine');
+          if(expected&&expected!==s.engineVersion)throw new Error(`Replay engine ${expected} differs from this build (${s.engineVersion})`);
           useStore.getState().setSession(transport, s);
           useStore.getState().play();
         })
@@ -76,6 +83,7 @@ export function App() {
       offReset();
       offError();
       offNotice();
+      offLayers();offLens();
       document.removeEventListener('visibilitychange', onVisibility);
       transport.dispose();
     };

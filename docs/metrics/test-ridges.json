@@ -2,7 +2,7 @@
   "scenario": "Test Ridges",
   "seed": 1,
   "ticks": 6000,
-  "final_digest": "ffdc0ed9be561f2ef0373afabc04ec8eb11da1eac698ce5138d0fee77d95ed3b",
+  "final_digest": "108279d4c3dff893381afb6f0d8e02d519fc1d9785127f143630a8e28fea8526",
   "drones": 8,
   "vehicles": 4,
   "metrics": {

@@ -120,6 +120,7 @@ pub fn test_ridges_files() -> TestWorldFiles {
         radio: RadioParams::default(),
         mast: None,
         link_cuts: Vec::new(),
+        jammers: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -202,6 +203,7 @@ pub fn straight_road_files() -> TestWorldFiles {
         radio: RadioParams::default(),
         mast: None,
         link_cuts: Vec::new(),
+        jammers: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -328,6 +330,7 @@ pub fn ridge_handoff_files_with(ridge_m: f64) -> TestWorldFiles {
         radio: RadioParams::default(),
         mast: None,
         link_cuts: Vec::new(),
+        jammers: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),
@@ -413,6 +416,7 @@ pub fn crossing_files() -> TestWorldFiles {
         radio: RadioParams::default(),
         mast: None,
         link_cuts: Vec::new(),
+        jammers: Vec::new(),
     };
     TestWorldFiles {
         scenario_json: serde_json::to_string_pretty(&scenario).expect("scenario serializes"),

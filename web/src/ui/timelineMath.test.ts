@@ -50,7 +50,7 @@ group('the event strip (spec §7.5: detections, handoffs, drops)', () => {
   });
 
   test('the legend names every mark the strip draws', () => {
-    expect(Object.keys(MARK_NAMES).sort()).toEqual(['detection', 'drop', 'handoff', 'input']);
+    expect(Object.keys(MARK_NAMES).sort()).toEqual(['detection', 'drop', 'exercise', 'handoff', 'input']);
   });
 
   test('steps to the next and previous marked event', () => {

@@ -4,7 +4,7 @@ import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { CONTACT, CONTACT_STRIDE, LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent } from '../src/transport/types';
 import { formatClock } from '../src/ui/format';
@@ -40,6 +40,7 @@ interface TestStore {
       tracks: Float32Array;
       links: Float32Array;
       fleet: Float32Array;
+      contact?: Float32Array;
       stats: { preview: boolean; ticksStepped: number };
     } | null;
     session: {
@@ -594,7 +595,7 @@ test('Valley Watch shows operator tracks within ten simulated seconds', async ({
   // TRACK_STRIDE: origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number.
   expect(seen.floats).toBeGreaterThan(0);
   expect(seen.floats % TRACK_STRIDE).toBe(0);
-  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 });
+  expect(seen.strides).toEqual({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121, contact: 7, mesh: 5, radioLink: 5 });
   await expect(page.getByTestId('custody')).toHaveText(/\/12/);
   expect(errors).toEqual([]);
 });
@@ -824,13 +825,11 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
       };
     }, LABEL_GAP_PX);
 
-  // Tick 310, with a drone handing over; 2,600, with an unheld track; 3,100, the capture scene
-  // (Valley Watch, seed 1). Since custodians keep station with their vehicles (M2a, OD17a), both
-  // alerts are brief, so each tick sits mid-episode, found by scanning the whole run every 10 ticks:
-  // D21 hands over from 259 to 369, and T1.22 (T010 on screen) is unheld from 2,596 to 2,604, as long
-  // as any unheld spell on this seed lasts. 4,200 and 6,000, the scenes before keep-station, show neither alert.
+  // M2b draws custody from received heartbeats. Scan those station-known holders every 10 ticks:
+  // D21 reports handover at 310; T010 has no heard holder at 2,450; 3,100 is the capture scene.
+  // These anchors keep the alert checks non-vacuous under the same information boundary as Picture.
   const alerts: string[] = [];
-  for (const tick of [310, 2600, 3100]) {
+  for (const tick of [310, 2450, 3100]) {
     await at(tick);
     const scene = await labels();
     expect(scene.tier, `tick ${tick}`).toBe('mid');
@@ -3159,7 +3158,9 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await page.evaluate(() => window.__skeinSceneStats.footprintClipped)).toBe(0);
   const card = page.getByTestId('panel');
   await expect(card.getByTestId('summary')).toHaveText(/^Holding T\d{3,} since T\+\d\d:\d\d/, poll);
-  await expect(card.locator('[data-fact]')).toHaveCount(6, poll);
+  await expect(card.getByTestId('facts').first().locator('[data-fact]')).toHaveCount(6, poll);
+  const radio = card.locator('section').filter({ has: page.getByRole('heading', { name: 'Radio', exact: true }) });
+  await expect(radio.locator('[data-fact]')).toHaveCount(4, poll);
   await expect(card.locator('.card-head h2')).toHaveAccessibleDescription(/^operator picture$/i);
   await expect(card.locator('.alternatives li').first()).toHaveClass(/chosen/, poll);
   await expect(card.locator('.factors').first()).toBeHidden();
@@ -3478,8 +3479,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(rows.nth(1)).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).not.toHaveAttribute('data-selected', 'none', poll);
-  // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's links taken out of a
-  // frame send it to Needs attention, and the frame given back returns it to Held.
+  // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's received custody
+  // reports taken out of a frame send it to Needs attention, and the frame given back returns it to Held.
   const moved = (await rows.nth(1).getAttribute('data-key'))!;
   const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
@@ -3487,6 +3488,11 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   const startGroup = await groupOf();
   // At T+05:10 every operator track is held (OD26: custodians keep station, M2a), so the row starts in Held.
   expect(startGroup).toBe('list-group-held');
+  const beforePoison = {
+    hud: await page.getByTestId('custody').innerText(),
+    summary: await page.getByTestId('summary').innerText(),
+  };
+  // Changing unreceived live custody cannot change Picture's HUD, card or row. CONTACT is the station's evidence.
   await page.evaluate(([o, s]) => {
     const st = window.__skeinStore.getState();
     const c = st.curr!;
@@ -3497,7 +3503,25 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
     (window as unknown as { __t4Frame: unknown }).__t4Frame = c;
     st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
   }, [own.origin, own.seq]);
+  await framesSettled(page);
+  expect(await groupOf()).toBe(startGroup);
+  await expect(page.getByTestId('custody')).toHaveText(beforePoison.hud);
+  await expect(page.getByTestId('summary')).toHaveText(beforePoison.summary);
+  await page.evaluate(({ o, s, fields, stride }) => {
+    const st = window.__skeinStore.getState();
+    const c = st.curr!;
+    const contact = c.contact!.slice();
+    for (let at = 0; at < contact.length; at += stride) {
+      if (contact[at + fields.heldOrigin] !== o || contact[at + fields.heldSeq] !== s) continue;
+      contact[at + fields.heldOrigin] = -1;
+      contact[at + fields.heldSeq] = -1;
+      contact[at + fields.heldKind] = 0;
+    }
+    st.receiveFrame({ ...c, contact, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
+  }, { o: own.origin, s: own.seq, fields: CONTACT, stride: CONTACT_STRIDE });
   await expect.poll(groupOf, poll).toBe('list-group-attention');
+  await expect(page.getByTestId('summary')).toHaveText(/^Unheld\./, poll);
+  await expect.poll(async () => { const a = await agree(); return a.hud === a.list; }, poll).toBe(true);
   expect(await kept()).toEqual({ focus: moved, hover: own });
   await page.evaluate(() => {
     const st = window.__skeinStore.getState();

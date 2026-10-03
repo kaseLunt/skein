@@ -1,13 +1,15 @@
 import { useEffect, useRef } from 'react';
 import { askedHolder } from '../scene/holders';
 import { type Selection, useStore } from '../state/store';
+import { useRadio } from '../state/radio';
+import { stationCustodyLinks } from '../transport/frame';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
 import { FIGURE_HZ } from './rates';
 
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
  * custodian (a drone handing it over when that is all that links to it), by the one holder rule
- * (`askedHolder`, `holders.ts`). The links are drone state in every lens (plan departure 5).
+ * (`askedHolder`, `holders.ts`). The caller supplies the links its knowledge boundary allows.
  */
 export function queriedDrone(selection: Selection | null, links: Float32Array | undefined): number | null {
   if (!selection) return null;
@@ -137,7 +139,7 @@ export function usePolledQuery<K extends QueryKind>(
 
 const selectedDrone = () => {
   const { selection, curr } = useStore.getState();
-  return queriedDrone(selection, curr?.links);
+  return queriedDrone(selection, curr ? stationCustodyLinks(curr) : undefined);
 };
 
 const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => useStore.getState().setDroneInfo(info);
@@ -158,4 +160,5 @@ export const seekWatch = (): readonly unknown[] => [useStore.getState().seeks];
 /** Keep the store's `droneInfo` current for the selection: the selected drone, or the selected track's custodian. */
 export function useSelectionQuery(): void {
   usePolledQuery('drone', selectedDrone, setDroneInfo, selectionWatch);
+  usePolledQuery('stationDrone', selectedDrone, (stationDrone)=>useRadio.setState({stationDrone}), selectionWatch);
 }

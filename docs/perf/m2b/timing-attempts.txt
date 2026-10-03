@@ -1,0 +1,73 @@
+Waiting for a quiet window for wasm; peak CPU=27%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=22.6%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=28.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=28.1%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=22.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=21.8%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=100%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=24.3%, other build/test/parity processes=3
+Waiting for a quiet window for wasm; peak CPU=25.6%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=76.3%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=29.4%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=26.3%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=28.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=25.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=29.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=28.5%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=15.2%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=22.9%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=48.5%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=20.4%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=20%, other build/test/parity processes=0
+Starting wasm, attempt 1
+{
+  "scenario_path": "scenarios/valley-watch-contested.json",
+  "passed": false,
+  "meanTickMs": 1.9972707583333318,
+  "sourceOnMeanTickMs": 2.015465483333332,
+  "guardAccepted": false
+}
+Discarded wasm attempt 1; see recorded guard or probe log
+Starting wasm, attempt 2
+{
+  "scenario_path": "scenarios/valley-watch-contested.json",
+  "passed": false,
+  "meanTickMs": 2.260549724999999,
+  "sourceOnMeanTickMs": 2.444753916666668,
+  "guardAccepted": false
+}
+Discarded wasm attempt 2; see recorded guard or probe log
+Waiting for a quiet window for wasm; peak CPU=32.9%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=17.6%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=14.4%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=16.9%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=43.4%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=23.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=18.8%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=100%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=56.9%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=42.1%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=24.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=51.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=39%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=41.4%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=30.7%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=30.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=87.8%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=90.1%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=97.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=92.2%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=90.9%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=86.8%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=57%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=23.8%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=21.6%, other build/test/parity processes=1
+Waiting for a quiet window for wasm; peak CPU=21.4%, other build/test/parity processes=0
+Waiting for a quiet window for wasm; peak CPU=100%, other build/test/parity processes=6
+Waiting for a quiet window for wasm; peak CPU=78.2%, other build/test/parity processes=6
+Waiting for a quiet window for wasm; peak CPU=19%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=40.5%, other build/test/parity processes=2
+Waiting for a quiet window for wasm; peak CPU=84%, other build/test/parity processes=6
+Waiting for a quiet window for wasm; peak CPU=100%, other build/test/parity processes=6
+Waiting for a quiet window for wasm; peak CPU=95.4%, other build/test/parity processes=6
+Waiting for a quiet window for wasm; peak CPU=90.1%, other build/test/parity processes=6

@@ -3,6 +3,7 @@ import { trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale } from '../scene/trackState';
 import { usableView } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
+import { stationCustodyLinks } from '../transport/frame';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
 import type { Fact } from './Card';
 import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary } from './cardText';
@@ -106,7 +107,7 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
   const condition = cls === 'unheld' ? 'UNHELD' : stale ? 'STALE' : cls === 'short' ? `SHORT ${t.holders.length} OF ${t.slots}` : null;
   const chips: TrackChip[] = [...(t.high ? [{ text: 'HIGH', tone: 'neutral' as const }] : []), ...(condition ? [{ text: condition, tone: 'attention' as const }] : [])];
   // The custodian's own filter: the drone the selection's poller asks, its answer once it is usable at the tick shown.
-  const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, s.curr.links) : null;
+  const asked = s.curr ? queriedDrone({ kind: 'track', ...id }, stationCustodyLinks(s.curr)) : null;
   const nis = asked === null ? 'no custodian to ask' : s.info?.id !== asked ? `asking D${asked}…` : `NIS ${s.info.record.nis === null ? '—' : s.info.record.nis.toFixed(1)} at D${asked} · 95 % bound ${NIS_95.toFixed(2)}`;
   const u = uncertainty(t.cee, t.cen, t.cnn);
   const handingOnly = t.holders.length === 0 && t.handing.length > 0;

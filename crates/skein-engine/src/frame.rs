@@ -63,9 +63,10 @@ pub const CONTACT_STRIDE: usize = 7;
 /// - 1, a → b up, and 2, b → a up: the radio's state (`LinkCache::up`);
 /// - 4, weak: the weaker up direction below `radio.weak_below_db()`, 19 dB by default (D25);
 /// - 8, cut by a script (`LinkCache::cut`), whatever the radio's state.
+/// - 16, a bridge in the two-way, uncut graph: removing the pair splits its component.
 ///
 /// A cut row keeps bits 1 and 2, the radio's state, though no traffic crosses it: a drawer keys on
-/// 8 before 1 and 2. Empty on the ideal channel. The bridge flag (§9) is carried to M2b and M2e.
+/// 8 before 1 and 2. Empty on the ideal channel.
 pub const RADIO_LINK_STRIDE: usize = 5;
 /// `heard, fleet, groups_out, longest_silent_s, station_antenna_m` — one row: the
 /// `Mesh 46/50 · 1 group out` readout and the station's mast. Picture lens: the station's state
@@ -326,7 +327,12 @@ impl Sim {
     pub fn write_radio_links(&self, out: &mut Vec<f32>) {
         out.clear();
         if let Some(c) = self.radio() {
-            radio_link_rows(c.links(), &self.bundle().scenario.radio, out);
+            radio_link_rows(
+                c.links(),
+                &self.bundle().scenario.radio,
+                |node| self.noise_dbm(node as NodeId),
+                out,
+            );
         }
     }
 
@@ -367,16 +373,25 @@ impl Sim {
 }
 
 /// The RADIO_LINK rows for `links` (`RADIO_LINK_STRIDE`): world truth.
-fn radio_link_rows(links: &LinkCache, radio: &RadioParams, out: &mut Vec<f32>) {
+fn radio_link_rows(
+    links: &LinkCache,
+    radio: &RadioParams,
+    ni: impl Fn(usize) -> f64,
+    out: &mut Vec<f32>,
+) {
     out.clear();
     let n = links.nodes();
+    let bridges = crate::radio_view::bridge_pairs(n, |a, b| links.linked(a, b));
     for a in 0..n {
         for b in a + 1..n {
             let (ab, ba) = (links.up(a, b), links.up(b, a));
             if !ab && !ba {
                 continue;
             }
-            let (sab, sba) = (links.sinr_db(a, b, radio), links.sinr_db(b, a, radio));
+            let (sab, sba) = (
+                links.sinr_db(a, b, radio, ni(b)),
+                links.sinr_db(b, a, radio, ni(a)),
+            );
             let weakest = match (ab, ba) {
                 (true, true) => sab.min(sba),
                 (true, false) => sab,
@@ -385,7 +400,8 @@ fn radio_link_rows(links: &LinkCache, radio: &RadioParams, out: &mut Vec<f32>) {
             let flags = u8::from(ab)
                 | u8::from(ba) << 1
                 | u8::from(weakest < radio.weak_below_db()) << 2
-                | u8::from(links.cut(a, b)) << 3;
+                | u8::from(links.cut(a, b)) << 3
+                | u8::from(bridges.binary_search(&(a, b)).is_ok()) << 4;
             out.extend_from_slice(&[a as f32, b as f32, sab as f32, sba as f32, f32::from(flags)]);
         }
     }
@@ -625,7 +641,7 @@ mod tests {
             &side,
         );
         let mut out = Vec::new();
-        radio_link_rows(&links, &r, &mut out);
+        radio_link_rows(&links, &r, |_| r.noise_floor_dbm, &mut out);
         let rows: Vec<[f32; 3]> = out
             .chunks(RADIO_LINK_STRIDE)
             .map(|x| [x[0], x[1], x[4]])
@@ -633,8 +649,8 @@ mod tests {
         assert_eq!(
             rows,
             [
-                [0.0, 1.0, 3.0],
-                [0.0, 2.0, 7.0],
+                [0.0, 1.0, 19.0],
+                [0.0, 2.0, 23.0],
                 [0.0, 3.0, 13.0],
                 [0.0, 4.0, 11.0],
                 [1.0, 4.0, 11.0]
@@ -646,8 +662,8 @@ mod tests {
             assert_eq!(
                 (x[2], x[3]),
                 (
-                    links.sinr_db(a, b, &r) as f32,
-                    links.sinr_db(b, a, &r) as f32
+                    links.sinr_db(a, b, &r, r.noise_floor_dbm) as f32,
+                    links.sinr_db(b, a, &r, r.noise_floor_dbm) as f32
                 )
             );
         }
@@ -672,14 +688,19 @@ mod tests {
         // set so the threshold equals the weaker direction's SINR bit for bit (13 + (s − 13) = s,
         // both steps exact).
         let links = cache(&r, &[(121.0, 0.0)], &[]);
-        let s = links.sinr_db(1, 0, &r);
+        let s = links.sinr_db(1, 0, &r, r.noise_floor_dbm);
         let at = RadioParams {
             ramp_db: s - r.sinr_up_db(),
             ..r.clone()
         };
         assert_eq!(at.weak_below_db(), s);
-        radio_link_rows(&links, &at, &mut out);
-        assert_eq!(out[4], 3.0, "{s} dB is not below {} dB", at.weak_below_db());
+        radio_link_rows(&links, &at, |_| at.noise_floor_dbm, &mut out);
+        assert_eq!(
+            out[4],
+            19.0,
+            "{s} dB is not below {} dB",
+            at.weak_below_db()
+        );
         // A quiet station (10 dBm: 120 − L down to a drone, 137 − L up from it) gives the reverse.
         // - Drone 1, 110 dB east: 27 dB up only.
         // - Drone 2, 121 dB north: 16 dB up only, weak.
@@ -689,7 +710,7 @@ mod tests {
             ..RadioParams::default()
         };
         let links = cache(&quiet, &[(110.0, 0.0), (0.0, 121.0), (0.0, -104.0)], &[]);
-        radio_link_rows(&links, &quiet, &mut out);
+        radio_link_rows(&links, &quiet, |_| quiet.noise_floor_dbm, &mut out);
         let rows: Vec<[f32; 3]> = out
             .chunks(RADIO_LINK_STRIDE)
             .map(|x| [x[0], x[1], x[4]])
@@ -699,8 +720,8 @@ mod tests {
             [
                 [0.0, 1.0, 2.0],
                 [0.0, 2.0, 6.0],
-                [0.0, 3.0, 7.0],
-                [1.0, 3.0, 3.0]
+                [0.0, 3.0, 23.0],
+                [1.0, 3.0, 19.0]
             ]
         );
         // A loud station (40 dBm: 150 − L down to a drone, 137 − L up from it): a one-way link is
@@ -709,7 +730,12 @@ mod tests {
             station_tx_dbm: 40.0,
             ..RadioParams::default()
         };
-        radio_link_rows(&cache(&loud, &[(128.0, 0.0)], &[]), &loud, &mut out);
+        radio_link_rows(
+            &cache(&loud, &[(128.0, 0.0)], &[]),
+            &loud,
+            |_| loud.noise_floor_dbm,
+            &mut out,
+        );
         assert_eq!((out.len(), out[4]), (RADIO_LINK_STRIDE, 1.0), "{out:?}");
     }
 
@@ -767,7 +793,7 @@ mod tests {
                 .find(|r| (r[0], r[1]) == (5.0, 6.0))
                 .unwrap()[4]
         };
-        assert_eq!((row(&a), row(&b)), (3.0, 11.0));
+        assert_eq!((row(&a), row(&b)), (19.0, 11.0));
         // The station groups the silent pair by their reports, in both.
         together.write_contact(&mut a);
         assert_eq!(

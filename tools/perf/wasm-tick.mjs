@@ -29,26 +29,50 @@ let peakTracks = 0;
 let sampleMs = 0;
 const ticks = Math.round(scenario.duration_s * 10);
 let worstWindowMs = 0;
+let sourceOnMs = 0;
+let sourceOnTicks = 0;
+let sourceOnSnapshot = null;
+const measureSnapshot = () => {
+  const repeat = 10;
+  let snapshot = sim.snapshot();
+  let t = performance.now();
+  for (let i = 0; i < repeat; i++) snapshot = sim.snapshot();
+  const snapshotMs = (performance.now() - t) / repeat;
+  t = performance.now();
+  for (let i = 0; i < repeat; i++) sim.loadSnapshot(snapshot);
+  return { snapshotBytes: snapshot.length, snapshotMs, loadSnapshotMs: (performance.now() - t) / repeat };
+};
+// End batches before scripted source transitions, so the source-on mean excludes quiet ticks.
+// A window is half open in tick space; stepN after `done` begins at done + 1.
+const windows = (scenario.jammers ?? []).flatMap((source) => source.on)
+  .map(([a, b]) => [Math.round(a * 10), Math.round(b * 10)]);
+const boundaries = [...new Set(windows.flatMap(([a, b]) => [a - 1, b - 1]))]
+  .filter((tick) => tick > 0 && tick < ticks).sort((a, b) => a - b);
 const start = performance.now();
-for (let done = 0; done < ticks; done += 100) {
-  const n = Math.min(100, ticks - done);
+for (let done = 0; done < ticks;) {
+  const boundary = boundaries.find((tick) => tick > done) ?? ticks;
+  const n = Math.min(100, boundary - done);
   const t = performance.now();
   sim.stepN(n);
-  worstWindowMs = Math.max(worstWindowMs, (performance.now() - t) / n);
+  const elapsed = performance.now() - t;
+  worstWindowMs = Math.max(worstWindowMs, elapsed / n);
+  if (windows.some(([a, b]) => a <= done + 1 && done + 1 < b)) {
+    sourceOnMs += elapsed;
+    sourceOnTicks += n;
+  }
   const s0 = performance.now();
   peakTracks = Math.max(peakTracks, sim.operatorTracks().length / strides.track);
+  // Measure the first active window near its midpoint, outside both tick timings. Restoring the
+  // same state also exercises the path-cache reconstruction while a source is active.
+  if (sourceOnSnapshot === null && windows.some(([a, b]) => done + n >= Math.floor((a + b) / 2) && done + n < b)) {
+    sourceOnSnapshot = { tick: done + n, mesh: Array.from(sim.mesh()), ...measureSnapshot() };
+  }
   sampleMs += performance.now() - s0;
+  done += n;
 }
 const meanTickMs = (performance.now() - start - sampleMs) / ticks;
 // The mean of ten snapshots, and of ten restores, of the final state.
-const REPEAT = 10;
-let snapshot = sim.snapshot();
-let t = performance.now();
-for (let i = 0; i < REPEAT; i++) snapshot = sim.snapshot();
-const snapshotMs = (performance.now() - t) / REPEAT;
-t = performance.now();
-for (let i = 0; i < REPEAT; i++) sim.loadSnapshot(snapshot);
-const loadSnapshotMs = (performance.now() - t) / REPEAT;
-const snapshotBytes = snapshot.length;
+const finalSnapshot = measureSnapshot();
 const trailBytes = sim.trails().length * 4;
-console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, worstWindowMs, snapshotBytes, snapshotMs, loadSnapshotMs, peakTracks, trailBytes }));
+const sourceOnMeanTickMs = sourceOnTicks ? sourceOnMs / sourceOnTicks : null;
+console.log(JSON.stringify({ scenario: sim.scenarioName(), ticks, meanTickMs, sourceOnTicks, sourceOnMeanTickMs, worstWindowMs, ...finalSnapshot, sourceOnSnapshot, peakTracks, trailBytes }));

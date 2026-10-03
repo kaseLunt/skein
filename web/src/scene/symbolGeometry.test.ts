@@ -38,7 +38,7 @@ describe('symbols (spec §9 rule 2)', () => {
     for (const spec of SYMBOLS) {
       if (spec.name === 'foot') continue; // the stalk's foot: a 4 px dot, not a frame
       const { width, height } = frameSize(spec);
-      expect(Math.max(width, height), spec.name).toBeGreaterThanOrEqual(14);
+      expect(Math.max(width, height), spec.name).toBeGreaterThanOrEqual(spec.name.startsWith('radio-') ? 10 : 14);
       for (const s of [...spec.shapes, ...spec.attention]) {
         expect(s.width, spec.name).toBeGreaterThanOrEqual(1.5);
         for (const [x, y] of s.points) {

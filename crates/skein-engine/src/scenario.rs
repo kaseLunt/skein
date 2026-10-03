@@ -58,6 +58,8 @@ pub struct Scenario {
     /// A cut naming every node, the station included, separates no pair and downs nothing.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub link_cuts: Vec<LinkCut>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub jammers: Vec<crate::jamming::JammerSpec>,
 }
 
 /// Which channel carries messages (M2 spec §3.1). The ideal channel delivers everything at the next
@@ -315,6 +317,17 @@ impl ScenarioBundle {
         s.search.validate().map_err(ScenarioError::Invalid)?;
         s.custody.validate().map_err(ScenarioError::Invalid)?;
         s.radio.validate().map_err(ScenarioError::Invalid)?;
+        if s.channel.is_ideal() && !s.jammers.is_empty() {
+            return invalid("jammers need \"channel\": \"radio\"".into());
+        }
+        if s.jammers.len() > crate::jamming::MAX_JAMMERS {
+            return invalid("at most four jammers may exist".into());
+        }
+        for (i, jammer) in s.jammers.iter().enumerate() {
+            jammer
+                .validate(&self.terrain)
+                .map_err(|e| ScenarioError::Invalid(format!("jammers[{i}]: {e}")))?;
+        }
         if s.channel.is_ideal() && (s.mast.is_some() || !s.link_cuts.is_empty()) {
             return invalid("mast and link_cuts need \"channel\": \"radio\"".into());
         }

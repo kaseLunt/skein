@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
+import { toggleComms, toggleExercise, useRadio } from '../state/radio';
 import { FRAME } from './layout';
 import { stepEvent, stepRate } from './Timeline';
 import { toggleHighPriority } from './TrackPanel';
@@ -25,7 +26,7 @@ export function shortcuts(): Shortcut[] {
     {
       key: 'escape',
       label: 'Close the keys list, cancel a drawing, clear the search, or close the card',
-      run: () => (s.keysOpen ? s.setKeysOpen(false) : s.drawing ? s.setDrawing(false) : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.closeCard()),
+      run: () => (s.keysOpen ? s.setKeysOpen(false) : useRadio.getState().placing ? useRadio.setState({placing: null}) : s.drawing ? s.setDrawing(false) : useRadio.getState().exerciseOpen ? toggleExercise() : s.listQuery && !cardInSlot() ? s.setListQuery('') : s.closeCard()),
     },
     { key: '/', label: 'Search the open list', run: () => focusListSearch() },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
@@ -37,6 +38,8 @@ export function shortcuts(): Shortcut[] {
     { key: ',', label: 'Slower', run: () => stepRate(-1) },
     { key: '.', label: 'Faster', run: () => stepRate(1) },
     { key: 'w', label: 'Draw a priority watch area', run: () => s.setDrawing(true) },
+    { key: 'x', label: 'Exercise control (white cell)', run: toggleExercise },
+    { key: 'c', label: 'Comms layer', run: toggleComms },
     { key: 'h', label: 'Set or clear high priority on the selected track', run: () => toggleHighPriority() },
     { key: '?', label: 'This list of keys', run: () => s.setKeysOpen(!s.keysOpen) },
   ];
@@ -48,8 +51,6 @@ export const KEY_PLAN: Readonly<Record<string, string>> = {
   n: 'M1.5c: the Alerts panel',
   o: 'M1.5c: the Orders panel',
   b: 'M1.5d: Relief or Imagery',
-  c: 'M2: the Comms layer',
-  x: 'M2: exercise control',
   a: 'M3: answer a decision',
   d: 'M3: answer a decision',
 };

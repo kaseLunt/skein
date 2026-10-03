@@ -3,6 +3,7 @@
 use crate::channel::{Air, ChannelModel, IdealChannel, RadioChannel};
 use crate::evaluator::{Evaluation, Evaluator, VehicleTruth};
 use crate::frame::LINK_MATCH_M;
+use crate::jamming::{ExerciseInput, InputEntry, ScheduledExercise};
 use crate::kinematics::{self, Kinematics};
 use crate::links::{self, LinkCache};
 use crate::scenario::{ChannelKind, Policy, ScenarioBundle};
@@ -46,7 +47,21 @@ impl DroneBrain {
         }
     }
 
-    /// The drone's tracks and fusion state.
+    /// The drone's own radio observations, never a source description.
+    pub fn radio_report(&self) -> Option<&skein_model::radio_observation::RadioReport> {
+        match self {
+            Self::Patrol(b) => b.radio_report(),
+            Self::Custody(b) => b.radio_report(),
+        }
+    }
+
+    pub fn heard_station(&self) -> Option<u64> {
+        match self {
+            Self::Patrol(b) => b.heard_station(),
+            Self::Custody(b) => b.heard_station(),
+        }
+    }
+
     pub fn perception(&self) -> &skein_autonomy::Perception {
         match self {
             Self::Patrol(b) => b.perception(),
@@ -353,6 +368,7 @@ pub enum SimError {
     },
     /// An operator input the engine cannot apply, with the reason (`OperatorInput::validate`).
     InvalidInput(String),
+    InvalidExercise(String),
     /// An operator input for a tick after the run's last: the run never steps there.
     InputAfterEnd {
         tick: u64,
@@ -371,6 +387,7 @@ impl std::fmt::Display for SimError {
                 )
             }
             Self::InvalidInput(m) => write!(f, "invalid operator input: {m}"),
+            Self::InvalidExercise(m) => write!(f, "invalid exercise input: {m}"),
             Self::InputAfterEnd { tick, last } => write!(
                 f,
                 "the run ends at tick {last}; an input for tick {tick} would never be applied"
@@ -404,6 +421,10 @@ pub struct Sim {
     conditions: BTreeMap<u32, TrackCondition>,
     /// Step 4's antenna positions by node id, on the radio channel; scratch, refilled every tick.
     positions: Vec<Vec3>,
+    /// Derived receiver levels and physical transmitters; rebuilt after restore, never hashed.
+    ni_dbm: Vec<f64>,
+    pub(crate) truth_interference: std::cell::RefCell<Option<crate::radio_view::InterferenceTruth>>,
+    transmitted: Vec<bool>,
     /// Step 8's ages of the station's newest heartbeat from each drone, in drone order; scratch,
     /// refilled every tick.
     heartbeat_ages: Vec<u64>,
@@ -470,7 +491,7 @@ impl Sim {
         };
         let n = drones.len();
         let vehicle_count = sc.vehicles.count as usize;
-        Self {
+        let mut sim = Self {
             mission,
             state: SimState {
                 tick: 0,
@@ -499,11 +520,65 @@ impl Sim {
             picture_before: Vec::new(),
             conditions: BTreeMap::new(),
             positions: Vec::new(),
+            ni_dbm: Vec::with_capacity(n + 1),
+            truth_interference: std::cell::RefCell::new(None),
+            transmitted: Vec::with_capacity(n + 1),
             heartbeat_ages: Vec::with_capacity(n),
             events: Vec::new(),
             decide_reversed: false,
             bundle,
+        };
+        if let Some(c) = sim.state.channel.radio_mut() {
+            c.jamming.initialize(&sim.bundle.scenario, n + 1);
         }
+        sim.restore_radio_scratch(true);
+        sim
+    }
+
+    /// At construction compute source loss before initial hysteresis; at restore preserve cached loss.
+    fn restore_radio_scratch(&mut self, initialize: bool) {
+        let sc = &self.bundle.scenario;
+        self.positions.clear();
+        if let Some(c) = self.state.channel.radio_mut() {
+            links::fill_positions(
+                &mut self.positions,
+                sc,
+                &self.bundle.terrain,
+                self.state.tick,
+                self.state.drones.iter().map(|d| d.kin.pos),
+            );
+            if initialize {
+                c.jamming.refresh(
+                    sc,
+                    &self.bundle.terrain,
+                    &self.positions,
+                    self.state.tick,
+                    TrackingParams::ticks(sc.radio.refresh_s, DT),
+                    &mut self.ni_dbm,
+                );
+                c.set_links(LinkCache::new_with_ni(
+                    &self.positions,
+                    &self.bundle.terrain,
+                    &sc.radio,
+                    &sc.active_cuts(self.state.tick, self.positions.len()),
+                    &self.ni_dbm,
+                ));
+            } else {
+                c.jamming
+                    .fill_ni(&sc.radio, &self.positions, &mut self.ni_dbm);
+            }
+        }
+    }
+
+    pub fn jamming_evidence(&self) -> Option<&crate::jamming::JammingEvidence> {
+        self.state.channel.radio().map(|c| &c.jamming.evidence)
+    }
+
+    pub fn noise_dbm(&self, node: NodeId) -> f64 {
+        self.ni_dbm
+            .get(node as usize)
+            .copied()
+            .unwrap_or(self.bundle.scenario.radio.noise_floor_dbm)
     }
 
     pub fn bundle(&self) -> &ScenarioBundle {
@@ -600,6 +675,71 @@ impl Sim {
 
     pub fn clear_pending_inputs(&mut self) {
         self.state.pending.clear();
+        if let Some(c) = self.state.channel.radio_mut() {
+            c.jamming.pending.clear();
+        }
+    }
+
+    pub fn check_exercise(&self, input: &ExerciseInput) -> Result<(), SimError> {
+        let tick = self.tick() + 1;
+        if tick > self.duration_ticks() {
+            return Err(SimError::InputAfterEnd {
+                tick,
+                last: self.duration_ticks(),
+            });
+        }
+        let c = self.state.channel.radio().ok_or_else(|| {
+            SimError::InvalidExercise("exercise jammers need the radio channel".into())
+        })?;
+        let mut prospective = c.jamming.clone();
+        prospective
+            .schedule(
+                ScheduledExercise {
+                    tick,
+                    exercise: input.clone(),
+                },
+                &self.bundle.scenario,
+                &self.bundle.terrain,
+            )
+            .map_err(SimError::InvalidExercise)
+    }
+
+    pub fn inject(&mut self, exercise: ExerciseInput) -> Result<ScheduledExercise, SimError> {
+        self.check_exercise(&exercise)?;
+        let s = ScheduledExercise {
+            tick: self.tick() + 1,
+            exercise,
+        };
+        self.schedule_exercise(s.clone())?;
+        Ok(s)
+    }
+
+    pub fn schedule_exercise(&mut self, s: ScheduledExercise) -> Result<(), SimError> {
+        if s.tick <= self.tick() {
+            return Err(SimError::InputInPast {
+                tick: s.tick,
+                current: self.tick(),
+            });
+        }
+        if s.tick > self.duration_ticks() {
+            return Err(SimError::InputAfterEnd {
+                tick: s.tick,
+                last: self.duration_ticks(),
+            });
+        }
+        let c = self.state.channel.radio_mut().ok_or_else(|| {
+            SimError::InvalidExercise("exercise jammers need the radio channel".into())
+        })?;
+        c.jamming
+            .schedule(s, &self.bundle.scenario, &self.bundle.terrain)
+            .map_err(SimError::InvalidExercise)
+    }
+
+    pub fn schedule_entry(&mut self, entry: InputEntry) -> Result<(), SimError> {
+        match entry {
+            InputEntry::Operator(s) => self.schedule(s),
+            InputEntry::Exercise(s) => self.schedule_exercise(s),
+        }
     }
 
     /// Whether `apply` would take `input` now, without queueing it: a caller that must not act on
@@ -677,6 +817,10 @@ impl Sim {
         }
         st.metrics.inputs_applied += self.due_inputs.len() as u64;
 
+        if let Some(c) = st.channel.radio_mut() {
+            c.jamming.apply_due(t, &bundle.scenario, terrain);
+        }
+
         // 2. World truth advances under last tick's commands.
         for (i, v) in st.vehicles.iter_mut().enumerate() {
             vehicles::step(v, roads, seed, i as u32, DT);
@@ -725,6 +869,16 @@ impl Sim {
             );
         }
         let cuts = sc.active_cuts(t, st.drones.len() + 1);
+        if let Some(c) = st.channel.radio_mut() {
+            c.jamming.refresh(
+                sc,
+                terrain,
+                &self.positions,
+                t,
+                TrackingParams::ticks(sc.radio.refresh_s, DT),
+                &mut self.ni_dbm,
+            );
+        }
         let air = Air {
             seed,
             tick: t,
@@ -733,8 +887,14 @@ impl Sim {
             radio: &sc.radio,
             stagger: TrackingParams::ticks(sc.radio.refresh_s, DT),
             cuts: &cuts,
+            ni_dbm: &self.ni_dbm,
         };
-        st.metrics.messages_delivered += st.channel.deliver(&air, &mut self.inboxes);
+        st.metrics.messages_delivered +=
+            st.channel
+                .deliver_observed(&air, &mut self.inboxes, &mut self.transmitted);
+        if let Some(c) = st.channel.radio_mut() {
+            c.observe_radio(&air, &self.transmitted);
+        }
 
         // 5. Every drone decides against the same frozen state.
         let map = PublicMap { terrain, roads };
@@ -759,6 +919,11 @@ impl Sim {
                 tracking,
                 search,
                 custody,
+                radio: &sc.radio,
+                radio_observation: st
+                    .channel
+                    .radio()
+                    .and_then(|c| c.jamming.observations.get(d.id as usize)),
                 rng_key: d.rng_key,
             };
             let out = &mut self.intents[i];
@@ -798,6 +963,10 @@ impl Sim {
             mission: &self.mission,
             tracking,
             radio: &sc.radio,
+            radio_observation: st
+                .channel
+                .radio()
+                .and_then(|c| c.jamming.observations.first()),
         };
         self.station_intents.outbox.clear();
         self.picture_before.clear();
@@ -817,6 +986,41 @@ impl Sim {
         }
 
         // 8. The evaluator compares the operator picture with truth. Nothing reads it back.
+        if let Some(channel) = st.channel.radio_mut() {
+            crate::jamming_evidence::evaluate_tick(
+                channel,
+                &st.station,
+                &self.inboxes[GROUND_STATION as usize],
+                sc,
+                terrain,
+                t,
+            );
+            crate::jamming_evidence::evaluate_classifications(
+                channel,
+                sc,
+                terrain,
+                t,
+                st.drones.iter().map(|drone| {
+                    (
+                        drone.kin.pos,
+                        drone
+                            .brain
+                            .radio_report()
+                            .is_some_and(|report| report.jammed),
+                    )
+                }),
+            );
+            for drone in &st.drones {
+                channel.jamming.evidence.jammed_node_ticks += u64::from(
+                    drone
+                        .brain
+                        .radio_report()
+                        .is_some_and(|report| report.jammed),
+                );
+                channel.jamming.evidence.deaf_node_ticks +=
+                    u64::from(t.saturating_sub(drone.brain.heard_station().unwrap_or(0)) > 100);
+            }
+        }
         self.vehicle_truth.clear();
         self.vehicle_truth.extend(
             st.vehicles
@@ -1069,7 +1273,10 @@ fn rename_events(
 /// series (custody per 10 s, and the counts behind mesh contact and picture age); M1.5's station
 /// ledger, numbers, last measured positions and trails, was also 6 on its own branch; 7: the two
 /// merged, M2a's state with M1.5's ledger after the station's display groups).
-const SNAPSHOT_FORMAT: u32 = 7;
+// 8: M2b source registry, exercise queue, source-path cache and radio sensor history;
+// measurement-derived reports/classifier/region state, measurement-window timestamps, the
+// appended radio heartbeat payload, per-class delivery counts and jamming evidence.
+const SNAPSHOT_FORMAT: u32 = 8;
 
 /// A snapshot's bytes: the fields of `SnapshotHeader`, then those of `SnapshotBody`, which
 /// `load_snapshot` reads in that order.
@@ -1239,6 +1446,16 @@ impl Sim {
                 body.coverage.len()
             )));
         }
+        if let Some(c) = body.state.channel.radio() {
+            c.jamming
+                .validate(
+                    sc,
+                    &self.bundle.terrain,
+                    sc.fleet.count as usize + 1,
+                    body.state.tick,
+                )
+                .map_err(SimError::Snapshot)?;
+        }
         let grids = snapshot::decode(body.coverage, self.mission.grid.len())
             .map_err(|e| SimError::Snapshot(format!("corrupt coverage: {e}")))?;
         let mut state = body.state;
@@ -1263,6 +1480,7 @@ impl Sim {
         }
         self.events.clear();
         self.conditions = self.track_conditions();
+        self.restore_radio_scratch(false);
         Ok(())
     }
 
@@ -2617,6 +2835,7 @@ mod tests {
                 pos: &[],
                 terrain: &b.terrain,
                 radio: &b.scenario.radio,
+                ni_dbm: &[],
                 stagger: 1,
                 cuts: &[],
             };
@@ -3504,11 +3723,25 @@ mod tests {
                     radio: &b.scenario.radio,
                     stagger: TrackingParams::ticks(b.scenario.radio.refresh_s, DT),
                     cuts: &cuts,
+                    ni_dbm: &[],
                 };
                 c.deliver(&air, &mut vec![Vec::new(); pos.len()]);
                 c.radio().unwrap().stats().clone()
             };
-            let got = s.radio().unwrap().stats().clone();
+            let mut got = s.radio().unwrap().stats().clone();
+            // The full step also sends the next tick's messages after delivery. Compare all
+            // receiver outcomes here while keeping sent counts at the delivery-only boundary.
+            let sent = stats(s.seed());
+            let (a, b) = (&mut *got.by_class, &*sent.by_class);
+            for (actual, expected) in [
+                (&mut a.intent, &b.intent),
+                (&mut a.coordination, &b.coordination),
+                (&mut a.reports, &b.reports),
+                (&mut a.heartbeat, &b.heartbeat),
+                (&mut a.coverage, &b.coverage),
+            ] {
+                actual.sent = expected.sent;
+            }
             assert_eq!(stats(s.seed()), got, "tick {}", s.tick());
             other_differs |= stats(s.seed() + 1) != got;
         }

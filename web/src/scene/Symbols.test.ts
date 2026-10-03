@@ -3,6 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { Selection } from '../state/store';
 import { numberName } from '../ui/trackNames';
+import { collectLabels, newLabelState } from '../ui/LabelLayer';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
 import { MARK, MAX_MARKS, TRACK_HELD, TRACK_HIGH, marks } from './marks';
@@ -10,7 +11,7 @@ import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
-import { BOX_PX, cellOf, droneCell, trackCell } from './symbolGeometry';
+import { BOX_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
 
@@ -66,13 +67,54 @@ function focusOn(c: FrameCache, selection: Selection | null) {
 const count = (kind: number) => Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === kind).length;
 
 describe('writeSymbols', () => {
+  test('heard, silent, deaf and jammed drones keep distinct visible cues in every implemented activity (§9)', () => {
+    const tokens = new Map<string, string>();
+    for (const [activity, role] of [[0, 'idle'], [2, 'search'], [3, 'custody'], [4, 'handover']] as const) {
+      for (const condition of ['heard', 'silent', 'deaf', 'jammed'] as const) {
+        const c = newFrameCache();
+        c.tick = 200;
+        c.droneCount = c.fleetCount = 1;
+        c.fleet.set([1, 0, 0, 250, 20]);
+        c.fleetAgl[0] = 250;
+        c.drones[DRONE.activity] = activity;
+        c.contact = new Float32Array([1, condition === 'silent' ? 1 : 0, activity, -1, -1, 0, 0]);
+        c.radioNodes = [{ id: 1, noise_dbm: condition === 'jammed' ? -88 : -102, measured_tick: 200,
+          window_start_tick: 180, jammed: condition === 'jammed', deaf: condition === 'deaf',
+          heard_station: condition === 'deaf' ? 0 : 200, neighbors: [] }];
+        const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+        w.begin(camera(false), 800, 600);
+        const focus = focusOn(c, null);
+        writeSymbols(w, c, newSymbolScratch(), { x: 1000, y: 0, z: 0 }, focus);
+        w.finish();
+        const mark = Array.from(marks.kind.subarray(0, marks.count)).indexOf(MARK.drone);
+        expect(mark).toBeGreaterThanOrEqual(0);
+        const symbol = SYMBOLS[marks.cell[mark]];
+        const labels = newLabelState((text) => text.length * 7);
+        collectLabels(labels, marks, 'near', focus, 1000, 800, 600);
+        const label = labels.texts.slice(0, labels.b.count).find((text) => text?.line1 === 'D1');
+        expect(label, `${role} ${condition} keeps a label`).toBeDefined();
+        // Compare rendered geometry and words, never distinct enum names or atlas indices. Deaf and
+        // jammed intentionally share the degraded modifier; their visible DEAF/JAMMED labels separate them.
+        const token = JSON.stringify([symbol.shapes, symbol.attention, label!.line2, label!.tone]);
+        expect(tokens.get(token), `${role} ${condition} must not repeat another state`).toBeUndefined();
+        tokens.set(token, `${role} ${condition}`);
+        if (condition === 'silent') expect(label!.line2).toMatch(/^last /);
+        if (condition === 'deaf') expect(label!.line2).toMatch(/^DEAF /);
+        if (condition === 'jammed') expect(label!.line2).toBe('JAMMED');
+      }
+    }
+    expect(tokens.size).toBe(16);
+  });
+
   test("the buffer holds the worst case: every ghost, the station, every drone with its foot, every track, a selection, a hover and a jump's pulses", () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(true), 800, 600);
     const c = fullFrame();
+    c.radioNodes=Array.from({length:MAX_DRONES},(_,i)=>({id:i+1,noise_dbm:-88,measured_tick:10,window_start_tick:0,jammed:true,deaf:false,heard_station:10,neighbors:[]}));
+    const jammers=Array.from({length:4},(_,i)=>({id:i,site:{e:i,n:0},pos:{e:i,n:0,u:2},power_w:10,active:true,footprint:[]}));
     const named = Array.from({ length: MAX_NAMED }, (_, i) => i + 1);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0);
-    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: MAX_DRONES }), { kind: 'drone', id: 1 }, named, 0,jammers);
+    expect(SYMBOL_CAPACITY).toBe(MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES * 2 + 3 + 1 + MAX_NAMED + 4);
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included.
     expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES]);

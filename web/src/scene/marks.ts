@@ -2,11 +2,11 @@ import { MAX_DRONES, MAX_TRACKS, MAX_VEHICLES } from './frameCache';
 import { EXTENTS } from './symbolGeometry';
 
 /** Kinds of drawn symbol that are labelled; drones and tracks can also be picked. */
-export const MARK = { drone: 1, track: 2, station: 3, ghost: 4 } as const;
+export const MARK = { drone: 1, track: 2, station: 3, ghost: 4, jammer: 5 } as const;
 export type MarkKind = (typeof MARK)[keyof typeof MARK];
 
 /** Most symbols tracked on screen per frame: every truth ghost, the ground station, every track and every drone. */
-export const MAX_MARKS = MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES;
+export const MAX_MARKS = MAX_VEHICLES + 1 + MAX_TRACKS + MAX_DRONES + 4;
 
 /**
  * Track flags in `marks.state`: held, high priority, and short of its slots (`custodyClass`; the label layer reads it now,

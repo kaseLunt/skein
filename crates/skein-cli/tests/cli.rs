@@ -1,7 +1,7 @@
 use skein_cli::{
     Arm, CONTACT_BOUND_S, bench_links, bench_los, bench_steps, bench_steps_on, check_contact,
-    check_custody, custody_series, custody_svg, digest_stream, handoff, load_bundle, read_inputs,
-    ridge_world, run, station_coverage, test_worlds, write_test_world,
+    check_custody, check_interference, custody_series, custody_svg, digest_stream, handoff,
+    load_bundle, read_inputs, ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::scenario::{ChannelKind, LinkCut, MastSpec, Scenario, ScenarioBundle};
 use skein_engine::testworld::{
@@ -164,6 +164,107 @@ fn digest_stream_has_one_digest_per_tick_and_honors_inputs() {
     let summary = run(bundle, 7, 200, &inputs).unwrap();
     assert_eq!(summary.final_digest, with.digests[199]);
     assert_eq!(summary.metrics.inputs_applied, 2);
+}
+
+#[test]
+fn mixed_operator_and_exercise_logs_replay_through_the_native_cli() {
+    use skein_engine::jamming::InputEntry;
+    let dir = Scratch::new("skein-cli-mixed-inputs");
+    let path = dir.join("inputs.json");
+    std::fs::write(
+        &path,
+        r#"[
+        {"tick":5,"input":{"SetPatrolArea":{"center":{"e":1000,"n":1000},"radius":500}}},
+        {"tick":10,"exercise":{"PlaceJammer":{"site":{"e":1000,"n":1000},"power_w":0.1}}},
+        {"tick":70,"exercise":{"LiftJammer":{"id":1}}}
+    ]"#,
+    )
+    .unwrap();
+    let bundle = Arc::new(radio_crossing_bundle(vec![]));
+    let inputs = read_inputs(Some(&path), &bundle).unwrap();
+    assert!(matches!(inputs[0], InputEntry::Operator(_)));
+    assert!(matches!(inputs[1], InputEntry::Exercise(_)));
+    let a = digest_stream(Arc::clone(&bundle), 7, 100, &inputs).unwrap();
+    let b = run(Arc::clone(&bundle), 7, 100, &inputs).unwrap();
+    assert_eq!(a.digests.last().unwrap(), &b.final_digest);
+    assert_eq!(
+        a.digests,
+        digest_stream(bundle, 7, 100, &inputs).unwrap().digests
+    );
+    let ideal = Arc::new(crossing_bundle());
+    let error = read_inputs(Some(&path), &ideal).unwrap_err().to_string();
+    assert!(
+        error.contains("inputs.json: input 1:") && error.contains("radio channel"),
+        "{error}"
+    );
+}
+
+#[test]
+fn invalid_exercise_logs_name_the_file_and_entry() {
+    let dir = Scratch::new("skein-cli-invalid-exercise");
+    let path = dir.join("inputs.json");
+    std::fs::write(&path, r#"[{"tick":5,"exercise":{"LiftJammer":{"id":99}}}]"#).unwrap();
+    let error = read_inputs(Some(&path), &Arc::new(radio_crossing_bundle(vec![])))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("inputs.json: input 0:") && error.contains("jammer 99"),
+        "{error}"
+    );
+}
+
+#[test]
+fn interference_gate_supports_a_quiet_arm_and_refuses_ideal_or_no_seeds() {
+    let mut bundle = radio_crossing_bundle(vec![]);
+    bundle.scenario.duration_s = 5.0;
+    let check = check_interference(&Arc::new(bundle.clone()), 2).unwrap();
+    assert!(check.passed);
+    assert_eq!((check.quiet_raised_ticks, check.unexplained_raises), (0, 0));
+    assert!(
+        check
+            .seeds
+            .iter()
+            .all(|s| s.evidence.first_active_tick.is_none())
+    );
+    assert!(check_interference(&Arc::new(bundle), 0).is_err());
+    assert!(check_interference(&Arc::new(crossing_bundle()), 1).is_err());
+}
+
+#[test]
+fn contested_quiet_and_ideal_arms_remove_sources_and_keep_other_sections() {
+    let contested = load_bundle(&repo().join("scenarios/valley-watch-contested.json")).unwrap();
+    assert_eq!(contested.scenario.jammers.len(), 1);
+    let radio = load_bundle(&repo().join("scenarios/valley-watch-radio.json")).unwrap();
+    let quiet = Arm {
+        jammers_off: true,
+        ..Arm::default()
+    }
+    .apply(&contested)
+    .unwrap();
+    let mut normalized = quiet.scenario;
+    normalized.name.clone_from(&radio.scenario.name);
+    assert_eq!(normalized, radio.scenario);
+    let ideal = Arm {
+        ideal: true,
+        ..Arm::default()
+    }
+    .apply(&contested)
+    .unwrap();
+    assert!(ideal.scenario.channel.is_ideal() && ideal.scenario.jammers.is_empty());
+    assert_eq!(
+        Arm {
+            jammers_off: true,
+            ..Arm::default()
+        }
+        .name()
+        .as_deref(),
+        Some("jammers off")
+    );
+    read_inputs(
+        Some(&repo().join("scenarios/inputs/valley-watch-contested-parity.json")),
+        &Arc::new(contested),
+    )
+    .unwrap();
 }
 
 #[test]

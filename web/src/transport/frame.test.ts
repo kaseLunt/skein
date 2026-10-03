@@ -11,8 +11,30 @@ import {
   droneState,
   lerpAngle,
   strideMismatches,
+  stationCustodyLinks,
   trailDue,
 } from './frame';
+
+describe('station custody links', () => {
+  test('uses received contacts, rejects silent or absent holders and ignores live custody', () => {
+    const contact = new Float32Array([
+      1, 0, 3, 2, 1, 1, 0,
+      2, 0, 4, 2, 1, 2, 0,
+      3, 1, 3, 2, 2, 1, 0,
+      4, 0, 2, -1, -1, 0, 0,
+    ]);
+    const frame = { contact, links: new Float32Array([777, 2, 1, 0]) };
+    const links = stationCustodyLinks(frame);
+    expect(Array.from(links)).toEqual([1, 2, 1, 0, 2, 2, 1, 1]);
+    expect(stationCustodyLinks({ ...frame, links: new Float32Array(0) })).toBe(links);
+    expect(stationCustodyLinks({ ...frame, contact: new Float32Array(0) })).toHaveLength(0);
+  });
+
+  test('retains links only for legacy frames without a contact layer', () => {
+    const links = new Float32Array([1, 2, 1, 0]);
+    expect(stationCustodyLinks({ links })).toBe(links);
+  });
+});
 
 describe('activity codes', () => {
   test('code each activity as the drone layer does, in the engine declaration order (the fixture pins the values)', () => {
@@ -86,10 +108,13 @@ describe('interpolateTracksInto', () => {
 
 describe('strideMismatches', () => {
   test('is empty when the engine agrees and names each disagreement', () => {
-    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121 })).toEqual([]);
+    expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 14, link: 4, trail: 121, contact:7,radioLink:5,mesh:5 })).toEqual([]);
     expect(strideMismatches({ drone: 6, vehicle: 6, fleet: 5, track: 11, extra: 2 })).toEqual([
+      'contact: engine none, web 7',
       'extra: engine 2, web none',
       'link: engine none, web 4',
+      'mesh: engine none, web 5',
+      'radioLink: engine none, web 5',
       'track: engine 11, web 14',
       'trail: engine none, web 121',
     ]);

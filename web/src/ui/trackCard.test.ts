@@ -78,6 +78,20 @@ const facts = (c: TrackCard) => c.facts.map((f) => [f.label, f.value, f.warn ?? 
 const chips = (c: TrackCard) => c.chips.map((x) => `${x.tone} ${x.text}`);
 
 describe('the track card (design §4.7, F20, F38)', () => {
+  test('Picture and Truth use received custody for the card and its filter query despite poisoned live links', () => {
+    const curr = { ...picture(), contact: new Float32Array([7, 0, 3, 2, 1, 1, 0]), links: new Float32Array([777, 2, 1, 0]) };
+    for (const lens of ['picture', 'truth'] as const) {
+      const s = { lens, viewDrone: null, viewResult: null, curr, events: log, coordFormat: 'mgrs' as const, info: query(7, 1.23) };
+      const c = trackCard({ origin: 2, seq: 1 }, s, session);
+      expect(c.summary).toContain('Held by D7');
+      expect(c.summary).not.toContain('D777');
+      expect(c.facts.find((f) => f.label === 'Filter')!.value).toBe('NIS 1.2 at D7 · 95 % bound 5.99');
+      const unheard = trackCard({ origin: 2, seq: 1 }, { ...s, curr: { ...curr, contact: new Float32Array(0) } }, session);
+      expect(unheard.summary).toMatch(/^Unheld\./);
+      expect(unheard.facts.find((f) => f.label === 'Filter')!.value).toBe('no custodian to ask');
+    }
+  });
+
   test('by its station number: a summary first, eight facts, its custody history and its identity, the Origin fact alone giving the fused identity', () => {
     const c = card(2, 1, { info: query(7, 1.23) });
     expect([c.source, c.found, c.name]).toEqual(['station', true, 'T021']);

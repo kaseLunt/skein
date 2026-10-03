@@ -14,6 +14,7 @@ import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
+import { useRadio } from '../state/radio';
 import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
@@ -27,6 +28,7 @@ import {
   type Tier,
   type Tone,
   badgeText,
+  ageClock,
   droneLabel,
   ghostLabel,
   tierOf,
@@ -329,21 +331,22 @@ export function collectLabels(
       const dim = focused && !selected && !trackRelated(f, a, seq);
       addFor(st, key, text, selected ? PRIORITY.selected : text.priority, x, y, own, dim);
     } else if (kind === MARK.drone) {
-      // The activity is the drone's own, not station knowledge: drone state (plan departure 5), or
-      // under View as the viewed drone's from its query.
+      // Activity comes from the station's received heartbeat, or under View as from the viewed drone's query.
       const activity = m.state[k];
       const key = KEY.drone + a;
       // A drone the last jump named (F34, R13): labeled at every tier, high, never dimmed, until the notice clears.
       const namedDrone = named.includes(a);
       // The selected drone, and a named one, are labeled as at the near tier, so its altitude shows at every tier.
-      const textTier = selected || namedDrone ? 'near' : tier;
-      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0);
+      const radio=m.b[k]&3;
+      const textTier = selected || namedDrone || radio ? 'near' : tier;
+      const textKey = key + TEXT_TIER[textTier] + (selected || namedDrone ? TEXT_SELECTED : 0)+m.b[k]*1e7;
       let text = st.cache.get(textKey);
       if (text === undefined) {
         text = droneLabel(a, activity, m.value[k], textTier);
+        if(text&&radio)text={...text,line2:radio===1?`last ${ageClock(m.num[k])}`:radio===2?`DEAF ${ageClock(m.num[k])}`:'JAMMED',tone:(m.b[k]&4)!==0?'attention':'plain',priority:PRIORITY.alert};
         st.cache.set(textKey, text);
       }
-      // Related through the display frame's links: drone state (plan departure 5), or under View as
+      // Related through the display frame's links: received heartbeats, or under View as
       // the claims the viewed drone knows.
       const related = droneRelated(f, a);
       if (text) {
@@ -362,6 +365,9 @@ export function collectLabels(
       st.by0[cell] = Math.min(st.by0[cell], own >= 0 ? b.ob[o + 1] : y);
       st.bx1[cell] = Math.max(st.bx1[cell], own >= 0 ? b.ob[o + 2] : x);
       st.by1[cell] = Math.max(st.by1[cell], own >= 0 ? b.ob[o + 3] : y);
+    } else if (kind === MARK.jammer) {
+      const text:LabelText={line1:`J${a} · ${m.value[k]} W`,line2:'footprint at 250 m AGL',tone:'truth',priority:PRIORITY.ghost};
+      addFor(st,KEY.jammer+a,text,text.priority,x,y,own,false);
     } else if (kind === MARK.station) {
       addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
     } else if (kind === MARK.ghost) {
@@ -950,6 +956,16 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       addBoundaryLabel(st, boundary, camera, width, height);
+      const radio=useStore.getState().curr?.radio;
+      if(useRadio.getState().comms&&drawnLens!=='view'&&radio&&radio.raised.length>0) {
+        const cell=radio.raised[0],e=(cell%radio.grid.cols+.5)*radio.grid.cell_m,n=(Math.floor(cell/radio.grid.cols)+.5)*radio.grid.cell_m;
+        const v=st.v.set(e,heightAt(header,heights,e,n)+LIFT_M,-n).project(camera);
+        if(Math.abs(v.x)<=1&&Math.abs(v.y)<=1&&Math.abs(v.z)<=1) {
+          const x=(v.x+1)/2*width,y=(1-v.y)/2*height;
+          const text:LabelText={line1:'Interference (measured)',line2:'',tone:'plain',priority:PRIORITY.area};
+          add(st,KEY.interference,text,text.priority,x,y,x,y,x,y,-1);
+        }
+      }
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);

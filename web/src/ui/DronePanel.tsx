@@ -1,10 +1,13 @@
 import { flyTo } from '../scene/CameraRig';
+import { radioCondition } from '../scene/radio';
+import { useRadio } from '../state/radio';
+import { RadioFacts, SilentDroneCard } from './RadioFacts';
 import { findFleet } from '../scene/frameCache';
 import { cellCenter } from '../scene/searchGrid';
 import { droneCell } from '../scene/symbolGeometry';
 import { usableInfo } from '../state/queryRule';
 import { type SkeinState, useStore } from '../state/store';
-import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneState } from '../transport/frame';
+import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneState, stationCustodyLinks } from '../transport/frame';
 import type { Activity, DroneInfo, SessionInfo, TerrainHeader } from '../transport/types';
 import { CardActions, CardHead, CardSection, type Fact, Facts } from './Card';
 import { agoFact, altitudeFact, droneSummary, fromGsText, motionText } from './cardText';
@@ -102,7 +105,7 @@ export function droneCard(info: DroneInfo, s: DroneCardStore, session: DroneCard
   const choice = choiceOf(r, name);
   const { options, held } = whyRows(r, info.id, choice, place, name);
   const age = viewing ? null : reportAge(s.curr, info.id);
-  const holds = viewing ? (r.slot ? ownName(r.slot.track) : 'its track') : s.curr ? heldName(s.curr.links, s.curr.tracks, s.curr.tracks.length / TRACK_STRIDE, info.id) : 'its track';
+  const holds = viewing ? (r.slot ? ownName(r.slot.track) : 'its track') : s.curr ? heldName(stationCustodyLinks(s.curr), s.curr.tracks, s.curr.tracks.length / TRACK_STRIDE, info.id) : 'its track';
   // M1d's speed (its hovering note and tooltip where it applies), with its grid heading once fast enough to have one.
   const speed = speedText(info);
   const ground = Math.hypot(info.vel.e, info.vel.n);
@@ -162,6 +165,7 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
  * Its words and facts come from `droneCard`, as the lens allows; its figures change at 2 Hz (`FIGURE_HZ`).
  */
 export function DronePanel({ id }: { id: number }) {
+  const station=useRadio((s)=>s.stationDrone);
   // The query only at the tick it answers for (`usableInfo`); after a seek, "asking…" until it lands.
   const info = useStore((s) => (s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null));
   const nis = useStore((s) => s.nisSamples);
@@ -185,6 +189,8 @@ export function DronePanel({ id }: { id: number }) {
     shallowEqual,
     `${lens}:${viewDrone}`,
   );
+  if(lens!=='view'&&sampled.curr?.contact&&radioCondition(id,sampled.curr.contact,sampled.curr.radio?.nodes??[])==='silent')
+    return <SilentDroneCard id={id} info={station?.id===id&&station.tick<=sampled.curr.tick?station:null}/>;
   if (!info) return <CardHead glyph={null} name={`D${id}`} eyebrow={EYEBROW} fresh="asking…" />;
   const card = droneCard(info, { ...sampled, lens, viewDrone, coordFormat }, session);
   // The View-as stage draws the drone query alone: no footprint there to show.
@@ -208,6 +214,7 @@ export function DronePanel({ id }: { id: number }) {
         {card.summary}
       </p>
       <Facts facts={card.facts} />
+      <RadioFacts id={id}/>
       <CardSection
         title="Why"
         action={

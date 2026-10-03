@@ -166,7 +166,7 @@ describe('every key means one thing (design §5, F36)', () => {
     const keys = shortcuts().map((s) => s.key);
     expect(keys.length).toBe(new Set(keys).size);
     expect(keys.filter((k) => k in KEY_PLAN)).toEqual([]);
-    for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
+    for (const k of ['a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
   test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {

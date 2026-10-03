@@ -1,0 +1,29 @@
+{
+  "base_commit": "ab611fd8d5d639eb4403888918e3fb00b8db5d67",
+  "existing_summaries": 9,
+  "ideal_summaries": 6,
+  "ideal_allowed_change": [
+    "final_digest"
+  ],
+  "all_allowed_changes": [
+    "final_digest",
+    "metrics.bytes_sent",
+    "metrics.bytes_by_node",
+    "load.station.bytes_per_s",
+    "load.drone_mean.bytes_per_s",
+    "load.drone_max.bytes_per_s"
+  ],
+  "new_keys_allowed": true,
+  "passed": true,
+  "verified_summary_sha256": {
+    "docs/metrics/crossing.json": "a093efd5f9d6f5cfab070d93213466fe381b3fcb840a5f53043e68ecc3d3de80",
+    "docs/metrics/cut-off-custody.json": "7d180f387aae9ab038cc47eb9a16fd92bbb951971801e15b66d2bb49bc17e40a",
+    "docs/metrics/cut-off.json": "aa98150adcedf68a4961740e681a5b97db2f2e7a87538afa87a7c5b3794ae73d",
+    "docs/metrics/ridge-handoff.json": "21459a750c11701b9eb061387c6c68fe11e5e1f6b3be52a44e8f72c8aef7a3ed",
+    "docs/metrics/straight-road.json": "ebd69b6ba27538fb18e1e4ccc76881cf40a9b54501d71bb0df03efb458631e47",
+    "docs/metrics/test-ridges.json": "75ed85b4e7f5c2ccb9a08527470c26612a505c25b31ed92fb910cde0df0a5b29",
+    "docs/metrics/valley-watch-m0.json": "01dff07ad2b7511eec1eadd5d6fac676f8f714b0a08b0056217c5d88d15bf6e3",
+    "docs/metrics/valley-watch-radio.json": "dd8be172d97e78f3a11a2cf008b1c6f75768e8b00ac1c401fbedfef2e221fa54",
+    "docs/metrics/valley-watch.json": "02ccc196b2677d3cdc6c75c56d3747bcdda229720cbf794796c9954a14208151"
+  }
+}

@@ -1,4 +1,4 @@
-import type { Activity, SimEvent } from './types';
+import type { Activity, RadioPicture, SimEvent } from './types';
 
 /** Floats per entity. Must match `skein_engine::frame`; the worker checks at start. */
 export const DRONE_STRIDE = 6; // e, n, u, heading, speed, activity
@@ -7,6 +7,33 @@ export const FLEET_STRIDE = 5; // id, e, n, u, age_s (dead-reckoned heartbeat)
 export const TRACK_STRIDE = 14; // origin, seq, e, n, u, ve, vn, cee, cen, cnn, age_s, high, slots, number
 export const LINK_STRIDE = 4; // drone, origin, seq, kind (0 custody, 1 handover)
 export const HEADING_OFFSET = 3;
+export const CONTACT_STRIDE = 7;
+export const RADIO_LINK_STRIDE = 5;
+export const MESH_STRIDE = 5;
+export const CONTACT = { id: 0, contact: 1, activity: 2, heldOrigin: 3, heldSeq: 4, heldKind: 5, group: 6 } as const;
+
+/** Custody edges the station can draw, from heard heartbeats matched to its tracks. */
+export function custodyFromContact(contact:Float32Array):Float32Array {
+  const links:number[]=[];
+  for(let o=0;o<contact.length;o+=CONTACT_STRIDE) if(contact[o+CONTACT.contact]===0&&contact[o+CONTACT.heldOrigin]>=0)
+    links.push(contact[o],contact[o+CONTACT.heldOrigin],contact[o+CONTACT.heldSeq],contact[o+CONTACT.heldKind]===2?1:0);
+  return new Float32Array(links);
+}
+
+// Transferred frame layers are immutable. Reuse the station edges across the map, lists and cards;
+// weak keys release them with the frame instead of retaining a run's history.
+const stationLinks = new WeakMap<Float32Array, Float32Array>();
+
+/** Custody reported to the station; legacy frames without CONTACT retain their original links. */
+export function stationCustodyLinks(frame: Pick<Frame, 'contact' | 'links'>): Float32Array {
+  if (!frame.contact) return frame.links;
+  let links = stationLinks.get(frame.contact);
+  if (!links) {
+    links = custodyFromContact(frame.contact);
+    stationLinks.set(frame.contact, links);
+  }
+  return links;
+}
 
 /**
  * Field offsets within one operator track. `high` is 1 when the operator set the track to high
@@ -43,7 +70,7 @@ export const DRONE = { e: 0, n: 1, u: 2, heading: 3, speed: 4, activity: 5 } as 
 /**
  * A decision record's activity as the drone layer codes it (`activity_code` in `skein_engine::frame`):
  * the web app's one code table, pinned to the engine's by the `activity-codes.json` fixture. Activity
- * codes are drone state, not station knowledge (plan departure 5).
+ * codes also describe the activities carried in the station's received heartbeats.
  */
 export const ACTIVITY_CODE: Readonly<Record<Activity, number>> = { Idle: 0, Patrol: 1, Search: 2, Custody: 3, Handover: 4 };
 
@@ -98,6 +125,9 @@ export const STRIDES: Readonly<Record<string, number>> = {
   track: TRACK_STRIDE,
   link: LINK_STRIDE,
   trail: TRAIL_STRIDE,
+  contact: CONTACT_STRIDE,
+  radioLink: RADIO_LINK_STRIDE,
+  mesh: MESH_STRIDE,
 };
 
 /** Layers whose stride differs between the engine (`WasmSim.frameStrides()`) and this file. */
@@ -144,6 +174,10 @@ export interface Frame {
   tracks: Float32Array;
   /** Custody links from custodian drones to the operator tracks they hold, in drone order. */
   links: Float32Array;
+  contact?: Float32Array;
+  radioLinks?: Float32Array;
+  mesh?: Float32Array;
+  radio?: RadioPicture;
   /** The trail layer, on the frames `trailDue` names; absent otherwise, and the view keeps its copy. */
   trail?: TrailLayer;
   /** Timeline events logged since the previous frame (spec §7.5). */

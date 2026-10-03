@@ -80,6 +80,8 @@ pub fn drone_view<'a>(
         tracking: &w.tracking,
         search: &w.search,
         custody: &w.custody,
+        radio: &w.radio,
+        radio_observation: None,
         rng_key: AgentKey::derive(1, id),
     }
 }
@@ -97,6 +99,7 @@ pub fn station_view<'a>(w: &'a World, tick: u64, inbox: &'a [Message]) -> Statio
         mission: &w.mission,
         tracking: &w.tracking,
         radio: &w.radio,
+        radio_observation: None,
     }
 }
 

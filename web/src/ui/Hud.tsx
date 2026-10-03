@@ -1,6 +1,7 @@
 import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
+import { CONTACT, CONTACT_STRIDE, DRONE, DRONE_STRIDE, stationCustodyLinks } from '../transport/frame';
 import { useClockTick, useTimeState } from './clock';
 import { formatClock } from './format';
 import {
@@ -43,6 +44,7 @@ interface HudFigures extends FleetCounts {
   evaluator: number;
   /** Messages per drone-second to a tenth, or null before the window has a second in it. */
   perDrone: number | null;
+  mesh?: Float32Array;
 }
 
 const NO_FIGURES: HudFigures = { tick: 0, held: 0, unheld: 0, evaluator: 0, perDrone: null, custody: 0, handover: 0, search: 0, idle: 0 };
@@ -59,14 +61,18 @@ function readFigures(history: MessageHistory, jumps: number): HudFigures {
   if (!c || !session) return NO_FIGURES;
   recordMessages(history, c, jumps);
   const rate = messageRate(history.samples, session.drones, session.tickHz);
+  const links = stationCustodyLinks(c);
+  const activities=c.contact?new Float32Array(session.drones*DRONE_STRIDE):c.drones;
+  if(c.contact)for(let o=0;o<c.contact.length;o+=CONTACT_STRIDE)activities[(c.contact[o]-1)*DRONE_STRIDE+DRONE.activity]=c.contact[o+CONTACT.activity];
   return {
     tick: c.tick,
-    // The custody links and the drones' activity codes are drone state (plan departure 5).
-    held: heldTracks(c.tracks, c.links),
-    unheld: unheldTracks(c.tracks, c.links).length,
+    mesh:c.mesh,
+    // Custody and activities come from the heartbeats the station has received.
+    held: heldTracks(c.tracks, links),
+    unheld: unheldTracks(c.tracks, links).length,
     evaluator: evaluatorHeld(c.vehicles),
     perDrone: rate === null ? null : Math.round(rate * 10) / 10,
-    ...fleetCounts(c.drones),
+    ...fleetCounts(activities),
   };
 }
 
@@ -116,7 +122,7 @@ export function selectNextUnheld(): void {
   const s = useStore.getState();
   const c = s.curr;
   if (!c || s.lens === 'truth') return;
-  const t = nextUnheld(unheldTracks(c.tracks, c.links), s.selection);
+  const t = nextUnheld(unheldTracks(c.tracks, stationCustodyLinks(c)), s.selection);
   if (!t) return;
   if (s.lens === 'view') s.setLens('picture');
   s.select({ kind: 'track', origin: t.origin, seq: t.seq });
@@ -259,6 +265,7 @@ export function Hud() {
         )}
       </span>
       {/* M2a's `Mesh 46/50 · 1 group out` and M3's authority take their slots here (design §6). */}
+      {f.mesh&&<span className={f.mesh[3]>=30?'attention':'muted'} data-testid="mesh">Mesh {f.mesh[0]}/{f.mesh[1]} · {f.mesh[2]} {f.mesh[2]===1?'group':'groups'} out</span>}
       <FleetBar counts={f} total={session.drones} rate={compact ? `${rateText}: ${rateTitle}` : undefined} />
       {/* Below 1500 px the rate moves into the fleet bar's tooltip (design §3.2); it is still read out. */}
       <span className={compact ? 'message-rate visually-hidden' : 'message-rate'} data-testid="message-rate" title={rateTitle}>

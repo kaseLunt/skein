@@ -1,5 +1,5 @@
 import { holdersOf } from '../scene/holders';
-import { type Frame, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
+import { type Frame, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, stationCustodyLinks } from '../transport/frame';
 
 /** The selected track as the track card shows it, read from the latest engine frame. */
 export interface TrackSnapshot {
@@ -31,8 +31,8 @@ export interface TrackSnapshot {
 const NONE: TrackSnapshot = { found: false, number: 0, e: 0, n: 0, speed: 0, heading: 0, age: 0, cee: 0, cen: 0, cnn: 0, high: false, holders: [], handing: [], holding: 0, slots: 1 };
 
 /**
- * Track (origin, seq) in `frame`, with its custodians from the custody links. The links come from
- * drone state in every lens (plan departure 5): drones that name one vehicle differently can leave a
+ * Track (origin, seq) in `frame`, with its custodians from the station's received heartbeats.
+ * Drones that name one vehicle differently can leave a
  * track of two slots with one custodian, so the card counts them against its slots (T4-HP) and the
  * shortfall shows. The slots are the frame's (`TRACK.slots`): the drones' own rule on the ground
  * station's intent and estimate, so a track in a priority-2 area has two whether or not the operator
@@ -45,7 +45,7 @@ export function trackSnapshot(frame: Frame | null, origin: number, seq: number):
   for (let o = 0; o + TRACK_STRIDE <= t.length; o += TRACK_STRIDE) {
     if (t[o + TRACK.origin] !== origin || t[o + TRACK.seq] !== seq) continue;
     // The one holder rule's partition (`holdersOf`): the custodians, then the drones handing over.
-    const h = holdersOf(frame.links, origin, seq);
+    const h = holdersOf(stationCustodyLinks(frame), origin, seq);
     const ve = t[o + TRACK.ve];
     const vn = t[o + TRACK.vn];
     return {

@@ -162,10 +162,17 @@ impl RadioParams {
             self.drone_gain_dbi
         }
     }
-    /// The SINR of the directed link from → to over `l_db`. In M2a the noise-plus-interference is the
-    /// noise floor; M2b adds the jammers.
+    /// Received signal power for the directed link from → to over `l_db`, dBm.
+    pub fn received_dbm(&self, from: NodeId, to: NodeId, l_db: f64) -> f64 {
+        self.eirp_dbm(from) - l_db + self.gain_dbi(to)
+    }
+    /// The SINR of a directed link at the receiver's noise-plus-interference level, dBm.
+    pub fn sinr_with_ni_db(&self, from: NodeId, to: NodeId, l_db: f64, ni_dbm: f64) -> f64 {
+        self.received_dbm(from, to, l_db) - ni_dbm
+    }
+    /// The quiet-channel SINR, used by the public-terrain planner and the safe range cull.
     pub fn sinr_db(&self, from: NodeId, to: NodeId, l_db: f64) -> f64 {
-        self.eirp_dbm(from) - l_db + self.gain_dbi(to) - self.noise_floor_dbm
+        self.sinr_with_ni_db(from, to, l_db, self.noise_floor_dbm)
     }
     /// The largest loss at which from → to comes up (§3.2's table).
     pub fn l_max_db(&self, from: NodeId, to: NodeId) -> f64 {

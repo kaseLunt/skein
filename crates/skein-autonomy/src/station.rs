@@ -8,13 +8,15 @@
 
 use crate::ledger::PictureLedger;
 use crate::patrol::HEARTBEAT_PERIOD_TICKS;
+use crate::radio::{MeasuredRegion, REGION_CELL_M, RadioState};
 use crate::track::{Perception, Track};
 use serde::{Deserialize, Serialize};
 use skein_model::geom::Vec3;
-use skein_model::mission::MissionIntent;
+use skein_model::mission::{CellGrid, MissionIntent};
 use skein_model::msg::{Dest, GROUND_STATION, Heartbeat, Held, NodeId, OperatorInput, Payload};
 use skein_model::params::TrackingParams;
 use skein_model::radio;
+use skein_model::radio_observation::RadioReport;
 use skein_model::view::{Activity, Outgoing, StationIntents, StationView};
 use std::collections::BTreeMap;
 
@@ -41,6 +43,12 @@ pub enum Contact {
 }
 
 impl FleetEntry {
+    /// A heard drone is deaf when its reported station contact is over 10 s old. Callers use
+    /// this alongside `contact`: a silent drone is already out of contact.
+    pub fn deaf(&self, now: u64, deaf_ticks: u64) -> bool {
+        now.saturating_sub(self.heard_station.unwrap_or(0)) > deaf_ticks
+    }
+
     /// Whether the station hears this drone at `now`: heard while `now - reported_tick` is at most
     /// `contact_ticks`, silent after. It reads only the report's tick, never the drone's link.
     pub fn contact(&self, now: u64, contact_ticks: u64) -> Contact {
@@ -93,11 +101,26 @@ pub struct StationBrain {
     /// The operator view's numbers, last measured positions and trails (M1.5 notes §2.1); no
     /// decision reads it.
     ledger: PictureLedger,
+    radio: Option<RadioState>,
+    fleet_radio: BTreeMap<NodeId, RadioReport>,
+    measured_region: MeasuredRegion,
 }
 
 impl StationBrain {
     pub fn fleet(&self) -> &BTreeMap<NodeId, FleetEntry> {
         &self.fleet
+    }
+
+    pub fn radio_report(&self) -> Option<&RadioReport> {
+        self.radio.as_ref().map(RadioState::report)
+    }
+
+    pub fn fleet_radio(&self, id: NodeId) -> Option<&RadioReport> {
+        self.fleet_radio.get(&id)
+    }
+
+    pub fn measured_region(&self) -> &MeasuredRegion {
+        &self.measured_region
     }
 
     /// The operator picture: the station's fused tracks, in identity order (spec §6.3).
@@ -138,8 +161,26 @@ impl StationBrain {
 
     pub fn decide(&mut self, view: &StationView<'_>, out: &mut StationIntents) {
         self.picture.step_station(view);
+        if let Some(observation) = view.radio_observation {
+            self.radio.get_or_insert_with(RadioState::default).update(
+                view.tick,
+                view.dt,
+                view.radio.noise_floor_dbm,
+                observation,
+                view.inbox,
+            );
+            self.measured_region.prepare(
+                CellGrid::covering(
+                    view.map.terrain.width_m(),
+                    view.map.terrain.depth_m(),
+                    REGION_CELL_M,
+                ),
+                view.tick,
+                view.dt,
+            );
+        }
         for msg in view.inbox {
-            if let Payload::Heartbeat(hb) = &msg.payload
+            if let Some(hb) = msg.payload.heartbeat()
                 && msg.from != GROUND_STATION
                 && self
                     .fleet
@@ -155,6 +196,11 @@ impl StationBrain {
                     heard_station: hb.heard_station,
                 };
                 self.fleet.insert(msg.from, entry);
+                if let Some(report) = msg.payload.radio_report() {
+                    self.fleet_radio.insert(msg.from, report.clone());
+                    self.measured_region
+                        .hear(msg.from, msg.sent_tick, hb.pos, report);
+                }
             }
         }
         self.regroup(view);
@@ -199,7 +245,13 @@ impl StationBrain {
             };
             out.outbox.push(Outgoing {
                 to: Dest::Broadcast,
-                payload: Payload::Heartbeat(hb),
+                payload: match self.radio_report() {
+                    Some(radio) => Payload::RadioHeartbeat {
+                        heartbeat: hb,
+                        radio: radio.clone(),
+                    },
+                    None => Payload::Heartbeat(hb),
+                },
             });
         }
         // Last, and read by nothing above: the operator view's bookkeeping.
@@ -332,6 +384,7 @@ mod tests {
                 mission: &mission,
                 tracking: &tracking,
                 radio: &radio,
+                radio_observation: None,
             };
             s.decide(&view, &mut StationIntents::default());
             s.memo.0.keys().copied().collect::<Vec<_>>()

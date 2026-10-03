@@ -2,8 +2,10 @@ import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { usableInfo } from '../state/queryRule';
+import { useRadio } from '../state/radio';
+import { radioCondition } from './radio';
 import { type Lens, type SkeinState, useStore } from '../state/store';
-import type { DroneInfo, SessionInfo } from '../transport/types';
+import type { DroneInfo, SessionInfo, StationDroneInfo } from '../transport/types';
 import { drapedLoop } from './areaLines';
 import { heightAt } from './coords';
 import { drapeLoopsInto, newOutlineInputs, outlineDue, smoothOutline } from './footprintOutline';
@@ -56,8 +58,11 @@ export function drawsFootprint(lens: Lens): boolean {
  * footprint is shown, and only with a frame at or after the tick it answers for (`usableInfo`; a seek drops it), so the
  * footprint waits for the query asked again rather than trail the drone's old position. Under View as none. Null for none.
  */
-export function footprintAnswer(s: FootprintState): DroneInfo | null {
+type FootprintInfo=Pick<DroneInfo,'id'|'tick'|'pos'|'footprint'>;
+export function footprintAnswer(s: FootprintState,station?:StationDroneInfo|null): FootprintInfo | null {
   const sel = s.selection;
+  if(sel?.kind==='drone'&&s.lens!=='view'&&s.curr?.contact&&radioCondition(sel.id,s.curr.contact,s.curr.radio?.nodes??[])==='silent')
+    return s.showFootprint&&station?.id===sel.id&&station.tick<=s.curr.tick?{id:station.id,tick:station.tick,pos:station.picture_pos,footprint:station.footprint}:null;
   return drawsFootprint(s.lens) && sel?.kind === 'drone' && s.showFootprint && s.droneInfo?.id === sel.id ? usableInfo(s.droneInfo, s.curr) : null;
 }
 
@@ -75,7 +80,10 @@ export function footprintAnswer(s: FootprintState): DroneInfo | null {
 export function Footprint({ session }: { session: SessionInfo }) {
   const cells = useRef<THREE.InstancedMesh>(null);
   const invalidate = useThree((s) => s.invalidate);
-  const info = useStore(footprintAnswer);
+  const station=useRadio((s)=>s.stationDrone);
+  const enabled=useStore((s)=>s.showFootprint),lens=useStore((s)=>s.lens),selected=useStore((s)=>s.selection);
+  const live = useStore(footprintAnswer);
+  const info=useMemo(()=>footprintAnswer(useStore.getState(),station),[station,live,enabled,lens,selected]);
   const res = useMemo(
     () => ({
       quad: new THREE.PlaneGeometry(1, 1).rotateX(-Math.PI / 2),
@@ -88,7 +96,7 @@ export function Footprint({ session }: { session: SessionInfo }) {
       /** The cell set the cells and outline were last built for (`outlineDue`). */
       outlined: newOutlineInputs(),
       /** The answer drawn, and for which session (undefined: none yet). */
-      drawn: undefined as DroneInfo | null | undefined,
+      drawn: undefined as FootprintInfo | null | undefined,
       drawnFor: null as SessionInfo | null,
     }),
     [],
@@ -137,7 +145,7 @@ export function Footprint({ session }: { session: SessionInfo }) {
       sceneStats.footprintBuilds++;
     }
     res.segments = 0;
-    const radius = info ? fieldOfRegardM(session.sensor, info.agl) : 0;
+    const radius = info ? fieldOfRegardM(session.sensor, info.pos.u-ground(info.pos.e,info.pos.n)) : 0;
     if (info && radius > 0) {
       const ring = Array.from({ length: RING_POINTS }, (_, k) => {
         const a = (2 * Math.PI * k) / RING_POINTS;

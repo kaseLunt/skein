@@ -181,7 +181,20 @@ export const SYMBOLS: SymbolSpec[] = [
   // The ring's halo outlines it without hiding the selected symbol inside.
   { name: 'selection', shapes: [shape(circle(13))], attention: [], halo: true, backed: false },
   { name: 'foot', shapes: [shape(circle(FOOT_RADIUS_PX, 12), { fill: 1 })], attention: [], halo: true, backed: true },
+  {name:'jammer-ghost',shapes:[shape(rect(C-6,C-6,C+6,C+6),{dashed:true}),shape([[C,C-10],[C,C+10]],{closed:false})],attention:[],halo:true,backed:false},
+  ...(['silent','degraded'] as const).map((kind)=>({name:`radio-${kind}`,shapes:radioBadge(kind),attention:[],halo:true,backed:false})),
+  ...(['search','custody','handover','idle'] as const).flatMap((state)=>(['silent','degraded'] as const).map((kind)=>{
+    const base=drone(state);return {...base,name:`${base.name}-${kind}`,shapes:[...base.shapes,...radioBadge(kind)]};
+  })),
 ];
+
+function radioBadge(kind:'silent'|'degraded'):Shape[] {
+  return kind==='silent'
+    ? [shape([[26,5],[36,15]],{closed:false}),shape([[26,15],[36,5]],{closed:false})]
+    : [shape([[26,12],[28,7],[30,12],[32,7],[34,12]],{closed:false}),shape([[26,15],[36,15]],{closed:false})];
+}
+
+export function radioDroneCell(state:DroneState,condition:'silent'|'degraded'):number {return cellOf(`drone-${state}-${condition}`);}
 
 /**
  * The box a symbol's ink covers about its anchor, CSS px, y down: every shape and attention mark,

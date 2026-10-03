@@ -8,6 +8,8 @@
 export const LINE_PX = {
   road: 1.5,
   link: 2,
+  radio: 1.5,
+  radioBridge: 3,
   areaOutline: 1.5,
   areaHighOutline: 2,
   /** The exercise boundary and its corner ticks (design §4.4 F15). */

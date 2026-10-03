@@ -5,7 +5,7 @@ import { findTrack } from './linkSegments';
  * Who holds an operator track: one rule for every view of custody (Task 4 review I-1). The map's symbol and its label
  * (`Symbols`), the HUD's custody figure (`hudMath`), the track card (`trackSnapshot`) and the drone it asks about
  * (`queriedDrone`), and the lists (`lists`) all read it here, so no two parts of the display disagree about a track. The
- * links are drone state in every lens (plan departure 5); under View as, the claims the viewed drone knows.
+ * links come from the station's received heartbeats; under View as, the claims the viewed drone knows.
  */
 
 /** The drones whose custody links reach a track, by kind, in link order: its custodians, and the drones handing it over. */

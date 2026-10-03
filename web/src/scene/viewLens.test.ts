@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
-import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
+import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, StationDroneInfo, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
 import { areaSources, stageAreas } from '../ui/intent';
 import { modelOf } from '../ui/ListPanel';
@@ -156,6 +156,15 @@ function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selecti
 }
 
 describe('the View-as frame path reads the drone query and nothing else (D1)', () => {
+  test('a radio label ages the viewed drone\'s actual last station contact', () => {
+    const own = { ...result, view: { ...result.view,
+      radio: { noise_dbm: -88, measured_tick: 100, window_start_tick: 80, jammed: false, neighbors: [] },
+      heard_station: 42, deaf: false,
+    } };
+    const { c } = show('view', own);
+    expect(c.radioNodes[0].heard_station).toBe(42);
+  });
+
   test('no station or truth value reaches the tracks, fleet, links, drones or focus the layers read', () => {
     const { c, f } = show('view', result);
     expect(leaks(c.tracks, c.trackCount * TRACK_STRIDE)).toEqual([]);
@@ -360,6 +369,19 @@ describe("the footprint shows only in the operator's lenses (F19; design §4.6)"
     expect(footprintAnswer(state('picture'))?.footprint).toEqual([777, 778]);
     expect(footprintAnswer(state('truth'))?.footprint).toEqual([777, 778]);
     expect(footprintAnswer(state('view'))).toBeNull();
+  });
+
+  test('a selected silent drone draws only the station footprint, regardless of its poisoned live query', () => {
+    const s = state('picture');
+    s.curr = { ...s.curr!, contact: new Float32Array([2, 1, 2, -1, -1, 0, 1]) };
+    const station = { id: 2, tick: 100, picture_pos: { e: 12, n: 34, u: 56 }, footprint: [1, 2] } as StationDroneInfo;
+    const before = footprintAnswer(s, station);
+    s.droneInfo = poisonedInfo(2, 100);
+    expect(footprintAnswer(s, station)).toEqual(before);
+    expect(before?.pos).toEqual(station.picture_pos);
+    expect(before?.footprint).toEqual([1, 2]);
+    expect(footprintAnswer(s, null)).toBeNull();
+    expect(footprintAnswer({ ...s, lens: 'view' }, station)).toBeNull();
   });
 
   test("nothing for a track or no selection, a hidden footprint, another drone's answer, or one the frame may not draw yet", () => {

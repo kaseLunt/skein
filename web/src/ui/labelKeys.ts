@@ -23,6 +23,8 @@ export const KEY = {
   area: 5 * KEY_SPAN,
   ghost: 6 * KEY_SPAN,
   boundary: 7 * KEY_SPAN,
+  jammer: 8 * KEY_SPAN,
+  interference: 9 * KEY_SPAN,
 } as const;
 
 /** Whether `key` is a label of `kind`. */

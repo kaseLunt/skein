@@ -42,8 +42,8 @@ function linkSet(custody: WideLineStyle, handover: WideLineStyle, keep: LinkFilt
  * as, from the viewed drone where its own navigation puts it to its own track, for each claim of
  * its own it knows. While a custodian hands its slot over (make-before-break), its link stays,
  * dimmer, beside the new custodian's. With a selection, links it does not relate to are drawn at
- * `DIM` with the rest (spec §9 rule 6). In the Picture and Truth lenses the links are drone state
- * (plan departure 5); under View as, the claims the viewed drone knows, from its own query. Reads
+ * `DIM` with the rest (spec §9 rule 6). In the Picture and Truth lenses the links come from received
+ * heartbeats; under View as, the claims the viewed drone knows, from its own query. Reads
  * the display frame (`frameCache`) in place: nothing is copied or allocated per frame.
  */
 export function Links() {

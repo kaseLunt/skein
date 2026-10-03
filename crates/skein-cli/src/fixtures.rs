@@ -324,6 +324,9 @@ fn drone_view() -> DroneView {
             areas: vec![watch_area()],
             high: vec![T],
         },
+        radio: None,
+        deaf: false,
+        heard_station: None,
     }
 }
 

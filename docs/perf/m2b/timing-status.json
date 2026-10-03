@@ -1,0 +1,15 @@
+{
+  "status": "awaiting_quiet_window",
+  "recorded_at": "2026-10-02T17:08:19.115297-07:00",
+  "retry_window_minutes": 25,
+  "accepted_runs": 0,
+  "pending": [
+    "contested WASM mean and source-active mean <=3 ms",
+    "headed Chromium source-active 16x playback",
+    "200-drone native scale report",
+    "500-drone native scale report"
+  ],
+  "reason": "Competing verification jobs and CPU load prevented an accepted timing window. Correctness gates passed.",
+  "retry_log": "timing-attempts.txt",
+  "method": "measurements.md"
+}

@@ -2,6 +2,8 @@ import { useFrame } from '@react-three/fiber';
 import { type Lens, type SkeinState, useStore } from '../state/store';
 import {
   DRONE,
+  CONTACT,
+  CONTACT_STRIDE,
   DRONE_STRIDE,
   FLEET,
   FLEET_STRIDE,
@@ -13,8 +15,9 @@ import {
   alphaAt,
   interpolateInto,
   interpolateTracksInto,
+  stationCustodyLinks,
 } from '../transport/frame';
-import type { DroneViewResult, SessionInfo } from '../transport/types';
+import type { DroneViewResult, RadioNode, SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { type Focus, focus, updateFocus } from './focus';
 import { type ViewLayers, advanceView, clearView, loadView, usableView, viewLayers } from './viewLens';
@@ -45,10 +48,8 @@ export function newFrameCache() {
     lens: 'picture' as Lens,
     viewDrone: null as number | null,
     /**
-     * The drones' own state (activity codes), in id order. Drone state, not station knowledge:
-     * the Picture and Truth lenses take the symbol state from here (plan departure 5). Under View
-     * as it holds the viewed drone's row alone, from its query: its navigation solution and its own
-     * activity.
+     * Activity codes in id order: heartbeat state in Picture and Truth. Under View as it holds
+     * the viewed drone's row alone, from its query: its navigation solution and its own activity.
      */
     drones: new Float32Array(MAX_DRONES * DRONE_STRIDE),
     droneCount: 0,
@@ -82,6 +83,8 @@ export function newFrameCache() {
      * View as, the viewed drone's own (`DroneViewResult.coverage`); null otherwise, and no wash.
      */
     coverage: null as Uint16Array | null,
+    contact: new Float32Array(0) as Float32Array,
+    radioNodes: [] as RadioNode[],
   };
 }
 
@@ -128,7 +131,9 @@ export function updateFrameCache(c: FrameCache, prev: Frame, curr: Frame, t: num
   c.trackCount = interpolateTracksInto(c.tracks, prev.tracks, curr.tracks, t);
   interpolateInto(c.vehicles, prev.vehicles, curr.vehicles, VEHICLE_STRIDE, HEADING_OFFSET, t, VEHICLE.holderOrigin);
   c.vehicleCount = Math.min(MAX_VEHICLES, Math.floor(curr.vehicles.length / VEHICLE_STRIDE));
-  c.links = curr.links;
+  c.links = stationCustodyLinks(curr);
+  c.contact = curr.contact ?? new Float32Array(0);
+  c.radioNodes = curr.radio?.nodes ?? [];
   c.tick = curr.tick;
   c.version++;
 }
@@ -165,6 +170,9 @@ function updateViewFrame(
   c.links = v.linkView;
   c.coverage = v.source ? v.source.coverage : null;
   c.vehicleCount = 0;
+  c.contact = new Float32Array(0);
+  c.radioNodes = [];
+  if (usable?.view.radio) c.radioNodes = [{...usable.view.radio, id: usable.view.id, deaf: usable.view.deaf ?? false, heard_station: usable.view.heard_station ?? null}];
   c.droneCount = 0;
   if (v.fleetCount > 0 && v.id >= 1 && v.id <= MAX_DRONES) {
     const e = v.fleet[FLEET.e];
@@ -227,6 +235,17 @@ export function displayFrame(
     updateViewFrame(c, v, s.viewResult, prev, curr, t, session);
   } else {
     updateFrameCache(c, prev, curr, t, session.terrain);
+    if (curr.contact) {
+      // Every activity drawn in the operator lenses comes from a received heartbeat.
+      c.drones.fill(0);
+      c.droneCount = 0;
+      for (let o = 0; o < curr.contact.length; o += CONTACT_STRIDE) {
+        const id = curr.contact[o + CONTACT.id];
+        if (id < 1 || id > MAX_DRONES) continue;
+        c.drones[(id-1) * DRONE_STRIDE + DRONE.activity] = curr.contact[o + CONTACT.activity];
+        c.droneCount = Math.max(c.droneCount, id);
+      }
+    }
     c.coverage = null;
     if (s.lens !== 'truth') c.vehicleCount = 0;
   }
