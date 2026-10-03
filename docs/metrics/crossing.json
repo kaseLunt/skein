@@ -180,7 +180,7 @@
       "samples": 0,
       "mean": null,
       "p95": null,
-      "max": 0.0,
+      "max": null,
       "edges": [
         5.0,
         10.0,
