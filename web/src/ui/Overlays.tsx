@@ -5,7 +5,7 @@ import type { LoadStage } from '../transport/types';
 import { MARK_INK } from './EventStrip';
 import { shortcuts } from './keys';
 import { clearOfFurniture, watchChrome } from './layout';
-import { type Mark, MARK_NAMES } from './timelineMath';
+import { LANES, LANE_NAMES, type Mark, MARK_NAMES, laneBox, stripHeightPx } from './timelineMath';
 
 /** How far below a piece of the furniture a notice that would meet it stands, px: as View as's legend stands below the lens bar. */
 const NOTICE_STEP_PX = 12;
@@ -95,8 +95,9 @@ function keyName(key: string): string {
 
 /**
  * The keys list as a modal dialog: focus moves into it when it opens, Tab stays inside it, and
- * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, a
- * legend of the timeline's marks in their strip colours (C6).
+ * focus goes back where it was when it closes (by `?`, Esc or the Close button). Under the keys, the
+ * timeline's lanes named top to bottom (notes §4.1), then a legend of its marks in their strip colours (C6), a lost
+ * track's drop as the strip's square.
  */
 function KeysDialog() {
   const dialog = useRef<HTMLDivElement>(null);
@@ -139,14 +140,25 @@ function KeysDialog() {
           </div>
         ))}
       </dl>
+      <h3>Timeline lanes, top to bottom</h3>
+      <ol className="lanes-legend" data-testid="lanes-legend">
+        {LANES.map((l) => (
+          <li key={l}>{LANE_NAMES[l]}</li>
+        ))}
+      </ol>
       <h3>Timeline marks</h3>
       <ul className="marks-legend" data-testid="marks-legend">
-        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => (
-          <li key={m}>
-            <span className="swatch" style={{ background: MARK_INK[m] }} aria-hidden="true" />
-            {MARK_NAMES[m]}
-          </li>
-        ))}
+        {(Object.keys(MARK_NAMES) as Mark[]).map((m) => {
+          // A mark with a width of its own (the lost track's square) shows at the strip's size; the lines as a swatch.
+          const box = laneBox(m, LANES.length, stripHeightPx(LANES.length));
+          const size = box.width === null ? {} : { width: box.width, height: box.height };
+          return (
+            <li key={m}>
+              <span className="swatch" style={{ background: MARK_INK[m], ...size }} aria-hidden="true" />
+              {MARK_NAMES[m]}
+            </li>
+          );
+        })}
       </ul>
       <p className="muted">? or Esc closes this list</p>
     </div>

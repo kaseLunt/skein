@@ -14,7 +14,7 @@ import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
-import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
+import { LANE_NAMES, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
@@ -234,8 +234,9 @@ test('loads the test world, renders and simulates without errors', async ({ page
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
   // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
-  // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
-  // in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
+  // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons and seven hovers: 14.9–15.6 s alone over three
+  // runs, under that figure, which stays the budget's. The larger canvas and the context ring make every Valley Watch frame
+  // costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -265,6 +266,59 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12 in custody · evaluator$/);
   await page.keyboard.press('1');
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
+  // The strip's three lanes (F32) at 720 px tall, the shortest window that keeps them (C10; the laptop's strip test folds
+  // them at 630): Tracks, Custody and Orders, 8 px each and 2 px apart, 28 px, and the slider 2 px under them.
+  const lanesCanvas = page.getByTestId('event-strip');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  const stripBox = (await page.locator('.event-strip').boundingBox())!;
+  const sliderBox = (await page.getByRole('slider', { name: 'Simulation time' }).boundingBox())!;
+  expect([(await lanesCanvas.boundingBox())!.height, stripBox.height, sliderBox.y - (stripBox.y + stripBox.height)]).toEqual([28, 28, 2]);
+  const log = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    return { events: s.events as SimEvent[], duration: s.session!.durationTicks, hz: s.session!.tickHz };
+  });
+  const markedEvents = log.events.filter((e) => markOf(e) !== null);
+  // Each mark's button stands over its tick's first mark in that mark's lane, so its focus ring rings the mark.
+  const buttons = await page
+    .getByRole('toolbar', { name: 'Events' })
+    .getByRole('button')
+    .evaluateAll((els) => els.map((el) => ({ tick: Number((el as HTMLElement).dataset.tick), top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
+  const laneOfTick = (tick: number) => laneBox(markOf(markedEvents.find((e) => e.tick === tick)!)!, 3, 28);
+  expect(buttons.map((b) => [b.tick, b.top, b.height])).toEqual(buttons.map((b) => [b.tick, laneOfTick(b.tick).top, laneOfTick(b.tick).height]));
+  // The premise: buttons in the Tracks and the Custody lanes both.
+  expect(new Set(buttons.map((b) => laneAt(b.top + b.height / 2, 3, 28)))).toEqual(new Set(['tracks', 'custody']));
+  // Hovering a lane where it holds no mark names the lane in the notice line (design §4.3): the first tick past the first
+  // mark with no mark within 8 px in any lane, the Orders lane 24 px down the strip.
+  const xs = markedEvents.map((e) => stripX(e.tick, log.duration, stripBox.width, THUMB_PX));
+  let clear = markedEvents[0].tick + 1;
+  while (xs.some((x) => Math.abs(x - stripX(clear, log.duration, stripBox.width, THUMB_PX)) <= 8)) clear++;
+  const clearX = stripBox.x + stripX(clear, log.duration, stripBox.width, THUMB_PX);
+  const laneTip = page.getByRole('tooltip');
+  await page.mouse.move(clearX, stripBox.y + 24);
+  await expect(laneTip).toHaveText('Orders lane: operator inputs the station applied');
+  // In the notice line, under the slider; nothing to click, so no pointer.
+  const [laneTipBox, noteBox] = [(await laneTip.boundingBox())!, (await page.getByTestId('jump-notice').boundingBox())!];
+  expect(Math.abs(laneTipBox.y - noteBox.y)).toBeLessThanOrEqual(0.5);
+  await expect(page.locator('.event-strip')).not.toHaveClass(/over-mark/);
+  // The other lanes by name at the same tick, top to bottom; the 2 px gap between two lanes names none.
+  await page.mouse.move(clearX, stripBox.y + 4);
+  await expect(laneTip).toHaveText(LANE_NAMES.tracks);
+  await page.mouse.move(clearX, stripBox.y + 14);
+  await expect(laneTip).toHaveText(LANE_NAMES.custody);
+  await page.mouse.move(clearX, stripBox.y + 9);
+  await expect(laneTip).toHaveCount(0);
+  // A hover takes only its own lane's marks: over a confirmation alone at its tick (no other mark within 8 px), the
+  // Orders lane is still named, and the Tracks lane names the confirmation.
+  const lone = markedEvents.find((e, i) => 'TrackConfirmed' in e.kind && xs.every((x, j) => j === i || Math.abs(x - xs[i]) > 8))!;
+  expect(lone, 'premise: a confirmation with no other mark within 8 px').toBeDefined();
+  const loneX = stripBox.x + stripX(lone.tick, log.duration, stripBox.width, THUMB_PX);
+  await page.mouse.move(loneX, stripBox.y + 24);
+  await expect(laneTip).toHaveText(LANE_NAMES.orders);
+  await page.mouse.move(loneX, stripBox.y + 4);
+  await expect(laneTip).toHaveText(new RegExp(`^${formatClock(lone.tick, log.hz).replace('+', '\\+')} · \\S+ confirmed$`));
+  await expect(page.locator('.event-strip')).toHaveClass(/over-mark/);
+  await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
+  await expect(laneTip).toHaveCount(0);
   // Next event: from 3 s before a track's first detection, the next mark is no later than it.
   const detection = await page.evaluate(() => {
     const e = window.__skeinStore.getState().events.find((x) => x.tick > 100 && 'TrackConfirmed' in x.kind);
@@ -278,6 +332,9 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     return { stage: await box('stage'), strip: await box('event-strip'), slider, note: await box('jump-notice') };
   };
   const before = await boxes();
+  // Behind the head, its mark stands on the slider, under the lanes (`--lanes-h`).
+  await expect(page.getByTestId('head-mark')).toBeVisible();
+  expect((await page.getByTestId('head-mark').boundingBox())!.y).toBe(before.slider.y);
   // Held (`holdNotices`), so the boxes after are measured with the notice showing, and a notice the
   // jump put over the stage would still be there to count, on a machine of any pace.
   const release = await holdNotices(page);
@@ -327,9 +384,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
   // About 11.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): the tip checked at both ends of the strip after a seek to 1,800. The larger canvas and the
-  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 11.4 s
-  // × 5.5 × 1.6 = 101 s.
+  // timing, pre-flight M4): the tip checked at both ends of the strip after a seek to 1,800. Re-timed with each mark
+  // hovered in its lane (M1.5c Task 10): 6.4–6.7 s alone over three runs, under that figure, which stays the budget's. The
+  // larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5×
+  // slower on CI, so 11.4 s × 5.5 × 1.6 = 101 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(11_400 * 5.5 * 1.6))));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -356,17 +414,25 @@ test("the strip's hover tip and the jump notice never show together in their sha
     return { left: words.left, right: words.right, events: s.events, duration: s.session!.durationTicks };
   });
   const middle = (seen.left + seen.right) / 2;
-  const xs = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX));
+  // Each mark where the strip draws it: along the strip as the thumb stands for its tick, and down it in its lane (F32).
+  const lanes = Number(await page.getByTestId('event-strip').getAttribute('data-lanes'));
+  const laneY = (e: SimEvent) => {
+    const box = laneBox(markOf(e)!, lanes, stripHeightPx(lanes));
+    return strip.y + box.top + box.height / 2;
+  };
+  const marks = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => ({ x: strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX), y: laneY(e as SimEvent) }));
+  const xs = marks.map((m) => m.x);
   expect(xs.length, 'marks on the strip').toBeGreaterThan(0);
-  const x = xs.reduce((best, m) => (Math.abs(m - middle) < Math.abs(best - middle) ? m : best));
+  const mid = marks.reduce((best, m) => (Math.abs(m.x - middle) < Math.abs(best.x - middle) ? m : best));
+  const x = mid.x;
   const tip = page.getByRole('tooltip');
   /**
-   * Hovers the mark at `markX` and reads the tip: where it stands on the strip, px from its left, and the timeline's
-   * other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so only standing on
-   * the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
+   * Hovers the mark at `markX`, in its lane at `markY`, and reads the tip: where it stands on the strip, px from its left,
+   * and the timeline's other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so
+   * only standing on the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
    */
-  const tipAt = async (markX: number) => {
-    await page.mouse.move(markX, strip.y + strip.height / 2);
+  const tipAt = async (markX: number, markY: number) => {
+    await page.mouse.move(markX, markY);
     await expect(tip).toBeVisible();
     return page.evaluate(() => {
       const t = document.querySelector('[role="tooltip"]')!.getBoundingClientRect();
@@ -380,7 +446,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
       return { left: t.left - s.left, right: t.right - s.left, width: t.width, strip: s.width, meets };
     });
   };
-  const middleTip = await tipAt(x);
+  const middleTip = await tipAt(x, mid.y);
   // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
   await expect(tip).toHaveText(/^T\+\d\d:\d\d · /);
   await expect(note).toHaveText(said);
@@ -394,7 +460,8 @@ test("the strip's hover tip and the jump notice never show together in their sha
   await expect(note).toBeVisible();
   await expect(note).toHaveText(said);
   // The leftmost mark: the tip is held in at the strip's left end, clear of the event buttons.
-  const first = await tipAt(Math.min(...xs));
+  const leftmost = marks.reduce((best, m) => (m.x < best.x ? m : best));
+  const first = await tipAt(leftmost.x, leftmost.y);
   expect(first.meets).toEqual([]);
   expect(Math.abs(first.left)).toBeLessThanOrEqual(1);
   // The rightmost: the log reaches only T+03:00 here, so a mark of the run's last tick is added to it. The tip is held in
@@ -406,7 +473,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
     const end = s.getState().session!.durationTicks;
     s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }] });
   });
-  const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX));
+  const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX), laneY({ tick: seen.duration, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }));
   // Named by its station number (F38).
   await expect(tip).toHaveText(/ · T099 confirmed$/);
   expect(last.meets).toEqual([]);
@@ -415,9 +482,10 @@ test("the strip's hover tip and the jump notice never show together in their sha
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
   // About 18.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. The larger canvas and the
-  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 18.4 s
-  // × 5.5 × 1.6 = 162 s.
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. Re-timed with M1.5c Task 10's
+  // transition frame and the mark's pixels: 16.2–17.4 s alone over three runs, under that figure, which stays the
+  // budget's. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software
+  // run ~5.5× slower on CI, so 18.4 s × 5.5 × 1.6 = 162 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(18_400 * 5.5 * 1.6))));
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -450,15 +518,40 @@ test('the event strip neither re-renders nor redraws its marks on frames without
   expect(await renders()).toBe(rendersBefore);
   expect(await draws()).toBe(drawsBefore);
   expect(await band.getAttribute('data-horizon')).not.toBe(bandBefore);
-  // A frame with a new event renders and draws once more: that mark.
+  // A frame whose one new event is a transition, no mark: the log changed, so the strip renders once more, and it draws
+  // nothing (the transitions arrive far more often than marks, and each would otherwise run a pass over nothing).
   await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const event = { tick: c.tick + 1, kind: { CustodyMet: { track: { origin: 99, seq: 99 }, number: 99 } } };
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
+  });
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+  expect(await draws()).toBe(drawsBefore);
+  // A frame with a new mark renders and draws once more: that mark, in the Tracks lane alone (F32).
+  const confirmed = await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } };
     s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
+    return { tick: c.tick + 1, duration: s.session!.durationTicks };
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
-  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 2));
+  // The canvas rows holding the confirmation's yellow within 3 device px of its tick: the Tracks lane's 8 px, and no more.
+  const inked = await strip.evaluate((el, { tick, duration, thumb, yellow }) => {
+    const c = el as HTMLCanvasElement;
+    const dpr = window.devicePixelRatio || 1;
+    const x = Math.round(thumb * dpr / 2 + Math.min(1, tick / duration) * (c.width - thumb * dpr));
+    const px = c.getContext('2d')!.getImageData(x - 3, 0, 7, c.height).data;
+    const rows: number[] = [];
+    for (let y = 0; y < c.height; y++) for (let i = 0; i < 7; i++) {
+      const k = (y * 7 + i) * 4;
+      if (px[k] === yellow[0] && px[k + 1] === yellow[1] && px[k + 2] === yellow[2] && px[k + 3] === 255 && rows[rows.length - 1] !== y) rows.push(y);
+    }
+    return { rows, dpr };
+  }, { ...confirmed, thumb: THUMB_PX, yellow: [0xe8, 0xc5, 0x47] });
+  expect(inked.rows).toEqual(Array.from({ length: Math.round(8 * inked.dpr) }, (_, y) => y));
 });
 
 test('the branch notice shows on the notice line only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
@@ -3348,8 +3441,9 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
 
 test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
-  // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks; frames
-  // drawn in software run ~5.5× slower on CI, so 10.3 s × 5.5 × 1.6 = 91 s.
+  // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
+  // Re-timed with the event strip's fold and its three lanes again (M1.5c Task 10): 9.8–10.2 s over three runs, under that
+  // figure. Frames drawn in software run ~5.5× slower on CI, so 10.3 s × 5.5 × 1.6 = 91 s.
   test.setTimeout(onCi(ciTimeout(10_300)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
@@ -3428,6 +3522,19 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     });
   const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
+  // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
+  // slider and the notice line in it, still fits its 56 px.
+  const lanesCanvas = page.getByTestId('event-strip');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '1');
+  await expect(lanesCanvas).toHaveAttribute('data-draws', /^[1-9]\d*$/);
+  const band = () =>
+    page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [timeline, strip, note] = [box('.timeline'), box('[data-testid="event-strip"]'), box('[data-testid="jump-notice"]')];
+      return { timeline: timeline.height, strip: strip.height, inside: strip.top >= timeline.top && note.bottom <= timeline.bottom };
+    });
+  expect(await band()).toEqual({ timeline: 56, strip: 12, inside: true });
+  const foldedDraws = Number(await lanesCanvas.getAttribute('data-draws'));
   await expect(dtgShown).toBeVisible();
   const short = await fit();
   expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
@@ -3435,8 +3542,13 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('keys')).toHaveCount(0);
-  // The laptop's taller screen: the same strip, as the width alone decides it.
+  // The laptop's taller screen: the same strip, as the width alone decides it. The event strip's three lanes come back, its
+  // marks redrawn in them though its width is the same: the canvas 28 px tall, its pixels too.
   await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  await expect.poll(async () => Number(await lanesCanvas.getAttribute('data-draws'))).toBeGreaterThan(foldedDraws);
+  expect(await band()).toEqual({ timeline: 72, strip: 28, inside: true });
+  expect(await lanesCanvas.evaluate((c) => (c as HTMLCanvasElement).height === Math.round(28 * (window.devicePixelRatio || 1)))).toBe(true);
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(dtgShown).toBeVisible();
   const tall = await fit();

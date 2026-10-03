@@ -21,11 +21,11 @@ export const COLORS = {
   attention: '#f0902a',
   /** A track dropped: the only red, on the stage and the timeline. */
   alert: '#ff5d3a',
-  /** The selection ring, the selected label and operator inputs on the timeline. */
+  /** The selection ring and the selected label. */
   selection: '#ffffff',
   /** Controls that send nothing, and focus rings: a list row's hover ring on the map (R8). */
   control: '#aab3bd',
-  /** Mission areas and the operator's watch areas: intent, not an affiliation. */
+  /** Mission areas, the operator's watch areas and the timeline's Orders lane: intent, not an affiliation. */
   intent: '#a8c4e0',
   /** Roads: structure, below every symbol. */
   road: '#6e7681',
@@ -39,7 +39,7 @@ export const COLORS = {
   edge: '#243140',
   /**
    * The exercise boundary (design §4.4 F15): the muted ink (`--muted`, at 1472H's 6:1 for text, ruling 7), a structure that
-   * is present: 4.01:1 on lit terrain, still a quiet 2 px line.
+   * is present: 4.01:1 on lit terrain, still a quiet 2 px line. On the timeline, a likely duplicate's drop: no track lost.
    */
   boundary: '#95a4b3',
   /** Terrain in shadow and in full light: the map sits below every symbol in luminance. */
