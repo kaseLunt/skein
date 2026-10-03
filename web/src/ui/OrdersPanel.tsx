@@ -155,9 +155,10 @@ export function OrdersPanel() {
 }
 
 /**
- * An order's card (design §4.10; notes §4.1): its title and Go to; its state's chip, `REFUSED` outlined in the attention ink
- * and every other state a filled neutral chip on the raised ground, with the states before it in muted words beside it; then
- * the refusal's words, or what ended it. One sent after the tick shown reads `AHEAD`, muted with its card.
+ * An order's card (design §4.10; notes §4.1): its title and Go to, named for where it goes (`target`: after a merge, the
+ * survivor); its state's chip, `REFUSED` outlined in the attention ink and every other state a filled neutral chip on the
+ * raised ground, with the states before it in muted words beside it; then the refusal's words, what ended it, or the merge it
+ * followed. One sent after the tick shown reads `AHEAD`, muted with its card.
  */
 export function OrderCardView({ c }: { c: OrderCard }) {
   const tone = !c.ahead && c.state === 'refused' ? 'chip attention' : 'chip neutral filled';
@@ -166,7 +167,7 @@ export function OrderCardView({ c }: { c: OrderCard }) {
       <div className="line1">
         <span className="order-title">{c.title}</span>
         <span className="spacer" />
-        <button type="button" className="icon-button quiet" aria-label={`Go to ${c.title}`} title="Go to" disabled={c.go === null} onClick={() => c.go && goTo(c.go)}>
+        <button type="button" className="icon-button quiet" aria-label={`Go to ${c.target}`} title={`Go to ${c.target}`} disabled={c.go === null} onClick={() => c.go && goTo(c.go)}>
           <CenterOnIcon />
         </button>
       </div>

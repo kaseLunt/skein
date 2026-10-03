@@ -1232,8 +1232,9 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await page.keyboard.press('3');
   await expect.poll(() => newest.locator('.order-title').textContent()).toBe(`High priority · ${ownName(track)}`);
   expect(await words()).not.toMatch(/\bT\d{3}\b/);
-  // Its Go to returns to the operator picture first, as every Go to under View as does, and selects the track (`goTo`).
-  await newest.getByRole('button', { name: `Go to High priority · ${ownName(track)}` }).click();
+  // Its Go to, named for the track by its identity here, returns to the operator picture first, as every Go to under View as
+  // does, and selects the track (`goTo`).
+  await newest.getByRole('button', { name: `Go to ${ownName(track)}`, exact: true }).click();
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
   expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('track');
   await expect.poll(() => newest.locator('.order-title').textContent()).toBe(named);
@@ -1244,9 +1245,10 @@ test('an operator draws a watch area and sets a track to high priority, each pen
 test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason in the operator's words and does not stay pending", async ({
   page,
 }) => {
-  // About 1.2 s here at its slowest of three runs on one worker (M1.5c Task 9: 1.0, 1.2 and 1.1 s; 0.9 s before the Orders
-  // checks): the load, the drawing refused, the inputs refused, their order cards, and two branches. Under the 60 s floor.
-  test.setTimeout(onCi(ciTimeout(1_200)));
+  // About 1.8 s here in one run on one worker (M1.5c Task 9's fix round, with another lane's browser suite on the machine;
+  // 1.0 to 1.2 s on a quiet one before the fix round's focus checks, 0.9 s before the Orders checks): the load, the drawing
+  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(1_800)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());

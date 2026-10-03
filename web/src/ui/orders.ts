@@ -1,6 +1,6 @@
 import { boxOf } from '../scene/flight';
 import type { SkeinState } from '../state/store';
-import type { OperatorInput, SimEvent } from '../transport/types';
+import type { OperatorInput, SimEvent, TrackId } from '../transport/types';
 import type { AlertGo } from './alerts';
 import { formatClock } from './format';
 import { sameInput } from './intent';
@@ -41,38 +41,46 @@ export interface OrderCard {
   /** Sent after the tick shown (after a seek back): muted, `AHEAD`. */
   ahead: boolean;
   go: AlertGo | null;
+  /** What its Go to goes to, as the lens names it (its name and tooltip): the area, or the track its high priority is on now. */
+  target: string;
 }
 
 /** Where a high-priority order's flag is by the tick shown: on which number, the merge it followed, and what ended it. */
 interface HighPriority {
   number: number;
+  /** The identity it is on now, followed through renames and merges (the name under View as). */
+  id: TrackId;
   /** The last merge it followed into a survivor, in the lens's names; null for none. */
   merged: string | null;
   end: { at: number; why: string } | null;
 }
 
 /**
- * High priority set on number `number` by the log's event `from`, as of `tick` (design §4.10), as the engine carries it
- * (`follow_picture`): it follows its track through a merge into the survivor's number (a merge keeps the smaller number and
- * retires the other, the ledger's rule), and ends when that track's high priority is cleared or the track drops. In one tick
- * the station applies its inputs first and its picture changes after, so the log is read from the event after `from`, in its
- * order. The survivor is named as the lens names it (`lensName`: by number, or under View as, `own`, by its identity).
+ * High priority set on number `number` (identity `track`) by the log's event `from`, as of `tick` (design §4.10), as the
+ * engine carries it (`follow_picture`): it follows its track through renames, and through a merge into the survivor's number
+ * (a merge keeps the smaller number and retires the other, the ledger's rule), and ends when that track's high priority is
+ * cleared or the track drops. In one tick the station applies its inputs first and its picture changes after, so the log is
+ * read from the event after `from`, in its order. The survivor is named as the lens names it (`lensName`: by number, or
+ * under View as, `own`, by its identity).
  */
-function highOf(events: SimEvent[], index: NumberIndex, number: number, from: number, tick: number, hz: number, own: boolean): HighPriority {
-  let n = number;
+function highOf(events: SimEvent[], index: NumberIndex, number: number, track: TrackId, from: number, tick: number, hz: number, own: boolean): HighPriority {
+  let [n, id] = [number, track];
   let merged: string | null = null;
   for (let j = from + 1; j < events.length && events[j].tick <= tick; j++) {
     const { tick: at, kind: k } = events[j];
-    if ('TrackRenamed' in k && k.TrackRenamed.retired === n) {
-      n = k.TrackRenamed.number;
-      merged = `its track merged into ${lensName(own)(k.TrackRenamed.new, n)} at ${formatClock(at, hz)}`;
+    if ('TrackRenamed' in k) {
+      const r = k.TrackRenamed;
+      if (r.retired === n) {
+        [n, id] = [r.number, r.new];
+        merged = `its track merged into ${lensName(own)(id, n)} at ${formatClock(at, hz)}`;
+      } else if (r.old.origin === id.origin && r.old.seq === id.seq) id = r.new;
     } else if ('TrackDropped' in k && k.TrackDropped.number === n) {
-      return { number: n, merged, end: { at, why: `its track dropped at ${formatClock(at, hz)}` } };
+      return { number: n, id, merged, end: { at, why: `its track dropped at ${formatClock(at, hz)}` } };
     } else if ('OperatorInput' in k && 'SetTrackPriority' in k.OperatorInput && !k.OperatorInput.SetTrackPriority.high && index.at(k.OperatorInput.SetTrackPriority.track, at) === n) {
-      return { number: n, merged, end: { at, why: `high priority cleared at ${formatClock(at, hz)}` } };
+      return { number: n, id, merged, end: { at, why: `high priority cleared at ${formatClock(at, hz)}` } };
     }
   }
-  return { number: n, merged, end: null };
+  return { number: n, id, merged, end: null };
 }
 
 function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: number, hz: number, own: boolean): OrderCard {
@@ -95,16 +103,18 @@ function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: nu
     const number = index.at(track, o.tick ?? o.sent);
     name = lensName(own)(track, number);
     title = `${set ? 'High priority' : 'Clear high priority'} · ${name}`;
-    if (set && number !== null && appliedAt !== null) high = highOf(events, index, number, at, tick, hz, own);
+    if (set && number !== null && appliedAt !== null) high = highOf(events, index, number, track, at, tick, hz, own);
     // Its Go to: the track its high priority is on now, a merge's survivor included.
     const goes = high?.number ?? number;
     go = goes === null ? null : { kind: 'number', number: goes };
   }
+  // What the Go to goes to, as the lens names it: the track its high priority is on now, else the track or area it names.
+  const target = high !== null ? lensName(own)(high.id, high.number) : (name ?? title);
   const end = high?.end ?? null;
   const state: OrderState = o.refused !== null ? 'refused' : end !== null ? 'ended' : appliedAt !== null ? 'at-station' : 'sent';
   const past = [state !== 'sent' ? `sent ${formatClock(o.sent, hz)}` : '', state === 'ended' ? `at station ${formatClock(appliedAt!, hz)}` : ''].filter((x) => x !== '').join(' · ');
   const detail = o.refused !== null ? refusalText(o.refused, name) : (end?.why ?? high?.merged ?? null);
-  return { id: o.id, title, state, past, detail, ahead: o.sent > tick, go };
+  return { id: o.id, title, state, past, detail, ahead: o.sent > tick, go, target };
 }
 
 /**

@@ -24,6 +24,7 @@ test('one card per input, newest first: SENT until the station applies it, then 
     ['Watch area · Ridge watch · P1', 'at-station', 'sent T+00:10', false],
   ]);
   expect(cards[1].go).toEqual({ kind: 'box', e0: 100, n0: 100, e1: 300, n1: 400 });
+  expect(cards.map((c) => c.target)).toEqual(['T039', 'Watch area · Ridge watch · P1']);
   expect(inProgress(cards)).toBe(1);
 });
 
@@ -71,23 +72,26 @@ test("a merge carries high priority to its survivor, as the engine does: the car
   const set = [order(1, high(true), 200, 201)];
   const at = (events: SimEvent[], tick: number, own = false) => {
     const c = orderCards(set, events, tick, 10, own)[0];
-    return { title: c.title, state: c.state, detail: c.detail, go: c.go };
+    return { title: c.title, state: c.state, detail: c.detail, go: c.go, target: c.target };
   };
   // Before the merge, T041 itself.
-  expect(at(log, 399)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: null, go: { kind: 'number', number: 41 } });
-  // After it: still at the station; the card says where its track went and its Go to goes there.
-  expect(at(log, 420)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: 'its track merged into T038 at T+00:40', go: { kind: 'number', number: 38 } });
+  expect(at(log, 399)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: null, go: { kind: 'number', number: 41 }, target: 'T041' });
+  // After it: still at the station; the card says where its track went, and its Go to goes there and is named for it (the
+  // title keeps the order as sent).
+  expect(at(log, 420)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: 'its track merged into T038 at T+00:40', go: { kind: 'number', number: 38 }, target: 'T038' });
   // Under View as, the survivor by its identity.
-  expect(at(log, 420, true)).toEqual({ title: 'High priority · D12·#3', state: 'at-station', detail: 'its track merged into D7·#2 at T+00:40', go: { kind: 'number', number: 38 } });
+  expect(at(log, 420, true)).toEqual({ title: 'High priority · D12·#3', state: 'at-station', detail: 'its track merged into D7·#2 at T+00:40', go: { kind: 'number', number: 38 }, target: 'D7·#2' });
   // The survivor's clear ends it, by its own identity's number.
   const cleared = applied(450, { SetTrackPriority: { track: { origin: 7, seq: 2 }, high: false } });
-  expect(at([...log, cleared], 500)).toEqual({ title: 'High priority · T041', state: 'ended', detail: 'high priority cleared at T+00:45', go: { kind: 'number', number: 38 } });
+  expect(at([...log, cleared], 500)).toEqual({ title: 'High priority · T041', state: 'ended', detail: 'high priority cleared at T+00:45', go: { kind: 'number', number: 38 }, target: 'T038' });
   expect(orderCards(set, [...log, cleared], 500, 10)[0].past).toBe('sent T+00:20 · at station T+00:20');
   // So does the survivor's drop.
   expect(at([...log, dropOf(450, 7, 2, 38)], 500)).toMatchObject({ state: 'ended', detail: 'its track dropped at T+00:45' });
   // Our track the survivor (its number the smaller): the other number retires and ours goes on, nothing to say.
   const absorbed: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 7, seq: 2 }, new: { origin: 12, seq: 3 }, number: 39, retired: 40 } } };
-  expect(at([confirmed, applied(201, high(true)), absorbed], 500)).toEqual({ title: 'High priority · T039', state: 'at-station', detail: null, go: { kind: 'number', number: 39 } });
+  expect(at([confirmed, applied(201, high(true)), absorbed], 500)).toEqual({ title: 'High priority · T039', state: 'at-station', detail: null, go: { kind: 'number', number: 39 }, target: 'T039' });
+  // Under View as its Go to names the identity it holds now: (12.3), which took the other's place, is its own still.
+  expect(at([confirmed, applied(201, high(true)), absorbed], 500, true).target).toBe('D12·#3');
 });
 
 test('in one tick the station applies inputs first, then its picture changes: a merge or a drop logged after the order, on its tick, follows or ends it', () => {
@@ -102,7 +106,8 @@ test('a rename that merges nothing keeps the number: its drop or a clear sent on
   const renamed: SimEvent = { tick: 300, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 3, seq: 1 }, number: 39, retired: null } } };
   const set = [order(1, high(true), 200, 201)];
   const log = [confirmed, applied(201, high(true)), renamed];
-  expect(orderCards(set, log, 500, 10)[0]).toMatchObject({ state: 'at-station', detail: null, go: { kind: 'number', number: 39 } });
+  expect(orderCards(set, log, 500, 10)[0]).toMatchObject({ state: 'at-station', detail: null, go: { kind: 'number', number: 39 }, target: 'T039' });
+  expect(orderCards(set, log, 500, 10, true)[0]).toMatchObject({ title: 'High priority · D12·#3', target: 'D3·#1' });
   expect(orderCards(set, [...log, dropOf(450, 3, 1, 39)], 500, 10)[0]).toMatchObject({ state: 'ended', detail: 'its track dropped at T+00:45' });
   const cleared = applied(450, { SetTrackPriority: { track: { origin: 3, seq: 1 }, high: false } });
   expect(orderCards(set, [...log, cleared], 500, 10)[0]).toMatchObject({ state: 'ended', detail: 'high priority cleared at T+00:45' });
@@ -147,7 +152,7 @@ test('an order applied at a tick after the one shown is not at the station yet; 
 
 test('the chips name each state (F30): REFUSED outlined in the attention ink, every other state and AHEAD a filled neutral chip', () => {
   expect(ORDER_CHIP).toEqual({ sent: 'SENT', 'at-station': 'AT STATION', refused: 'REFUSED', ended: 'ENDED' });
-  const card = (patch: Partial<OrderCard>): OrderCard => ({ id: 1, title: 'Watch area · Ridge watch · P1', state: 'sent', past: '', detail: null, ahead: false, go: null, ...patch });
+  const card = (patch: Partial<OrderCard>): OrderCard => ({ id: 1, title: 'Watch area · Ridge watch · P1', state: 'sent', past: '', detail: null, ahead: false, go: null, target: 'Watch area · Ridge watch · P1', ...patch });
   const chip = (c: OrderCard) => {
     const m = /<span class="([^"]*)" data-testid="order-chip">([^<]*)<\/span>/.exec(renderToStaticMarkup(createElement(OrderCardView, { c })));
     return m ? [m[2], m[1]] : null;
@@ -165,7 +170,7 @@ test('the chips name each state (F30): REFUSED outlined in the attention ink, ev
   const refused = renderToStaticMarkup(createElement(OrderCardView, { c: card({ state: 'refused', past: 'sent T+00:10', detail: 'the outline needs at least 3 points, found 2' }) }));
   expect(refused).toContain('<span class="past muted">sent T+00:10</span>');
   expect(refused).toContain('<div class="detail">the outline needs at least 3 points, found 2</div>');
-  expect(refused).toMatch(/<button type="button" class="icon-button quiet" aria-label="Go to Watch area · Ridge watch · P1" title="Go to" disabled="">/);
+  expect(refused).toMatch(/<button type="button" class="icon-button quiet" aria-label="Go to Watch area · Ridge watch · P1" title="Go to Watch area · Ridge watch · P1" disabled="">/);
 });
 
 test('under View as a card names no station number on screen, its Go to\'s name and tooltip included (the Lenses constraint)', () => {
@@ -175,10 +180,12 @@ test('under View as a card names no station number on screen, its Go to\'s name 
   const events = [survivor, confirmed, applied(201, high(true)), merged];
   const markup = (own: boolean) => orderCards(orders, events, 500, 10, own).map((c) => renderToStaticMarkup(createElement(OrderCardView, { c }))).join('');
   expect(markup(true)).not.toMatch(/\bT\d{3}\b/);
-  expect(markup(true)).toContain('aria-label="Go to High priority · D12·#3"');
+  expect(markup(true)).toContain('aria-label="Go to D7·#2" title="Go to D7·#2"');
+  expect(markup(true)).toContain('aria-label="Go to D12·#3" title="Go to D12·#3"');
   // The positive control: in the picture the same cards name the number, in the words and in the Go to's name.
   expect(markup(false).match(/\bT\d{3}\b/g)?.length).toBeGreaterThan(3);
-  expect(markup(false)).toContain('aria-label="Go to High priority · T039"');
+  expect(markup(false)).toContain('aria-label="Go to T038" title="Go to T038"');
+  expect(markup(false)).toContain('aria-label="Go to T039" title="Go to T039"');
 });
 
 test("the panel's reading: the store's orders at the landed tick, in the lens's names, and the count in progress; nothing without orders", () => {
