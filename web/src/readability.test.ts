@@ -672,11 +672,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
     expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
     // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
-    // line. Alert words (a stale track's age among them) keep their full ink, and a truth ghost's name never dims.
+    // line. Alert words (a stale track's age among them) keep their full ink. A truth ghost's label is never dimmed at all
+    // (design §4.5: `LabelLayer`'s ghost branch, `LabelLayer.test.ts`), so no rule needs to spare its name.
     expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
     expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
     const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
-    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention)']);
+    expect(dimming).toEqual(['.label.dim .l1', '.label.dim .l2:not(.attention)']);
     // The dimmed words, on the full pill, over every ground and line the map draws.
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -685,6 +686,13 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       if (c < 4.5) short.push(`dimmed words over ${g}: ${c.toFixed(2)}`);
     }
     expect(short).toEqual([]);
+    // A ghost's words, undimmed in the truth ink on the full pill, reach 4.5:1 over every ground: D3's pinned 4.17:1 for a
+    // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.81:1 over the lit terrain, as before; the least,
+    // 4.62:1, over a fresh track's ellipse outline.
+    const ghostWords = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('truth'), over(pill.c, pill.a, ground))] as const);
+    expect(ghostWords.filter(([, c]) => c < 4.5).map(([g, c]) => `ghost words over ${g}: ${c.toFixed(2)}`)).toEqual([]);
+    const round = (c: number) => Math.round(c * 100) / 100;
+    expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.81, 4.62]);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
@@ -787,8 +795,10 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const [tracked, untracked] = ghosts.map((g) => sides(g.shapes[0].fill));
     // The tracked ghost, hollow: 3:1 on both sides of its stroke, whatever the ground.
     for (const s of tracked) expect([s.outside >= 3, s.inside >= 3]).toEqual([true, true]);
-    // The untracked ghost: 3:1 against its halo outside; inside, its 0.3 fill lifts the band to 2.24–2.57:1 (for Task 11 to
-    // settle against the cell's salience: design §4.5, cold visitor #6). Recorded here, so a change to its fill moves them.
+    // The untracked ghost: 3:1 against its halo outside, its boundary against its surroundings, where the 3:1 rule applies
+    // (the contrast-scope ruling); inside, its 0.3 fill lifts the band to 2.24–2.57:1, a stroke against its own fill:
+    // recorded, not gated (design §4.5; the readability sweep reads both sides off the canvas, `ghostSides`). Recorded here,
+    // so a change to its fill moves them.
     for (const s of untracked) expect(s.outside, 'ghost-untracked').toBeGreaterThanOrEqual(3);
     const band = untracked.map((s) => s.inside);
     expect([Math.min(...band), Math.max(...band)].map((v) => Math.round(v * 100) / 100)).toEqual([2.24, 2.57]);

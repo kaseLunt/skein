@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, badgeText, droneLabel, lostLabel, tierOf, trackLabel } from './labels';
+import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, badgeText, droneLabel, ghostLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -105,6 +105,18 @@ describe('map amplifiers in upper case, one age format (2525D §5.3.6; C14)', ()
     expect(droneLabel(37, ACTIVITY_CODE.Handover, 251, 'near')?.line2).toBe('HANDOVER · 250 M AGL');
     expect(badgeText(4, 2, 1)).toBe('4 CUSTODY · 2 SEARCHING · 1 IDLE');
   });
+});
+
+test('an untracked ghost reads V8 · NOT IN PICTURE, just below a selected or HIGH label; a tracked one V4 at the lowest (design §4.5)', () => {
+  expect(ghostLabel(7, true)).toEqual({ line1: 'V8', mono: true, line2: 'NOT IN PICTURE', tone: 'truth', priority: PRIORITY.untracked });
+  expect(ghostLabel(3)).toEqual({ line1: 'V4', mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost });
+  expect(PRIORITY.high > PRIORITY.untracked && PRIORITY.untracked > PRIORITY.alert).toBe(true);
+  // No other label stands at its priority, so the layer can count the placed untracked labels by it (`writeLabels`).
+  expect(Object.entries(PRIORITY).filter(([, p]) => p === PRIORITY.untracked).map(([k]) => k)).toEqual(['untracked']);
+});
+
+test("the lens bar's count of untracked vehicles out of sight: `2 not in picture`, and nothing at none (design §4.5)", () => {
+  expect([notInPictureText(2), notInPictureText(12), notInPictureText(1), notInPictureText(0)]).toEqual(['2 not in picture', '12 not in picture', '1 not in picture', '']);
 });
 
 test("a lost track's label: its number, then LOST · LAST MEASURED and the time, in text ink at the alert priority (ruling 4)", () => {

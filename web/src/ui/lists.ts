@@ -68,7 +68,8 @@ export interface ListModel {
   note: string | null;
 }
 
-const GHOST = cellOf('ghost');
+/** A vehicle not in the picture: the map's own mark for it, the untracked ghost's bold cell (design §4.5). */
+const GHOST = cellOf('ghost-untracked');
 const LOST = cellOf('lost');
 const drones = (ids: number[]) => ids.map((d) => `D${d}`).join(' ');
 

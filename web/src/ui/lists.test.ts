@@ -66,6 +66,8 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     expect(m.groups.find((g) => g.title === 'Needs attention')!.rows[0].truth).toBe('—');
     const absent = m.groups.find((g) => g.title === 'Not in the picture')!.rows[0];
     expect([absent.name, absent.status, absent.select, absent.go]).toEqual(['V2', 'not in picture', null, { kind: 'point', e: 30, n: 40 }]);
+    // The map's own mark for it: the untracked ghost's bold cell (design §4.5).
+    expect(absent.icon).toEqual({ cell: cellOf('ghost-untracked'), ink: 'truth' });
   });
 
   test('the arrows step through the rows that select, clamped at the ends (F3)', () => {

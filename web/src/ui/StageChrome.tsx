@@ -10,6 +10,7 @@ import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
+import { notInPictureText } from './labels';
 
 /** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`): its pill is stage furniture. */
 const ProbePanel = lazy(() => import('../probe/ProbePanel'));
@@ -52,9 +53,11 @@ function SettleStatus() {
 
 /**
  * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
- * - top left, the lens bar, the lens switch merged with the lens tag; under View as, the legend of its coverage shading
- *   (`coverageLegend`) until the Layers panel takes it (M1.5c). The two lenses that are not the operator picture frame
- *   the visible stage in their colour;
+ * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
+ *   vehicles no label shows (`2 not in picture`, design §4.5), which the label layer writes into `[data-untracked-count]`,
+ *   its box as wide as the longest it can read, so it never resizes with its words (no label solve moves the furniture);
+ *   under View as, the legend of its coverage shading (`coverageLegend`) until the Layers panel takes it (M1.5c). The two
+ *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns
  *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
@@ -71,6 +74,8 @@ export function StageChrome() {
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  // Every vehicle the scenario declares: the most the count can name, so the longest it can read.
+  const declared = useStore((s) => s.session?.scenario.vehicles.count ?? 0);
   const [probe] = useState(() => probeRequested(window.location.search));
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -111,6 +116,15 @@ export function StageChrome() {
         <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
           {lensTag(lens, viewDrone)}
         </span>
+        {lens === 'truth' && (
+          <span className="untracked-count">
+            {/* The longest the count can read, unseen: the box keeps its width, so no label solve resizes the lens bar. */}
+            <span className="reserve" aria-hidden="true">
+              {notInPictureText(declared)}
+            </span>
+            <span data-untracked-count data-testid="untracked-count" />
+          </span>
+        )}
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>

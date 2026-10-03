@@ -8,7 +8,7 @@ import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, newFrameCache } from './frameCache';
-import { MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
+import { GHOST_RELATED, GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, MAX_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { COLORS, DIM } from './palette';
 import { sceneStats } from './sceneStats';
@@ -106,7 +106,10 @@ describe('writeSymbols', () => {
     expect(w.finish()).toBe(SYMBOL_CAPACITY);
     // Every drone is drawn and pickable, the last put ones included, and the newest lost marks.
     expect([count(MARK.ghost), count(MARK.station), count(MARK.track), count(MARK.drone), count(MARK.lost)]).toEqual([MAX_VEHICLES, 1, MAX_TRACKS, MAX_DRONES, MAX_LOST_MARKS]);
-    expect(Array.from(marks.a.subarray(marks.count - MAX_LOST_MARKS, marks.count))).toEqual(Array.from({ length: MAX_LOST_MARKS }, (_, i) => 100 + MAX_LOST_MARKS + 3 - i));
+    // The newest lost marks, then every vehicle's ghost: untracked, each is drawn over the picture (design §4.5).
+    const lost = marks.count - MAX_VEHICLES - MAX_LOST_MARKS;
+    expect(Array.from(marks.a.subarray(lost, lost + MAX_LOST_MARKS))).toEqual(Array.from({ length: MAX_LOST_MARKS }, (_, i) => 100 + MAX_LOST_MARKS + 3 - i));
+    expect(Array.from(marks.kind.subarray(marks.count - MAX_VEHICLES, marks.count)).every((k) => k === MARK.ghost)).toBe(true);
     expect(marks.count).toBe(MAX_MARKS);
     // Exactly `MAX_LOST_MARKS` squares among the instances drawn, not only among the marks recorded, and the 4 older ones
     // counted, not dropped unseen (Task 8 review m-4, RM6); the last instance is the last pulse, whole.
@@ -209,9 +212,11 @@ describe('writeSymbols', () => {
     [alert.r, alert.g, alert.b].forEach((ch, j) => expect(w.tint.getComponent(k, j)).toBeCloseTo(ch, 6));
     // At the last measured position, on the ground there and lifted as a track is: east, up, minus north.
     expect([w.anchor.getX(k), w.anchor.getY(k), w.anchor.getZ(k)]).toEqual([1270, 600 + LIFT_M, -645]);
-    // After every track and drone; then the selected drone again and its ring, last.
+    // After every track and drone; then the untracked ghosts (every vehicle of this frame: design §4.5), then the selected
+    // drone again and its ring, last.
     expect(Math.max(...[MARK.track, MARK.drone].map((kind) => marks.kind.subarray(0, marks.count).lastIndexOf(kind)))).toBeLessThan(k);
-    expect([k, w.cell.getX(n - 1)]).toEqual([n - 3, cellOf('selection')]);
+    expect([k, w.cell.getX(n - 1)]).toEqual([n - 3 - MAX_VEHICLES, cellOf('selection')]);
+    expect(Array.from({ length: MAX_VEHICLES }, (_, i) => w.cell.getX(k + 1 + i)).every((x) => x === cellOf('ghost-untracked'))).toBe(true);
   });
 
   test("the real cases: Cut Off seed 1's T006 leaves its square for 60 s from its drop; a likely duplicate leaves none (Task 1 review)", () => {
@@ -252,7 +257,7 @@ describe('writeSymbols', () => {
     expect(writes).toBe(0);
   });
 
-  test('truth ghosts: hollow and grey at each true vehicle, drawn first, beneath everything', () => {
+  test('truth ghosts: hollow and grey at each tracked vehicle, drawn first, beneath everything; bold at each untracked one, over everything', () => {
     const c = newFrameCache();
     c.trackCount = 2;
     for (let i = 0; i < 2; i++) {
@@ -265,33 +270,76 @@ describe('writeSymbols', () => {
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
     writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
-    w.finish();
+    const n = w.finish();
     const truth = new THREE.Color(COLORS.truth);
-    for (const v of [0, 1]) {
-      expect([marks.kind[v], marks.a[v], w.cell.getX(v), w.alpha.getX(v)]).toEqual([MARK.ghost, v, cellOf('ghost'), 1]);
-      [truth.r, truth.g, truth.b].forEach((ch, k) => expect(w.tint.getComponent(v, k)).toBeCloseTo(ch, 6));
-    }
+    // The tracked ghost first; the untracked one last (nothing selected: no redraw after it).
+    const untracked = marks.count - 1;
+    expect([marks.kind[0], marks.a[0], w.cell.getX(0), w.alpha.getX(0), marks.state[0]]).toEqual([MARK.ghost, 0, cellOf('ghost'), 1, 0]);
+    expect([marks.kind[untracked], marks.a[untracked], w.cell.getX(n - 1), w.alpha.getX(n - 1), marks.state[untracked]]).toEqual([MARK.ghost, 1, cellOf('ghost-untracked'), 1, GHOST_UNTRACKED]);
+    for (const k of [0, n - 1]) [truth.r, truth.g, truth.b].forEach((ch, j) => expect(w.tint.getComponent(k, j)).toBeCloseTo(ch, 6));
     expect([w.anchor.getX(0), w.anchor.getY(0), w.anchor.getZ(0)]).toEqual([100, 30 + LIFT_M, -200]);
-    expect(marks.kind[2]).toBe(MARK.station);
+    expect([w.anchor.getX(n - 1), w.anchor.getY(n - 1), w.anchor.getZ(n - 1)]).toEqual([400, 35 + LIFT_M, -250]);
+    expect(marks.kind[1]).toBe(MARK.station);
 
-    // With a track selected, the ghost of the vehicle it holds stays at full strength; the other dims.
-    w.begin(camera(false), 800, 600);
-    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'track', origin: 1, seq: 1 }));
-    w.finish();
-    expect([w.alpha.getX(0), w.alpha.getX(1)]).toEqual([1, Math.fround(DIM)]);
-    // The mark carries whether the selection relates to it, for its label.
-    expect([marks.state[0], marks.state[1]]).toEqual([1, 0]);
+    // With a track selected, the ghost of the vehicle it holds stays at full strength, and so does the untracked one, which
+    // never dims; with another selected, the held vehicle's ghost dims.
+    const ghosts = (selection: Selection) => {
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, selection));
+      w.finish();
+      const at = Array.from({ length: marks.count }, (_, i) => i).filter((i) => marks.kind[i] === MARK.ghost);
+      // The mark carries whether the selection relates to it, and whether it is untracked, for its label.
+      return at.map((i) => [marks.a[i], w.alpha.getX(i), marks.state[i]]);
+    };
+    expect(ghosts({ kind: 'track', origin: 1, seq: 1 })).toEqual([[0, 1, GHOST_RELATED], [1, 1, GHOST_UNTRACKED]]);
+    expect(ghosts({ kind: 'track', origin: 1, seq: 2 })).toEqual([[0, Math.fround(DIM), 0], [1, 1, GHOST_UNTRACKED]]);
+  });
+
+  test('in Truth an untracked vehicle draws its bold cell once, over every picture symbol, undimmed; a tracked one its own cell beneath them (C9)', () => {
+    // Two vehicles, 0 held by track (1, 0) and 1 by none; that one track, unheld; two searching drones; nothing selected.
+    const c = newFrameCache();
+    c.trackCount = 1;
+    [c.tracks[TRACK.origin], c.tracks[TRACK.seq]] = [1, 0];
+    c.droneCount = c.fleetCount = 2;
+    for (let i = 0; i < 2; i++) {
+      [c.fleet[i * FLEET_STRIDE + FLEET.id], c.fleet[i * FLEET_STRIDE + FLEET.e], c.fleet[i * FLEET_STRIDE + FLEET.u]] = [i + 1, 100 * i, 500];
+      c.drones[i * DRONE_STRIDE + DRONE.activity] = 2;
+    }
+    c.vehicleCount = 2;
+    [c.vehicles[VEHICLE.holderOrigin], c.vehicles[VEHICLE.holderSeq]] = [1, 0];
+    c.vehicles[VEHICLE_STRIDE + VEHICLE.holderOrigin] = -1;
+    const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
+    const cells = Array.from({ length: w.finish() }, (_, i) => w.cell.getX(i));
+    const [tracked, untracked] = [cells.indexOf(cellOf('ghost')), cells.indexOf(cellOf('ghost-untracked'))];
+    expect([cells.filter((x) => x === cellOf('ghost')).length, cells.filter((x) => x === cellOf('ghost-untracked')).length]).toEqual([1, 1]);
+    expect(tracked).toBeLessThan(cells.indexOf(trackCell({ held: false, high: false, mark: true })));
+    expect(untracked).toBeGreaterThan(cells.lastIndexOf(droneCell('search')));
+    expect(w.alpha.getX(untracked)).toBe(1);
+
+    // With drone 1 selected, which relates to neither vehicle: the tracked ghost dims, the untracked one never does, and it
+    // stands under the selected drone's redraw and its ring, the last two.
+    w.begin(camera(true), 800, 600);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, { kind: 'drone', id: 1 }));
+    const n = w.finish();
+    const again = Array.from({ length: n }, (_, i) => w.cell.getX(i));
+    const [dimmed, bold] = [again.indexOf(cellOf('ghost')), again.indexOf(cellOf('ghost-untracked'))];
+    expect([w.alpha.getX(dimmed), w.alpha.getX(bold)]).toEqual([Math.fround(DIM), 1]);
+    expect([bold, again[n - 2], again[n - 1]]).toEqual([n - 3, droneCell('search'), cellOf('selection')]);
   });
 
   test('no ghost where the display frame holds no vehicles: every lens but Truth', () => {
     const c = newFrameCache();
     c.vehicleCount = 0;
-    c.vehicles.set([100, 200, 30, 0, 1, 1]);
+    // Stale rows past the count, one held and one not: neither is drawn.
+    c.vehicles.set([100, 200, 30, 0, 1, 1, 400, 250, 35, 0, -1, -1]);
     const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
     w.begin(camera(false), 800, 600);
     writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focusOn(c, null));
-    w.finish();
+    const n = w.finish();
     expect(count(MARK.ghost)).toBe(0);
+    expect(Array.from({ length: n }, (_, i) => w.cell.getX(i)).filter((x) => x === cellOf('ghost') || x === cellOf('ghost-untracked'))).toEqual([]);
   });
 
   test("marks carry the labels' data: a track's held and high flags and age, a drone's activity and height above ground", () => {

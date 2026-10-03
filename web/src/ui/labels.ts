@@ -21,6 +21,8 @@ export function tierOf(mpp: number): Tier {
 export const PRIORITY = {
   selected: 10,
   high: 8,
+  /** An untracked ghost (design §4.5): just below a selected or HIGH label, hidden last among the rest. */
+  untracked: 7,
   alert: 6,
   /** An area the operator just drew, pending at the ground station: its name is on its label alone. */
   areaPending: 5,
@@ -31,7 +33,7 @@ export const PRIORITY = {
   ghost: 1,
   /**
    * The exercise boundary's label: the lowest, so it hides first (design §4.4 F15). Below a label the selection dims too:
-   * the label layer takes 2 off those (a dimmed ghost's stands at −1), and the boundary's is never dimmed.
+   * the label layer takes 2 off those (a dimmed search label's stands at 0), and the boundary's is never dimmed.
    */
   boundary: -2,
 } as const;
@@ -79,11 +81,20 @@ export function trackLabel(number: number, origin: number, seq: number, ageS: nu
 }
 
 /**
- * A truth ghost's label (spec §7.3): the vehicle's number in the truth layer (its index from 1), in
- * truth grey at the lowest priority, so it gives way to every label of the operator picture.
+ * A truth ghost's label (spec §7.3; design §4.5): `V4`, the vehicle's number in the truth layer (its index from 1), in the
+ * evaluator's ink at the lowest priority, so it gives way to every label of the operator picture; untracked (no operator
+ * track holds it), `V8` / `NOT IN PICTURE` at `PRIORITY.untracked`, hidden last.
  */
-export function ghostLabel(vehicle: number): LabelText {
-  return { line1: `V${vehicle + 1}`, mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost };
+export function ghostLabel(vehicle: number, untracked = false): LabelText {
+  return { line1: `V${vehicle + 1}`, mono: true, line2: untracked ? 'NOT IN PICTURE' : '', tone: 'truth', priority: untracked ? PRIORITY.untracked : PRIORITY.ghost };
+}
+
+/**
+ * The lens bar's count of the untracked vehicles no label shows (design §4.5): `2 not in picture`, and nothing at none. The
+ * one form of its words: the bar reserves its box with the longest it can read (`StageChrome`), the label layer writes it.
+ */
+export function notInPictureText(n: number): string {
+  return n > 0 ? `${n} not in picture` : '';
 }
 
 /**

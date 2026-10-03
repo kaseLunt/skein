@@ -4053,11 +4053,12 @@ function pixels(png: Buffer): { white: number; mean: number } {
   return { white, mean: sum / ((data.length / 4) * 3) };
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
-  // A Valley Watch load until the ring, and four still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the fourth,
-  // with the Alerts panel, a lost square and the red toast), their waits scaling with the frame's time: 20.8–24.2 s in six
-  // runs on one worker on a loaded machine. Frames drawn in software run ~5.5× slower on CI: 24.2 s × 5.5 × 1.6 = 213 s.
-  test.setTimeout(onCi(ciTimeout(24_200)));
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
+  // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
+  // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
+  // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
+  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s.
+  test.setTimeout(onCi(ciTimeout(30_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
@@ -4075,6 +4076,17 @@ test('paused and still, the canvas draws nothing, a drone selected, the Alerts p
   // Nothing selected and still again, then played: the store's change alone starts it drawing frame after frame.
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the selection cleared').toBe(0);
+  // Truth (M1.5c Task 11; design §4.5): the untracked vehicles' bold ghosts over the picture, labeled NOT IN PICTURE, and
+  // the lens bar's count, which the label layer writes only when it changes: none asks for a frame once drawn. Before the
+  // alerts' window: the red toast raised there, once let go, closes 8 s after its raise, a drawn change that would land in
+  // a window after it. Then back to the operator picture.
+  await page.evaluate(() => window.__skeinStore.getState().setLens('truth'));
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+  await expect(page.getByTestId('untracked-count')).toHaveCount(1);
+  await expect(page.locator('.label:not([hidden])').filter({ hasText: 'NOT IN PICTURE' }).first()).toBeVisible(FRAME_WAIT);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused in Truth, its untracked ghosts and the count drawn').toBe(0);
+  await page.evaluate(() => window.__skeinStore.getState().setLens('picture'));
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
   // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its 2 Hz read),
   // a lost track's square on the map with its label, and the red toast raised through the store and held up past its 8 s.
   // None of them asks for a frame once drawn, and no frame loop writes the store. Valley Watch loses no track with no
