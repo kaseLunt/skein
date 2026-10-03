@@ -1,18 +1,29 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
-import { useStore } from '../state/store';
+import { type SkeinState, useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE, type TrailLayer } from '../transport/frame';
 import type { SessionInfo, SimEvent } from '../transport/types';
+import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { type Focus, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_TRACKS, frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { MASK_INK, dimInto, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
+import { isStale } from './trackState';
 import { LIFT_M } from './Tracks';
-import { mergeBreaks, trailSegmentsInto } from './trailMath';
-import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
+import { deadReckonedCount, mergeBreaks, trailSegmentsInto } from './trailMath';
+import {
+  type WideLineStyle,
+  type WideLines,
+  disposeWideLines,
+  scaleDashes,
+  segmentDistancesInto,
+  showWideLines,
+  uploadWideLines,
+  wideLines,
+} from './wideLines';
 
 /**
  * Trails take each vertex's colour as written (`MASK_INK`), at opacity 1 like the ellipse outline: a trail is joined from
@@ -21,6 +32,23 @@ import { type WideLineStyle, type WideLines, disposeWideLines, showWideLines, up
  * the Truth lens's error lines (4) (L15).
  */
 export const TRAIL_STYLE: WideLineStyle = { color: MASK_INK, widthPx: LINE_PX.trail, opacity: 1, renderOrder: 5, depthTest: false, vertexColors: true };
+
+/**
+ * The dead-reckoning tail (2525D amplifier AI; ruling 4): a stale track's trail since its last measurement, dotted, in the
+ * inks the solid trail mixes (its stale ink, faded and dimmed as the rest). Drawn with the trails, at their weight: dots as
+ * long as the line is wide (1.5 px; a dash drops its round caps), 3 px apart, so it reads as dotted, never as a dashed
+ * (planned) line.
+ */
+export const DR_STYLE: WideLineStyle = {
+  color: MASK_INK,
+  widthPx: LINE_PX.deadReckoned,
+  opacity: 1,
+  renderOrder: 5,
+  depthTest: false,
+  vertexColors: true,
+  dash: { on: 1.5, gap: 3 },
+  dynamicDash: true,
+};
 
 /**
  * Pairs of a track's colour and its focus whose mixes a frame keeps at once: a fresh and a stale ink (OD22), each dimmed and
@@ -57,7 +85,7 @@ export interface TrailBuffers {
   positions: Float32Array;
   colors: Float32Array;
   alpha: Float32Array;
-  /** Each segment end's tick (`trailSegmentsInto`'s `spans`): its age, for its colour, and for M1.5c's dead-reckoned tail. */
+  /** Each segment end's tick (`trailSegmentsInto`'s `spans`): its age, for its colour, and whether it coasted (the dotted tail). */
   spans: Float64Array;
   ink: THREE.Color;
   mix: THREE.Color;
@@ -110,6 +138,21 @@ export function mixSlot(m: Mixes, ink: THREE.Color, related: number): number {
   return i;
 }
 
+/**
+ * The dotted layer's scratch: its lines' own buffers (six floats a segment), and how many segments the last build moved
+ * there. Made over lines as large as the solid layer's (`trailLayers`): a build moves at most the segments it wrote.
+ */
+export interface DeadReckonedBuffers {
+  positions: Float32Array;
+  colors: Float32Array;
+  count: number;
+}
+
+export function deadReckonedBuffers(lines: WideLines): DeadReckonedBuffers {
+  if (!lines.colors) throw new Error('the dead-reckoned tail is drawn vertex-colored');
+  return { positions: lines.positions, colors: lines.colors, count: 0 };
+}
+
 /** A trail layer's rows by station number (rows are matched by number, never by row: notes §2.3). */
 export interface TrailRows {
   layer: TrailLayer | null;
@@ -139,9 +182,24 @@ export function indexTrails(r: TrailRows, layer: TrailLayer | null): void {
  * Station history, so only in the lenses that draw the station's picture: none under View as (design §4.6). The lens the
  * display frame was filled for decides (`c.lens`, stamped with it by `driveFrame`), so the frame a switch lands in draws
  * none, and no track a View-as frame holds can match a row. The fade follows the display frame's tick, never a clock: a
- * paused scene draws the same trails, and asks for no frame. Returns the segments written; allocates nothing.
+ * paused scene draws the same trails, and asks for no frame.
+ *
+ * With `dr`, a stale track's dead-reckoned segments move to the dotted layer (2525D amplifier AI; ruling 4): those since its
+ * last measurement (`deadReckonedCount`), the tick its age counts back to from the display tick (frame and age are the newer
+ * engine frame's, whole ticks). Stale by the one rule (`isStale`), held or not; a fresh track's coasting stays solid. View as
+ * draws neither layer. Returns the solid segments written; allocates nothing.
  */
-export function trailsInto(out: TrailBuffers, c: FrameCache, f: Focus, rows: TrailRows, events: SimEvent[], hz: number, ground: (e: number, n: number) => number): number {
+export function trailsInto(
+  out: TrailBuffers,
+  c: FrameCache,
+  f: Focus,
+  rows: TrailRows,
+  events: SimEvent[],
+  hz: number,
+  ground: (e: number, n: number) => number,
+  dr: DeadReckonedBuffers | null = null,
+): number {
+  if (dr) dr.count = 0;
   const layer = rows.layer;
   if (!layer || c.lens === 'view') return 0;
   const merges = mergeBreaks(events);
@@ -156,7 +214,8 @@ export function trailsInto(out: TrailBuffers, c: FrameCache, f: Focus, rows: Tra
     if (row === undefined) continue;
     const from = k;
     k += trailSegmentsInto(positions, alpha, k, layer, row, c.tick, c.tracks[o + TRACK.e], c.tracks[o + TRACK.n], merges.get(number), hz, ground, spans);
-    trackColorInto(ink, c.tracks[o + TRACK.age]);
+    const age = c.tracks[o + TRACK.age];
+    trackColorInto(ink, age);
     const related = focusAlpha(f, trackRelated(f, c.tracks[o + TRACK.origin], c.tracks[o + TRACK.seq]));
     const slot = mixSlot(mixes, ink, related) * AGES;
     for (let v = from * 2; v < k * 2; v++) {
@@ -173,6 +232,19 @@ export function trailsInto(out: TrailBuffers, c: FrameCache, f: Focus, rows: Tra
       colors[v * 3] = mixes.rgb[at * 3];
       colors[v * 3 + 1] = mixes.rgb[at * 3 + 1];
       colors[v * 3 + 2] = mixes.rgb[at * 3 + 2];
+    }
+    // The dead-reckoning tail (2525D AI; ruling 4): a stale track's segments since its last measurement move to the dotted
+    // layer, in the inks just mixed; the rest close up behind them, so each segment draws once, solid or dotted.
+    if (dr !== null && isStale(age)) {
+      const d = deadReckonedCount(spans, from, k - from, c.tick - Math.round(age * hz));
+      for (let j = 0; j < d * 6; j++) {
+        dr.positions[dr.count * 6 + j] = positions[from * 6 + j];
+        dr.colors[dr.count * 6 + j] = colors[from * 6 + j];
+      }
+      dr.count += d;
+      positions.copyWithin(from * 6, (from + d) * 6, k * 6);
+      colors.copyWithin(from * 6, (from + d) * 6, k * 6);
+      k -= d;
     }
   }
   return k;
@@ -196,12 +268,13 @@ export interface TrailInputs {
   trackCount: number;
   /** `TRACK_INPUTS` per track, in the display frame's order. */
   tracks: Float64Array;
-  /** The segments built from them. */
+  /** The segments built from them: solid, and dotted (the dead-reckoning tail, from the same inputs). */
   drawn: number;
+  drDrawn: number;
 }
 
 export function newTrailInputs(): TrailInputs {
-  return { layer: null, events: null, terrain: null, hz: 0, lens: null, tick: NaN, trackCount: -1, tracks: new Float64Array(MAX_TRACKS * TRACK_INPUTS), drawn: 0 };
+  return { layer: null, events: null, terrain: null, hz: 0, lens: null, tick: NaN, trackCount: -1, tracks: new Float64Array(MAX_TRACKS * TRACK_INPUTS), drawn: 0, drDrawn: 0 };
 }
 
 /** Whether `v` differs from `a[i]`, written there either way. */
@@ -249,35 +322,84 @@ function ground(e: number, n: number): number {
   return (terrain ? heightAt(terrain.header, terrain.heights, e, n) : 0) + LIFT_M;
 }
 
+/** The trails' two layers, solid and dotted, with their scratch and what they were last built from: made once. */
+export interface TrailLayers {
+  lines: WideLines;
+  out: TrailBuffers;
+  drLines: WideLines;
+  dr: DeadReckonedBuffers;
+  rows: TrailRows;
+  inputs: TrailInputs;
+}
+
+/** Both layers at the most tracks drawn, each with its whole 60 s: the dotted one as large, so a build never overfills it. */
+export function trailLayers(): TrailLayers {
+  const lines = wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE);
+  const drLines = wideLines(MAX_TRACKS * TRAIL_SAMPLES, DR_STYLE);
+  return { lines, out: trailBuffers(lines), drLines, dr: deadReckonedBuffers(drLines), rows: newTrailRows(), inputs: newTrailInputs() };
+}
+
+/**
+ * One frame of the trails: both layers rebuilt and uploaded only when what they draw from has changed (`trailsDue`; Task 8
+ * review m-4), the dotted one's distances with them; every frame, the lines sized to the canvas (`width` × `height` px)
+ * and the dots kept their size in px at the view's scale (`mpp`), as the pending areas' dashes are, uploading nothing.
+ * Reads the store's state it is given, writes none. Allocates nothing.
+ */
+export function drawTrails(
+  res: TrailLayers,
+  c: FrameCache,
+  f: Focus,
+  s: Pick<SkeinState, 'trails' | 'events'>,
+  session: Pick<SessionInfo, 'tickHz' | 'terrain'>,
+  width: number,
+  height: number,
+  mpp: number,
+): void {
+  const { inputs } = res;
+  terrain = session.terrain;
+  indexTrails(res.rows, s.trails);
+  if (trailsDue(inputs, c, f, res.rows.layer, s.events, session.tickHz, session.terrain)) {
+    inputs.drawn = trailsInto(res.out, c, f, res.rows, s.events, session.tickHz, ground, res.dr);
+    inputs.drDrawn = res.dr.count;
+    // A playing track moves every frame, and its trail's first segment with it: the segments drawn are uploaded.
+    uploadWideLines(res.lines, inputs.drawn);
+    segmentDistancesInto(res.drLines, inputs.drDrawn);
+    uploadWideLines(res.drLines, inputs.drDrawn);
+    sceneStats.trailBuilds++;
+  }
+  showWideLines(res.lines, inputs.drawn, width, height);
+  scaleDashes(res.drLines, mpp);
+  showWideLines(res.drLines, inputs.drDrawn, width, height);
+  sceneStats.trailSegments = inputs.drawn;
+  sceneStats.drSegments = inputs.drDrawn;
+}
+
 /**
  * Each operator track's trail (TR3, F18): its last 60 s from the station's history (the store's `trails`, the newest layer
  * a frame brought), 1.5 px in the track's own ink, fading from 1.0 to 0.15 with age, and dimmed under focus and context
- * (`trailsInto`). Picture and Truth draw them; View as does not. The layer changes once a simulated second (a new trail
- * layer), and the canvas draws for it as for any store change it shows (`trails` is drawn: `pace.test.ts`); it keeps no
- * clock of its own. It rebuilds and uploads only when what it draws from has changed (`trailsDue`): while playing, every
- * frame; paused, a pan, a zoom or a fly sends nothing. Allocates nothing per frame.
+ * (`trailsInto`); a stale track's tail since its last measurement dotted (ruling 4). Picture and Truth draw them; View as
+ * does not. The layer changes once a simulated second (a new trail layer), and the canvas draws for it as for any store
+ * change it shows (`trails` is drawn: `pace.test.ts`); it keeps no clock of its own. It rebuilds and uploads only when what
+ * it draws from has changed (`drawTrails`): while playing, every frame; paused, a pan, a zoom or a fly sends nothing. Both
+ * layers are mounted from the start, so the dotted one's material compiles in the first frame, not when a track first goes
+ * stale. Allocates nothing per frame.
  */
 export function Trails({ session }: { session: SessionInfo }) {
-  const res = useMemo(() => {
-    const lines = wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE);
-    return { lines, out: trailBuffers(lines), rows: newTrailRows(), inputs: newTrailInputs() };
-  }, []);
-  useEffect(() => () => disposeWideLines(res.lines), [res]);
+  const res = useMemo(trailLayers, []);
+  useEffect(
+    () => () => {
+      disposeWideLines(res.lines);
+      disposeWideLines(res.drLines);
+    },
+    [res],
+  );
 
-  useFrame((state) => {
-    const s = useStore.getState();
-    const { inputs } = res;
-    terrain = session.terrain;
-    indexTrails(res.rows, s.trails);
-    if (trailsDue(inputs, frameCache, focus, res.rows.layer, s.events, session.tickHz, session.terrain)) {
-      inputs.drawn = trailsInto(res.out, frameCache, focus, res.rows, s.events, session.tickHz, ground);
-      // A playing track moves every frame, and its trail's first segment with it: the segments drawn are uploaded.
-      uploadWideLines(res.lines, inputs.drawn);
-      sceneStats.trailBuilds++;
-    }
-    showWideLines(res.lines, inputs.drawn, state.size.width, state.size.height);
-    sceneStats.trailSegments = inputs.drawn;
-  });
+  useFrame((state) => drawTrails(res, frameCache, focus, useStore.getState(), session, state.size.width, state.size.height, view.mpp));
 
-  return <primitive object={res.lines.line} />;
+  return (
+    <>
+      <primitive object={res.lines.line} />
+      <primitive object={res.drLines.line} />
+    </>
+  );
 }

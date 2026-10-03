@@ -1,4 +1,4 @@
-import type { Camera, InterleavedBuffer, InterleavedBufferAttribute, OrthographicCamera } from 'three';
+import { type Camera, DynamicDrawUsage, type InterleavedBuffer, InstancedInterleavedBuffer, InterleavedBufferAttribute, type OrthographicCamera } from 'three';
 import { LineMaterial } from 'three/examples/jsm/lines/LineMaterial.js';
 import { LineSegments2 } from 'three/examples/jsm/lines/LineSegments2.js';
 import { LineSegmentsGeometry } from 'three/examples/jsm/lines/LineSegmentsGeometry.js';
@@ -17,9 +17,14 @@ export interface WideLines {
   material: LineMaterial;
   positions: Float32Array;
   colors: Float32Array | null;
+  /**
+   * A dynamic dashed layer's line distances (`dynamicDash`), two a segment (its start and end, m), written in place by
+   * `segmentDistancesInto`; null for any other layer (a static dashed line measures its own once).
+   */
+  distances: Float32Array | null;
   capacity: number;
-  /** The update range `uploadWideLines` gives each buffer, one object each, reused every upload. */
-  ranges: { positions: UpdateRange; colors: UpdateRange };
+  /** The update range `uploadWideLines` (or `segmentDistancesInto`) gives each buffer, one object each, reused every upload. */
+  ranges: { positions: UpdateRange; colors: UpdateRange; distances: UpdateRange };
 }
 
 interface UpdateRange {
@@ -39,11 +44,17 @@ export interface WideLineStyle {
   /** Colour each segment's ends from `colors`, multiplied by `color`. */
   vertexColors?: boolean;
   /**
-   * Dashed: `on` px drawn and `gap` px left out, along the whole line (static lines only, whose
-   * distances `staticWideLines` measures once), at the scale `scaleDashes` gives each frame. Dashes
-   * discard their round caps, and the line keeps its opacity.
+   * Dashed: `on` px drawn and `gap` px left out, along the whole line (a static line, whose
+   * distances `staticWideLines` measures once, or a `dynamicDash` layer), at the scale `scaleDashes`
+   * gives each frame. Dashes discard their round caps, and the line keeps its opacity.
    */
   dash?: { on: number; gap: number };
+  /**
+   * A dashed layer rewritten every frame (the dead-reckoning tail): its distances are written per
+   * segment by `segmentDistancesInto` into a buffer made once, run on along each chain of joined
+   * segments and afresh where one does not join. Without `dash`, nothing.
+   */
+  dynamicDash?: boolean;
 }
 
 export function wideLines(capacity: number, style: WideLineStyle): WideLines {
@@ -71,11 +82,21 @@ export function wideLines(capacity: number, style: WideLineStyle): WideLines {
     dashSize: style.dash?.on ?? 1,
     gapSize: style.dash?.gap ?? 1,
   });
+  let distances: Float32Array | null = null;
+  if (style.dash && style.dynamicDash) {
+    // The attributes `computeLineDistances` would make, over a buffer kept: it allocates a new one on every call.
+    distances = new Float32Array(Math.max(1, capacity) * 2);
+    const buffer = new InstancedInterleavedBuffer(distances, 2, 1);
+    buffer.setUsage(DynamicDrawUsage);
+    geometry.setAttribute('instanceDistanceStart', new InterleavedBufferAttribute(buffer, 1, 0));
+    geometry.setAttribute('instanceDistanceEnd', new InterleavedBufferAttribute(buffer, 1, 1));
+  }
   const line = new LineSegments2(geometry, material);
   line.frustumCulled = false;
   line.renderOrder = style.renderOrder;
   geometry.instanceCount = 0;
-  return { line, geometry, material, positions, colors, capacity, ranges: { positions: { start: 0, count: 0 }, colors: { start: 0, count: 0 } } };
+  const ranges = { positions: { start: 0, count: 0 }, colors: { start: 0, count: 0 }, distances: { start: 0, count: 0 } };
+  return { line, geometry, material, positions, colors, distances, capacity, ranges };
 }
 
 /**
@@ -98,6 +119,31 @@ export function staticWideLines(segments: Float32Array, style: WideLineStyle): W
  */
 export function scaleDashes(w: WideLines, mpp: number): void {
   w.material.dashScale = 1 / mpp;
+}
+
+/**
+ * A dynamic dashed layer's line distances (the dead-reckoning tail), m, for its first `count` segments, written into the
+ * buffer `wideLines` made once (`computeLineDistances` would allocate on every call), and flagged to be sent as
+ * `uploadWideLines` sends the segments. Each segment runs on from the one before when it starts exactly where that one
+ * ends, as a track's tail does sample to sample, so its dots keep their spacing along the whole tail; one that starts
+ * elsewhere (another track's tail, or past a merge's break) starts afresh at 0, a dot at its newer end. Call after
+ * rewriting the segments; allocates nothing.
+ */
+export function segmentDistancesInto(w: WideLines, count: number): void {
+  const d = w.distances;
+  const n = Math.max(0, Math.min(count, w.capacity));
+  if (d === null || n === 0) return;
+  const p = w.positions;
+  for (let k = 0; k < n; k++) {
+    const o = k * 6;
+    const joined = k > 0 && p[o] === p[o - 3] && p[o + 1] === p[o - 2] && p[o + 2] === p[o - 1];
+    const dx = p[o + 3] - p[o];
+    const dy = p[o + 4] - p[o + 1];
+    const dz = p[o + 5] - p[o + 2];
+    d[k * 2] = joined ? d[k * 2 - 1] : 0;
+    d[k * 2 + 1] = d[k * 2] + Math.sqrt(dx * dx + dy * dy + dz * dz);
+  }
+  send((w.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute).data, w.ranges.distances, n * 2);
 }
 
 /**

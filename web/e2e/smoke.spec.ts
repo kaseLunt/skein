@@ -203,8 +203,8 @@ declare global {
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
-    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
-    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
+    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them, solid and dotted. */
+    __skeinSceneStats: { trailSegments: number; drSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
   }
 }
 
@@ -1826,10 +1826,11 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
   }
 });
 
-test('trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none (TR3, notes §2.3)', async ({ page }) => {
-  // About 8.2 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
-  // window, a paused pan and two lens switches.
-  test.setTimeout(onCi(ciTimeout(8_200)));
+test("trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none; a stale track's trail since its last measurement is dotted from the step on (TR3, notes §2.3; ruling 4)", async ({ page }) => {
+  // About 12.5 s here at its slowest of three, on one worker (8.4 s before M1.5c Task 12, measured beside it): Crossing's
+  // load, 3 s of play at 16×, four seeks, a still window, a paused pan and two lens switches; then the test world's load,
+  // three seeks, a still window and two lens switches.
+  test.setTimeout(onCi(ciTimeout(12_500)));
   await page.goto('/?scenario=/crossing.json&seed=3&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // Live: each trail layer playback sends at 16× over 3 s (one a simulated second), with the tick of the frame it came on.
@@ -1894,6 +1895,41 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
   await expect.poll(segments, poll).toBeGreaterThan(0);
   // Not vacuous: a lens switch is an input the trails read, so it rebuilt them.
   expect(await builds()).toBeGreaterThan(built);
+  // The dead-reckoning tail (M1.5c Task 12; 2525D amplifier AI; ruling 4): a stale track's trail since its last measurement
+  // dotted, the rest solid. Crossing keeps its tracks fresh, so the test world's first track to go stale, from its log
+  // (Test Ridges seed 1: T001 from tick 1,049 to its drop at 1,250, measured): a tick before, fresh, nothing dotted; at the
+  // step, its last 10 s (10 segments there, measured); drawn paused, the dots ask no frame; View as draws neither layer.
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const stale = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(1300);
+    return window.__skeinStore.getState().events.find((e) => 'TrackStale' in e.kind)?.tick ?? null;
+  });
+  expect(stale, 'a track stale by tick 1,300').not.toBeNull();
+  const dotted = () => page.evaluate(() => window.__skeinSceneStats.drSegments);
+  const drawnAt = async (tick: number) => {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().curr?.tick === t, tick, poll);
+    await framesSettled(page);
+    return [await segments(), await dotted()];
+  };
+  const [freshSolid, freshDotted] = await drawnAt(stale! - 1);
+  expect([freshSolid > 0, freshDotted], 'a tick before the step: solid trails, none dotted').toEqual([true, 0]);
+  const [solid, dots] = await drawnAt(stale!);
+  expect([solid > 0, dots >= 10], 'at the step: its 10 s since the measurement dotted, the rest solid').toEqual([true, true]);
+  // Settled already (`drawnAt`), over the same window as the solid trails above.
+  const still = await page.evaluate(() => window.__skeinRender.frames);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - still, 'frames paused and still, a dotted tail drawn').toBe(0);
+  expect(await dotted()).toBe(dots);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('VIEW AS D1 · LOCAL KNOWLEDGE');
+  await expect.poll(async () => [await segments(), await dotted()], poll).toEqual([0, 0]);
+  await page.keyboard.press('1');
+  await expect.poll(dotted, poll).toBe(dots);
 });
 
 test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {

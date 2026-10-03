@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { expect, test, vi } from 'vitest';
-import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
+import { type Frame, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE } from '../transport/frame';
 import type { DroneViewResult, TerrainHeader } from '../transport/types';
 import { collectLabels, newLabelState } from '../ui/LabelLayer';
 import { KEY, TRACK_ORIGIN } from '../ui/labelKeys';
@@ -9,19 +9,22 @@ import { trackModel } from '../ui/lists';
 import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
 import { newFocus, updateFocus } from './focus';
-import { type FrameCache, displayFrame, newFrameCache } from './frameCache';
+import { type FrameCache, MAX_TRACKS, displayFrame, newFrameCache } from './frameCache';
 import { MARK, type Marks, newMarks } from './marks';
 import { COLORS } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
+import { DR_STYLE, TRAIL_STYLE, deadReckonedBuffers, indexTrails, newTrailRows, trailBuffers, trailsInto } from './Trails';
 import { viewLayers } from './viewLens';
+import { wideLines } from './wideLines';
 
 /*
  * One predicate for every view (C3; Task 2 review I-2), enforced: here `isStale` says stale from 12 s, not 10. Every
  * reader that asks it (the symbol's ink and cell, the label and its text key, the list row, the card and its glyph's ink,
- * the View-as card) follows it; a reader that writes its own threshold (`>= 10`, `> 10`, `ATTENTION_S`, `9.95`) disagrees
- * at 10 or 11 s, and fails, whatever its literal. `trackState.test.ts` checks the real threshold.
+ * the View-as card, the trails' dotted tail) follows it; a reader that writes its own threshold (`>= 10`, `> 10`,
+ * `ATTENTION_S`, `9.95`) disagrees at 10 or 11 s, and fails, whatever its literal. `trackState.test.ts` checks the real
+ * threshold.
  */
 vi.mock('./trackState', async (importOriginal) => {
   const real = await importOriginal<typeof import('./trackState')>();
@@ -113,6 +116,22 @@ test("with `isStale` moved to 12 s, every reader of the station's picture follow
   expect(cards.map((x) => x.chips.map((y) => y.text).join(' '))).toEqual(['', '', '', 'STALE']);
   expect(cards.map((x) => x.glyph!.cell)).toEqual(cells);
   expect(cards.map((x) => trackInk(x.glyph!.age))).toEqual(STALE.map((s) => (s ? COLORS.trackStale : COLORS.trackFresh)));
+});
+
+test("the trails' dotted tail follows the predicate: only the track it calls stale has its coasting dotted (M1.5c Task 12; ruling 4)", () => {
+  const c = shown(frameOf(3100, NUMBERS.map((n, i) => row(n, AGES[i]))));
+  // Each track sampled at ticks 3100 and 3090, 10 m and 20 m east of it: two segments, both coasted (measured 99 ticks ago
+  // or more), so each is dotted exactly when its track is stale.
+  const data = new Float32Array(NUMBERS.length * TRAIL_STRIDE).fill(NaN);
+  NUMBERS.forEach((n, i) => data.set([n, 100 * (n - 40) + 10, 0, 100 * (n - 40) + 20, 0], i * TRAIL_STRIDE));
+  const rows = newTrailRows();
+  indexTrails(rows, { tick: 3100, rows: NUMBERS.length, data });
+  const focus = newFocus();
+  updateFocus(focus, null, c.links);
+  const dr = deadReckonedBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, DR_STYLE));
+  expect([trailsInto(trailBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, TRAIL_STYLE)), c, focus, rows, [], 10, () => 0, dr), dr.count]).toEqual([6, 2]);
+  // The dotted pair is T042's, from its symbol at e = 200.
+  expect(dr.positions[0]).toBe(200);
 });
 
 test("the label's text key follows the predicate: a track 11 s old, then 12, inside one refresh, reads '' and then STALE 0:12 (I-2)", () => {

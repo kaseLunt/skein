@@ -1,7 +1,7 @@
 import { expect, test } from 'vitest';
 import { TRAIL_STRIDE } from '../transport/frame';
 import type { SimEvent } from '../transport/types';
-import { mergeBreaks, sampleTick, trailAlpha, trailSegmentsInto } from './trailMath';
+import { deadReckonedCount, mergeBreaks, sampleTick, trailAlpha, trailSegmentsInto } from './trailMath';
 
 test('a trail runs from the track to its newest sample, then back, fading with age; it stops at a gap and never crosses a merge (TR3, F18)', () => {
   const data = new Float32Array(TRAIL_STRIDE).fill(NaN);
@@ -54,6 +54,21 @@ test("each segment's end ticks are written on request, newer end first: what a l
   expect(trailSegmentsInto(pos, alpha, 1, layer, 0, 104, 5, 50, [85], 10, () => 0, spans)).toBe(2);
   expect(Array.from(spans.subarray(2, 6))).toEqual([104, 100, 100, 90]);
   expect(sampleTick(layer, 59)).toBe(100 - 590);
+});
+
+test("a stale track's dead-reckoned segments are those whose older end is at or after its last measurement (2525D AI; ruling 4)", () => {
+  const data = new Float32Array(TRAIL_STRIDE).fill(NaN);
+  data.set([7, 10, 50, 20, 50, 30, 50, 40, 50]); // number 7, samples at ticks 100, 90, 80 and 70
+  const layer = { tick: 100, rows: 1, data };
+  const [pos, alpha, spans] = [new Float32Array(60), new Float32Array(20), new Float64Array(20)];
+  const n = trailSegmentsInto(pos, alpha, 0, layer, 0, 104, 5, 50, undefined, 10, () => 0, spans);
+  // Each segment's older end (`spans[k * 2 + 1]`, SYNC B2): its sample's tick. The newer ends are 104, 100, 90, 80.
+  expect(Array.from({ length: n }, (_, k) => spans[k * 2 + 1])).toEqual([100, 90, 80, 70]);
+  // Last measured at tick 85: the segments ending at 100 and 90 are dead-reckoned; the one through 85 stays solid.
+  expect([deadReckonedCount(spans, 0, n, 85), deadReckonedCount(spans, 0, n, 200), deadReckonedCount(spans, 0, n, 70)]).toEqual([2, 0, 4]);
+  // Measured on a sample's own tick (80): the segment ending there coasted all along, the one before it not at all; a tick
+  // later (81), that segment holds 1 tick of measurement and stays solid. Read from `at`, a track's first segment.
+  expect([deadReckonedCount(spans, 0, n, 80), deadReckonedCount(spans, 0, n, 81), deadReckonedCount(spans, 1, n - 1, 80)]).toEqual([3, 2, 2]);
 });
 
 test("a number's merges come from the log's renames that retired another number into it, grown as the log grows", () => {

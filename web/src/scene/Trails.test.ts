@@ -1,11 +1,30 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
+import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, type TrailLayer } from '../transport/frame';
-import type { SimEvent } from '../transport/types';
+import type { SimEvent, TerrainHeader } from '../transport/types';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, newFrameCache } from './frameCache';
-import { DIM, dimInto, trackColorInto } from './palette';
-import { TRAIL_STYLE, indexTrails, mixSlot, newTrailInputs, newTrailRows, trailBuffers, trailsDue, trailsInto } from './Trails';
+import { LINE_PX } from './lineWidths';
+import { DIM, MASK_INK, dimInto, trackColorInto } from './palette';
+import { sceneStats } from './sceneStats';
+import { LIFT_M } from './Tracks';
+import {
+  DR_STYLE,
+  TRAIL_STYLE,
+  type TrailRows,
+  deadReckonedBuffers,
+  drawTrails,
+  indexTrails,
+  mixSlot,
+  newTrailInputs,
+  newTrailRows,
+  trailBuffers,
+  trailLayers,
+  trailsDue,
+  trailsInto,
+} from './Trails';
 import { trailAlpha } from './trailMath';
 import { wideLines } from './wideLines';
 
@@ -235,6 +254,137 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     // The same selection again dims the same tracks: nothing to rebuild.
     updateFocus(f, { kind: 'track', origin: 3, seq: 2 }, new Float32Array(0));
     expect(due(), 'the same selection again').toBe(false);
+  });
+
+  test("a stale track's segments since its last measurement move to the dotted layer in its own ink; the rest stay solid, each drawn once; View as draws neither (2525D AI; ruling 4)", () => {
+    const out = buffers();
+    const dr = deadReckonedBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, DR_STYLE));
+    const c = frame();
+    // T007 stale at the display tick 104, 10 s since measured: its last measurement at tick 104 − 100 = 4.
+    c.tracks[TRACK.age] = 10;
+    const data = new Float32Array(2 * TRAIL_STRIDE).fill(NaN);
+    // T007 sampled at ticks 100, 90, …, 0 (eleven samples, e = 10 to 20); T009 once.
+    data.set([7, ...Array.from({ length: 11 }, (_, s) => [10 + s, 50]).flat()], 0);
+    data.set([9, 900, 890], TRAIL_STRIDE);
+    const rows = newTrailRows();
+    indexTrails(rows, { tick: 100, rows: 2, data });
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    // T007: the track to tick 100, then ten back to 0, eleven segments; the ten whose older end is at tick 4 or later are
+    // dotted, and the last (tick 10 to 0) stays solid beside T009's one.
+    expect([trailsInto(out, c, f, rows, [], 10, flat, dr), dr.count]).toEqual([2, 10]);
+    expect(Array.from(out.positions.subarray(0, 6))).toEqual([19, 0, -50, 20, 0, -50]);
+    expect(Array.from(dr.positions.subarray(0, 6))).toEqual([5, 0, -50, 10, 0, -50]);
+    // In the stale ink, at the track's end full strength: the same mixes the solid layer takes.
+    expect(Array.from(dr.colors.subarray(0, 3))).toEqual(ink(10, 1));
+    c.lens = 'view';
+    expect([trailsInto(out, c, f, rows, [], 10, flat, dr), dr.count]).toEqual([0, 0]);
+  });
+
+  /** T007 sampled at ticks 100, 90, …, 0 (e = 10 to 20) and T009 once, as the test above: eleven segments and one. */
+  function longRows(): TrailRows {
+    const data = new Float32Array(2 * TRAIL_STRIDE).fill(NaN);
+    data.set([7, ...Array.from({ length: 11 }, (_, s) => [10 + s, 50]).flat()], 0);
+    data.set([9, 900, 890], TRAIL_STRIDE);
+    const rows = newTrailRows();
+    indexTrails(rows, { tick: 100, rows: 2, data });
+    return rows;
+  }
+
+  test("the split falls at the last measurement to the tick, by the one stale rule: a fresh track's coasting stays solid, a held stale track is dotted all the same, and each segment moves as built (2525D AI; ruling 4; P53)", () => {
+    const c = frame();
+    const rows = longRows();
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    const out = buffers();
+    const dr = deadReckonedBuffers(wideLines(MAX_TRACKS * TRAIL_SAMPLES, DR_STYLE));
+    // T009 9.9 s since measured (tick 5), so its one segment, from the track back to sample 100, coasted; yet it is fresh.
+    c.tracks[TRACK_STRIDE + TRACK.age] = 9.9;
+    const split = (age: number) => {
+      c.tracks[TRACK.age] = age;
+      return [trailsInto(out, c, f, rows, [], 10, flat, dr), dr.count];
+    };
+    // T007's eleven segments end (older end) at ticks 100, 90, …, 0. Measured at tick 0 (10.4 s at 104): all eleven dotted.
+    // At tick 1 (10.3 s) the last, which holds that tick's measurement, stays solid. The frame holds 10.4 as 10.399999…:
+    // the age is rounded to its tick, never floored.
+    expect([split(10.4), split(10.3)]).toEqual([
+      [1, 11],
+      [2, 10],
+    ]);
+    // Fresh at 9.9 s (measured at tick 5): nothing dotted, though ten of its segments coasted. The tail is the stale state's.
+    expect(split(9.9)).toEqual([12, 0]);
+    // Held or not, as the stale ink is (custody is no part of the rule; P53): T007 held by D4 at 10 s, dotted the same.
+    c.links = new Float32Array([4, 3, 1, 0]);
+    updateFocus(f, null, c.links);
+    expect(split(10)).toEqual([2, 10]);
+    // Each segment drawn once, as built: the dotted ones are the first ten the solid layer builds without the split, in
+    // their positions and inks, and the solid one left is its eleventh, then T009's.
+    const whole = buffers();
+    expect(trailsInto(whole, c, f, rows, [], 10, flat)).toBe(12);
+    expect(Array.from(dr.positions.subarray(0, 60))).toEqual(Array.from(whole.positions.subarray(0, 60)));
+    expect(Array.from(dr.colors.subarray(0, 60))).toEqual(Array.from(whole.colors.subarray(0, 60)));
+    expect(Array.from(out.positions.subarray(0, 12))).toEqual(Array.from(whole.positions.subarray(60, 72)));
+    expect(Array.from(out.colors.subarray(0, 12))).toEqual(Array.from(whole.colors.subarray(60, 72)));
+  });
+
+  test('the dotted layer: 1.5 px dots 3 px apart at the trail weight, opaque in the inks written, drawn with the trails (ruling 4)', () => {
+    expect(DR_STYLE).toEqual({
+      color: MASK_INK,
+      widthPx: LINE_PX.deadReckoned,
+      opacity: 1,
+      renderOrder: TRAIL_STYLE.renderOrder,
+      depthTest: TRAIL_STYLE.depthTest,
+      vertexColors: true,
+      dash: { on: 1.5, gap: 3 },
+      dynamicDash: true,
+    });
+    expect([LINE_PX.deadReckoned, LINE_PX.trail]).toEqual([1.5, 1.5]);
+    const w = wideLines(1, DR_STYLE);
+    expect([w.material.dashed, w.material.dashSize, w.material.gapSize, w.material.linewidth, w.material.opacity]).toEqual([true, 1.5, 3, 1.5, 1]);
+    expect(w.distances).not.toBeNull();
+  });
+
+  test('each frame the dots keep their size at the scale shown; both layers rebuild and send only when due, the dotted distances with them (ruling 4; Task 8 review m-4)', () => {
+    const res = trailLayers();
+    const c = frame();
+    c.tracks[TRACK.age] = 10;
+    const trails = longRows().layer!;
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    const header = { format: 't', name: 'flat', cols: 2, rows: 2, cell_m: 10_000, height_scale_m: 1, height_offset_m: 0, heights: '' } as TerrainHeader;
+    const session = { tickHz: 10, terrain: { header, heights: new Uint16Array(4), url: '' } };
+    const s = { trails, events: [] as SimEvent[] };
+    const distances = () => (res.drLines.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute).data;
+    const sent = () => [res.lines, res.drLines].map((w) => (w.geometry.getAttribute('instanceStart') as InterleavedBufferAttribute).data.version).concat(distances().version);
+    const [builds, before] = [sceneStats.trailBuilds, sent()];
+    drawTrails(res, c, f, s, session, 800, 600, 2);
+    expect([sceneStats.trailBuilds - builds, sceneStats.trailSegments, sceneStats.drSegments]).toEqual([1, 2, 10]);
+    expect([res.lines.geometry.instanceCount, res.drLines.geometry.instanceCount]).toEqual([2, 10]);
+    expect(sent()).toEqual(before.map((v) => v + 1));
+    // The dots in px at 2 m a px; the dotted distances, ten 2-value pairs, sent as the segments are.
+    expect(res.drLines.material.dashScale).toBe(1 / 2);
+    expect(distances().updateRanges).toEqual([{ start: 0, count: 20 }]);
+    // Along T007's tail, run on from its symbol (5 m to its newest sample, then 1 m a second), lying at the trail's lift.
+    expect(Array.from(res.drLines.distances!.subarray(0, 6))).toEqual([0, 5, 5, 6, 6, 7]);
+    expect(res.drLines.positions[1]).toBe(LIFT_M);
+    // A paused zoom: nothing rebuilt or sent, yet the dots keep their size at the new scale.
+    drawTrails(res, c, f, s, session, 800, 600, 8);
+    expect([sceneStats.trailBuilds - builds, sceneStats.drSegments]).toEqual([1, 10]);
+    expect(sent()).toEqual(before.map((v) => v + 1));
+    expect(res.drLines.material.dashScale).toBe(1 / 8);
+    // View as: a rebuild that draws neither layer.
+    c.lens = 'view';
+    drawTrails(res, c, f, s, session, 800, 600, 8);
+    expect([sceneStats.trailBuilds - builds, sceneStats.trailSegments, sceneStats.drSegments]).toEqual([2, 0, 0]);
+    expect([res.lines.geometry.instanceCount, res.drLines.geometry.instanceCount]).toEqual([0, 0]);
+  });
+
+  test("the trails' frame loop reads the store and writes nothing to it, and keeps no clock: it draws when a frame comes (render on demand)", () => {
+    // Comments and string literals aside, as `pace.test.ts` reads the scene.
+    const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+    const source = readFileSync(new URL('./Trails.tsx', import.meta.url), 'utf8').replace(noise, ' ');
+    expect(source).toContain('useStore.getState()');
+    expect(source.match(/\bsetState\b|getState\(\)\s*\.\s*\w+\s*\(|\b(?:setInterval|setTimeout|requestAnimationFrame|invalidate|requestFrame)\b/g)).toBeNull();
   });
 
   test('the buffers hold every trail at the most tracks drawn, each with its whole 60 s', () => {
