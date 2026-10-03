@@ -29,6 +29,7 @@ import {
   badgeText,
   droneLabel,
   ghostLabel,
+  lostLabel,
   tierOf,
   trackLabel,
 } from './labels';
@@ -118,6 +119,8 @@ export interface LabelState {
   shownHiddenHigh: number;
   v: THREE.Vector3;
   leader: Float64Array;
+  /** The session's ticks per second, for a lost track's `LAST MEASURED T+04:40` (`lostLabel`): 10 until the layer sets it. */
+  hz: number;
 }
 
 export function newLabelState(measure: (text: string, mono: boolean) => number): LabelState {
@@ -153,6 +156,7 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     shownHiddenHigh: -1,
     v: new THREE.Vector3(),
     leader: new Float64Array(4),
+    hz: 10,
   };
 }
 
@@ -246,7 +250,8 @@ const NO_DRONES: readonly number[] = [];
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
  * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones, the ground
- * station and truth ghosts are labelled as the tier allows; drones the tier leaves unlabelled count
+ * station and truth ghosts are labelled as the tier allows, a lost track's square at every tier (`lostLabel`, never
+ * dimmed); drones the tier leaves unlabelled count
  * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
  * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
  * the track holding its vehicle is not (spec §9 rule 6). Texts come
@@ -375,6 +380,16 @@ export function collectLabels(
       }
       // Related through the track that holds its vehicle (the mark's state).
       addFor(st, key, text, text.priority, x, y, own, focused && m.state[k] === 0);
+    } else if (kind === MARK.lost) {
+      // A lost track's square (ruling 4), its number in `a` and its last measured tick in `value`: an alert, labeled at
+      // every tier and never dimmed. Only the operator's lenses draw it (`writeSymbols`).
+      const key = KEY.lost + a;
+      let text = st.cache.get(key);
+      if (!text) {
+        text = lostLabel(a, m.value[k], st.hz);
+        st.cache.set(key, text);
+      }
+      addFor(st, key, text, text.priority, x, y, own, false);
     }
   }
 
@@ -779,15 +794,37 @@ function selectionOf(m: Marks, i: number): Selection {
  * drawn under the pointer (`pickUnder`), so a label never takes a click meant for a symbol it covers
  * (an alert's label may cover symbols, `COVER_PRIORITY`); then what a label under the pointer names
  * (`labelTarget`, with the layer's state `st`, null while none is mounted); then the drone or track
- * within `radius` px (`pick`). Null for none: the click clears the selection.
+ * within `radius` px (`pick`). Null for none: the click clears the selection. A lost track's square drawn under the pointer
+ * selects nothing, never a bogus track: the stage asks `alertTarget` first, which opens its entry (C7).
  */
 export function clickTarget(st: LabelState | null, m: Marks, x: number, y: number, radius: number): Selection | null {
   const under = pickUnder(m, x, y);
-  if (under >= 0) return selectionOf(m, under);
+  if (under >= 0) return m.kind[under] === MARK.lost ? null : selectionOf(m, under);
   const named = st ? labelTarget(st, m, x, y) : null;
   if (named) return named;
   const near = pick(m, x, y, radius);
   return near >= 0 ? selectionOf(m, near) : null;
+}
+
+/**
+ * The alert entry a click at (x, y), stage px, opens (C7): a lost track's square drawn under the pointer, or a lost
+ * square's label under it, by its entry's key (`lost:41:500`, the number and the drop's tick the mark carries); null for
+ * anything else, a symbol drawn over the square included (P8). The stage asks this before `clickTarget`, behind its input
+ * gate (a tool that owns the map, today the draw tool, takes the click first).
+ */
+export function alertTarget(st: LabelState | null, m: Marks, x: number, y: number): string | null {
+  const under = pickUnder(m, x, y);
+  if (under >= 0) return m.kind[under] === MARK.lost ? `lost:${m.a[under]}:${m.b[under]}` : null;
+  if (!st) return null;
+  const b = st.b;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0 || x < b.x[i] || x > b.x[i] + b.w[i] || y < b.y[i] || y > b.y[i] + b.h[i]) continue;
+    if (!isKey(st.keys[i], 'lost')) return null;
+    const number = st.keys[i] - KEY.lost;
+    for (let k = 0; k < m.count; k++) if (m.kind[k] === MARK.lost && m.a[k] === number) return `lost:${number}:${m.b[k]}`;
+    return null;
+  }
+  return null;
 }
 
 /** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
@@ -891,6 +928,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     document.fonts.addEventListener('loadingdone', remeasure);
     void document.fonts.ready.then(remeasure);
     const st = newLabelState(widths.measure);
+    st.hz = session.tickHz;
     labelHits.st = st;
     // The exercise boundary's label, over the tile's north-west corner (design §4.4 F15).
     const { header, heights } = session.terrain;

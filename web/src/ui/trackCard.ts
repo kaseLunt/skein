@@ -4,6 +4,7 @@ import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
+import { alertLog, custodyOpenAt } from './alerts';
 import type { Fact } from './Card';
 import { agoFact, fromGsText, heldSince, measuredText, motionText, trackSummary } from './cardText';
 import { type CoordFormat, type UtmFrame, gridText, localText, utmFrameOf } from './mgrs';
@@ -129,8 +130,9 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     source: 'station',
     found: true,
     name,
-    // Its attention mark by the one rule (`needsMark`); Task 8 passes the custody entry.
-    glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, false) }), age: t.age },
+    // Its attention mark by the one rule (`needsMark`), its custody entry's included, read at the tick shown as the map's
+    // symbol and the list row read it (F44; C5): the readers agree on the short triangle.
+    glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, t.number > 0 && custodyOpenAt(alertLog(s.events, session.tickHz), t.number, tick)) }), age: t.age },
     chips,
     fresh: `measured ${agoFact(t.age)}`,
     summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),

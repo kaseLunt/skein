@@ -10,7 +10,7 @@ import { dtg } from './ui/dtg';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
 import { timeStateText, timeStateWords } from './ui/hudMath';
-import { droneLabel, ghostLabel, trackLabel } from './ui/labels';
+import { droneLabel, ghostLabel, lostLabel, trackLabel } from './ui/labels';
 import { numberName, ownName } from './ui/trackNames';
 import { gridText, localText, readoutText, utmFrameOf } from './ui/mgrs';
 
@@ -234,6 +234,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       trackLabel(39, 12, 3, 0, true, false).line1,
       ghostLabel(11).line1,
       newLabelState(() => 0).station.line1,
+      // A lost track's label (ruling 4; M1.5c Task 8): its station number.
+      lostLabel(41, 2800, 10).line1,
       // A station number of four digits, and a node's own identity, a drone's and the ground station's (F38).
       numberName(1204),
       ownName({ origin: 12, seq: 26 }),
@@ -249,7 +251,7 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     expect(months.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     expect(new Set(months.map((t) => t.slice(-6, -3))).size).toBe(12);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T041', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
@@ -265,8 +267,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
         .sort(([a], [b]) => (a < b ? -1 : 1)),
     );
     expect(uses).toEqual({
-      // An alert entry's name (`T039`, under View as `D12·#26`) and its time (`T+05:10`), in the texts above (M1.5c Task 7).
-      'ui/AlertsPanel.tsx': 2,
+      // An alert entry's name (`T039`, under View as `D12·#26`) and its time (`T+05:10`), in the texts above (M1.5c Task 7),
+      // and a lost entry's last measured position, a coordinate (above; M1.5c Task 8).
+      'ui/AlertsPanel.tsx': 3,
       // The card's title (`D12`, the track card's `T039` or `D12·#3`) and a coordinate fact (a Position).
       'ui/Card.tsx': 2,
       // The readout's two forms, the grid reference and the local one (below).
@@ -282,8 +285,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       // The Alerts button's badge count (digits; M1.5c Task 7).
       'ui/ToolRail.tsx': 1,
       'ui/app.css': 1,
-      // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain).
-      'ui/labels.ts': 8,
+      // The drone, track and ghost labels' first lines (a track's in each of its five states: unheld, stale, short, high, plain),
+      // and a lost track's (M1.5c Task 8).
+      'ui/labels.ts': 9,
       // A track's name and a ghost's in the Tracks list (`numberName` or `ownName`, and `V2`), a lost track's in Needs
       // attention (`numberName`, M1.5c Task 6), and a drone's in the Drones list (`D12`, as its label), in the texts above.
       'ui/lists.ts': 4,

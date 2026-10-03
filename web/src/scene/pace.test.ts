@@ -104,6 +104,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'named',
   // The acknowledged alert entries (M1.5c Task 6; notes §3.2): the map's lost marks go when acknowledged (Task 8).
   'acks',
+  // The red toast (M1.5c Task 8; design §4.9), as `toast`: stage furniture, which the labels keep clear of.
+  'alertToast',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

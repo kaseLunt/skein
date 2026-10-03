@@ -45,6 +45,26 @@ function follow(selection: Selection | null, events: SimEvent[], from: number | 
   return id === selection ? selection : { kind: 'track', origin: id.origin, seq: id.seq };
 }
 
+/**
+ * A loss on the red toast (design §4.9): its entry's keys (the panel's row, `focusAlert`, and its acknowledgment), its
+ * station number and the identity the drop named (its name in each lens, `lensName`), and where it was last measured (Go to).
+ */
+export interface AlertToastEntry {
+  ackKey: string;
+  key: string;
+  number: number;
+  track: TrackId;
+  e: number;
+  n: number;
+}
+
+/** The red toast shown: its losses, the first one's onset (the grouping rule's, `TOAST_GROUP_S`), and the toasts counted. */
+export interface AlertToastState {
+  entries: AlertToastEntry[];
+  onset: number;
+  seq: number;
+}
+
 export interface SkeinState {
   transport: SimTransport | null;
   session: SessionInfo | null;
@@ -163,9 +183,19 @@ export interface SkeinState {
   acks: ReadonlyMap<string, number>;
   /**
    * Acknowledge an alert entry's annunciation by its `ackKey`, which names its tick (`ackTick`), so no caller can keep it
-   * past a branch made before it; one acknowledged already changes nothing.
+   * past a branch made before it; one acknowledged already changes nothing. An entry on the red toast leaves it, and the
+   * toast closes when none is left (notes §3.2; D7).
    */
   ackAlert(ackKey: string): void;
+  /**
+   * The red toast (design §4.9): the losses playback crossed (`watchAlertToasts`), each entry's identity naming it under View
+   * as, and the first one's onset; `seq` counts the toasts raised, so the live region announces each. Null at the start and
+   * in a new session. A lens switch leaves it up: an alarm is annunciated in every view (the Lenses constraint), and its
+   * words follow the lens. The canvas draws it, as the neutral toast: stage furniture the labels keep clear of.
+   */
+  alertToast: AlertToastState | null;
+  /** Raise the red toast, counted on from the one showing (`seq`), or close it (null). */
+  showAlertToast(t: { entries: AlertToastEntry[]; onset: number } | null): void;
   /**
    * The target of the seek on its way, until it lands: where the timeline shows the playhead. Past
    * the run's end it is the last tick, where the worker lands.
@@ -381,9 +411,17 @@ export const useStore = create<SkeinState>()((set, get) => ({
   landedFrame: null,
   acks: new Map(),
   ackAlert: (ackKey) => {
+    const { acks, alertToast } = get();
     // The same map when it holds the key already, so acknowledging twice draws nothing.
-    if (!get().acks.has(ackKey)) set({ acks: new Map(get().acks).set(ackKey, ackTick(ackKey)) });
+    if (acks.has(ackKey)) return;
+    // Its entry leaves the red toast, which closes when none is left; its count kept, so the live region says nothing new.
+    // The toast itself when the key is none of its entries, so it draws nothing for it.
+    const left = alertToast?.entries.filter((x) => x.ackKey !== ackKey) ?? [];
+    const toast = alertToast === null || left.length === alertToast.entries.length ? {} : { alertToast: left.length > 0 ? { ...alertToast, entries: left } : null };
+    set({ acks: new Map(acks).set(ackKey, ackTick(ackKey)), ...toast });
   },
+  alertToast: null,
+  showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: (get().alertToast?.seq ?? 0) + 1 } }),
   seekTo: null,
   seekSince: null,
   receiveFrame: (frame, now) => {
@@ -438,7 +476,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, attentionNote: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -509,7 +547,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
  * the toast, operator feedback on the lens left, which can name a track by its number (the final review's m-1), and a new
  * Attention entry's note for assistive technology, for the same reason (M1.5c Task 7 review m-9). Cleared
  * directly, not through `showJump`, so a test holding the notices (`holdNotices`) sees the boundary kept too. Nothing when
- * nothing switches, or nothing shows.
+ * nothing switches, or nothing shows. The red toast (`alertToast`) stays: an alarm is annunciated in every view, and its
+ * words, made from the identities it holds, follow the lens (the Lenses constraint; M1.5c Task 8).
  */
 function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<SkeinState> {
   const switched = lens !== s.lens || viewDrone !== s.viewDrone;

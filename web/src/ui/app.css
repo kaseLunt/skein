@@ -245,6 +245,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* Tighter than a header chip (4 px in, 4 px apart), so a reopened, cleared entry's message shows whole beside both chips. */
 .alert-row .line2 .chip { flex: none; padding: 0 4px; line-height: 14px; }
 .alert-row .line2 .message { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* A loss's facts (C7): its position, a coordinate in Mono 12 (F8), gives way first; its time and custodian stay whole. */
+.alert-row .line2 .lost-facts { display: flex; gap: 4px; align-items: baseline; }
+.alert-row .line2 .lost-facts .place { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; }
+.alert-row .line2 .lost-facts .fact { flex: none; }
 .alert-row .muted, .alert-row.acknowledged .alert-name, .alert-row.cleared .alert-name, .alert-row.ended .alert-name { color: var(--muted); }
 .alert-row .line2.muted .chip { border-color: var(--muted); color: var(--muted); }
 /* A row the run played into: one pulse on its ground, no blink (rule 8; C8); its duration, `--pulse`, from AlertsPanel.tsx. */
@@ -463,6 +467,18 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  */
 .toast { position: absolute; top: 16px; left: 50%; z-index: 3; transform: translateX(-50%); width: max-content; max-width: calc(100% - 32px); padding: 8px 12px; border-radius: 4px; background: var(--panel-raised); color: var(--text); font-size: 13px; line-height: 18px; }
 .stage:has(.draw-banner) .toast { top: 52px; }
+/*
+ * A lost track's red toast (design §4.9): where the neutral notice stands, above it (the neutral one steps below it,
+ * `keepClear`), on the raised ground, its words in the text ink and the red on its square icon and a 2 px rule at its left
+ * alone (ruling 6: severity inks never carry words). Its Go to and Acknowledge are the rows' 28 px quiet buttons.
+ */
+.alert-toast { position: absolute; top: 16px; left: 50%; z-index: 4; transform: translateX(-50%); display: flex; gap: 8px; align-items: center; width: max-content; max-width: calc(100% - 32px); padding: 4px 4px 4px 12px; border-radius: 4px; box-shadow: inset var(--line-rule) 0 0 var(--alert); background: var(--panel-raised); color: var(--text); font-size: 13px; line-height: 18px; }
+.alert-toast .alert-toast-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.alert-toast .icon-button { flex: none; color: var(--control); }
+.alert-toast .icon-button:hover { background: var(--line); color: var(--text); }
+.alert-toast .icon-button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
+.alert-toast .severity { flex: none; }
+.stage:has(.draw-banner) .alert-toast { top: 52px; }
 .keys-overlay { position: fixed; top: 50%; left: 50%; z-index: 10; transform: translate(-50%, -50%); min-width: 320px; max-height: calc(100vh - 2 * var(--banner-h) - 16px); overflow-y: auto; padding: 16px 24px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--panel); }
 .keys-overlay:focus { outline: none; }
 .keys-overlay .keys-head { display: flex; justify-content: space-between; align-items: center; margin: 0 0 16px; }

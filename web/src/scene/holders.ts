@@ -67,3 +67,17 @@ export function heldInto(out: Uint8Array, tracks: Float32Array, count: number, l
   }
   return out;
 }
+
+/**
+ * How many custodians (custody links, not handovers: `holdersOf`'s `custody`) reach each of `tracks` (its first `count`),
+ * into `out`: the short rule's count (`custodyClassOf`), read by the map's per-frame loop beside `heldInto`. Allocates nothing.
+ */
+export function custodiansInto(out: Uint8Array, tracks: Float32Array, count: number, links: Float32Array): Uint8Array {
+  out.fill(0, 0, count);
+  for (let i = 0; i + LINK_STRIDE <= links.length; i += LINK_STRIDE) {
+    if (links[i + LINK.kind] === 1) continue;
+    const t = findTrack(tracks, count, links[i + LINK.origin], links[i + LINK.seq]);
+    if (t >= 0) out[t]++;
+  }
+  return out;
+}

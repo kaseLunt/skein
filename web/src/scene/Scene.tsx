@@ -2,7 +2,7 @@ import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
-import { LabelDriver, LabelLayer, clickTarget, labelHits } from '../ui/LabelLayer';
+import { LabelDriver, LabelLayer, alertTarget, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
 import { Areas } from './Areas';
 import { Boundary } from './Boundary';
@@ -26,6 +26,29 @@ import { Trails } from './Trails';
 import { TruthLens } from './TruthLens';
 
 /**
+ * What a click (not a drag) at (x, y), stage px, does on the map. The map's one input-ownership gate comes first: whatever
+ * tool owns the map (today the draw tool, `drawing`) takes the click, as a vertex, and nothing below sees it, so a
+ * generalized gate stays a one-place change. Then a lost track's square, or its label, opens its entry in the Alerts panel
+ * and selects nothing (C7, `alertTarget`); else the click selects what `clickTarget` names, or clears the selection.
+ */
+export function mapClick(x: number, y: number): void {
+  const { select, drawing } = useStore.getState();
+  // Drawing a watch area, a click on the map adds a vertex rather than selecting.
+  if (drawing) {
+    drawClicks.add?.(x, y);
+    return;
+  }
+  // A lost mark or its label opens its entry in the Alerts panel and selects nothing (C7).
+  const alert = alertTarget(labelHits.st, marks, x, y);
+  if (alert) {
+    select(null);
+    useStore.getState().focusAlert(alert);
+    return;
+  }
+  select(clickTarget(labelHits.st, marks, x, y, PICK_PX));
+}
+
+/**
  * The stage: the tactical map on real terrain, and its instruments. A click (not a drag) on a
  * drone or track, or on its label (a badge's: the nearest drone it stands for), selects it, the
  * symbol drawn under the pointer first (`clickTarget`); a click on empty ground clears the
@@ -35,7 +58,8 @@ import { TruthLens } from './TruthLens';
  * the stage: a press on one never reaches it and the wheel over one leaves the map, while a drag
  * begun on the map pans on under them (the controls capture the pointer). The stage furniture
  * stands in the visible stage (`--vs-left`, `--vs-right`: the canvas the panels leave, set on `.app`
- * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead. The lens
+ * by `frameVars`). While a watch area is drawn (`DrawTool`), a click adds a vertex instead; a click on a lost track's
+ * square or its label opens its alert entry (`mapClick`, C7). The lens
  * (spec §7.3) decides what `FrameDriver` puts in the display frame the layers draw (the terrain's
  * coverage wash among them); the truth ghosts, the error lines (`TruthLens`), the footprint and the
  * trails (neither under View as) are the lens-specific layers.
@@ -87,13 +111,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
     if (!clicks.up(x, y) || e.button !== 0) return;
-    const { select, drawing } = useStore.getState();
-    // Drawing a watch area, a click on the map adds a vertex rather than selecting.
-    if (drawing) {
-      drawClicks.add?.(x, y);
-      return;
-    }
-    select(clickTarget(labelHits.st, marks, x, y, PICK_PX));
+    mapClick(x, y);
   };
   const onPointerMove = (e: PointerEvent<HTMLElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
@@ -110,7 +128,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       drawClicks.x = x;
       drawClicks.y = y;
     }
-    e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) ? 'pointer' : '';
+    e.target.style.cursor = drawing ? 'crosshair' : clickTarget(labelHits.st, marks, x, y, PICK_PX) || alertTarget(labelHits.st, marks, x, y) ? 'pointer' : '';
   };
   return (
     <main

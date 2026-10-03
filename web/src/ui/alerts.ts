@@ -300,6 +300,12 @@ export interface AlertEntry {
   count: number;
   /** In the badge: attention or alert, holding, unacknowledged. */
   counted: boolean;
+  /**
+   * A lost entry's facts as its row shows them (C7; Task 7 review m-5): the last measured position in the operator's
+   * coordinates, the time it was measured and the last custodian (null for none), in the row's 246 px where the whole
+   * message, its tooltip and its words for a screen reader, does not fit. Null for every other entry: its message shows.
+   */
+  lost: { place: string; measured: string; holder: string | null } | null;
 }
 
 export interface AlertView {
@@ -438,7 +444,9 @@ export function alertsAt(input: AlertInput): AlertView {
     }
     const active = holding || (!ONE_OFF.has(ep.cause) && ep.cause !== 'lost' && tick - at! < keep);
     const state = holding ? (acked ? 'acknowledged' : 'active') : ep.cause === 'lost' ? 'acknowledged' : ended ? 'ended' : 'cleared';
-    const entry: AlertEntry = { key: ep.key, ackKey, annunciated, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(log, ep, own, tick), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info' };
+    const d = ep.detail;
+    const lost = d.kind === 'lost' ? { place: input.place(d.last.e, d.last.n), measured: formatClock(d.last.tick, hz), holder: d.holder === null ? null : `D${d.holder}` } : null;
+    const entry: AlertEntry = { key: ep.key, ackKey, annunciated, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(log, ep, own, tick), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info', lost };
     rows.push({ entry, active });
   }
   for (const x of input.extra ?? []) {
@@ -446,7 +454,7 @@ export function alertsAt(input: AlertInput): AlertView {
     const ackKey = `${x.key}@${x.onset}`;
     const acked = acks.has(ackKey);
     const holding = x.holding || tick - x.onset < keep;
-    const entry: AlertEntry = { ...x, ackKey, annunciated: x.onset, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info' };
+    const entry: AlertEntry = { ...x, ackKey, annunciated: x.onset, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info', lost: null };
     rows.push({ entry, active: holding });
   }
   const newest = (a: AlertEntry, b: AlertEntry) => b.onset - a.onset || a.key.localeCompare(b.key);

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { MARK, type Marks, marks, newMarks, pick, pickUnder } from './marks';
-import { BADGE_NW, BOX_PX, droneCell } from './symbolGeometry';
+import { BADGE_NW, BOX_PX, cellOf, droneCell } from './symbolGeometry';
 
 function scene(list: [kind: number, x: number, y: number, visible?: boolean][]): Marks {
   marks.count = list.length;
@@ -52,4 +52,17 @@ test("a handover badge is clickable as part of its drone: the 48 px cell's exten
   m.count = 1;
   [m.kind[0], m.a[0], m.x[0], m.y[0], m.visible[0], m.cell[0]] = [MARK.drone, 31, 100, 100, 1, droneCell('handover')];
   expect(pickUnder(m, 100 + BADGE_NW[0] - BOX_PX / 2, 100 + BADGE_NW[1] - BOX_PX / 2)).toBe(0);
+});
+
+test("a lost track's square is clicked where it is drawn (`pickUnder`, C7), but never picked by nearness: it is no selection", () => {
+  const m = newMarks();
+  m.count = 2;
+  [m.kind[0], m.a[0], m.b[0], m.x[0], m.y[0], m.visible[0], m.cell[0]] = [MARK.lost, 41, 500, 100, 100, 1, cellOf('lost')];
+  [m.kind[1], m.a[1], m.x[1], m.y[1], m.visible[1], m.cell[1]] = [MARK.drone, 7, 300, 300, 1, droneCell('search')];
+  // Inside its 10 px square and its halo, it is under the pointer; a nearness pick skips it as it skips the station.
+  expect([pickUnder(m, 100, 100), pickUnder(m, 104, 96), pickUnder(m, 100 + BOX_PX / 2, 100)]).toEqual([0, 0, -1]);
+  expect(pick(m, 100, 100, 14)).toBe(-1);
+  // Hidden (off screen), it takes no click.
+  m.visible[0] = 0;
+  expect(pickUnder(m, 100, 100)).toBe(-1);
 });

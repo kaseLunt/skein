@@ -300,9 +300,29 @@ function AlertRow({ e, hz, epochMs, onset }: { e: AlertEntry; hz: number; epochM
             <span className="visually-hidden"> {closed.at}</span>
           </span>
         )}
-        <span className="message" title={e.message}>
-          {e.message}
-        </span>
+        {e.lost === null ? (
+          <span className="message" title={e.message}>
+            {e.message}
+          </span>
+        ) : (
+          // A loss's facts (C7): where and when it was last measured, and its last custodian; its whole message on the
+          // tooltip and in its words for a screen reader, as a closed chip's time is (Task 7 review m-5). The time and the
+          // custodian never truncate; a long position (latitude and longitude) gives way first.
+          <span className="message lost-facts" title={e.message}>
+            <span className="visually-hidden">{e.message}</span>
+            <span className="place mono" aria-hidden="true">
+              {e.lost.place}
+            </span>
+            <span className="fact" aria-hidden="true">
+              · {e.lost.measured}
+            </span>
+            {e.lost.holder !== null && (
+              <span className="fact" aria-hidden="true">
+                · {e.lost.holder}
+              </span>
+            )}
+          </span>
+        )}
       </div>
     </li>
   );

@@ -4,6 +4,7 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { ZOOM_STEP } from '../scene/flight';
 import { SETTLE_AT, useStore } from '../state/store';
+import { AlertToast } from './AlertToast';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
@@ -60,7 +61,8 @@ function SettleStatus() {
  *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
  *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
  * - bottom centre, a long seek's status, with the probe's pill above it;
- * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner;
+ * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
+ *   notice (`AlertToast`, design §4.9);
  * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
  *   F16).
  */
@@ -150,6 +152,7 @@ export function StageChrome() {
         )}
         <SettleStatus />
       </div>
+      <AlertToast />
       <Toast />
       <OffscreenChevron />
     </div>

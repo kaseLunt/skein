@@ -1,5 +1,10 @@
+import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
+import { alertLog } from '../ui/alerts';
+import { MARK, marks } from './marks';
+import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
+import { SymbolWriter } from './symbolWriter';
 import { DRONE, DRONE_STRIDE, FLEET_STRIDE, type Frame, LINK_STRIDE, TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { DroneInfo, DroneViewResult, MissionArea, SimEvent, TerrainHeader } from '../transport/types';
 import { droneCard } from '../ui/DronePanel';
@@ -162,8 +167,59 @@ function show(lens: Lens, viewResult: DroneViewResult | null, selection: Selecti
   const prev = seek ?? edit(poisoned(99));
   const curr = seek ?? edit(poisoned(100));
   displayFrame(c, f, v, { prev, curr, selection, lens, viewResult }, 0.5, session);
+  // Stamped with the lens it was filled for, as the frame driver stamps it (`driveFrame`): what the alert marks read.
+  c.lens = lens;
+  c.viewDrone = lens === 'view' ? (viewResult?.view.id ?? null) : null;
   return { c, f };
 }
+
+/** An orthographic camera at 1 m per px on an 800 × 600 px stage, looking straight down (as `Symbols.test.ts`'s). */
+function camera(): THREE.OrthographicCamera {
+  const cam = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 5000);
+  cam.position.set(0, 1000, 0);
+  cam.up.set(0, 0, -1);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  cam.updateProjectionMatrix();
+  return cam;
+}
+
+describe("the map's alert marks follow the lens the display frame was filled for (the Lenses constraint; Task 8)", () => {
+  test('a display frame filled for View as draws no lost mark and no triangle from an entry, even with the alert log handed in (the Lenses constraint)', () => {
+    const drop = { tick: 95, kind: { TrackDropped: { track: { origin: 5, seq: 1 }, number: 777, last_measured: { e: S[0], n: S[1], tick: 60 }, neighbor: null } } } as SimEvent;
+    const short = { tick: 0, kind: { CustodyShort: { track: { origin: 5, seq: 1 }, number: 777, held: 1, slots: 2 } } } as SimEvent;
+    const alerts = { log: alertLog([short, drop], 10), acks: new Map<string, number>(), ground: () => 0 };
+    const lostMarks = (lens: Lens) => {
+      const { c } = show(lens, lens === 'view' ? result : null, lens === 'view' ? { kind: 'drone', id: 2 } : null);
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      return Array.from(marks.kind.subarray(0, marks.count)).filter((k) => k === MARK.lost).length;
+    };
+    // The positive control: the operator's lenses draw the poisoned loss.
+    expect([lostMarks('picture'), lostMarks('truth'), lostMarks('view')]).toEqual([1, 1, 0]);
+  });
+
+  test("no entry's triangle under View as even should a station number reach its frame; the same frame stamped Picture draws it", () => {
+    // Number 777's custody entry, short since tick 0, open from 100 (the on-delay), still open at the frame's tick 100.
+    const short = { tick: 0, kind: { CustodyShort: { track: { origin: 5, seq: 1 }, number: 777, held: 1, slots: 2 } } } as SimEvent;
+    const alerts = { log: alertLog([short], 10), acks: new Map<string, number>(), ground: () => 0 };
+    const { c } = show('view', result);
+    // The drone's own (2, 7), held by D9 and fresh, given number 777 by hand: a leak no path makes.
+    expect([c.tracks[TRACK.origin], c.tracks[TRACK.seq]]).toEqual([2, 7]);
+    c.tracks[TRACK.number] = 777;
+    const cellOf27 = () => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(), 800, 600);
+      writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, newFocus(), null, [], 1, alerts);
+      for (let i = 0; i < marks.count; i++) if (marks.kind[i] === MARK.track && marks.a[i] === 2 && marks.b[i] === 7) return marks.cell[i];
+      return -1;
+    };
+    expect(cellOf27()).toBe(trackCell({ held: true, high: true, mark: false }));
+    c.lens = 'picture';
+    expect(cellOf27()).toBe(trackCell({ held: true, high: true, mark: true }));
+  });
+});
 
 describe('the View-as frame path reads the drone query and nothing else (D1)', () => {
   test('no station or truth value reaches the tracks, fleet, links, drones or focus the layers read', () => {

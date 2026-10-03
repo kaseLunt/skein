@@ -1,7 +1,9 @@
-import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -658,6 +660,111 @@ test("a new Attention entry's polite note: each shown counts, it clears, and a s
   s.showAttentionNote('Needs attention: D4·#2, unheld for 0:10');
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().attentionNote).toBeNull();
+});
+
+/** A frame at `tick` as the worker sends one: a seek's preview, or not; stepped `ticksStepped` ticks (0 for a seek's frame). */
+const frameAt = (tick: number, { preview, ticksStepped = 1 }: { preview: boolean; ticksStepped?: number }) => frame(tick, [], ticksStepped, preview);
+
+/** A red toast's entry for loss `num` at tick 400, at the origin (its words and Go to read no more). */
+const lostEntry = (num: number) => ({ ackKey: `lost:${num}:400@400`, key: `lost:${num}:400`, number: num, track: { origin: 1, seq: num }, e: 0, n: 0 });
+
+/** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (Task 1 review's cases for Task 8). */
+const LOGS = JSON.parse(readFileSync(new URL('../ui/fixtures/alert-logs.json', import.meta.url), 'utf8')) as { lost: { events: SimEvent[] }; duplicates: { seed: number; events: SimEvent[] }[] };
+
+describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
+  beforeEach(() => useStore.setState({ alertToast: null, acks: new Map(), session: null, events: [], curr: null, prev: null, lens: 'picture', viewDrone: null, selection: null }));
+  afterEach(() => useStore.setState({ alertToast: null, acks: new Map(), session: null, events: [], curr: null }));
+
+  test('acknowledging a toast entry drops it from the red toast, which closes when none is left (notes §3.2; D7)', () => {
+    useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
+    const seq = useStore.getState().alertToast!.seq;
+    useStore.getState().ackAlert('lost:41:400@400');
+    // The rest stays, its count kept: the live region says nothing new.
+    expect([useStore.getState().alertToast?.entries.map((x) => x.number), useStore.getState().alertToast?.seq]).toEqual([[42], seq]);
+    // An acknowledgment of anything else leaves the toast itself, so it draws nothing for it.
+    const shown = useStore.getState().alertToast;
+    useStore.getState().ackAlert('stale:10:2545@2545');
+    expect(useStore.getState().alertToast).toBe(shown);
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().alertToast).toBeNull();
+    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400@400', 'stale:10:2545@2545', 'lost:42:400@400']);
+  });
+
+  test('its words name each loss as the lens names a track: by station number, and under View as by identity alone (the Lenses constraint)', () => {
+    expect(alertToastText([lostEntry(41)], false)).toBe('Track lost: T041');
+    expect(alertToastText([lostEntry(41), lostEntry(42)], false)).toBe('Tracks lost: T041, T042');
+    expect(alertToastText([lostEntry(41), lostEntry(42)], true)).toBe('Tracks lost: D1·#41, D1·#42');
+  });
+
+  test('each toast raised counts, so the same words raised again are announced again; a lens switch leaves it up, a new session drops it (the Lenses constraint)', () => {
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    const first = useStore.getState().alertToast!.seq;
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    expect(useStore.getState().alertToast!.seq).toBe(first + 1);
+    // An alarm is annunciated in every view: View as keeps it (its words follow the lens), as the operator's lenses do.
+    useStore.setState({ selection: { kind: 'drone', id: 4 } });
+    useStore.getState().setLens('view');
+    useStore.getState().setLens('truth');
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:400']);
+    useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+    expect(useStore.getState().alertToast).toBeNull();
+  });
+
+  test("the red toast rises only for a frame that stepped across a loss: never for a seek's preview or its landing (Review Focus 1)", () => {
+    const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }), alertToast: null });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    // Each guard alone: a seek's landing (no ticks stepped), then a preview that stepped, each from before the loss to past it.
+    useStore.setState({ curr: frameAt(530, { preview: false, ticksStepped: 0 }) });
+    expect(useStore.getState().alertToast).toBeNull();
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+    useStore.setState({ curr: frameAt(520, { preview: true, ticksStepped: 70 }) });
+    expect(useStore.getState().alertToast).toBeNull();
+    // Back before it, then playing across it: one toast, naming the loss, its entry what the toast reads and no more.
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: 'lost:41:500@500', key: 'lost:41:500', number: 41, track: { origin: 9, seq: 9 }, e: 1270, n: 645 }]);
+    expect(useStore.getState().alertToast?.onset).toBe(500);
+    // Playing on past it raises nothing more; a frame on its own tick is no crossing.
+    const shown = useStore.getState().alertToast;
+    useStore.setState({ curr: frameAt(520, { preview: false, ticksStepped: 10 }) });
+    expect(useStore.getState().alertToast).toBe(shown);
+  });
+
+  test('losses within 5 s of the toast’s first share it; a later one raises its own (notes §3.2)', () => {
+    const drop = (tick: number, number: number): SimEvent => ({ tick, kind: { TrackDropped: { track: { origin: 9, seq: number }, number, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor: null } } });
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop(500, 41), drop(550, 42), drop(551, 43), drop(700, 44)], curr: frameAt(450, { preview: false }) });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    const keys = () => useStore.getState().alertToast?.entries.map((x) => x.number);
+    useStore.setState({ curr: frameAt(510, { preview: false }) });
+    const seq = useStore.getState().alertToast!.seq;
+    // 5 s on: the first's toast, grown, and announced anew.
+    useStore.setState({ curr: frameAt(550, { preview: false }) });
+    expect([keys(), useStore.getState().alertToast?.onset, useStore.getState().alertToast?.seq]).toEqual([[41, 42], 500, seq + 1]);
+    // 5.1 s on: a toast of its own.
+    useStore.setState({ curr: frameAt(560, { preview: false }) });
+    expect([keys(), useStore.getState().alertToast?.onset]).toEqual([[43], 551]);
+    // Two crossed in one frame share it, the first's onset its own.
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }), alertToast: null });
+    useStore.setState({ curr: frameAt(560, { preview: false, ticksStepped: 110 }) });
+    expect([keys(), useStore.getState().alertToast?.onset]).toEqual([[41, 42, 43], 500]);
+  });
+
+  test("the real cases: playing across Cut Off seed 1's T006 raises its toast at the last measured position; across a likely duplicate, none (Task 1 review)", () => {
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: LOGS.lost.events, curr: frameAt(3290, { preview: false }) });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    useStore.setState({ curr: frameAt(3300, { preview: false, ticksStepped: 10 }) });
+    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: 'lost:6:3299@3299', key: 'lost:6:3299', number: 6, track: { origin: 1, seq: 13 }, e: 5497.531071929168, n: 3964.123921696716 }]);
+    for (const d of LOGS.duplicates) {
+      const at = d.events.at(-1)!.tick;
+      useStore.setState({ alertToast: null, events: d.events, curr: frameAt(at - 10, { preview: false, ticksStepped: 0 }) });
+      useStore.setState({ curr: frameAt(at + 10, { preview: false, ticksStepped: 20 }) });
+      expect([d.seed, useStore.getState().alertToast]).toEqual([d.seed, null]);
+    }
+  });
 });
 
 test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {

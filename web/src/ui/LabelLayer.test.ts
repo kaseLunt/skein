@@ -14,6 +14,7 @@ import {
   type Pooled,
   addAreaLabels,
   addBoundaryLabel,
+  alertTarget,
   clickTarget,
   collectLabels,
   labelFrameDue,
@@ -116,6 +117,54 @@ function frame(
   collectLabels(st, m, tier, f, now, w, h);
   placeLabels(st, w, h);
 }
+
+describe("a lost track's mark and label (ruling 4; C7)", () => {
+  /** A lost mark as `writeSymbols` writes it: `a` the number, `b` the onset, `value` the measured tick. */
+  const lostMark = (number: number, onset: number, x: number, y: number, measured: number): Mark => ({ kind: MARK.lost, a: number, b: onset, x, y, cell: cellOf('lost'), value: measured });
+
+  test('a click on a lost mark, or on its label, opens its entry and selects nothing; clickTarget never makes it a track (C7)', () => {
+    const st = newLabelState(measure);
+    const lost: Mark = { kind: MARK.lost, a: 41, b: 500, x: 300, y: 300, cell: cellOf('lost'), value: 200 };
+    const m = scene([lost, drone(5, 600, 400, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'near', 0);
+    expect([alertTarget(st, m, 300, 300), clickTarget(st, m, 300, 300, 14)]).toEqual(['lost:41:500', null]);
+    // Its label, wherever the solver put it.
+    const i = st.keys.indexOf(labelsOf(st, 'lost')[0].key);
+    const [lx, ly] = [st.b.x[i] + 2, st.b.y[i] + 2];
+    expect([alertTarget(st, m, lx, ly), clickTarget(st, m, lx, ly, 14)]).toEqual(['lost:41:500', null]);
+    // Elsewhere it is no alert: the drone is still selected as before.
+    expect([alertTarget(st, m, 600, 400), clickTarget(st, m, 600, 400, 14)]).toEqual([null, { kind: 'drone', id: 5 }]);
+    // With no label layer mounted, the mark still opens its entry, and nothing else does.
+    expect([alertTarget(null, m, 300, 300), alertTarget(null, m, 600, 400)]).toEqual(['lost:41:500', null]);
+  });
+
+  test('a drone drawn over a lost mark takes the click as it is drawn on top; a track label over a lost mark is no alert (P8)', () => {
+    const st = newLabelState(measure);
+    // Drone 5 drawn exactly over the square: the symbol drawn under the pointer, the later, is the drone.
+    const m = scene([lostMark(41, 500, 300, 300, 200), drone(5, 300, 300, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'near', 0);
+    expect([alertTarget(st, m, 300, 300), clickTarget(st, m, 300, 300, 14)]).toEqual([null, { kind: 'drone', id: 5 }]);
+  });
+
+  test("its label: the number, then LOST · LAST MEASURED and the time, at the alert priority, at every tier, never dimmed by a selection", () => {
+    const st = newLabelState(measure);
+    st.hz = 10;
+    const m = scene([lostMark(41, 3300, 300, 300, 2800), drone(5, 600, 400, ACTIVITY_CODE.Custody)]);
+    for (const tier of ['near', 'mid', 'far'] as const) {
+      frame(st, m, tier, 0, { kind: 'drone', id: 5 });
+      const labels = labelsOf(st, 'lost');
+      expect(labels.map((l) => [l.key, l.text.line1, l.text.line2, l.text.priority]), tier).toEqual([[KEY.lost + 41, 'T041', 'LOST · LAST MEASURED T+04:40', PRIORITY.alert]]);
+      // Never dimmed: an alert is the operator's whatever is selected (spec §9 rule 6 keeps alerts whole).
+      const i = st.keys.indexOf(KEY.lost + 41);
+      expect([st.dim[i], st.b.priority[i]], tier).toEqual([0, PRIORITY.alert]);
+    }
+    // At another rate its time reads in that rate's clock.
+    const fast = newLabelState(measure);
+    fast.hz = 20;
+    frame(fast, m, 'near', 0);
+    expect(labelsOf(fast, 'lost')[0].text.line2).toBe('LOST · LAST MEASURED T+02:20');
+  });
+});
 
 describe('a click on a label (C5)', () => {
   test('selects the drone or track it names, and for a badge the drone nearest the click', () => {

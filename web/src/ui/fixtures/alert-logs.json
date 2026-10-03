@@ -83,5 +83,52 @@
       {"tick":4949,"kind":{"TrackConfirmed":{"track":{"origin":7,"seq":54},"number":9}}},
       {"tick":4949,"kind":{"CustodyShort":{"track":{"origin":7,"seq":54},"number":9,"held":0,"slots":1}}}
     ]
-  }
+  },
+  "lost": {
+    "scenario": "scenarios/cut-off.json",
+    "seed": 1,
+    "from": 2900,
+    "to": 3299,
+    "numbers": [6],
+    "custody": true,
+    "events": [
+      {"tick":3045,"kind":{"Custody":{"drone":15,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3045,"kind":{"Custody":{"drone":25,"track":{"origin":1,"seq":13},"from":null,"number":6}}},
+      {"tick":3047,"kind":{"Custody":{"drone":33,"track":{"origin":1,"seq":13},"from":25,"number":6}}},
+      {"tick":3098,"kind":{"TrackStale":{"track":{"origin":1,"seq":13},"number":6}}},
+      {"tick":3299,"kind":{"TrackDropped":{"track":{"origin":1,"seq":13},"number":6,"last_measured":{"e":5497.531071929168,"n":3964.123921696716,"tick":2999},"neighbor":null}}}
+    ]
+  },
+  "duplicates": [{
+    "scenario": "scenarios/valley-watch.json",
+    "seed": 8,
+    "from": 1300,
+    "to": 1666,
+    "numbers": [7],
+    "events": [
+      {"tick":1365,"kind":{"CustodyShort":{"track":{"origin":44,"seq":4},"number":7,"held":0,"slots":1}}},
+      {"tick":1369,"kind":{"CustodyMet":{"track":{"origin":44,"seq":4},"number":7}}},
+      {"tick":1465,"kind":{"TrackStale":{"track":{"origin":44,"seq":4},"number":7}}},
+      {"tick":1519,"kind":{"CustodyShort":{"track":{"origin":44,"seq":4},"number":7,"held":0,"slots":1}}},
+      {"tick":1666,"kind":{"TrackDropped":{"track":{"origin":44,"seq":4},"number":7,"last_measured":{"e":2540.424073446721,"n":4199.469255971619,"tick":1369},"neighbor":{"number":5,"distance_m":56.684691648694425}}}}
+    ]
+  }, {
+    "scenario": "scenarios/valley-watch.json",
+    "seed": 18,
+    "from": 5724,
+    "to": 5724,
+    "numbers": [15],
+    "events": [
+      {"tick":5724,"kind":{"TrackDropped":{"track":{"origin":8,"seq":4},"number":15,"last_measured":{"e":8571.01377310313,"n":9883.987257073979,"tick":5425},"neighbor":{"number":8,"distance_m":36.94478408986398}}}}
+    ]
+  }, {
+    "scenario": "scenarios/cut-off.json",
+    "seed": 4,
+    "from": 4827,
+    "to": 4827,
+    "numbers": [16],
+    "events": [
+      {"tick":4827,"kind":{"TrackDropped":{"track":{"origin":20,"seq":29},"number":16,"last_measured":{"e":8424.351167976845,"n":9972.563403480824,"tick":4527},"neighbor":{"number":14,"distance_m":39.76909150297716}}}}
+    ]
+  }]
 }

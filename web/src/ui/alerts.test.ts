@@ -128,6 +128,10 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
       ['custody', 'ended', 'attention'],
     ]);
     expect(v.active[0].message).toBe('lost: no measurement for 30 s · last measured E 1270 N 645 at T+00:10 · last held by D37');
+    // What its row shows of it (C7; Task 7 review m-5): the last measured position and time and the last custodian, the
+    // whole sentence on its tooltip; every other entry shows its message.
+    expect([v.active[0].lost, v.active[1].lost]).toEqual([{ place: 'E 1270 N 645', measured: 'T+00:10', holder: 'D37' }, null]);
+    expect(at([drop(400, 42)], 400).active[0].lost).toEqual({ place: 'E 1270 N 645', measured: 'T+00:10', holder: null });
     expect([v.worst, v.count, v.active[0].go]).toEqual(['alert', 1, { kind: 'point', e: 1270, n: 645 }]);
     const acked = at(log, 400, new Map([['lost:41:400@400', 400]]));
     expect([acked.count, acked.earlier.map((e) => [e.cause, e.state])]).toEqual([0, [['lost', 'acknowledged']]]);
@@ -178,7 +182,7 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
   test('entries from outside the log (M2a, S7) follow the same acknowledgment and badge rules', () => {
     const extra = [{ key: 'silent:2:3480', level: 'attention' as const, onset: 3480, name: 'D2, D3', message: 'out of contact for 0:42 · 2 drones', go: null, holding: true }];
     const v = alertsAt({ log: alertLog([], 10), tick: 3600, duration: 12_000, acks: new Map(), place: () => '', extra });
-    expect([v.count, v.active[0].cause, v.active[0].ackKey, v.active[0].annunciated]).toEqual([1, 'external', 'silent:2:3480@3480', 3480]);
+    expect([v.count, v.active[0].cause, v.active[0].ackKey, v.active[0].annunciated, v.active[0].lost]).toEqual([1, 'external', 'silent:2:3480@3480', 3480, null]);
     // Acknowledged: kept while it holds, uncounted (review m-6).
     const acked = alertsAt({ log: alertLog([], 10), tick: 3600, duration: 12_000, acks: new Map([['silent:2:3480@3480', 3480]]), place: () => '', extra });
     expect([acked.count, acked.active[0].state, acked.active[0].counted]).toEqual([0, 'acknowledged', false]);

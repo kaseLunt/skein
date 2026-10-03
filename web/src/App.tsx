@@ -6,6 +6,7 @@ import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
+import { watchAlertToasts } from './ui/AlertToast';
 import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
 import { KeysOverlay, Loading } from './ui/Overlays';
@@ -30,6 +31,8 @@ export function App() {
   useLayoutEffect(() => publishStage({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }), [v.left, v.top, v.right, v.bottom]);
   const vars = frameVars(layout) as CSSProperties;
   useShortcuts();
+  // The red toast rises when playback crosses a lost track (notes §3.2): a store subscription for the app's life.
+  useEffect(() => watchAlertToasts(), []);
 
   useEffect(() => {
     // React StrictMode mounts effects twice in development; results from a disposed transport

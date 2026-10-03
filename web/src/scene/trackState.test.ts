@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import type { Lens } from '../state/store';
 import { type Frame, TRACK, TRACK_STRIDE } from '../transport/frame';
-import type { DroneViewResult, TerrainHeader } from '../transport/types';
+import type { DroneViewResult, SimEvent, TerrainHeader } from '../transport/types';
 import { alertLog } from '../ui/alerts';
 import { unheldTracks } from '../ui/hudMath';
 import { type LabelState, collectLabels, newLabelState } from '../ui/LabelLayer';
@@ -13,7 +13,7 @@ import { trackInk } from '../ui/SymbolGlyph';
 import { trackCard } from '../ui/trackCard';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, displayFrame, newFrameCache } from './frameCache';
-import { MARK, newMarks } from './marks';
+import { MARK, type Marks, newMarks } from './marks';
 import { COLORS } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { trackCell } from './symbolGeometry';
@@ -302,5 +302,38 @@ test('under View as the age steps on the newer frame too, in the map and the car
   for (const t of [0, 0.25, 0.5, 0.75, 1]) {
     const map = mapOf(shown(prev, curr, t, 'view', viewResult));
     expect([1, 2].map((seq) => Object.values(map.get(`5.${seq}`)!)), `t = ${t}`).toEqual([1, 2].map(() => ['stale', stale, 'STALE 0:10']));
+  }
+});
+
+/**
+ * T042 alone, as `threeTracks` builds its rows: age 1 s, two slots, one custody link from drone 7; the engine frame at `tick`
+ * (`f`) and its display frame (`c`) in Picture.
+ */
+function oneShortTrack(tick: number): { c: FrameCache; f: Frame } {
+  const f = frameOf(tick, [row(42, 1, 2)], [7, 1, 42, 0]);
+  return { c: shown(f, f, 1), f };
+}
+
+/** The instance index of the track (1, seq) in the frame marked in `m` (straight down no foot is drawn: instance and mark agree). */
+function trackInstance(m: Marks, seq: number): number {
+  for (let i = 0; i < m.count; i++) if (m.kind[i] === MARK.track && m.a[i] === 1 && m.b[i] === seq) return i;
+  return -1;
+}
+
+test('a short track carries the triangle in its symbol, its row and its card from the tick its custody entry opens, not before (F44; C5)', () => {
+  // T042: two slots, one custodian (drone 7), short since tick 3000; its entry opens 10 s later, at 3100.
+  const log = [{ tick: 3000, kind: { CustodyShort: { track: { origin: 1, seq: 42 }, number: 42, held: 1, slots: 2 } } }] as SimEvent[];
+  for (const [tick, mark] of [[3099, false], [3100, true]] as const) {
+    const { c, f } = oneShortTrack(tick);
+    const want = trackCell({ held: true, high: false, mark });
+    const m = newMarks();
+    const w = new SymbolWriter(SYMBOL_CAPACITY, m);
+    w.begin(camera(), 800, 600);
+    const focus = newFocus();
+    updateFocus(focus, null, c.links);
+    writeSymbols(w, c, newSymbolScratch(), { x: 0, y: 0, z: 0 }, focus, null, [], 1, { log: alertLog(log, 10), acks: new Map(), ground: () => 0 });
+    const row42 = trackModel(c, tick, 10, emptyIndex, 'picture', null, 1, { log: alertLog(log, 10), acks: new Map() }).groups.flatMap((g) => g.rows)[0];
+    const card = trackCard({ origin: 1, seq: 42 }, { ...storeOf(f), events: log }, session);
+    expect([w.cell.getX(trackInstance(m, 42)), (row42.icon as { cell: number }).cell, card.glyph?.cell], `tick ${tick}`).toEqual([want, want, want]);
   }
 });

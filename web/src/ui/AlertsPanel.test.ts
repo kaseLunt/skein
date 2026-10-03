@@ -5,7 +5,7 @@ import { attentionKeys, attentionNote } from './AlertsPanel';
 /** An entry as `alertsAt` gives it, holding and unacknowledged unless told otherwise. */
 function entry(over: Partial<AlertEntry> & Pick<AlertEntry, 'key' | 'level' | 'name' | 'message'>): AlertEntry {
   const annunciated = over.annunciated ?? 1461;
-  return { ackKey: `${over.key}@${annunciated}`, annunciated, cause: 'custody', onset: 1461, go: null, state: 'active', at: null, count: 1, counted: over.level !== 'info', ...over };
+  return { ackKey: `${over.key}@${annunciated}`, annunciated, cause: 'custody', onset: 1461, go: null, state: 'active', at: null, count: 1, counted: over.level !== 'info', lost: null, ...over };
 }
 
 const view = (active: AlertEntry[]): AlertView => ({ active, earlier: [], worst: null, count: active.filter((e) => e.counted).length });

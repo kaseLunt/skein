@@ -1,6 +1,7 @@
 import { isStale } from '../scene/trackState';
 import { droneState } from '../transport/frame';
-import { trackName } from './trackNames';
+import { formatClock } from './format';
+import { numberName, trackName } from './trackNames';
 
 /*
  * What each label says and how much it matters (spec §9 rules 4, 5 and 7; design direction §3).
@@ -83,6 +84,14 @@ export function trackLabel(number: number, origin: number, seq: number, ageS: nu
  */
 export function ghostLabel(vehicle: number): LabelText {
   return { line1: `V${vehicle + 1}`, mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost };
+}
+
+/**
+ * A lost track's label (ruling 4): its number, and `LOST · LAST MEASURED T+04:40` in the text ink (the red is the square's
+ * alone: red words on a pill are 5.9:1, under 1472H's 6:1), at the alert priority. Only the operator's lenses draw it.
+ */
+export function lostLabel(number: number, measuredTick: number, hz: number): LabelText {
+  return { line1: numberName(number), mono: true, line2: `LOST · LAST MEASURED ${formatClock(measuredTick, hz)}`, tone: 'plain', priority: PRIORITY.alert };
 }
 
 /** A drone's altitude figure (spec §7.2) in the lists and the cards: its height above the ground under it, to the nearest 10 m. */

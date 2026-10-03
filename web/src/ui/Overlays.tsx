@@ -15,9 +15,12 @@ const NOTICE_STEP_PX = 12;
  * the pieces it would meet. Followed while it shows, since a card, a resize or a lens moves or widens the furniture, and
  * a piece can come or go (the draw popover, View as's legend, a seek's status): each piece's size is watched, and the
  * stage for pieces that come or go (`watchChrome`). A step asks the canvas, which renders on demand, for a frame, so the
- * labels keep clear of where the notice now stands (Task 8b review M1). Returns what stops following it.
+ * labels keep clear of where the notice now stands (Task 8b review M1). The furniture matching `ignore` (a selector; none
+ * by default) is never stepped below: the red toast passes the neutral notice's, so it holds the top and the neutral
+ * notice, whose own `keepClear` sees the red one as furniture, steps below it, and the two never step round each other.
+ * Returns what stops following it.
  */
-function keepClear(pill: HTMLElement): () => void {
+export function keepClear(pill: HTMLElement, ignore = ''): () => void {
   const host = pill.parentElement!;
   const stage = pill.closest<HTMLElement>('.stage') ?? host;
   const place = () => {
@@ -25,7 +28,7 @@ function keepClear(pill: HTMLElement): () => void {
     pill.style.top = '';
     const r = pill.getBoundingClientRect();
     const pieces = [...stage.querySelectorAll<HTMLElement>('[data-chrome]')]
-      .filter((el) => el !== pill)
+      .filter((el) => el !== pill && !(ignore !== '' && el.matches(ignore)))
       .map((el) => el.getBoundingClientRect())
       .filter((b) => b.width > 0 && b.height > 0);
     const top = clearOfFurniture(r, pieces, NOTICE_STEP_PX);

@@ -117,6 +117,12 @@ interface TestStore {
     listPanel: string | null;
     /** The session's UTC start, ms (M1.5c Task 5). */
     epochMs: number;
+    /** The lens (spec §7.3), and the switch to one (View as takes the selected drone). */
+    lens: 'picture' | 'truth' | 'view';
+    setLens(lens: 'picture' | 'truth' | 'view'): void;
+    /** The red toast and its count of raises (M1.5c Task 8), and the call that raises or closes it. */
+    alertToast: { entries: { key: string; ackKey: string; number: number }[]; onset: number; seq: number } | null;
+    showAlertToast(t: unknown): void;
   };
 }
 
@@ -2039,11 +2045,13 @@ async function closedRows(page: Page): Promise<{ rows: number; problems: string[
   });
 }
 
-test('alerts: a seek to a lost track shows its entry and the bell, and no toast; acknowledging dims it, keeps the focus and lowers the count; a seek before it hides it and after it shows it acknowledged; a branch before it clears the acknowledgment (design §4.9; notes §3.2; Review Focus 1)', async ({ page }) => {
+test('alerts: a seek to a lost track shows its entry and the bell, and no toast; acknowledging dims it, keeps the focus and lowers the count; a seek before it hides it and after it shows it acknowledged; a branch before it clears the acknowledgment; playing across a loss raises one red toast and puts its square on the map at the last measured position; under View as the queue and the toast stay, naming the track by identity, the map draws no lost mark, and Go to returns to the operator picture with the focus on the entry; acknowledging takes the square away (design §4.9; notes §3.2; Review Focus 1; ruling 4; the Lenses constraint)', async ({ page }) => {
   // About 8.5 s here at its slowest of three (8.3–8.5 s, one worker; Task 7's fix round added the pulses as the run plays
   // at 4×, the seeks with the panel open, the focus, Info and closed-row checks and every entry acknowledged): the test
-  // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it.
-  test.setTimeout(onCi(ciTimeout(8_500)));
+  // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it with
+  // the red toast played into at 4×, the map's square, the stacked notices and the View-as pass: 12.7–12.9 s in three runs
+  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s.
+  test.setTimeout(onCi(ciTimeout(16_000)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2066,8 +2074,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
    * between two reads is missed.
    */
   await page.evaluate(() => {
-    const w = window as unknown as { __alertsSeen: { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[] } };
-    const s: { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[] } = { pulses: [], on: {}, lifetimes: {}, notes: [] };
+    type Recorded = { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[]; alarms: string[] };
+    const w = window as unknown as { __alertsSeen: Recorded };
+    const s: Recorded = { pulses: [], on: {}, lifetimes: {}, notes: [], alarms: [] };
     w.__alertsSeen = s;
     const note = () => {
       const now = performance.now();
@@ -2087,24 +2096,29 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
       }
       const words = document.querySelector('[data-testid="toast-announce"]')?.textContent ?? '';
       if (words && s.notes[s.notes.length - 1] !== words) s.notes.push(words);
+      // The alert level's own region, assertive (M1.5c Task 8): what the red toast says.
+      const alarm = document.querySelector('[data-testid="alert-toast-announce"]')?.textContent ?? '';
+      if (alarm && s.alarms[s.alarms.length - 1] !== alarm) s.alarms.push(alarm);
     };
     new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
   });
-  const seen = () => page.evaluate(() => (window as unknown as { __alertsSeen: { pulses: string[]; lifetimes: Record<string, number>; notes: string[] } }).__alertsSeen);
+  type Seen = { pulses: string[]; lifetimes: Record<string, number>; notes: string[]; alarms: string[] };
+  const seen = () => page.evaluate(() => (window as unknown as { __alertsSeen: Seen }).__alertsSeen);
   const forget = () =>
     page.evaluate(() => {
-      const s = (window as unknown as { __alertsSeen: { pulses: string[]; lifetimes: Record<string, number>; notes: string[] } }).__alertsSeen;
+      const s = (window as unknown as { __alertsSeen: Seen }).__alertsSeen;
       s.pulses.length = 0;
       s.notes.length = 0;
+      s.alarms.length = 0;
       for (const k of Object.keys(s.lifetimes)) delete s.lifetimes[k];
     });
   await seekLanded(6000);
   const lost = await page.evaluate(() => {
     for (const e of window.__skeinStore.getState().events) {
-      type Drop = { number: number; track: { origin: number; seq: number }; last_measured: { e: number; n: number }; neighbor: unknown };
+      type Drop = { number: number; track: { origin: number; seq: number }; last_measured: { e: number; n: number; tick: number }; neighbor: unknown };
       const k = e.kind as { TrackDropped?: Drop };
       const d = k.TrackDropped;
-      if (d && d.neighbor === null) return { tick: e.tick, number: d.number, track: d.track, e: d.last_measured.e, n: d.last_measured.n };
+      if (d && d.neighbor === null) return { tick: e.tick, number: d.number, track: d.track, e: d.last_measured.e, n: d.last_measured.n, measured: d.last_measured.tick };
     }
     return null;
   });
@@ -2117,7 +2131,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // Nor does a seek pulse the bell or announce anything, though the seeks raised its count from none: a rise a landing
   // brings is no news (Review Focus 1), as the custody figure never pulses across one (C7).
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
-  expect(await seen()).toMatchObject({ pulses: [], notes: [] });
+  expect(await seen()).toMatchObject({ pulses: [], notes: [], alarms: [] });
   // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
   // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
   // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
@@ -2146,7 +2160,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await forget();
   await seekLanded(3000);
   expect(await panel.locator('[data-testid="alert-row"]').count()).toBeGreaterThan(5);
-  expect(await seen(), 'a landing pulses no row and announces nothing').toMatchObject({ pulses: [], notes: [] });
+  expect(await seen(), 'a landing pulses no row and announces nothing').toMatchObject({ pulses: [], notes: [], alarms: [] });
   // Playing across an entry's onset (C8; Task 7 review I-2, m-6, m-9): `custody:6:1361` opens after its on-delay as the run
   // plays at 4×. The bell pulses once and the new row once, the rows' keyframes for `PULSE_MS` (600 ms), and the row's pulse
   // runs its whole length; a screen reader hears the entry, politely, in the toast's live region, while no notice shows.
@@ -2174,9 +2188,152 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await framesSettled(page);
   await expect(row).toContainText(name);
   await expect(row).toContainText(/^.*lost: no measurement for 30 s · last measured /);
+  // Its facts on line 2, within the row (C7; Task 7 review m-5): where and when it was last measured and its last
+  // custodian, none cut; the whole message on the line's tooltip and in its words for a screen reader, which hears it once.
+  const facts = await row.evaluate((r) => {
+    const line = r.querySelector('.line2')!.getBoundingClientRect();
+    const parts = [...r.querySelectorAll<HTMLElement>('.lost-facts > [aria-hidden="true"]')];
+    const holder = r.querySelector<HTMLElement>('.lost-facts')!;
+    return {
+      words: parts.map((x) => x.textContent),
+      cut: parts.filter((x) => x.scrollWidth > x.clientWidth || x.getBoundingClientRect().right > line.right + 0.5).map((x) => x.textContent),
+      title: holder.title,
+      spoken: holder.querySelector('.visually-hidden')!.textContent,
+    };
+  });
+  expect(facts.words[1]).toBe(`· ${formatClock(lost!.measured, 10)}`);
+  expect([facts.words.length >= 2, facts.words[0]!.length > 0, facts.words.slice(2).every((w) => /^· D\d+$/.test(w ?? ''))]).toEqual([true, true, true]);
+  expect(facts.cut, 'no fact cut').toEqual([]);
+  expect([facts.title === facts.spoken, /^lost: no measurement for 30 s · last measured .+ at T\+\d\d:\d\d( · last held by D\d+)?$/.test(facts.title)]).toEqual([true, true]);
+  console.log(`alerts: the loss's line 2 shows ${JSON.stringify(facts.words)}`);
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
   // A seek never toasts (notes §3.2).
   expect(await page.getByTestId('alert-toast').count()).toBe(0);
+  // Playing across the loss: one red toast, said assertively, and the square on the map, labeled, at the last measured
+  // position (ruling 4; M1.5c Task 8). Each toast raised is recorded as the store raises it, so none between reads is missed.
+  const onMap = () =>
+    page.evaluate(
+      ([n, lostKind]) => {
+        const m = window.__skeinMarks;
+        return Array.from({ length: m.count }, (_, i) => i).some((i) => m.kind[i] === lostKind && m.a[i] === n);
+      },
+      [lost!.number, MARK.lost] as const,
+    );
+  const lostLabel = page.locator(`.label:not([hidden])[data-key="${KEY.lost + lost!.number}"]`);
+  await page.evaluate(() => {
+    const w = window as unknown as { __toastsRaised: string[][] };
+    w.__toastsRaised = [];
+    // Against the toast last seen, not the listener's `prev`: a set made inside another set's listeners (the watcher's raise,
+    // inside the frame's) reaches the outer set's later listeners with the new state and the outer one's old state.
+    let last: ReturnType<typeof window.__skeinStore.getState>['alertToast'] = null;
+    window.__skeinStore.subscribe((s) => {
+      const t = s.alertToast;
+      if (t === last) return;
+      if (t !== null && (last === null || t.seq !== last.seq)) w.__toastsRaised.push(t.entries.map((x) => x.key));
+      last = t;
+    });
+  });
+  const raised = () => page.evaluate(() => (window as unknown as { __toastsRaised: string[][] }).__toastsRaised);
+  /** The control with the focus: its row's key and its role (`data-role`), else its tag. */
+  const focusedIn = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return `${a?.closest<HTMLElement>('[data-key]')?.dataset.key ?? a?.tagName}|${a?.dataset.role ?? ''}`;
+    });
+  // The assertive region is on the page before any toast, empty, so the first is announced (N-1).
+  await expect(page.getByTestId('alert-toast-announce')).toHaveAttribute('role', 'alert');
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText('');
+  await seekLanded(lost!.tick - 30);
+  await framesSettled(page);
+  expect(await onMap(), 'no square before the drop').toBe(false);
+  await forget();
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(40);
+    s.play();
+  });
+  await expect.poll(raised, poll).toEqual([[key]]);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await raised(), 'one toast for one loss').toEqual([[key]]);
+  // Said once, assertively, in the station's name (a loss is the alert level; Task 7 review concern 3), and never politely.
+  await expect.poll(async () => (await seen()).alarms, poll).toEqual([`Track lost: ${name}`]);
+  expect((await seen()).notes.filter((n) => /lost/i.test(n)), 'a loss is not said politely').toEqual([]);
+  await expect.poll(onMap, poll).toBe(true);
+  await expect(lostLabel).toHaveText(`${name}LOST · LAST MEASURED ${formatClock(lost!.measured, 10)}`, poll);
+  // Raised again and held up past its 8 s from here, so each check below reads it on a machine of any pace.
+  const raise = () =>
+    page.evaluate((l) => {
+      window.__skeinStore.getState().showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}@${l.tick}`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, e: l.e, n: l.n }], onset: l.tick });
+    }, lost!);
+  // The crossing's toast closed first, so the neutral notice below comes before any red toast.
+  await page.evaluate(() => window.__skeinStore.getState().showAlertToast(null));
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  const releaseToast = await holdAlertToast(page);
+  // Above a neutral notice already showing, which steps below it, both clear of every other piece of the furniture
+  // (`keepClear`: the red one never steps below the neutral one).
+  const releaseNotices = await holdNotices(page);
+  await page.evaluate(() => window.__skeinStore.getState().showToast('A notice'));
+  await expect(page.getByTestId('toast')).toBeVisible(poll);
+  await raise();
+  await expect(page.getByTestId('alert-toast')).toContainText(`Track lost: ${name}`, poll);
+  await expect.poll(() => furnitureProblems(page), poll).toEqual([]);
+  const stacked = async () => {
+    const [red, plain] = [(await page.getByTestId('alert-toast').boundingBox())!, (await page.getByTestId('toast').boundingBox())!];
+    return plain.y >= red.y + red.height;
+  };
+  await expect.poll(stacked, { ...poll, message: 'the neutral notice below the red toast' }).toBe(true);
+  await releaseNotices();
+  /**
+   * Every text, `aria-label` and `title` holding a station number (`T001`) in the Alerts panel, the bell, the red toast,
+   * both live regions and the map's shown labels: what View as must never show (the Lenses constraint; Task 7 review m-8).
+   */
+  const stationNumbers = () =>
+    page.evaluate(() => {
+      const scopes = ['[data-testid="alerts-panel"]', '[data-testid="bell"]', '[data-testid="alert-toast"]', '[data-testid="alert-toast-announce"]', '[data-testid="toast-announce"]', '.label:not([hidden])'];
+      const found: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>(scopes.join(', '))) {
+        for (const node of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+          for (const [where, words] of [['text', node === el ? node.textContent : ''], ['aria-label', node.getAttribute('aria-label')], ['title', node.getAttribute('title')]] as const) {
+            if (words && /\bT\d{3}\b/.test(words)) found.push(`${where}: ${words}`);
+          }
+        }
+      }
+      return found;
+    });
+  // The positive control: the operator picture names the loss by its number in the panel, the toast and on the map.
+  expect((await stationNumbers()).length, 'station numbers in the operator picture').toBeGreaterThan(3);
+  // View as (the Lenses constraint): the queue, the bell and the toast stay, naming the loss by identity; no station number
+  // shows in any word, name or tooltip; the map draws no lost mark and no lost label.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: 1 });
+    s.setLens('view');
+  });
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view', poll);
+  await expect(row).toHaveAttribute('data-state', 'active', poll);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  await expect(page.getByTestId('alert-toast')).toContainText(/Track lost: (GS|D\d+)·#\d+/, poll);
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText(/^Track lost: (GS|D\d+)·#\d+$/, poll);
+  await expect.poll(onMap, poll).toBe(false);
+  await expect(lostLabel).toHaveCount(0, poll);
+  await expect.poll(stationNumbers, poll).toEqual([]);
+  // The toast's Go to from the keyboard: back to the operator picture, the toast closed, the focus on the entry's time.
+  await releaseToast();
+  await page.getByTestId('alert-toast').getByRole('button', { name: 'Go to' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().lens), poll).toBe('picture');
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  await expect.poll(focusedIn, poll).toBe(`${key}|time`);
+  await expect.poll(onMap, poll).toBe(true);
+  // Back where the checks below begin, paused at the drop, the Alerts panel's own: the toast raised and held again, so
+  // the row's Acknowledge is what closes it (D7; the store test pins the same rule without the timer).
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await seekLanded(lost!.tick);
+  await framesSettled(page);
+  const releaseAgain = await holdAlertToast(page);
+  await raise();
+  await expect(page.getByTestId('alert-toast')).toBeVisible(poll);
+  expect(await raised(), 'raised by hand twice since, never by a seek').toEqual([[key], [key], [key]]);
   /**
    * The badge beside the panel's own reading, in one read: the panel's count, the bell's level, count and spoken name, the
    * rail's mark, count and name, and the worst level among the panel's rows that are active (holding and unacknowledged).
@@ -2254,13 +2411,13 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   }, key);
   expect(atAck, 'the count falls at once everywhere it shows').toEqual({ panel: before.panel - 1, bell: before.panel - 1, rail: before.panel - 1 });
   await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  // The row's Acknowledge closed the red toast held up since, and took the square off the map (D7; ruling 4).
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  await expect.poll(onMap, poll).toBe(false);
+  await expect(lostLabel).toHaveCount(0, poll);
+  await releaseAgain();
   // The row moved from Active to Earlier and was mounted again there: its Acknowledge, now aria-disabled, keeps the focus
   // (design §10.1: focus never lands on the page).
-  const focusedIn = () =>
-    page.evaluate(() => {
-      const a = document.activeElement as HTMLElement | null;
-      return `${a?.closest<HTMLElement>('[data-key]')?.dataset.key ?? a?.tagName}|${a?.dataset.role ?? ''}`;
-    });
   await expect.poll(focusedIn, poll).toBe(`${key}|ack`);
   await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'true');
   await expect(row.locator('[data-role="ack"]')).toHaveAttribute('title', 'Acknowledged');
@@ -3323,11 +3480,38 @@ function frameMs(page: Page): Promise<number> {
  * frame takes longer: on CI a frame drawn in software takes about a second, where a 1 s window would pass a canvas drawing
  * continuously.
  */
-async function framesWhileStill(page: Page, frame: number): Promise<number> {
+async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Promise<number> {
   await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
   const before = await framesDrawn(page);
-  await page.waitForTimeout(Math.max(1000, 4 * frame));
+  await page.waitForTimeout(Math.max(windowMs, 4 * frame));
   return (await framesDrawn(page)) - before;
+}
+
+/**
+ * The paused-and-still test's window, ms: long enough that a redraw at 1 Hz or slower, the slowest periodic clock (a DTG's
+ * minute, a label's second), draws at least twice in it, and one at 0.4 Hz at least once (Task 5 review m-7). With the
+ * labels' owed frame waited out before it (`framesWhileStill`), the canvas then draws nothing at all.
+ */
+const STILL_WINDOW_MS = 2500;
+
+/**
+ * Keep the red toast up from now on (its 8 s time, which CI's pace can outlast, closes nothing): only its closing call is
+ * swallowed, a swap of the action, which draws nothing (`drawnChange`); an acknowledgment still drops its entries. The
+ * function returned lets it go.
+ */
+async function holdAlertToast(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __skeinShowAlertToast: (t: unknown) => void };
+    const show = window.__skeinStore.getState().showAlertToast;
+    w.__skeinShowAlertToast = show;
+    window.__skeinStore.setState({ showAlertToast: (t: unknown) => (t === null ? undefined : show(t)) });
+  });
+  return async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { __skeinShowAlertToast: (t: unknown) => void };
+      window.__skeinStore.setState({ showAlertToast: w.__skeinShowAlertToast });
+    });
+  };
 }
 
 /** How many of a PNG's pixels are near white (each channel at least 235), and its mean channel value. */
@@ -3342,10 +3526,11 @@ function pixels(png: Buffer): { white: number; mean: number } {
   return { white, mean: sum / ((data.length / 4) * 3) };
 }
 
-test('paused and still, the canvas draws at most 2 frames a second, a drone selected too; playing, it draws frame after frame (Task 8b, CD1)', async ({ page }) => {
-  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, and three still windows
-  // (their waits scale with the frame's time). Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
+test('paused and still, the canvas draws nothing, a drone selected, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
+  // A Valley Watch load until the ring, and four still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the fourth,
+  // with the Alerts panel, a lost square and the red toast), their waits scaling with the frame's time: 20.8–24.0 s in three
+  // runs on one worker on a loaded machine. Frames drawn in software run ~5.5× slower on CI: 24 s × 5.5 × 1.6 = 212 s.
+  test.setTimeout(onCi(ciTimeout(24_000)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
@@ -3354,14 +3539,37 @@ test('paused and still, the canvas draws at most 2 frames a second, a drone sele
   await expect.poll(async () => (await framesDrawn(page)) - playing, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  // Nothing at all once the labels' owed frame is drawn, over a window a 1 Hz redraw would draw in twice (Task 5 review m-7).
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused and still').toBe(0);
   // A drone selected: its query and its footprint answer twice a second, for the same tick, and draw nothing new.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForFunction(() => window.__skeinStore.getState().droneInfo?.id === 1);
-  expect(await framesWhileStill(page, frame), 'frames paused, a drone selected').toBeLessThanOrEqual(2);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, a drone selected').toBe(0);
   // Nothing selected and still again, then played: the store's change alone starts it drawing frame after frame.
   await page.evaluate(() => window.__skeinStore.getState().select(null));
-  expect(await framesWhileStill(page, frame), 'frames paused, the selection cleared').toBeLessThanOrEqual(2);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the selection cleared').toBe(0);
+  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its 2 Hz read),
+  // a lost track's square on the map with its label, and the red toast raised through the store and held up past its 8 s.
+  // None of them asks for a frame once drawn, and no frame loop writes the store. Valley Watch loses no track with no
+  // neighbor (Task 1 review), so the loss is put in the log by hand, at the tick shown, beside the ground station.
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible();
+  const release = await holdAlertToast(page);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const { e, n } = (s.session as unknown as { scenario: { ground_station: { e: number; n: number } } }).scenario.ground_station;
+    const tick = s.curr!.tick;
+    const drop = { tick, kind: { TrackDropped: { track: { origin: 99, seq: 99 }, number: 999, last_measured: { e: e + 600, n: n + 600, tick: tick - 1 }, neighbor: null } } };
+    window.__skeinStore.setState({ events: [...s.events, drop] });
+    s.showAlertToast({ entries: [{ ackKey: 'lost:1:1@1', key: 'lost:1:1', number: 1, track: { origin: 1, seq: 1 }, e: 0, n: 0 }], onset: 1 });
+  });
+  await expect(page.getByTestId('alert-toast')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate((lost) => Array.from({ length: window.__skeinMarks.count }, (_, i) => i).some((i) => window.__skeinMarks.kind[i] === lost && window.__skeinMarks.a[i] === 999), MARK.lost), FRAME_WAIT)
+    .toBe(true);
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('lost')}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the Alerts panel, a lost square and a toast up').toBe(0);
+  await release();
   const paused = await framesDrawn(page);
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect.poll(async () => (await framesDrawn(page)) - paused, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
