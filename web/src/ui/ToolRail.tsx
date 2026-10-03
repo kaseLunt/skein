@@ -3,7 +3,7 @@ import { runEnded, useStore } from '../state/store';
 import { useAlertBadge } from './AlertsPanel';
 import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, OrdersIcon, TracksIcon } from './icons';
 import { cardInSlot, useCompact } from './layout';
-import { moveFocusIn } from './ListPanel';
+import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
 import { useOrders } from './OrdersPanel';
 
@@ -29,10 +29,14 @@ export function openPanel(p: SlotPanel): void {
 /**
  * A rail button's press and a panel key (`N`, `O`; Task 13's `L`): open panel `p`, or collapse the slot when it
  * is open and shown. At the laptop's size a card in the slot hides the list, so the card closes and the panel opens (F3):
- * the rail's behavior as M1.5b built it.
+ * the rail's behavior as M1.5b built it. A focus in the list slot goes to the panel's rail button first.
  */
 export function togglePanel(p: SlotPanel): void {
   const s = useStore.getState();
+  // A key pressed with the focus in the list slot (`N` in the Alerts panel, `O` on an order's Go to): what holds the focus is
+  // about to go, collapsed or replaced, so the pressed panel's rail button takes it first, never the page (design §10.1;
+  // Task 9 review m-4). Pressed on the rail itself, the focus is there already.
+  if (typeof document !== 'undefined' && document.activeElement?.closest('.list-slot')) document.querySelector<HTMLElement>(railButtonOf(p))?.focus();
   if (cardInSlot(s.selection)) {
     s.select(null);
     s.setListPanel(p);

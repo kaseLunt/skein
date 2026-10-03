@@ -4,6 +4,7 @@ import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
+import { ordersNow } from '../ui/orders';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -499,12 +500,15 @@ describe('the store', () => {
     expect(useStore.getState().orders.map((o) => [o.id, o.tick])).toEqual([[last + 2, 7]]);
   });
 
-  test('a branch says how many orders it discards: those scheduled after it, never one refused or one not yet scheduled (C12; notes §4.1)', async () => {
+  test('a branch says how many orders it discards: those scheduled after it, never one refused before it or one not yet scheduled (C12; notes §4.1)', async () => {
     const s = useStore.getState();
     s.receiveFrame(frame(0, [], 0), 0);
-    s.receiveFrame(frame(3000), 100);
-    useStore.setState({ transport: transportScheduling([2001, 2501, new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 1001, 1000]), session: fakeSession() });
-    for (let i = 0; i < 5; i++) await s.sendInput(watchInput());
+    s.receiveFrame(frame(300), 100);
+    // Refused at 300, before every branch below.
+    useStore.setState({ transport: transportScheduling([new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 2001, 2501, 1001, 1000]), session: fakeSession() });
+    await s.sendInput(watchInput());
+    s.receiveFrame(frame(3000), 200);
+    for (let i = 0; i < 4; i++) await s.sendInput(watchInput());
     // One more on its way: the worker branches before it answers.
     useStore.setState({ transport: transportWith(() => new Promise<number>(() => {})) });
     void s.sendInput(watchInput());
@@ -524,6 +528,46 @@ describe('the store', () => {
     applyBranch([], 400);
     expect(useStore.getState().jumpNote).toBe('Timeline branched at T+00:40; the earlier future is discarded');
     expect(useStore.getState().orders.map((o) => o.tick)).toEqual([null, null]);
+  });
+
+  test('a branch discards the refusals sent after it with the rest of that future, and counts them; one refused at the branch stays; with no branch a refusal sent after the tick shown reads AHEAD (Task 9 review m-1)', async () => {
+    const s = useStore.getState();
+    useStore.setState({ session: fakeSession() });
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(12_000), 100);
+    useStore.setState({ transport: transportScheduling([new Error('the run ends at tick 12000; an input for tick 12001 would never be applied')]) });
+    await s.sendInput(trackPriorityInput(t(1, 1), true));
+    // A seek back to 1,000 branches nothing: the refusal is in the timeline still, after the tick shown.
+    s.receiveFrame(frame(1000, [], 0, false, 12_000), 200);
+    expect(ordersNow(useStore.getState()).cards.map((c) => [c.state, c.ahead])).toEqual([['refused', true]]);
+    // A refusal at 1,000, then an area sent there branches at 1,000 (the worker posts the reset before it answers).
+    useStore.setState({ transport: transportScheduling([new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 1001]) });
+    await s.sendInput(watchAreaInput('Line', triangle.slice(0, 2), 2));
+    const branching = s.sendInput(watchInput());
+    applyBranch([], 1000);
+    await branching;
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    // The run-end refusal went with the future it was made in; the one at 1,000 is in the timeline kept.
+    expect(useStore.getState().orders.map((o) => [o.sent, o.refused !== null, o.tick])).toEqual([
+      [1000, true, null],
+      [1000, false, 1001],
+    ]);
+  });
+
+  test('a branch counts an order the station applied in the future it discards: played past, sought back and sent again (Task 9 review M6)', async () => {
+    const s = useStore.getState();
+    useStore.setState({ session: fakeSession() });
+    s.receiveFrame(frame(3100, [], 0), 0);
+    useStore.setState({ transport: transportScheduling([3101]) });
+    await s.sendInput(watchInput());
+    // Applied: its pending entry clears, its order stays.
+    const echoed = JSON.parse(JSON.stringify(watchInput())) as OperatorInput;
+    s.receiveFrame(frame(3101, [{ tick: 3101, kind: { OperatorInput: echoed } }]), 100);
+    expect([useStore.getState().pending, useStore.getState().orders.map((o) => o.tick)]).toEqual([[], [3101]]);
+    s.receiveFrame(frame(1000, [], 0, false, 3101), 200);
+    applyBranch([], 1000);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    expect(useStore.getState().orders).toEqual([]);
   });
 
   test('drawing a watch area switches to the map; a new session drops the drawing and the pending inputs', async () => {

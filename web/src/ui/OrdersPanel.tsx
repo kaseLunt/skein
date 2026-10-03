@@ -4,7 +4,7 @@ import { goTo } from './goTo';
 import { CenterOnIcon } from './icons';
 import { TITLES, moveFocusIn } from './ListPanel';
 import { type OrderCard, type OrdersView, ORDER_CHIP, ordersNow } from './orders';
-import { FIGURE_HZ } from './rates';
+import { FIGURE_MS } from './rates';
 
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -13,10 +13,10 @@ const GO_TO = '.order-card .icon-button:not(:disabled)';
 
 /**
  * The one reading of the orders that the panel and the rail's badge share, so the two never disagree (as the bell and the
- * rail share theirs, Task 7 review m-12): sampled at `FIGURE_HZ` while either shows (the Render-on-demand constraint), and
- * read again at once when the store's record changes (an order sent, scheduled, refused, or discarded by a branch), a seek
- * lands (`seeks`, as the lists read it) or the lens switches (its names). Never on `landed`, which moves on every frame while
- * playing: an order reaching the station shows at the next read. It writes nothing to the store.
+ * rail share theirs, Task 7 review m-12): read every `FIGURE_MS` while either shows (the Render-on-demand constraint), and
+ * again at once when the store's record changes (an order sent, scheduled, refused, or discarded by a branch), an input
+ * applies (`pending`), a seek lands (`seeks`, as the lists read it) or the lens switches (its names). Never on `landed` alone,
+ * which moves on every frame while playing. It writes nothing to the store.
  */
 const reading = {
   value: { cards: [], count: 0 } as OrdersView,
@@ -25,14 +25,17 @@ const reading = {
 };
 
 /** What the reading follows live (`rereads`). */
-type Followed = Pick<SkeinState, 'orders' | 'seeks' | 'lens'>;
+type Followed = Pick<SkeinState, 'orders' | 'pending' | 'seeks' | 'lens'>;
 
 /**
- * Whether a store change asks the orders' reading again at once (`useOrders`): the record changed, a seek landed or the lens
- * switched. Never a frame alone (`landed`, `curr`, `events`), which would read it at the frame rate while playing. Pure.
+ * Whether a store change asks the orders' reading again at once (`useOrders`): the record changed; an input was sent,
+ * scheduled, applied or discarded (`pending`: the frame that applies one clears it as the map's outline turns solid, so the
+ * card says AT STATION in the same commit, Task 9 review m-3); a seek landed; or the lens switched. Never a frame alone
+ * (`landed`, `curr`, `events`), which would read it at the frame rate while playing: `pending` changes on none (`stillPending`
+ * keeps its array when nothing applies). Pure.
  */
 export function rereads(s: Followed, p: Followed): boolean {
-  return s.orders !== p.orders || s.seeks !== p.seeks || s.lens !== p.lens;
+  return s.orders !== p.orders || s.pending !== p.pending || s.seeks !== p.seeks || s.lens !== p.lens;
 }
 
 function sampleOrders(): void {
@@ -42,11 +45,12 @@ function sampleOrders(): void {
   for (const l of reading.listeners) l();
 }
 
-function subscribeOrders(listener: () => void): () => void {
+/** Follow the reading (`useOrders`'s subscription): the first listener starts its reads, the last one gone stops them. */
+export function subscribeOrders(listener: () => void): () => void {
   reading.listeners.add(listener);
   if (reading.listeners.size === 1) {
     sampleOrders();
-    const timer = setInterval(sampleOrders, 1000 / FIGURE_HZ);
+    const timer = setInterval(sampleOrders, FIGURE_MS);
     const off = useStore.subscribe((s, p) => {
       if (rereads(s, p)) sampleOrders();
     });
@@ -63,9 +67,14 @@ function subscribeOrders(listener: () => void): () => void {
   };
 }
 
+/** The reading now (`useOrders`'s snapshot). */
+export function readOrders(): OrdersView {
+  return reading.value;
+}
+
 /** The orders' cards and the count in progress (design §4.10): the panel's, and the rail's badge's. */
 export function useOrders(): OrdersView {
-  return useSyncExternalStore(subscribeOrders, () => reading.value);
+  return useSyncExternalStore(subscribeOrders, readOrders);
 }
 
 /**

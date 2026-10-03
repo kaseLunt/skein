@@ -1,17 +1,21 @@
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { expect, test } from 'vitest';
+import { expect, onTestFinished, test, vi } from 'vitest';
 import type { OperatorInput, SessionInfo, SimEvent } from '../transport/types';
 import { type OrderCard, type OrderRecord, ORDER_CHIP, inProgress, orderCards, ordersNow } from './orders';
 import { type SkeinState, useStore } from '../state/store';
 import type { Frame } from '../transport/frame';
-import { OrderCardView, rereads } from './OrdersPanel';
+import { OrderCardView, readOrders, rereads, subscribeOrders } from './OrdersPanel';
+import { FIGURE_MS } from './rates';
 
 const watch: OperatorInput = { AddWatchArea: { name: 'Ridge watch', priority: 2, polygon: [{ e: 100, n: 100 }, { e: 300, n: 100 }, { e: 300, n: 400 }] } };
 const high = (h: boolean): OperatorInput => ({ SetTrackPriority: { track: { origin: 12, seq: 3 }, high: h } });
 const applied = (tick: number, input: OperatorInput): SimEvent => ({ tick, kind: { OperatorInput: input } });
 const confirmed: SimEvent = { tick: 50, kind: { TrackConfirmed: { track: { origin: 12, seq: 3 }, number: 39 } } };
 const order = (id: number, input: OperatorInput, sent: number, tick: number | null, refused: string | null = null): OrderRecord => ({ id, input, sent, tick, refused });
+/** The survivor of the merges below, numbered before our track: a merge keeps the smaller number and retires the larger (ledger.rs). */
+const survivor: SimEvent = { tick: 40, kind: { TrackConfirmed: { track: { origin: 7, seq: 2 }, number: 38 } } };
+const dropOf = (tick: number, origin: number, seq: number, number: number): SimEvent => ({ tick, kind: { TrackDropped: { track: { origin, seq }, number, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor: null } } });
 
 test('one card per input, newest first: SENT until the station applies it, then AT STATION, its past in muted words (F30)', () => {
   const cards = orderCards([order(1, watch, 100, 101), order(2, high(true), 200, null)], [confirmed, applied(101, watch)], 300, 10);
@@ -33,11 +37,12 @@ test("a refusal keeps its card with M1d's words; an order sent after the tick sh
   expect(inProgress(cards)).toBe(0);
 });
 
-test('under View as no card names a station number: titles, refusals and endings name tracks by identity (the Lenses constraint)', () => {
-  const merged: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 41, retired: 39 } } };
+test('under View as no card names a station number: titles, refusals and merges name tracks by identity (the Lenses constraint)', () => {
+  // A merge as the engine makes one: the survivor keeps the smaller number, 38, and 39 retires (ledger.rs).
+  const merged: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 38, retired: 39 } } };
   const refusal = 'invalid operator input: SetTrackPriority.track T12.3 is not in the operator picture';
   const orders = [order(1, high(true), 200, 201), order(2, high(true), 300, null, refusal)];
-  const events = [confirmed, applied(201, high(true)), merged];
+  const events = [survivor, confirmed, applied(201, high(true)), merged];
   const own = orderCards(orders, events, 500, 10, true);
   expect(JSON.stringify(own)).not.toMatch(/\bT\d{3}\b/);
   expect(own.map((c) => [c.title, c.detail])).toEqual([
@@ -45,16 +50,62 @@ test('under View as no card names a station number: titles, refusals and endings
     ['High priority · D12·#3', 'its track merged into D7·#2 at T+00:40'],
   ]);
   // The positive control: the operator's names.
-  expect(orderCards(orders, events, 500, 10).map((c) => c.detail)).toEqual(['T039 is not in the operator picture', 'its track merged into T041 at T+00:40']);
+  expect(orderCards(orders, events, 500, 10).map((c) => c.detail)).toEqual(['T039 is not in the operator picture', 'its track merged into T038 at T+00:40']);
 });
 
-test('high priority ends when it is cleared, or its track drops or merges away', () => {
+test('high priority ends when it is cleared, or its track drops (design §4.10)', () => {
   const set = [order(1, high(true), 200, 201)];
   const cleared = orderCards(set, [confirmed, applied(201, high(true)), applied(400, high(false))], 500, 10)[0];
   expect([cleared.state, cleared.detail, cleared.past]).toEqual(['ended', 'high priority cleared at T+00:40', 'sent T+00:20 · at station T+00:20']);
   const dropped: SimEvent = { tick: 450, kind: { TrackDropped: { track: { origin: 12, seq: 3 }, number: 39, last_measured: { e: 0, n: 0, tick: 150 }, neighbor: null } } };
   expect(orderCards(set, [confirmed, applied(201, high(true)), dropped], 500, 10)[0].detail).toBe('its track dropped at T+00:45');
   expect(orderCards(set, [confirmed, applied(201, high(true))], 300, 10)[0].state).toBe('at-station');
+});
+
+test("a merge carries high priority to its survivor, as the engine does: the card stays AT STATION, says so, and goes to the survivor; only the survivor's clear or drop ends it (I-1)", () => {
+  // T041 is HIGH by this order; at 400 it merges into T038 (7.2), which keeps the smaller number: 41 retires. The engine
+  // moves the HIGH flag to the survivor (`follow_picture`).
+  const t41: SimEvent = { tick: 50, kind: { TrackConfirmed: { track: { origin: 12, seq: 3 }, number: 41 } } };
+  const merge: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 38, retired: 41 } } };
+  const log = [survivor, t41, applied(201, high(true)), merge];
+  const set = [order(1, high(true), 200, 201)];
+  const at = (events: SimEvent[], tick: number, own = false) => {
+    const c = orderCards(set, events, tick, 10, own)[0];
+    return { title: c.title, state: c.state, detail: c.detail, go: c.go };
+  };
+  // Before the merge, T041 itself.
+  expect(at(log, 399)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: null, go: { kind: 'number', number: 41 } });
+  // After it: still at the station; the card says where its track went and its Go to goes there.
+  expect(at(log, 420)).toEqual({ title: 'High priority · T041', state: 'at-station', detail: 'its track merged into T038 at T+00:40', go: { kind: 'number', number: 38 } });
+  // Under View as, the survivor by its identity.
+  expect(at(log, 420, true)).toEqual({ title: 'High priority · D12·#3', state: 'at-station', detail: 'its track merged into D7·#2 at T+00:40', go: { kind: 'number', number: 38 } });
+  // The survivor's clear ends it, by its own identity's number.
+  const cleared = applied(450, { SetTrackPriority: { track: { origin: 7, seq: 2 }, high: false } });
+  expect(at([...log, cleared], 500)).toEqual({ title: 'High priority · T041', state: 'ended', detail: 'high priority cleared at T+00:45', go: { kind: 'number', number: 38 } });
+  expect(orderCards(set, [...log, cleared], 500, 10)[0].past).toBe('sent T+00:20 · at station T+00:20');
+  // So does the survivor's drop.
+  expect(at([...log, dropOf(450, 7, 2, 38)], 500)).toMatchObject({ state: 'ended', detail: 'its track dropped at T+00:45' });
+  // Our track the survivor (its number the smaller): the other number retires and ours goes on, nothing to say.
+  const absorbed: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 7, seq: 2 }, new: { origin: 12, seq: 3 }, number: 39, retired: 40 } } };
+  expect(at([confirmed, applied(201, high(true)), absorbed], 500)).toEqual({ title: 'High priority · T039', state: 'at-station', detail: null, go: { kind: 'number', number: 39 } });
+});
+
+test('in one tick the station applies inputs first, then its picture changes: a merge or a drop logged after the order, on its tick, follows or ends it', () => {
+  const t41: SimEvent = { tick: 50, kind: { TrackConfirmed: { track: { origin: 12, seq: 3 }, number: 41 } } };
+  const set = [order(1, high(true), 200, 201)];
+  const merge: SimEvent = { tick: 201, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 38, retired: 41 } } };
+  expect(orderCards(set, [survivor, t41, applied(201, high(true)), merge], 300, 10)[0]).toMatchObject({ state: 'at-station', go: { kind: 'number', number: 38 } });
+  expect(orderCards(set, [survivor, t41, applied(201, high(true)), dropOf(201, 12, 3, 41)], 300, 10)[0]).toMatchObject({ state: 'ended', detail: 'its track dropped at T+00:20' });
+});
+
+test('a rename that merges nothing keeps the number: its drop or a clear sent on its new identity ends high priority (Task 9 review M4, M5)', () => {
+  const renamed: SimEvent = { tick: 300, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 3, seq: 1 }, number: 39, retired: null } } };
+  const set = [order(1, high(true), 200, 201)];
+  const log = [confirmed, applied(201, high(true)), renamed];
+  expect(orderCards(set, log, 500, 10)[0]).toMatchObject({ state: 'at-station', detail: null, go: { kind: 'number', number: 39 } });
+  expect(orderCards(set, [...log, dropOf(450, 3, 1, 39)], 500, 10)[0]).toMatchObject({ state: 'ended', detail: 'its track dropped at T+00:45' });
+  const cleared = applied(450, { SetTrackPriority: { track: { origin: 3, seq: 1 }, high: false } });
+  expect(orderCards(set, [...log, cleared], 500, 10)[0]).toMatchObject({ state: 'ended', detail: 'high priority cleared at T+00:45' });
 });
 
 test('an ending counts only after the station applied it and by the tick shown; another track, or a clear of another, ends nothing', () => {
@@ -118,10 +169,10 @@ test('the chips name each state (F30): REFUSED outlined in the attention ink, ev
 });
 
 test('under View as a card names no station number on screen, its Go to\'s name and tooltip included (the Lenses constraint)', () => {
-  const merged: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 41, retired: 39 } } };
+  const merged: SimEvent = { tick: 400, kind: { TrackRenamed: { old: { origin: 12, seq: 3 }, new: { origin: 7, seq: 2 }, number: 38, retired: 39 } } };
   const refusal = 'invalid operator input: SetTrackPriority.track T12.3 is not in the operator picture';
   const orders = [order(1, high(true), 200, 201), order(2, high(true), 300, null, refusal), order(3, high(false), 450, null)];
-  const events = [confirmed, applied(201, high(true)), merged];
+  const events = [survivor, confirmed, applied(201, high(true)), merged];
   const markup = (own: boolean) => orderCards(orders, events, 500, 10, own).map((c) => renderToStaticMarkup(createElement(OrderCardView, { c }))).join('');
   expect(markup(true)).not.toMatch(/\bT\d{3}\b/);
   expect(markup(true)).toContain('aria-label="Go to High priority · D12·#3"');
@@ -141,9 +192,10 @@ test("the panel's reading: the store's orders at the landed tick, in the lens's 
     ],
     1,
   ]);
-  // Under View as, by identity; the cards and the count the same.
+  // Under View as, by identity; the cards and the count the same. Truth is the operator's lens too: by number.
   const own = ordersNow({ ...s, lens: 'view' });
   expect([own.cards.map((c) => c.title), own.count]).toEqual([['High priority · D12·#3', 'Watch area · Ridge watch · P1'], 1]);
+  expect(ordersNow({ ...s, lens: 'truth' }).cards[0].title).toBe('High priority · T039');
   // The landed tick, never a later one: before the area applied it is in progress too; after a seek back, both are ahead.
   expect(ordersNow({ ...s, landed: 100 }).count).toBe(1);
   expect(ordersNow({ ...s, landed: 100 }).cards.map((c) => [c.state, c.ahead])).toEqual([
@@ -156,14 +208,59 @@ test("the panel's reading: the store's orders at the landed tick, in the lens's 
   expect(ordersNow({ ...s, orders: [] })).toEqual({ cards: [], count: 0 });
 });
 
-test('the reading is asked again at once for a new record, a seek landed or a lens switched; never for a frame alone, which moves on every frame while playing (the Render-on-demand constraint)', () => {
+test('the reading is asked again at once for a new record, a pending input applied, a seek landed or a lens switched; never for a frame alone, which moves on every frame while playing (the Render-on-demand constraint)', () => {
   const base: SkeinState = { ...useStore.getState(), orders: [order(1, watch, 100, null)], seeks: 3, lens: 'picture', landed: 100 };
   expect(rereads({ ...base, orders: [...base.orders] }, base)).toBe(true);
   expect(rereads({ ...base, seeks: 4 }, base)).toBe(true);
   expect(rereads({ ...base, lens: 'view' }, base)).toBe(true);
+  // The frame that applies an input clears its pending entry, and the map's outline turns solid: the card says AT STATION in
+  // the same commit (Task 9 review m-3). `pending` changes only on a send, a schedule, an apply or a branch.
+  expect(rereads({ ...base, pending: [] }, base)).toBe(true);
   // A frame: the landed tick, the frame and its events move; the reading waits for its 2 Hz read.
   const frame = { tick: 101 } as Frame;
   const moved: SkeinState = { ...base, landed: 101, curr: frame, landedFrame: frame, events: [confirmed] };
   expect(rereads(moved, base)).toBe(false);
   expect(rereads(base, base)).toBe(false);
+});
+
+test('the shared reading reads every FIGURE_MS, and at once for a new record, a pending input applied, a seek landed or a lens; a frame alone waits for the next read (D1; Task 9 review M2, M8, m-3)', () => {
+  vi.useFakeTimers();
+  const before = useStore.getState();
+  onTestFinished(() => {
+    vi.useRealTimers();
+    useStore.setState({ session: before.session, lens: before.lens, orders: before.orders, events: before.events, landed: before.landed, pending: before.pending, seeks: before.seeks });
+  });
+  const pendingArea = [{ id: 1, sent: 100, tick: 101, input: watch }];
+  useStore.setState({ session: { tickHz: 10 } as SessionInfo, lens: 'picture', orders: [order(1, watch, 100, 101), order(2, high(true), 200, null)], events: [confirmed, applied(101, watch)], landed: 100, pending: pendingArea });
+  const interval = vi.spyOn(globalThis, 'setInterval');
+  onTestFinished(() => interval.mockRestore());
+  const off = subscribeOrders(() => {});
+  onTestFinished(off);
+  // Its period: the figures' rate, 2 Hz.
+  expect([interval.mock.calls.length, interval.mock.calls[0][1], FIGURE_MS]).toEqual([1, FIGURE_MS, 500]);
+  const states = () => readOrders().cards.map((c) => c.state);
+  expect(states()).toEqual(['sent', 'sent']);
+  // A frame alone (the landed tick reaches the area's apply tick): the reading waits for its next read, FIGURE_MS on.
+  useStore.setState({ landed: 101 });
+  expect(states()).toEqual(['sent', 'sent']);
+  vi.advanceTimersByTime(FIGURE_MS - 1);
+  expect(states()).toEqual(['sent', 'sent']);
+  vi.advanceTimersByTime(1);
+  expect(states()).toEqual(['sent', 'at-station']);
+  // At once: a lens switch, whose names it reads.
+  useStore.setState({ lens: 'view' });
+  expect(readOrders().cards[0].title).toBe('High priority · D12·#3');
+  useStore.setState({ lens: 'picture' });
+  expect(readOrders().cards[0].title).toBe('High priority · T039');
+  // At once: a seek landed (`seeks` counts it in the same change as the landed tick).
+  useStore.setState({ seeks: useStore.getState().seeks + 1, landed: 100 });
+  expect(states()).toEqual(['sent', 'sent']);
+  // At once: the frame that applies the area clears its pending entry; a frame that applies nothing waits.
+  useStore.setState({ landed: 101 });
+  expect(states()).toEqual(['sent', 'sent']);
+  useStore.setState({ pending: [] });
+  expect(states()).toEqual(['sent', 'at-station']);
+  // At once: a new record.
+  useStore.setState({ orders: [...useStore.getState().orders, order(3, watch, 101, null)] });
+  expect(readOrders().cards.length).toBe(3);
 });

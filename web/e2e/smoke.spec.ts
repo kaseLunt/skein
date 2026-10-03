@@ -1327,34 +1327,46 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(gone).toBe(0);
   // A station identity the log never numbered reads as its own, never as the engine's `T999.999` (F38, H5).
   await expect(page.getByTestId('toast')).toHaveText('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped');
-  // Its card says the same; the one refused at the run's end, sent after the tick now shown, reads AHEAD (notes §4.1). The
-  // view's own refusal of a drawing sent nothing, so it has no card.
+  // Its card says the same; the one refused at the run's end, sent after the tick now shown, reads AHEAD with no branch:
+  // it is in the timeline still (notes §4.1). The view's own refusal of a drawing sent nothing, so it has no card.
   await expect(cards).toHaveCount(3);
   await expect(cards.first().locator('.order-title')).toHaveText('High priority · D999·#999');
   await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
   await expect(cards.first().locator('.detail')).toHaveText('D999·#999 is not in the operator picture; it may have been renamed or dropped');
   await expect(cards.nth(1).getByTestId('order-chip')).toHaveText('AHEAD');
   await expect(cards.nth(1)).toHaveClass(/\bahead\b/);
-  // An area sent here branches the timeline, and scheduled after 1,000 it waits, paused: SENT, in progress. A branch
-  // discards nothing of the orders: none was scheduled after 1,000, so the notice line says nothing of them.
+  // An area sent here branches the timeline at 1,000, and scheduled after it, it waits, paused: SENT, in progress. The
+  // branch discards the run-end refusal with the future it was made in, and says so (Task 9 review m-1).
   const spur = (name: string) => watchAreaInput(name, [{ e: 1000, n: 1000 }, { e: 1600, n: 1000 }, { e: 1600, n: 1600 }], 2);
   await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), spur('Spur'));
-  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded');
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+  await expect(cards.filter({ hasText: 'the run has ended' })).toHaveCount(0);
+  await expect(cards).toHaveCount(3);
   await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Spur · P1');
   await expect(cards.first().getByTestId('order-chip')).toHaveText('SENT');
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
-  // A second branch, at 500, discards it, and says so (C12); its Go to had the focus, which goes to the panel's heading,
-  // never to the page (design §10.1).
+  // A second branch, at 500, discards it and the refusal sent at 1,000, and says so (C12); its Go to had the focus, which
+  // goes to the panel's heading, never to the page (design §10.1).
   await cards.first().getByRole('button', { name: 'Go to Watch area · Spur · P1' }).focus();
   await page.evaluate(async (input) => {
     const s = window.__skeinStore.getState();
     await s.seek(500);
     await s.sendInput(input);
   }, spur('Spur 2'));
-  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+00:50; the earlier future is discarded, with 1 order');
-  await expect(cards.filter({ hasText: 'Watch area · Spur · P1' })).toHaveCount(0);
-  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Spur 2 · P1');
-  await expect(page.getByTestId('orders-panel').getByRole('heading', { name: 'Orders' })).toBeFocused();
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+00:50; the earlier future is discarded, with 2 orders');
+  await expect(cards.locator('.order-title')).toHaveText(['Watch area · Spur 2 · P1', 'Watch area · Line · P1']);
+  const heading = page.getByTestId('orders-panel').getByRole('heading', { name: 'Orders' });
+  await expect(heading).toBeFocused();
+  // O collapses the panel that holds the focus: the focus goes to its rail button, never to the page (Task 9 review m-4).
+  await page.keyboard.press('o');
+  await expect(page.getByTestId('orders-panel')).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="orders"]')).toBeFocused();
+  // So does N, from the Alerts panel.
+  await page.keyboard.press('n');
+  await page.getByTestId('alerts-panel').getByRole('heading', { name: 'Alerts' }).focus();
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="alerts"]')).toBeFocused();
 });
 
 test('the header and the timeline show one clock, and the slider reads out as that time; the Zulu DTG beside it is the same instant, 12 px after it (ruling 5)', async ({ page }) => {

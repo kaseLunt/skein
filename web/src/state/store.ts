@@ -219,8 +219,8 @@ export interface SkeinState {
   seekSince: number | null;
   /**
    * A branch at `tick` discarded the events after it (and the horizon), the inputs scheduled after it, pending and as orders,
-   * and the alert acknowledgments of annunciations after it (`acks`): one at or before it is the same event in every future,
-   * and stays.
+   * the orders refused after it (`branchDiscards`), and the alert acknowledgments of annunciations after it (`acks`): one at
+   * or before it is the same event in every future, and stays.
    */
   resetEvents(events: SimEvent[], tick: number): void;
   /**
@@ -496,10 +496,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
     const acks = get().acks;
     const left = new Map([...acks].filter(([, at]) => at <= tick));
     const kept = left.size === acks.size ? acks : left;
-    // The branch discards the inputs scheduled after it with the rest of that future, pending and as orders; the input that
-    // branched is not scheduled yet, and a refusal never was.
+    // The branch discards the inputs scheduled after it with the rest of that future, pending and as orders, and the orders
+    // refused after it; the input that branched is not scheduled yet (`branchDiscards`).
     const s = get();
-    set({ events, horizon: tick, pending: s.pending.filter((p) => !scheduledAfter(p, tick)), orders: s.orders.filter((o) => !scheduledAfter(o, tick)), acks: kept });
+    set({ events, horizon: tick, pending: s.pending.filter((p) => !branchDiscards(p, tick)), orders: s.orders.filter((o) => !branchDiscards(o, tick)), acks: kept });
   },
   epochMs: 0,
   epochIgnored: false,
@@ -656,17 +656,18 @@ export function applyBranch(events: SimEvent[], tick: number): void {
   const s = useStore.getState();
   const discarded = tick < s.horizon;
   // The orders the branch discards, counted before the reset drops them, by the one rule it drops them by (notes §4.1).
-  const orders = s.orders.filter((o) => scheduledAfter(o, tick)).length;
+  const orders = s.orders.filter((o) => branchDiscards(o, tick)).length;
   s.resetEvents(events, tick);
   const tail = orders === 0 ? '' : `, with ${orders} order${orders === 1 ? '' : 's'}`;
   if (discarded) s.showJump(`Timeline branched at ${formatClock(tick, s.session?.tickHz ?? 10)}; the earlier future is discarded${tail}`);
 }
 
 /**
- * Whether a branch at `tick` discards an input sent (a pending entry or an order): scheduled for a tick after it, in the
- * future the branch discards. One not yet scheduled (the input that branched, whose answer comes after the reset) stays, as
- * does a refusal, which never was.
+ * Whether a branch at `tick` discards an input sent (a pending entry or an order): one scheduled for a tick after it, or an
+ * order refused when sent after it, belongs to the future the branch discards (notes §4.1: "a branch discards the orders
+ * after it"; Task 9 review m-1). One not yet scheduled (the input that branched, whose answer comes after the reset) stays,
+ * as does a refusal sent at or before the branch's tick, in the timeline kept.
  */
-function scheduledAfter(x: { tick: number | null }, tick: number): boolean {
-  return x.tick !== null && x.tick > tick;
+function branchDiscards(x: { tick: number | null; sent: number; refused?: string | null }, tick: number): boolean {
+  return x.tick !== null ? x.tick > tick : (x.refused ?? null) !== null && x.sent > tick;
 }
