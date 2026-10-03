@@ -4,7 +4,7 @@ use skein_cli::{
     ridge_world, run, station_coverage, test_worlds, write_test_world,
 };
 use skein_engine::scenario::{
-    ChannelKind, Fleet, FleetSpec, LinkCut, MastSpec, Scenario, ScenarioBundle,
+    ChannelKind, Fleet, FleetSpec, LinkCut, MastSpec, Scenario, ScenarioBundle, tick_of,
 };
 use skein_engine::testworld::{
     crossing_bundle, radio_crossing_bundle, ridge_handoff_bundle, straight_road_bundle,
@@ -75,6 +75,85 @@ fn committed_web_fixtures_match_the_generator() {
             .unwrap_or_else(|e| panic!("{name}: {e}; run skein web-fixtures"));
         assert_eq!(committed, text, "{name} is stale: run skein web-fixtures");
     }
+}
+
+/// The cases a `tools/*/cases.txt` lists, each as its white-space separated fields; comments and blank lines skipped,
+/// as the scripts that read them skip them.
+fn case_lines(path: &str) -> Vec<Vec<String>> {
+    std::fs::read_to_string(repo().join(path))
+        .unwrap()
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| l.split_whitespace().map(str::to_owned).collect())
+        .collect()
+}
+
+/// The names of a repository directory's files with extension `ext`, sorted.
+fn files_in(dir: &str, ext: &str) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(repo().join(dir))
+        .unwrap()
+        .map(|e| e.unwrap().file_name().into_string().unwrap())
+        .filter(|n| n.ends_with(ext))
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn every_scenario_has_a_full_length_parity_case_that_resumes_before_a_mid_run_raise() {
+    // `name scenario seed ticks inputs`. run-wasm.mjs resumes each case from a snapshot at floor(ticks / 2), so a
+    // mast raised during the run must rise after that tick and within the run for the case to resume across it.
+    let cases = case_lines("tools/parity/cases.txt");
+    for c in &cases {
+        let (name, ticks) = (&c[0], c[3].parse::<u64>().unwrap());
+        let s = Scenario::from_json(&std::fs::read_to_string(repo().join(&c[1])).unwrap()).unwrap();
+        assert_eq!(
+            ticks,
+            tick_of(s.duration_s),
+            "{name} runs its scenario's full duration"
+        );
+        if let Some(raise) = s.mast.map(|m| tick_of(m.up_at_s)).filter(|&r| r > 0) {
+            assert!(
+                ticks / 2 < raise && raise <= ticks,
+                "{name} resumes at tick {} before its raise at {raise}, inside its {ticks} ticks",
+                ticks / 2
+            );
+        }
+    }
+    // Far Valleys' case is the one across a raise (M2a UI Task 3).
+    let far = cases
+        .iter()
+        .find(|c| c[1] == "scenarios/far-valleys.json")
+        .expect("a Far Valleys parity case");
+    let s = Scenario::from_json(&std::fs::read_to_string(repo().join(&far[1])).unwrap()).unwrap();
+    assert!(
+        tick_of(s.mast.unwrap().up_at_s) > 0,
+        "Far Valleys raises its mast during the run"
+    );
+    // Every committed scenario has its case.
+    let mut listed: Vec<String> = cases.iter().map(|c| c[1].clone()).collect();
+    listed.sort();
+    let committed: Vec<String> = files_in("scenarios", ".json")
+        .into_iter()
+        .map(|n| format!("scenarios/{n}"))
+        .collect();
+    assert_eq!(listed, committed);
+}
+
+#[test]
+fn every_committed_metrics_summary_has_its_case() {
+    // summaries.sh --check compares only the cases it lists, so a summary whose case were dropped would go stale
+    // unseen. Its custody figure, cut-off-custody.json, the script writes itself, outside the list.
+    let mut listed: Vec<String> = case_lines("tools/metrics/cases.txt")
+        .iter()
+        .map(|c| format!("{}.json", c[0]))
+        .collect();
+    listed.sort();
+    let committed: Vec<String> = files_in("docs/metrics", ".json")
+        .into_iter()
+        .filter(|n| n != "cut-off-custody.json")
+        .collect();
+    assert_eq!(listed, committed);
 }
 
 #[test]

@@ -2,6 +2,8 @@
   "scenario": "Far Valleys — Valley of Fire, NV",
   "raise_tick": 4810,
   "bound_s": 5.0,
+  "min_out": 3,
+  "min_gain": 0.9,
   "seeds": [
     {
       "seed": 1,

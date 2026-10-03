@@ -25,7 +25,10 @@ pub const MAST_MIN_GAIN: f64 = 0.9;
 pub struct MastCheck {
     pub scenario: String,
     pub raise_tick: u64,
+    /// The bounds each seed is judged by: `MAST_BOUND_S`, `MAST_MIN_OUT` and `MAST_MIN_GAIN`.
     pub bound_s: f64,
+    pub min_out: u32,
+    pub min_gain: f64,
     pub seeds: Vec<SeedMast>,
     pub passed: bool,
 }
@@ -187,6 +190,8 @@ pub fn check_mast(b: &Arc<ScenarioBundle>, seeds: u64) -> Result<MastCheck, CliE
         scenario: sc.name.clone(),
         raise_tick: raise,
         bound_s: MAST_BOUND_S,
+        min_out: MAST_MIN_OUT,
+        min_gain: MAST_MIN_GAIN,
         seeds: rows,
         passed,
     })
@@ -335,6 +340,44 @@ mod tests {
     }
 
     #[test]
+    fn a_drone_first_heard_exactly_at_the_bound_passes() {
+        // Drone 1 heartbeats on ticks 9 mod 10. Cut until 64.5 s, its first heartbeat after the cut lands at 65.0 s, the
+        // raise + MAST_BOUND_S exactly: heard on the bound's own tick, which is the tick `out_after` reads.
+        let mut b = far_valleys_raised_at_60();
+        b.scenario.link_cuts = vec![LinkCut {
+            nodes: vec![1],
+            from_s: 0.0,
+            to_s: 64.5,
+        }];
+        b.validate().unwrap();
+        let c = check_mast(&Arc::new(b), 1).unwrap();
+        let s = &c.seeds[0];
+        assert_eq!(
+            (s.heard_after_s, s.out_after),
+            (Some(MAST_BOUND_S), 0),
+            "{s:?}"
+        );
+        assert!(c.passed, "{c:?}");
+    }
+
+    #[test]
+    fn each_seed_runs_its_own_world() {
+        // Raised at 20 s, before some seeds' team has fallen silent: the seeds differ before the raise (seed 1 has none
+        // out, seed 4 four), so a check that ran one seed's world for all would read them alike.
+        let mut b = (*far_valleys()).clone();
+        b.scenario.mast.as_mut().unwrap().up_at_s = 20.0;
+        b.scenario.duration_s = 30.0;
+        let c = check_mast(&Arc::new(b), 4).unwrap();
+        let seeds: Vec<u64> = c.seeds.iter().map(|s| s.seed).collect();
+        assert_eq!(seeds, [1, 2, 3, 4]);
+        assert_ne!(
+            c.seeds[0].out_before, c.seeds[3].out_before,
+            "{:?}",
+            c.seeds
+        );
+    }
+
+    #[test]
     fn the_refusals_stop_exactly_at_their_bounds() {
         // Far Valleys' station hears a drone for 5 s after its heartbeat, so the mast must rise after 10 s; and the run
         // must last 5 s past the raise.
@@ -352,7 +395,16 @@ mod tests {
                 .0
                 .contains("needs the run to last 5 s past the raise")
         );
-        assert!(with(10.1, 15.1).is_ok());
+        // Taken, and its record names the bounds it was judged by, as check-custody's names its threshold.
+        let c = serde_json::to_value(with(10.1, 15.1).unwrap()).unwrap();
+        assert_eq!(
+            (&c["bound_s"], &c["min_out"], &c["min_gain"]),
+            (
+                &serde_json::json!(5.0),
+                &serde_json::json!(3),
+                &serde_json::json!(0.9)
+            )
+        );
     }
 
     #[test]
