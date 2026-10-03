@@ -1,7 +1,8 @@
 /// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
-import { defineConfig } from 'vite';
+import { type Plugin, defineConfig } from 'vite';
+import { startChunkImports } from './src/bundleCheck';
 
 /**
  * The commit the app is built from, which every §8.2 probe result carries (`__BUILD_COMMIT__`):
@@ -18,8 +19,18 @@ function buildCommit(): string {
   }
 }
 
+/** Fails the build when the entry chunk imports another chunk at start: the start-up load is `index-*` alone (`src/bundleCheck.ts`). */
+const oneStartChunk: Plugin = {
+  name: 'one-start-chunk',
+  apply: 'build',
+  generateBundle(_options, bundle) {
+    const split = startChunkImports(bundle);
+    if (split.length > 0) this.error(`the entry chunk loads another chunk at start (${split.join('; ')}): lazily loaded code reaches what the entry holds (src/bundleCheck.ts)`);
+  },
+};
+
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), oneStartChunk],
   define: { __BUILD_COMMIT__: JSON.stringify(buildCommit()) },
   // Scenario and tile files are served straight from the repository's scenarios/ directory.
   publicDir: '../scenarios',

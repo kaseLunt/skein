@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
 import { altitudeAmplifier, droneLabel, trackLabel } from '../ui/labels';
-import { SLOT_MAPS, type SlotMap, slotBox } from './slotMaps';
+import { type Condition, SLOT_MAPS, type SlotMap, slotBox } from './slotMaps';
 import { BOX_PX, SYMBOLS, type Point, type Shape, cellOf, droneCell, trackCell } from './symbolGeometry';
 
 const C = BOX_PX / 2;
@@ -32,12 +32,42 @@ function clearInside(outline: Shape, s: Shape): boolean {
   return s.points.every((p) => within(p) && strokes.every((g) => toStroke(p, g) >= outline.width / 2 + s.width / 2));
 }
 
+/** What an atlas condition draws: the shapes and marks its cell adds to its base and drops from it; a baseline, its whole cell. */
+function drawnChange(cell: number, base: number | null): string {
+  const xs = [...SYMBOLS[cell].shapes, ...SYMBOLS[cell].attention];
+  if (base === null) return key(xs);
+  const bs = [...SYMBOLS[base].shapes, ...SYMBOLS[base].attention];
+  return JSON.stringify({ added: xs.filter((s) => !bs.some((t) => key(t) === key(s))), dropped: bs.filter((s) => !xs.some((t) => key(t) === key(s))) });
+}
+
+/**
+ * The conditions of one map that repeat a value another owns: the same words in the same slot, and for the atlas, by what
+ * is drawn whatever the words (Task 4 review m-4): the same change in the same slot, or the same cell read against the same
+ * base.
+ */
+function twoOwners(m: SlotMap): string[] {
+  const atlas = m.conditions.filter((c) => c.drawnBy === 'atlas' && c.cell !== null);
+  const repeats = (rows: Condition[], of: (c: Condition) => string, what: string) =>
+    rows.filter((c, i) => rows.findIndex((d) => of(d) === of(c)) !== i).map((c) => `${m.symbol}: ${c.name} repeats a ${what}`);
+  return [
+    ...repeats(m.conditions, (c) => `${c.slot}=${c.value}`, 'slot value'),
+    ...repeats(atlas, (c) => `${c.slot}=${drawnChange(c.cell!, c.base)}`, 'drawn change'),
+    ...repeats(atlas, (c) => `${c.cell}/${c.base}`, 'cell and base'),
+  ];
+}
+
 describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
-  test('no slot value has two owners on one symbol; a condition may own several', () => {
-    for (const m of SLOT_MAPS) {
-      const owned = m.conditions.map((c) => `${c.slot}=${c.value}`);
-      expect(new Set(owned).size, m.symbol).toBe(owned.length);
-    }
+  test('no slot value has two owners on one symbol, by its words or by what it draws; a condition may own several', () => {
+    for (const m of SLOT_MAPS) expect(twoOwners(m), m.symbol).toEqual([]);
+    // The check sees what it must: a value's words reused, and idle drawn with custody's cell under its own words.
+    const drone = SLOT_MAPS.find((m) => m.symbol === 'drone')!;
+    const edit = (name: string, change: Partial<Condition>): SlotMap => ({ ...drone, conditions: drone.conditions.map((c) => (c.name === name ? { ...c, ...change } : c)) });
+    expect(twoOwners(edit('degraded', { value: 'broken ring' }))).toEqual(['drone: degraded repeats a slot value']);
+    expect(twoOwners(edit('idle', { cell: droneCell('custody') }))).toEqual(['drone: idle repeats a drawn change', 'drone: idle repeats a cell and base']);
+    // Other cells, the same change: the held fill read on the unmarked cells draws what `held (custody)` draws.
+    const track = SLOT_MAPS.find((m) => m.symbol === 'track')!;
+    const heldAgain: Condition = { name: 'held again', slot: 'fill', value: 'filled, unmarked', since: 'M1', drawnBy: 'atlas', cell: trackCell({ held: true, high: false, mark: false }), base: trackCell({ held: false, high: false, mark: false }) };
+    expect(twoOwners({ ...track, conditions: [...track.conditions, heldAgain] })).toEqual(['track: held again repeats a drawn change']);
   });
 
   test('live conditions are drawn now; reserved ones, a later slice’s, have no cell until they land (S5)', () => {
@@ -103,7 +133,7 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     const later = SLOT_MAPS.flatMap((m) => m.conditions.filter((c) => c.since !== 'M1' && c.since !== 'M1.5').map((c) => [m.symbol, c.name, c.slot, c.value, c.since, c.drawnBy]));
     expect(later).toEqual([
       ['drone', 'relay', 'nw', 'R', 'M2e', 'atlas'],
-      ['drone', 'no contact', 'ne', 'slashed ring', 'M2a', 'atlas'],
+      ['drone', 'no contact', 'ne', 'broken ring', 'M2a', 'atlas'],
       ['drone', 'degraded', 'ne', 'wave with a bar', 'M2b', 'atlas'],
       ['drone', 'silent', 'tone', 'friendly at 0.78 luminance', 'M2a', 'tint'],
       ['drone', 'climbed', 'altitude', 'open up-chevron', 'M2c', 'label'],
@@ -165,14 +195,39 @@ describe('the slot maps (design §4.5, TR1 for every symbol)', () => {
     }
   });
 
-  test('the sprite check stays out of the main chunk without moving three.js: its module imports neither three nor the atlas by value (Bundle)', () => {
-    // A value import of `symbolAtlas.ts` (and so of three) from the lazily loaded module makes the bundler move three and the
-    // symbol modules out of `index-*.js` into a shared chunk the page loads at start: 3.5 kB more gzip, and a chunk the
-    // bundle loop, which reads `index-*`, does not count. The page hands the atlas builder in (`main.tsx`).
-    const source = readFileSync(new URL('./slotSprites.ts', import.meta.url), 'utf8');
-    const imports = [...source.matchAll(/^import\s+(?:(type\s+)?[^;]*?from\s+)?'([^']+)'/gm)].map((m) => [m[2], m[1] !== undefined]);
-    expect(imports.filter(([from, typeOnly]) => !typeOnly && (from === 'three' || from === './symbolAtlas'))).toEqual([]);
-    expect(imports.length).toBeGreaterThan(0);
+  test('the sprite check stays out of the main chunk without moving three.js: no module it reaches imports the atlas by value (Bundle; Task 4 review m-1)', () => {
+    // A value import of `symbolAtlas.ts` (and so of three) anywhere the lazily loaded check reaches makes the bundler move
+    // three and the symbol modules out of `index-*.js` into a shared chunk the page loads at start: 3.5 kB more gzip, and a
+    // chunk the bundle loop, which reads `index-*`, does not count. The page hands the atlas builder in (`main.tsx`). So
+    // every module reached from `slotSprites.ts` is read, an import or a re-export, in either quote; three itself is barred
+    // from the two modules only the lazy chunk holds. The build fails on a split from any other cause (`bundleCheck.ts`).
+    const specifier = /^\s*(?:import|export)\s+(type\s+)?(?:[^'";]*?\s+from\s+)?['"]([^'"]+)['"]/gm;
+    // It reads every form: a double-quoted import, a re-export, a bare import, one over several lines; a type-only import or
+    // re-export as a type; and no string that merely names the module.
+    const read = (text: string) => [...text.matchAll(specifier)].map((m) => [m[2], m[1] !== undefined]);
+    const forms = [`import { A } from "./symbolAtlas";`, `export { A } from './symbolAtlas';`, `import './symbolAtlas';`, `import {\n  A,\n  B,\n} from './symbolAtlas';`];
+    expect(forms.map(read)).toEqual(forms.map(() => [['./symbolAtlas', false]]));
+    expect([read(`import type { A } from './symbolAtlas';`), read(`export type { A } from "./symbolAtlas";`)]).toEqual([[['./symbolAtlas', true]], [['./symbolAtlas', true]]]);
+    expect(read(`export const A = 'x';\nconst atlas = './symbolAtlas';`)).toEqual([]);
+    const reached = new Set<string>();
+    const barred: string[] = [];
+    const walk = (url: URL) => {
+      const name = url.pathname.split('/src/')[1];
+      if (reached.has(name)) return;
+      reached.add(name);
+      for (const [, typeOnly, from] of readFileSync(url, 'utf8').matchAll(specifier)) {
+        if (typeOnly !== undefined) continue;
+        if (from === 'three' && /^scene\/slot(Sprites|Maps)\.ts$/.test(name)) barred.push(`${name} imports three`);
+        if (!from.startsWith('.')) continue;
+        const next = ['.ts', '.tsx'].map((ext) => new URL(`${from}${ext}`, url)).find((u) => existsSync(u));
+        if (next === undefined) throw new Error(`${name}: ${from} not found`);
+        if (next.pathname.endsWith('/scene/symbolAtlas.ts')) barred.push(`${name} imports ${from}`);
+        else walk(next);
+      }
+    };
+    walk(new URL('./slotSprites.ts', import.meta.url));
+    expect(barred).toEqual([]);
+    expect(['scene/slotSprites.ts', 'scene/slotMaps.ts', 'scene/symbolGeometry.ts', 'scene/lineWidths.ts'].filter((f) => !reached.has(f))).toEqual([]);
   });
 
   test("the label rows' values are the labels' own words, where the label is drawn today (C14)", () => {

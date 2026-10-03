@@ -50,7 +50,7 @@ export const SLOT_MAPS: SlotMap[] = [
       { name: 'handing over', slot: 'nw', value: 'two opposed half-arrows', ...live('M1.5', 'atlas', droneCell('handover'), droneCell('custody')) },
       { name: 'handing over', slot: 'line2', value: 'HANDOVER', ...live('M1', 'label') },
       { name: 'relay', slot: 'nw', value: 'R', ...reserved('M2e', 'atlas') },
-      { name: 'no contact', slot: 'ne', value: 'slashed ring', ...reserved('M2a', 'atlas') },
+      { name: 'no contact', slot: 'ne', value: 'broken ring', ...reserved('M2a', 'atlas') },
       { name: 'degraded', slot: 'ne', value: 'wave with a bar', ...reserved('M2b', 'atlas') },
       { name: 'silent', slot: 'tone', value: 'friendly at 0.78 luminance', ...reserved('M2a', 'tint') },
       { name: 'climbed', slot: 'altitude', value: 'open up-chevron', ...reserved('M2c', 'label') },
