@@ -2018,6 +2018,9 @@ git commit -m "feat(web): the Zulu date-time group beside T+, the same instant f
 
 ### Task 6: The alert derivation: episodes from the log, read at a tick
 
+> Fix round 1 (57351c9) changed the acknowledgment key to `key@annunciated` and `ackAlert` to take the key alone;
+> Tasks 7–16 follow the landed API.
+
 Notes §3.2 with C4–C6: a pure function of the log, the tick and the view's configuration. `alertLog` turns the log into
 episodes once, growing with it; `alertsAt` reads them at the landed tick for the queue; the map's helpers read them at the
 display frame's tick without allocating. ISA-18.2's states and practices: the on-delay, one entry per entity and cause,
@@ -3228,7 +3231,7 @@ function AlertRow({ e, hz, epochMs, onset }: { e: AlertEntry; hz: number; epochM
           aria-label={`Acknowledge ${e.name}`}
           title={ackable ? 'Acknowledge' : 'Acknowledged'}
           aria-disabled={!ackable}
-          onClick={() => ackable && useStore.getState().ackAlert(e.ackKey, e.onset)}
+          onClick={() => ackable && useStore.getState().ackAlert(e.ackKey)}
         >
           <AckIcon />
         </button>
@@ -3399,10 +3402,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     const t = s.curr!.tracks;
     return s.sendInput({ SetTrackPriority: { track: { origin: t[0], seq: t[1] }, high: true } });
   });
-  await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(`${k}#1`), key), poll).toBe(false);
+  await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
 });
 ```
-Smoke's `TestStore` gains `acks: Map<string, number>`, `alertFocus: string | null`, `ackAlert(key: string, onset: number): void`,
+Smoke's `TestStore` gains `acks: Map<string, number>`, `alertFocus: string | null`, `ackAlert(key: string): void`,
 `epochMs: number`. Its place in `smoke.spec.ts` sets its CI shard (the CI constraint): shard 2 is the lightest by far
 (6.2 min of tests against 12.1 and 12.6; its job, 12.6 min with the unit checks and the `after` specs, is still the
 lightest, and projects to about 16.4 min with this test and Task 16's axe scenes, which Task 16 rebalances), so insert it
@@ -3442,8 +3445,8 @@ closes with the focus in it hands the focus back, never to the page.
   `web/e2e/smoke.spec.ts`. (`pace.ts` is untouched: `alertToast` is drawn, so only `pace.test.ts`'s `DRAWN` changes.)
 
 **Interfaces:**
-- Consumes: `alertLog`, `custodyOpenAt`, `forEachLostMark`, `lostCrossed`, `Episode` (its `track`), `TOAST_GROUP_S`,
-  `TOAST_MS`, `lensName` (Task 6); `needsMark`, `isStale`, `custodyClassOf` (Task 2); `trackCell`, `cellOf('lost')`
+- Consumes: `alertLog`, `custodyOpenAt`, `forEachLostMark`, `lostCrossed`, `Episode` (its `track`), `ackTick`,
+  `TOAST_GROUP_S`, `TOAST_MS`, `lensName` (Task 6); `needsMark`, `isStale`, `custodyClassOf` (Task 2); `trackCell`, `cellOf('lost')`
   (Task 3); `goTo`, `focusAlert`, `AlertIcon` (Task 7); `writeSymbols(…, hover, named, phase)`, `FrameCache.lens` (SYNC B4, landed); `clickTarget`,
   `labelHits`, `pickUnder` (landed); `Overlays.tsx`'s `keepClear` (landed, module-private until this task exports it);
   `trackCard`'s glyph (SYNC B1).
@@ -3492,7 +3495,7 @@ test('custodians per track count custody links alone: a drone handing over holds
       return k === undefined ? null : [marks.a[k], marks.b[k], marks.value[k], marks.cell[k]];
     };
     expect(lostAt(500)).toEqual([41, 500, 200, cellOf('lost')]);
-    expect([lostAt(1099) !== null, lostAt(1100), lostAt(600, new Map([['lost:41:500#1', 500]]))]).toEqual([true, null, null]);
+    expect([lostAt(1099) !== null, lostAt(1100), lostAt(600, new Map([['lost:41:500@500', 500]]))]).toEqual([true, null, null]);
   });
 ```
 (`frameOneTrack`, `trackInstanceOf` and `markOf` are local helpers over the file's `fullFrame` pattern; the worst-case
@@ -3563,15 +3566,15 @@ of it").
 
 `store.test.ts` (importing `watchAlertToasts` from `../ui/AlertToast`; `frameAt` as Task 6's cases build frames):
 ```ts
-const lostEntry = (num: number) => ({ ackKey: `lost:${num}:400#1`, key: `lost:${num}:400`, number: num, track: { origin: 1, seq: num }, onset: 400, e: 0, n: 0 });
+const lostEntry = (num: number) => ({ ackKey: `lost:${num}:400@400`, key: `lost:${num}:400`, number: num, track: { origin: 1, seq: num }, onset: 400, e: 0, n: 0 });
 
 test('acknowledging a toast entry drops it from the red toast, which closes when none is left (notes §3.2; D7)', () => {
   useStore.setState({ alertToast: null, acks: new Map() });
   onTestFinished(() => useStore.setState({ alertToast: null, acks: new Map() }));
   useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
-  useStore.getState().ackAlert('lost:41:400#1', 400);
+  useStore.getState().ackAlert('lost:41:400@400');
   expect(useStore.getState().alertToast?.entries.map((x) => x.number)).toEqual([42]);
-  useStore.getState().ackAlert('lost:42:400#1', 400);
+  useStore.getState().ackAlert('lost:42:400@400');
   expect(useStore.getState().alertToast).toBeNull();
 });
 
@@ -3768,14 +3771,14 @@ Expected: PASS.
 - `showAlertToast(t: { entries: …; onset: number } | null): void;`:
   `showAlertToast: (t) => set({ alertToast: t === null ? null : { ...t, seq: (get().alertToast?.seq ?? 0) + 1 } })`;
 - `ackAlert` also drops the acknowledged entry from the toast, closing it when none is left (its `seq` kept, so the live
-  region announces nothing new):
+  region announces nothing new). It still stores the tick the key names (`ackTick`, Task 6), which a branch's rule reads:
   ```ts
-  ackAlert: (ackKey, onset) => {
+  ackAlert: (ackKey) => {
     const { acks, alertToast } = get();
     if (acks.has(ackKey)) return;
     const left = alertToast?.entries.filter((x) => x.ackKey !== ackKey) ?? [];
     const toast = alertToast === null || left.length === alertToast.entries.length ? {} : { alertToast: left.length > 0 ? { ...alertToast, entries: left } : null };
-    set({ acks: new Map(acks).set(ackKey, onset), ...toast });
+    set({ acks: new Map(acks).set(ackKey, ackTick(ackKey)), ...toast });
   },
   ```
 
@@ -3892,7 +3895,7 @@ export function AlertToast() {
             onClick={() => {
               handBack();
               const s = useStore.getState();
-              for (const x of toast.entries) s.ackAlert(x.ackKey, x.onset);
+              for (const x of toast.entries) s.ackAlert(x.ackKey);
             }}
           >
             <AckIcon />
@@ -3940,7 +3943,7 @@ drop's identity and last measurement). Right after its `a seek never toasts` che
     s.select({ kind: 'drone', id: 1 });
     s.setLens('view');
     // The first toast may have timed out (8 s): raise the same one again.
-    s.showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}#1`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, onset: l.tick, e: l.e, n: l.n }], onset: l.tick });
+    s.showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}@${l.tick}`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, onset: l.tick, e: l.e, n: l.n }], onset: l.tick });
   }, lost!);
   await expect(row).toHaveAttribute('data-state', 'active', poll);
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
@@ -3957,7 +3960,7 @@ drop's identity and last measurement). Right after its `a seek never toasts` che
   await expect.poll(onMap, poll).toBe(true);
   // The toast's Go to closed it: raised again, so the check after the row's Acknowledge sees `ackAlert` close it (D7).
   await page.evaluate((l) => {
-    window.__skeinStore.getState().showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}#1`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, onset: l.tick, e: l.e, n: l.n }], onset: l.tick });
+    window.__skeinStore.getState().showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}@${l.tick}`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, onset: l.tick, e: l.e, n: l.n }], onset: l.tick });
   }, lost!);
   await expect(page.getByTestId('alert-toast')).toBeVisible(poll);
 ```
@@ -3970,7 +3973,7 @@ test pins the same rule without the 8 s timer):
 (The spec imports `MARK` from `../src/scene/marks` as the capture spec does.) Extend **paused and still, the canvas draws
 at most 2 frames a second**: after its "the selection cleared" window and before its closing `play()` (its last lines),
 it opens the Alerts panel (`n`), raises a toast through the store
-(`showAlertToast({ entries: [{ ackKey: 'lost:1:1#1', key: 'lost:1:1', number: 1, track: { origin: 1, seq: 1 }, onset: 1, e: 0, n: 0 }], onset: 1 })`),
+(`showAlertToast({ entries: [{ ackKey: 'lost:1:1@1', key: 'lost:1:1', number: 1, track: { origin: 1, seq: 1 }, onset: 1, e: 0, n: 0 }], onset: 1 })`),
 waits for the toast, and takes one more window with the same bound (`'frames paused, the Alerts panel and a toast up'`;
 Review Focus 3); its timeout comment's figure is re-timed. Smoke's `TestStore` gains `alertToast` and
 `showAlertToast(t: unknown): void`.
@@ -5529,8 +5532,9 @@ ramp-era wording design §10.1 left for M1.5c.
   custody-link rule, the LINK layer's (one function), so the alert agrees with the map; the M2a UI part moves that function
   to the station's heard fleet."
 - **§3.2:** the entries table's Unheld and Short rows become one row, Custody (attention), "10 s after a `CustodyShort`, held
-  0 or short; one entry through both; a fall to unheld re-annunciates"; acknowledgments key on `key#count`; "a lost mark's
-  card is its entry (C7)"; "under View as the queue names tracks by identity (design §5)".
+  0 or short; one entry through both; a fall to unheld re-annunciates"; acknowledgments key on one annunciation,
+  `key@annunciated` (its onset, a reopen or a fall to unheld), and a branch at tick b clears those annunciated after b;
+  "a lost mark's card is its entry (C7)"; "under View as the queue names tracks by identity (design §5)".
 - **§3.3:** the revisit trigger becomes ISA-18.2's: "seed 1 above 2 annunciated entries per 10 minutes, or any 10-minute
   window above 10".
 
