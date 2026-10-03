@@ -6,6 +6,7 @@ import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from './transport/frame';
 import type { TerrainHeader } from './transport/types';
 import { newLabelState } from './ui/LabelLayer';
+import { dtg } from './ui/dtg';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
 import { timeStateText, timeStateWords } from './ui/hudMath';
@@ -225,6 +226,9 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       formatClock(599_990, 10),
       // The time chip's head in replay, a clock too (`REPLAY · head T+07:40`), set in Mono beside the HUD's.
       timeStateWords({ kind: 'replay', head: 4600 }, 10).head!,
+      // The strip's Zulu date-time group beside the clock (ruling 5), in full and as the compact strip shows it.
+      dtg(Date.UTC(2026, 8, 30, 13, 59, 50), 3100, 10),
+      dtg(Date.UTC(2026, 8, 30, 13, 59, 50), 3100, 10, true),
       // Drone, track and ghost labels and the station's; the drone and track panels' titles say the same.
       droneLabel(12, ACTIVITY_CODE.Custody, 180, 'near')!.line1,
       trackLabel(39, 12, 3, 0, true, false).line1,
@@ -240,8 +244,12 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       localText(10230, 10230),
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
+    // Every month the DTG can name draws in Mono too.
+    const months = Array.from({ length: 12 }, (_, m) => dtg(Date.UTC(2026, m, 1), 0, 10));
+    expect(months.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
+    expect(new Set(months.map((t) => t.slice(-6, -3))).size).toBe(12);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', 'D12', 'T039', 'V12', 'GS', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
@@ -263,8 +271,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/CursorReadout.tsx': 2,
       // The drone card's Position fact (`mono: true`), a coordinate (above), which the card's facts set in Mono.
       'ui/DronePanel.tsx': 1,
-      // The time chip's head and the clock.
-      'ui/Hud.tsx': 2,
+      // The time chip's head, the clock and the Zulu date-time group beside it.
+      'ui/Hud.tsx': 3,
       // The station's label, a label's first line, and the probe that measures it.
       'ui/LabelLayer.tsx': 3,
       // The clock.

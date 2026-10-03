@@ -424,6 +424,14 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
   });
 
+  test('muted text reaches 1472H’s 6:1 on the panel and the raised ground, a step under the text ink (ruling 7)', () => {
+    expect(tokens.muted).toBe('#95a4b3');
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.panel))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens['panel-raised']))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.text), parseHex(tokens.muted))).toBeGreaterThan(1.5);
+    expect(COLORS.boundary).toBe(tokens.muted);
+  });
+
   test('the fleet bar: each segment reaches 3:1 against the panel, the only colour it borders (WCAG 1.4.11)', () => {
     // Holding (friendly; handing over is friendly hatched on the panel), searching and the rest.
     const search = parseHex(premixed('friendly', FLEET_SEARCH_ALPHA, 'panel'));
@@ -684,6 +692,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
+    // In 1472H's muted ink (ruling 7) it stands 4.01:1 on the lit terrain, still a quiet 2 px line; 3:1 is the floor.
     for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
     expect(LINE_PX.boundary).toBe(2);
   });

@@ -26,7 +26,8 @@
   --bg: #0b0f14;
   --panel: #121922;
   --text: #d7dee6;
-  --muted: #8593a1;
+  /* Quiet text and marks: 6.94:1 on the panel and 6.29:1 on the raised ground, 1472H's 6:1 for text (ruling 7). */
+  --muted: #95a4b3;
   --line: #243140;
   --friendly: #4da3ff;
   --attention: #f0902a;
@@ -89,11 +90,13 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .status-strip .clock { font-size: 15px; line-height: 20px; }
 .status-strip .spacer { flex: 1; }
 /*
- * The mission clock (TR2) with its play state and rate, and the time chip (F9): one group, each on the type ramp. The
- * chip is 12/16 type, 20 px tall with its padding: quiet at the head and at the end, in full ink when it can be clicked.
- * Only its capitals are tracked; the head's time is in Mono, as the clock beside it.
+ * The mission clock (TR2), the Zulu date-time group (ruling 5), the play state and rate, and the time chip (F9): one group
+ * on one baseline, each on the type ramp, 12 px apart. The DTG is the clock's instant in Mono at body size, muted, so `T+`
+ * stays the primary clock. The chip is 12/16 type, 20 px tall with its padding: quiet at the head and at the end, in full
+ * ink when it can be clicked. Only its capitals are tracked; the head's time is in Mono, as the clock beside it.
  */
-.status-strip .mission-time { display: inline-flex; gap: 12px; align-items: center; font-size: 13px; line-height: 18px; }
+.status-strip .mission-time { display: inline-flex; gap: 12px; align-items: baseline; font-size: 13px; line-height: 18px; }
+.status-strip .dtg { font-size: 13px; line-height: 18px; color: var(--muted); }
 .time-chip { display: inline-flex; gap: 4px; align-items: center; padding: 2px 6px; border: none; border-radius: 2px; background: var(--panel-raised); color: var(--muted); font-size: 12px; line-height: 16px; cursor: default; }
 .time-chip .caps { letter-spacing: 0.08em; }
 .time-chip.replay { color: var(--text); cursor: pointer; }

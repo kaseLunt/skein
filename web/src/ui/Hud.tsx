@@ -2,6 +2,7 @@ import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
+import { dtg, dtgTitle } from './dtg';
 import { formatClock } from './format';
 import {
   type FigureSample,
@@ -162,17 +163,19 @@ function TimeChip() {
 }
 
 /**
- * The status strip (design §4.3; main §7.6): the wordmark and exercise, the mission clock with its play state, rate and
- * time chip, the custody summary, the fleet, the message rate and the keys: the first half of the five-second test, how
- * many vehicles are held. The custody figure is set in the largest type (20 px); amber when short; in the Truth lens
- * the evaluator's count, styled as the evaluator's and saying so. When it falls short as the
- * timeline plays, it pulses once in amber. A click selects the next unheld track, cycling.
+ * The status strip (design §4.3; main §7.6), left to right (S10): the wordmark and exercise, the mission clock with the Zulu
+ * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate, the alerts bell's
+ * place and the keys: the first half of the five-second test, how many vehicles are held. The custody figure is set in the
+ * largest type (20 px); amber when short; in the Truth lens the evaluator's count, styled as the evaluator's and saying so.
+ * When it falls short as the timeline plays, it pulses once in amber. A click selects the next unheld track, cycling.
  */
 export function Hud() {
   const session = useStore((s) => s.session);
   const lens = useStore((s) => s.lens);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
+  // The session's UTC start: the DTG beside the clock is the clock's own tick from it (ruling 5, C11), never a second clock.
+  const epochMs = useStore((s) => s.epochMs);
   const compact = useCompact();
   // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
   const tick = useClockTick();
@@ -227,6 +230,9 @@ export function Hud() {
       <span className="mission-time">
         <span className="clock mono" data-testid="clock">
           {formatClock(tick, session.tickHz)}
+        </span>
+        <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs, tick, session.tickHz)}>
+          {dtg(epochMs, tick, session.tickHz, compact)}
         </span>
         <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
           {playing ? <PlayIcon /> : <PauseIcon />}

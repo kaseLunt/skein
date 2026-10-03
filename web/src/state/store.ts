@@ -161,7 +161,13 @@ export interface SkeinState {
   seekSince: number | null;
   /** A branch at `tick` discarded the events after it (and the horizon), and the inputs pending after it. */
   resetEvents(events: SimEvent[], tick: number): void;
-  setSession(transport: SimTransport, session: SessionInfo): void;
+  /**
+   * The session's start, ms since the Unix epoch, UTC: the strip's DTG counts from it (C11). Set by `setSession` alone, so
+   * a seek, a branch or a replay never moves it.
+   */
+  epochMs: number;
+  /** A new session, started at `epochMs` (UTC, ms): by default the moment it starts, or the URL's `?epoch=` (`epochParam`). */
+  setSession(transport: SimTransport, session: SessionInfo, epochMs?: number): void;
   setError(message: string): void;
   play(): void;
   pause(): void;
@@ -364,8 +370,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
     // The branch discards the inputs scheduled after it with the rest of that future; the input
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick) }),
-  setSession: (transport, session) =>
-    set({ transport, session, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
+  epochMs: 0,
+  setSession: (transport, session, epochMs = Date.now()) =>
+    set({ transport, session, epochMs, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], drawing: false, landed: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

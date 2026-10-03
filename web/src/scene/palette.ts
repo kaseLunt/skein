@@ -37,8 +37,11 @@ export const COLORS = {
   panel: '#121922',
   /** Quiet structure: the stage chrome's rules and the panels' borders (--line). */
   edge: '#243140',
-  /** The exercise boundary (design §4.4 F15): the muted ink (`--muted`), a structure that is present. */
-  boundary: '#8593a1',
+  /**
+   * The exercise boundary (design §4.4 F15): the muted ink (`--muted`, at 1472H's 6:1 for text, ruling 7), a structure that
+   * is present: 4.01:1 on lit terrain, still a quiet 2 px line.
+   */
+  boundary: '#95a4b3',
   /** Terrain in shadow and in full light: the map sits below every symbol in luminance. */
   terrainBase: '#161d25',
   terrainLit: '#38424d',

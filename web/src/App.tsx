@@ -13,6 +13,7 @@ import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
 import { Timeline } from './ui/Timeline';
 import { ToolRail } from './ui/ToolRail';
+import { epochParam } from './ui/dtg';
 import { useShortcuts } from './ui/keys';
 import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
 
@@ -61,7 +62,9 @@ export function App() {
         })
         .then((s) => {
           if (!active) return;
-          useStore.getState().setSession(transport, s);
+          // The session's UTC start, where the strip's DTG counts from (C11): now, or the URL's `?epoch=` for tests,
+          // captures and share links.
+          useStore.getState().setSession(transport, s, epochParam(window.location.search) ?? Date.now());
           useStore.getState().play();
         })
         .catch((e: Error) => {

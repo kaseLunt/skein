@@ -676,3 +676,19 @@ test('a switch of lens clears a toast made in the lens left, and a refusal that 
   await useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
   expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
 });
+
+test('the session keeps the epoch it started with; seeks and branches never move it (C11)', () => {
+  onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, seekTo: null, seekSince: null, events: [], horizon: 0 }));
+  // As the other session tests build them, with the seek this one sends answered at once.
+  const fakeTransport = () => ({ setRate: () => {}, seek: () => Promise.resolve() }) as unknown as SimTransport;
+  const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
+  void useStore.getState().seek(500);
+  useStore.getState().resetEvents([], 400);
+  expect(useStore.getState().epochMs).toBe(1_790_000_000_000);
+  // A new session starts its own: by default the moment it starts, never the last session's.
+  const before = Date.now();
+  useStore.getState().setSession(fakeTransport(), fakeSession());
+  expect(useStore.getState().epochMs).toBeGreaterThanOrEqual(before);
+  expect(useStore.getState().epochMs).toBeLessThanOrEqual(Date.now());
+});
