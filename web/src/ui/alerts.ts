@@ -52,13 +52,16 @@ export type EpisodeDetail =
 export interface Episode {
   /** Stable across seeks: its cause, its number (or drone) and the tick it began. */
   key: string;
-  /** `key#1`, its first acknowledgment's key, made once: the map's lost marks read it every frame. */
+  /** Its first annunciation's acknowledgment key, `key@onset` (`ackKey`), made once: the map's lost marks read it every frame. */
   firstAck: string;
   cause: AlertCause;
   level: AlertLevel;
   /** The station number it names; 0 for a guard and the run's end. */
   number: number;
-  /** The identity the event that began it carried: how View as names it, as the timeline names each event (`ownName`). Null for a guard and the run's end. */
+  /**
+   * The identity the event that began it carried. View as names it by the identity its number has at the tick read
+   * (`AlertLog.identity`), this one failing that. Null for a guard and the run's end.
+   */
   track: TrackId | null;
   /** The drone a guard names; 0 otherwise. */
   drone: number;
@@ -94,13 +97,35 @@ export interface AlertLog {
    * `numberIndex` reads them: the number a rename leaves its survivor without ends there (Task 1 review n-1).
    */
   ids: Map<string, number>;
+  /**
+   * Each number's identities, each with the tick it began holding the number, from every event that names both: how View
+   * as names an entry at the tick read, the survivor after a rename (review m-9), as the timeline, the card and the map do.
+   */
+  identity: Map<number, [number, TrackId][]>;
 }
 
 type Begin = Pick<Episode, 'cause' | 'level' | 'number' | 'track' | 'drone' | 'start' | 'onset' | 'detail'>;
 type CustodyDetail = Extract<EpisodeDetail, { kind: 'custody' }>;
 
 function newLog(hz: number): AlertLog {
-  return { hz, episodes: [], byNumber: new Map(), lost: [], open: new Map(), holder: new Map(), ids: new Map() };
+  return { hz, episodes: [], byNumber: new Map(), lost: [], open: new Map(), holder: new Map(), ids: new Map(), identity: new Map() };
+}
+
+/** An event at `tick` names identity `track` as number `number`'s: it holds the number from there, if it did not already. */
+function holds(log: AlertLog, number: number, track: TrackId, tick: number): void {
+  if (number <= 0) return;
+  const list = log.identity.get(number);
+  const last = list?.[list.length - 1][1];
+  if (last && last.origin === track.origin && last.seq === track.seq) return;
+  if (list) list.push([tick, track]);
+  else log.identity.set(number, [[tick, track]]);
+}
+
+/** The identity holding number `number` at `tick`, by the events that name them; null before the first. Allocates nothing. */
+function identityAt(log: AlertLog, number: number, tick: number): TrackId | null {
+  const list = log.identity.get(number);
+  for (let i = (list?.length ?? 0) - 1; i >= 0; i--) if (list![i][0] <= tick) return list![i][1];
+  return null;
 }
 
 const idKey = (id: TrackId) => `${id.origin}.${id.seq}`;
@@ -108,7 +133,7 @@ const idKey = (id: TrackId) => `${id.origin}.${id.seq}`;
 /** Start an episode; a one-off (a guard, a drop) holds no span open. */
 function begin(log: AlertLog, b: Begin, oneOff: boolean): Episode {
   const key = `${b.cause}:${b.number || b.drone}:${b.start}`;
-  const ep: Episode = { ...b, key, firstAck: `${key}#1`, spans: [[b.start, oneOff ? b.start : null]], worse: [], ended: null, void: false };
+  const ep: Episode = { ...b, key, firstAck: `${key}@${b.onset}`, spans: [[b.start, oneOff ? b.start : null]], worse: [], ended: null, void: false };
   log.episodes.push(ep);
   if (ep.number > 0) {
     const list = log.byNumber.get(ep.number);
@@ -119,12 +144,15 @@ function begin(log: AlertLog, b: Begin, oneOff: boolean): Episode {
   return ep;
 }
 
-/** Clear the open episode `slot` (`custody:39`) at `tick`; one cleared before its onset was never an entry. */
+/**
+ * Clear the open episode `slot` (`custody:39`) at `tick`. One cleared on or before its onset was never an entry: a span is
+ * half-open, `[on, off)`, so a condition gone on the onset tick never held there (review m-1).
+ */
 function clear(log: AlertLog, slot: string, tick: number): Episode | undefined {
   const ep = log.open.get(slot);
   if (!ep) return undefined;
   ep.spans[ep.spans.length - 1][1] = tick;
-  if (tick < ep.onset) ep.void = true;
+  if (tick <= ep.onset) ep.void = true;
   log.open.delete(slot);
   return ep;
 }
@@ -158,17 +186,24 @@ function end(log: AlertLog, number: number, tick: number): void {
 /** Follow one event (`grow`'s step): the log is in tick order. */
 function add(log: AlertLog, { tick, kind }: SimEvent): void {
   if ('Custody' in kind) {
-    if (kind.Custody.number !== null) log.holder.set(kind.Custody.number, kind.Custody.drone);
+    const { number, drone, track } = kind.Custody;
+    if (number !== null) {
+      log.holder.set(number, drone);
+      holds(log, number, track, tick);
+    }
   } else if ('TrackConfirmed' in kind) {
     log.ids.set(idKey(kind.TrackConfirmed.track), kind.TrackConfirmed.number);
+    holds(log, kind.TrackConfirmed.number, kind.TrackConfirmed.track, tick);
   } else if ('CustodyShort' in kind) {
     const { number, held, slots, track } = kind.CustodyShort;
+    holds(log, number, track, tick);
     const change = { tick, held, slots };
     const open = log.open.get(`custody:${number}`);
     if (open) {
-      // Already below its slots: new words, and a fall from short to unheld re-annunciates (C5).
+      // Already below its slots: new words, and a fall from short to unheld after the onset re-annunciates (C5). One on the
+      // onset tick, or inside the on-delay, opens the entry unheld: its first annunciation (review m-1, m-4).
       const d = open.detail as CustodyDetail;
-      if (held === 0 && d.changes[d.changes.length - 1].held > 0 && tick >= open.onset) open.worse.push(tick);
+      if (held === 0 && d.changes[d.changes.length - 1].held > 0 && tick > open.onset) open.worse.push(tick);
       d.changes.push(change);
       return;
     }
@@ -181,18 +216,22 @@ function add(log: AlertLog, { tick, kind }: SimEvent): void {
       begin(log, { cause: 'custody', level: 'attention', number, track, drone: 0, start: tick, onset, detail: { kind: 'custody', changes: [change] } }, false);
     }
   } else if ('CustodyMet' in kind) {
+    holds(log, kind.CustodyMet.number, kind.CustodyMet.track, tick);
     clear(log, `custody:${kind.CustodyMet.number}`, tick);
   } else if ('TrackStale' in kind) {
     const { number, track } = kind.TrackStale;
+    holds(log, number, track, tick);
     const again = reopenable(log, 'stale', number, tick);
     if (again) reopen(log, again, tick);
     else begin(log, { cause: 'stale', level: 'attention', number, track, drone: 0, start: tick, onset: tick, detail: { kind: 'stale' } }, false);
   } else if ('TrackFresh' in kind) {
+    holds(log, kind.TrackFresh.number, kind.TrackFresh.track, tick);
     clear(log, `stale:${kind.TrackFresh.number}`, tick);
   } else if ('ClearanceGuard' in kind) {
     begin(log, { cause: 'guard', level: 'attention', number: 0, track: null, drone: kind.ClearanceGuard.drone, start: tick, onset: tick, detail: { kind: 'guard' } }, true);
   } else if ('TrackDropped' in kind) {
     const { number, track, last_measured: last, neighbor } = kind.TrackDropped;
+    holds(log, number, track, tick);
     end(log, number, tick);
     log.ids.delete(idKey(track));
     const base = { number, track, drone: 0, start: tick, onset: tick };
@@ -206,7 +245,10 @@ function add(log: AlertLog, { tick, kind }: SimEvent): void {
     const was = log.ids.get(idKey(old));
     if (was !== undefined && was !== number && was !== retired) end(log, was, tick);
     log.ids.delete(idKey(old));
-    if (number > 0) log.ids.set(idKey(survivor), number);
+    if (number > 0) {
+      log.ids.set(idKey(survivor), number);
+      holds(log, number, survivor, tick);
+    }
   }
 }
 
@@ -232,8 +274,17 @@ export interface ExternalEntry {
 
 export interface AlertEntry {
   key: string;
-  /** What an acknowledgment names: `key#count`, so a reopened entry is unacknowledged again (ISA-18.2). */
+  /**
+   * What an acknowledgment names: one annunciation, `key@annunciated` (`stale:10:2545@2701`), so a reopened or
+   * re-annunciated entry is unacknowledged again (ISA-18.2), and an acknowledgment carries its own tick for a branch's rule
+   * (`ackAlert`, `ackTick`).
+   */
   ackKey: string;
+  /**
+   * The tick of the annunciation its state shows and `ackKey` names: its onset, or its latest reopen or fall to unheld by the
+   * tick read.
+   */
+  annunciated: number;
   level: AlertLevel;
   cause: AlertCause | 'external';
   /** When it became an entry: its time, which a click seeks to. */
@@ -283,13 +334,16 @@ const ONE_OFF: ReadonlySet<AlertCause> = new Set<AlertCause>(['guard', 'duplicat
 
 function completeEpisode(duration: number): Episode {
   const key = `complete:0:${duration}`;
-  return { key, firstAck: `${key}#1`, cause: 'complete', level: 'info', number: 0, track: null, drone: 0, start: duration, onset: duration, spans: [[duration, duration]], worse: [], ended: null, void: false, detail: { kind: 'complete' } };
+  return { key, firstAck: `${key}@${duration}`, cause: 'complete', level: 'info', number: 0, track: null, drone: 0, start: duration, onset: duration, spans: [[duration, duration]], worse: [], ended: null, void: false, detail: { kind: 'complete' } };
 }
 
-/** An entry's name: its track as the lens names it (`lensName`: by station number, under View as by its identity); a guard's drone; the run. */
-function nameOf(ep: Episode, own: boolean): string {
+/**
+ * An entry's name at `tick`: its track as the lens names it (`lensName`: by station number, under View as by the identity
+ * its number has then, the survivor after a rename); a guard's drone; the run.
+ */
+function nameOf(log: AlertLog, ep: Episode, own: boolean, tick: number): string {
   // Every episode of a track carries the identity its first event named; a guard's and the run's carry none.
-  if (ep.track !== null) return lensName(own)(ep.track, ep.number);
+  if (ep.track !== null) return lensName(own)(identityAt(log, ep.number, tick) ?? ep.track, ep.number);
   return ep.drone > 0 ? `D${ep.drone}` : 'Run';
 }
 
@@ -357,8 +411,13 @@ export function alertsAt(input: AlertInput): AlertView {
   for (const ep of episodes) {
     if (ep.void || ep.onset > tick) continue;
     const spans = ep.spans.filter(([on]) => on <= tick);
-    const count = spans.length + ep.worse.filter((w) => w <= tick).length;
-    const ackKey = `${ep.key}#${count}`;
+    const worse = ep.worse.filter((w) => w <= tick);
+    const count = spans.length + worse.length;
+    // The annunciation it shows: its onset, or its latest reopen or fall to unheld by the tick read (both after the onset).
+    let annunciated = ep.onset;
+    for (let i = 1; i < spans.length; i++) annunciated = Math.max(annunciated, spans[i][0]);
+    for (const w of worse) annunciated = Math.max(annunciated, w);
+    const ackKey = `${ep.key}@${annunciated}`;
     const acked = acks.has(ackKey);
     let holding: boolean;
     let at: number | null = null;
@@ -378,13 +437,15 @@ export function alertsAt(input: AlertInput): AlertView {
     }
     const active = holding || (!ONE_OFF.has(ep.cause) && ep.cause !== 'lost' && tick - at! < keep);
     const state = holding ? (acked ? 'acknowledged' : 'active') : ep.cause === 'lost' ? 'acknowledged' : ended ? 'ended' : 'cleared';
-    const entry: AlertEntry = { key: ep.key, ackKey, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(ep, own), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info' };
+    const entry: AlertEntry = { key: ep.key, ackKey, annunciated, level: ep.level, cause: ep.cause, onset: ep.onset, name: nameOf(log, ep, own, tick), message: messageOf(ep, tick, at ?? tick, hz, input.place, own), go: goOf(ep), state, at, count, counted: holding && !acked && ep.level !== 'info' };
     rows.push({ entry, active });
   }
   for (const x of input.extra ?? []) {
-    const acked = acks.has(x.key);
+    // Its annunciation is its onset: a new one comes from outside the log with its own key.
+    const ackKey = `${x.key}@${x.onset}`;
+    const acked = acks.has(ackKey);
     const holding = x.holding || tick - x.onset < keep;
-    const entry: AlertEntry = { ...x, ackKey: x.key, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info' };
+    const entry: AlertEntry = { ...x, ackKey, annunciated: x.onset, cause: 'external', state: holding ? (acked ? 'acknowledged' : 'active') : 'cleared', at: null, count: 1, counted: x.holding && !acked && x.level !== 'info' };
     rows.push({ entry, active: holding });
   }
   const newest = (a: AlertEntry, b: AlertEntry) => b.onset - a.onset || a.key.localeCompare(b.key);
@@ -392,6 +453,17 @@ export function alertsAt(input: AlertInput): AlertView {
   const earlier = rows.filter((r) => !r.active).map((r) => r.entry).sort(newest);
   const counted = active.filter((e) => e.counted);
   return { active, earlier, worst: counted.some((e) => e.level === 'alert') ? 'alert' : counted.length > 0 ? 'attention' : null, count: counted.length };
+}
+
+/**
+ * The tick an acknowledgment key names (`AlertEntry.ackKey`, `key@annunciated`), which the store keeps for a branch's rule
+ * (`resetEvents`). A key that names none reads as never annunciated before any branch, so the next branch drops it rather
+ * than carry it into another future.
+ */
+export function ackTick(ackKey: string): number {
+  const at = ackKey.lastIndexOf('@');
+  const tick = at < 0 ? NaN : Number(ackKey.slice(at + 1));
+  return Number.isInteger(tick) && at < ackKey.length - 1 ? tick : Infinity;
 }
 
 /** Whether a span of `ep` covers `tick` while its number lives. Allocates nothing. */

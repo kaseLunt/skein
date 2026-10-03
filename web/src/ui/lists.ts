@@ -82,6 +82,11 @@ export function isGhost(row: ListRow): boolean {
   return row.key.startsWith('vehicle:');
 }
 
+/** Whether `row` is a lost track's (Needs attention): a track the station dropped, so no list counts it (Task 6 review m-8). */
+export function isLost(row: ListRow): boolean {
+  return row.key.startsWith('lost:');
+}
+
 /**
  * Where the keyboard focus goes after the rows change under it (review I-2): to row `key` wherever it now stands, else to
  * the row now at its old place `index` (the last when the list grew shorter), else nowhere (no rows).

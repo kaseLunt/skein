@@ -4,6 +4,7 @@ import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
 import { formatClock } from '../ui/format';
+import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
 import type { ListPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
@@ -155,12 +156,15 @@ export interface SkeinState {
    */
   landedFrame: Frame | null;
   /**
-   * The acknowledged alert entries, each `ackKey` (`lost:41:400#1`) with its onset tick: they survive seeks; a branch clears
-   * those whose onset lies after it, since a new future can make the same key mean another event (notes §3.2).
+   * The acknowledged annunciations, each `ackKey` (`stale:10:2545@2701`) with the tick it names: they survive seeks; a branch
+   * clears those annunciated after it, since a new future can make the same key mean another event (notes §3.2).
    */
   acks: ReadonlyMap<string, number>;
-  /** Acknowledge an alert entry by its `ackKey`, with its onset; one acknowledged already changes nothing. */
-  ackAlert(ackKey: string, onset: number): void;
+  /**
+   * Acknowledge an alert entry's annunciation by its `ackKey`, which names its tick (`ackTick`), so no caller can keep it
+   * past a branch made before it; one acknowledged already changes nothing.
+   */
+  ackAlert(ackKey: string): void;
   /**
    * The target of the seek on its way, until it lands: where the timeline shows the playhead. Past
    * the run's end it is the last tick, where the worker lands.
@@ -173,7 +177,7 @@ export interface SkeinState {
   seekSince: number | null;
   /**
    * A branch at `tick` discarded the events after it (and the horizon), the inputs pending after it, and the alert
-   * acknowledgments whose onset lies after it (`acks`).
+   * acknowledgments of annunciations after it (`acks`): one at or before it is the same event in every future, and stays.
    */
   resetEvents(events: SimEvent[], tick: number): void;
   /**
@@ -351,9 +355,9 @@ export const useStore = create<SkeinState>()((set, get) => ({
   landed: null,
   landedFrame: null,
   acks: new Map(),
-  ackAlert: (ackKey, onset) => {
+  ackAlert: (ackKey) => {
     // The same map when it holds the key already, so acknowledging twice draws nothing.
-    if (!get().acks.has(ackKey)) set({ acks: new Map(get().acks).set(ackKey, onset) });
+    if (!get().acks.has(ackKey)) set({ acks: new Map(get().acks).set(ackKey, ackTick(ackKey)) });
   },
   seekTo: null,
   seekSince: null,
@@ -397,10 +401,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   resetEvents: (events, tick) => {
-    // A new future can make an acknowledged key mean another event: those whose onset lies after the branch go. The same
-    // map when nothing goes, so a branch draws nothing for it.
+    // A new future can make an acknowledged key mean another event: those annunciated after the branch go. The same map
+    // when nothing goes, so a branch draws nothing for it.
     const acks = get().acks;
-    const kept = [...acks].some(([, onset]) => onset > tick) ? new Map([...acks].filter(([, onset]) => onset <= tick)) : acks;
+    const kept = [...acks].some(([, at]) => at > tick) ? new Map([...acks].filter(([, at]) => at <= tick)) : acks;
     // The branch discards the inputs scheduled after it with the rest of that future; the input
     // that branched is not scheduled yet.
     set({ events, horizon: tick, pending: get().pending.filter((p) => p.tick === null || p.tick <= tick), acks: kept });

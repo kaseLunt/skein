@@ -1,0 +1,59 @@
+{
+  "generator": "node tools/fixtures/alert-logs.mjs",
+  "custody": {
+    "scenario": "scenarios/valley-watch.json",
+    "seed": 1,
+    "from": 2450,
+    "to": 3315,
+    "numbers": [8,9,10],
+    "events": [
+      {"tick":2450,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2545,"kind":{"TrackStale":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2596,"kind":{"CustodyShort":{"track":{"origin":1,"seq":22},"number":10,"held":0,"slots":1}}},
+      {"tick":2605,"kind":{"CustodyMet":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2605,"kind":{"TrackFresh":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2701,"kind":{"TrackStale":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":2713,"kind":{"TrackFresh":{"track":{"origin":1,"seq":22},"number":10}}},
+      {"tick":3306,"kind":{"CustodyShort":{"track":{"origin":39,"seq":60},"number":9,"held":0,"slots":1}}},
+      {"tick":3307,"kind":{"CustodyShort":{"track":{"origin":27,"seq":1},"number":8,"held":0,"slots":1}}},
+      {"tick":3307,"kind":{"CustodyMet":{"track":{"origin":39,"seq":60},"number":9}}},
+      {"tick":3310,"kind":{"CustodyMet":{"track":{"origin":27,"seq":1},"number":8}}},
+      {"tick":3313,"kind":{"CustodyShort":{"track":{"origin":27,"seq":1},"number":8,"held":0,"slots":1}}},
+      {"tick":3315,"kind":{"TrackRenamed":{"old":{"origin":39,"seq":60},"new":{"origin":27,"seq":1},"number":8,"retired":9}}},
+      {"tick":3315,"kind":{"CustodyMet":{"track":{"origin":27,"seq":1},"number":8}}}
+    ]
+  },
+  "patrol": {
+    "scenario": "scenarios/test-ridges.json",
+    "seed": 1,
+    "events": [
+      {"tick":5,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":0},"number":1}}},
+      {"tick":5,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":1},"number":2}}},
+      {"tick":5,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":2},"number":3}}},
+      {"tick":5,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":3},"number":4}}},
+      {"tick":5,"kind":{"CustodyShort":{"track":{"origin":1,"seq":0},"number":1,"held":0,"slots":1}}},
+      {"tick":5,"kind":{"CustodyShort":{"track":{"origin":1,"seq":1},"number":2,"held":0,"slots":1}}},
+      {"tick":5,"kind":{"CustodyShort":{"track":{"origin":1,"seq":2},"number":3,"held":0,"slots":1}}},
+      {"tick":5,"kind":{"CustodyShort":{"track":{"origin":1,"seq":3},"number":4,"held":0,"slots":1}}},
+      {"tick":342,"kind":{"TrackRenamed":{"old":{"origin":1,"seq":2},"new":{"origin":1,"seq":1},"number":2,"retired":3}}},
+      {"tick":385,"kind":{"TrackConfirmed":{"track":{"origin":1,"seq":20},"number":5}}},
+      {"tick":385,"kind":{"CustodyShort":{"track":{"origin":1,"seq":20},"number":5,"held":0,"slots":1}}},
+      {"tick":1049,"kind":{"TrackStale":{"track":{"origin":1,"seq":0},"number":1}}},
+      {"tick":1250,"kind":{"TrackDropped":{"track":{"origin":1,"seq":0},"number":1,"last_measured":{"e":322.9131452825733,"n":302.40264715318534,"tick":952},"neighbor":null}}},
+      {"tick":1347,"kind":{"TrackRenamed":{"old":{"origin":1,"seq":20},"new":{"origin":1,"seq":1},"number":2,"retired":5}}},
+      {"tick":1361,"kind":{"TrackConfirmed":{"track":{"origin":5,"seq":4},"number":6}}},
+      {"tick":1361,"kind":{"CustodyShort":{"track":{"origin":5,"seq":4},"number":6,"held":0,"slots":1}}},
+      {"tick":1450,"kind":{"TrackConfirmed":{"track":{"origin":6,"seq":28},"number":7}}},
+      {"tick":1450,"kind":{"CustodyShort":{"track":{"origin":6,"seq":28},"number":7,"held":0,"slots":1}}},
+      {"tick":4404,"kind":{"TrackStale":{"track":{"origin":1,"seq":1},"number":2}}},
+      {"tick":4504,"kind":{"TrackRenamed":{"old":{"origin":6,"seq":28},"new":{"origin":1,"seq":1},"number":2,"retired":7}}},
+      {"tick":4504,"kind":{"TrackFresh":{"track":{"origin":1,"seq":1},"number":2}}},
+      {"tick":4712,"kind":{"TrackStale":{"track":{"origin":1,"seq":3},"number":4}}},
+      {"tick":4838,"kind":{"TrackRenamed":{"old":{"origin":1,"seq":3},"new":{"origin":1,"seq":1},"number":2,"retired":4}}},
+      {"tick":4854,"kind":{"TrackConfirmed":{"track":{"origin":7,"seq":52},"number":8}}},
+      {"tick":4854,"kind":{"CustodyShort":{"track":{"origin":7,"seq":52},"number":8,"held":0,"slots":1}}},
+      {"tick":4949,"kind":{"TrackConfirmed":{"track":{"origin":7,"seq":54},"number":9}}},
+      {"tick":4949,"kind":{"CustodyShort":{"track":{"origin":7,"seq":54},"number":9,"held":0,"slots":1}}}
+    ]
+  }
+}

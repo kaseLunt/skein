@@ -147,8 +147,11 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     // last measured.
     const lost = m.groups[0].rows[2];
     expect([lost.key, lost.select, lost.go, lost.icon, lost.attention, lost.number]).toEqual(['lost:44:2050', null, { kind: 'point', e: 1270, n: 645 }, { cell: cellOf('lost'), ink: 'alert' }, true, 44]);
-    const acked = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts(events, new Map([['lost:44:2050#1', 2050]])));
+    const acked = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts(events, new Map([['lost:44:2050@2050', 2050]])));
     expect(acked.groups[0].rows.map((r) => r.name)).toEqual(['T039', 'T041']);
+    // Truth shows the operator's losses too, beside its evaluator column (review m-7).
+    const truth = trackModel(c, 2100, 10, index, 'truth', null, 4, alerts(events));
+    expect(truth.groups[0].rows.map((r) => `${r.name} ${r.status}`)).toEqual(['T039 unheld 0:10', 'T041 stale 0:12', 'T044 lost 0:05']);
     // Short, then unheld: the row counts from the fall, as the entry's words do (`custodySince`; D8), not from the entry's start.
     const fell = trackModel(c, 2100, 10, index, 'picture', null, 4, alerts([short(2000, 39, 1), short(2090, 39, 0)]));
     expect(fell.groups[0].rows.map((r) => `${r.name} ${r.status}`)).toEqual(['T039 unheld 0:01', 'T041 stale 0:12']);

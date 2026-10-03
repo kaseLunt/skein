@@ -531,21 +531,27 @@ describe('the store', () => {
   test('acknowledgments survive seeks; a branch clears those whose onset lies after it; acknowledging twice changes nothing (notes §3.2)', () => {
     onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
     const s = useStore.getState();
-    s.ackAlert('lost:41:400#1', 400);
-    s.ackAlert('custody:39:100#1', 200);
+    // Each key names the annunciation it acknowledges, and the store keeps that tick for a branch's rule.
+    s.ackAlert('lost:41:400@400');
+    s.ackAlert('custody:39:100@200');
+    expect([...useStore.getState().acks]).toEqual([
+      ['lost:41:400@400', 400],
+      ['custody:39:100@200', 200],
+    ]);
     const once = useStore.getState().acks;
-    s.ackAlert('lost:41:400#1', 400);
+    s.ackAlert('lost:41:400@400');
     expect(useStore.getState().acks).toBe(once);
     // A seek, its preview and the frame it lands on keep them all: an acknowledgment holds across the seek.
     void s.seek(100);
     s.receiveFrame(frame(300, [], 0, true), 1);
     s.receiveFrame(frame(100, [], 0, false), 2);
-    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400#1', 'custody:39:100#1']);
+    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400@400', 'custody:39:100@200']);
     s.resetEvents([], 300);
-    expect([...useStore.getState().acks.keys()]).toEqual(['custody:39:100#1']);
-    // A branch that removes none keeps the map itself, so it draws nothing for it; a new session starts with none.
+    expect([...useStore.getState().acks.keys()]).toEqual(['custody:39:100@200']);
+    // A branch at an annunciation's own tick keeps it, the same event in every future; one that removes none keeps the map
+    // itself, so it draws nothing for it; a new session starts with none (review m-2).
     const kept = useStore.getState().acks;
-    s.resetEvents([], 250);
+    s.resetEvents([], 200);
     expect(useStore.getState().acks).toBe(kept);
     s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
     expect(useStore.getState().acks.size).toBe(0);

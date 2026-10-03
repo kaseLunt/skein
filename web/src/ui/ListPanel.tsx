@@ -9,7 +9,7 @@ import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
 import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
-import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, trackModel } from './lists';
+import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
 import { filterGroups } from './search';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { numberIndex } from './trackNames';
@@ -59,6 +59,15 @@ export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c:
  */
 export function frameShows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
   return c.lens === s.lens && c.viewDrone === s.viewDrone && s.curr !== null && c.tick === s.curr.tick;
+}
+
+/**
+ * The header's count (design §4.8): the panel's entities, `count`, and under a search how many of them its rows hold. Truth's
+ * ghosts ("Not in the picture") are no tracks (review m-6), nor is a lost row, a track the station dropped (Task 6 review
+ * m-8), so the count found never passes the tracks. Pure.
+ */
+export function countText(rows: ListRow[], count: number, query: string): string {
+  return query.trim() ? `${rows.filter((r) => !isGhost(r) && !isLost(r)).length} of ${count}` : String(count);
 }
 
 /** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
@@ -143,8 +152,6 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const model = pending ? EMPTY : current.model;
   const groups = filterGroups(model.groups, query);
   const rows = groups.flatMap((g) => g.rows);
-  // The header counts the panel's entities: Truth's ghosts ("Not in the picture") are no tracks (review m-6).
-  const found = rows.filter((r) => !isGhost(r)).length;
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
   const selectedKey = selectedKeyOf(rows, selection);
@@ -232,7 +239,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     <section className="list-slot" data-testid="list-slot" data-panel={panel} data-lens={lens} aria-label={title}>
       <div className="list-head">
         <h2>{title}</h2>
-        <span data-testid="list-count">{pending ? '' : query.trim() ? `${found} of ${model.count}` : model.count}</span>
+        <span data-testid="list-count">{pending ? '' : countText(rows, model.count, query)}</span>
       </div>
       <label className="list-search">
         <SearchIcon />
