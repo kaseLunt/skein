@@ -7,6 +7,8 @@
  */
 export const LINE_PX = {
   road: 1.5,
+  /** A terrain contour (the terrain shader's falloff, px; design §4.11's legend draws its swatch at this width). */
+  contour: 1.5,
   link: 2,
   areaOutline: 1.5,
   areaHighOutline: 2,

@@ -136,3 +136,5 @@ export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /
 export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);
 /** Orders: a page of lines (design §4.10; C15). */
 export const OrdersIcon = stroked(<><rect x="3" y="2.5" width="10" height="11" rx="1" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" /></>);
+/** Layers, the legend (design §4.11; F31): three sheets stacked. */
+export const LayersIcon = stroked(<><path d="M8 2.5 14 5.5 8 8.5 2 5.5z" /><path d="m2 8.5 6 3 6-3M2 11.5l6 3 6-3" /></>);

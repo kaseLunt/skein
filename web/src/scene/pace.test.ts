@@ -106,6 +106,8 @@ const DRAWN: (keyof SkeinState)[] = [
   'acks',
   // The red toast (M1.5c Task 8; design §4.9), as `toast`: stage furniture, which the labels keep clear of.
   'alertToast',
+  // The Layers panel's toggles (M1.5c Task 13; C13): each layer reads its own in its frame loop, so a toggle draws one frame.
+  'layers',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

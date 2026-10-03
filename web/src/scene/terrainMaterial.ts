@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RING_FADE_M } from './contextRing';
+import { LINE_PX } from './lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
 
@@ -19,9 +20,13 @@ export const COVERAGE_FADE_S = 120;
 /** The terrain's light, shared by the tile and the context ring, so both shade alike. */
 const LIGHT = new THREE.Vector3(-0.5, 0.8, 0.35).normalize();
 
+/** `px` as a GLSL float literal: a whole width keeps its point (`2.0`), so the shader compiles whatever the width. */
+const glslFloat = (px: number) => (Number.isInteger(px) ? px.toFixed(1) : String(px));
+
 /**
  * Dark tactical terrain: hillshade from the surface normal plus contour lines every `interval`
- * meters. Relief comes through light, not hue (spec §9 rule 1), and the lit side stays below
+ * meters, each falling off over `LINE_PX.contour` px, the width the Layers panel's swatch draws
+ * (design §4.11). Relief comes through light, not hue (spec §9 rule 1), and the lit side stays below
  * every symbol in luminance. Under the View-as lens (`uCoverageOn`), `uCoverage` (one byte of
  * freshness per search cell, `uGrid` cells of `uCellM` m, set from the engine's resolved grid)
  * washes each cell toward white by how recently the viewed drone knows it was observed: luminance
@@ -79,7 +84,7 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
           color = mix(color, uWash, uWashAlpha * fresh);
         }
         float f = vHeight / uInterval;
-        float line = 1.0 - smoothstep(0.0, 1.5 * fwidth(f), abs(fract(f - 0.5) - 0.5));
+        float line = 1.0 - smoothstep(0.0, ${glslFloat(LINE_PX.contour)} * fwidth(f), abs(fract(f - 0.5) - 0.5));
         gl_FragColor = vec4(mix(color, uContour, line * uContourAlpha), 1.0);
         #include <colorspace_fragment>
       }`,

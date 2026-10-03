@@ -5,6 +5,7 @@ import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
 import { ordersNow } from '../ui/orders';
+import { LAYER_DEFAULTS } from '../ui/layers';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
@@ -723,6 +724,21 @@ test('the trail layer is kept until a frame brings another; a new session drops 
   expect(useStore.getState().trails?.tick).toBe(110);
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().trails).toBeNull();
+});
+
+test("the Layers panel's toggles (C13): toggleLayer flips one layer and leaves the rest; a new session restores the defaults, every layer shown", () => {
+  onTestFinished(() => useStore.setState({ layers: LAYER_DEFAULTS }));
+  const s = useStore.getState();
+  expect(s.layers).toEqual(LAYER_DEFAULTS);
+  s.toggleLayer('roads');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, roads: false });
+  useStore.getState().toggleLayer('links');
+  useStore.getState().toggleLayer('roads');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, links: false });
+  // The defaults themselves are never edited: a toggle makes a new record, which draws one frame (`layers` is drawn).
+  expect(LAYER_DEFAULTS.links).toBe(true);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
 });
 
 test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {

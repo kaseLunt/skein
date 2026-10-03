@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { runEnded, useStore } from '../state/store';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, OrdersIcon, TracksIcon } from './icons';
+import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
 import { cardInSlot, useCompact } from './layout';
 import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
@@ -27,7 +27,7 @@ export function openPanel(p: SlotPanel): void {
 }
 
 /**
- * A rail button's press and a panel key (`N`, `O`; Task 13's `L`): open panel `p`, or collapse the slot when it
+ * A rail button's press and a panel key (`N`, `O`, `L`): open panel `p`, or collapse the slot when it
  * is open and shown. At the laptop's size a card in the slot hides the list, so the card closes and the panel opens (F3):
  * the rail's behavior as M1.5b built it. A focus in the list slot goes to the panel's rail button first.
  */
@@ -47,7 +47,7 @@ export function togglePanel(p: SlotPanel): void {
  * The tool rail (design §3.1): panel and tool icons, 20 px, each button carrying its name and key. The lists stand at the
  * top, Tracks first, then a rule, Alerts with its badge (the worst unacknowledged level's mark and the count, as the strip's
  * bell reads them) and Orders with its own (the orders in progress, as the panel's head counts them, in Mono 12), another
- * rule, and the tools: Draw (`W`); Layers joins Draw (Task 13). A panel's button toggles it (`togglePanel`): it opens the
+ * rule, and the tools: Draw (`W`), then Layers (`L`), the legend. A panel's button toggles it (`togglePanel`): it opens the
  * panel, or collapses the slot when it is open; at the laptop's size, where a card takes the slot (F3), it closes the card
  * and opens the panel. Each panel button carries `data-panel`, by which the card's back control finds it (`railButtonOf`).
  * ↑ ↓ Home End move the focus along the rail. At the run's last tick nothing drawn could be applied (`runEnded`): Draw is
@@ -99,6 +99,9 @@ export function ToolRail() {
         title={ended && !drawing ? 'The run has ended: nothing more can be applied' : 'Draw a priority watch area (W)'}
       >
         <DrawIcon size={20} />
+      </button>
+      <button type="button" className="rail-button" data-panel="layers" aria-label="Layers" title="Layers (L)" aria-pressed={listPanel === 'layers' && !cardTakesSlot} onClick={() => togglePanel('layers')}>
+        <LayersIcon size={20} />
       </button>
     </nav>
   );

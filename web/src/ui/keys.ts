@@ -33,6 +33,7 @@ export function shortcuts(): Shortcut[] {
     // A panel key toggles its panel, as its rail button does (P38); the bell and an entry's focus request open it.
     { key: 'n', label: 'The Alerts panel', run: () => togglePanel('alerts') },
     { key: 'o', label: 'The Orders panel', run: () => togglePanel('orders') },
+    { key: 'l', label: 'The Layers panel: the legend', run: () => togglePanel('layers') },
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
@@ -49,7 +50,6 @@ export function shortcuts(): Shortcut[] {
 
 /** Keys a later slice or milestone has claimed (design §5, F36): none is bound before its time, so no key means two things. */
 export const KEY_PLAN: Readonly<Record<string, string>> = {
-  l: 'M1.5c: the Layers panel',
   b: 'M1.5d: Relief or Imagery',
   c: 'M2: the Comms layer',
   x: 'M2: exercise control',

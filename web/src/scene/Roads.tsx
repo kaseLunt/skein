@@ -1,5 +1,6 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
@@ -30,10 +31,13 @@ function roadSegments(session: SessionInfo): Float32Array {
   return segs;
 }
 
-/** The public road graph: structure, 1.5 px grey, below every symbol. Built and uploaded once. */
+/**
+ * The public road graph: structure, 1.5 px grey, below every symbol. Built and uploaded once; drawn while the Layers panel's
+ * toggle is on (`layers.roads`, C13), read in the frame loop.
+ */
 export function Roads({ session }: { session: SessionInfo }) {
   const lines = useMemo(() => staticWideLines(roadSegments(session), ROAD_STYLE), [session]);
   useEffect(() => () => disposeWideLines(lines), [lines]);
-  useFrame((state) => showWideLines(lines, lines.capacity, state.size.width, state.size.height));
+  useFrame((state) => showWideLines(lines, useStore.getState().layers.roads ? lines.capacity : 0, state.size.width, state.size.height));
   return <primitive object={lines.line} />;
 }

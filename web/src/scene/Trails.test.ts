@@ -4,6 +4,7 @@ import type { InterleavedBufferAttribute } from 'three';
 import { describe, expect, test } from 'vitest';
 import { TRACK, TRACK_STRIDE, TRAIL_SAMPLES, TRAIL_STRIDE, type TrailLayer } from '../transport/frame';
 import type { SimEvent, TerrainHeader } from '../transport/types';
+import { LAYER_DEFAULTS } from '../ui/layers';
 import { newFocus, updateFocus } from './focus';
 import { type FrameCache, MAX_TRACKS, newFrameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
@@ -366,7 +367,7 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     const f = newFocus();
     updateFocus(f, null, new Float32Array(0));
     const session = flatSession();
-    const s = { trails, events: [] as SimEvent[] };
+    const s = { trails, events: [] as SimEvent[], layers: LAYER_DEFAULTS };
     const distances = () => (res.drLines.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute).data;
     const sent = sentOf(res);
     const [builds, before] = [sceneStats.trailBuilds, sent()];
@@ -401,7 +402,7 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     const res = trailLayers();
     const c = frame();
     c.tracks[TRACK.age] = 10;
-    const s = { trails: longRows().layer!, events: [] as SimEvent[] };
+    const s = { trails: longRows().layer!, events: [] as SimEvent[], layers: LAYER_DEFAULTS };
     const f = newFocus();
     updateFocus(f, null, new Float32Array(0));
     const session = flatSession();
@@ -455,6 +456,35 @@ describe('trails (TR3, F18): the station history of each track in its own ink', 
     }
     disposeTrailLayers(res);
     expect(freed.sort()).toEqual(['dotted geometry', 'dotted material', 'solid geometry', 'solid material']);
+  });
+
+  test("the Layers panel's Trails toggle (C13) hides both layers, solid and dotted, and rebuilds nothing while off; on again, they draw what they drew, rebuilt only for a change", () => {
+    const res = trailLayers();
+    const c = frame();
+    c.tracks[TRACK.age] = 10;
+    const trails = longRows().layer!;
+    const f = newFocus();
+    updateFocus(f, null, new Float32Array(0));
+    const session = flatSession();
+    const on = { trails, events: [] as SimEvent[], layers: LAYER_DEFAULTS };
+    const off = { ...on, layers: { ...LAYER_DEFAULTS, trails: false } };
+    const drawn = () => [res.lines.geometry.instanceCount, res.drLines.geometry.instanceCount, sceneStats.trailSegments, sceneStats.drSegments];
+    drawTrails(res, c, f, on, session, 800, 600, 2);
+    expect(drawn()).toEqual([2, 10, 2, 10]);
+    const builds = sceneStats.trailBuilds;
+    drawTrails(res, c, f, off, session, 800, 600, 2);
+    expect(drawn()).toEqual([0, 0, 0, 0]);
+    // Off while the track moves: nothing is built for a layer no one sees.
+    c.tracks[TRACK.e] += 5;
+    drawTrails(res, c, f, off, session, 800, 600, 2);
+    expect([sceneStats.trailBuilds - builds, ...drawn()]).toEqual([0, 0, 0, 0, 0]);
+    // On again: rebuilt once for the move it missed, and both layers drawn again.
+    drawTrails(res, c, f, on, session, 800, 600, 2);
+    expect([sceneStats.trailBuilds - builds, ...drawn()]).toEqual([1, 2, 10, 2, 10]);
+    // Off and on with nothing changed in between: drawn again with no rebuild.
+    drawTrails(res, c, f, off, session, 800, 600, 2);
+    drawTrails(res, c, f, on, session, 800, 600, 2);
+    expect([sceneStats.trailBuilds - builds, ...drawn()]).toEqual([1, 2, 10, 2, 10]);
   });
 
   test("the trails' frame loop reads the store and writes nothing to it, and keeps no clock: it draws when a frame comes (render on demand)", () => {

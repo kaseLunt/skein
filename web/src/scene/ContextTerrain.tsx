@@ -9,7 +9,8 @@ import { contextMaterial } from './terrainMaterial';
 
 /**
  * The context ring (design §4.4 TR6, F13), once loaded: one mesh, lit per pixel from its own normals, fading out in 3D.
- * Built and uploaded once; it draws before the roads and the exercise boundary (`RING_RENDER_ORDER`).
+ * Built and uploaded once; it draws before the roads and the exercise boundary (`RING_RENDER_ORDER`), while the Layers
+ * panel's toggle is on (`layers.context`, C13), read in the frame loop.
  */
 export function ContextTerrain({ session }: { session: SessionInfo }) {
   const ctx = useStore((s) => s.context);
@@ -26,7 +27,9 @@ export function ContextTerrain({ session }: { session: SessionInfo }) {
   }, [ctx, session]);
   useEffect(() => () => [built?.geometry, built?.normals, built?.material].forEach((x) => x?.dispose()), [built]);
   useFrame(() => {
-    if (built) built.material.uniforms.uFade.value = view.mode === '3d' ? 1 : 0;
+    if (!built) return;
+    built.material.uniforms.uFade.value = view.mode === '3d' ? 1 : 0;
+    built.material.visible = useStore.getState().layers.context;
   });
   return built ? <mesh geometry={built.geometry} material={built.material} renderOrder={RING_RENDER_ORDER} /> : null;
 }

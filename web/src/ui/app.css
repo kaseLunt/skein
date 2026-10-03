@@ -281,6 +281,27 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .order-card .past { font-size: 12px; line-height: 16px; }
 .order-card .detail { overflow-wrap: anywhere; }
 .order-card .muted, .order-card.ahead, .order-card.ahead .chip.filled { color: var(--muted); }
+/*
+ * The Layers panel (design §4.11, F31), the legend, in the list slot: the lists' head, body and sticky group heads; a row
+ * each mark, its 28 px swatch, its label with the caption beneath in muted 12 px, and a checkbox where hiding is safe (C13),
+ * scrolled into view clear of its group's sticky head as the lists' rows are.
+ * A footprint checkbox off under View as is muted and half shown, as the rail's off buttons are (Task 7 review m-2), with
+ * the default cursor. Each group's foot and the glossary's definitions in muted 12 px; the glossary's terms in the text ink.
+ */
+.layers-panel h2:focus { outline: none; }
+.layers-panel h2:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 2px; }
+.layer-rows { margin: 0; padding: 0; list-style: none; }
+.layer-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; padding: 4px 12px; scroll-margin-top: 24px; }
+.layer-row > .glyph, .layer-row > .swatch { justify-self: center; }
+.swatch.ground, .swatch.wash { display: block; width: 28px; height: 16px; border-radius: 2px; }
+.layer-text { display: flex; flex-direction: column; min-width: 0; }
+.layer-caption, .layer-foot { font-size: 12px; line-height: 16px; color: var(--muted); }
+.layer-foot { margin: 4px 12px 8px; }
+.layer-row input[type='checkbox'] { width: 16px; height: 16px; margin: 0; cursor: pointer; }
+.layer-row input[aria-disabled='true'] { accent-color: var(--muted); cursor: default; opacity: 0.5; }
+.glossary { margin: 0; padding: 0 12px 12px; font-size: 12px; line-height: 16px; }
+.glossary div { padding: 4px 0; scroll-margin-top: 24px; }
+.glossary dd { margin: 0; color: var(--muted); }
 /* A map symbol in a row or a card's header (`SymbolGlyph`): the palette's tokens, a track's ink by age set on the element. */
 .glyph.friendly { color: var(--friendly); }
 .glyph.truth { color: var(--truth); }

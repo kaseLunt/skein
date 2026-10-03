@@ -106,6 +106,8 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
+    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows. */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines', boolean>;
     /** The acknowledged annunciations, each `ackKey` with the tick it names (M1.5c Task 6). */
     acks: Map<string, number>;
     ackAlert(key: string): void;
@@ -204,7 +206,7 @@ declare global {
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
     /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them, solid and dotted. */
-    __skeinSceneStats: { trailSegments: number; drSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
+    __skeinSceneStats: { trailSegments: number; drSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number; linkSegments: number };
   }
 }
 
@@ -1150,12 +1152,14 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(errors).toEqual([]);
 });
 
-test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
-  // About 19.1 s here at its slowest, over three runs on one worker on a loaded machine (M1.5c Task 11's minor round, which
-  // added Truth's count at tick 100 and a short play): it seeks Valley Watch 100 ticks, then 3,100 and back to 1,000
-  // through three lenses. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
-  // in software run ~5.5× slower on CI, so 19.1 s × 5.5 × 1.6 = 169 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(19_100 * 5.5 * 1.6))));
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)", async ({ page }) => {
+  // About 23.0 s here at its slowest (M1.5c Task 13, which added the Layers checks: `L` in Picture and Truth, a toggle and
+  // its frame, two focus hand-offs, and under View as the footprint's checkbox and the page-wide read): 19.5, 19.6 and
+  // 19.8 s over three runs on one worker at ~91 % CPU from other sessions, and 23.0 s on a first run with the preview server
+  // cold. It seeks Valley Watch 100 ticks, then 3,100 and back to 1,000 through three lenses. The larger canvas and the
+  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so
+  // 23.0 s × 5.5 × 1.6 = 202 s (it was 169 s from Task 11's minor round's 19.1 s).
+  test.setTimeout(onCi(ciTimeout(23_000)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1243,10 +1247,44 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     });
   await expect.poll(async () => (await kinds()).drones).toBe(50);
   expect((await kinds()).ghosts).toBe(0);
+  // Layers, the legend (design §4.11, F31), checked before the drone is selected: `L` opens it in the list slot, with the
+  // Basemap and Picture groups in the operator picture, and its glossary at its foot.
+  const layers = page.getByTestId('layers-panel');
+  const groups = layers.locator('.layer-group:not([data-group="glossary"]) > h3');
+  await page.keyboard.press('l');
+  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await expect(layers.locator('[data-glossary] dt').first()).toHaveText('T039');
   await page.keyboard.press('2');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // One ghost per true vehicle.
   await expect.poll(async () => (await kinds()).ghosts).toBe(12);
+  // Truth adds its group. A toggle hides its layer with one frame and draws no more (render on demand): the custody links
+  // go, the store's `layers.links` off, and come back.
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'Truth']);
+  const linkSegments = () => page.evaluate(() => window.__skeinSceneStats.linkSegments);
+  await expect.poll(linkSegments, { timeout: 20_000 }).toBeGreaterThan(0);
+  await framesSettled(page);
+  const beforeToggle = await page.evaluate(() => window.__skeinRender.frames);
+  const links = layers.getByRole('checkbox', { name: 'Show pairing line (custody)' });
+  await links.uncheck();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.links)).toBe(false);
+  await expect.poll(linkSegments, { timeout: 20_000 }).toBe(0);
+  await framesSettled(page);
+  expect(await page.evaluate(() => window.__skeinRender.frames)).toBeGreaterThan(beforeToggle);
+  await links.check();
+  await expect.poll(linkSegments, { timeout: 20_000 }).toBeGreaterThan(0);
+  // The focus never falls to the page (design §10.1): a checkbox the lens takes away (Truth's error lines) hands it to the
+  // panel's heading, and `L` pressed in the panel hands it to the panel's rail button as the slot collapses.
+  await layers.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus();
+  await page.keyboard.press('1');
+  await expect(layers.getByRole('heading', { name: 'Layers', exact: true })).toBeFocused();
+  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await page.keyboard.press('2');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  await layers.getByRole('checkbox', { name: 'Show roads' }).focus();
+  await page.keyboard.press('l');
+  await expect(layers).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="layers"]')).toBeFocused();
   // View as needs a selected drone: without one the key changes nothing, and a notice says why, held
   // (`holdNotices`) past the checks between, which CI's pace can make longer than its 4 s.
   const release = await holdNotices(page);
@@ -1276,6 +1314,39 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // The drone panel is the drone's own record, and says so; the footprint it toggles is not drawn.
   await expect(page.getByTestId('panel-lens')).toHaveText(`D${drone}'s own record`);
   await expect(page.getByTestId('show-footprint')).toBeDisabled();
+  // Under View as `L` opens Layers in the list slot (at 1600 px the card stands at the right), and View as holds: its group
+  // repeats the coverage legend's words, and the stage's own legend still shows (the controller's ruling on M14).
+  await page.keyboard.press('l');
+  await expect(layers).toBeVisible();
+  await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'View as']);
+  await expect(layers.locator('[data-group="view"] .layer-label')).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
+  await expect(legend).toBeVisible();
+  // The footprint's checkbox follows the card's Footprint control: off here, where no footprint is drawn, it keeps the
+  // focus and a press changes nothing.
+  const footprint = layers.getByRole('checkbox', { name: "Show the selected drone's footprint" });
+  await expect(footprint).toHaveAttribute('aria-disabled', 'true');
+  const footprintShown = await page.evaluate(() => window.__skeinStore.getState().showFootprint);
+  // A real press at the checkbox (forced: Playwright waits for an `aria-disabled` control to turn on, which this one must not).
+  await footprint.click({ force: true });
+  expect(await page.evaluate(() => window.__skeinStore.getState().showFootprint)).toBe(footprintShown);
+  await expect(footprint).toBeFocused();
+  await expect(footprint).toBeChecked({ checked: footprintShown });
+  // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
+  // regions included. The glossary's fixed examples (`T039`) are legend text, not a track's number, so its
+  // `[data-glossary]` is left out of the read, and nothing else is.
+  const visibleText = await page.evaluate(() => {
+    const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    const parts: string[] = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+      const el = n.parentElement;
+      if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
+    }
+    return parts.join(' ');
+  });
+  expect(visibleText).not.toMatch(/\bT\d{3}\b/);
+  // The positive control: the glossary itself shows `T039`, so the read above left out what it had to.
+  await expect(page.locator('[data-glossary]')).toContainText('T039');
   // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
   // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
   const afterSeek = await page.evaluate(async () => {

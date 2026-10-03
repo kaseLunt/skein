@@ -184,13 +184,14 @@ test('@capture b-search: a station number typed in the Tracks list search, the l
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
   // `/` focuses the open list's search (design §5); the count says how many of the panel's tracks match. At T+05:10 the
-  // numbers run T001 to T011, so `T0` (design §8) matches every one; `T01` shows the filter at work.
+  // numbers run T001 to T011, so `T0` (design §8) matches every one; `T01` shows the filter at work: T010 and T011 by their
+  // names, and T001 by its number, 2525's `T1` form (M1.5c Task 13, ruling 8).
   await page.keyboard.press('/');
   await expect(page.getByTestId('list-search')).toBeFocused();
   await page.keyboard.type('T01');
   await expect(page.getByTestId('list-count')).toHaveText(/^[1-9]\d* of 11$/);
   expect(Number((await page.getByTestId('list-count').textContent())!.split(' ')[0])).toBeLessThan(11);
-  for (const name of await page.getByTestId('list-slot').locator('button.list-row .name').allTextContents()) expect(name).toMatch(/^T01/);
+  for (const name of await page.getByTestId('list-slot').locator('button.list-row .name').allTextContents()) expect(name).toMatch(/^T(01|001$)/);
   await still(page);
   await shot(page, 'b-search');
 });

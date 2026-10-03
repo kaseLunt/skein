@@ -349,19 +349,28 @@ export function disposeTrailLayers(res: TrailLayers): void {
  * One frame of the trails: both layers rebuilt and uploaded only when what they draw from has changed (`trailsDue`; Task 8
  * review m-4), the dotted one's distances with them; every frame, the lines sized to the canvas (`width` × `height` px)
  * and the dots kept their size in px at the view's scale (`mpp`), as the pending areas' dashes are, uploading nothing.
+ * While the Layers panel hides them (`layers.trails`, C13) neither layer draws and nothing is rebuilt: on again, what
+ * changed meanwhile is rebuilt once (`trailsDue` still holds the inputs last built), else the segments sent are drawn.
  * Reads the store's state it is given, writes none. Allocates nothing.
  */
 export function drawTrails(
   res: TrailLayers,
   c: FrameCache,
   f: Focus,
-  s: Pick<SkeinState, 'trails' | 'events'>,
+  s: Pick<SkeinState, 'trails' | 'events' | 'layers'>,
   session: Pick<SessionInfo, 'tickHz' | 'terrain'>,
   width: number,
   height: number,
   mpp: number,
 ): void {
   const { inputs } = res;
+  if (!s.layers.trails) {
+    showWideLines(res.lines, 0, width, height);
+    showWideLines(res.drLines, 0, width, height);
+    sceneStats.trailSegments = 0;
+    sceneStats.drSegments = 0;
+    return;
+  }
   terrain = session.terrain;
   indexTrails(res.rows, s.trails);
   if (trailsDue(inputs, c, f, res.rows.layer, s.events, session.tickHz, session.terrain)) {

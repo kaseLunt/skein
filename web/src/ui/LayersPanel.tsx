@@ -1,0 +1,146 @@
+import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
+import { COLORS } from '../scene/palette';
+import { useStore } from '../state/store';
+import { GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
+import { TITLES } from './ListPanel';
+import { SymbolGlyph, trackInk } from './SymbolGlyph';
+
+/** A row's checkbox's name: `Show pairing line (custody)`, the row's label in sentence case after Show (an acronym kept). */
+export function showName(label: string): string {
+  return `Show ${/^[A-Z][a-z]/.test(label) ? label[0].toLowerCase() + label.slice(1) : label}`;
+}
+
+/**
+ * A swatch drawn by the map's own code: a symbol from the atlas's shapes in its ink (`SymbolGlyph`, a track's age in the
+ * map's two age inks), a line in its layer's style, dashed as the map dashes it, a dash without its round caps as the map's
+ * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash.
+ */
+export function SwatchView({ s }: { s: Swatch }) {
+  if (s.kind === 'glyph') return <SymbolGlyph cell={s.cell} ink={typeof s.ink === 'number' ? trackInk(s.ink) : s.ink} />;
+  if (s.kind === 'line')
+    return (
+      <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">
+        <line
+          x1="3"
+          y1="8"
+          x2="25"
+          y2="8"
+          stroke={s.color}
+          strokeOpacity={s.opacity}
+          strokeWidth={s.widthPx}
+          strokeLinecap={s.dash ? 'butt' : 'round'}
+          strokeDasharray={s.dash ? `${s.dash.on} ${s.dash.gap}` : undefined}
+        />
+      </svg>
+    );
+  // The ground and the wash from the map's own terrain colors (`COLORS`; `:root` holds no terrain token): the context ground
+  // at its luminance, the View-as wash as the lit ground beside the unlit, the lighter half where the drone's coverage is.
+  if (s.kind === 'ground') return <span className="swatch ground" style={{ background: COLORS.terrainLit, filter: `brightness(${s.luminance})` }} aria-hidden="true" />;
+  return <span className="swatch wash" style={{ background: `linear-gradient(90deg, ${COLORS.terrainBase} 50%, ${COLORS.terrainLit} 50%)` }} aria-hidden="true" />;
+}
+
+/**
+ * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. The
+ * footprint's follows the card's Footprint control (SYNC B7 (2)) by the map's rule (`toggleOff`): under View as, where no
+ * footprint is drawn, it is `aria-disabled`, keeps the focus, says why, and a press changes nothing.
+ */
+function RowToggle({ label, toggle }: { label: string; toggle: LayerToggle | 'footprint' }) {
+  const lens = useStore((s) => s.lens);
+  const shown = useStore((s) => (toggle === 'footprint' ? s.showFootprint : s.layers[toggle]));
+  const off = toggleOff(toggle, lens);
+  return (
+    <input
+      type="checkbox"
+      aria-label={showName(label)}
+      checked={shown}
+      aria-disabled={off || undefined}
+      title={off ? 'Not drawn under View as: the stage shows the drone’s own coverage' : undefined}
+      onChange={() => {
+        const s = useStore.getState();
+        if (toggle !== 'footprint') s.toggleLayer(toggle);
+        else if (!toggleOff(toggle, s.lens)) s.toggleFootprint();
+      }}
+    />
+  );
+}
+
+/**
+ * The Layers panel (design §4.11, F31), the legend: its head, then the groups the lens shows (`layerGroups`), each under its
+ * sticky head, a row each mark the map draws (its swatch, drawn by the map's own code, its 2525 name and a caption), a
+ * checkbox where hiding is safe, and the group's foot: Basemap's the data's sources, Picture's the simulation note (OD23).
+ * The panel's foot is the glossary, `[data-glossary]`: its fixed examples are legend text, not a track's number, so the
+ * page-wide View-as check leaves it out by that selector (the Lenses constraint). The operator's in every lens. The focus
+ * never falls to the page (design §10.1): a checkbox a lens takes away (Truth's error lines) hands it to the heading.
+ */
+export function LayersPanel() {
+  const lens = useStore((s) => s.lens);
+  const viewDrone = useStore((s) => s.viewDrone);
+  const groups = layerGroups({ lens, viewDrone });
+  const head = useRef<HTMLHeadingElement>(null);
+  const body = useRef<HTMLDivElement>(null);
+  // The control in the panel that holds the focus, while it does.
+  const focused = useRef<HTMLElement | null>(null);
+  const onFocus = (e: FocusEvent<HTMLDivElement>) => {
+    focused.current = e.target as HTMLElement;
+  };
+  const onBlur = (e: FocusEvent<HTMLDivElement>) => {
+    // Moved elsewhere on purpose: forgotten. To nothing, it may be a control removed under it: the commit below decides.
+    if (e.relatedTarget !== null && !body.current?.contains(e.relatedTarget as Node)) focused.current = null;
+  };
+  // A press outside the panel (the map, which takes no focus) ends the memory before the focus moves, as the lists do.
+  useEffect(() => {
+    const press = (e: PointerEvent) => {
+      if (focused.current !== null && !(e.target instanceof Node && body.current?.contains(e.target))) focused.current = null;
+    };
+    document.addEventListener('pointerdown', press, true);
+    return () => document.removeEventListener('pointerdown', press, true);
+  }, []);
+  // After each commit: a focused checkbox the lens removed, its focus fallen to the page, hands it to the heading.
+  useLayoutEffect(() => {
+    const el = focused.current;
+    if (el === null || el.isConnected) return;
+    focused.current = null;
+    if (document.activeElement === null || document.activeElement === document.body) head.current?.focus();
+  });
+  return (
+    <section className="list-slot layers-panel" data-testid="layers-panel" data-lens={lens} aria-label={TITLES.layers}>
+      <div className="list-head">
+        <h2 ref={head} tabIndex={-1}>
+          {TITLES.layers}
+        </h2>
+      </div>
+      <div ref={body} className="list-body" onFocus={onFocus} onBlur={onBlur}>
+        {groups.map((g) => (
+          <section key={g.id} className="list-group layer-group" data-group={g.id} aria-labelledby={`layer-group-${g.id}`}>
+            <h3 id={`layer-group-${g.id}`}>{g.title}</h3>
+            <ul className="layer-rows">
+              {g.rows.map((r) => (
+                <li key={r.id} className="layer-row" data-row={r.id}>
+                  <SwatchView s={r.swatch} />
+                  <span className="layer-text">
+                    <span className="layer-label">{r.label}</span>
+                    {r.caption && <span className="layer-caption">{r.caption}</span>}
+                  </span>
+                  {r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} />}
+                </li>
+              ))}
+            </ul>
+            {g.foot && <p className="layer-foot">{g.foot}</p>}
+          </section>
+        ))}
+        <section className="list-group layer-group" data-group="glossary" aria-labelledby="layer-group-glossary">
+          <h3 id="layer-group-glossary">Glossary</h3>
+          {/* Set in Plex Sans: σ and χ are in its Greek subset, and the shipped Mono covers Latin-1 alone (`fontCoverage.test.ts`). */}
+          <dl className="glossary" data-glossary>
+            {GLOSSARY.map(([term, what]) => (
+              <div key={term}>
+                <dt>{term}</dt>
+                <dd>{what}</dd>
+              </div>
+            ))}
+          </dl>
+        </section>
+      </div>
+    </section>
+  );
+}

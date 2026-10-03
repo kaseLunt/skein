@@ -11,8 +11,8 @@ import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, w
 
 /** Track overlays, and the custody links that end on them, float this far above the terrain under the track, m. */
 export const LIFT_M = 6;
-/** The velocity leader reaches where the track will be this many seconds ahead. */
-const LEADER_S = 10;
+/** The velocity leader reaches where the track will be this many seconds ahead (the Layers panel's row names it). */
+export const LEADER_S = 10;
 /** Segments per uncertainty ellipse. */
 const ELLIPSE_SEGMENTS = 32;
 /** Smallest drawn scale, m, so a degenerate axis never collapses a matrix. */

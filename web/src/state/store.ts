@@ -6,6 +6,7 @@ import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, 
 import { formatClock } from '../ui/format';
 import { ackTick } from '../ui/alerts';
 import { type Pending, inputName, stillPending } from '../ui/intent';
+import { LAYER_DEFAULTS, type LayerToggle } from '../ui/layerToggles';
 import { cardInSlot } from '../ui/layout';
 import type { SlotPanel } from '../ui/lists';
 import type { CoordFormat } from '../ui/mgrs';
@@ -153,6 +154,13 @@ export interface SkeinState {
   showFootprint: boolean;
   setDroneInfo(info: DroneInfo | null): void;
   toggleFootprint(): void;
+  /**
+   * The Layers panel's toggles (design §4.11; C13): what each layer that may hide shows, all on at the start and in a new
+   * session (`LAYER_DEFAULTS`). Drawn, so a toggle draws one frame: each layer reads its own in its frame loop.
+   */
+  layers: Readonly<Record<LayerToggle, boolean>>;
+  /** Show layer `id` or hide it (the Layers panel's checkbox): a new record, the rest as they were. */
+  toggleLayer(id: LayerToggle): void;
   /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
   coordFormat: CoordFormat;
   toggleCoordFormat(): void;
@@ -418,6 +426,8 @@ export const useStore = create<SkeinState>()((set, get) => ({
     set({ droneInfo: info, nisSamples: samples, nisTick: at });
   },
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
+  layers: LAYER_DEFAULTS,
+  toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } }),
   coordFormat: 'mgrs',
   toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
   context: null,
@@ -520,7 +530,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null }),
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS }),
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();

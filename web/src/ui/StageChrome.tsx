@@ -56,7 +56,8 @@ function SettleStatus() {
  * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
  *   vehicles no label shows (`2 not in picture`, design §4.5), which the label layer writes into `[data-untracked-count]`,
  *   its box as wide as the longest it can read, so it never resizes with its words (no label solve moves the furniture);
- *   under View as, the legend of its coverage shading (`coverageLegend`) until the Layers panel takes it (M1.5c). The two
+ *   under View as, the legend of its coverage shading (`coverageLegend`), repeated in the Layers panel's View-as group
+ *   (M1.5c). The two
  *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns

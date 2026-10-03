@@ -1,9 +1,11 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
+import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { downsampleFactor, meshPosts } from './coords';
 import { frameCache } from './frameCache';
+import { CONTOUR_ALPHA } from './palette';
 import { coverageFreshness, terrainMaterial } from './terrainMaterial';
 
 /**
@@ -52,7 +54,8 @@ export function buildTerrainGeometry(session: SessionInfo): THREE.BufferGeometry
  * the viewed drone's own (spec §7.3), put there by `displayFrame` with the rest of its knowledge,
  * so the wash follows the same rules as every other layer (nothing after a seek until the drone is
  * asked again). One byte of freshness per search cell of the grid the engine resolved
- * (`session.search`), rewritten only when a new grid arrives (2 Hz), never per frame.
+ * (`session.search`), rewritten only when a new grid arrives (2 Hz), never per frame. The contours show while the Layers
+ * panel's toggle is on (`layers.contours`, C13), read in the frame loop: the toggle draws the frame that shows it.
  */
 export function Terrain({ session }: { session: SessionInfo }) {
   const geometry = useMemo(() => buildTerrainGeometry(session), [session]);
@@ -84,6 +87,7 @@ export function Terrain({ session }: { session: SessionInfo }) {
   }, [coverage, material, session, invalidate]);
 
   useFrame(() => {
+    material.uniforms.uContourAlpha.value = useStore.getState().layers.contours ? CONTOUR_ALPHA : 0;
     const ages = frameCache.coverage;
     if (ages === shown.current) return;
     shown.current = ages;

@@ -214,6 +214,19 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(shortcutFor('o', true)).toBeUndefined();
   });
 
+  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: b, c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
+    expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'b', 'c', 'd', 'x']);
+    useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
+    onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
+    shortcutFor('L', false)!.run();
+    expect([useStore.getState().listPanel, useStore.getState().listQuery]).toEqual(['layers', '']);
+    shortcutFor('l', false)!.run();
+    expect(useStore.getState().listPanel).toBeNull();
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('l', true)).toBeUndefined();
+  });
+
   test('F centers on the selection, or fits the exercise area with nothing selected (F35)', () => {
     onTestFinished(() => {
       flight.asked = null;

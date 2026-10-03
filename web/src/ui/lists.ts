@@ -17,8 +17,8 @@ import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
 export type ListPanel = 'tracks' | 'drones' | 'areas';
-/** What the list slot shows (design §3.1): a list, the Alerts panel or the Orders panel; Layers joins it (Task 13). */
-export type SlotPanel = ListPanel | 'alerts' | 'orders';
+/** What the list slot shows (design §3.1): a list, the Alerts panel, the Orders panel or the Layers panel (the legend, §4.11). */
+export type SlotPanel = ListPanel | 'alerts' | 'orders' | 'layers';
 
 /** Whether slot panel `p` is a list (Tracks, Drones, Areas), with rows, a search and a count of its entities. */
 export function isListPanel(p: SlotPanel): p is ListPanel {
