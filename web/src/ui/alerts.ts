@@ -343,6 +343,16 @@ export interface AlertInput {
 
 const ONE_OFF: ReadonlySet<AlertCause> = new Set<AlertCause>(['guard', 'duplicate', 'complete']);
 
+/**
+ * Every tick episode `ep` annunciated, in order: its onset, each reopen and each fall from short to unheld (C5), all at or
+ * after the onset (a reopen follows a clearing after it; a fall needs a tick past it). The one rule for the queue, whose
+ * count (`×2`) and acknowledgment key (the latest, `ackKey`) read it at a tick, and for ISA-18.2's alert count, which counts
+ * each (notes §3.3; `alertCount.test.ts`).
+ */
+export function annunciations(ep: Episode): number[] {
+  return [ep.onset, ...ep.spans.slice(1).map((s) => s[0]), ...ep.worse].sort((a, b) => a - b);
+}
+
 function completeEpisode(duration: number): Episode {
   const key = `complete:0:${duration}`;
   return { key, firstAck: `${key}@${duration}`, cause: 'complete', level: 'info', number: 0, track: null, drone: 0, start: duration, onset: duration, spans: [[duration, duration]], worse: [], ended: null, void: false, detail: { kind: 'complete' } };
@@ -423,12 +433,11 @@ export function alertsAt(input: AlertInput): AlertView {
   for (const ep of episodes) {
     if (ep.void || ep.onset > tick) continue;
     const spans = ep.spans.filter(([on]) => on <= tick);
-    const worse = ep.worse.filter((w) => w <= tick);
-    const count = spans.length + worse.length;
-    // The annunciation it shows: its onset, or its latest reopen or fall to unheld by the tick read (both after the onset).
-    let annunciated = ep.onset;
-    for (let i = 1; i < spans.length; i++) annunciated = Math.max(annunciated, spans[i][0]);
-    for (const w of worse) annunciated = Math.max(annunciated, w);
+    // Its annunciations by the tick read: how often it opened, and the one it shows, the latest (its onset, or its latest
+    // reopen or fall to unheld).
+    const told = annunciations(ep).filter((t) => t <= tick);
+    const count = told.length;
+    const annunciated = told[told.length - 1];
     const ackKey = `${ep.key}@${annunciated}`;
     const acked = acks.has(ackKey);
     let holding: boolean;
