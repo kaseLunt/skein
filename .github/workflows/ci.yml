@@ -36,6 +36,10 @@ jobs:
         run: bash tools/parity/parity.sh
       - name: Committed metrics summaries are current
         run: bash tools/metrics/summaries.sh --check
+      # The real event logs the alert derivation's tests read (`web/src/ui/fixtures/alert-logs.json`, M1.5c Task 6), current
+      # with the engine: they step the Node WASM build `parity.sh` makes, about 31 s on the desktop.
+      - name: The alert logs' fixtures are current (tools/fixtures/alert-logs.mjs)
+        run: node tools/fixtures/alert-logs.mjs --check
       - name: The paired arms' readings (tools/metrics/arms-lib.mjs)
         run: node --test 'tools/metrics/*.test.mjs'
       - name: Ridge Handoff, 100 seeds (spec §13)
@@ -67,15 +71,19 @@ jobs:
 
   # The browser suites run in four shards, one runner each, balanced by time, not by count (M1.5b Task 12). Split by count
   # in file order, two shards put M1.5b's heavy tests, at the file's end, on the second: about 33 min there at CI's factor
-  # of about 5.5 (frames drawn in software). Measured on one worker on the desktop (`docs/perf/m1-5/b-measurements.md`):
-  # - shard 4, the two @heavy tests, lists and instruments (78.3 s) and the camera at its limits (58.0 s): 136.3 s here,
-  #   about 12.4 min of tests on CI;
-  # - shards 1 to 3, every other smoke test split test by test in three: 132.7 s, 68.7 s and 137.5 s here, about 12.1,
-  #   6.2 and 12.6 min; shard 2 also runs the unit checks and the `after` specs (43.2 s here, about 4 min).
-  # With the runner's setup (about 1.6 min, 2.4 with the unit checks), 13.7, 12.6, 14.2 and 14.0 min, where two shards by
-  # count would take about 18 and 33. Every check still runs: the unit checks once, and every browser test in exactly one
-  # shard, since a test is @heavy or not (`--grep` and `--grep-invert` part them) and `--shard` parts the rest. The list
-  # reporter logs each test's time, for the next rebalance.
+  # of about 5.5 (frames drawn in software). M1.5b measured 13.7, 12.6, 14.2 and 14.0 min with the runner's setup (about
+  # 1.6 min, 2.4 with the unit checks). M1.5c's tests, measured on one worker on the desktop at its close-out, on a machine
+  # other sessions loaded (`docs/perf/m1-5/c-measurements.md`), project past the target of about 15 min:
+  # - shard 1: 21 tests, 163.0 s here, 16.5 min on CI; shard 2: 20 tests, 127.2 s, with the unit checks and the `after`
+  #   specs (47.0 s), 18.3 min; shard 3: 20 tests, 172.4 s, 17.4 min; shard 4, the two @heavy tests, lists and instruments
+  #   (77.2 s) and the camera at its limits (57.1 s), 134.3 s, 13.9 min.
+  # No order of the tests across these four runners brings each under about 15 min: their 643.9 s of tests need about
+  # 59 min on CI, past the 52.8 min four runners hold at 15 min each less their setup. The untagged tests split in four
+  # (`--shard=i/4`, a fifth web runner) would take 13.4, 13.3 (with the unit checks and the `after` specs), 11.3 and
+  # 15.7 min, and 13.9 for the @heavy shard: a change of runners that is the owner's to approve. Every check still runs:
+  # the unit checks once, and every browser test in exactly one shard, since a test is @heavy or not (`--grep` and
+  # `--grep-invert` part them) and `--shard` parts the rest. The list reporter logs each test's time, for the next
+  # rebalance.
   web:
     name: web (shard ${{ matrix.shard }} of 4)
     runs-on: ubuntu-latest
