@@ -90,15 +90,27 @@ The engine adds events that are presentation only: outside the state and the dig
 
 | Event | Emitted when | Carries |
 |---|---|---|
-| `CustodyShort` | A track's count of distinct custody-link drones falls below its slot count, or a track enters the picture below it | `track`, `number`, `held`, `slots` (1, or 2 from HIGH or a P1 area) |
-| `CustodyMet` | That count reaches the slot count again | `track`, `number` |
+| `CustodyShort` | A track's custody falls below its slots, to unheld (no custody link reaches it) or short (at least one custodian, fewer than its slots), or a track enters the picture below them | `track`, `number`, `held` (its custodians; 0 when unheld), `slots` (1, or 2 from HIGH or a P1 area) |
+| `CustodyMet` | It is no longer below its slots | `track`, `number` |
 | `TrackStale` | The track's age reaches 10 s | `track`, `number` |
 | `TrackFresh` | A measurement brings it back under 10 s | `track`, `number` |
-| `TrackDropped` (extended) | As today | Adds `number`, `last_measured` (§2.1, with its tick t_m) and `neighbor`: the nearest other operator track that lay within 100 m (`LINK_MATCH_M`) of the dropped track **at t_m**, with the distance (the duplicate rule, below) |
+| `TrackDropped` (extended) | As today | Adds `number`, `last_measured` `{ e, n, tick }` (§2.1; its tick is t_m) and `neighbor`, `{ number, distance_m }` or null: the nearest other operator track that lay within 100 m (`LINK_MATCH_M`) of the dropped track **at t_m**, with the distance (the duplicate rule, below) |
 | `TrackRenamed` (extended) | As today | Adds `number` (the survivor's) and `retired` (the number a merge retires, if any) |
 | `Custody` (extended) | As today | Adds `number`, or none when the drone's track links to no operator track. Then the jump notice and the lane's tooltip name the drone's own identity in the `D12·#26` form, never a `T` name |
 
 The new events are neither timeline marks nor `[`/`]` jump targets.
+
+**The custody count.** The custody conditions count the drones of the custody-link rule, the LINK
+layer's (one function, `Sim::custody_holders`), so the alert agrees with the map; the M2a UI part
+moves that function to the station's heard fleet. A track's custodians are the distinct drones that
+hold it in custody. A drone handing it over is left out of the count, as the track card leaves it out,
+but its link still holds the track (make-before-break): a track only handovers reach is met, and one
+custodian with a handover on a two-slot track is short. The rule is written once on each side,
+`custody_class` and `custody_counts` in the engine and `custodyClassOf` in `scene/trackState.ts`, and
+each side's unit test checks the same cases
+(`the_custody_class_counts_custodians_against_slots_and_a_handover_holds_without_counting`,
+`custodians_are_counted_per_track_and_a_drone_handing_over_links_without_counting`,
+`trackState.test.ts`).
 
 **The duplicate rule (I-A; F26).** Both tracks are compared at the same moment, the dropped track's
 last measurement t_m:
@@ -108,8 +120,8 @@ last measurement t_m:
   most 30 s before the drop, and the history holds 60 s.
 - Only if the other track has no such sample (it is younger than t_m) are both compared at the drop
   tick, the dropped track's coasted estimate against the other's current estimate.
-- The tolerance is 100 m, the custody links' own match radius. The `×` stays at the last measured
-  position either way.
+- The tolerance is 100 m, the custody links' own match radius. A lost track's square stays at its last
+  measured position either way.
 
 ### 3.2 Web: the derivation
 
@@ -122,26 +134,37 @@ a merge that retires it.
 
 | Entry | Opens | Resolves | Closes |
 |---|---|---|---|
-| Unheld (attention) | 10 s after a `CustodyShort` with `held` 0, unless a `CustodyMet` or the number's end comes first | At `CustodyMet` | At the number's end |
-| Short (attention) | The same, with `held` ≥ 1 and `slots` 2. The card's amber "1 of 2" therefore always has an entry once it has lasted 10 s | At `CustodyMet` | At the number's end |
-| Stale (attention) | At `TrackStale` | At `TrackFresh` | At the number's end |
+| Custody (attention) | 10 s after a `CustodyShort`, held 0 or short, unless a `CustodyMet` or the number's end comes first; one entry through both; a fall to unheld re-annunciates. The card's amber "1 of 2" therefore always has an entry once it has lasted 10 s | At `CustodyMet` | At the number's end |
+| Stale (attention) | 10 s after a `TrackStale`, unless a `TrackFresh` or the number's end comes first: ISA-18.2's on-delay, as custody's. The symbol's stale ink, its triangle, its `STALE 0:12` and its dotted tail show from the `TrackStale` itself; only the entry waits | At `TrackFresh` | At the number's end |
 | Clearance (attention) | At `ClearanceGuard` | — (a one-off; acknowledged or aged into *Earlier* after 60 s) | — |
 | Lost (alert) | At a `TrackDropped` whose `neighbor` is empty | — | On acknowledgment |
 | Likely duplicate (info) | At a `TrackDropped` with a `neighbor` | — | — |
 | Run complete (info) | At the run's last tick | — | — |
 
-**Acknowledgments** are view state, keyed by (onset tick, cause, number).
+A custody or stale condition that returns within 30 s of its entry's clearing reopens that entry at
+once, counted (`×2`) and unacknowledged; one that returns later, or after a spell the on-delay voided,
+starts afresh with its own on-delay (`ui/alerts.ts`'s `ON_DELAY_S` and `REOPEN_S`; `alerts.test.ts`).
+
+**Acknowledgments** are view state, keyed on one annunciation, `key@annunciated`: its onset, a reopen
+or a fall to unheld. A reopened or re-annunciated entry is therefore unacknowledged again.
 - They survive seeks.
-- When a branch discards the event log after tick b, any acknowledgment whose onset is after b is
+- When a branch discards the event log after tick b, any acknowledgment annunciated after b is
   cleared: a new future can reproduce the same key for a different event.
+
+**A lost mark's card is its entry (C7).** A click on the lost square or its label opens the Alerts panel
+at that entry, whose two lines give the last measured position and time, the last custodian and the
+drop's time.
+
+**Under View as** the queue names tracks by identity (`D12·#3`), never by station number, and keeps
+every entry, its count and its toast (design §5).
 
 **Toasts.**
 - A red toast fires only when playback, running forward, crosses a lost entry's onset tick.
 - A seek, a seek's preview, a branch or a restore never toasts.
 - Drops whose onsets lie within 5 s of each other share one toast.
 
-**The track's attention mark** (F44) shows while the track has an open unheld, short or stale entry,
-and also at once when it is unheld, as in M1.
+**The track's attention mark** (F44) shows at once while the track is unheld (as in M1) or stale, and
+while its custody entry is open: short of its slots for 10 s (`scene/trackState.ts`'s `needsMark`).
 
 ### 3.3 The alert count (reported at M1.5c)
 
@@ -154,9 +177,24 @@ applies the web's derivation module and reports:
 - the drops downgraded to "likely duplicate" that the evaluator shows were real losses: the dropped
   track was associated with a vehicle that no other track held within the following 30 s.
 
-F25 and F26 are revisited before M1.5c closes if seed 1 shows either of these:
-- more than one red toast in any two minutes, or more than two attention entries a minute on average;
+F25 and F26 are revisited before M1.5c closes if seed 1 shows any of these:
+- more than one red toast in any two minutes;
+- above 2 annunciated entries per 10 minutes, or any 10-minute window above 10 (ISA-18.2's maximum
+  manageable rate and its flood line, over Attention and Alert entries);
 - more than one in five of all seeds' downgraded drops was a real loss.
+
+*As built (M1.5c):* `web/src/alertCount.test.ts` runs seeds 1–20 of every committed world under
+`ALERTS=1` and writes `docs/perf/m1-5/c-alerts.json`, which its always-run tests check. An
+annunciation is an entry's opening, a reopen within 30 s, or a fall from short to unheld (one rule
+with the queue's, `alerts.ts`'s `annunciations`). ISA-18.2's lines gate the custody worlds, whose
+fleets take custody as tasked: each world's mean at most 2 per 10 minutes, and no run's 10-minute
+window above 10. The patrol worlds are measured and reported apart (§11). On every tick of every run
+the harness also checks that the transition events agree with the frame's layers.
+- The first run (`0dc4e43`) found staleness, then without an on-delay, carrying three custody worlds
+  past both lines: Valley Watch 2.375 per 10 minutes with a window of 11, Valley Watch (radio) 2.525
+  with 14, Cut Off 4.417 with 11. Staleness took custody's 10 s on-delay (§3.2).
+- TODO(rates): the committed figures for the custody worlds, and the queue at T+05:10 (Valley Watch
+  seed 1, tick 3,100, `queueAt0510`), from `c-alerts.json` once Task 14's fix round commits it.
 
 ## 4. What each piece reads
 
@@ -197,7 +235,7 @@ These are plan-level details the design spec no longer spells out. The plan keep
 | Type | Line heights of 16, 18, 20 and 24 px for the 12, 13, 15 and 20 px sizes |
 | Alerts | Two sections, *Active* (newest first) and *Earlier*. A row: severity icon · `T+05:10` · the name · the message · Go to · acknowledge. A condition that returns within 30 s reopens its entry and counts it (`×3`). The messages: "lost: no measurement for 30 s; last measured at 11S QA …"; "unheld for 0:12"; "held by 1 of 2 for 0:10"; "not measured for 10 s"; "terrain clearance guard intervened"; "dropped: likely duplicate of T039, 40 m away" |
 | Red toast | `role="alert"`; it closes after 8 s, on Go to, or on acknowledgment |
-| Lost mark | A click opens a small card: the last measured position and its time, the last custodian, and the drop's time |
+| Lost mark | A click opens a small card: the last measured position and its time, the last custodian, and the drop's time. *As built (M1.5c):* the card is the mark's entry in the Alerts panel (C7, §3.2) |
 | Orders | Orders after the playhead appear muted, marked "ahead". A branch discards the orders after it and says so in the notice line. Go to a watch area frames the area |
 | Chips | `CUSTODY` filled friendly; `SEARCH` and `HANDOVER` outlined friendly; `HIGH` outlined in text ink; `UNHELD`, `SHORT 1 OF 2` and `STALE` outlined attention; `REFUSED` outlined attention; order states neutral (`--panel-raised`); M2's `OUT OF CONTACT`, `DEGRADED` and `RELAY` neutral |
 | Cursor readout | Over the context ring it reads the ring's heights; off the map it reads `—` |
@@ -442,7 +480,8 @@ turn-taking.
 - The display events are restore-invariant.
 - The derivation, orders and slot-map tests pass.
 - Smoke passes for alerts, orders and layers.
-- The alert count (§3.3) is reported, and F25 and F26 are revisited if the thresholds trip.
+- The alert count (§3.3) is reported, with the custody worlds inside ISA-18.2's lines, and F25 and
+  F26 are revisited if seed 1 trips a trigger.
 
 **M1.5d, Imagery and close.**
 - The imagery header test passes, and the imagery is within budget and fetched only on a switch.
@@ -473,6 +512,28 @@ turn-taking.
   track's symbol coasted on before the drop. The label gives the time of the last measurement.
 - **A number follows a station track, not a vehicle.** When the station splits one track into two, the
   new one gets a new number. A merge shows as a break in the kept number's trail.
+- **A rename and a drop in one station step raise no lost entry.** The engine then logs the
+  `TrackRenamed` alone, its survivor numbered 0, and no `TrackDropped`, so there is no last measured
+  position to report. The queue still ends the old number's entries at the rename (`alerts.test.ts`,
+  "a rename then a drop in one step"). The engine fix, a `TrackDropped` for that survivor outside the
+  digest, is M2d's, with identity, merges and renames.
+- **The patrol worlds flood the queue.** A patrol fleet takes no custody, yet the engine asks custody
+  of every track it confirms, so each track opens an Unheld entry 10 s after it enters and holds it
+  until its number ends. The queue reports that demand truthfully, past ISA-18.2's lines
+  (`c-alerts.json`'s `reported`). The fix, custody demand from tasking (an untasked fleet asks none),
+  is M3's. The app opens Valley Watch, a custody world; the patrol worlds open by URL only.
+- **Custody flaps.** A spell below a track's slots often lasts a tick or a few: in Valley Watch seed 1,
+  T009 is unheld for one tick, from 3,306 to 3,307, and all 29 of that run's custody spells end inside
+  the on-delay (`web/src/ui/fixtures/alert-logs.json`, `alerts.test.ts`). The on-delay keeps them out
+  of the queue, but the map shows the state at once, so an `UNHELD` and its triangle, or a `1 OF 2`,
+  can flash for one tick (0.1 s at 1×). Truth's untracked ghost flaps too, most visibly at 16×: the
+  evaluator holds a vehicle only while its track's last measurement is under 5 s old (`CUSTODY_RULE`),
+  so a track measured every few seconds moves its vehicle between the bold cell and the thin one. The
+  engine fix is M2d's; any display dwell is M1.5d's design review.
+- **The dotted tail is faint on lit terrain.** A stale track's trail, its dotted tail included, is
+  drawn in the stale ink and fades with age, down to 1.19:1 on lit terrain at the trail's 0.15 floor
+  (recorded, not gated: `readability.test.ts`, "a stale trail at its 0.15 floor"). The stale ink
+  itself holds 3:1 there. At the default zoom the dots are faint.
 - **Declared vehicles are exercise metadata.** Their count is worded "at least n", as in M1.
 - **Bearings are grid bearings,** within about 1.5° of true north.
 - **The context ring is scenery.** Nothing moves there.
@@ -484,7 +545,9 @@ turn-taking.
 
 M1d's Task 6c lands main §1, §3 (the M1.5 row, M7 and M8), L755, and the roadmap's M1.5, M7 and M8
 rows with its north star (its mandate). These texts do not repeat them. Everything below is the M1.5
-plan's docs task, applied after the owner approves.
+plan's docs task, applied after the owner approves. *Applied:* M1.5b applied the texts its slice owned,
+and M1.5c the rest, in the words of what was built (design §10.1, §10.2); the M2 spec's slice letters
+follow its demo-first order (M2 §14).
 
 **The main spec.**
 1. **§4.3, frame layers.** The Operator picture gains "station track numbers, and each track's last
