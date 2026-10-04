@@ -3,8 +3,9 @@
 // committed as web/src/ui/fixtures/alert-logs.json, so they come from the engine rather than by hand:
 // - a custody world: Valley Watch, seed 1, its events for T008, T009 and T010 from tick 2,450 to 3,315, Custody events
 //   aside (each event naming one of those numbers, or retiring one);
-// - an entry annunciated four times: Valley Watch, seed 2, T013's events from tick 3,880 to 4,619, Custody events aside
-//   (its staleness reopens three times; Task 6 re-review m-1);
+// - a chattering staleness: Valley Watch, seed 2, T013's events from tick 3,880 to 4,619, Custody events aside (stale four
+//   times, each within 30 s of the measurement before: one entry annunciated four times until staleness took custody's
+//   on-delay, now three voided spells and an entry; Task 6 re-review m-1, Task 14's ruling);
 // - a patrol world: Test Ridges, seed 1, the whole log;
 // - a lost track (M1.5c Task 8; Task 1 review's case): Cut Off, seed 1, T006's events from tick 2,900 to its drop at
 //   3,299 (last measured at 2,999), Custody events kept, so its entry names its last custodian;

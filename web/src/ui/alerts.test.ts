@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, onTestFinished, test } from 'vitest';
 import { useStore } from '../state/store';
 import type { DropNeighbor, SessionInfo, SimEvent, SimEventKind, TerrainHeader } from '../transport/types';
-import { type AlertView, type ExternalEntry, ackTick, alertLog, alertsAt, alertsNow, custodyAt, custodyOpenAt, custodySince, forEachLostMark, lostCrossed } from './alerts';
+import { type AlertView, type ExternalEntry, ackTick, alertLog, alertsAt, alertsNow, annunciations, custodyAt, custodyOpenAt, custodySince, forEachLostMark, lostCrossed } from './alerts';
 
 const T = { origin: 1, seq: 9 };
 const ev = (tick: number, kind: SimEventKind): SimEvent => ({ tick, kind });
@@ -78,14 +78,69 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
     expect(at(anew, 800).active.map((e) => e.key)).toEqual(['custody:39:700', 'custody:39:100']);
   });
 
-  test('stale opens at TrackStale with no on-delay and clears at TrackFresh: one tick for every view (C6)', () => {
-    expect(one(at([stale(100, 40)], 100))).toEqual([['T040', 'not measured for 0:10', 'active', true]]);
-    expect(at([stale(100, 40)], 150).active[0].message).toBe('not measured for 0:15');
-    expect(at([stale(100, 40), fresh(200, 40)], 210).active[0].state).toBe('cleared');
-    // Cleared, its words stop at the clear; reopened, they count from the reopen (review m-3).
-    expect(at([stale(100, 40), fresh(200, 40)], 210).active[0].message).toBe('not measured for 0:20');
-    const again = at([stale(100, 40), fresh(200, 40), stale(400, 40)], 450).active[0];
-    expect([again.count, again.ackKey, again.message]).toEqual([2, 'stale:40:100@400', 'not measured for 0:15']);
+  test('a stale track opens its entry 10 s after TrackStale, unless measured first: the on-delay custody has (F25; Task 14 ruling)', () => {
+    // Measured again 9.9 s on: never an entry, on no tick.
+    const brief = [stale(100, 40), fresh(199, 40)];
+    expect([at(brief, 150).active, at(brief, 199).active, at(brief, 260).active, alertLog(brief, 10).episodes[0].void]).toEqual([[], [], [], true]);
+    // Still stale 10 s on: an entry from 200, its first annunciation, its words counting from TrackStale (stale at 10 s).
+    expect(at([stale(100, 40)], 199).active).toEqual([]);
+    const v = at([stale(100, 40)], 200);
+    expect(one(v)).toEqual([['T040', 'not measured for 0:20', 'active', true]]);
+    expect([v.worst, v.count, v.active[0].onset, v.active[0].annunciated, v.active[0].ackKey, v.active[0].go]).toEqual(['attention', 1, 200, 200, 'stale:40:100@200', { kind: 'number', number: 40 }]);
+    // Cleared at TrackFresh, its words stop at the clear (review m-3).
+    const cleared = at([stale(100, 40), fresh(250, 40)], 260).active[0];
+    expect([cleared.state, cleared.at, cleared.message, cleared.counted]).toEqual(['cleared', 250, 'not measured for 0:25', false]);
+  });
+
+  test('the on-delay is whole for staleness too: measured again, or the number ended, on its onset tick never was an entry, and a voided spell is nothing to reopen (review m-1)', () => {
+    // Measured again exactly 10 s on: never stale for 10 s past its threshold, so never an entry.
+    const back = [stale(100, 40), fresh(200, 40)];
+    expect([at(back, 200).active, at(back, 260).active, alertLog(back, 10).episodes[0].void]).toEqual([[], [], true]);
+    // Stale again a second later: a spell of its own, after its own on-delay.
+    expect(at([...back, stale(210, 40)], 309).active).toEqual([]);
+    expect(at([...back, stale(210, 40)], 310).active.map((e) => [e.key, e.count, e.annunciated])).toEqual([['stale:40:210', 1, 310]]);
+    // A tick longer is an entry, for its one tick.
+    const tick = [stale(100, 40), fresh(201, 40)];
+    expect([200, 201].map((t) => at(tick, t).active.map((e) => [e.key, e.state, e.count]))).toEqual([[['stale:40:100', 'active', 1]], [['stale:40:100', 'cleared', 1]]]);
+    // Dropped on the onset tick: the loss alone.
+    expect(at([stale(100, 41), drop(200, 41)], 200).active.map((e) => e.cause)).toEqual(['lost']);
+  });
+
+  test('a stale entry reopens as a custody entry does: back within 30 s of its clearing, at once and counted, however briefly; later, a new entry after its own on-delay (REOPEN_S)', () => {
+    const cleared = [stale(100, 40), fresh(300, 40)];
+    const read = (events: SimEvent[], tick: number) => at(events, tick).active.map((e) => [e.key, e.count, e.state, e.ackKey]);
+    // Back exactly 30 s after the clear: reopened at once, ×2, a new annunciation; its words count from the reopen.
+    expect(read([...cleared, stale(600, 40)], 600)).toEqual([['stale:40:100', 2, 'active', 'stale:40:100@600']]);
+    expect(at([...cleared, stale(600, 40)], 650).active[0].message).toBe('not measured for 0:15');
+    // A tick later: a new entry, after its own on-delay.
+    expect(read([...cleared, stale(601, 40)], 700)).toEqual([['stale:40:100', 1, 'cleared', 'stale:40:100@200']]);
+    expect(read([...cleared, stale(601, 40)], 701)).toEqual([
+      ['stale:40:601', 1, 'active', 'stale:40:601@701'],
+      ['stale:40:100', 1, 'cleared', 'stale:40:100@200'],
+    ]);
+    // A reopen holds no on-delay: measured again half a second on, it was annunciated all the same.
+    expect(read([...cleared, stale(400, 40), fresh(405, 40)], 410)).toEqual([['stale:40:100', 2, 'cleared', 'stale:40:100@400']]);
+    // The ×2 acknowledged, the ×3 arrives unacknowledged and counted (I-1 for a third annunciation).
+    const chain = [...cleared, stale(400, 40), fresh(450, 40), stale(500, 40)];
+    const acks = new Map([['stale:40:100@400', 400]]);
+    expect([at(chain, 420, acks).active[0].state, at(chain, 420, acks).count]).toEqual(['acknowledged', 0]);
+    expect([at(chain, 500, acks).active[0].state, at(chain, 500, acks).active[0].count, at(chain, 500, acks).count]).toEqual(['active', 3, 1]);
+  });
+
+  test('one on-delay rule for custody and staleness: the same spells give the same episodes, onsets, voids and annunciations, at any rate (Task 14 ruling)', () => {
+    // A spell of 9.9, 10 or 10.1 s, then another 29.9, 30 or 30.1 s after it ends, of 0.5 to 20 s.
+    const shape = (events: SimEvent[], hz: number) => alertLog(events, hz).episodes.map((ep) => [ep.start, ep.onset, ep.void, ep.spans, annunciations(ep)]);
+    for (const hz of [10, 20])
+      for (const len of [99, 100, 101])
+        for (const gap of [299, 300, 301])
+          for (const len2 of [5, 99, 100, 101, 200]) {
+            const [a, b, c, d] = [100, 100 + len, 100 + len + gap, 100 + len + gap + len2].map((t) => (t * hz) / 10);
+            const custody = shape([short(a, 39, 0), met(b, 39), short(c, 39, 0), met(d, 39)], hz);
+            const staleness = shape([stale(a, 39), fresh(b, 39), stale(c, 39), fresh(d, 39)], hz);
+            expect(staleness, `${hz} Hz: ${len}, ${gap}, ${len2} ticks`).toEqual(custody);
+          }
+    // The on-delay is in seconds: 200 ticks at 20 Hz.
+    expect([alertLog([stale(100, 40)], 10).episodes[0].onset, alertLog([stale(100, 40)], 20).episodes[0].onset]).toEqual([200, 300]);
   });
 
   test('the reopen window is 30 s, inclusive; a cleared entry stays under Active 60 s, exclusive (REOPEN_S, KEEP_S; review m-2)', () => {
@@ -147,10 +202,10 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
 
   test('a rename then a drop in one step ends the old number’s entries too, though the engine logs no TrackDropped for it (Task 1 review n-1)', () => {
     // The engine logs the rename alone, its survivor numbered 0 since it left the picture in the same step, retiring
-    // nothing; T039 ends there all the same, as its identity's number. A stale entry ends with it.
-    const log = [ev(90, { TrackConfirmed: { track: T, number: 39 } }), short(100, 39, 0), stale(250, 39), renamed(300, 0, null)];
+    // nothing; T039 ends there all the same, as its identity's number. A stale entry (open from 250) ends with it.
+    const log = [ev(90, { TrackConfirmed: { track: T, number: 39 } }), short(100, 39, 0), stale(150, 39), renamed(300, 0, null)];
     expect(at(log, 310).active.map((e) => [e.key, e.state, e.at])).toEqual([
-      ['stale:39:250', 'ended', 300],
+      ['stale:39:150', 'ended', 300],
       ['custody:39:100', 'ended', 300],
     ]);
     expect(at(log, 310).count).toBe(0);
@@ -230,13 +285,14 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
   test('under View as no station number names an entry: tracks by the identity their events carry, a duplicate names no second track (the Lenses constraint)', () => {
     const log = [short(100, 39, 0), stale(150, 40), drop(400, 44, { number: 39, distance_m: 40.4 }), drop(410, 41)];
     const v = at(log, 410, new Map(), 12_000, true);
-    // T is origin 1, seq 9: `D1·#9`. The queue keeps every entry, its count and its levels: no lens hides an alarm.
+    // T is origin 1, seq 9: `D1·#9`. The queue keeps every entry, its count and its levels: no lens hides an alarm. Newest
+    // first: the staleness opens at 250, after its on-delay, the custody at 200.
     expect(JSON.stringify(v)).not.toMatch(/\bT\d{3}\b/);
     expect(v.active.map((e) => [e.cause, e.name])).toEqual([
       ['lost', 'D1·#9'],
       ['duplicate', 'D1·#9'],
-      ['custody', 'D1·#9'],
       ['stale', 'D1·#9'],
+      ['custody', 'D1·#9'],
     ]);
     expect(v.active.find((e) => e.cause === 'duplicate')!.message).toBe('dropped: likely duplicate of another track, 40 m away');
     // The positive control: in the operator's names the same queue says T039, T040, T041 and T044.
@@ -265,79 +321,82 @@ const LOGS = JSON.parse(readFileSync(new URL('./fixtures/alert-logs.json', impor
  * from 2,450 to 3,315 (Custody events aside), as the engine logs them. Custodians take a track as it is confirmed, so it
  * never enters unheld, and a later spell short of custody lasts a few ticks: T010's, the one-unheld scene's (2,596 to
  * 2,605), and T009's and T008's before the merge at 3,315. Over the whole run, all 29 of its spells end inside the
- * on-delay; the only entry the queue holds before the run's end is T010's staleness.
+ * on-delay. So do T010's two stale spells (6 s and 1.2 s), which annunciated before staleness took the on-delay too.
  */
 const CUSTODY: SimEvent[] = LOGS.custody.events;
 
-describe("a custody world's real log: the on-delay keeps a track unheld only briefly from opening an entry (Task 1 review n-3)", () => {
-  test('no custody spell opens an entry; the staleness opens at once, and reopens counted', () => {
+describe("a custody world's real log: the on-delay keeps a track unheld or stale only briefly from opening an entry (Task 1 review n-3; Task 14 ruling)", () => {
+  test('no spell opens an entry: each short of custody or stale is over inside 10 s, and the queue holds nothing on any tick', () => {
     const log = alertLog(CUSTODY, 10);
-    // Four spells short of custody, each over inside 10 s: never an entry, on no tick.
-    expect(log.episodes.filter((e) => e.cause === 'custody').map((e) => [e.key, e.void])).toEqual([
+    // Four spells short of custody and T010's two stale ones, each over inside 10 s: never an entry. Stale again 9.6 s after
+    // it was measured, T010 begins a spell of its own: a voided one is nothing to reopen.
+    expect(log.episodes.map((e) => [e.key, e.void])).toEqual([
+      ['stale:10:2545', true],
       ['custody:10:2596', true],
+      ['stale:10:2701', true],
       ['custody:9:3306', true],
       ['custody:8:3307', true],
       ['custody:8:3313', true],
     ]);
     for (let tick = 2450; tick <= 3400; tick++) expect([8, 9, 10].some((n) => custodyOpenAt(log, n, tick)), `tick ${tick}`).toBe(false);
-    // At the one-unheld scene's tick, T010 is unheld 0.4 s: the queue names only its staleness.
-    expect(one(at(CUSTODY, 2600))).toEqual([['T010', 'not measured for 0:15', 'active', true]]);
-    // Stale again 9.6 s after it was measured: the same entry, reopened (×2), so acknowledged again.
-    expect([at(CUSTODY, 2701).active[0].count, at(CUSTODY, 2701).active[0].ackKey]).toEqual([2, 'stale:10:2545@2701']);
-    expect([at(CUSTODY, 3400).count, at(CUSTODY, 3400).earlier.map((e) => `${e.name} ${e.state}`)]).toEqual([0, ['T010 cleared']]);
-  });
-
-  test("an acknowledgment names its annunciation: a branch before T010's reopen drops it, so a new future's reopen annunciates unacknowledged (review I-1)", () => {
-    onTestFinished(() => useStore.setState({ acks: new Map(), events: [], pending: [], horizon: 0 }));
-    // T010's real events to 2,713: stale 2,545, measured 2,605, stale again 2,701 (×2), measured 2,713.
-    const first = CUSTODY.filter((e) => e.tick <= 2713);
-    const past = first.filter((e) => e.tick <= 2650);
-    const e = at(first, 2710).active[0];
-    expect([e.key, e.count, e.state, e.ackKey, e.annunciated]).toEqual(['stale:10:2545', 2, 'active', 'stale:10:2545@2701', 2701]);
-    useStore.setState({ acks: new Map(), events: first, pending: [] });
-    // As the queue's row acknowledges it: the key alone, which names the annunciation's tick.
-    useStore.getState().ackAlert(e.ackKey);
-    expect([...useStore.getState().acks]).toEqual([['stale:10:2545@2701', 2701]]);
-    expect(at(first, 2710, new Map(useStore.getState().acks)).active[0].state).toBe('acknowledged');
-    // A branch after the reopen keeps it: the same event in every future from there.
-    useStore.getState().resetEvents(first.filter((x) => x.tick <= 2705), 2705);
-    expect(at(first, 2710, new Map(useStore.getState().acks)).active[0].state).toBe('acknowledged');
-    // A seek back to 2,650 and an input there: the branch discards the reopen it acknowledged.
-    useStore.getState().resetEvents(past, 2650);
-    // The new future goes stale again at 2,701, the very tick: the same key, `stale:10:2545@2701`, for an annunciation the
-    // operator never saw. Only the branch rule tells them apart (re-review m-5).
-    const second = [...past, ev(2701, { TrackStale: { track: { origin: 1, seq: 22 }, number: 10 } })];
-    const v = at(second, 2710, new Map(useStore.getState().acks));
-    expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:10:2545@2701', 2, 'active', true, 1]);
+    // At the one-unheld scene's tick (2,600) T010 is unheld 0.4 s and stale 5.5 s: the queue names nothing, there or on any
+    // tick from 2,450 to 3,400.
+    for (let tick = 2450; tick <= 3400; tick++) {
+      const v = at(CUSTODY, tick);
+      expect([v.active.length, v.earlier.length, v.count], `tick ${tick}`).toEqual([0, 0, 0]);
+    }
   });
 });
 
 /*
- * An entry annunciated four times, from the real log (re-review m-1): Valley Watch, seed 2, T013's events from 3,880 to
- * 4,619 (Custody events aside). Its staleness opens at 3,982 and reopens at 4,139, 4,303 and 4,463, each within 30 s of the
- * measurement before; and one of its custody spells, from 4,514, outlasts the on-delay.
+ * A chattering staleness, from the real log (re-review m-1): Valley Watch, seed 2, T013's events from 3,880 to 4,619
+ * (Custody events aside). It goes stale at 3,982, 4,139, 4,303 and 4,463, each within 30 s of the measurement before. Before
+ * staleness took the on-delay, that was one entry annunciated four times; now the first three spells (5.8, 6.6 and 6.2 s)
+ * are over inside it, and only the fourth, stale until 4,619, opens. One of its custody spells, from 4,514, outlasts the
+ * on-delay too.
  */
 const REOPENS: SimEvent[] = LOGS.reopens.events;
 
-describe("an entry annunciated four times, from the real log: each reopen is a new annunciation (re-review m-1)", () => {
-  const stale = (tick: number, acks = new Map<string, number>()) => at(REOPENS, tick, acks).active.find((e) => e.cause === 'stale')!;
+describe("a chattering staleness, from the real log: spells inside the on-delay never open, nor reopen one another; one that holds opens 10 s on (re-review m-1; Task 14 ruling)", () => {
+  const stale = (tick: number, acks = new Map<string, number>()) => at(REOPENS, tick, acks).active.find((e) => e.cause === 'stale');
 
-  test('the key names the latest annunciation by the tick read', () => {
-    expect([3982, 4138, 4139, 4302, 4303, 4462, 4463].map((t) => [t, stale(t).ackKey, stale(t).count, stale(t).state])).toEqual([
-      [3982, 'stale:13:3982@3982', 1, 'active'],
-      [4138, 'stale:13:3982@3982', 1, 'cleared'],
-      [4139, 'stale:13:3982@4139', 2, 'active'],
-      [4302, 'stale:13:3982@4139', 2, 'cleared'],
-      [4303, 'stale:13:3982@4303', 3, 'active'],
-      [4462, 'stale:13:3982@4303', 3, 'cleared'],
-      [4463, 'stale:13:3982@4463', 4, 'active'],
+  test('each spell is its own episode; the fourth alone opens, at 4,563, and clears at 4,619', () => {
+    expect(alertLog(REOPENS, 10).episodes.filter((e) => e.cause === 'stale').map((e) => [e.key, e.void, e.onset])).toEqual([
+      ['stale:13:3982', true, 4082],
+      ['stale:13:4139', true, 4239],
+      ['stale:13:4303', true, 4403],
+      ['stale:13:4463', false, 4563],
+    ]);
+    // The ticks its entry once reopened on hold nothing now; the fourth spell is unannunciated until 10 s on.
+    expect([3982, 4139, 4303, 4463, 4562].map((t) => [t, stale(t)])).toEqual([3982, 4139, 4303, 4463, 4562].map((t) => [t, undefined]));
+    expect([4563, 4618, 4619].map((t) => [t, stale(t)?.ackKey, stale(t)?.count, stale(t)?.state, stale(t)?.message])).toEqual([
+      [4563, 'stale:13:4463@4563', 1, 'active', 'not measured for 0:20'],
+      [4618, 'stale:13:4463@4563', 1, 'active', 'not measured for 0:25'],
+      [4619, 'stale:13:4463@4563', 1, 'cleared', 'not measured for 0:25'],
     ]);
   });
 
-  test('the ×2 acknowledged, the ×3 arrives unacknowledged and counted (I-1 for a third annunciation)', () => {
-    const acks = new Map([['stale:13:3982@4139', 4139]]);
-    expect([stale(4150, acks).state, at(REOPENS, 4150, acks).count]).toEqual(['acknowledged', 0]);
-    expect([stale(4310, acks).state, stale(4310, acks).counted, at(REOPENS, 4310, acks).count]).toEqual(['active', true, 1]);
+  test("an acknowledgment names its annunciation, 10 s after the condition began: a branch inside the on-delay drops it, so a new future's entry annunciates unacknowledged (review I-1)", () => {
+    onTestFinished(() => useStore.setState({ acks: new Map(), events: [], pending: [], horizon: 0 }));
+    // T013's real events: stale at 4,463, its entry open from 4,563, measured again at 4,619.
+    const e = stale(4600)!;
+    expect([e.key, e.count, e.state, e.ackKey, e.annunciated]).toEqual(['stale:13:4463', 1, 'active', 'stale:13:4463@4563', 4563]);
+    useStore.setState({ acks: new Map(), events: REOPENS, pending: [] });
+    // As the queue's row acknowledges it: the key alone, which names the annunciation's tick.
+    useStore.getState().ackAlert(e.ackKey);
+    expect([...useStore.getState().acks]).toEqual([['stale:13:4463@4563', 4563]]);
+    expect(stale(4600, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
+    // A branch after the onset keeps it: the same event in every future from there.
+    useStore.getState().resetEvents(REOPENS.filter((x) => x.tick <= 4580), 4580);
+    expect(stale(4600, new Map(useStore.getState().acks))!.state).toBe('acknowledged');
+    // A seek back to 4,520 and an input there: stale since 4,463, but not yet an entry. The branch discards the annunciation
+    // acknowledged, though the episode's key names an older tick, its start.
+    const past = REOPENS.filter((x) => x.tick <= 4520);
+    useStore.getState().resetEvents(past, 4520);
+    // The new future holds the staleness to 4,563: the same key, `stale:13:4463@4563`, for an annunciation the operator never
+    // saw. Only the branch rule tells them apart (re-review m-5).
+    const v = at(past, 4600, new Map(useStore.getState().acks));
+    expect([v.active[0].ackKey, v.active[0].count, v.active[0].state, v.active[0].counted, v.count]).toEqual(['stale:13:4463@4563', 1, 'active', true, 1]);
   });
 
   test('the custody spell from 4,514 outlasts the on-delay: an entry from 4,614, cleared at 4,619; the shorter ones never open', () => {
@@ -382,12 +441,16 @@ describe("a patrol world's real log: tracks never held open their entries after 
       ['T002', 'custody', 'active'],
     ]);
     expect([end.count, end.worst]).toEqual([5, 'alert']);
-    // Every other entry ended with its number (T003, T004, T005, T007 by merges; T001's custody and staleness by the drop),
-    // or cleared (T002's staleness at 4504).
+    // Every other entry ended with its number (T003, T004, T005, T007 by merges; T001's custody and staleness by the drop).
+    // T002's staleness, measured again exactly 10 s on (4,404 to 4,504), was never an entry: the on-delay is whole.
+    expect(alertLog(PATROL, 10).episodes.filter((e) => e.cause === 'stale').map((e) => [e.key, e.void, e.onset])).toEqual([
+      ['stale:1:1049', false, 1149],
+      ['stale:2:4404', true, 4504],
+      ['stale:4:4712', false, 4812],
+    ]);
     expect(end.earlier.map((e) => `${e.name} ${e.cause} ${e.state}`).sort()).toEqual([
       'T001 custody ended',
       'T001 stale ended',
-      'T002 stale cleared',
       'T003 custody ended',
       'T004 custody ended',
       'T004 stale ended',

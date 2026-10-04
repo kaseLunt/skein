@@ -2995,15 +2995,16 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await expect.poll(focusedIn, poll).toBe(`${key}|time`);
   expect(await page.evaluate(() => window.__skeinStore.getState().alertFocus)).toBeNull();
   // A row gone from under the focus hands it to the panel's heading; a press on the map ends the memory, so a row that moves
-  // next leaves the focus where the press put it (design §10.1; D5; Task 7 review m-7).
-  await seekLanded(4600);
-  await panel.locator('[data-key="stale:2:4404"] [data-role="time"]').focus();
-  await seekLanded(4300);
+  // next leaves the focus where the press put it (design §10.1; D5; Task 7 review m-7). T004's staleness, from 4,712, is an
+  // entry from 4,812 (its on-delay) until a merge ends T004 at 4,838, and under Active for 60 s from there.
+  await seekLanded(4900);
+  await panel.locator('[data-key="stale:4:4712"] [data-role="time"]').focus();
+  await seekLanded(4700);
   await expect.poll(focusedIn, poll).toBe('H2|');
-  await seekLanded(4600);
-  await panel.locator('[data-key="stale:2:4404"] [data-role="ack"]').focus();
+  await seekLanded(4900);
+  await panel.locator('[data-key="stale:4:4712"] [data-role="ack"]').focus();
   await page.mouse.click(1100, 500);
-  await seekLanded(5200);
+  await seekLanded(5500);
   // Nothing to wait for but a sample (`FIGURE_MS`): the row moved at the landing, and the next reading leaves the focus too.
   await page.waitForTimeout(FIGURE_MS + 100);
   expect(await focusedIn()).toBe('BODY|');
@@ -5290,17 +5291,39 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
   // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
   // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
-  // three short seeks to a rename of the selected track, and two more at 1600 × 900.
-  test.setTimeout(onCi(ciTimeout(27_600)));
+  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
+  // reopened entry's scene first: 27.1–28.2 s in three runs.
+  test.setTimeout(onCi(ciTimeout(28_200)));
   const poll = { timeout: 20_000 };
-  await atFiveTen(page, 1366, 768);
-  // Valley Watch at T+05:10 holds a reopened, cleared entry (`stale:10:2545`, ×2 and CLEARED): the widest second line an
-  // Alerts row has drawn in the scenes measured. Its message shows whole at the laptop, and at 1600 px below (closedRows).
-  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:10:2545"]');
+  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
+  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
+  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
+  // cleared at 2,288 (`not measured for 0:25`).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2500);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
+  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
   await page.keyboard.press('n');
-  await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
-  await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
-  expect(await closedRows(page)).toMatchObject({ problems: [] });
+  for (const [width, height] of [
+    [1366, 768],
+    [1600, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
+    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
+    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
+  }
+  await atFiveTen(page, 1366, 768);
+  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   const rows = page.getByTestId('list-slot').locator('button.list-row');
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
@@ -5413,8 +5436,4 @@ test("the laptop: the card takes the list's slot with a back control; ↓ steps 
   await twoFrames();
   await expect(heading).toBeFocused();
   await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
-  // The reopened, cleared entry at 1600 px: its message whole beside both chips (M1.5c Task 7 review D1).
-  await page.keyboard.press('n');
-  await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
-  expect(await closedRows(page)).toMatchObject({ problems: [] });
 });

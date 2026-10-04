@@ -16,7 +16,11 @@ import { type Grown, grow, lensName, numberName } from './trackNames';
  * per entity and cause, a reopen counter for chattering. Info entries are a log, never counted.
  */
 
-/** Unheld or short this long, s, before the entry opens (F25): ISA's on-delay. Stale has none: 10 s is its threshold (C6). */
+/**
+ * Unheld, short or stale this long, s, before the entry opens (F25): ISA's on-delay, one rule for custody and staleness
+ * (`arise`; Task 14's ruling). The map shows the condition at once (the stale ink and its dotted tail, as custody's `1 OF
+ * 2`); only the alarm waits.
+ */
 export const ON_DELAY_S = 10;
 /** A condition back within this many seconds of clearing reopens its entry, counted (`×2`) and unacknowledged. */
 export const REOPEN_S = 30;
@@ -67,7 +71,7 @@ export interface Episode {
   drone: number;
   /** When the condition began. */
   start: number;
-  /** When it became an entry: `start` and the on-delay for custody, else `start`. */
+  /** When it became an entry: `start` and the on-delay for custody and staleness, else `start`. */
   onset: number;
   /** Its spans: [on, off], `off` null while it holds. The first opens at `start`; each later one is a reopen. */
   spans: [number, number | null][];
@@ -175,6 +179,23 @@ function reopen(log: AlertLog, ep: Episode, tick: number): void {
   log.open.set(`${ep.cause}:${ep.number}`, ep);
 }
 
+/**
+ * Number `number`'s condition `cause` arose at `tick`, no episode of it open: the one on-delay rule for custody (short of
+ * its slots) and staleness (F25; ISA-18.2's on-delay; Task 14's ruling). Back within `REOPEN_S` of its last entry's
+ * clearing, it reopens that entry at once, counted and unacknowledged; else it begins an episode that becomes an entry
+ * `ON_DELAY_S` on if it holds that long (`clear` voids one gone by then, and a voided one is nothing to reopen). Returns
+ * the episode it holds in; `detail` is a new episode's.
+ */
+function arise(log: AlertLog, cause: 'custody' | 'stale', number: number, track: TrackId, tick: number, detail: EpisodeDetail): Episode {
+  const again = reopenable(log, cause, number, tick);
+  if (again) {
+    reopen(log, again, tick);
+    return again;
+  }
+  const onset = tick + Math.round(ON_DELAY_S * log.hz);
+  return begin(log, { cause, level: 'attention', number, track, drone: 0, start: tick, onset, detail }, false);
+}
+
 /** Number `number` ended at `tick` (a drop, or a merge that retired it): its open episodes close there, ended. */
 function end(log: AlertLog, number: number, tick: number): void {
   for (const cause of ['custody', 'stale'] as const) {
@@ -207,23 +228,14 @@ function add(log: AlertLog, { tick, kind }: SimEvent): void {
       d.changes.push(change);
       return;
     }
-    const again = reopenable(log, 'custody', number, tick);
-    if (again) {
-      reopen(log, again, tick);
-      (again.detail as CustodyDetail).changes.push(change);
-    } else {
-      const onset = tick + Math.round(ON_DELAY_S * log.hz);
-      begin(log, { cause: 'custody', level: 'attention', number, track, drone: 0, start: tick, onset, detail: { kind: 'custody', changes: [change] } }, false);
-    }
+    (arise(log, 'custody', number, track, tick, { kind: 'custody', changes: [] }).detail as CustodyDetail).changes.push(change);
   } else if ('CustodyMet' in kind) {
     holds(log, kind.CustodyMet.number, kind.CustodyMet.track, tick);
     clear(log, `custody:${kind.CustodyMet.number}`, tick);
   } else if ('TrackStale' in kind) {
     const { number, track } = kind.TrackStale;
     holds(log, number, track, tick);
-    const again = reopenable(log, 'stale', number, tick);
-    if (again) reopen(log, again, tick);
-    else begin(log, { cause: 'stale', level: 'attention', number, track, drone: 0, start: tick, onset: tick, detail: { kind: 'stale' } }, false);
+    arise(log, 'stale', number, track, tick, { kind: 'stale' });
   } else if ('TrackFresh' in kind) {
     holds(log, kind.TrackFresh.number, kind.TrackFresh.track, tick);
     clear(log, `stale:${kind.TrackFresh.number}`, tick);
