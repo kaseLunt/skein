@@ -187,7 +187,7 @@ UI thread (60 fps)                      Web Worker
 | Truth | Drone and vehicle true poses; from M2, true links, jammers and their true footprints | World state; shown only in the Truth lens |
 | Operator picture | Ground-station tracks: state, covariance, age, ID; from M1.5, station track numbers and each track's last 60 s at 1 Hz (M1.5 notes §2); coverage staleness; from M2, the fleet from heartbeats (contact, activity, out-of-contact groups), station-known links and the measured interference region (M2 spec §9) | Ground-station autonomy output |
 | Selected drone | Its tracks, coverage, claims, decision record | Fetched on demand through `query` |
-| Events | Detections, track confirm/drop, claims, handoffs, operator inputs; from M1.5, each track event carries its station number | Engine event stream |
+| Events | Detections, track confirm/drop, claims, handoffs, operator inputs; from M1.5, each track event carries its station number; transition events for alerts (custody short and met, stale and fresh); and a dropped track's last measured position and likely duplicate (M1.5 notes §3) | Engine event stream |
 
 **`SimTransport`** is the single seam between UI and simulation:
 
@@ -542,16 +542,20 @@ back control to the list.
   frame; the ground station uses the friendly installation frame. Glyphs are hand-built.
 - From M1.5 a frame's stroke keeps its 2525 meaning: solid is present, dashed is planned or
   proposed. No symbol is dashed: drones, tracks and Truth ghosts use the slot maps of M1.5 design
-  §4.5, which M1.5c builds; until then M1's dashed handover, stale-track and ghost frames stay. Only
-  previews and pending order geometry are dashed: the watch area being drawn, and one the ground
-  station has not applied yet.
+  §4.5. Only previews and pending order geometry are dashed: the watch area being drawn, and one the
+  ground station has not applied yet.
+- Symbols are drawn to MIL-STD-2525D: the friend-air arch open at its base, the installation block,
+  the unknown quatrefoil; each carries its SIDC. A lost track is a hollow red square at its last
+  measured position; a stale track's trail since its last measurement is dotted (2525D's
+  dead-reckoning trailer).
 - Drones show a height stalk to the ground and an altitude figure. Selected drones show their
   sensor footprint on the terrain.
-- Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age maps to one
-  staleness ramp used everywhere: fresh under 5 s, fading to amber by 30 s, removed when the
-  ground station drops the track. From M2 the same ramp ages drones by heartbeat age; drones are
+- Operator tracks draw 2σ ellipses on the ground with a velocity leader. Age shows in two levels at
+  constant hue (OD22): fresh under 10 s, stale from it at 48 % of the fresh luminance, with
+  `STALE 0:12` and the attention mark; the ground station drops a track at 30 s. From M2 a silent
+  drone keeps its friendly hue at a darker tone (×0.78 in linear light) with `LAST 0:42`; drones are
   never removed.
-- From M1.5 (design §4.6): each operator track draws its last 60 s as a 1.5 px trail in its ramp
+- From M1.5 (design §4.6): each operator track draws its last 60 s as a 1.5 px trail in its age
   ink, fading with age and broken at a merge; View as draws none. The selected drone's footprint is
   a smoothed outline in the selection's white over a faint fill, inside a solid range ring;
   coverage takes no hue.
@@ -563,9 +567,9 @@ back control to the list.
   half luminance, with no contours, roads or labels, loaded after the first frame. The map never
   shows past it.
 - From M2 (M2 spec §9):
-  - Drone symbols: silent drones fade on the ramp with a `last 0:42` label and a no-contact modifier,
-    and handover is the north-west role modifier (M1.5 design §4.5). A degraded modifier marks deaf
-    or jammed drones, and relay and climbed modifiers mark helpers.
+  - Drone symbols: silent drones take the darker tone above, with a `LAST 0:42` label and a
+    no-contact modifier, and handover is the north-west role modifier (M1.5 design §4.5). A degraded
+    modifier marks deaf or jammed drones, and relay and climbed modifiers mark helpers.
   - Custody links are drawn only while the drone is heard.
   - Out-of-contact group outlines, the hatched "Interference (measured)" outline and the Comms layer
     (on `C`) join the map.
@@ -585,7 +589,9 @@ back control to the list.
   frames stay around the visible stage.
 - The lenses drive the lists and the card as they drive the map (M1.5 design §5, F37). Truth adds
   the evaluator's column and the vehicles not in the picture; View as lists the drone's own tracks
-  by its own names, never a station number.
+  by its own names, never a station number. The alert queue, its count and the red toast stay the
+  operator's in every lens, so no alarm is hidden by the view; under View as they name tracks by
+  identity, and no station number shows (M1.5c).
 
 ### 7.4 Selection and inspection
 
@@ -622,11 +628,15 @@ From M1.5 (design §4.3, F9, F12, F45):
   tile with no UTM frame reads its own meters, `E 1270 m N 645 m`.
 - `[`, `]` and a mark on the strip jump to an event: playback pauses, the event's track (or
   drone) is selected, and the drones it names are labelled and pulse once (M1.5 design §5, F34).
+- Three lanes above the slider: Tracks, Custody, Orders. Below 720 px tall they fold into one strip
+  (M1.5 design §4.3).
+- The Orders panel shows each input's chips, `SENT` → `AT STATION`, `REFUSED`, `ENDED` (M1.5 design
+  §4.10).
 
 From M2:
 - Intent reaches the drones by anti-entropy (M2 spec §4.2).
-- An input's pending readout becomes `Applied at station → Received by N of M → done`, with a hover
-  listing the drones not yet confirmed.
+- An order card's chips go on from `AT STATION` to `RECEIVED 31/50` → `DONE`, with a hover listing
+  the drones not yet confirmed (M2 spec §4.2).
 - Exercise inputs (M2 spec §8) mark the timeline. The exercise-control panel opens on `X` and is not
   an operator control.
 
@@ -656,9 +666,9 @@ M2 and `A` and `D` for M3 (M1.5 design §5).
 | Algorithm unit | Kalman against analytic solutions; assignment against brute force on small matrices; line of sight against dense sampling; Covariance Intersection consistency |
 | Property (proptest) | Auction converges to a conflict-free assignment within bounded rounds on random static cases; no reassignment after convergence under hysteresis. From M2, heal convergence and relay non-oscillation (M2 spec §13) |
 | Behavior scenario | Ridge Handoff: the held vehicle stays in some custodian's view from 300 m before the crest to 400 m past it in ≥95% of 100 seeds (how many seeds hand custody over, and a tall-ridge diagnostic, are reported, not gated). Crossing: ID swaps counted and reported. Valley Watch: custody fraction ≥ the threshold set from the first baseline. From M2: Far Valleys, Cut Off, Stranded, the five-beat headline test and the measured-region test (M2 spec §13–§14) |
-| Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate) |
+| Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate). From M1.5c, the display events are restore-invariant: a run restored at a snapshot emits the events a straight run does (`display_events_regenerate_identically_after_a_restore`) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
-| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows |
+| Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`) |
 | Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture |
 | Accessibility | axe contrast checks on the running app |
 
@@ -679,9 +689,10 @@ Sources: [Anduril C2](https://www.anduril.com/command-and-control/),
 [Menace edge software](https://defensescoop.com/2025/05/07/anduril-palantir-partnership-menace-edge-software/),
 [RAIL](https://web.dev/articles/rail), [Core Web Vitals](https://web.dev/articles/vitals).
 
-Reference hardware: the owner's desktop; a mid-range laptop with integrated graphics (the machine a
-hiring manager is likely to use); a current mid-range phone. Laptop and phone rows are measured from
-M1c on.
+Reference hardware: the owner's desktop; a mid-to-high-end 2026 laptop, the machine a hiring manager
+or an engineer is likely to use (owner decision OD35, 2026-10-02); a current mid-range phone. Laptop
+and phone rows are measured from M1c on. The budgets are unchanged, and the laptop's rows are
+reported, never gated (OD5; M1.5 design §7).
 
 | Budget | Target |
 |---|---|
@@ -714,9 +725,9 @@ claims cite a test or benchmark.
 ## 9. Readability rules
 
 1. Color is reserved for meaning. Dark desaturated base map; relief through light, not hue.
-   Blue friendly, yellow unknown, amber/red only for attention. One staleness ramp everywhere.
-   Imagery is luminance only; the banner's green is a marking, not a state; controls use the
-   neutral `--control`.
+   Blue friendly, yellow unknown, amber/red only for attention. Track age in two levels at constant
+   hue (OD22). Imagery is luminance only; the banner's green is a marking, not a state; controls use
+   the neutral `--control`.
 2. Symbols are screen-space: constant pixel size, dark halo for contrast over any terrain.
    Altitude is a stalk and a number, never perspective shrinkage.
 3. The tactical map is the default operating view; 3D perspective is one keypress away.
@@ -727,18 +738,18 @@ claims cite a test or benchmark.
 6. Focus and context: selection highlights related entities and dims others to ~40%.
 7. One type family, IBM Plex: Sans, with Mono for identifiers, clocks and coordinates; tabular
    figures; ≥12 px; WCAG AA contrast. Text uses only characters the Plex files draw, and symbols
-   such as ▶, ◆ and ✓ are icons, not text. Changing values update at a limited rate so they do not
+   such as ▶, ▲ and ✓ are icons, not text. Changing values update at a limited rate so they do not
    jitter.
 8. Motion means something: entities move because they move; the only other animation is a brief
    pulse on a state change or alert, and an operator-requested camera move, or one that brings a
    new selection into sight, of at most 400 ms.
 9. Video-safe: lines ≥ 1.5 px, no hairlines.
 
-Validation: automated contrast, overlap and symbol-size checks, and from M2 a check that no two
-drone states share a stroke or modifier; the five-second test at each milestone (from one
-screenshot, a newcomer can say how many vehicles are held, which one is in trouble and, from M1.5,
-where the swarm is working, and from M2 which drones are out of contact); the `readability-auditor`
-agent (§11).
+Validation: automated contrast, overlap and symbol-size checks, from M1.5 the slot maps for every
+symbol, and from M2 a check that no two drone states share a stroke or modifier; the five-second
+test at each milestone (from one screenshot, a newcomer can say how many vehicles are held, which
+one is in trouble and, from M1.5, where the swarm is working, and from M2 which drones are out of
+contact); the `readability-auditor` agent (§11).
 
 ## 10. Dependencies
 

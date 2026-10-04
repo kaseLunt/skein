@@ -44,7 +44,7 @@ M1d's close-out (Task 6c-1) fixes these on this branch. M1.5 builds on them, and
 | M1d F5: `— msg/s·drone` until measured, with a tooltip saying when | #8 | `1e79131` | Kept in the status strip |
 | M1d F6: WHY puts the choice first; "held by Dn"; look-alike rows told apart | #3 | `aee6f82` | Restyled into the card (§4.7) |
 | M1d F7: NIS with its 95 % χ² bound, 5.99, in both panels | #12 | `6091d85` | Kept in both cards: the drone card's FILTER section and the track card's Filter fact (§4.7) |
-| M1d F8: View as says what its lighter ground means | #5 | `db8644b` | Moves into the Layers panel |
+| M1d F8: View as says what its lighter ground means | #5 | `db8644b` | Repeated in the Layers panel's View-as group; the stage keeps its own legend (as built, M1.5c) |
 | M1d D1: the strip's hover tip and the "Jumped to …" notice take turns in one line | Audit, rule 4 | `88b55e9`, `25e6679` | Extended to every text in that line |
 | M1d D2: controls use the neutral `--control`; `--friendly` only where it means friendly (a test) | Audit, rule 1 | `2ec2edf` | Scoped in §4.1 |
 | M1d D3: a dimmed label's words keep ≥ 4.5:1 (text at 0.65 on a pill dimmed to 40 %) while symbols dim to 40 %; a dimmed ghost's name is a pinned 4.17:1 limit | Audit, rule 7 | `db9ff72`, `abc9369` | Kept in §4.1; the ghost limit closed in §4.5 |
@@ -71,11 +71,11 @@ here, is one line on screen.
 ```
 ┌─────────────────────────── UNCLASSIFIED // EXERCISE — SIMULATED DATA ────────────────────────────┐ 20
 │ SKEIN  Valley Watch · Valley of Fire, NV    T+05:10 ▶ 4×  [AT HEAD]                              │
-│   ● 11/12 held  1 unheld    ▮▮▮▯ 13 custody · 37 search    3.5 msg/s·drone    (bell) ◆ 2    ?    │ 44
+│   ● 11/12 held  1 unheld    ▮▮▮▯ 13 custody · 37 search    3.5 msg/s·drone    (bell) ▲ 2    ?    │ 44
 ├─────┬──────────────────────┬────────────────────────────────────────────┬────────────────────────┤
 │ Trk │ TRACKS 12        [/] │ [Picture|Truth|View as] OPERATOR PICTURE   │ T039         [CUSTODY] │
 │ Drn │ NEEDS ATTENTION 1    │                                 [Map|3D]   │ Track · ground vehicle │
-│ Are │  ◆ T041 unheld 0:12  │                                            │ Held by D37 and D30    │
+│ Are │  ▲ T041 unheld 0:12  │                                            │ Held by D37 and D30    │
 │─────│ HELD 11              │   visible stage, 960 × 744 px:             │ since T+03:09. …       │
 │ Alr │  T039  D37 D30  0.2 s│   the exercise area, its boundary, and     │ Position 11S QA 2231 … │
 │ Ord │  …                   │   context terrain beyond it                │ Custodians 2 of 2  …   │
@@ -150,12 +150,13 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 | `--friendly` | `#4da3ff` | Own assets. On the map: drones, their stalks, the ground station, custody links; the Custody lane's marks. In the chrome, only D2's tested selectors: the custody dot and fleet bar, drone activity chips, a drone's chosen option, View as a drone |
 | `--control` | `#aab3bd` (D2, `2ec2edf`) | Every control that sends nothing: the slider's played track and thumb, checkbox `accent-color`, segmented buttons' pressed state, focus rings, quiet buttons, text selection |
 | `--intent` | `#a8c4e0` | Operator geometry and orders, and the filled button that sends an operator input (F22; `--bg` text on it reads 10.6:1) |
-| `trackFresh` → `trackStale` | `#e8c547` → `#f0902a` | An unknown ground vehicle, on the one staleness ramp |
-| `--attention` · `--alert` | `#f0902a` · `#ff5d3a` | Needs the operator · a dropped track only |
+| `trackFresh` · `trackStale` | `#e8c547` · `#a78d31` | An unknown ground vehicle: fresh, or stale from 10 s, the same hue at 48 % luminance (OD22) |
+| `--attention` · `--alert` | `#f0902a` · `#ff5d3a` | Needs the operator: the triangle, the STALE text, the Attention level · a dropped track only |
 | `--selection` · `--truth` | `#ffffff` · `#8a939e` | The selection and its footprint outline · the evaluator |
-| `--panel-raised` | `#182230` | Row hover, the card's header band, chip grounds (`--muted` on it: 5.1:1) |
+| `--panel-raised` | `#182230` | Row hover, the card's header band, chip grounds (`--muted` on it: 6.29:1) |
+| `--muted` | `#95a4b3` | Secondary text: 6.94:1 on `--panel`, 6.29:1 on `--panel-raised` (MIL-STD-1472H's 6:1 for text); the exercise boundary's ink |
 | `--banner`, `--banner-ink` | `#007a33`, `#ffffff` | The classification marking only (5.5:1) |
-| Unchanged | — | `--text`, `--muted`, `--line`, `--panel`, `--bg`, and the terrain tones |
+| Unchanged | — | `--text`, `--line`, `--panel`, `--bg`, and the terrain tones |
 | Reserved for M2 | — | `--link` `#c3ccd6`, `--white-cell` `#e8ecf0`, `--white-cell-ink` `#0b0f14` |
 
 **Rules:**
@@ -163,8 +164,13 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 - Imagery is luminance only.
 - Focus and context dims symbols and lines to 40 %, but label text keeps ≥ 4.5:1 on its dimmed pill
   (D3).
-- No diamond on the map (2525's hostile frame), and no crosshair, reticle or target box anywhere (F7).
+- No diamond anywhere, on the map or in the chrome (2525's hostile frame), and no crosshair, reticle or
+  target box anywhere (F7).
 - Text contrast ≥ 4.5:1; non-text UI ≥ 3:1.
+
+*As built (M1.5c):* the two track inks, 5.59:1 for the stale one on its halo and 3.16:1 on lit
+terrain, and `--muted`'s 6:1 on both panel grounds are checked in `readability.test.ts`; the tokens
+live in `scene/palette.ts` and `ui/app.css`'s `:root`, which the same file holds equal.
 
 ### 4.2 Type and glyphs
 
@@ -174,7 +180,7 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 | Faces and roles (F8) | Sans 400 and 600, Mono 400 and 600. Mono for identifiers (`D12`, `T039`), clocks, coordinates and the timeline readout. Sans with tabular figures for everything else |
 | Ramp | 12 px: labels, chips, uppercase section heads · 13 px: body and values · 15 px: card titles, the clock · 20 px: the custody figure. Nothing below 12 px |
 | Loading | The three faces of the first paint (Sans 400, Sans 600, Mono 400) are preloaded, with metric-matched fallbacks, so the swap shifts nothing |
-| Glyphs | Every non-letter mark is an SVG icon from the hand-built set, or an atlas glyph in map labels. That includes ▶ ❚❚ ◆ ■ ○ ▮ ▲ ⇄ ✓ ▾ ▸ ▹ › ‹ |
+| Glyphs | Every non-letter mark is an SVG icon from the hand-built set, or an atlas glyph in map labels. That includes ▶ ❚❚ ■ ○ ▮ ▲ ⇄ ✓ ▾ ▸ ▹ › ‹ |
 | Text code points | Only those the shipped font files cover: Latin-1, plus — – − … → σ χ ≥ ’. A unit test reads the committed files' character tables, and checks every character the UI renders as text (notes §6) |
 | Spacing | A 4 px grid; 12 px panel padding; 28 px list rows (≥ 20 visible at 1600 × 900); 16 px between card sections |
 
@@ -185,12 +191,12 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 | Segment | Content |
 |---|---|
 | Wordmark · exercise | `SKEIN` · `Valley Watch · Valley of Fire, NV`, in muted ink, and the first thing to truncate |
-| Mission clock | `T+05:10` in Plex Mono 15 px (TR2), the play-state icon, and the rate. One clock with the timeline's; no invented Zulu date (F10) |
+| Mission clock | `T+05:10` in Plex Mono 15 px (TR2), then the Zulu date-time group `301405Z SEP 26` (2525D field W's short form; Plex Mono 13 px, muted; `301405Z` below 1500 px, with the full form in its tooltip), the playhead's instant from the session's UTC start, then the play-state icon and the rate. One clock with the timeline's: the DTG is read in the clock's own sample (`Hud.test.ts`; its format in `dtg.test.ts`). F10 amended: the start is a fact, not an invented date |
 | Time state (F9) | `AT HEAD` while the playhead is at the head (the latest tick played). `REPLAY · head T+07:40`, with a chevron icon, while behind it; a click returns to the head. `RUN COMPLETE` at the end, beside M1's disabled Draw |
 | Custody figure | `● 11/12 held · 1 unheld`, as today. "Untracked" appears only in M1's "at least n" wording |
 | Mesh (M2a) · Authority (M3) | Reserved slots |
 | Fleet · message rate | The bar and `13 custody · 37 search` · M1d's `3.5 msg/s·drone`, or `— msg/s·drone` |
-| Alerts · keys | A bell icon, the worst active severity and the active count (`N` opens the panel) · `?` |
+| Alerts · keys | A bell in the worst unacknowledged level's token, and the count (`N` opens the panel) · `?` |
 
 **The other elements:**
 
@@ -198,7 +204,7 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 |---|---|
 | Banner | OD10's text at both edges, never covered. Its tooltip reads "Simulation on public data · no classified information · independent project" (F46) |
 | Lens bar (F11) | The lens switch moves to the stage's top left, merged with the lens tag: `[Picture \| Truth \| View as D6] VIEW AS D6 · LOCAL KNOWLEDGE`. The lens frames stay around the visible stage. M2's `COMMS` and `EXERCISE CONTROL OPEN` tags join it |
-| Lanes (F32) | Three 8 px lanes above the slider. Tracks: confirmations in track yellow, a drop as a small red square. Custody: handoffs in friendly blue. Orders: marks in `--intent`. M2 adds Comms and Exercise |
+| Lanes (F32) | Three 8 px lanes above the slider. Tracks: confirmations in track yellow, a lost track as a small red square, a likely duplicate as a muted tick half a lane tall. Custody: handoffs in friendly blue. Orders: marks in `--intent`. Below 720 px tall the lanes fold into one strip (`timelineMath.ts`'s `stripHeightPx`). M2 adds Comms and Exercise |
 | Notice line | Under the slider, one text at a time (D1): the jump notice ("Jumped to T+05:08 · …"), the strip's hover tip, a lane's name, "No earlier event", the branch notice |
 | Neutral toast (F45) | For operator feedback that is not an alert: `--panel-raised`, no severity icon, 4 s. It carries the refusals (orders, high priority, "the run has ended"), the lens preconditions (View as needs a drone, or is off while drawing), and the worker's notices. With the notice line, it houses today's 11 neutral notices. The red alert toast is the only other toast, and it sits above |
 | Cursor readout (F12) | `11S QA 2231 3450 · 612 m`: MGRS to 10 m, and elevation above sea level. A click switches to latitude and longitude, for every coordinate in the app (TR2). Bearings are labeled "grid": grid north is within about 1.5° of true |
@@ -220,20 +226,23 @@ owns the dashed stroke; only previews (a drawing in progress, M3's proposals) an
 geometry are dashed.
 - **Ownership.** Each condition owns one or more slot values, and no slot value belongs to two
   conditions.
-- **The test** covers drones, tracks and ghosts, with M2's conditions reserved.
+- **The test** (`slotMaps.test.ts`, with `slotSprites` for the pixels) covers drones, tracks, ghosts,
+  the ground station and the lost mark, with M2's conditions reserved. The tables below follow
+  `scene/slotMaps.ts`; a reserved row names the M2 slice that makes it live, in M2's demo-first order
+  (M2 §14).
 - **Badges** are atlas-drawn marks of at least 10 px: symbols, not text. The glyphs are F17.
 
 **Drones** (friendly air):
 
 | Slot | Values | From |
 |---|---|---|
-| Frame stroke | Solid | M1.5 (handover's dashes retired) |
-| Fill | Filled: holds a slot, including during a handover · hollow · hollow with a center dot: idle | M1 |
-| North-west badge (role) | Handover: two opposed half-arrows · relay: an `R` mark | M1.5 · M2d |
-| North-east badge (comms) | No contact: a slashed ring · degraded: a wave with a bar | M2a · M2c |
-| Altitude | Stalk and figure; climbed adds an open up-chevron before the figure | M1 · M2d |
-| Label line 2 | Altitude · `last 0:42` · `deaf 0:14` · `jammed` | M1 · M2 |
-| Luminance and opacity | The staleness ramp while silent | M2a |
+| Frame | The 2525D friend-air arch, 14 × 17 px, open at its base, solid | M1.5 (handover's dashes retired) |
+| Fill | Filled (0.35): holds a slot, including during a handover · hollow: searching · hollow with a center dot: idle | M1 |
+| North-west badge (role) | Handover: two opposed half-arrows · relay: an `R` mark | M1.5 · M2e |
+| North-east badge (comms) | No contact: a broken ring · degraded: a wave with a bar | M2a · M2b |
+| Altitude | Stalk and figure; climbed adds an open up-chevron before the figure | M1 · M2c |
+| Label line 2 | `180 M AGL` (`HANDOVER · 180 M AGL` while handing over) · `LAST 0:42` · `DEAF 0:14` · `JAMMED` | M1 · M2a · M2b |
+| Tone | The friendly hue at 0.78 luminance while silent (OD22) | M2a |
 | Halo ring · emphasis | Selection · focus and context (symbols 40 %; text ≥ 4.5:1) | M1 |
 
 **Tracks** (unknown ground):
@@ -241,12 +250,14 @@ geometry are dashed.
 | Slot | Values |
 |---|---|
 | Frame stroke | Solid, always: a stale track is no longer dashed |
-| Ink · fill | Age on the staleness ramp · held (a light fill) or unheld (hollow) |
-| Attention mark, above | A small triangle while the track needs attention: at once when unheld (as in M1), from 10 s when short or stale (F44) |
-| Outer frame · leader · ellipse | High priority · direction of movement · 2σ |
-| Label line 2 | `unheld`, `stale 12 s`, `1 of 2`, `HIGH` |
+| Ink · fill | Age: fresh, or stale from 10 s, the same hue at 48 % luminance · held (0.35 fill) or unheld (hollow) |
+| Attention mark, above | A small triangle while the track needs attention: at once when unheld; while stale; from 10 s when short (F44) |
+| Outer frame · leader · ellipse | High priority · speed leader (direction of movement) · area of uncertainty (2σ) |
+| Trail | The last 60 s, solid; dotted since the last measurement while stale (§4.6) |
+| Label line 2 | `UNHELD`, `STALE 0:12`, `1 OF 2`, `HIGH` |
 
-The stale cue is now the ramp ink, the `stale` text, and, from 10 s, the attention mark.
+One stale state from 10 s: the stale ink, the triangle, the STALE text and the dotted tail, all on one
+tick. Its alert entry waits 10 s more, ISA-18.2's on-delay, as a custody entry does (§4.9).
 
 **Truth ghosts** (true vehicles, in the Truth lens only; cold visitor #6):
 
@@ -254,8 +265,8 @@ The stale cue is now the ramp ink, the `stale` text, and, from 10 s, the attenti
 |---|---|
 | Frame | A solid 1.5 px hollow quatrefoil in `--truth`: neither dashed nor a reticle |
 | Untracked | A vehicle no operator track holds, by the evaluator's rule: a 2.5 px stroke, a 30 % `--truth` fill, drawn above every picture symbol |
-| Label | `V4` at 12 px on a pill at ≥ 4.5:1, in `--truth` ink, never amber or red. A ghost's name never dims under focus and context, closing the 4.17:1 limit D3 pinned. An untracked ghost reads `V8 · not in picture` and is hidden last: it ranks just below a selected or HIGH label and uses the solver's cover fallback. Any the solver still cannot place are counted in the lens bar (`2 not in picture`); a test checks that every untracked ghost is labeled or counted over the whole run |
-| Draw order | Above tracks and their ellipses |
+| Label | `V4` at 12 px on a pill at ≥ 4.5:1, in `--truth` ink, never amber or red. A ghost's name never dims under focus and context, closing the 4.17:1 limit D3 pinned. An untracked ghost reads `V8 · NOT IN PICTURE` (a map amplifier, upper case, on label line 2) and is hidden last: it ranks just below a selected or HIGH label and uses the solver's cover fallback. Any the solver still cannot place are counted in the lens bar (`2 not in picture`); a test checks that every untracked ghost is labeled or counted over the whole run |
+| Draw order | Tracked ghosts beneath the picture's symbols, whose frames their halos would cut; untracked ones above every symbol and its ellipse (C9) |
 
 An untracked vehicle becomes the most salient mark in Truth, not the least.
 
@@ -263,16 +274,22 @@ An untracked vehicle becomes the most salient mark in Truth, not the least.
 
 | Slot | Values | From |
 |---|---|---|
-| Frame | The solid friendly-installation rectangle with its filled top bar, in `--friendly` | M1 |
+| Frame | A rectangle with a small filled block centered on its top edge, in `--friendly` | M1 |
 | North-east badge | Reserved: the mast-up modifier (the 90 m tethered mast) | M2a |
 | Halo ring · label | Selection · `GS` | M1 |
+
+Each entity symbol carries its 2525D SIDC, in context 2 (simulation), with a test that its frame
+matches (`symbolGeometry.ts`'s `SIDC`; `symbolGeometry.test.ts`). OD23 leaves the simulation frames'
+S off each symbol, a documented deviation, since the banner marks the whole display.
 
 ### 4.6 Trails and coverage
 
 **Trails** (TR3, F18) show each track's last 60 s from the station's history.
-- They are 1.5 px in the track's ramp ink, fade with age, and dim under focus and context.
+- They are 1.5 px in the track's age ink (fresh, or stale from 10 s: OD22), fade with age, and dim
+  under focus and context. A stale track's trail since its last measurement is dotted: 2525D's
+  dead-reckoning trailer.
   *As built (M1.5b):* one ink per trail, from `trackColorInto` (the track's own age ink, so the
-  color pin is the ramp's), and the fade is by opacity (`1d04b35`). In 3D the trails keep the
+  two-level age reached the trails with it in M1.5c), and the fade is by opacity (`1d04b35`). In 3D the trails keep the
   followed view's depth testing, so they draw through ridges; one depth policy for all ground
   overlays is M7's.
 - They show in Picture and Truth. View as hides them: they are not a drone's knowledge.
@@ -324,7 +341,7 @@ Groups and rows (F23):
 
 | Panel | Groups, top to bottom | A row |
 |---|---|---|
-| Tracks | **Needs attention** (active attention entries, and unacknowledged losses, whose Go to reaches the last measured position) · **Held** · **Not yet held** (unheld under 10 s). A muted note, "at least n declared vehicles have no track", appears only when tracks are fewer than declared vehicles | Icon · `T039` · `held · D37 D30`, `unheld 0:12` or `stale 12 s` · age |
+| Tracks | **Needs attention** (active attention entries, and unacknowledged losses, whose Go to reaches the last measured position) · **Held** · **Not yet held** (unheld under 10 s). A muted note, "at least n declared vehicles have no track", appears only when tracks are fewer than declared vehicles | Icon · `T039` · `held · D37 D30`, `unheld 0:12` or `stale 0:12` · age |
 | Drones | **Needs attention** (a clearance-guard event in the last 60 s) · **Custody** · **Searching** · **Idle**. M2a adds **Out of contact** first | Icon · `D12` · its task · AGL |
 | Areas | **Operator** · **Scenario** | Swatch · name · `P1` or `P2`, as M1d ships · drones inside now |
 
@@ -344,8 +361,8 @@ The derivation rules are in notes §3 (F40).
 | Level | Icon, ink | M1.5 triggers | M2 adds | M3 adds |
 |---|---|---|---|---|
 | **Alert** | Filled square, `--alert` | A track dropped with no other track within 100 m of it at the same moment, its last measurement (F26) | — | — |
-| **Attention** | Filled diamond, `--attention` | For 10 s, a track unheld, short of its slots, or not measured; any terrain-clearance guard event (F25) | Drones silent for 30 s, one entry per group · a degraded sole custodian | A decision needed · an order refused by a drone |
-| **Info** | Ring, `--muted` | A drop with another track within 100 m of it at that moment ("likely duplicate") · the run complete | Back in contact · an order done · interference first measured · a relay formed | A decision answered or defaulted · an order superseded |
+| **Attention** | Filled triangle, `--attention` | For 10 s, a track below its slots (unheld or short) or stale; any terrain-clearance guard event (F25) | Drones silent for 30 s, one entry per group · a degraded sole custodian | A decision needed · an order refused by a drone |
+| **Info** | Hollow ring, `--muted` | A drop with another track within 100 m of it at that moment ("likely duplicate") · the run complete | Back in contact · an order done · interference first measured · a relay formed | A decision answered or defaulted · an order superseded |
 
 **Rules** (F27–F29):
 - **Every entry** names its entity, and offers Go to. Its time seeks there.
@@ -353,12 +370,16 @@ The derivation rules are in notes §3 (F40).
   unacknowledged. Info entries never count.
 - **Acknowledgment** dims an entry and never deletes it. Attention entries resolve by themselves when
   their condition clears. Repeats merge into one open entry per entity and condition.
+- **Acknowledgment follows ISA-18.2's states:** unacknowledged (filled, counted), acknowledged
+  (hollow, muted, kept while it holds), returned to normal (`CLEARED`, kept 60 s).
+- **"Unheld" and "short" are one entry,** custody below its slots (C5): its words say the current
+  state, and a fall from short to unheld annunciates it again.
 - **The red toast** fires only when playback crosses a drop. A seek, a seek's preview or a branch never
   raises one. Drops within 5 s share a toast. There are no sounds.
 - **The queue follows the landed playhead.** Preview frames during a seek fire nothing.
   Acknowledgments survive seeks; one whose event a branch removed is cleared.
-- **A lost track** leaves a red `×` at its last measured position, labeled
-  `T041 · LOST · last measured T+04:40`, for 60 s or until acknowledged.
+- **A lost track** leaves a hollow red square at its last measured position, labeled
+  `T041 · LOST · LAST MEASURED T+04:40`, for 60 s or until acknowledged; a click opens its entry.
 
 ### 4.10 Orders
 
@@ -384,12 +405,15 @@ toggles only where hiding is safe.
 | Group | Rows |
 |---|---|
 | Basemap | Relief or Imagery (`B`) · contours (on in Relief, off in Imagery) · roads · context terrain · the MGRS grid (off) · the exercise boundary (always on) |
-| Picture | Drones and their badges · tracks: the ramp strip, `HIGH`, the attention mark, the ellipse · custody links · trails · watch areas (P1, P2) · the selected drone's footprint · orders in progress · lost tracks |
+| Picture | Drones and their badges · tracks: fresh and stale, `HIGH`, the attention mark, in 2525's terms the area of uncertainty (2σ) and the speed leader · the pairing line (custody links) · trails, and dead-reckoned (dotted) · watch areas (P1, P2) · the selected drone's footprint · orders in progress · lost tracks |
 | Truth (Truth lens only) | Ghosts, tracked and untracked · error lines |
-| View as (View-as only) | The drone's search coverage, in M1d's F8 wording |
+| View as (View-as only) | The drone's search coverage, in M1d's F8 wording; the stage keeps its own legend too |
 
 The Basemap group ends with the sources: "Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US
-Census TIGER/Line".
+Census TIGER/Line". The Picture group ends with the simulation note: every symbol is in 2525D's
+simulation context, and no S is drawn on each (OD23). The panel ends with the glossary
+(MIL-STD-1472H §5.17.14.2.7). The rows and their swatches are `ui/layers.ts`'s, each drawn from its
+map layer's own style (`layers.test.ts`).
 
 ### 4.12 Motion and icons
 
@@ -407,7 +431,8 @@ Census TIGER/Line".
   - panels: tracks, drones, areas, alerts (a bell), orders, layers;
   - tools: draw, keys, zoom, search, close;
   - controls: acknowledge, chevrons, visibility, the play state and transport;
-  - marks: the three severities, the handover mark, the climbed chevron, the lost `×`;
+  - marks: the three severities (square, triangle, ring), the handover badge, the climbed chevron, the
+    lost square;
   - **Center on:** a navigation arrow, never a target box or reticle (F7).
 
 ### 4.13 Skein's own identity
@@ -415,7 +440,7 @@ Census TIGER/Line".
 | Skein keeps its own | It never uses |
 |---|---|
 | Its palette: dark blue-gray, friendly blue, unknown yellow, the neutral `--control` | Anduril's names or marks, or Lattice's palette combination (near-black, cyan friendly, magenta neutral, an amber full-width call to action) |
-| IBM Plex and the `SKEIN` wordmark | Lattice's icons, fonts, silhouette entity icons, or its "S" badge |
+| IBM Plex and the `SKEIN` wordmark | Lattice's icons, fonts or silhouette entity icons. 2525D's simulation amplifier, an S, is a standard device: Skein leaves it off each symbol under OD23 and says so in the legend |
 | 2525 frames and plain C2 words | Its microcopy: "Return to Live", "Assign Task", "Anchored to Track", "Entity Explorer" |
 | Its own captures | A screenshot of Lattice anywhere in the repository |
 
@@ -432,13 +457,18 @@ Census TIGER/Line".
   The alert transition events are neither marks nor jump targets.
 
 **Lenses** drive the map, the lists and the card. The queues are the operator's, and no lens changes
-them (F37).
+them (F37). Under View as they keep every entry, the count and the red toast, so no alarm is hidden by
+the view, and they name tracks by identity (`D12·#3`), as the timeline does: no station number shows
+in that lens. Every Go to from them returns to the operator picture first, a jump's alert and frame
+actions run only outside View as, and the map's alert marks follow the lens, so none is drawn under
+View as (M1.5c).
 
 | | Picture | Truth | View as Dnn |
 |---|---|---|---|
 | Map | Station knowledge, with trails | Adds ghosts (§4.5) and error lines | The drone's own tracks, claims and coverage; no trails |
 | Tracks panel | Station numbers | Adds an evaluator column, and a **Not in the picture** group, with Go to the ghost | The drone's own tracks, labeled `D12·#28`, never a `T` name |
 | Card · status strip | §4.7 · the operator's figure | Adds the evaluator's pairing · the evaluator's figure | The drone's own record · the operator's figure |
+| Alerts · Orders | The operator's queue | The same | The same queue, tracks named by identity |
 
 **Keys** (F36). Every M1 key keeps its action. The new ones:
 
@@ -546,7 +576,7 @@ can be confirmed as a batch.
 | F22 | A filled button, in pale intent blue, only for sending an order | **Taste** |
 | F34 | Jumping to an event pauses playback and selects what it names | **Taste** |
 | F1, F2, F5 | The rail, list and inspector widths; one canvas under docked panels; the list open by default | Technical |
-| F6, F7, F8, F10 | The new neutral tokens (`--panel-raised`, the banner pair); no diamond on the map, and no reticle; Plex roles and sizes; `T+` time only | Technical |
+| F6, F7, F8, F10 | The new neutral tokens (`--panel-raised`, the banner pair); no diamond on the map, and no reticle; Plex roles and sizes; `T+` time only. Amended in M1.5c: no diamond anywhere (§4.1), and the Zulu DTG beside `T+` (§4.3) | Technical |
 | F9, F45, F46 | The time chip; where neutral notices go; the banner's tooltip | Technical |
 | F12, F14, F15, F16 | Coordinates; imagery processing; the boundary line; the map's instruments | Technical |
 | F18, F19, F20, F21 | Trails; the footprint outline; the cards' sentences and facts; WHY restyled from M1d | Technical |
@@ -598,13 +628,70 @@ What M1.5b built where it differs from, or settles, the text above. Commits are 
   does nothing. A switch of lens clears the notice, the names and the strip's tip (`eb33ff4`,
   `f04e860`, `171ce42`).
 - **Age ink** (§4.1, §4.6; OD22). The owner decided a constant hue per identity, with age shown by
-  luminance and text. M1.5b ships the yellow-to-orange ramp as written above; M1.5c replaces it
-  with a two-level age, and §4.1's and §4.6's ramp wording stands until then.
+  luminance and text. M1.5b shipped the yellow-to-orange ramp; M1.5c was to replace it with a
+  two-level age, and M1.5c did (§10.2).
 - **Held counts** (OD26). Under keep-station unheld tracks are rare, so the T+05:10 scenes record
   "all held" honestly (`11/12 held · 1 untracked`). The readability scene for an unheld track pins
   tick 2,600, and the contested trouble scene moves to M2a's UI part (`cb58c90`).
 - **Engine** (OD25). M2a's engine merged into M1.5b (`99480c5`), and `SNAPSHOT_FORMAT` is 7.
 - **Wording.** All user-facing strings are US English (owner, 2026-10-01).
+
+### 10.2 As built in M1.5c
+
+What M1.5c built where it differs from, or settles, the text above. Commits are on `m1-5c-alerts`.
+
+- **Track age** (§4.1, §4.5, §4.6; OD22). Two levels at constant hue from one 10 s threshold, the
+  engine's `TrackStale`. `scene/trackState.ts` writes the stale predicate and the custody rule once,
+  and the map, labels, lists, card and queue read them, so all of them change on one tick; a moved
+  threshold and a source scan hold every reader to it (`66c0e3b`, `d9eb98d`, `5840a31`).
+- **The 2525D frames** (§4.5). The friend-air arch open at its base, the installation's block and a
+  deeper quatrefoil, in a 48 px cell with the handover badge. Each entity symbol carries its SIDC, and
+  `symbolGeometry.test.ts` reads its frame against it and checks every cell for a diamond, an X or
+  crossing strokes (`8e27971`, `3da25de`, `4124de4`). The slot maps live in `scene/slotMaps.ts`, with
+  their test (`9b0b97f`, `65abe3d`, `9769590`).
+- **Transition events** (notes §3.1). Custody short and met, stale and fresh, and a drop's last
+  measurement and likely duplicate, emitted outside the state and the digest.
+  `display_events_regenerate_identically_after_a_restore` holds them restore-invariant, and
+  `transition_events_agree_with_the_frame_layers_on_every_tick` in step with the frame (`004a977`,
+  `649eb4f`, `313ec0c`).
+- **The queue** (§4.9; notes §3.2). A pure function of the event log read at the landed tick
+  (`ui/alerts.ts`): one custody entry through short and unheld (C5), ISA-18.2's acknowledgment states,
+  one 10 s on-delay for custody and staleness, reopen counts, and acknowledgments that name one
+  annunciation (`e525907`, `57351c9`, `95fc05d`). The Alerts panel, the strip's bell and the rail's badge show it (`3297762`, `6dbe80c`).
+  Its rates against ISA-18.2 are in notes §3.3.
+- **The lens rule for the alert chrome** (§5; F37 clarified). Every lens keeps the operator's queue,
+  its count and the red toast. Under View as they name tracks by identity, Go to returns to the
+  operator picture first, a jump's alert and frame actions run only outside it, and no alert mark is drawn
+  (`e525907`, `3297762`, `d7a79d2`, `60a5184`). The Orders panel follows the same rule (`eb28180`), and
+  a page-wide check reads every visible text and attribute under View as for a station number
+  (`8d2417e`).
+- **The lost square** (§4.9; C7). A hollow red square at the last measured position, kept 60 s or
+  until acknowledged. A click on it or its label opens its entry, which carries the small card's facts:
+  the last measured position and time, the last custodian, the drop's time (`d7a79d2`, `89db516`).
+- **The Zulu DTG** (§4.3; F10 amended). `301405Z SEP 26` after `T+`: the playhead's instant from the
+  session's UTC start, read in the clock's own sample. `?epoch=` fixes the start for tests and
+  captures, and a refused one says so in the tooltip (`3b31353`, `6484a79`).
+- **Lanes** (§4.3; C10). Tracks, Custody and Orders above the slider, folded into one strip below
+  720 px tall. A jump to a loss opens its entry, and one to an area input its order card (`1903833`,
+  `60a5184`).
+- **Orders** (§4.10). One card per input sent: `SENT` → `AT STATION`, `REFUSED` in M1d's words,
+  `ENDED` when high priority is cleared or its track drops. A merge carries the order to the survivor,
+  as the engine carries high priority, and a branch discards the orders and refusals after it and
+  counts them (`eb28180`, `7787be8`, `a5bcfe8`).
+- **The dotted tail** (§4.6). A stale track's trail since its last measurement is dotted in its stale
+  ink, each dotted run measured from its older end, so the dots stay on the ground while the track
+  coasts on (`dd279a5`, `00d75f9`).
+- **Truth salience** (§4.5). An untracked vehicle is drawn bold and filled over every symbol, labeled
+  `NOT IN PICTURE` or counted in the lens bar (`478fd83`, `373eab8`).
+- **The legend** (§2, §4.11). The visible View-as legend on the stage is kept beside the Layers
+  panel's View-as group. The panel draws every swatch from its layer's own style, toggles only what is
+  safe to hide, and ends with the glossary (`82b46e1`, `8d2417e`).
+- **Focus** (§3.2, §5). The new panels and the red toast never leave the focus on `<body>`. A key
+  that collapses a panel holding the focus hands it to the panel's rail button; a closing toast hands
+  it back where it came from, else to the bell; a jump shows its entry or order card without taking
+  the focus (`6dbe80c`, `7787be8`, `89db516`, `60a5184`).
+- **The queue at T+05:10** (OD26). Valley Watch seed 1 at tick 3,100, nothing acknowledged, as notes
+  §3.3 quotes it from `docs/perf/m1-5/c-alerts.json`'s `queueAt0510`.
 
 ## Appendix A. Lattice-class traits and M1.5's targets
 
