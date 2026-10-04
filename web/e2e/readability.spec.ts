@@ -161,11 +161,15 @@ function record(entries: Record<string, unknown>): void {
   writeFileSync(RESULTS, JSON.stringify({ ...prior, ...entries }, null, 2));
 }
 
-/** Open Valley Watch, seed 1, at `width × height`, framed by default and paused. */
+/**
+ * Open Valley Watch, seed 1, at `width × height`, framed by default and paused, at a fixed session start (M1.5c Task 5's
+ * `?epoch=`): the strip's Zulu DTG then reads the same in every run, so two sweeps' screenshots and figures compare (M1.5c
+ * Task 7a's concern 6).
+ */
 async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   // No look-ahead: these scenes do not need it, and it would take a core.
-  await page.goto('/?seed=1&lookahead=0');
+  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
 }

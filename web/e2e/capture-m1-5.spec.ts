@@ -8,9 +8,11 @@ import { holdNotices } from './notices';
 import { magnify } from './png';
 
 /*
- * M1.5a's and M1.5b's screenshots (design §8), for the controller, the reviewers and M1.5d's design review (opt-in):
- *   CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts
- * Written to web/captures/m1-5/<name>.png, which git ignores. Valley Watch, seed 1, paused.
+ * M1.5a's, M1.5b's and M1.5c's screenshots (design §8), for the controller, the reviewers and M1.5d's design review
+ * (opt-in):
+ *   CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts --workers=1
+ * Written to web/captures/m1-5/<name>.png, which git ignores. Valley Watch, seed 1, paused, unless a capture names another
+ * world; every one at a fixed session start (`EPOCH`), so its DTG reads the same in every run.
  */
 
 const OUT = fileURLToPath(new URL('../captures/m1-5/', import.meta.url));
@@ -29,6 +31,11 @@ interface Store {
     select(s: { kind: 'drone'; id: number } | null): void;
     /** The drones the last jump named (F34, R13). */
     named: { drones: number[]; at: number } | null;
+    landed: number | null;
+    pending: unknown[];
+    listPanel: string | null;
+    setLens(lens: 'picture' | 'truth' | 'view'): void;
+    sendInput(input: unknown): Promise<void>;
   };
 }
 type Win = {
@@ -70,10 +77,16 @@ async function in3d(page: Page): Promise<void> {
   await still(page);
 }
 
-/** Valley Watch, seed 1, at `width × height`, paused on `tick`, drawn. */
-async function openAt(page: Page, width: number, height: number, tick: number): Promise<void> {
+/**
+ * The session's UTC start every capture passes (M1.5c Task 5's `?epoch=`), so the strip's Zulu DTG is the same in every
+ * run: `301405Z SEP 26` at T+05:10.
+ */
+const EPOCH = '2026-09-30T13:59:50Z';
+
+/** Valley Watch, seed 1 (or the world and seed `query` names), at `width × height`, paused on `tick`, drawn. */
+async function openAt(page: Page, width: number, height: number, tick: number, query = 'seed=1'): Promise<void> {
   await page.setViewportSize({ width, height });
-  await page.goto('/?seed=1&lookahead=0');
+  await page.goto(`/?${query}&lookahead=0&epoch=${EPOCH}`);
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(async (t) => {
     const s = (window as unknown as Win).__skeinStore.getState();
@@ -363,4 +376,145 @@ test('@capture a-3d-context: 3D at the fit, the exercise area among the terrain 
   await page.keyboard.press('p');
   await in3d(page);
   await shot(page, 'a-3d-context');
+});
+
+// M1.5c's captures (design §8; the M1.5c plan's Task 16): the Alerts panel, the lost square, the Orders panel, Layers in
+// Truth, the handover badge, Truth's untracked vehicle and the lanes. Each at 1600 × 900 and the fixed session start, still
+// before its shot.
+
+/** Where the visible mark of `kind` whose first figure is `a` (a drone's id, a lost track's number) draws, stage px. */
+async function markOn(page: Page, kind: number, a: number): Promise<{ x: number; y: number }> {
+  const found = await page.waitForFunction(
+    ({ kind, a }) => {
+      const m = (window as unknown as Win).__skeinMarks;
+      for (let i = 0; i < (m?.count ?? 0); i++) if (m.kind[i] === kind && m.a[i] === a && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+      return null;
+    },
+    { kind, a },
+    { timeout: 20_000 },
+  );
+  return (await found.jsonValue())!;
+}
+
+/** The map zoomed `factor`× about a point of the stage (the wheel zooms about the pointer), in small steps, then still. */
+async function zoomAbout(page: Page, at: { x: number; y: number }, factor: number): Promise<void> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(stage.x + at.x, stage.y + at.y);
+  const mpp = async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'));
+  const before = await mpp();
+  while ((await mpp()) > before / factor) {
+    const was = await mpp();
+    await page.mouse.wheel(0, -100);
+    // Frame-bound: polled 20 s (H8; Task 8 review n-1).
+    await expect.poll(mpp, { timeout: 20_000 }).toBeLessThan(was);
+  }
+  await page.mouse.move(stage.x + 8, stage.y + stage.height - 8);
+  await still(page);
+}
+
+/**
+ * The Alerts panel's scene: Test Ridges seed 16, 30 s after its first loss (T004, dropped at 2,604). Seed 1's first loss
+ * plus 30 s, the plan's scene, holds no cleared row since staleness took custody's on-delay (M1.5c Task 14's fix round), and
+ * no seed of Valley Watch or Cut Off holds an active loss, another active entry and a cleared one at once (the close-out's
+ * scan of seeds 1 to 20). The patrol world's unheld entries are its known limit, a flood ISA-18.2 would flag.
+ */
+const ALERTS_SCENE = { query: 'scenario=/test-ridges.json&seed=16', tick: 2904, lost: 4 };
+
+test('@capture c-alerts: the Alerts panel 30 s after a loss: the loss active, the bell red, an unheld entry acknowledged, a staleness cleared, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, ALERTS_SCENE.tick, ALERTS_SCENE.query);
+  await page.keyboard.press('n');
+  const row = (key: string) => page.getByTestId('alerts-panel').locator(`[data-testid="alert-row"][data-key="${key}"]`);
+  await expect(row(`lost:${ALERTS_SCENE.lost}:2604`)).toHaveAttribute('data-state', 'active', { timeout: 20_000 });
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/);
+  // Acknowledged with the row's own control, the newest unheld entry: its icon goes hollow, its words muted.
+  await row('custody:5:2795').locator('[data-role="ack"]').click();
+  await expect(row('custody:5:2795')).toHaveAttribute('data-state', 'acknowledged');
+  await expect(row('stale:1:2458')).toHaveAttribute('data-state', 'cleared');
+  // The pointer off the panel, so no row shows hovered.
+  await page.mouse.move(800, 450);
+  await still(page);
+  await shot(page, 'c-alerts');
+});
+
+test('@capture c-lost-track: the same tick, zoomed 2× about the lost square and its label, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, ALERTS_SCENE.tick, ALERTS_SCENE.query);
+  await zoomAbout(page, await markOn(page, MARK.lost, ALERTS_SCENE.lost), 2);
+  await expect(page.locator('.label:not([hidden])').filter({ hasText: 'LOST · LAST MEASURED' })).toHaveText('T004LOST · LAST MEASURED T+03:50');
+  await shot(page, 'c-lost-track');
+});
+
+test('@capture c-orders: Valley Watch at T+05:10, a watch area and a high priority each at the station, the Orders panel open, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  // Sent paused at T+05:10, then played until neither pends; landed again at T+05:10, a few ticks on, both applied.
+  await page.evaluate(async () => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    const l = s.curr!.links;
+    const ring = [
+      { e: 4700, n: 5300 },
+      { e: 5500, n: 5300 },
+      { e: 5500, n: 6000 },
+      { e: 4700, n: 6000 },
+    ];
+    await s.sendInput({ AddWatchArea: { name: 'Station watch', priority: 2, polygon: ring } });
+    await s.sendInput({ SetTrackPriority: { track: { origin: l[1], seq: l[2] }, high: true } });
+    s.play();
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pending.length), { timeout: 20_000 }).toBe(0);
+  await page.evaluate(async () => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(3105);
+  });
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().landed === 3105, undefined, { timeout: 20_000 });
+  await page.keyboard.press('o');
+  const cards = page.getByTestId('orders-panel').getByTestId('order-card');
+  await expect(cards.getByTestId('order-chip')).toHaveText(['AT STATION', 'AT STATION'], { timeout: 20_000 });
+  await expect(cards.first().locator('.order-title')).toHaveText(/^High priority · T\d{3}$/);
+  await expect(cards.nth(1).locator('.order-title')).toHaveText('Watch area · Station watch · P1');
+  await page.mouse.move(800, 450);
+  await still(page);
+  await shot(page, 'c-orders');
+});
+
+test('@capture c-layers: Valley Watch at T+05:10 in Truth, the Layers panel open: the legend, its Truth group and the glossary, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-lens', 'truth');
+  await still(page);
+  await shot(page, 'c-layers');
+});
+
+test('@capture c-handover-4x: Valley Watch seed 3 at tick 3879, zoomed 4× about D11 handing T010 over (the NW badge), at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  // The handover-only state, rare under keep-station: seed 3 holds it at 3879 and 3883–3884 (M1.5b's honest limit).
+  await openAt(page, 1600, 900, 3879, 'seed=3');
+  await expect(page.getByTestId('list-slot').locator('.list-row', { hasText: 'T010' })).toContainText('handing over · D11');
+  await zoomAbout(page, await markOn(page, MARK.drone, 11), 4);
+  await shot(page, 'c-handover-4x');
+});
+
+test('@capture c-truth-ghosts: Valley Watch at T+05:10 in Truth, the untracked vehicle labeled NOT IN PICTURE, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+  await expect(page.locator('.label:not([hidden])').filter({ hasText: 'NOT IN PICTURE' }).first()).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId('untracked-count')).toHaveCount(1);
+  await still(page);
+  await shot(page, 'c-truth-ghosts');
+});
+
+test('@capture c-lanes: Valley Watch at T+10:00, the timeline magnified 2×: the Tracks, Custody and Orders lanes', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 6000);
+  await expect(page.getByTestId('event-strip')).toHaveAttribute('data-lanes', '3');
+  const box = (await page.locator('.timeline').boundingBox())!;
+  const png = await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } });
+  mkdirSync(OUT, { recursive: true });
+  writeFileSync(join(OUT, 'c-lanes.png'), await magnify(page, png, 2));
 });
