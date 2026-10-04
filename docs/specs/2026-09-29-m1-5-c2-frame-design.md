@@ -656,15 +656,17 @@ What M1.5c built where it differs from, or settles, the text above. Commits are 
   `649eb4f`, `313ec0c`).
 - **The queue** (§4.9; notes §3.2). A pure function of the event log read at the landed tick
   (`ui/alerts.ts`): one custody entry through short and unheld (C5), ISA-18.2's acknowledgment states,
-  one 10 s on-delay for custody and staleness, reopen counts, and acknowledgments that name one
-  annunciation (`e525907`, `57351c9`, `95fc05d`). The Alerts panel, the strip's bell and the rail's badge show it (`3297762`, `6dbe80c`).
-  Its rates against ISA-18.2 are in notes §3.3.
+  reopen counts, and acknowledgments that name one annunciation (`e525907`, `57351c9`, `95fc05d`).
+  Staleness waits custody's 10 s on-delay before it alarms, by one rule for both, while the map still
+  shows a stale track at once (`e8da7be`). The Alerts panel, the strip's bell and the rail's badge show
+  the queue (`3297762`, `6dbe80c`). Every custody world is inside ISA-18.2's lines: notes §3.3 gives the
+  rates (`docs/perf/m1-5/c-alerts.json`, `0fc3197`).
 - **The lens rule for the alert chrome** (§5; F37 clarified). Every lens keeps the operator's queue,
   its count and the red toast. Under View as they name tracks by identity, Go to returns to the
-  operator picture first, a jump's alert and frame actions run only outside it, and no alert mark is drawn
-  (`e525907`, `3297762`, `d7a79d2`, `60a5184`). The Orders panel follows the same rule (`eb28180`), and
-  a page-wide check reads every visible text and attribute under View as for a station number
-  (`8d2417e`).
+  operator picture first, a jump's alert and frame actions run only outside it, and no alert mark is
+  drawn (`e525907`, `3297762`, `d7a79d2`, `60a5184`). The Orders panel follows the same rule
+  (`eb28180`), and a page-wide check reads every visible text and attribute under View as for a
+  station number (`8d2417e`).
 - **The lost square** (§4.9; C7). A hollow red square at the last measured position, kept 60 s or
   until acknowledged. A click on it or its label opens its entry, which carries the small card's facts:
   the last measured position and time, the last custodian, the drop's time (`d7a79d2`, `89db516`).
@@ -690,8 +692,10 @@ What M1.5c built where it differs from, or settles, the text above. Commits are 
   that collapses a panel holding the focus hands it to the panel's rail button; a closing toast hands
   it back where it came from, else to the bell; a jump shows its entry or order card without taking
   the focus (`6dbe80c`, `7787be8`, `89db516`, `60a5184`).
-- **The queue at T+05:10** (OD26). Valley Watch seed 1 at tick 3,100, nothing acknowledged, as notes
-  §3.3 quotes it from `docs/perf/m1-5/c-alerts.json`'s `queueAt0510`.
+- **The queue at T+05:10** (OD26). Valley Watch seed 1 at tick 3,100, nothing acknowledged: nothing
+  flagged. `c-alerts.json`'s `queueAt0510` records
+  `{"counted":0,"worst":null,"nothingFlagged":true,"active":[]}`, so the bell reads "Alerts: nothing
+  flagged" and the Active list is empty (`e8da7be`, `0fc3197`).
 
 ## Appendix A. Lattice-class traits and M1.5's targets
 
