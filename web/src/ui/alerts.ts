@@ -287,9 +287,9 @@ export interface ExternalEntry {
 export interface AlertEntry {
   key: string;
   /**
-   * What an acknowledgment names: one annunciation, `key@annunciated` (`stale:10:2545@2701`), so a reopened or
-   * re-annunciated entry is unacknowledged again (ISA-18.2), and an acknowledgment carries its own tick for a branch's rule
-   * (`ackAlert`, `ackTick`).
+   * What an acknowledgment names: one annunciation, `key@annunciated` (`stale:13:4463@4563`: stale from 4,463, an entry
+   * from 4,563), so a reopened or re-annunciated entry is unacknowledged again (ISA-18.2), and an acknowledgment carries
+   * its own tick for a branch's rule (`ackAlert`, `ackTick`).
    */
   ackKey: string;
   /**

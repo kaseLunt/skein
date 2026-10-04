@@ -141,6 +141,14 @@ describe('the alert derivation (design §4.9; notes §3.2; ruling 6)', () => {
           }
     // The on-delay is in seconds: 200 ticks at 20 Hz.
     expect([alertLog([stale(100, 40)], 10).episodes[0].onset, alertLog([stale(100, 40)], 20).episodes[0].onset]).toEqual([200, 300]);
+    // So is the reopen window, 600 ticks at 20 Hz, inclusive (review m-1): stale from 200 to 600 (an entry from 400), back
+    // exactly 30 s after the clearing, reopened; a tick later, a new episode.
+    const reopens = (events: SimEvent[]) => alertLog(events, 20).episodes.map((ep) => [ep.key, ep.spans.length]);
+    expect(reopens([stale(200, 40), fresh(600, 40), stale(1200, 40)])).toEqual([['stale:40:200', 2]]);
+    expect(reopens([stale(200, 40), fresh(600, 40), stale(1201, 40)])).toEqual([
+      ['stale:40:200', 1],
+      ['stale:40:1201', 1],
+    ]);
   });
 
   test('the reopen window is 30 s, inclusive; a cleared entry stays under Active 60 s, exclusive (REOPEN_S, KEEP_S; review m-2)', () => {

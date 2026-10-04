@@ -121,10 +121,11 @@ function identitiesOf(index: Pick<NumberIndex, 'identities'>, number: number, or
 }
 
 /**
- * The Tracks list (design §4.8, F23, F37) from the display frame the lens filled: its groups by the alert entries at its
- * tick (`alerts`, C5, C6): Needs attention holds the tracks stale or with an open custody entry, and in Picture and Truth the
- * unacknowledged losses (F23); Truth's evaluator column and vehicles not in the picture; under View as, the drone's own
- * tracks and their claimers, and no lost row (its frame numbers nothing, and a loss is the station's knowledge).
+ * The Tracks list (design §4.8, F23, F37) from the display frame the lens filled. Needs attention holds the tracks stale by
+ * the frame's age, at 10 s as the map marks them and before any stale entry opens, those with an open custody entry at its
+ * tick (`alerts`, C5), and in Picture and Truth the unacknowledged losses (F23); Truth's evaluator column and vehicles not in
+ * the picture; under View as, the drone's own tracks and their claimers, and no lost row (its frame numbers nothing, and a
+ * loss is the station's knowledge).
  */
 export function trackModel(
   c: FrameCache,

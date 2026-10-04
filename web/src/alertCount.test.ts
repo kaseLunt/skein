@@ -151,6 +151,41 @@ interface Downgrade {
 
 const realLoss = (d: Downgrade) => d.vehicles.some((v) => !d.reheld.has(v));
 
+/**
+ * The downgraded-drop watch (C17's fourth flag), fed one tick at a time as the run steps (review m-2). First the likely
+ * duplicates dropped at the tick, each by its track (`origin.seq`), take the true vehicles that track last held. Then the
+ * tick's holders, each vehicle's track (`vehicleHolders`; null for none), mark the drops' vehicles held again within
+ * `DUPLICATE_WATCH_S` of the drop, its own tick included, and become each track's vehicles last held; a track holding
+ * nothing keeps the ones it held before.
+ */
+function downgradeWatch(): { downgrades: Downgrade[]; step(tick: number, dropped: readonly string[], holders: readonly (string | null)[]): void } {
+  const lastHeld = new Map<string, number[]>();
+  const downgrades: Downgrade[] = [];
+  return {
+    downgrades,
+    step(tick, dropped, holders) {
+      for (const track of dropped) downgrades.push({ tick, vehicles: lastHeld.get(track) ?? [], reheld: new Set() });
+      const holding = new Map<string, number[]>();
+      holders.forEach((key, v) => {
+        if (key === null) return;
+        holding.set(key, [...(holding.get(key) ?? []), v]);
+        for (const d of downgrades) if (tick - d.tick <= DUPLICATE_WATCH_S * HZ && d.vehicles.includes(v)) d.reheld.add(v);
+      });
+      for (const [key, held] of holding) lastHeld.set(key, held);
+    },
+  };
+}
+
+/** Each true vehicle's holding track in a frame's vehicle layer (`VEHICLE.holderOrigin`, `holderSeq`): `origin.seq`, or null. */
+function vehicleHolders(vehicles: Float32Array): (string | null)[] {
+  const out: (string | null)[] = [];
+  for (let v = 0; (v + 1) * VEHICLE_STRIDE <= vehicles.length; v++) {
+    const o = v * VEHICLE_STRIDE;
+    out.push(vehicles[o + VEHICLE.holderOrigin] < 0 ? null : `${vehicles[o + VEHICLE.holderOrigin]}.${vehicles[o + VEHICLE.holderSeq]}`);
+  }
+  return out;
+}
+
 /** One run's figures (the report's fields, `LEGEND`). */
 interface SeedFigures {
   seed: number;
@@ -356,38 +391,25 @@ function run(Sim: NodeSimClass, files: Files, name: World, seed: number, found: 
   const ticks = Number(sim.durationTicks());
   const events: SimEvent[] = [];
   const told = new Map<number, Told>();
-  // Each track's true vehicles when it last held any (`VEHICLE.holderOrigin`, `holderSeq`; truth), keyed `origin.seq`.
-  const lastHeld = new Map<string, number[]>();
-  const downgrades: Downgrade[] = [];
+  const watch = downgradeWatch();
   let queue: Queue | null = null;
   for (let t = 1; t <= ticks; t++) {
     sim.step();
     const fresh = JSON.parse(sim.drainEventsJson()) as SimEvent[];
+    const dropped: string[] = [];
     for (const e of fresh) {
       events.push(e);
       follow(told, e.kind);
-      if ('TrackDropped' in e.kind && e.kind.TrackDropped.neighbor !== null) {
-        const { origin, seq } = e.kind.TrackDropped.track;
-        downgrades.push({ tick: t, vehicles: lastHeld.get(`${origin}.${seq}`) ?? [], reheld: new Set() });
-      }
+      if ('TrackDropped' in e.kind && e.kind.TrackDropped.neighbor !== null) dropped.push(`${e.kind.TrackDropped.track.origin}.${e.kind.TrackDropped.track.seq}`);
     }
-    const vehicles = sim.vehicles();
-    const holding = new Map<string, number[]>();
-    for (let v = 0; (v + 1) * VEHICLE_STRIDE <= vehicles.length; v++) {
-      const o = v * VEHICLE_STRIDE;
-      if (vehicles[o + VEHICLE.holderOrigin] < 0) continue;
-      const key = `${vehicles[o + VEHICLE.holderOrigin]}.${vehicles[o + VEHICLE.holderSeq]}`;
-      holding.set(key, [...(holding.get(key) ?? []), v]);
-      for (const d of downgrades) if (t - d.tick <= DUPLICATE_WATCH_S * HZ && d.vehicles.includes(v)) d.reheld.add(v);
-    }
-    for (const [key, held] of holding) lastHeld.set(key, held);
+    watch.step(t, dropped, vehicleHolders(sim.vehicles()));
     if (name === 'valley-watch' && seed === 1 && t === T0510) queue = queueAt(alertLog(events, HZ), T0510, ticks);
     for (const d of disagreements(told, sim.operatorTracks(), sim.custodyLinks())) {
       found.count++;
       if (found.first.length < 10) found.first.push(`seed ${seed} tick ${t} ${d}`);
     }
   }
-  const figures = seedFigures(seed, alertLog(events, HZ), ticks, downgrades);
+  const figures = seedFigures(seed, alertLog(events, HZ), ticks, watch.downgrades);
   sim.free();
   return { figures, queue, ticks };
 }
@@ -488,6 +510,74 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
     expect(toastRaises(log, 1000)).toEqual([10, 100, 200, 280]);
     expect(toastRaises(log, 199)).toEqual([10, 100]);
     expect(TOAST_GROUP_S).toBe(5);
+  });
+
+  test('a likely duplicate is a real loss when a vehicle its track last held is held by no track within 30 s of the drop (C17; review m-2)', () => {
+    /** Track 1.7, after holding `before` at ticks 1, 2, …, drops beside a neighbor at 10; then `after`'s holders at their ticks. */
+    const watched = (before: (string | null)[][], after: [number, (string | null)[]][]) => {
+      const w = downgradeWatch();
+      before.forEach((holders, i) => w.step(1 + i, [], holders));
+      w.step(10, ['1.7'], [null, null]);
+      for (const [tick, holders] of after) w.step(tick, [], holders);
+      return w.downgrades.map((d) => [d.tick, d.vehicles, [...d.reheld], realLoss(d)]);
+    };
+    // Its vehicle held again by no track: a real loss.
+    expect(watched([['1.7', null]], [[200, [null, null]]])).toEqual([[10, [0], [], true]]);
+    // Held again by track 2.3 exactly 30 s after the drop: none; 30.1 s after: a real loss.
+    expect(watched([['1.7', null]], [[310, ['2.3', null]]])).toEqual([[10, [0], [0], false]]);
+    expect(watched([['1.7', null]], [[311, ['2.3', null]]])).toEqual([[10, [0], [], true]]);
+    // A track that held nothing lost nothing.
+    expect(watched([[null, null]], [[20, ['2.3', null]]])).toEqual([[10, [], [], false]]);
+    // The vehicles it held last (0 and 1; holding nothing at tick 3 forgets neither): one held again, one not, a real loss.
+    expect(watched([['1.7', null], ['1.7', '1.7'], [null, null]], [[20, [null, '2.3']]])).toEqual([[10, [0, 1], [1], true]]);
+    // The frame's vehicle layer read as holders: vehicle 0 held by track 1.7, vehicle 1 by none.
+    const vehicles = new Float32Array(2 * VEHICLE_STRIDE);
+    [vehicles[VEHICLE.holderOrigin], vehicles[VEHICLE.holderSeq], vehicles[VEHICLE_STRIDE + VEHICLE.holderOrigin]] = [1, 7, -1];
+    expect(vehicleHolders(vehicles)).toEqual(['1.7', null]);
+  });
+
+  test("a run's figures: annunciations by cause and tier, reopens, how long entries hold, toasts and downgrades (review m-3)", () => {
+    // T001 short from 0 (an entry at 100), unheld at 150, met at 200, short again at 250 (reopened), met at 400; a likely
+    // duplicate, Info.
+    const custody = alertLog([short(0, 1, 1), short(150, 1, 0), met(200, 1), short(250, 1, 1), met(400, 1), drop(700, 5, { number: 6, distance_m: 40 })], HZ);
+    const f = seedFigures(1, custody, 1000, []);
+    expect([f.annunciated, f.fromCustody, f.attentions, f.infos, f.reopens]).toEqual([3, 3, 1, 1, 2]);
+    // Every cause: that custody entry (held 30 s from its onset), T002 stale from 300 to 500 (an entry from 400, held 10 s),
+    // a guard at 600, a loss at 650 and the likely duplicate, whose one true vehicle no track held again.
+    const all = alertLog(
+      [
+        short(0, 1, 1),
+        short(150, 1, 0),
+        met(200, 1),
+        short(250, 1, 1),
+        ev(300, { TrackStale: { track: id(2), number: 2 } }),
+        met(400, 1),
+        ev(500, { TrackFresh: { track: id(2), number: 2 } }),
+        ev(600, { ClearanceGuard: { drone: 4 } }),
+        drop(650, 3),
+        drop(700, 5, { number: 6, distance_m: 40 }),
+      ],
+      HZ,
+    );
+    expect(seedFigures(1, all, 1000, [{ tick: 700, vehicles: [3], reheld: new Set() }])).toEqual({
+      seed: 1,
+      annunciated: 6,
+      per10Min: 36,
+      busiest10Min: 6,
+      fromCustody: 3,
+      fromStale: 1,
+      fromLost: 1,
+      fromGuard: 1,
+      alerts: 1,
+      attentions: 3,
+      infos: 1,
+      reopens: 2,
+      meanHeldS: 20,
+      redToasts: 1,
+      busiestToasts2Min: 1,
+      downgraded: 1,
+      downgradedRealLosses: 1,
+    });
   });
 
   test("ISA-18.2's lines gate the custody worlds alone, each of them, and the patrol worlds never", () => {
@@ -605,7 +695,11 @@ describe("the alert count's measures (notes §3.3; ISA-18.2)", () => {
         seeds.filter((s) => s.busiest10Min > ISA.flood).length,
       ]);
       expect(w.meanPer10Min, w.world).toBeCloseTo(per10Min(w.annunciated, w.ticks * 20), 3);
-      for (const s of seeds) expect(s.per10Min, `${w.world} seed ${s.seed}`).toBeCloseTo(per10Min(s.annunciated, w.ticks), 3);
+      for (const s of seeds) {
+        expect(s.per10Min, `${w.world} seed ${s.seed}`).toBeCloseTo(per10Min(s.annunciated, w.ticks), 3);
+        // Each annunciation has one cause, and each past an entry's first is a reopen or a fall to unheld (review m-3).
+        expect([s.fromCustody + s.fromStale + s.fromLost + s.fromGuard, s.reopens], `${w.world} seed ${s.seed}`).toEqual([s.annunciated, s.annunciated - s.alerts - s.attentions]);
+      }
     }
     expect(gateFailures(all)).toEqual([]);
     // The C17 flags read Valley Watch seed 1 and its 20 runs' downgrades.

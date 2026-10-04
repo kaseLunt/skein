@@ -196,7 +196,7 @@ export interface SkeinState {
    */
   landedFrame: Frame | null;
   /**
-   * The acknowledged annunciations, each `ackKey` (`stale:10:2545@2701`) with the tick it names: they survive seeks; a branch
+   * The acknowledged annunciations, each `ackKey` (`stale:13:4463@4563`) with the tick it names: they survive seeks; a branch
    * clears those annunciated after it, since a new future can make the same key mean another event (notes §3.2).
    */
   acks: ReadonlyMap<string, number>;
