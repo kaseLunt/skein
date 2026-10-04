@@ -315,7 +315,8 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  // An opt-in suite: five viewports, 75 scenes.
+  // An opt-in suite: five viewports, 75 scenes. 6.2 min at M1.5c's close-out with other sessions on the machine; loaded as
+  // the hidden-alerts sweep's budget assumes (2.74×), 6.2 min × 2.74 × 1.6 = 27.2 min, inside the 33.3 min kept here.
   test.setTimeout(2_000_000);
   mkdirSync(OUT, { recursive: true });
   const scenes: Scene[] = [];
@@ -570,9 +571,10 @@ async function ghostSides(page: Page, limit: number) {
 }
 
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {
-  // Three sweeps of the run: 7.9 min on a loaded machine when Task 11 added the Truth pass (the two in the operator picture
-  // took 4.7 min on a quiet one before it, and up to 15 loaded), so a loaded one keeps its margin.
-  test.setTimeout(1_350_000);
+  // Three sweeps of the run: 7.0 min at M1.5c's close-out, in a suite of 15.2 min with other sessions on the machine. The
+  // suite has taken up to 41.6 min on a machine loaded to about 99 % (M1.5c Task 11), 2.74× as long, so a loaded run keeps
+  // the margin the other budgets keep: 7.0 min × 2.74 × 1.6 = 30.7 min, rounded up.
+  test.setTimeout(1_900_000);
   /** Every `SWEEP_STEP` ticks from the first to the end, on a fresh page at 1600 × 900 on the default map, in `lens`. */
   const sweep = async (cover: boolean, lens: 'picture' | 'truth' = 'picture') => {
     await open(page, 1600, 900);
