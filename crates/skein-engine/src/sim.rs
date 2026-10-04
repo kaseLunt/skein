@@ -2534,7 +2534,10 @@ mod tests {
     }
 
     #[test]
-    fn every_drop_reports_its_last_measurement_and_any_neighbor_within_link_range() {
+    fn the_patrol_world_drops_a_numbered_track_last_measured_before_its_drop() {
+        // What every run checks: a drop names its station number and a measurement from before the drop. Test Ridges seed 1
+        // drops one track in 3,000 ticks, beside no other, so the neighbor branch below never runs here: a likely duplicate's
+        // neighbor, and the last measurement's place, are pinned on Valley Watch seed 8's drop (`tests/drop_record.rs`).
         let (mut drops, mut neighbors) = (0, 0);
         let mut s = sim(1);
         for _ in 0..3000 {
