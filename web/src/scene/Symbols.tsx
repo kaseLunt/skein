@@ -13,7 +13,7 @@ import {
   droneState,
 } from '../transport/frame';
 import { sameSelection } from '../state/selection';
-import { type Selection, useStore } from '../state/store';
+import { type Lens, type Selection, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
@@ -149,6 +149,15 @@ function anchorOf(c: FrameCache, sel: Selection, out: Anchor): number {
 }
 
 /**
+ * Whether a frame filled for `lens` draws the station's alert marks (the lost tracks' squares and the custody entries'
+ * triangles): the operator's lenses do; View as does not, whose stage is one drone's own knowledge (the Lenses constraint;
+ * M1.5c Task 8). The Layers panel's legend follows it (`layerGroups`).
+ */
+export function drawsStationAlerts(lens: Lens): boolean {
+  return lens !== 'view';
+}
+
+/**
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
  * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
  * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
@@ -179,7 +188,7 @@ export function writeSymbols(
   // Station alerts only where the frame is the station's picture (the Lenses constraint): the lens the display frame was
   // filled for decides, as the trails read it, so the frame a switch to View as lands in draws no lost mark and no entry's
   // triangle, whatever the caller passes.
-  const a = c.lens === 'view' ? null : alerts;
+  const a = drawsStationAlerts(c.lens) ? alerts : null;
   // Tracked truth ghosts first, beneath everything, hollow, solid and gray: a vehicle the picture holds is the poorer
   // layer (spec §7.3; C9), haloed like every symbol (§9 rule 2), dimmed unless the selection relates to the track holding
   // its vehicle. The untracked ones are drawn after the picture, below. The mark carries the vehicle's index.

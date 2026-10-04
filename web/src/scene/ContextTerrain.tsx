@@ -5,6 +5,7 @@ import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { view } from './CameraRig';
 import { RING_BUILD, RING_RENDER_ORDER, contextNormals, ringGeometry, ringSquare } from './contextRing';
+import { sceneStats } from './sceneStats';
 import { contextMaterial } from './terrainMaterial';
 
 /**
@@ -30,6 +31,7 @@ export function ContextTerrain({ session }: { session: SessionInfo }) {
     if (!built) return;
     built.material.uniforms.uFade.value = view.mode === '3d' ? 1 : 0;
     built.material.visible = useStore.getState().layers.context;
+    sceneStats.contextShown = built.material.visible ? 1 : 0;
   });
   return built ? <mesh geometry={built.geometry} material={built.material} renderOrder={RING_RENDER_ORDER} /> : null;
 }

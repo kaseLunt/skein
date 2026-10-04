@@ -6,6 +6,7 @@ import type { SessionInfo } from '../transport/types';
 import { downsampleFactor, meshPosts } from './coords';
 import { frameCache } from './frameCache';
 import { CONTOUR_ALPHA } from './palette';
+import { sceneStats } from './sceneStats';
 import { coverageFreshness, terrainMaterial } from './terrainMaterial';
 
 /**
@@ -88,6 +89,7 @@ export function Terrain({ session }: { session: SessionInfo }) {
 
   useFrame(() => {
     material.uniforms.uContourAlpha.value = useStore.getState().layers.contours ? CONTOUR_ALPHA : 0;
+    sceneStats.contourAlpha = material.uniforms.uContourAlpha.value;
     const ages = frameCache.coverage;
     if (ages === shown.current) return;
     shown.current = ages;

@@ -1,3 +1,4 @@
+import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
@@ -6,6 +7,8 @@ import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
 import { ROAD_STYLE } from '../scene/Roads';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { drawsStationAlerts } from '../scene/Symbols';
+import { COVERAGE_WASH } from '../scene/terrainMaterial';
 import { FRESH_S } from '../scene/trackState';
 import { DR_STYLE, TRAIL_STYLE } from '../scene/Trails';
 import { LEADER_S, TRACK_STYLES } from '../scene/Tracks';
@@ -15,6 +18,7 @@ import { LOST_MARK_S, ON_DELAY_S } from './alerts';
 import type { LayerToggle } from './layerToggles';
 import { coverageLegend } from './LensSwitch';
 import { NIS_95 } from './nis';
+import { lensName } from './trackNames';
 
 export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
 
@@ -25,12 +29,16 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
  * groups and adds `'comms'` to `LayerToggle` (S8).
  */
 
-/** A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age), a line in its layer's style, the context ground, or the View-as wash. */
+/**
+ * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age), a line in its layer's style, the
+ * context ring's ground in the color its shader gives the lit ground, or the View-as wash: the lit ground beside the same
+ * ground washed as its shader washes the freshest cell.
+ */
 export type Swatch =
   | { kind: 'glyph'; cell: number; ink: 'friendly' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
-  | { kind: 'ground'; luminance: number }
-  | { kind: 'wash' };
+  | { kind: 'ground'; color: string }
+  | { kind: 'wash'; ground: string; washed: string };
 
 export interface LayerRow {
   id: string;
@@ -55,8 +63,19 @@ export interface LayersContext {
 
 /** The data's sources (design §4.11); M1.5d adds the imagery's. */
 export const SOURCES = 'Elevation USGS 3DEP · Roads US Census TIGER/Line';
-/** OD23: the documented deviation from 2525D's simulation frames. */
-export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol (OD23).';
+/** The documented deviation from 2525D's simulation frames (OD23; the decision number stays here, off the screen). */
+export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
+/** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
+export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
+
+/** A color as three.js holds it (linear light, as the shaders mix) shown as the screen shows it: `#rrggbb` in sRGB. */
+const shown = (c: THREE.Color) => `#${c.getHexString()}`;
+/** The context ring's lit ground: the tile's lit ground at `CONTEXT_LUMINANCE` of its linear luminance (`contextMaterial`). */
+const ringGround = () => shown(new THREE.Color(COLORS.terrainLit).multiplyScalar(CONTEXT_LUMINANCE));
+/** The lit ground under View as's freshest wash: toward the selection's white by `COVERAGE_WASH`, in linear light (`terrainMaterial`). */
+const washedGround = () => shown(new THREE.Color(COLORS.terrainLit).lerp(new THREE.Color(COLORS.selection), COVERAGE_WASH));
+/** The example identity a track caption names it by: `T039` in the operator's lenses, `D12·#26` under View as (`lensName`). */
+const EXAMPLE = { origin: 12, seq: 26 };
 
 /** A line swatch in layer style `s`, as the map draws it; a vertex-colored layer's in the ink `color` it takes. */
 const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on: number; gap: number } }, color = s.color): Swatch => ({ kind: 'line', color, widthPx: s.widthPx, opacity: s.opacity, dash: s.dash ?? null });
@@ -69,8 +88,14 @@ export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens): boolea
   return toggle === 'footprint' && !drawsFootprint(lens);
 }
 
-/** The legend's groups for the lens shown (design §4.11): Basemap and Picture always, Truth in Truth, View as under View as. */
+/**
+ * The legend's groups for the lens shown (design §4.11): Basemap and Picture always, Truth in Truth, View as under View as.
+ * Each row describes what that lens draws (Task 13 review m-3): under View as a track is named by its own identity, the
+ * lost square, a station alert mark, has no row (`drawsStationAlerts`), and the footprint's row says why it is off.
+ */
 export function layerGroups(ctx: LayersContext): LayerGroup[] {
+  const own = ctx.lens === 'view';
+  const named = own ? 'named by its own identity' : 'named by station number';
   const groups: LayerGroup[] = [
     {
       id: 'basemap',
@@ -79,7 +104,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         { id: 'contours', label: 'Contours', caption: 'every 50 m', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: line(ROAD_STYLE), toggle: 'roads' },
-        { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', luminance: CONTEXT_LUMINANCE }, toggle: 'context' },
+        { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', color: ringGround() }, toggle: 'context' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: line(BOUNDARY_STYLE), toggle: null },
       ],
     },
@@ -90,7 +115,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         { id: 'drone', label: 'Drone: friend air', caption: 'filled holding custody · hollow searching · a center dot idle', swatch: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' }, toggle: null },
         { id: 'handover', label: 'Handing over', caption: 'the north-west badge', swatch: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' }, toggle: null },
-        { id: 'track', label: 'Track: unknown ground vehicle', caption: 'filled when held (custody); named by station number', swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 }, toggle: null },
+        { id: 'track', label: 'Track: unknown ground vehicle', caption: `filled when held (custody); ${named}, as ${lensName(own)(EXAMPLE, 39)}`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 }, toggle: null },
         { id: 'stale', label: 'Stale track', caption: `not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S }, toggle: null },
         { id: 'attention', label: 'Needs attention', caption: `unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
         { id: 'high', label: 'High priority', caption: 'the outer frame', swatch: { kind: 'glyph', cell: trackCell({ held: true, high: true, mark: false }), ink: 0 }, toggle: null },
@@ -98,12 +123,21 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'leader', label: `Speed leader (${LEADER_S} s)`, swatch: line(TRACK_STYLES.leader, COLORS.trackFresh), toggle: null },
         { id: 'links', label: 'Pairing line (custody)', swatch: line(LINK_STYLES.custody), toggle: 'links' },
         { id: 'trails', label: 'Trail: the last 60 s', swatch: line(TRAIL_STYLE, COLORS.trackFresh), toggle: 'trails' },
-        { id: 'deadReckoned', label: 'Dead-reckoned since the last measurement', caption: 'dotted', swatch: line(DR_STYLE, COLORS.trackStale), toggle: null },
+        // Part of the trail: the trail's checkbox hides it with the rest (C13 lists trails as safe to hide; review m-1).
+        { id: 'deadReckoned', label: 'Dead-reckoned since the last measurement', caption: 'dotted; shown with the trail', swatch: line(DR_STYLE, COLORS.trackStale), toggle: null },
         { id: 'areaP1', label: 'Watch area P1 (high)', swatch: line(areaStyle(2)), toggle: null },
         { id: 'areaP2', label: 'Watch area P2 (normal)', swatch: line(areaStyle(1)), toggle: null },
         { id: 'orders', label: 'Order in progress', caption: 'dashed until at the station', swatch: line(areaStyle(1, true)), toggle: null },
-        { id: 'footprint', label: "The selected drone's footprint", swatch: line(FOOTPRINT_STYLES.outline), toggle: 'footprint' },
-        { id: 'lost', label: 'Lost track: its last measured position', caption: `until acknowledged, or for ${LOST_MARK_S} s`, swatch: { kind: 'glyph', cell: cellOf('lost'), ink: 'alert' }, toggle: null },
+        {
+          id: 'footprint',
+          label: "The selected drone's footprint",
+          ...(toggleOff('footprint', ctx.lens) ? { caption: FOOTPRINT_OFF } : {}),
+          swatch: line(FOOTPRINT_STYLES.outline),
+          toggle: 'footprint',
+        },
+        ...(drawsStationAlerts(ctx.lens)
+          ? [{ id: 'lost', label: 'Lost track: its last measured position', caption: `until acknowledged, or for ${LOST_MARK_S} s`, swatch: { kind: 'glyph', cell: cellOf('lost'), ink: 'alert' }, toggle: null } satisfies LayerRow]
+          : []),
         { id: 'station', label: 'Ground station: friend land installation', swatch: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' }, toggle: null },
       ],
     },
@@ -120,7 +154,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       ],
     });
   }
-  if (ctx.lens === 'view') groups.push({ id: 'view', title: 'View as', rows: [{ id: 'coverage', label: coverageLegend(ctx.viewDrone), swatch: { kind: 'wash' }, toggle: null }] });
+  if (ctx.lens === 'view') groups.push({ id: 'view', title: 'View as', rows: [{ id: 'coverage', label: coverageLegend(ctx.viewDrone), swatch: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() }, toggle: null }] });
   return groups;
 }
 

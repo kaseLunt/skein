@@ -7,6 +7,7 @@ import { type FrameCache, MAX_VEHICLES, frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { findTrack } from './linkSegments';
 import { COLORS, DIM } from './palette';
+import { sceneStats } from './sceneStats';
 import { LIFT_M } from './Tracks';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
@@ -94,6 +95,7 @@ export function TruthLens() {
     }
     showWideLines(res.full, n.full, state.size.width, state.size.height);
     showWideLines(res.dim, n.dim, state.size.width, state.size.height);
+    sceneStats.errorLineSegments = res.full.geometry.instanceCount + res.dim.geometry.instanceCount;
   });
 
   return (

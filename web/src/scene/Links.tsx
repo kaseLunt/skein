@@ -82,7 +82,7 @@ export function Links() {
       }
       showWideLines(s.custody, s.counts.custody, width, height);
       showWideLines(s.handover, s.counts.handover, width, height);
-      drawn += s.counts.custody + s.counts.handover;
+      drawn += s.custody.geometry.instanceCount + s.handover.geometry.instanceCount;
     }
     sceneStats.linkSegments = drawn;
   });

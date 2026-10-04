@@ -4,7 +4,7 @@ import { flyTo } from '../scene/CameraRig';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
 import { sameSelection, selectionKey } from '../state/selection';
-import { type Selection, type SkeinState, useStore } from '../state/store';
+import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
 import { SearchIcon } from './icons';
@@ -23,10 +23,15 @@ export function railButtonOf(p: SlotPanel): string {
   return `.tool-rail button[data-panel="${p}"]`;
 }
 /**
- * What each list's search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
- * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
+ * What each list's search finds, in the forms the lens writes (`rowMatches`): a station number, or an identity as the card's
+ * Origin fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's
+ * name. Under View as tracks are named by identity alone, and no station number shows (the Lenses constraint; Task 13
+ * review I-2): the placeholder offers the identity's form only. Pure.
  */
-const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };
+export function placeholderOf(panel: ListPanel, lens: Lens): string {
+  if (panel === 'tracks') return lens === 'view' ? 'D12·#26' : 'T039 or D12·#26';
+  return panel === 'drones' ? 'D12' : 'Name';
+}
 /** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
 const LENS_WAIT_FRAMES = 60;
 /** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
@@ -253,7 +258,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
           data-testid="list-search"
           aria-label={`Search ${title.toLowerCase()}`}
           aria-controls="list-body"
-          placeholder={PLACEHOLDERS[panel]}
+          placeholder={placeholderOf(panel, lens)}
           autoComplete="off"
           spellCheck={false}
           value={query}

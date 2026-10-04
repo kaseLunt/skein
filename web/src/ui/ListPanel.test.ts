@@ -1,9 +1,15 @@
 import { describe, expect, test } from 'vitest';
 import type { Frame } from '../transport/frame';
-import { countText, frameShows, selectedKeyOf } from './ListPanel';
+import { countText, frameShows, placeholderOf, selectedKeyOf } from './ListPanel';
 import type { ListRow } from './lists';
 
 const at = (tick: number) => ({ tick }) as Frame;
+
+test("the search's placeholder writes the forms the lens names things by: a station number never under View as (Task 13 review I-2; the Lenses constraint)", () => {
+  expect([placeholderOf('tracks', 'picture'), placeholderOf('tracks', 'truth')]).toEqual(['T039 or D12·#26', 'T039 or D12·#26']);
+  expect(placeholderOf('tracks', 'view')).toBe('D12·#26');
+  for (const lens of ['picture', 'truth', 'view'] as const) expect([placeholderOf('drones', lens), placeholderOf('areas', lens)]).toEqual(['D12', 'Name']);
+});
 
 describe('the list after a seek or a jump (final review m-2)', () => {
   test("reads its rows again once the display frame shows what the store shows: its lens, the drone it views, the latest frame's tick", () => {

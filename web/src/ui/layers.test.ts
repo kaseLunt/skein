@@ -15,12 +15,13 @@ import { FRESH_S } from '../scene/trackState';
 import { DR_STYLE, TRAIL_STYLE } from '../scene/Trails';
 import { LEADER_S, TRACK_STYLES } from '../scene/Tracks';
 import { ERROR_LINE_STYLE } from '../scene/TruthLens';
+import { COVERAGE_WASH } from '../scene/terrainMaterial';
 import { LOST_MARK_S, ON_DELAY_S } from './alerts';
 import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
 import { ghostLabel } from './labels';
-import { GLOSSARY, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { FOOTPRINT_OFF, GLOSSARY, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { coverageLegend } from './LensSwitch';
 import { mgrs } from './mgrs';
@@ -28,6 +29,16 @@ import { NIS_95 } from './nis';
 import { priorityLabel } from './priority';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { numberName, ownName } from './trackNames';
+
+/** An sRGB channel (0–255) as linear light, and back, rounded to 8 bits: the shaders mix in linear light, the screen shows sRGB. */
+const lin = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+const srgb = (l: number) => Math.round(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055));
+const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const toHex = (rgb: number[]) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+/** The context ring's lit ground (its shader: the tile's hillshade times `CONTEXT_LUMINANCE`, in linear light). */
+const ringGround = () => toHex(hex(COLORS.terrainLit).map((v) => srgb(CONTEXT_LUMINANCE * lin(v))));
+/** The lit ground under View as's freshest wash (the terrain shader: `mix(color, uWash, uWashAlpha)`, in linear light). */
+const washedGround = () => toHex(hex(COLORS.terrainLit).map((v, i) => srgb(lin(v) + COVERAGE_WASH * (lin(hex(COLORS.selection)[i]) - lin(v)))));
 
 const rows = (lens: 'picture' | 'truth' | 'view') => new Map(layerGroups({ lens, viewDrone: 6 }).flatMap((g) => g.rows).map((r) => [r.id, r]));
 /** A line swatch from a layer's own style, as the map draws it: its color (or the ink a vertex-colored layer takes), width, opacity and dash. */
@@ -40,7 +51,9 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     contours: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null },
     // The roads at the opacity their layer draws (`ROAD_STYLE`, 70 %), the boundary as its layer draws it.
     roads: line(ROAD_STYLE),
-    context: { kind: 'ground', luminance: CONTEXT_LUMINANCE },
+    // The ground and the wash as the shaders draw them (Task 13 review m-2): the ring's lit ground at half its linear
+    // luminance; the lit ground beside it washed toward white by `COVERAGE_WASH`.
+    context: { kind: 'ground', color: ringGround() },
     boundary: line(BOUNDARY_STYLE),
     drone: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' },
     handover: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' },
@@ -67,10 +80,12 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     ghost: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' },
     untracked: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' },
     errorLines: line(ERROR_LINE_STYLE),
-    coverage: { kind: 'wash' },
+    coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
   };
   expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
-  // Spelled out where a value matters: the dotted tail, and the dashed order.
+  // Spelled out where a value matters: the ring's ground and the wash as the map draws them (its pixels measured (38, 46, 54)
+  // and (71, 79, 88) by the review), the dotted tail, and the dashed order.
+  expect([ringGround(), washedGround()]).toEqual(['#262e36', '#474f58']);
   expect(all.get('deadReckoned')!.swatch).toEqual({ kind: 'line', color: COLORS.trackStale, widthPx: LINE_PX.deadReckoned, opacity: 1, dash: { on: 1.5, gap: 3 } });
   expect(all.get('orders')!.swatch).toMatchObject({ widthPx: LINE_PX.areaOutline, dash: PENDING_DASH_PX });
 });
@@ -138,8 +153,9 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect(toggled.sort()).toEqual(['context', 'contours', 'errorLines', 'footprint', 'links', 'roads', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
-  // What the operator must always see: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas
-  // and the orders, and the dead-reckoned tail, a trail's honest age.
+  // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
+  // the orders, which the operator always sees; and the dead-reckoned tail, part of the trail, which the trail's checkbox
+  // hides with it (its row says so, Task 13 review m-1; C13 lists trails as safe to hide).
   const fixed = ['drone', 'handover', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
   expect(fixed.filter((id) => rows('truth').get(id)!.toggle !== null)).toEqual([]);
   expect(rows('view').get('coverage')!.toggle).toBeNull();
@@ -159,11 +175,11 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   const r = rows('truth');
   const named = (id: string) => [r.get(id)!.label, r.get(id)!.caption ?? null];
   expect(named('drone')[0]).toBe('Drone: friend air');
-  expect(named('track')).toEqual(['Track: unknown ground vehicle', 'filled when held (custody); named by station number']);
+  expect(named('track')).toEqual(['Track: unknown ground vehicle', 'filled when held (custody); named by station number, as T039']);
   expect(named('ellipse')[0]).toBe('Area of uncertainty (2σ)');
   expect(named('leader')[0]).toBe(`Speed leader (${LEADER_S} s)`);
   expect(named('links')[0]).toBe('Pairing line (custody)');
-  expect(named('deadReckoned')).toEqual(['Dead-reckoned since the last measurement', 'dotted']);
+  expect(named('deadReckoned')).toEqual(['Dead-reckoned since the last measurement', 'dotted; shown with the trail']);
   expect(named('lost')).toEqual(['Lost track: its last measured position', `until acknowledged, or for ${LOST_MARK_S} s`]);
   expect(named('station')[0]).toBe('Ground station: friend land installation');
   // The identities named are the SIDCs' own: friend (3) for the drone and the station, unknown (1) for the track.
@@ -177,19 +193,34 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
 });
 
-test('the Picture group ends with the simulation note (OD23), the Basemap group with the sources; View as repeats its coverage legend; no station number in any row (the Lenses constraint)', () => {
+test('the Picture group ends with the simulation note, the Basemap group with the sources; View as repeats its coverage legend; no internal decision number on screen (Task 13 review m-4)', () => {
   for (const lens of ['picture', 'truth', 'view'] as const) {
     const groups = layerGroups({ lens, viewDrone: 6 });
     expect(groups.find((g) => g.id === 'basemap')!.foot).toBe(SOURCES);
     expect(groups.find((g) => g.id === 'picture')!.foot).toBe(SIMULATED);
-    // The legend's own words name no track by number: under View as none may show (its glossary's fixed example aside).
-    expect(JSON.stringify(groups)).not.toMatch(/\bT\d{3}\b/);
+    // The project's decision numbers (OD23) stay in the code's comments: they mean nothing on a C2 display.
+    expect(JSON.stringify([groups, GLOSSARY])).not.toMatch(/\bOD\d+\b/);
   }
   expect(SOURCES).toBe('Elevation USGS 3DEP · Roads US Census TIGER/Line');
-  expect(SIMULATED).toMatch(/simulation context \(2525D context 2, in each SIDC\).*no S is drawn on each symbol \(OD23\)/);
+  expect(SIMULATED).toBe('Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.');
   // Every SIDC is in simulation context, as the note says.
   expect(Object.values(SIDC).every((s) => s[2] === '2')).toBe(true);
   expect(rows('view').get('coverage')!.label).toBe(coverageLegend(6));
+});
+
+test("under View as the Picture group describes what that lens draws (Task 13 review m-3; the Lenses constraint): tracks named by their own identity, no lost square, the footprint's reason in words", () => {
+  const [picture, truth, view] = [rows('picture'), rows('truth'), rows('view')];
+  // Named as the lens names a track (`lensName`): by station number in the operator's lenses, by identity under View as.
+  expect(view.get('track')!.caption).toBe("filled when held (custody); named by its own identity, as D12·#26");
+  expect([picture.get('track')!.caption, truth.get('track')!.caption]).toEqual(Array(2).fill('filled when held (custody); named by station number, as T039'));
+  // The lost square is the station's alert mark, never drawn from a View-as frame (`drawsStationAlerts`).
+  expect([picture.has('lost'), truth.has('lost'), view.has('lost')]).toEqual([true, true, false]);
+  // The footprint's checkbox is off under View as, and its row says why in words a keyboard reaches (m-5).
+  expect(view.get('footprint')!.caption).toBe(FOOTPRINT_OFF);
+  expect([picture.get('footprint')!.caption, truth.get('footprint')!.caption]).toEqual([undefined, undefined]);
+  expect(FOOTPRINT_OFF).toMatch(/^Not drawn under View as/);
+  // No row, caption or foot names a track by number under View as: only the glossary's fixed example may (its own selector).
+  expect(JSON.stringify(layerGroups({ lens: 'view', viewDrone: 6 }))).not.toMatch(/\bT\d{3}\b/);
 });
 
 test('the glossary defines every abbreviation and code the view shows (1472H §5.17.14.2.7)', () => {
@@ -229,9 +260,9 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   glyph('track', trackInk(0));
   glyph('lost', 'alert');
   expect([trackInk(FRESH_S), trackInk(0)]).toEqual([COLORS.trackStale, COLORS.trackFresh]);
-  // The context ground at its luminance; the wash as the unlit ground beside the lit, from the map's terrain colors.
-  expect(draw(r.get('context')!.swatch)).toContain(`brightness(${CONTEXT_LUMINANCE})`);
-  expect(draw(rows('view').get('coverage')!.swatch)).toMatch(/swatch wash/);
+  // The context ground and the wash in the colors the shaders give them: one ground, and the lit ground beside it washed.
+  expect(draw(r.get('context')!.swatch)).toBe(`<span class="swatch ground" style="background:${ringGround()}" aria-hidden="true"></span>`);
+  expect(draw(rows('view').get('coverage')!.swatch)).toBe(`<span class="swatch wash" style="background:linear-gradient(90deg, ${COLORS.terrainLit} 50%, ${washedGround()} 50%)" aria-hidden="true"></span>`);
 });
 
 test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines and both trail layers", () => {

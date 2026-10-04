@@ -1,7 +1,6 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
-import { COLORS } from '../scene/palette';
 import { useStore } from '../state/store';
-import { GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
+import { FOOTPRINT_OFF, GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
 import { TITLES } from './ListPanel';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 
@@ -33,18 +32,19 @@ export function SwatchView({ s }: { s: Swatch }) {
         />
       </svg>
     );
-  // The ground and the wash from the map's own terrain colors (`COLORS`; `:root` holds no terrain token): the context ground
-  // at its luminance, the View-as wash as the lit ground beside the unlit, the lighter half where the drone's coverage is.
-  if (s.kind === 'ground') return <span className="swatch ground" style={{ background: COLORS.terrainLit, filter: `brightness(${s.luminance})` }} aria-hidden="true" />;
-  return <span className="swatch wash" style={{ background: `linear-gradient(90deg, ${COLORS.terrainBase} 50%, ${COLORS.terrainLit} 50%)` }} aria-hidden="true" />;
+  // The ground and the wash in the colors the terrain's shaders give them (`layerGroups`; `:root` holds no terrain token): the
+  // context ring's lit ground; the lit ground beside the same ground under View as's freshest wash, the lighter half.
+  if (s.kind === 'ground') return <span className="swatch ground" style={{ background: s.color }} aria-hidden="true" />;
+  return <span className="swatch wash" style={{ background: `linear-gradient(90deg, ${s.ground} 50%, ${s.washed} 50%)` }} aria-hidden="true" />;
 }
 
 /**
  * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. The
  * footprint's follows the card's Footprint control (SYNC B7 (2)) by the map's rule (`toggleOff`): under View as, where no
- * footprint is drawn, it is `aria-disabled`, keeps the focus, says why, and a press changes nothing.
+ * footprint is drawn, it is `aria-disabled`, keeps the focus, and a press changes nothing; its row's caption says why on
+ * screen, and is its description (`describedBy`), so a keyboard and a screen reader get the reason, not a pointer alone.
  */
-function RowToggle({ label, toggle }: { label: string; toggle: LayerToggle | 'footprint' }) {
+function RowToggle({ label, toggle, describedBy }: { label: string; toggle: LayerToggle | 'footprint'; describedBy: string }) {
   const lens = useStore((s) => s.lens);
   const shown = useStore((s) => (toggle === 'footprint' ? s.showFootprint : s.layers[toggle]));
   const off = toggleOff(toggle, lens);
@@ -54,7 +54,8 @@ function RowToggle({ label, toggle }: { label: string; toggle: LayerToggle | 'fo
       aria-label={showName(label)}
       checked={shown}
       aria-disabled={off || undefined}
-      title={off ? 'Not drawn under View as: the stage shows the drone’s own coverage' : undefined}
+      aria-describedby={off ? describedBy : undefined}
+      title={off ? FOOTPRINT_OFF : undefined}
       onChange={() => {
         const s = useStore.getState();
         if (toggle !== 'footprint') s.toggleLayer(toggle);
@@ -119,9 +120,13 @@ export function LayersPanel() {
                   <SwatchView s={r.swatch} />
                   <span className="layer-text">
                     <span className="layer-label">{r.label}</span>
-                    {r.caption && <span className="layer-caption">{r.caption}</span>}
+                    {r.caption && (
+                      <span className="layer-caption" id={`layer-caption-${r.id}`}>
+                        {r.caption}
+                      </span>
+                    )}
                   </span>
-                  {r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} />}
+                  {r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} describedBy={`layer-caption-${r.id}`} />}
                 </li>
               ))}
             </ul>

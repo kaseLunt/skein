@@ -5,6 +5,7 @@ import type { SessionInfo } from '../transport/types';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { COLORS } from './palette';
+import { sceneStats } from './sceneStats';
 import { type WideLineStyle, disposeWideLines, showWideLines, staticWideLines } from './wideLines';
 
 /** Roads float this far above the terrain under them, m, clear of the coarser rendered mesh. */
@@ -38,6 +39,9 @@ function roadSegments(session: SessionInfo): Float32Array {
 export function Roads({ session }: { session: SessionInfo }) {
   const lines = useMemo(() => staticWideLines(roadSegments(session), ROAD_STYLE), [session]);
   useEffect(() => () => disposeWideLines(lines), [lines]);
-  useFrame((state) => showWideLines(lines, useStore.getState().layers.roads ? lines.capacity : 0, state.size.width, state.size.height));
+  useFrame((state) => {
+    showWideLines(lines, useStore.getState().layers.roads ? lines.capacity : 0, state.size.width, state.size.height);
+    sceneStats.roadSegments = lines.geometry.instanceCount;
+  });
   return <primitive object={lines.line} />;
 }
