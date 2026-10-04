@@ -19,10 +19,10 @@ Every milestone plan is checked against the sentence and the five moments (owner
 2026-09-28).
 
 Status: **M1 Custody closed. Its exit criteria are met except two: the laptop's §8.2 rows (not
-measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is in progress (M1.5a
-and M1.5b done, M1.5c next), then M2 Contested, whose M2a engine part is done.** M2a's engine part
-(2026-10-01): keep-station custody, the radio channel, partitions and the station's contact
-knowledge. Its UI part follows M1.5c.
+measured, OD5) and the five-second test (a partial pass). M1.5 C2 Frame is in progress (M1.5a,
+M1.5b and M1.5c done, M1.5d next), then M2 Contested, whose M2a engine part is done.** M2a's engine
+part (2026-10-01): keep-station custody, the radio channel, partitions and the station's contact
+knowledge. Its UI part follows M1.5.
 
 Links:
 - [System design](specs/2026-09-24-skein-design.md)
@@ -38,7 +38,9 @@ Links:
 - M1.5: [design](specs/2026-09-29-m1-5-c2-frame-design.md) ·
   [build notes](specs/2026-09-29-m1-5-c2-frame-build-notes.md) ·
   M1.5a: [plan](plans/2026-09-29-m1-5a-canvas-and-chrome.md) · [release note](releases/m1-5a.md) ·
-  M1.5b: [plan](plans/2026-09-30-m1-5b-lists-and-cards.md) · [release note](releases/m1-5b.md)
+  M1.5b: [plan](plans/2026-09-30-m1-5b-lists-and-cards.md) · [release note](releases/m1-5b.md) ·
+  M1.5c: [plan](plans/2026-10-01-m1-5c-alerts-orders-and-legend.md) · [release note](releases/m1-5c.md) ·
+  [study note, M1.5c's sections](study/m1-5-c2-frame.md)
 - M2: [spec](specs/2026-09-28-m2-contested-design.md)
 - M2a, engine part: [plan](plans/2026-09-30-m2a-radio-engine.md) ·
   [release note](releases/m2a-radio-engine.md) · [study note](study/m2a-radio.md)
@@ -51,7 +53,7 @@ when the previous one is nearly done; this table keeps all of them in view until
 |---|---|---|---|---|
 | M0 | Foundations | Real terrain, 50 drones and 12 vehicles from the Rust engine in the browser; native and WASM produce identical results | Complete | — |
 | M1 | Custody | Search, detect and hold moving vehicles; uncertainty ellipses; anticipatory handoff before ridges; operator picture vs truth | Closed 2026-09-29: exit criteria met except the laptop's §8.2 rows (not measured, OD5) and the five-second test (a partial pass). See the [M1 release note](releases/m1.md) | M0: autonomy trait and `LocalView`, terrain line of sight, public road graph, heartbeat-built fleet picture |
-| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | In progress: M1.5a and M1.5b done ([M1.5b release note](releases/m1-5b.md)); M1.5c next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
+| M1.5 | C2 Frame | A professional C2 console. A full-bleed map on real terrain, with the exercise boundary and context terrain; a list rail; a card inspector; an alerts queue; an orders log; a Layers panel that is also the legend. Banner, `T+` clock, track trails, greyscale imagery ([design](specs/2026-09-29-m1-5-c2-frame-design.md)) | In progress: M1.5a, M1.5b and M1.5c done ([M1.5c release note](releases/m1-5c.md)); M1.5d next | M1c: screen-space symbols, the label solver, lenses, palette tokens. M1d: preview-then-settle seeks, the look-ahead, the in-page probe, axe, the neutral control accent |
 | M2 | Contested | RF mesh with terrain blocking and jamming; partitions; relays form, including a tethered relay mast over the ground station; tracks age; operator orders pend. Its UI builds into the M1.5 frame | M2a engine part done; the UI parts follow M1.5 (OD14). See the [M2a engine release note](releases/m2a-radio-engine.md) | M0: all information travels as messages through a swappable channel; the ground station is a node; line-of-sight cost measured. M1c: operator intent is a versioned message the station broadcasts whole; position-matched custody links and events. M1.5: the frame's reserved slots for Mesh, Comms and exercise control |
 | M3 | Command | Operator draws intent, sets the autonomy dial and answers escalations; guided opening; share links | — (after M2) | M0: typed, tick-stamped, replayable operator inputs; exact seek; timeline branch rule. M1c: engine-validated inputs (`checkInput`), the draw tool, the timeline's branch notice. M1.5: escalation cards and order chips placed in the frame |
 | M4 | Attrition | A realistic unarmed fleet — quadcopters, nano multirotors, hand-launched and catapult-launched fixed-wing, VTOL hybrids and small helicopters (spec §5.3) — with drone loss, GPS-denied drift, scouts vs relays, energy and return, allocation repair | — (narrowing to 2–3 airframe classes: decided at M4 planning) | M0: navigation state separate from truth; per-scenario drone parameters; clearance metric; `DroneBrain` enum for per-type policies. M1c: symbol frames built by affiliation; the drone query reports the navigation solution |
@@ -71,6 +73,50 @@ Open:
   planning (2026-09-28).
 - **First public URL:** at M7, with the application-ready release (owner decision, 2026-09-27;
   no showing before M7, OD6).
+
+Decided during M1.5c and the planning of M2a's UI part and M1.5d (2026-10-01 to 2026-10-03; details
+in the [M1.5c release note](releases/m1-5c.md) and the plans):
+- ~~Truth's unheard drones~~ — OD27: in Truth a drone the station has not heard is drawn as a ghost at
+  its true position, with an error line to its held symbol (the M2a UI part's U1).
+- ~~Drones never heard~~ — OD28: a drone the station has never heard is a `NO REPORT` row in the
+  Drones list's Out of contact group, in its identity hue with the no-contact badge, with no position
+  to fly to and a card of roster facts only (U2; it overrode the draft's choice).
+- ~~Cut links~~ — OD29: cut links are drawn only at the selected drone, with a count in the lens bar
+  (U7).
+- ~~The contested scene's cold visitor~~ — OD30: the cold-visitor run on OD26's contested scene
+  happens at the M2a UI part's close-out.
+- ~~The bundle~~ — OD31: the 404,732 B ceiling stays through M1.5 (if it tightens, code only the
+  test hooks reach leaves the main chunk first); from M3 each milestone budgets what the first screen
+  needs, the rest loaded lazily, gated on the laptop's time to interactive once measured.
+- ~~Scale~~ — OD32: the 3 ms tick stays the gate on the 50-drone demo scenarios; 200 and 500 drones
+  stay reported, not gated (spec §8.2); M4 makes the exact, digest-preserving optimization.
+- ~~Keep-out zones~~ — OD33: in M3, as convex polygons; routes are recomputed when a zone changes,
+  and autonomy never enters one.
+- ~~The public release~~ — OD34: the repository goes public at M7; vendor names leave the documents
+  and the one code comment then, beside the README; commit messages stay, so cited hashes stay
+  valid; no new vendor name is written meanwhile.
+- ~~The reference laptop~~ — OD35: spec §8.2's reference laptop is a mid-to-high-end 2026 laptop;
+  the budgets still gate on the desktop, and the laptop's rows stay reported (OD5).
+- ~~Independence~~ — OD36: an independent evaluator, written by a different model family from the
+  spec text alone, checks the engine's reported metrics; provenance hooks go into M2's slices, a
+  provenance auditor and a tamper demonstration into M5, the "Why?" chain into M7; and every review
+  mutation-checks its task's key claims.
+- ~~M2b's interference model~~ — OD37: the owner implements M2b's interference model.
+- ~~Far Valleys~~ — OD38: design F3, a six-drone team alone in a far valley that only the raised
+  mast reaches.
+- ~~The metric definitions~~ — OD39: settled after the independent comparison: a custodian is the
+  slot holder; NEES samples every vehicle with an associated operator track; a drone's contact age
+  counts from its report's sent tick; position error spans every associated pair, fresh and stale
+  shown apart.
+- ~~The pace~~ — OD40: about ten mutants a review, aimed at the task's riskiest rules; the full smoke
+  suite and the readability sweep once a task, at its last step; the next task built in a worktree
+  while the current one is reviewed; a docs-only task checked by the controller.
+- ~~M1.5d's decisions~~ — OD41: the 2022 NAIP imagery committed, public domain and credited, its
+  tone set in the shader; an MGRS grid, off by default; text figures at 1 Hz, queries at 2 Hz; the
+  pan clamp kept; the 10 s countdown on a far seek routed to M3; no display dwell in M1.5, with the
+  Truth lens bar's count rate-limited; the laptop probe if convenient; a basemap brightness control
+  at M7; the imagery service's addresses treated as data; the footprint's lines premixed over lit
+  terrain.
 
 Decided during M2a's engine part and M1.5b (2026-09-30 and 2026-10-01; details in the
 [M2a engine release note](releases/m2a-radio-engine.md) and the [M1.5b release note](releases/m1-5b.md)):
@@ -186,8 +232,8 @@ Four slices (design §8), in the order that changes the first screenshot most:
 2. **M1.5b Lists and cards** (done, [release note](releases/m1-5b.md)): station track numbers and
    trail history (the one engine change), the list rail, the card, trails, the footprint and event
    jumps.
-3. **M1.5c Alerts, orders and legend:** the display events, alerts, orders, Layers, slot maps for
-   every symbol, Truth salience, the lanes.
+3. **M1.5c Alerts, orders and legend** (done, [release note](releases/m1-5c.md)): the display events,
+   alerts, orders, Layers, slot maps for every symbol, Truth salience, the lanes.
 4. **M1.5d Imagery and close:** NAIP, the grid, the budgets, the readability re-audit, the cold
    visitor, the design review, the notes: M1.5d's release note and the M1.5 study note
    (`docs/study/m1-5-c2-frame.md`).
