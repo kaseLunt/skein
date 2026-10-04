@@ -163,8 +163,10 @@ every entry, its count and its toast (design §5).
 - A seek, a seek's preview, a branch or a restore never toasts.
 - Drops whose onsets lie within 5 s of each other share one toast.
 
-**The track's attention mark** (F44) shows at once while the track is unheld (as in M1) or stale, and
-while its custody entry is open: short of its slots for 10 s (`scene/trackState.ts`'s `needsMark`).
+**The track's attention mark** (F44) shows at once while the track is unheld (as in M1), while it is
+stale, and while its custody entry is open: short of its slots for 10 s (`scene/trackState.ts`'s
+`needsMark`). A stale track's mark therefore comes from its age at 10 s, with its stale ink and dotted
+tail, 10 s before its stale entry opens; no open stale entry is needed for it.
 
 ### 3.3 The alert count (reported at M1.5c)
 
@@ -192,9 +194,27 @@ window above 10. The patrol worlds are measured and reported apart (§11). On ev
 the harness also checks that the transition events agree with the frame's layers.
 - The first run (`0dc4e43`) found staleness, then without an on-delay, carrying three custody worlds
   past both lines: Valley Watch 2.375 per 10 minutes with a window of 11, Valley Watch (radio) 2.525
-  with 14, Cut Off 4.417 with 11. Staleness took custody's 10 s on-delay (§3.2).
-- TODO(rates): the committed figures for the custody worlds, and the queue at T+05:10 (Valley Watch
-  seed 1, tick 3,100, `queueAt0510`), from `c-alerts.json` once Task 14's fix round commits it.
+  with 14, Cut Off 4.417 with 11. Stale spells are short, so staleness took custody's 10 s on-delay
+  and its reopen rule, one rule for both (`alerts.ts`'s `arise`, `e8da7be`; §3.2). That supersedes
+  the M1.5c plan's C6, under which a stale entry opened at the `TrackStale` itself.
+- With it, every custody world is inside both lines (`docs/perf/m1-5/c-alerts.json`, `0fc3197`;
+  seeds 1–20 at full length):
+
+  | World | Annunciated over 20 runs | Per 10 minutes | Busiest 10-minute window |
+  |---|---|---|---|
+  | Valley Watch | 17 | 0.425 | 4 |
+  | Valley Watch (radio) | 23 | 0.575 | 6 |
+  | Cut Off | 38 | 1.583 | 5 |
+  | Ridge Handoff | 0 | 0 | 0 |
+  | Crossing | 0 | 0 | 0 |
+
+- For seed 1 every revisit trigger above is false, and on every tick of every run the events agree
+  with the frames (the file's `revisit` and `mismatches`).
+- The patrol worlds, reported and not gated (§11): Valley Watch (M0) 13.375 per 10 minutes with a
+  busiest window of 28, Test Ridges 8.6 with 15, Straight Road 2.25 with 10.
+- At T+05:10 of Valley Watch seed 1 (tick 3,100, the five-second test's scene, nothing acknowledged)
+  the queue holds nothing: `{"counted":0,"worst":null,"nothingFlagged":true,"active":[]}`
+  (`queueAt0510`). The bell reads "Alerts: nothing flagged" (`Hud.tsx`).
 
 ## 4. What each piece reads
 
@@ -233,7 +253,7 @@ These are plan-level details the design spec no longer spells out. The plan keep
 | Lists | The selected row scrolls into view when the selection changes on the map |
 | Panels | A 40 px header (the uppercase 12 px title and count, actions at right), an optional 32 px search, the body, and a sticky footer for actions |
 | Type | Line heights of 16, 18, 20 and 24 px for the 12, 13, 15 and 20 px sizes |
-| Alerts | Two sections, *Active* (newest first) and *Earlier*. A row: severity icon · `T+05:10` · the name · the message · Go to · acknowledge. A condition that returns within 30 s reopens its entry and counts it (`×3`). The messages: "lost: no measurement for 30 s; last measured at 11S QA …"; "unheld for 0:12"; "held by 1 of 2 for 0:10"; "not measured for 10 s"; "terrain clearance guard intervened"; "dropped: likely duplicate of T039, 40 m away" |
+| Alerts | Two sections, *Active* (newest first) and *Earlier*. A row: severity icon · `T+05:10` · the name · the message · Go to · acknowledge. A condition that returns within 30 s reopens its entry and counts it (`×3`). The messages: "lost: no measurement for 30 s; last measured at 11S QA …"; "unheld for 0:12"; "held by 1 of 2 for 0:10"; "not measured for 0:20" (as a stale entry opens: 10 s to stale, then the 10 s on-delay); "terrain clearance guard intervened"; "dropped: likely duplicate of T039, 40 m away" |
 | Red toast | `role="alert"`; it closes after 8 s, on Go to, or on acknowledgment |
 | Lost mark | A click opens a small card: the last measured position and its time, the last custodian, and the drop's time. *As built (M1.5c):* the card is the mark's entry in the Alerts panel (C7, §3.2) |
 | Orders | Orders after the playhead appear muted, marked "ahead". A branch discards the orders after it and says so in the notice line. Go to a watch area frames the area |
@@ -519,9 +539,12 @@ turn-taking.
   digest, is M2d's, with identity, merges and renames.
 - **The patrol worlds flood the queue.** A patrol fleet takes no custody, yet the engine asks custody
   of every track it confirms, so each track opens an Unheld entry 10 s after it enters and holds it
-  until its number ends. The queue reports that demand truthfully, past ISA-18.2's lines
-  (`c-alerts.json`'s `reported`). The fix, custody demand from tasking (an untasked fleet asks none),
-  is M3's. The app opens Valley Watch, a custody world; the patrol worlds open by URL only.
+  until its number ends. The queue reports that demand truthfully (`c-alerts.json`'s `reported`,
+  §3.3). Valley Watch (M0) and Test Ridges exceed both of ISA-18.2's lines, with means of 13.375 and
+  8.6 per 10 minutes and busiest windows of 28 and 15. Straight Road exceeds the mean line only: 2.25
+  per 10 minutes, with a busiest window of 10, at the flood line but not over it. The fix, custody demand
+  from tasking (an untasked fleet asks none), is M3's. The app opens Valley Watch, a custody world; the
+  patrol worlds open by URL only.
 - **Custody flaps.** A spell below a track's slots often lasts a tick or a few: in Valley Watch seed 1,
   T009 is unheld for one tick, from 3,306 to 3,307, and all 29 of that run's custody spells end inside
   the on-delay (`web/src/ui/fixtures/alert-logs.json`, `alerts.test.ts`). The on-delay keeps them out
