@@ -36,8 +36,9 @@ interface Badge {
 }
 
 /**
- * The one badge reading the bell and the rail share (Task 7 review m-12), sampled at `FIGURE_HZ` while either shows, and
- * read again at once on an acknowledgment or a seek that lands, so the badge never lags the clock after a paused jump (#13).
+ * The one badge reading the bell, the rail and the Alerts panel's head share (Task 7 review m-12; final review m-2), sampled
+ * at `FIGURE_HZ` while any shows, and read again at once on an acknowledgment or a seek that lands, so the badge never lags
+ * the clock after a paused jump (#13).
  * Each reading also says a new Attention entry to assistive technology (`attentionNote`), only when the run played into it:
  * never across a landing, which raises nothing (Review Focus 1).
  */
@@ -87,9 +88,9 @@ function subscribeBadge(listener: () => void): () => void {
 
 /**
  * The bell's and the rail's badge (design §4.3, §4.9; ruling 6): the counted entries and the worst level among them, the
- * worst unacknowledged; one reading for both, so the two never disagree, at any instant. It carries no name, so no lens
- * changes it. `seeks` is the landings counted when it was read, in the same read: the bell tells a count that rose as the run
- * played from one a seek brought (`Hud`'s `Bell`).
+ * worst unacknowledged; one reading for both and the Alerts panel's head count, so none disagree, at any instant. It
+ * carries no name, so no lens changes it. `seeks` is the landings counted when it was read, in the same read: the bell
+ * tells a count that rose as the run played from one a seek brought (`Hud`'s `Bell`).
  */
 export function useAlertBadge(): Badge {
   return useSyncExternalStore(subscribeBadge, () => badge.value);
@@ -134,6 +135,9 @@ export function AlertsPanel() {
   // seek that lands; else at `FIGURE_HZ`.
   const sample = useSampled(readPanel, FIGURE_HZ, sameJson, `${acks}:${lens}:${seeks}`);
   const view = sample.view;
+  // The head's count is the bell's and the rail's one reading (`useAlertBadge`), not this panel's own sample: two 2 Hz
+  // timers out of phase would let it and the bell differ for up to a sample while playing (final review m-2).
+  const bellReading = useAlertBadge();
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);
   // The rows at the last reading, and the landings counted then: a row new since, with no landing between, pulses once
@@ -219,9 +223,9 @@ export function AlertsPanel() {
         <h2 ref={head} tabIndex={-1}>
           Alerts
         </h2>
-        {/* What the bell and the rail count, named apart from the Active section's rows (Task 7 review m-11). */}
+        {/* What the bell and the rail count, their one reading, named apart from the Active section's rows (Task 7 review m-11). */}
         <span title="Unacknowledged">
-          <span data-testid="alerts-count">{view.count}</span>
+          <span data-testid="alerts-count">{bellReading.count}</span>
           <span className="visually-hidden"> unacknowledged</span>
         </span>
       </div>

@@ -1009,6 +1009,30 @@ describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
     useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 10 }) });
     expect([seq !== undefined, useStore.getState().alertToast?.seq, useStore.getState().alertToast?.entries.length]).toEqual([true, seq, 1]);
   });
+
+  test('a branch takes from the red toast the losses after it, by the acknowledgments’ rule: its Acknowledge stores nothing past the branch, and the same loss in the new future arrives unacknowledged (final review m-1; notes §3.2)', () => {
+    onTestFinished(() => useStore.setState({ horizon: 0, jumpNote: null }));
+    const drop: SimEvent = { tick: 2604, kind: { TrackDropped: { track: { origin: 9, seq: 4 }, number: 4, last_measured: { e: 1270, n: 645, tick: 2400 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], horizon: 3000, curr: frameAt(2590, { preview: false }) });
+    onTestFinished(watchAlertToasts());
+    useStore.setState({ curr: frameAt(2610, { preview: false, ticksStepped: 20 }) });
+    const shown = useStore.getState().alertToast;
+    expect(shown?.entries.map((x) => x.ackKey)).toEqual(['lost:4:2604@2604']);
+    // A branch at the loss's own tick keeps it, the same event in every future (as one past it does: an input sent as the
+    // run plays branches at the tick shown): the toast stays itself, drawing nothing.
+    applyBranch([drop], 2604);
+    expect(useStore.getState().alertToast).toBe(shown);
+    // Sought back within its 8 s, an input sent there: the worker branches at 2,000, before the loss.
+    useStore.setState({ curr: frameAt(2000, { preview: false, ticksStepped: 0 }) });
+    applyBranch([], 2000);
+    // What the toast's Acknowledge does (`AlertToast`), on whatever toast is up: nothing, since the branch took its loss.
+    for (const x of useStore.getState().alertToast?.entries ?? []) useStore.getState().ackAlert(x.ackKey);
+    expect([useStore.getState().alertToast, [...useStore.getState().acks]]).toEqual([null, []]);
+    // The new future loses the same number at the same tick, under the old key: played across, it raises its own toast.
+    useStore.setState({ events: [drop] });
+    useStore.setState({ curr: frameAt(2610, { preview: false, ticksStepped: 610 }) });
+    expect([useStore.getState().alertToast?.entries.map((x) => x.ackKey), useStore.getState().acks.has('lost:4:2604@2604')]).toEqual([['lost:4:2604@2604'], false]);
+  });
 });
 
 /*

@@ -227,8 +227,8 @@ export interface SkeinState {
   seekSince: number | null;
   /**
    * A branch at `tick` discarded the events after it (and the horizon), the inputs scheduled after it, pending and as orders,
-   * the orders refused after it (`branchDiscards`), and the alert acknowledgments of annunciations after it (`acks`): one at
-   * or before it is the same event in every future, and stays.
+   * the orders refused after it (`branchDiscards`), and the alert acknowledgments of annunciations after it (`acks`), with the
+   * red toast's losses after it (`alertToast`): one at or before it is the same event in every future, and stays.
    */
   resetEvents(events: SimEvent[], tick: number): void;
   /**
@@ -517,15 +517,20 @@ export const useStore = create<SkeinState>()((set, get) => ({
     }
   },
   resetEvents: (events, tick) => {
+    const s = get();
     // A new future can make an acknowledged key mean another event: those annunciated after the branch go, by one rule.
     // The same map when nothing goes, so a branch draws nothing for it.
-    const acks = get().acks;
-    const left = new Map([...acks].filter(([, at]) => at <= tick));
-    const kept = left.size === acks.size ? acks : left;
+    const left = new Map([...s.acks].filter(([, at]) => at <= tick));
+    const kept = left.size === s.acks.size ? s.acks : left;
+    // The red toast's losses go by the same rule, so its Acknowledge can store no key past the branch, and a loss the new
+    // future holds at the same tick arrives unacknowledged (final review m-1). It closes when none is left; it stays itself
+    // when none goes (an input sent as the run plays branches at the tick shown, past the losses it names), drawing nothing.
+    const toast = s.alertToast;
+    const losses = toast?.entries.filter((x) => ackTick(x.ackKey) <= tick) ?? [];
+    const alertToast = toast === null || losses.length === toast.entries.length ? toast : losses.length > 0 ? { ...toast, entries: losses } : null;
     // The branch discards the inputs scheduled after it with the rest of that future, pending and as orders, and the orders
     // refused after it; the input that branched is not scheduled yet (`branchDiscards`).
-    const s = get();
-    set({ events, horizon: tick, pending: s.pending.filter((p) => !branchDiscards(p, tick)), orders: s.orders.filter((o) => !branchDiscards(o, tick)), acks: kept });
+    set({ events, horizon: tick, pending: s.pending.filter((p) => !branchDiscards(p, tick)), orders: s.orders.filter((o) => !branchDiscards(o, tick)), acks: kept, alertToast });
   },
   epochMs: 0,
   epochIgnored: false,
