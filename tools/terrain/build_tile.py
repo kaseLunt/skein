@@ -31,6 +31,7 @@ USDA NAIP 2022 at 2.5 m from the USGS NAIP image service, Rec. 709 luma only, th
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import math
 import sys
@@ -411,10 +412,11 @@ def build_context(tile_json: Path) -> dict:
 
 def imagery_frames(tile: dict) -> list[dict]:
     """The drape's four quadrants over the tile's pixel frame (5 m before sample (0, 0)), south-west first, in its UTM zone."""
-    prov, half = tile["provenance"], tile["cols"] * tile["cell_m"] / 2.0
+    prov = tile["provenance"]
+    half_e, half_n = tile["cols"] * tile["cell_m"] / 2.0, tile["rows"] * tile["cell_m"] / 2.0
     x0, y0 = prov["origin_easting"] - tile["cell_m"] / 2.0, prov["origin_northing"] - tile["cell_m"] / 2.0
     return [{"quad": q, "qx": qx, "qy": qy, "epsg": prov["epsg"],
-             "x0": x0 + qx * half, "y0": y0 + qy * half, "x1": x0 + (qx + 1) * half, "y1": y0 + (qy + 1) * half}
+             "x0": x0 + qx * half_e, "y0": y0 + qy * half_n, "x1": x0 + (qx + 1) * half_e, "y1": y0 + (qy + 1) * half_n}
             for q, qx, qy in QUADS]
 
 
@@ -451,14 +453,19 @@ def scene_params(tile: dict) -> dict:
 
 
 def fetch_retry(url: str, params: dict, tries: int = 4, wait_s: float = 5.0) -> bytes:
-    """`fetch`, tried again after a server error (5xx) with a growing wait; a client error (4xx) raises at once."""
+    """`fetch`, tried again with a growing wait after a server error (5xx) or a dropped or timed-out connection; a client
+    error (4xx) raises at once. The last failure raises."""
     for attempt in range(tries):
         try:
             return fetch(url, params)
         except urllib.error.HTTPError as e:
             if e.code < 500 or attempt == tries - 1:
                 raise
-            time.sleep(wait_s * (attempt + 1))
+        except (urllib.error.URLError, ConnectionError, TimeoutError, http.client.IncompleteRead):
+            # HTTPError is a URLError, so it never reaches here: only transport failures do.
+            if attempt == tries - 1:
+                raise
+        time.sleep(wait_s * (attempt + 1))
     raise AssertionError("unreachable")
 
 
@@ -475,16 +482,25 @@ def scene_query(tile: dict) -> list[dict]:
 
 
 def fetch_rgb(frame: dict) -> np.ndarray:
-    """One quadrant's three bands, uint8, shape (3, IMAGERY_PX, IMAGERY_PX), row 0 at the north (an image's order)."""
+    """One quadrant's three bands, uint8, shape (3, IMAGERY_PX, IMAGERY_PX), row 0 at the north (an image's order).
+
+    Refuses an export with missing pixels, as fetch_dem refuses nodata: pixels its nodata value, mask or alpha marks
+    empty, or black fill (0, 0, 0) where the scenes do not reach. Either would pull the tone's `lo` toward 0.
+    """
     from rasterio.io import MemoryFile
 
     data = fetch_retry(NAIP_URL + "/exportImage", naip_params(frame))
     if data[:1] == b"{":
-        raise RuntimeError(f"NAIP returned an error: {data[:300]!r}")
+        raise RuntimeError(f"NAIP returned an error for the {frame['quad']} quadrant: {data[:300]!r}")
     with MemoryFile(data) as mem, mem.open() as ds:
         rgb = ds.read()
+        empty = ds.dataset_mask() == 0
     if rgb.shape != (3, IMAGERY_PX, IMAGERY_PX) or rgb.dtype != np.uint8:
-        raise RuntimeError(f"expected 3 × {IMAGERY_PX}² bytes, got {rgb.shape} {rgb.dtype}")
+        raise RuntimeError(f"expected 3 × {IMAGERY_PX}² bytes for the {frame['quad']} quadrant, got {rgb.shape} {rgb.dtype}")
+    missing = int(np.count_nonzero(empty | (rgb == 0).all(axis=0)))
+    if missing:
+        raise RuntimeError(f"NAIP left {missing} pixels of the {frame['quad']} quadrant empty (nodata, masked or black fill); "
+                           "choose a tile fully inside the 2022 scenes")
     return rgb
 
 
@@ -523,7 +539,9 @@ def pick_quality(grays: list[np.ndarray], target: int, encode=encode_jpeg) -> tu
 
 
 def jpeg_frame(blob: bytes) -> dict | None:
-    """A JPEG's frame header (SOF0 to SOF2): its component count and size; None when it has none."""
+    """A JPEG's frame header (SOF0 to SOF2): its component count and size; None when it has none or is no JPEG."""
+    if blob[:2] != b"\xff\xd8":  # the start-of-image marker
+        return None
     i = 2
     while i + 9 < len(blob) and blob[i] == 0xFF:
         marker, length = blob[i + 1], int.from_bytes(blob[i + 2:i + 4], "big")

@@ -159,6 +159,37 @@ SCENES = [{"name": f"m_361143{k}_{q}_11_060_20220612", "acquired": "2022-06-12",
           for k, q in (("6", "ne"), ("6", "nw"), ("6", "se"), ("6", "sw"), ("7", "nw"), ("7", "sw"))]
 
 
+def geotiff(bands: np.ndarray, nodata=None, mask=None) -> bytes:
+    """An in-memory GeoTIFF as the export returns one: `bands` (count, rows, cols) over the south-west quadrant at 2.5 m,
+    north edge first, with a nodata value or an internal mask when given."""
+    import rasterio
+    from rasterio.io import MemoryFile
+    from rasterio.transform import Affine
+
+    sw, px = bt.imagery_frames(VALLEY)[0], bt.IMAGERY_M_PER_PX
+    with rasterio.Env(GDAL_TIFF_INTERNAL_MASK=True):
+        with MemoryFile() as mem:
+            with mem.open(driver="GTiff", width=bands.shape[2], height=bands.shape[1], count=bands.shape[0], dtype="uint8", nodata=nodata,
+                          crs=f"EPSG:{sw['epsg']}", transform=Affine(px, 0.0, sw["x0"], 0.0, -px, sw["y1"])) as dst:
+                dst.write(bands)
+                if mask is not None:
+                    dst.write_mask(mask)
+            return mem.read()
+
+
+def decode(path) -> np.ndarray:
+    """A committed JPEG's one band, as GDAL decodes it."""
+    import warnings
+
+    import rasterio
+    from rasterio.errors import NotGeoreferencedWarning
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", NotGeoreferencedWarning)
+        with rasterio.open(path) as ds:
+            return ds.read(1)
+
+
 class ImageryFrameTest(unittest.TestCase):
     def test_four_quadrants_tile_the_pixel_frame_at_2_5_m(self):
         frames = bt.imagery_frames(VALLEY)
@@ -168,6 +199,10 @@ class ImageryFrameTest(unittest.TestCase):
         for f in frames:
             self.assertEqual((f["x1"] - f["x0"], f["y1"] - f["y0"]), (5120.0, 5120.0))
         self.assertEqual(5120.0 / bt.IMAGERY_PX, bt.IMAGERY_M_PER_PX)
+
+    def test_the_vertical_axis_follows_the_rows(self):
+        frames = bt.imagery_frames({**VALLEY, "rows": 512})
+        self.assertEqual((frames[3]["x1"] - frames[0]["x0"], frames[3]["y1"] - frames[0]["y0"]), (10240.0, 5120.0))
 
     def test_the_export_request_is_pinned(self):
         self.assertEqual(bt.naip_params(bt.imagery_frames(VALLEY)[0]), {
@@ -190,14 +225,22 @@ class LumaToneTest(unittest.TestCase):
         y = bt.luma(rgb)
         self.assertEqual((y.dtype, y.tolist()), (np.dtype(np.uint8), [[54, 182, 18, 200]]))
 
+    def test_luma_rounds_to_the_nearest_byte_never_down(self):
+        # 0.7152 and 236.589: truncation would give 0 and 236.
+        rgb = np.zeros((3, 1, 2), dtype=np.uint8)
+        rgb[1, 0, 0] = 1
+        rgb[0, 0, 1], rgb[1, 0, 1] = 255, 255
+        self.assertEqual(bt.luma(rgb).tolist(), [[1, 237]])
+
     def test_the_tone_spans_the_mosaics_middle_99_percent_with_the_gamma(self):
-        # 0..199 and 200 bytes of 255 across two tiles: the 0.5th percentile falls between the 2nd and 3rd smallest values.
+        # 0..199 and 56..255 across two tiles, both tails inside the data: the 0.5th percentile falls between the 2nd and
+        # 3rd smallest values (1.995) and the 99.5th between the 3rd and 2nd largest (253.005); a 99th would give 251.01.
         a = np.arange(200, dtype=np.uint8).reshape(10, 20)
-        b = np.full((10, 20), 255, dtype=np.uint8)
+        b = np.arange(56, 256, dtype=np.uint8).reshape(10, 20)
         t = bt.tone_of([a, b])
         self.assertEqual(t["gamma"], 1.5)
         self.assertAlmostEqual(t["lo"], 1.995, places=9)
-        self.assertAlmostEqual(t["hi"], 255.0, places=9)
+        self.assertAlmostEqual(t["hi"], 253.005, places=9)
 
 
 class QualityTest(unittest.TestCase):
@@ -210,9 +253,28 @@ class QualityTest(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             bt.pick_quality([np.zeros((2, 2), np.uint8)] * 4, 10, lambda g, q: b"x" * 100)
 
+    def test_the_search_runs_from_95_down_to_30_and_no_further(self):
+        grays = [np.zeros((2, 2), np.uint8)] * 4
+        self.assertEqual(bt.pick_quality(grays, 4, lambda g, q: b"x")[0], 95)  # every quality fits: the first one tried
+        self.assertEqual(bt.pick_quality(grays, 4, lambda g, q: b"x" if q <= 30 else b"xx")[0], 30)
+        tried = []
+
+        def only_29_fits(g, q):
+            tried.append(q)
+            return b"x" if q <= 29 else b"xx"
+
+        with self.assertRaises(RuntimeError):
+            bt.pick_quality(grays, 4, only_29_fits)
+        self.assertEqual(tried[::4], list(range(95, 29, -1)))
+
     @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
     def test_a_written_jpeg_is_one_gray_component_at_its_size(self):
         self.assertEqual(bt.jpeg_frame(bt.encode_jpeg(np.full((64, 32), 128, np.uint8), 73)), {"components": 1, "width": 32, "height": 64})
+
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_the_quality_reaches_the_encoder(self):
+        noise = np.random.default_rng(3).integers(0, 256, (256, 256), dtype=np.uint8)
+        self.assertGreater(len(bt.encode_jpeg(noise, 90)), len(bt.encode_jpeg(noise, 50)))
 
     def test_the_frame_check_reads_a_color_jpegs_three_components_past_its_other_segments(self):
         # A three-component JPEG must never pass the gray check (OD40's key mutant). SOI, a 16-byte APP0 to step over,
@@ -221,6 +283,8 @@ class QualityTest(unittest.TestCase):
         sof0 = b"\xff\xc0\x00\x11\x08\x00\x40\x00\x20\x03" + b"\x01\x22\x00\x02\x11\x01\x03\x11\x01"
         self.assertEqual(bt.jpeg_frame(b"\xff\xd8" + app0 + sof0), {"components": 3, "width": 32, "height": 64})
         self.assertIsNone(bt.jpeg_frame(b"\xff\xd8" + app0))
+        # Without the start-of-image marker it is no JPEG, whatever segments follow.
+        self.assertIsNone(bt.jpeg_frame(b"\x00\x00" + app0 + sof0))
 
 
 class FetchRetryTest(unittest.TestCase):
@@ -241,6 +305,100 @@ class FetchRetryTest(unittest.TestCase):
                 bt.fetch_retry("u", {}, tries=4, wait_s=5.0)
         self.assertEqual((f.call_count, s.call_count), (1, 0))
 
+    def test_every_5xx_from_500_is_a_server_error_and_every_4xx_a_client_one(self):
+        import urllib.error
+        from unittest import mock
+
+        e500 = urllib.error.HTTPError("u", 500, "Internal Server Error", {}, None)
+        e503 = urllib.error.HTTPError("u", 503, "Service Unavailable", {}, None)
+        with mock.patch.object(bt, "fetch", side_effect=[e500, e503, b"ok"]) as f, mock.patch.object(bt.time, "sleep"):
+            self.assertEqual(bt.fetch_retry("u", {}, tries=4, wait_s=5.0), b"ok")
+        self.assertEqual(f.call_count, 3)
+        for code in (400, 499):
+            with mock.patch.object(bt, "fetch", side_effect=[urllib.error.HTTPError("u", code, "", {}, None)]) as f, mock.patch.object(bt.time, "sleep"):
+                with self.assertRaises(urllib.error.HTTPError):
+                    bt.fetch_retry("u", {}, tries=4, wait_s=5.0)
+            self.assertEqual(f.call_count, 1, code)
+
+    def test_a_dropped_or_timed_out_connection_is_tried_again_within_the_same_bound(self):
+        import http.client
+        import urllib.error
+        from unittest import mock
+
+        for make in (lambda: urllib.error.URLError("connection refused"), ConnectionResetError, TimeoutError,
+                     lambda: http.client.IncompleteRead(b"partial")):
+            error = make()
+            with self.subTest(error=type(error).__name__):
+                with mock.patch.object(bt, "fetch", side_effect=[error, b"ok"]) as f, mock.patch.object(bt.time, "sleep") as s:
+                    self.assertEqual(bt.fetch_retry("u", {}, tries=4, wait_s=5.0), b"ok")
+                self.assertEqual((f.call_count, [c.args[0] for c in s.call_args_list]), (2, [5.0]))
+                with mock.patch.object(bt, "fetch", side_effect=[make() for _ in range(4)]) as f, mock.patch.object(bt.time, "sleep"):
+                    with self.assertRaises(type(error)):
+                        bt.fetch_retry("u", {}, tries=4, wait_s=5.0)
+                self.assertEqual(f.call_count, 4)
+
+
+@unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+class FetchRgbTest(unittest.TestCase):
+    def setUp(self):
+        n = bt.IMAGERY_PX
+        # Each row its own values, never 0: the export's row 0, its north edge, must come back first.
+        rows = 1 + np.arange(n) % 250
+        self.src = np.ascontiguousarray(np.broadcast_to(rows[None, :, None] + np.arange(3)[:, None, None], (3, n, n))).astype(np.uint8)
+        self.frame = bt.imagery_frames(VALLEY)[0]
+
+    def fetch_rgb(self, data: bytes) -> np.ndarray:
+        from unittest import mock
+
+        with mock.patch.object(bt, "fetch_retry", return_value=data) as f:
+            try:
+                return bt.fetch_rgb(self.frame)
+            finally:
+                f.assert_called_once_with(bt.NAIP_URL + "/exportImage", bt.naip_params(self.frame))
+
+    def test_the_bands_come_back_in_the_exports_row_order(self):
+        rgb = self.fetch_rgb(geotiff(self.src))
+        self.assertEqual((rgb.shape, rgb.dtype), ((3, bt.IMAGERY_PX, bt.IMAGERY_PX), np.dtype(np.uint8)))
+        self.assertTrue(np.array_equal(rgb, self.src))
+
+    def test_an_error_body_raises_and_names_the_quadrant(self):
+        with self.assertRaisesRegex(RuntimeError, "NAIP returned an error for the sw quadrant"):
+            self.fetch_rgb(b'{"error":{"code":400,"message":"Invalid bbox"}}')
+
+    def test_missing_pixels_raise_whether_black_fill_nodata_or_masked(self):
+        black = self.src.copy()
+        black[:, :16, :16] = 0
+        nodata = self.src.copy()
+        nodata[:, :16, :16] = 7  # every band at the nodata value: an empty pixel, though 7 is no black fill
+        mask = np.full(self.src.shape[1:], 255, np.uint8)
+        mask[:16, :16] = 0
+        for name, data in (("black fill", geotiff(black)), ("nodata", geotiff(nodata, nodata=7)), ("mask", geotiff(self.src, mask=mask))):
+            with self.subTest(name):
+                with self.assertRaisesRegex(RuntimeError, "left 256 pixels of the sw quadrant empty"):
+                    self.fetch_rgb(data)
+
+
+class SceneQueryTest(unittest.TestCase):
+    def test_each_scenes_day_is_read_in_utc_from_the_catalog(self):
+        import json
+        from unittest import mock
+
+        # 2022-06-12T02:30Z and 21:30Z: the UTC day on any machine, never a local evening before or morning after.
+        doc = {"features": [{"attributes": {"Name": "m_a", "acquisition_date": 1655001000000, "agency": "USDA", "resolution_value": 0.6}},
+                            {"attributes": {"Name": "m_b", "acquisition_date": 1655069400000, "agency": "USDA", "resolution_value": 0.6}}]}
+        with mock.patch.object(bt, "fetch_retry", return_value=json.dumps(doc).encode()) as f:
+            scenes = bt.scene_query(VALLEY)
+        f.assert_called_once_with(bt.NAIP_URL + "/query", bt.scene_params(VALLEY))
+        self.assertEqual(scenes, [{"name": "m_a", "acquired": "2022-06-12", "agency": "USDA", "resolution_m": 0.6},
+                                  {"name": "m_b", "acquired": "2022-06-12", "agency": "USDA", "resolution_m": 0.6}])
+
+    def test_a_catalog_error_raises(self):
+        from unittest import mock
+
+        with mock.patch.object(bt, "fetch_retry", return_value=b'{"error":{"code":400,"message":"Invalid query"}}'):
+            with self.assertRaisesRegex(RuntimeError, "NAIP catalog"):
+                bt.scene_query(VALLEY)
+
 
 class BuildImageryTest(unittest.TestCase):
     @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
@@ -252,17 +410,22 @@ class BuildImageryTest(unittest.TestCase):
         from unittest import mock
 
         def rgb(frame):
-            # A different gradient per quadrant, so a swapped tile shows in its checksum.
-            base = (frame["qx"] * 40 + frame["qy"] * 80) % 256
+            # Each quadrant its own range of values, with no wrap (30 to 219 at most): a quadrant written under another's
+            # name differs from its own encoding below, and one quadrant's percentiles are never the mosaic's.
+            base = 30 * (frame["qx"] + 2 * frame["qy"])
             # A broadcast sum, not np.indices: a few MB per quadrant, not hundreds.
             px = np.arange(bt.IMAGERY_PX)
-            return ((np.arange(3)[:, None, None] + px[None, :, None] + px[None, None, :] + base) % 256).astype(np.uint8)
+            return (np.arange(3)[:, None, None] + (px[None, :, None] + px[None, None, :]) // 32 + base).astype(np.uint8)
 
+        # A seventh scene from another day, listed last: the header's days come out sorted.
+        scenes = SCENES + [{"name": "m_3611435_ne_11_060_20220530", "acquired": "2022-05-30", "agency": "USDA", "resolution_m": 0.6}]
+        frames = bt.imagery_frames(VALLEY)
+        grays = [bt.luma(rgb(f)) for f in frames]
         with tempfile.TemporaryDirectory() as tmp:
             tile_json = Path(tmp) / "tile.json"
             tile_json.write_text(json.dumps(VALLEY), encoding="utf-8")
             before = tile_json.read_bytes()
-            with mock.patch.object(bt, "fetch_rgb", side_effect=rgb), mock.patch.object(bt, "scene_query", return_value=SCENES):
+            with mock.patch.object(bt, "fetch_rgb", side_effect=rgb), mock.patch.object(bt, "scene_query", return_value=scenes):
                 result = bt.build_imagery(tile_json)
             header = json.loads((Path(tmp) / "imagery.json").read_text(encoding="utf-8"))
             blobs = {t["file"]: (Path(tmp) / t["file"]).read_bytes() for t in header["tiles"]}
@@ -270,14 +433,18 @@ class BuildImageryTest(unittest.TestCase):
         self.assertEqual([t["file"] for t in header["tiles"]], ["imagery-sw.jpg", "imagery-se.jpg", "imagery-nw.jpg", "imagery-ne.jpg"])
         self.assertEqual((header["format"], header["px"], header["m_per_px"], header["origin_e"], header["origin_n"], header["size_m"]),
                          ("skein-imagery-v1", 2048, 2.5, -5.0, -5.0, 10240.0))
-        for t in header["tiles"]:
+        for t, f, gray in zip(header["tiles"], frames, grays):
             blob = blobs[t["file"]]
+            self.assertEqual((t["quad"], t["qx"], t["qy"]), (f["quad"], f["qx"], f["qy"]))
             self.assertEqual((t["bytes"], t["sha256"], bt.jpeg_frame(blob)), (len(blob), hashlib.sha256(blob).hexdigest(), {"components": 1, "width": 2048, "height": 2048}))
+            # GDAL's encoder is deterministic: each file is its own quadrant's luma at the recorded quality.
+            self.assertEqual(blob, bt.encode_jpeg(gray, header["quality"]), t["quad"])
         self.assertLessEqual(sum(t["bytes"] for t in header["tiles"]), bt.IMAGERY_TARGET_B)
+        self.assertEqual(header["tone"], bt.tone_of(grays))
         self.assertEqual(header["tone"]["gamma"], 1.5)
         self.assertLess(header["tone"]["lo"], header["tone"]["hi"])
-        self.assertEqual((header["provenance"]["scenes"], header["provenance"]["acquired"]), ([s["name"] for s in SCENES], ["2022-06-12"]))
-        self.assertEqual(header["provenance"]["source"]["params"], [bt.naip_params(f) for f in bt.imagery_frames(VALLEY)])
+        self.assertEqual((header["provenance"]["scenes"], header["provenance"]["acquired"]), ([s["name"] for s in scenes], ["2022-05-30", "2022-06-12"]))
+        self.assertEqual(header["provenance"]["source"]["params"], [bt.naip_params(f) for f in frames])
         self.assertEqual(result["quality"], header["quality"])
 
 
@@ -298,6 +465,23 @@ class CommittedImageryTest(unittest.TestCase):
         self.assertNotIn("imagery", (tile / "tile.json").read_text(encoding="utf-8"))
         frames = bt.imagery_frames(json.loads((tile / "tile.json").read_text(encoding="utf-8")))
         self.assertEqual(header["provenance"]["source"]["params"], [bt.naip_params(f) for f in frames])
+        # Each scene's name ends in its acquisition day, YYYYMMDD; every one is among the recorded days.
+        for name in header["provenance"]["scenes"]:
+            self.assertIn(f"{name[-8:-4]}-{name[-4:-2]}-{name[-2:]}", header["provenance"]["acquired"], name)
+
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_the_committed_tone_is_the_committed_pixels(self):
+        # The tone is taken before JPEG; the decoded mosaic's percentiles stay within a level of it (106 and 186 exactly
+        # when built), so a hand-edited tone or a wrong percentile fails here.
+        import json
+        from pathlib import Path
+
+        tile = Path(__file__).resolve().parents[2] / "scenarios" / "tiles" / "valley-of-fire"
+        header = json.loads((tile / "imagery.json").read_text(encoding="utf-8"))
+        lo, hi = np.percentile(np.concatenate([decode(tile / t["file"]).ravel() for t in header["tiles"]]), bt.TONE_PERCENTILES)
+        self.assertLessEqual(abs(lo - header["tone"]["lo"]), 1.0)
+        self.assertLessEqual(abs(hi - header["tone"]["hi"]), 1.0)
+        self.assertEqual(header["tone"]["gamma"], bt.IMAGERY_GAMMA)
 
 
 if __name__ == "__main__":
