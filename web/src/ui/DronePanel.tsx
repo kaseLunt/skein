@@ -165,7 +165,7 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
  */
 export function DronePanel({ id }: { id: number }) {
   // Which answers the card shows (`answersKey`): a change reads its figures again at once, so "asking…" ends as the first
-  // answer lands, paused too; a later answer about the same drone waits for the next read.
+  // answer lands, paused too, and a landed seek shows at once; a later answer about the same drone waits for the next read.
   const answers = useStore((s) => answersKey(s, id));
   // The NIS trace, a graphic, takes every answer (D4: geometry at the queries' rate; the figure beside it once a second).
   const nis = useStore((s) => s.nisSamples);

@@ -34,7 +34,7 @@ describe('the one rule for drawing a drone query', () => {
 describe("a card's answers key (D4): its figures at FIGURE_HZ, read again at once when its answers change", () => {
   const info = (id: number, tick: number) => ({ id, tick }) as DroneInfo;
   const view = (tick: number) => ({ view: { id: 4, tick } }) as DroneViewResult;
-  const base: AnswersState = { lens: 'picture', viewDrone: null, droneInfo: info(4, 3100), viewResult: null, curr: at(3100) };
+  const base: AnswersState = { lens: 'picture', viewDrone: null, droneInfo: info(4, 3100), viewResult: null, curr: at(3100), seeks: 3 };
 
   test('a later answer about the same drone keeps the key: playing, the figures wait for their tick', () => {
     expect(answersKey({ ...base, droneInfo: info(4, 3105), curr: at(3106) }, 4)).toBe(answersKey(base, 4));
@@ -62,5 +62,14 @@ describe("a card's answers key (D4): its figures at FIGURE_HZ, read again at onc
     expect(answersKey({ ...viewing, viewResult: view(3100) }, 4)).not.toBe(answersKey(viewing, 4));
     // Not yet drawable: as none.
     expect(answersKey({ ...viewing, viewResult: view(3200) }, 4)).toBe(answersKey(viewing, 4));
+  });
+
+  test("every landing changes it, an answer held or none: a track card with no custodian's answer shows the landed tick at once (Task 2 review I1)", () => {
+    // An unheld track's card holds no answer before the seek or after it: only the landing tells the two apart.
+    const unheld = { ...base, droneInfo: null };
+    expect(answersKey({ ...unheld, curr: at(150), seeks: 4 })).not.toBe(answersKey(unheld));
+    expect(answersKey({ ...unheld, curr: at(150), seeks: 4 }, 4)).not.toBe(answersKey(unheld, 4));
+    // A frame played on, or a seek's preview, counts no landing: the figures wait for their tick.
+    expect(answersKey({ ...unheld, curr: at(3101) })).toBe(answersKey(unheld));
   });
 });

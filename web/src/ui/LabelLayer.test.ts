@@ -888,6 +888,9 @@ describe('truth ghost labels (spec §7.3; design §4.5)', () => {
     expect([countToWrite(2, 3, false), countToWrite(2, 3, true), countToWrite(3, 3, true)]).toEqual([null, 3, null]);
     // A count a lens switch has just mounted shows nothing yet (−1): it reads at once, as the labels' words do at a switch.
     expect([countToWrite(-1, 3, false), countToWrite(-1, 0, false)]).toEqual([3, 0]);
+    // A count written as 0 shows no words (`notInPictureText(0)` is empty), yet it is shown: a change from it waits for the
+    // figures' tick like any other (Task 2 review m2).
+    expect([countToWrite(0, 3, false), countToWrite(0, 3, true)]).toEqual([null, 3]);
     // The evaluator's custody rule flapping at 16×: the hidden count alternates every 300 ms; frames at 60 Hz for 5 s.
     let [shown, refreshedAt, writes] = [-1, -Infinity, 0];
     for (let t = 0; t <= 5000; t += 1000 / 60) {

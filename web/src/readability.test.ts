@@ -996,6 +996,12 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
 /** The one file that writes every rate (spec §9 rule 7; D4): the text figures', the queries', the lists' and the clock's. */
 const CADENCE = 'ui/rates.ts';
 
+/** A source's code with its comments taken out: a name in a comment proves nothing of the code (Task 2 review m3). */
+const code = (path: string) =>
+  read(path)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/.*$/gm, '$1');
+
 /** The top-level arguments of each call of `name(` in `text`, as source strings. */
 function callArgs(text: string, name: string): string[][] {
   const calls: string[][] = [];
@@ -1040,18 +1046,59 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(read(CADENCE)).toMatch(/export const CLOCK_HZ = 4;/);
   });
 
-  test('text figures read at FIGURE_HZ; the queries, the furniture reads and the simulated band at QUERY_HZ (D4)', () => {
-    const uses = (path: string, ...names: string[]) => names.some((n) => new RegExp(`\\b${n}\\b`).test(read(path)));
-    for (const path of ['ui/Hud.tsx', 'ui/AlertsPanel.tsx', 'ui/OrdersPanel.tsx', 'ui/DronePanel.tsx', 'ui/TrackPanel.tsx'])
-      expect([path, uses(path, 'FIGURE_HZ', 'FIGURE_MS'), uses(path, 'QUERY_HZ', 'QUERY_MS')]).toEqual([path, true, false]);
-    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx'])
-      expect([path, uses(path, 'QUERY_HZ', 'QUERY_MS'), uses(path, 'FIGURE_HZ', 'FIGURE_MS')]).toEqual([path, true, false]);
-    expect(read('ui/useSelectionQuery.ts')).toMatch(/hz = QUERY_HZ/);
+  test("text figures read at FIGURE_HZ; the queries, the furniture reads and the simulated band at QUERY_HZ, each by its own call's argument (D4; Task 2 review m3, m5)", () => {
+    /** Each `useSampled(` call's rate and each `setInterval(` call's period in a file's code, in that order. */
+    const rates = (path: string) => {
+      const text = code(path);
+      return [...callArgs(text, 'useSampled').map((args) => `useSampled ${args[1]}`), ...callArgs(text, 'setInterval').map((args) => `setInterval ${args[1]}`)];
+    };
+    // The text figures: the strip's counts and message rate, the Alerts panel and the bell's and rail's badge, the Orders
+    // reading, the two cards.
+    const figures = ['ui/Hud.tsx', 'ui/AlertsPanel.tsx', 'ui/OrdersPanel.tsx', 'ui/DronePanel.tsx', 'ui/TrackPanel.tsx'];
+    expect(Object.fromEntries(figures.map((path) => [path, rates(path)]))).toEqual({
+      'ui/Hud.tsx': ['useSampled FIGURE_HZ'],
+      'ui/AlertsPanel.tsx': ['useSampled FIGURE_HZ', 'setInterval 1000 / FIGURE_HZ'],
+      'ui/OrdersPanel.tsx': ['setInterval FIGURE_MS'],
+      'ui/DronePanel.tsx': ['useSampled FIGURE_HZ'],
+      'ui/TrackPanel.tsx': ['useSampled FIGURE_HZ'],
+    });
+    for (const path of figures) expect([path, /\bQUERY_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
+    // The queries, the furniture reads and the band: geometry and clearance, not words.
+    expect(rates('ui/EventStrip.tsx')).toEqual(['useSampled QUERY_HZ']);
+    expect(rates('ui/useSelectionQuery.ts')).toEqual(['setInterval 1000 / hz']);
+    expect(code('ui/useSelectionQuery.ts')).toMatch(/\n {2}hz = QUERY_HZ,\n/);
+    expect(code('ui/OffscreenChevron.tsx')).toMatch(/if \(now - readAt >= QUERY_MS\)/);
+    // Every drone query keeps that default: no caller passes a rate (the selection's, and View as's behind the coverage wash).
+    const polled = sources()
+      .filter(isScript)
+      .flatMap((path) => callArgs(code(path), 'usePolledQuery').map((args) => `${path}: ${args.length} arguments`));
+    expect(polled.sort()).toEqual(['ui/LensSwitch.tsx: 4 arguments', 'ui/useSelectionQuery.ts: 4 arguments']);
+    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx', 'ui/LensSwitch.tsx'])
+      expect([path, /\bFIGURE_(HZ|MS)\b/.test(code(path))]).toEqual([path, false]);
   });
 
-  test("the cards read the drone query's answer with their figures at FIGURE_HZ, never live, and again at once when their answers change (D4)", () => {
-    for (const path of ['ui/DronePanel.tsx', 'ui/TrackPanel.tsx']) {
-      const text = read(path);
+  test("the label layer's driver reads the furniture before it refreshes the figures, and writes the Truth count after, on the figures' frame alone (Task 8b review C1; D7; Task 2 review m1, m6)", () => {
+    const text = code('ui/LabelLayer.tsx');
+    const start = text.indexOf('driver.update = (');
+    const driver = text.slice(start, text.indexOf('\n    };\n', start));
+    const furniture = driver.indexOf('readsFurniture(st.refreshedAt, chromeAt, now, ');
+    const collect = driver.indexOf('collectLabels(st, marks, ');
+    const written = driver.lastIndexOf('writeCount(now);');
+    // Read before the refresh, a refresh frame reads the furniture too (`readsFurniture`'s figure term); after it, never.
+    expect({ furniture: furniture > 0, beforeCollect: furniture < collect, countAfter: written > collect }).toEqual({ furniture: true, beforeCollect: true, countAfter: true });
+    // The count's own frame: the one whose `collectLabels` refreshed the figures (`refreshedAt` is that frame's `now`).
+    const calls = callArgs(text, 'countToWrite').filter((args) => !args[0].includes(':'));
+    expect(calls).toEqual([['st.shownUntracked', 'st.untrackedHidden', 'st.refreshedAt === now']]);
+  });
+
+  test("the cards read the drone query's answer with their figures at FIGURE_HZ, never live, and again at once when their answers change (D4; Task 2 review m4)", () => {
+    // Each card's key, exactly: the drone card counts its own drone's answer alone, the track card its custodian's, any drone.
+    const cards = {
+      'ui/DronePanel.tsx': { key: 'const answers = useStore((s) => answersKey(s, id));', resampledOn: 'answers' },
+      'ui/TrackPanel.tsx': { key: 'const answers = useStore((s) => answersKey(s));', resampledOn: '`${liveHigh}:${answers}`' },
+    };
+    for (const [path, want] of Object.entries(cards)) {
+      const text = code(path);
       // No selector hands a card the answer live: the store's `droneInfo` reaches it through its sample alone.
       const live = callArgs(text, 'useStore')
         .map((args) => args[0])
@@ -1062,10 +1109,11 @@ describe('figure cadence (spec §9 rule 7)', () => {
         live,
         sampledAnswer: /usableInfo\(s\.droneInfo, s\.curr\)/.test(sampled?.[0] ?? ''),
         rate: sampled?.[1],
-        resampledOn: /\banswers\b/.test(sampled?.[3] ?? ''),
-        answersKey: /const answers = useStore\(\(s\) => answersKey\(s\b/.test(text),
+        resampledOn: sampled?.[3],
+        answersKey: text.includes(want.key),
+        keys: callArgs(text, 'answersKey').length,
         shown: /const info = sampled\.info;/.test(text),
-      }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: true, answersKey: true, shown: true });
+      }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: want.resampledOn, answersKey: true, keys: 1, shown: true });
     }
   });
 

@@ -1177,8 +1177,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 24.7 s × 5.5 × 1.6 = 217 s
   // (it was 169 s from Task 11's minor round's 19.1 s). M1.5d Task 2 adds Truth's count at 16× (a fit, a seek to 2,600, the
   // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
-  // so 40.3 s × 5.5 × 1.6 = 355 s.
-  test.setTimeout(onCi(ciTimeout(40_300)));
+  // so 40.3 s × 5.5 × 1.6 = 355 s. Its fix round reads the count's accounting twice, each after the frames settle (about
+  // 3 s more): 46 s (est.), the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8 and
+  // 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run.
+  test.setTimeout(onCi(ciTimeout(46_000)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1426,6 +1428,21 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // where no label shows them and the count counts them; written on every change there, the count's words flicker 175 to
   // 185 ms apart (measured). Written on the figures' tick alone (D7), they change at most once a second: at most 6 times
   // over a 5 s window, never two changes closer than `FIGURE_MS` (less 50 ms for the times taken), and none written unchanged.
+  // The positive control, settled before the window and after it (the readability sweep's invariant, Task 2 review m1): every
+  // untracked vehicle is labeled NOT IN PICTURE or counted, so a count frozen at its mount, or never written, fails here.
+  const accounted = () =>
+    page.evaluate(
+      ({ stride, holder }) => {
+        const v = window.__skeinStore.getState().curr!.vehicles;
+        let untracked = 0;
+        for (let o = 0; o + stride <= v.length; o += stride) if (v[o + holder] < 0) untracked++;
+        const labeled = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])')).filter((el) => el.querySelector('.l2')?.textContent === 'NOT IN PICTURE').length;
+        const text = document.querySelector('[data-untracked-count]')?.textContent ?? '';
+        const counted = text === '' ? 0 : Number(/^(\d+) not in picture$/.exec(text)?.[1] ?? Number.NaN);
+        return { untracked, accounted: labeled + counted, labeled, text, tick: window.__skeinStore.getState().curr!.tick };
+      },
+      { stride: VEHICLE_STRIDE, holder: VEHICLE.holderOrigin },
+    );
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await page.locator('.tool-rail button[data-panel="tracks"]').click();
   await expect(list).toHaveCount(0);
@@ -1442,14 +1459,19 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8);
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
   await framesSettled(page);
+  const zoomed = await accounted();
+  expect(zoomed.accounted, `untracked vehicles, zoomed at tick ${zoomed.tick}: ${zoomed.labeled} labeled, the count '${zoomed.text}'`).toBe(zoomed.untracked);
+  expect(zoomed.text, 'the zoomed corner leaves vehicles off the stage, counted').not.toBe('');
   const windowMs = 5000;
   const fast = await page.evaluate(async (ms) => {
     const el = document.querySelector('[data-untracked-count]')!;
     const seen = { writes: 0, at: [] as number[], last: el.textContent };
+    // Each change stamped with its frame's own time (the label driver writes the count in the frame's callback), not when
+    // the observer runs after the frame's render: on CI a frame's render varies by more than the gap check's 50 ms (m7).
     const observer = new MutationObserver((records) => {
       seen.writes += records.length;
       if (el.textContent === seen.last) return;
-      seen.at.push(performance.now());
+      seen.at.push(Number(document.timeline.currentTime));
       seen.last = el.textContent;
     });
     observer.observe(el, { childList: true, characterData: true, subtree: true });
@@ -1466,6 +1488,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   expect(fast.changes, `the count's changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
   expect(Math.min(Infinity, ...fast.gaps), `the closest two changes of the count, ms (${JSON.stringify(fast.gaps)})`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
   expect(fast.writes, `count writes at 16×, for ${fast.changes} changes of its words`).toBeLessThanOrEqual(fast.changes);
+  await framesSettled(page);
+  const after = await accounted();
+  expect(after.accounted, `untracked vehicles after the window, at tick ${after.tick}: ${after.labeled} labeled, the count '${after.text}'`).toBe(after.untracked);
   expect(errors).toEqual([]);
 });
 
@@ -4642,31 +4667,40 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
+/** Per card kind: the answers that landed on a card still asking, and how many it showed by the next task. */
+type Landings = Record<'drone' | 'track', { landed: number; shownAtOnce: number }>;
+
 /**
  * Watch the drone query's answers (`setDroneInfo`, swapped in the store as `holdAlertToast` swaps the toast's): for each
- * drawable answer about the selected drone that lands while its card still asks, whether the card shows it by the next task.
- * A card reads its figures once a second (D4) but again at once when its answers change, so "asking…" ends as the answer
- * lands, paused too, never up to a second later. The function returned stops watching and gives the landings and how many
- * the card showed at once.
+ * drawable answer that lands while the card still asks, whether the card shows it by the next task. A drone card asks with
+ * no facts at all; a track card asks its custodian, its Filter reading `asking D7…`, and the poller delivers only answers
+ * about that custodian. A card reads its figures once a second (D4) but again at once when its answers change, so
+ * "asking…" ends as the answer lands, paused too, never up to a second later. The function returned stops watching and
+ * gives each kind's landings and how many its card showed at once.
  */
-async function watchAnswers(page: Page): Promise<() => Promise<{ landed: number; shownAtOnce: number }>> {
-  type Watch = { __answers: { landed: number; shownAtOnce: number }; __skeinSetDroneInfo: (info: { id: number; tick: number } | null) => void };
+async function watchAnswers(page: Page): Promise<() => Promise<Landings>> {
+  type Watch = { __answers: Landings; __skeinSetDroneInfo: (info: { id: number; tick: number } | null) => void };
   await page.evaluate(() => {
     const w = window as unknown as Watch;
     const set = window.__skeinStore.getState().setDroneInfo;
     w.__skeinSetDroneInfo = set;
-    w.__answers = { landed: 0, shownAtOnce: 0 };
-    const facts = () => document.querySelector('[data-testid="panel"] [data-testid="facts"]');
+    w.__answers = { drone: { landed: 0, shownAtOnce: 0 }, track: { landed: 0, shownAtOnce: 0 } };
+    const asking = (kind: string | undefined) =>
+      kind === 'drone'
+        ? document.querySelector('[data-testid="panel"] [data-testid="facts"]') === null
+        : (document.querySelector('[data-testid="panel"] [data-fact="Filter"] dd')?.textContent ?? '').startsWith('asking');
     window.__skeinStore.setState({
       setDroneInfo: (info) => {
-        const asking = facts() === null;
+        const kind = window.__skeinStore.getState().selection?.kind;
+        const wasAsking = kind !== undefined && asking(kind);
         set(info);
         const s = window.__skeinStore.getState();
-        const drawable = info !== null && s.selection?.kind === 'drone' && s.selection.id === info.id && s.curr !== null && info.tick <= s.curr.tick;
-        if (!asking || !drawable) return;
-        w.__answers.landed++;
+        const drawable = info !== null && s.curr !== null && info.tick <= s.curr.tick && (kind === 'track' || (s.selection?.kind === 'drone' && s.selection.id === info.id));
+        if (!wasAsking || !drawable || (kind !== 'drone' && kind !== 'track')) return;
+        const tally = w.__answers[kind];
+        tally.landed++;
         setTimeout(() => {
-          if (facts() !== null) w.__answers.shownAtOnce++;
+          if (!asking(kind)) tally.shownAtOnce++;
         });
       },
     });
@@ -4689,8 +4723,10 @@ test("the cards: a track is named by its station number in its label, its card a
   // `3` and `1` on Footprint, a seek to tick 1 and back) took it from 18.8–18.9 s (two runs) to 22.8–23.8 s (three), one worker.
   // M1.5d Task 2 adds the answers watched as they land (no wait of their own), the drone card's 5 s window at 16× and its
   // still windows' 0.5 s longer waits: 30.1, 28.8 and 30.0 s in three runs, one worker, about 40 % CPU; 30.1 s × 5.5 × 1.6 =
-  // 265 s.
-  test.setTimeout(onCi(ciTimeout(30_100)));
+  // 265 s. Its fix round adds a held track's card with its custodian's answer and an unheld track's paused seek (about
+  // 2.5 s): 38.1 s (est.), the reviewer's single run under load, so 38.1 s × 5.5 × 1.6 = 336 s. Its own runs, 49.7, 52.3 and
+  // 52.7 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run.
+  test.setTimeout(onCi(ciTimeout(38_100)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -4716,8 +4752,17 @@ test("the cards: a track is named by its station number in its label, its card a
     return out.slice(0, 2);
   });
   // Paused, each answer that lands on a card still asking shows at once, though the card reads its figures once a second
-  // (D4): the first for this selection, the next drone's below, and the one after the seek to the tick shown.
+  // (D4): the custodian's on the card of the track the first drone holds, then the first drone's own, the next drone's
+  // below, and the one after the seek to the tick shown.
   const answers = await watchAnswers(page);
+  const held = await page.evaluate((d) => {
+    const l = window.__skeinStore.getState().curr!.links;
+    for (let i = 0; i < l.length; i += 4) if (l[i] === d && l[i + 3] === 0) return { origin: l[i + 1], seq: l[i + 2] };
+    return null;
+  }, two[0]);
+  expect(held, `a track D${two[0]} holds`).not.toBeNull();
+  await page.evaluate((t) => window.__skeinStore.getState().select({ kind: 'track', ...t }), held!);
+  await expect(page.getByTestId('panel').locator('[data-fact="Filter"] dd')).toHaveText(/^NIS (\d+\.\d|—) at D\d+/, poll);
   await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
   // Its footprint outlined (F19): loops drawn once its query lands, none left out of the outline's buffer (L15).
   await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.footprintLoops), poll).toBeGreaterThan(0);
@@ -4759,9 +4804,10 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.getByTestId('show-factors')).toBeVisible(poll);
   await expect(card.locator('.card-head h2')).toBeFocused();
   const landings = await answers();
-  console.log(`cards: ${landings.shownAtOnce} of ${landings.landed} answers landing on a card still asking shown by the next task`);
-  expect(landings.landed, 'answers that landed on a card still asking').toBeGreaterThanOrEqual(3);
-  expect(landings.shownAtOnce, `of ${landings.landed} answers landing on a card still asking, those shown by the next task`).toBe(landings.landed);
+  console.log(`cards: answers landing on a card still asking, shown by the next task: ${JSON.stringify(landings)}`);
+  expect([landings.drone.landed >= 3, landings.track.landed >= 1], 'answers that landed on a drone card and on a track card still asking').toEqual([true, true]);
+  expect(landings.drone.shownAtOnce, `of ${landings.drone.landed} answers landing on a drone card still asking, those shown by the next task`).toBe(landings.drone.landed);
+  expect(landings.track.shownAtOnce, `of ${landings.track.landed} answers landing on a track card still asking, those shown by the next task`).toBe(landings.track.landed);
   // Footprint under View as is `aria-disabled`, not disabled, so `3` keeps the focus on it; pressed there, it does nothing.
   const footprint = card.getByTestId('show-footprint');
   const shown = () => page.evaluate(() => window.__skeinStore.getState().showFootprint);
@@ -4855,6 +4901,30 @@ test("the cards: a track is named by its station number in its label, its card a
   console.log(`cards: the drone card's facts changed over ${windowMs} ms at 16×: ${JSON.stringify(changed)}`);
   for (const fact of ['Position', 'Speed', 'Altitude']) expect(changed[fact] ?? 0, `${fact} changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
   expect(changed.Position ?? 0, 'the position changed in the window').toBeGreaterThan(0);
+  // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
+  // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
+  // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
+  // tick's (its custody history from T+04:05 under a clock at T+00:15).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2598);
+    s.select({ kind: 'track', origin: 1, seq: 22 });
+  });
+  await expect(card.locator('[data-fact="Filter"] dd')).toHaveText('no custodian to ask', poll);
+  const atLanding = await page.evaluate(
+    () =>
+      new Promise<{ summary: string; tick: number; info: boolean }>((resolve) => {
+        const store = window.__skeinStore;
+        const off = store.subscribe((next, prev) => {
+          if (next.seeks === prev.seeks) return;
+          off();
+          setTimeout(() => resolve({ summary: document.querySelector('[data-testid="panel"] [data-testid="summary"]')?.textContent ?? '', tick: store.getState().curr!.tick, info: store.getState().droneInfo !== null }));
+        });
+        void store.getState().seek(150);
+      }),
+  );
+  expect(atLanding, 'the unheld track card a task after the seek landed').toEqual({ summary: expect.stringMatching(/^Not in the operator picture at the time shown/), tick: 150, info: false });
 });
 
 /** The visible stage's inset centre, px in the stage: the point a fly centres. */

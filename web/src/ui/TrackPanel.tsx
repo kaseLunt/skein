@@ -122,7 +122,8 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const coordFormat = useStore((s) => s.coordFormat);
   const setLens = useStore((s) => s.setLens);
   // Which answers the card shows (`answersKey`): a change reads its figures again at once (the custodian's first answer, an
-  // answer about another custodian after a handover, the answers a seek drops, a lens switch).
+  // answer about another custodian after a handover, the answers a seek drops, a lens switch, and every landing, so an
+  // unheld track's card, which holds no answer, shows the tick a seek lands on at once too).
   const answers = useStore((s) => answersKey(s));
   const session = useStore((s) => s.session)!;
   // After the Operator picture action the focus goes to the card's heading (the controller's ruling): the button turns into
