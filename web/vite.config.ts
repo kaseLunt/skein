@@ -2,7 +2,7 @@
 import react from '@vitejs/plugin-react';
 import { execSync } from 'node:child_process';
 import { type Plugin, defineConfig } from 'vite';
-import { catalogueKept, startChunkImports } from './src/bundleCheck';
+import { catalogueKept, startChunkImports } from './src/bundleCheck.ts';
 
 /**
  * The commit the app is built from, which every §8.2 probe result carries (`__BUILD_COMMIT__`):
