@@ -145,16 +145,22 @@ export function AlertsPanel() {
   // reading, a second's message, used to cut it at about 510 ms).
   const seen = useRef<{ keys: Set<string>; seeks: number } | null>(null);
   const [pulsing, setPulsing] = useState<ReadonlySet<string>>(() => new Set());
-  const timers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  // Each pulsing row's timer, by its key.
+  const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   /** Rows `keys` pulse once, for the whole `PULSE_MS`: a row the run played into, or one a jump brought into view. */
-  const pulse = (keys: string[]) => {
-    setPulsing((p) => new Set([...p, ...keys]));
-    const t = setTimeout(() => {
-      timers.current.delete(t);
-      setPulsing((p) => new Set([...p].filter((k) => !keys.includes(k))));
-    }, PULSE_MS);
-    timers.current.add(t);
-  };
+  const pulse = (keys: string[]) => setPulsing((p) => new Set([...p, ...keys]));
+  // A row's `PULSE_MS` runs from the commit that puts its class on the page, not from the update that asks for it: a frame
+  // drawn between the two (the canvas, in software on CI) came off the pulse the operator sees (513 ms of 600 on M1.5c's PR).
+  useLayoutEffect(() => {
+    for (const k of pulsing) {
+      if (timers.current.has(k)) continue;
+      const t = setTimeout(() => {
+        timers.current.delete(k);
+        setPulsing((p) => new Set([...p].filter((x) => x !== k)));
+      }, PULSE_MS);
+      timers.current.set(k, t);
+    }
+  }, [pulsing]);
   useEffect(() => {
     const was = seen.current;
     seen.current = { keys: new Set([...sample.view.active, ...sample.view.earlier].map((e) => e.key)), seeks: sample.seeks };
@@ -165,7 +171,8 @@ export function AlertsPanel() {
   useEffect(() => {
     const pending = timers.current;
     return () => {
-      for (const t of pending) clearTimeout(t);
+      for (const t of pending.values()) clearTimeout(t);
+      pending.clear();
     };
   }, []);
   // The control that had the focus in the list: its row's key and its role (`data-role`).
