@@ -155,5 +155,150 @@ class CommittedContextTest(unittest.TestCase):
         self.assertEqual(header["provenance"]["source"]["params"], bt.dem_params(frame, bt.CONTEXT_SIZE))
 
 
+SCENES = [{"name": f"m_361143{k}_{q}_11_060_20220612", "acquired": "2022-06-12", "agency": "USDA", "resolution_m": 0.6}
+          for k, q in (("6", "ne"), ("6", "nw"), ("6", "se"), ("6", "sw"), ("7", "nw"), ("7", "sw"))]
+
+
+class ImageryFrameTest(unittest.TestCase):
+    def test_four_quadrants_tile_the_pixel_frame_at_2_5_m(self):
+        frames = bt.imagery_frames(VALLEY)
+        self.assertEqual([(f["quad"], f["qx"], f["qy"]) for f in frames], [("sw", 0, 0), ("se", 1, 0), ("nw", 0, 1), ("ne", 1, 1)])
+        # The tile's pixel frame: 5 m before sample (0, 0), 10,240 m a side, as the context ring's frame starts.
+        self.assertEqual((frames[0]["x0"], frames[0]["y0"], frames[3]["x1"], frames[3]["y1"]), (717190.0, 4029380.0, 727430.0, 4039620.0))
+        for f in frames:
+            self.assertEqual((f["x1"] - f["x0"], f["y1"] - f["y0"]), (5120.0, 5120.0))
+        self.assertEqual(5120.0 / bt.IMAGERY_PX, bt.IMAGERY_M_PER_PX)
+
+    def test_the_export_request_is_pinned(self):
+        self.assertEqual(bt.naip_params(bt.imagery_frames(VALLEY)[0]), {
+            "bbox": "717190.0,4029380.0,722310.0,4034500.0", "bboxSR": 32611, "imageSR": 32611, "size": "2048,2048",
+            "format": "tiff", "pixelType": "U8", "bandIds": "0,1,2", "interpolation": "RSP_BilinearInterpolation",
+            "mosaicRule": '{"where":"Year = 2022 AND Category = 1"}', "f": "image",
+        })
+
+    def test_the_scene_query_is_pinned_over_the_whole_tile(self):
+        p = bt.scene_params(VALLEY)
+        self.assertEqual((p["where"], p["geometry"], p["inSR"], p["outFields"], p["orderByFields"], p["f"]),
+                         ("Year = 2022 AND Category = 1", "717190.0,4029380.0,727430.0,4039620.0", 32611, "Name,acquisition_date,agency,resolution_value", "Name", "json"))
+
+
+class LumaToneTest(unittest.TestCase):
+    def test_rec_709_luma_of_the_three_bands_rounded_to_a_byte(self):
+        rgb = np.zeros((3, 1, 4), dtype=np.uint8)
+        rgb[0, 0, 0], rgb[1, 0, 1], rgb[2, 0, 2] = 255, 255, 255
+        rgb[:, 0, 3] = 200
+        y = bt.luma(rgb)
+        self.assertEqual((y.dtype, y.tolist()), (np.dtype(np.uint8), [[54, 182, 18, 200]]))
+
+    def test_the_tone_spans_the_mosaics_middle_99_percent_with_the_gamma(self):
+        # 0..199 and 200 bytes of 255 across two tiles: the 0.5th percentile falls between the 2nd and 3rd smallest values.
+        a = np.arange(200, dtype=np.uint8).reshape(10, 20)
+        b = np.full((10, 20), 255, dtype=np.uint8)
+        t = bt.tone_of([a, b])
+        self.assertEqual(t["gamma"], 1.5)
+        self.assertAlmostEqual(t["lo"], 1.995, places=9)
+        self.assertAlmostEqual(t["hi"], 255.0, places=9)
+
+
+class QualityTest(unittest.TestCase):
+    def test_the_highest_quality_whose_four_tiles_fit_the_target(self):
+        grays = [np.zeros((2, 2), np.uint8)] * 4
+        quality, blobs = bt.pick_quality(grays, 1_500_000, lambda g, q: b"x" * (q * 5000))
+        self.assertEqual((quality, sum(len(b) for b in blobs)), (75, 1_500_000))
+
+    def test_no_quality_that_fits_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            bt.pick_quality([np.zeros((2, 2), np.uint8)] * 4, 10, lambda g, q: b"x" * 100)
+
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_a_written_jpeg_is_one_gray_component_at_its_size(self):
+        self.assertEqual(bt.jpeg_frame(bt.encode_jpeg(np.full((64, 32), 128, np.uint8), 73)), {"components": 1, "width": 32, "height": 64})
+
+    def test_the_frame_check_reads_a_color_jpegs_three_components_past_its_other_segments(self):
+        # A three-component JPEG must never pass the gray check (OD40's key mutant). SOI, a 16-byte APP0 to step over,
+        # then SOF0: 8 bits, 64 rows, 32 columns, three components; without a frame header there is no frame.
+        app0 = b"\xff\xe0\x00\x10" + b"JFIF\x00\x01\x01\x00\x00\x01\x00\x01\x00\x00"
+        sof0 = b"\xff\xc0\x00\x11\x08\x00\x40\x00\x20\x03" + b"\x01\x22\x00\x02\x11\x01\x03\x11\x01"
+        self.assertEqual(bt.jpeg_frame(b"\xff\xd8" + app0 + sof0), {"components": 3, "width": 32, "height": 64})
+        self.assertIsNone(bt.jpeg_frame(b"\xff\xd8" + app0))
+
+
+class FetchRetryTest(unittest.TestCase):
+    def test_a_5xx_is_tried_again_and_the_last_failure_raises_but_a_404_does_not_wait(self):
+        import urllib.error
+        from unittest import mock
+
+        bad = urllib.error.HTTPError("u", 502, "Bad Gateway", {}, None)
+        gone = urllib.error.HTTPError("u", 404, "Not Found", {}, None)
+        with mock.patch.object(bt, "fetch", side_effect=[bad, bad, b"ok"]) as f, mock.patch.object(bt.time, "sleep") as s:
+            self.assertEqual(bt.fetch_retry("u", {}, tries=4, wait_s=5.0), b"ok")
+        self.assertEqual((f.call_count, [c.args[0] for c in s.call_args_list]), (3, [5.0, 10.0]))
+        with mock.patch.object(bt, "fetch", side_effect=[bad] * 4), mock.patch.object(bt.time, "sleep"):
+            with self.assertRaises(urllib.error.HTTPError):
+                bt.fetch_retry("u", {}, tries=4, wait_s=5.0)
+        with mock.patch.object(bt, "fetch", side_effect=[gone]) as f, mock.patch.object(bt.time, "sleep") as s:
+            with self.assertRaises(urllib.error.HTTPError):
+                bt.fetch_retry("u", {}, tries=4, wait_s=5.0)
+        self.assertEqual((f.call_count, s.call_count), (1, 0))
+
+
+class BuildImageryTest(unittest.TestCase):
+    @unittest.skipUnless(HAS_RASTERIO, "needs rasterio (GDAL)")
+    def test_writes_four_gray_tiles_and_a_header_beside_tile_json_and_leaves_it_alone(self):
+        import hashlib
+        import json
+        import tempfile
+        from pathlib import Path
+        from unittest import mock
+
+        def rgb(frame):
+            # A different gradient per quadrant, so a swapped tile shows in its checksum.
+            base = (frame["qx"] * 40 + frame["qy"] * 80) % 256
+            # A broadcast sum, not np.indices: a few MB per quadrant, not hundreds.
+            px = np.arange(bt.IMAGERY_PX)
+            return ((np.arange(3)[:, None, None] + px[None, :, None] + px[None, None, :] + base) % 256).astype(np.uint8)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tile_json = Path(tmp) / "tile.json"
+            tile_json.write_text(json.dumps(VALLEY), encoding="utf-8")
+            before = tile_json.read_bytes()
+            with mock.patch.object(bt, "fetch_rgb", side_effect=rgb), mock.patch.object(bt, "scene_query", return_value=SCENES):
+                result = bt.build_imagery(tile_json)
+            header = json.loads((Path(tmp) / "imagery.json").read_text(encoding="utf-8"))
+            blobs = {t["file"]: (Path(tmp) / t["file"]).read_bytes() for t in header["tiles"]}
+            self.assertEqual(tile_json.read_bytes(), before)
+        self.assertEqual([t["file"] for t in header["tiles"]], ["imagery-sw.jpg", "imagery-se.jpg", "imagery-nw.jpg", "imagery-ne.jpg"])
+        self.assertEqual((header["format"], header["px"], header["m_per_px"], header["origin_e"], header["origin_n"], header["size_m"]),
+                         ("skein-imagery-v1", 2048, 2.5, -5.0, -5.0, 10240.0))
+        for t in header["tiles"]:
+            blob = blobs[t["file"]]
+            self.assertEqual((t["bytes"], t["sha256"], bt.jpeg_frame(blob)), (len(blob), hashlib.sha256(blob).hexdigest(), {"components": 1, "width": 2048, "height": 2048}))
+        self.assertLessEqual(sum(t["bytes"] for t in header["tiles"]), bt.IMAGERY_TARGET_B)
+        self.assertEqual(header["tone"]["gamma"], 1.5)
+        self.assertLess(header["tone"]["lo"], header["tone"]["hi"])
+        self.assertEqual((header["provenance"]["scenes"], header["provenance"]["acquired"]), ([s["name"] for s in SCENES], ["2022-06-12"]))
+        self.assertEqual(header["provenance"]["source"]["params"], [bt.naip_params(f) for f in bt.imagery_frames(VALLEY)])
+        self.assertEqual(result["quality"], header["quality"])
+
+
+class CommittedImageryTest(unittest.TestCase):
+    def test_the_committed_tiles_are_the_ones_the_header_records(self):
+        import hashlib
+        import json
+        from pathlib import Path
+
+        tile = Path(__file__).resolve().parents[2] / "scenarios" / "tiles" / "valley-of-fire"
+        header = json.loads((tile / "imagery.json").read_text(encoding="utf-8"))
+        total = 0
+        for t in header["tiles"]:
+            blob = (tile / t["file"]).read_bytes()
+            total += len(blob)
+            self.assertEqual((hashlib.sha256(blob).hexdigest(), bt.jpeg_frame(blob)), (t["sha256"], {"components": 1, "width": 2048, "height": 2048}))
+        self.assertLessEqual(total, bt.IMAGERY_LIMIT_B)
+        self.assertNotIn("imagery", (tile / "tile.json").read_text(encoding="utf-8"))
+        frames = bt.imagery_frames(json.loads((tile / "tile.json").read_text(encoding="utf-8")))
+        self.assertEqual(header["provenance"]["source"]["params"], [bt.naip_params(f) for f in frames])
+
+
 if __name__ == "__main__":
     unittest.main()

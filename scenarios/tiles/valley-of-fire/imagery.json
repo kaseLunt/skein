@@ -1,0 +1,117 @@
+{
+  "format": "skein-imagery-v1",
+  "px": 2048,
+  "m_per_px": 2.5,
+  "origin_e": -5.0,
+  "origin_n": -5.0,
+  "size_m": 10240.0,
+  "tone": {
+    "lo": 106.0,
+    "hi": 186.0,
+    "gamma": 1.5
+  },
+  "quality": 73,
+  "tiles": [
+    {
+      "quad": "sw",
+      "file": "imagery-sw.jpg",
+      "qx": 0,
+      "qy": 0,
+      "bytes": 353403,
+      "sha256": "2b64daebb35d589b1857c074860a32322cee270f2bf5a5bb1dac1e101780ef61"
+    },
+    {
+      "quad": "se",
+      "file": "imagery-se.jpg",
+      "qx": 1,
+      "qy": 0,
+      "bytes": 335422,
+      "sha256": "5f06bff2f366414bb47790cc4c7c3f3511f0d8634c7f9e209c529b935a86b918"
+    },
+    {
+      "quad": "nw",
+      "file": "imagery-nw.jpg",
+      "qx": 0,
+      "qy": 1,
+      "bytes": 367478,
+      "sha256": "c9ae01bdbbcc7dca225516ca45deadaedbf705f7d1c569aadb75f9c161ffe827"
+    },
+    {
+      "quad": "ne",
+      "file": "imagery-ne.jpg",
+      "qx": 1,
+      "qy": 1,
+      "bytes": 416821,
+      "sha256": "9c511096f1ba4e2549e72edcc722c049ee9c5df85f5dbe8ba9037dc0bc44ce8e"
+    }
+  ],
+  "provenance": {
+    "imagery": "USDA NAIP 2022 via the USGS NAIP image service, Rec. 709 luma at 2.5 m (public domain)",
+    "epsg": 32611,
+    "scenes": [
+      "m_3611436_ne_11_060_20220612",
+      "m_3611436_nw_11_060_20220612",
+      "m_3611436_se_11_060_20220612",
+      "m_3611436_sw_11_060_20220612",
+      "m_3611437_nw_11_060_20220612",
+      "m_3611437_sw_11_060_20220612"
+    ],
+    "acquired": [
+      "2022-06-12"
+    ],
+    "source": {
+      "url": "https://imagery.nationalmap.gov/arcgis/rest/services/USGSNAIPPlus/ImageServer/exportImage",
+      "params": [
+        {
+          "bbox": "717190.0,4029380.0,722310.0,4034500.0",
+          "bboxSR": 32611,
+          "imageSR": 32611,
+          "size": "2048,2048",
+          "format": "tiff",
+          "pixelType": "U8",
+          "bandIds": "0,1,2",
+          "interpolation": "RSP_BilinearInterpolation",
+          "mosaicRule": "{\"where\":\"Year = 2022 AND Category = 1\"}",
+          "f": "image"
+        },
+        {
+          "bbox": "722310.0,4029380.0,727430.0,4034500.0",
+          "bboxSR": 32611,
+          "imageSR": 32611,
+          "size": "2048,2048",
+          "format": "tiff",
+          "pixelType": "U8",
+          "bandIds": "0,1,2",
+          "interpolation": "RSP_BilinearInterpolation",
+          "mosaicRule": "{\"where\":\"Year = 2022 AND Category = 1\"}",
+          "f": "image"
+        },
+        {
+          "bbox": "717190.0,4034500.0,722310.0,4039620.0",
+          "bboxSR": 32611,
+          "imageSR": 32611,
+          "size": "2048,2048",
+          "format": "tiff",
+          "pixelType": "U8",
+          "bandIds": "0,1,2",
+          "interpolation": "RSP_BilinearInterpolation",
+          "mosaicRule": "{\"where\":\"Year = 2022 AND Category = 1\"}",
+          "f": "image"
+        },
+        {
+          "bbox": "722310.0,4034500.0,727430.0,4039620.0",
+          "bboxSR": 32611,
+          "imageSR": 32611,
+          "size": "2048,2048",
+          "format": "tiff",
+          "pixelType": "U8",
+          "bandIds": "0,1,2",
+          "interpolation": "RSP_BilinearInterpolation",
+          "mosaicRule": "{\"where\":\"Year = 2022 AND Category = 1\"}",
+          "f": "image"
+        }
+      ],
+      "fetched": "2026-10-05"
+    }
+  }
+}
