@@ -216,8 +216,8 @@ test('the Basemap group opens on Relief or Imagery, and ends with every source (
   const basemap = layerGroups({ lens: 'picture', viewDrone: null })[0];
   expect([basemap.rows[0].id, basemap.rows[0].toggle, basemap.foot]).toEqual(['basemap', 'basemap', 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line']);
   expect(basemap.rows[0].caption).toBe(IMAGERY_CAPTION);
-  // The contours' default per basemap, in words (E6).
-  expect(rows('picture').get('contours')!.caption).toBe('every 50 m; on in Relief, off in Imagery');
+  // The contours' default per basemap, in words that stay true once the operator changes them (E6; m-8).
+  expect(rows('picture').get('contours')!.caption).toBe('every 50 m; on in Relief, off in Imagery at first');
 });
 
 test("under View as the Picture group describes what that lens draws (Task 13 review m-3; the Lenses constraint): tracks named by their own identity, no lost square, the footprint's reason in words", () => {

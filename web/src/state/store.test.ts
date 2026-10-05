@@ -1277,9 +1277,22 @@ describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () =>
     expect([useStore.getState().basemap, load.mock.calls.length]).toEqual(['relief', 0]);
   });
 
-  test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed", () => {
+  test('Relief chosen again while the drape loads stays Relief when it lands, its contours on, the drape kept for the next switch (m-2)', async () => {
+    const s = () => useStore.getState();
+    s().setBasemap('imagery');
+    s().setBasemap('relief');
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(s().imagery).not.toBeNull());
+    expect([s().basemap, s().layers.contours, s().imageryState]).toEqual(['relief', true, 'idle']);
+    // The next switch shows it at once, fetching nothing.
+    s().setBasemap('imagery');
+    expect([s().basemap, s().layers.contours, load.mock.calls.length]).toEqual(['imagery', false, 1]);
+  });
+
+  test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed, its decoded bitmaps closed (m-5)", () => {
     const dispose = vi.fn();
-    const kept = { tileUrl: 'http://h/tiles/v/tile.json', header: {} as ImageryHeader, textures: [{ dispose }, { dispose }] as unknown as Imagery['textures'] };
+    const close = vi.fn();
+    const kept = { tileUrl: 'http://h/tiles/v/tile.json', header: {} as ImageryHeader, textures: [{ dispose, image: { close } }, { dispose, image: { close } }] as unknown as Imagery['textures'] };
     useStore.setState({ basemap: 'imagery', imagery: kept, imageryState: 'failed', contourMemory: { relief: false, imagery: true }, layers: { ...LAYER_DEFAULTS, contours: false } });
     const transport = { setRate: () => {} } as unknown as SimTransport;
     const now = () => {
@@ -1288,9 +1301,9 @@ describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () =>
     };
     useStore.getState().setSession(transport, session());
     expect(now()).toEqual(['relief', kept, 'idle', { relief: true, imagery: false }, true]);
-    expect(dispose).not.toHaveBeenCalled();
+    expect([dispose.mock.calls.length, close.mock.calls.length]).toEqual([0, 0]);
     useStore.getState().setSession(transport, session('http://h/tiles/other/tile.json'));
     expect(now()).toEqual(['relief', null, 'idle', { relief: true, imagery: false }, true]);
-    expect(dispose).toHaveBeenCalledTimes(2);
+    expect([dispose.mock.calls.length, close.mock.calls.length]).toEqual([2, 2]);
   });
 });

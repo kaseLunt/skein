@@ -108,7 +108,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         // The ground either basemap draws reaches lit Relief at its brightest: the drape's tone tops out there (E1).
         { id: 'basemap', label: 'Relief or Imagery (B)', caption: IMAGERY_CAPTION, swatch: { kind: 'ground', color: COLORS.terrainLit }, toggle: 'basemap' },
-        { id: 'contours', label: 'Contours', caption: 'every 50 m; on in Relief, off in Imagery', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
+        { id: 'contours', label: 'Contours', caption: 'every 50 m; on in Relief, off in Imagery at first', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: line(ROAD_STYLE), toggle: 'roads' },
         { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', color: ringGround() }, toggle: 'context' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: line(BOUNDARY_STYLE), toggle: null },

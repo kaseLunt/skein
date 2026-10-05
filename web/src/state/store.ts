@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
-import { type Imagery, imageryLoader } from '../scene/imagery';
+import { type Imagery, closeImages, imageryLoader } from '../scene/imagery';
 import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
@@ -581,10 +581,14 @@ export const useStore = create<SkeinState>()((set, get) => ({
   epochMs: 0,
   epochIgnored: false,
   setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) => {
-    // The drape belongs to its tile: kept for a session on the same tile, else its textures freed (the store owns them).
+    // The drape belongs to its tile: kept for a session on the same tile, else freed, its textures and the decoded bitmaps
+    // they keep for a context restore (the store owns them).
     const was = get().imagery;
     const imagery = was !== null && was.tileUrl === session.terrain?.url ? was : null;
-    if (was !== null && imagery === null) for (const t of was.textures) t.dispose();
+    if (was !== null && imagery === null) {
+      for (const t of was.textures) t.dispose();
+      closeImages(was.textures.map((t) => t.image));
+    }
     set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
   },
   setError: (message) => set({ error: message }),

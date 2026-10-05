@@ -48,13 +48,16 @@ export function imageryTone(v: number, t: ImageryTone): number {
   return Math.min(1, Math.max(0, (v - t.lo) / (t.hi - t.lo))) ** t.gamma;
 }
 
-/** The quadrant (`QUADS` index) holding ENU (e, n), and the point's texture coordinates in it, v northward; null off the drape. */
+/**
+ * The quadrant (`QUADS` index) holding ENU (e, n), and the point's texture coordinates in it: u eastward, v southward from the
+ * tile's north edge, as the JPEG's rows run (decoded as stored, row 0 the north: the shader's `imageryAt`); null off the drape.
+ */
 export function imageryUv(e: number, n: number, h: Pick<ImageryHeader, 'origin_e' | 'origin_n' | 'size_m'>): { quad: number; u: number; v: number } | null {
   const half = h.size_m / 2;
   const [x, y] = [(e - h.origin_e) / half, (n - h.origin_n) / half];
   if (!(x >= 0 && x <= 2 && y >= 0 && y <= 2)) return null;
   const [qx, qy] = [Math.min(1, Math.floor(x)), Math.min(1, Math.floor(y))];
-  return { quad: qy * 2 + qx, u: x - qx, v: y - qy };
+  return { quad: qy * 2 + qx, u: x - qx, v: 1 - (y - qy) };
 }
 
 /** Why `h` is not the drape `tile` expects; null when it is. */
@@ -73,8 +76,26 @@ type Decode = (b: Blob) => Promise<TexImageSource>;
 /** A loaded drape, or why there is none: `none` for a terrain without imagery, `failed` for one that did not load. */
 export type ImageryLoad = { imagery: Imagery } | { problem: 'none' | 'failed'; why: string };
 
-/** A JPEG decoded off the main thread, flipped so row 0 is the south (`flipY` does not apply to an `ImageBitmap`). */
-const decodeGray: Decode = (b) => createImageBitmap(b, { imageOrientation: 'flipY', colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+/**
+ * A JPEG decoded off the main thread as the file stores it, row 0 the north. No orientation option is asked of the decoder,
+ * so north-up rests on no engine's support for one (the shader runs v from each tile's north edge, `imageryAt`); the texture's
+ * `flipY` does not apply to an `ImageBitmap` either.
+ */
+const decodeGray: Decode = (b) => createImageBitmap(b, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+
+/** How long one of the drape's files may take to arrive, ms: a stalled request fails the load, so a later switch tries again. */
+export const IMAGERY_FETCH_MS = 30_000;
+
+/** `fetch`, given up after `ms` (Review Focus 1): a host that stalls never leaves the drape loading for good. */
+export const timedFetch =
+  (ms: number) =>
+  (u: string): Promise<Reply> =>
+    fetch(u, { signal: AbortSignal.timeout(ms) });
+
+/** Free decoded tiles at once rather than leaving about 16 MB each to the collector: an `ImageBitmap` closes, the rest has nothing to free. */
+export function closeImages(images: readonly unknown[]): void {
+  for (const image of images) (image as { close?: () => void } | null)?.close?.();
+}
 
 /**
  * One gray tile as the terrain samples it: one byte a texel (R8), mipmapped, filtered, never color-managed. The texture keeps
@@ -94,29 +115,44 @@ function grayTexture(image: TexImageSource): THREE.Texture {
   return t;
 }
 
-/** The drape beside `tileUrl`: its header and four tiles, each fetched once; never throws (Review Focus 1). */
-export async function loadImagery(tileUrl: string, tile: Pick<TerrainHeader, 'cols' | 'cell_m'>, fetchFn: (u: string) => Promise<Reply> = (u) => fetch(u), decode: Decode = decodeGray): Promise<ImageryLoad> {
+/**
+ * The drape beside `tileUrl`: its header and four tiles, each fetched once, each given up after `IMAGERY_FETCH_MS` by default;
+ * never throws (Review Focus 1). A load that fails closes the tiles it had decoded.
+ */
+export async function loadImagery(tileUrl: string, tile: Pick<TerrainHeader, 'cols' | 'cell_m'>, fetchFn: (u: string) => Promise<Reply> = timedFetch(IMAGERY_FETCH_MS), decode: Decode = decodeGray): Promise<ImageryLoad> {
+  const images: TexImageSource[] = [];
+  // The file asked for now, so a timeout names it.
+  let asking = 'imagery.json';
+  const failed = (why: string): ImageryLoad => (closeImages(images), { problem: 'failed', why });
   try {
-    const at = new URL('imagery.json', tileUrl).href;
+    const at = new URL(asking, tileUrl).href;
     const r = await fetchFn(at);
     if (!r.ok || isAppPage(r.headers)) return { problem: 'none', why: 'this terrain has no imagery' };
     const header = (await r.json()) as ImageryHeader;
     const refused = imageryProblem(header, tile);
-    if (refused) return { problem: 'failed', why: refused };
-    const images: TexImageSource[] = [];
+    if (refused) return failed(refused);
     for (const t of header.tiles) {
+      asking = t.file;
       const f = await fetchFn(new URL(t.file, at).href);
-      if (!f.ok || isAppPage(f.headers)) return { problem: 'failed', why: `${t.file} not loaded` };
+      if (!f.ok || isAppPage(f.headers)) return failed(`${t.file} not loaded`);
       images.push(await decode(await f.blob()));
     }
     return { imagery: { tileUrl, header, textures: images.map(grayTexture) } };
   } catch (e) {
-    return { problem: 'failed', why: e instanceof Error ? e.message : String(e) };
+    // `AbortSignal.timeout`'s reason, a `DOMException` (an `Error` in browsers, not everywhere).
+    if ((e as { name?: unknown } | null)?.name === 'TimeoutError') return failed(`${asking} timed out`);
+    return failed(e instanceof Error ? e.message : String(e));
   }
 }
 
-/** The loader the store calls; tests put a stand-in here. */
-export const imageryLoader = { load: (tileUrl: string, tile: Pick<TerrainHeader, 'cols' | 'cell_m'>): Promise<ImageryLoad> => loadImagery(tileUrl, tile) };
+/**
+ * The loader the store calls; tests put a stand-in here, and a smoke test shortens `fetchMs` (`window.__skeinImagery`) to
+ * time a stalled file out without waiting the full bound.
+ */
+export const imageryLoader = {
+  fetchMs: IMAGERY_FETCH_MS,
+  load: (tileUrl: string, tile: Pick<TerrainHeader, 'cols' | 'cell_m'>): Promise<ImageryLoad> => loadImagery(tileUrl, tile, timedFetch(imageryLoader.fetchMs)),
+};
 
 const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 /** The acquisition days as the Layers caption prints them: `12 June 2022`, or a range within one year. */
@@ -137,9 +173,9 @@ export function imageryCaption(imagery: Imagery | null, state: 'idle' | 'loading
 }
 
 /**
- * The drape in the terrain's shader (E1): the four tiles sampled each at its own coordinates, so the mipmap chosen is the
- * ground's own on both sides of a seam, and the quadrant's weight picks one; then the tone. Rows run north, the tiles
- * having been flipped on decode.
+ * The drape in the terrain's shader (E1): the four tiles sampled each at its own coordinates (`imageryAt`, `imageryUv`'s
+ * rule), so the mipmap chosen is the ground's own on both sides of a seam, and the quadrant's weight picks one; then the
+ * tone. Each tile's v runs south from its north edge, as its rows were decoded.
  */
 export const IMAGERY_GLSL = /* glsl */ `
   uniform sampler2D uImagery[4];
@@ -150,13 +186,17 @@ export const IMAGERY_GLSL = /* glsl */ `
   float imageryTone(float v) {
     return pow(clamp((v * 255.0 - uTone.x) / (uTone.y - uTone.x), 0.0, 1.0), uTone.z);
   }
+  vec2 imageryAt(vec2 q, vec2 corner) {
+    vec2 t = clamp(q - corner, 0.0, 1.0);
+    return vec2(t.x, 1.0 - t.y);
+  }
   float imageryShade(vec2 g) {
     vec2 q = (g - uImageryOrigin) / uImageryHalf;
     vec2 c = clamp(floor(q), 0.0, 1.0);
-    float l = texture2D(uImagery[0], clamp(q, 0.0, 1.0)).r * (1.0 - c.x) * (1.0 - c.y)
-      + texture2D(uImagery[1], clamp(q - vec2(1.0, 0.0), 0.0, 1.0)).r * c.x * (1.0 - c.y)
-      + texture2D(uImagery[2], clamp(q - vec2(0.0, 1.0), 0.0, 1.0)).r * (1.0 - c.x) * c.y
-      + texture2D(uImagery[3], clamp(q - vec2(1.0, 1.0), 0.0, 1.0)).r * c.x * c.y;
+    float l = texture2D(uImagery[0], imageryAt(q, vec2(0.0, 0.0))).r * (1.0 - c.x) * (1.0 - c.y)
+      + texture2D(uImagery[1], imageryAt(q, vec2(1.0, 0.0))).r * c.x * (1.0 - c.y)
+      + texture2D(uImagery[2], imageryAt(q, vec2(0.0, 1.0))).r * (1.0 - c.x) * c.y
+      + texture2D(uImagery[3], imageryAt(q, vec2(1.0, 1.0))).r * c.x * c.y;
     return imageryTone(l);
   }
 `;
