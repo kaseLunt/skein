@@ -25,9 +25,6 @@ export function isListPanel(p: SlotPanel): p is ListPanel {
   return p === 'tracks' || p === 'drones' || p === 'areas';
 }
 
-/** Rows are read this often, Hz: a list re-sorts at most once a second (design §4.8). */
-export const LIST_HZ = 1;
-
 /**
  * A row's mark, drawn by the map's own code: a symbol's atlas cell in its ink (`friendly`, `truth`, `alert` for a lost
  * track's square, or a track's age, s, which the map's two age inks color: `trackColorInto`), or an area's outline at its

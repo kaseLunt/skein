@@ -17,6 +17,7 @@ import {
   alertTarget,
   clickTarget,
   collectLabels,
+  countToWrite,
   countsHidden,
   labelFrameDue,
   labelSwitches,
@@ -31,7 +32,7 @@ import {
 import { KEY, KEY_SPAN, isKey } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
-import { FIGURE_MS } from './rates';
+import { FIGURE_MS, QUERY_MS } from './rates';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
@@ -340,25 +341,28 @@ describe('what the label layer keeps clear (D17)', () => {
 });
 
 describe('badge figures (D5, spec §9 rule 7)', () => {
-  test('change only on the 500 ms tick: a count that changes between ticks shows at the next', () => {
+  test("change only on the figures' tick: a count that changes between ticks shows at the next", () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
     frame(st, scene(six), 'mid', 0);
     const first = labelsOf(st, 'badge');
     expect(first.map((l) => l.text.line1)).toEqual(['6 SEARCHING']);
-    // A seventh drone joins the cluster before the next tick: the figure holds, the badge is the same.
+    // A seventh drone joins the cluster before the next tick: the figure holds, the badge is the same, past the queries'
+    // QUERY_MS too (the furniture's rate, not the words').
     const seven = [...six, drone(7, 110, 130, ACTIVITY_CODE.Search)];
     frame(st, scene(seven), 'mid', 200);
     expect(labelsOf(st, 'badge')).toEqual(first);
-    frame(st, scene(seven), 'mid', 499);
+    frame(st, scene(seven), 'mid', QUERY_MS);
     expect(labelsOf(st, 'badge')).toEqual(first);
-    frame(st, scene(seven), 'mid', 500);
+    frame(st, scene(seven), 'mid', FIGURE_MS - 1);
+    expect(labelsOf(st, 'badge')).toEqual(first);
+    frame(st, scene(seven), 'mid', FIGURE_MS);
     expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 SEARCHING']]);
   });
 
   // A seek frame gets no refresh of its own: the regular tick is the only one, so a dragged timeline
-  // changes the figures at most twice a second, and a seek's new figures show at the next tick.
-  test('while the timeline is dragged, no two refreshes are closer than 500 ms, and figures change only on one', () => {
+  // changes the figures at most once a second, and a seek's new figures show at the next tick.
+  test('while the timeline is dragged, no two refreshes are closer than FIGURE_MS, and figures change only on one', () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
     // Each seek lands on a scene whose badge count differs from the last one's.
@@ -377,8 +381,8 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
         shown = text;
       }
     }
-    expect(refreshes.length).toBeGreaterThanOrEqual(6);
-    for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(500);
+    expect(refreshes.length).toBeGreaterThanOrEqual(3);
+    for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(FIGURE_MS);
     for (const t of changes) expect(refreshes).toContain(t);
   });
 
@@ -390,25 +394,28 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     frame(st, scene(six), 'mid', 1000);
     // Read at 1000 ms, figures and furniture alike: nothing is owed.
     expect(labelFrameDue(st.refreshedAt, 1000, 1000)).toBeNull();
-    // A seek lands 200 ms later: its figures wait for the 500 ms tick, so a frame is owed then.
+    // A seek lands 200 ms later: its figures wait for their tick (FIGURE_MS); the furniture read falls due first.
     frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1200);
     expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 SEARCHING');
-    expect(labelFrameDue(st.refreshedAt, 1000, 1200)).toBe(1000 + FIGURE_MS);
-    // That frame shows the landed figures, and owes nothing.
+    expect(labelFrameDue(st.refreshedAt, 1000, 1200)).toBe(1000 + QUERY_MS);
+    // That frame reads the furniture alone, the figures held; the figures' frame follows, and owes nothing.
+    frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1000 + QUERY_MS);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 SEARCHING');
+    expect(labelFrameDue(st.refreshedAt, 1000 + QUERY_MS, 1000 + QUERY_MS)).toBe(1000 + FIGURE_MS);
     frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1000 + FIGURE_MS);
     expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 SEARCHING');
     expect(labelFrameDue(st.refreshedAt, 1000 + FIGURE_MS, 1000 + FIGURE_MS)).toBeNull();
-    // The furniture read earlier than the figures: the frame is owed when the first of the two falls due.
-    expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + FIGURE_MS);
-    expect(labelFrameDue(1450, 1100, 1450)).toBe(1100 + FIGURE_MS);
+    // The two reads fall due apart now: the frame is owed at the first.
+    expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + QUERY_MS);
+    expect(labelFrameDue(1450, 1100, 1450)).toBe(1100 + QUERY_MS);
     expect(labelFrameDue(1100, 1450, 1450)).toBe(1100 + FIGURE_MS);
   });
 
   /**
    * The label layer's cadence as its driver runs it: each frame reads the furniture when `readsFurniture` says, refreshes
-   * the figures on their 500 ms tick (`collectLabels`), then owes the frame `labelFrameDue` names. Replays `frames` (each
-   * a time and whether the visible stage moved), then only the owed frames, each drawn `latency` ms after it falls due:
-   * the owed frames drawn, 100 at most.
+   * the figures on their tick (`FIGURE_MS`, `collectLabels`), then owes the frame `labelFrameDue` names. Replays `frames`
+   * (each a time and whether the visible stage moved), then only the owed frames, each drawn `latency` ms after it falls
+   * due: the owed frames drawn, 100 at most. The loop stops on its own, with nothing owed, never at its cap.
    */
   function owedAfter(frames: [number, boolean][], latency: number): number {
     let [refreshedAt, chromeAt] = [-Infinity, -Infinity];
@@ -424,19 +431,28 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
       owed++;
       draw(due + latency, false);
     }
+    expect(owed, 'the owed frames end on their own, never at the cap').toBeLessThan(3);
+    expect(due, 'nothing owed once they end').toBeNull();
     return owed;
   }
 
-  // Task 8b review C1: a stage change reads the furniture at once, off the figures' 500 ms tick. Read apart, the two owed
-  // frames by turns, one reading each, for ever: a paused canvas drew about 4 frames a second.
-  test('the furniture is read whenever the figures are, so a stage change off their tick owes one frame at most, paused or after playing', () => {
+  // Task 8b review C1: a stage change reads the furniture at once, off the figures' tick. Read apart, the two owed frames by
+  // turns, one reading each, for ever: a paused canvas drew about 4 frames a second. With two rates (D4) the furniture is
+  // read every QUERY_MS too, so a paused canvas may owe two frames, one furniture read and one figure refresh, then none.
+  test('the furniture is read whenever the figures are, and every QUERY_MS besides: a stage change off their tick owes two frames at most (one furniture read, one figure refresh), then none, paused or after playing', () => {
+    // The case that needs two: a refresh at 1,000 ms, a stage change at 1,200 ms, paused at 1,300 ms. The furniture falls
+    // due at 1,700 ms, the figures at 2,000 ms.
+    expect(owedAfter([[1000, false], [1200, true], [1300, false]], 16)).toBe(2);
     // Paused: a frame reads both at 0; a card opens (or closes, Esc) 200 ms later.
-    for (const latency of [16, 200, 1100]) expect(owedAfter([[0, false], [200, true]], latency), `paused, ${latency} ms a frame`).toBeLessThanOrEqual(1);
-    // Playing at 60 Hz: a click opens the card at some point of the figures' tick, then the run is paused at 2 s.
-    for (let click = 1000; click < 1500; click += 37) {
-      const frames: [number, boolean][] = [];
-      for (let t = 0; t <= 2000; t += 1000 / 60) frames.push([t, Math.abs(t - click) < 1000 / 120]);
-      for (const latency of [16, 200]) expect(owedAfter(frames, latency), `click at ${click} ms, ${latency} ms a frame`).toBeLessThanOrEqual(1);
+    for (const latency of [16, 200, 1100]) expect(owedAfter([[0, false], [200, true]], latency), `paused, ${latency} ms a frame`).toBeLessThanOrEqual(2);
+    // Playing at 60 Hz: a click opens the card at some point of the figures' tick, then the run is paused, 100 ms after
+    // the click or at 2.5 s.
+    for (let click = 1000; click < 1000 + FIGURE_MS; click += 37) {
+      for (const pause of [click + 100, 2500]) {
+        const frames: [number, boolean][] = [];
+        for (let t = 0; t <= pause; t += 1000 / 60) frames.push([t, Math.abs(t - click) < 1000 / 120]);
+        for (const latency of [16, 200]) expect(owedAfter(frames, latency), `click at ${click} ms, paused at ${pause} ms, ${latency} ms a frame`).toBeLessThanOrEqual(2);
+      }
     }
   });
 
@@ -574,7 +590,7 @@ describe('tiers', () => {
     expect(labelsOf(st, 'track')[0].text.line1).toBe('D12·#28');
   });
 
-  test('within one lens the text keeps to its 500 ms tick; a lens switch drops it at once', () => {
+  test("within one lens the text keeps to the figures' tick; a lens switch drops it at once", () => {
     const st = newLabelState(measure);
     const m = scene([track(12, 28, 400, 300, true)]);
     m.num[0] = 39;
@@ -586,7 +602,7 @@ describe('tiers', () => {
     expect(labelsOf(st, 'track')[0].text.line1).toBe('T040');
   });
 
-  test("a track's line 2 changes on the frame its state does, between the figures' refreshes; its age figure keeps their 2 Hz (Review Focus 2)", () => {
+  test("a track's line 2 changes on the frame its state does, between the figures' refreshes; its age figure keeps their 1 Hz (Review Focus 2)", () => {
     const st = newLabelState(measure);
     const line2 = (age: number, now: number) => {
       frame(st, scene([numbered(39, track(1, 3, 300, 300, true, false, age))]), 'near', now);
@@ -866,6 +882,22 @@ describe('truth ghost labels (spec §7.3; design §4.5)', () => {
     frame(st, scene([...ghosts, track(2, 1, 5000, 700, true, true)]), 'mid', 0, null, 6000, 800);
     expect([st.b.count, st.dropped, st.untracked]).toEqual([MAX_LABELS, 0, MAX_LABELS]);
     expect(labelsOf(st, 'track')).toHaveLength(1);
+  });
+
+  test("the Truth lens bar's count changes at most once a second at any speed: written only on the figures' tick (D7; spec §9 rule 7; M1.5c Task 11 review m-3)", () => {
+    expect([countToWrite(2, 3, false), countToWrite(2, 3, true), countToWrite(3, 3, true)]).toEqual([null, 3, null]);
+    // A count a lens switch has just mounted shows nothing yet (−1): it reads at once, as the labels' words do at a switch.
+    expect([countToWrite(-1, 3, false), countToWrite(-1, 0, false)]).toEqual([3, 0]);
+    // The evaluator's custody rule flapping at 16×: the hidden count alternates every 300 ms; frames at 60 Hz for 5 s.
+    let [shown, refreshedAt, writes] = [-1, -Infinity, 0];
+    for (let t = 0; t <= 5000; t += 1000 / 60) {
+      const hidden = Math.floor(t / 300) % 2 === 0 ? 2 : 3;
+      const refreshed = t - refreshedAt >= FIGURE_MS;
+      if (refreshed) refreshedAt = t;
+      const w = countToWrite(shown, hidden, refreshed);
+      if (w !== null) [shown, writes] = [w, writes + 1];
+    }
+    expect(writes).toBeLessThanOrEqual(6);
   });
 });
 

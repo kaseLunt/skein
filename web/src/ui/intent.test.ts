@@ -199,8 +199,8 @@ describe('operator intent in the view (spec §7.5)', () => {
       if (label === 'set') expect(clickSetsHigh(liveHigh), `${when}: offers Set`).toBe(true);
       if (label === 'clear') expect(clickSetsHigh(liveHigh), `${when}: offers Clear`).toBe(false);
     };
-    // Playing: the press at 0 ms; the station applies it at 150 ms, before any 2 Hz sample has landed
-    // since the press; the next sample at 500 ms.
+    // Playing: the press at 0 ms; the station applies it at 150 ms, before any sample at the figures' 1 Hz
+    // has landed since the press; the next sample at 1,000 ms.
     const moments = [
       { when: 'before the press', sent: false, liveHigh: false, sampledHigh: false, label: 'set' },
       { when: 'pressed', sent: true, liveHigh: false, sampledHigh: false, label: 'pending' },

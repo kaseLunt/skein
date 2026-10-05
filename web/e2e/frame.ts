@@ -113,8 +113,8 @@ export function ciTimeout(localMs: number): number {
 
 /**
  * Wait until the canvas stops drawing (render on demand, Task 8b): two readings of its frame count, a window apart, agree.
- * The window outlasts the labels' 500 ms read and their owed frame (`FIGURE_MS`, as the capture spec's `still`), and two
- * of this runner's frames, so a frame still being drawn (about a second on CI) is never taken for none: the frame-gap
+ * The window outlasts the labels' text read (`FIGURE_MS`, as the capture spec's `still`) and the frames they owe within it
+ * (a furniture read, then a figure refresh), and two of this runner's frames, so a frame still being drawn (about a second on CI) is never taken for none: the frame-gap
  * guard. Marks and labels are then those of the scene shown (H8).
  */
 export async function framesSettled(page: Page): Promise<void> {

@@ -86,6 +86,7 @@ interface TestStore {
     sendInput(input: PatrolInput | WatchInput | PriorityInput): Promise<void>;
     viewResult: { view: { tick: number } } | null;
     droneInfo: { id: number; tick: number } | null;
+    setDroneInfo(info: { id: number; tick: number } | null): void;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
     horizon: number;
@@ -1174,8 +1175,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // page-wide read, twice): 24.4, 24.1 and 24.7 s over three runs on one worker at ~90 % CPU from other sessions. It seeks
   // Valley Watch 100 ticks, then 3,100 and back to 1,000 through three lenses. The larger canvas and the context ring make
   // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 24.7 s × 5.5 × 1.6 = 217 s
-  // (it was 169 s from Task 11's minor round's 19.1 s).
-  test.setTimeout(onCi(ciTimeout(24_700)));
+  // (it was 169 s from Task 11's minor round's 19.1 s). M1.5d Task 2 adds Truth's count at 16× (a fit, a seek to 2,600, the
+  // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
+  // so 40.3 s × 5.5 × 1.6 = 355 s.
+  test.setTimeout(onCi(ciTimeout(40_300)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1418,6 +1421,51 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect.poll(async () => (await kinds()).drones).toBe(50);
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await expect(page.getByTestId('show-footprint')).toBeEnabled();
+  // At 16× the evaluator's custody rule flaps, and Truth's count with it (M1.5c Task 11 review m-3): from tick 2,600 V1 is
+  // held about 50 ticks, then unheld about 60. The map zoomed into its south-east corner, the vehicles stand off the stage,
+  // where no label shows them and the count counts them; written on every change there, the count's words flicker 175 to
+  // 185 ms apart (measured). Written on the figures' tick alone (D7), they change at most once a second: at most 6 times
+  // over a 5 s window, never two changes closer than `FIGURE_MS` (less 50 ms for the times taken), and none written unchanged.
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await page.locator('.tool-rail button[data-panel="tracks"]').click();
+  await expect(list).toHaveCount(0);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.setLens('truth');
+    await s.seek(2600);
+  });
+  await expect(count).toHaveCount(1);
+  // From the exercise area fitted (`F` with nothing selected), whatever the flies above left: then the corner's zoom.
+  await page.keyboard.press('f');
+  await framesSettled(page);
+  const box = (await page.getByTestId('stage').boundingBox())!;
+  await page.mouse.move(box.x + box.width * 0.8, box.y + box.height * 0.8);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
+  await framesSettled(page);
+  const windowMs = 5000;
+  const fast = await page.evaluate(async (ms) => {
+    const el = document.querySelector('[data-untracked-count]')!;
+    const seen = { writes: 0, at: [] as number[], last: el.textContent };
+    const observer = new MutationObserver((records) => {
+      seen.writes += records.length;
+      if (el.textContent === seen.last) return;
+      seen.at.push(performance.now());
+      seen.last = el.textContent;
+    });
+    observer.observe(el, { childList: true, characterData: true, subtree: true });
+    const s = window.__skeinStore.getState();
+    const from = s.curr!.tick;
+    s.setRate(160);
+    s.play();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    s.pause();
+    observer.disconnect();
+    return { changes: seen.at.length, writes: seen.writes, gaps: seen.at.slice(1).map((t, i) => Math.round(t - seen.at[i])), ticks: window.__skeinStore.getState().curr!.tick - from };
+  }, windowMs);
+  console.log(`three lenses: Truth's count over ${windowMs} ms at 16× (${fast.ticks} ticks): ${fast.changes} changes, gaps ${JSON.stringify(fast.gaps)} ms`);
+  expect(fast.changes, `the count's changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
+  expect(Math.min(Infinity, ...fast.gaps), `the closest two changes of the count, ms (${JSON.stringify(fast.gaps)})`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+  expect(fast.writes, `count writes at 16×, for ${fast.changes} changes of its words`).toBeLessThanOrEqual(fast.changes);
   expect(errors).toEqual([]);
 });
 
@@ -1818,7 +1866,7 @@ test('a paused jump shows the fleet of the tick it lands on as the clock moves, 
       const off = store.subscribe((next, prev) => {
         if (next.seeks === prev.seeks) return;
         off();
-        // After the landing frame's own task: what the view commits for it, and no 2 Hz sample.
+        // After the landing frame's own task: what the view commits for it, and no figure sample (`FIGURE_HZ`).
         setTimeout(() =>
           resolve({
             fleet: document.querySelector('[data-testid="fleet"]')!.textContent!,
@@ -2577,8 +2625,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // at 4×, the seeks with the panel open, the focus, Info and closed-row checks and every entry acknowledged): the test
   // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it with
   // the red toast played into at 4×, the map's square, the stacked notices and the View-as pass: 12.7–12.9 s in three runs
-  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s.
-  test.setTimeout(onCi(ciTimeout(16_000)));
+  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s. M1.5d Task 2's figures at 1 Hz lengthen its
+  // wait for a sample (`FIGURE_MS + 100`) and its alerts' readings: 18.2, 18.2 and 18.5 s in three runs, one worker, about
+  // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s.
+  test.setTimeout(onCi(ciTimeout(18_500)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2928,7 +2978,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     });
   expect(await icons()).toEqual([]);
   // Acknowledged from the keyboard's focus: the count falls at once, a task on, in the panel, the bell and the rail alike,
-  // never at their next 2 Hz read (D3; the badge's one reading, Task 7 review m-12).
+  // never at their next read, up to a second on (`FIGURE_HZ`; D3; the badge's one reading, Task 7 review m-12).
   await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'false');
   const atAck = await page.evaluate(async (k) => {
     const ack = document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="ack"]`)!;
@@ -4225,9 +4275,9 @@ function frameMs(page: Page): Promise<number> {
 
 /**
  * The frames drawn over a still window, once the canvas has had time to settle: the last span's interpolation and the
- * labels' owed frame at their next 500 ms read (`FIGURE_MS`), a few frames each. The window is 1 s, or four frames where a
- * frame takes longer: on CI a frame drawn in software takes about a second, where a 1 s window would pass a canvas drawing
- * continuously.
+ * labels' owed frames, at most two within their next text read (`FIGURE_MS`: a furniture read, then the figures' refresh),
+ * a few frames each. The window is 1 s, or four frames where a frame takes longer: on CI a frame drawn in software takes
+ * about a second, where a 1 s window would pass a canvas drawing continuously.
  */
 async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Promise<number> {
   await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
@@ -4238,7 +4288,7 @@ async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Pro
 
 /**
  * The paused-and-still test's window, ms: a redraw at 1 Hz (a label's second ticking) draws at least twice in it, and one at
- * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frame
+ * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frames
  * waited out before it (`framesWhileStill`), the canvas then draws nothing at all.
  */
 const STILL_WINDOW_MS = 2500;
@@ -4279,7 +4329,8 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
-  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s.
+  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s. M1.5d Task 2's waits before each window are 0.5 s longer (`FIGURE_MS` 1000):
+  // 27.9, 29.1 and 27.9 s in three runs on one worker at about 40 % CPU, so the budget keeps the 30.6 s measured under load.
   test.setTimeout(onCi(ciTimeout(30_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
@@ -4309,7 +4360,7 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused in Truth, its untracked ghosts and the count drawn').toBe(0);
   await page.evaluate(() => window.__skeinStore.getState().setLens('picture'));
   await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
-  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its 2 Hz read),
+  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its read at `FIGURE_HZ`),
   // a lost track's square on the map with its label, and the red toast raised through the store and held up past its 8 s.
   // None of them asks for a frame once drawn, and no frame loop writes the store. Valley Watch loses no track with no
   // neighbor (Task 1 review), so the loss is put in the log by hand, at the tick shown, beside the ground station.
@@ -4373,13 +4424,14 @@ test('a wheel draws until the map settles, then nothing; all the way out, turned
 });
 
 test('after a paused seek lands, the labels show its figures within FIGURE_MS and a frame or two (Task 8b)', async ({ page }) => {
-  // About 2.4 s here at its slowest of four (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI, so
-  // 2.4 s × 5.5 × 1.6 = 22 s, under the 60 s floor.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(2_400 * 5.5 * 1.6))));
+  // About 5.9 s here at its slowest of three (5.9 s each, one worker, about 40 % CPU; 2.4 s while the figures' read was
+  // 500 ms: its waits and its quiet tick follow `FIGURE_MS`); frames drawn in software run ~5.5× slower on CI, so
+  // 5.9 s × 5.5 × 1.6 = 52 s, under the 60 s floor.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(5_900 * 5.5 * 1.6))));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const labels = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].map((e) => [e.dataset.key!, e.textContent!])));
-  /** Seek, paused, and read the labels once the figures are read again: in a frame asked for past the next 500 ms read. */
+  /** Seek, paused, and read the labels once the figures are read again: in a frame asked for past their next read (`FIGURE_MS`). */
   const settledAt = async (tick: number) => {
     await page.evaluate(async (t) => {
       const s = window.__skeinStore.getState();
@@ -4397,10 +4449,11 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   const at200 = await settledAt(200);
   const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);
   expect(key, 'a label that keeps its key and changes its words between the two ticks').toBeDefined();
-  // A whole 500 ms tick after the last read, a frame asked for reads the figures again; the seek back lands within the next
-  // tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving. The landing's
-  // own frame still shows the old words, which pins that premise (Task 8b review M3), where the runner draws that frame
-  // within the tick. Times are taken in the page, from a task just after each frame's work (its labels placed).
+  // A whole figures' tick (`FIGURE_MS`) after the last read, a frame asked for reads the figures again; the seek back lands
+  // within the next tick, so its figures wait for the next read: a frame the canvas must ask for itself, with nothing moving
+  // (a furniture read, owed at `QUERY_MS`, may come first and keeps the old words). The landing's own frame still shows the
+  // old words, which pins that premise (Task 8b review M3), where the runner draws that frame within the tick. Times are
+  // taken in the page, from a task just after each frame's work (its labels placed).
   const shown = await page.evaluate(
     async ({ key, want, figureMs }) => {
       const store = window.__skeinStore;
@@ -4460,12 +4513,15 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
   }
 });
 
-// Task 8b review C1: a card that opens or closes reads the furniture off the figures' 500 ms tick. Read on two clocks, the
-// label layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed.
+// Task 8b review C1: a card that opens or closes reads the furniture off the figures' tick. Read on two clocks, the label
+// layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed. With two
+// rates (D4) the furniture is read with every figure refresh and every `QUERY_MS` besides: at most two owed frames, then
+// none, which `framesWhileStill` waits out.
 test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', async ({ page }) => {
-  // About 13.9 s here at its slowest of three, on one worker: a Valley Watch load until the ring and two still windows.
-  // Frames drawn in software run ~5.5× slower on CI: 13.9 s × 5.5 × 1.6 = 123 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(13_900 * 5.5 * 1.6))));
+  // About 15.1 s here at its slowest of three (14.8–15.1 s, one worker, about 40 % CPU; 13.9 s while the figures' read was
+  // 500 ms): a Valley Watch load until the ring and two still windows, each waited for 0.5 s longer now (`FIGURE_MS`).
+  // Frames drawn in software run ~5.5× slower on CI: 15.1 s × 5.5 × 1.6 = 133 s.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(15_100 * 5.5 * 1.6))));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 50);
@@ -4495,7 +4551,7 @@ test('play, click a drone (the card opens), pause: the canvas settles and draws 
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
   expect(await framesWhileStill(page, frame), 'frames paused after a click while playing').toBeLessThanOrEqual(2);
-  // Paused: another drone selected, then Esc a moment later, within the figures' 500 ms tick: the card closes off it.
+  // Paused: another drone selected, then Esc a moment later, within the figures' tick (`FIGURE_MS`): the card closes off it.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForTimeout(250);
   await page.keyboard.press('Escape');
@@ -4586,6 +4642,43 @@ test('the context ring, arriving while paused, is drawn when it lands (Task 8b)'
   expect(await framesWhileStill(page, frame), 'frames once the ring is drawn').toBeLessThanOrEqual(2);
 });
 
+/**
+ * Watch the drone query's answers (`setDroneInfo`, swapped in the store as `holdAlertToast` swaps the toast's): for each
+ * drawable answer about the selected drone that lands while its card still asks, whether the card shows it by the next task.
+ * A card reads its figures once a second (D4) but again at once when its answers change, so "asking…" ends as the answer
+ * lands, paused too, never up to a second later. The function returned stops watching and gives the landings and how many
+ * the card showed at once.
+ */
+async function watchAnswers(page: Page): Promise<() => Promise<{ landed: number; shownAtOnce: number }>> {
+  type Watch = { __answers: { landed: number; shownAtOnce: number }; __skeinSetDroneInfo: (info: { id: number; tick: number } | null) => void };
+  await page.evaluate(() => {
+    const w = window as unknown as Watch;
+    const set = window.__skeinStore.getState().setDroneInfo;
+    w.__skeinSetDroneInfo = set;
+    w.__answers = { landed: 0, shownAtOnce: 0 };
+    const facts = () => document.querySelector('[data-testid="panel"] [data-testid="facts"]');
+    window.__skeinStore.setState({
+      setDroneInfo: (info) => {
+        const asking = facts() === null;
+        set(info);
+        const s = window.__skeinStore.getState();
+        const drawable = info !== null && s.selection?.kind === 'drone' && s.selection.id === info.id && s.curr !== null && info.tick <= s.curr.tick;
+        if (!asking || !drawable) return;
+        w.__answers.landed++;
+        setTimeout(() => {
+          if (facts() !== null) w.__answers.shownAtOnce++;
+        });
+      },
+    });
+  });
+  return () =>
+    page.evaluate(() => {
+      const w = window as unknown as Watch;
+      window.__skeinStore.setState({ setDroneInfo: w.__skeinSetDroneInfo });
+      return w.__answers;
+    });
+}
+
 test("the cards: a track is named by its station number in its label, its card and the jump notice (F38, cold visitor #2); the drone card: summary first, six facts, WHY's choice first and its math behind Show factors, which stays open for the next drone (F20, F21); the track card: summary, eight facts, a filled Set high priority (F20, F22); the footprint outlined (F19)", async ({ page }) => {
   // About 20.4 s here at its slowest of three (16.5–20.4 s, one worker, Task 7's fix round 1; 16.1–18.3 s before it, and
   // 9.5–9.9 s before M1.5b Task 6): the load, one seek, then a track's card, two drones' cards, each with a still window of
@@ -4594,7 +4687,10 @@ test("the cards: a track is named by its station number in its label, its card a
   // own (the outline lands with the query the summary waits for): 16.3–17.8 s with them, 16.7–17.5 s without, on a quiet
   // machine, so the budget keeps the 20.4 s measured under load. The final review's I-1 steps (a seek to the tick shown,
   // `3` and `1` on Footprint, a seek to tick 1 and back) took it from 18.8–18.9 s (two runs) to 22.8–23.8 s (three), one worker.
-  test.setTimeout(onCi(ciTimeout(23_800)));
+  // M1.5d Task 2 adds the answers watched as they land (no wait of their own), the drone card's 5 s window at 16× and its
+  // still windows' 0.5 s longer waits: 30.1, 28.8 and 30.0 s in three runs, one worker, about 40 % CPU; 30.1 s × 5.5 × 1.6 =
+  // 265 s.
+  test.setTimeout(onCi(ciTimeout(30_100)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -4619,6 +4715,9 @@ test("the cards: a track is named by its station number in its label, its card a
     for (let i = 0; i < l.length; i += 4) if (l[i + 3] === 0 && !out.includes(l[i])) out.push(l[i]);
     return out.slice(0, 2);
   });
+  // Paused, each answer that lands on a card still asking shows at once, though the card reads its figures once a second
+  // (D4): the first for this selection, the next drone's below, and the one after the seek to the tick shown.
+  const answers = await watchAnswers(page);
   await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
   // Its footprint outlined (F19): loops drawn once its query lands, none left out of the outline's buffer (L15).
   await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.footprintLoops), poll).toBeGreaterThan(0);
@@ -4659,6 +4758,10 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect(card.locator('.card-head h2')).toBeFocused(poll);
   await expect(card.getByTestId('show-factors')).toBeVisible(poll);
   await expect(card.locator('.card-head h2')).toBeFocused();
+  const landings = await answers();
+  console.log(`cards: ${landings.shownAtOnce} of ${landings.landed} answers landing on a card still asking shown by the next task`);
+  expect(landings.landed, 'answers that landed on a card still asking').toBeGreaterThanOrEqual(3);
+  expect(landings.shownAtOnce, `of ${landings.landed} answers landing on a card still asking, those shown by the next task`).toBe(landings.landed);
   // Footprint under View as is `aria-disabled`, not disabled, so `3` keeps the focus on it; pressed there, it does nothing.
   const footprint = card.getByTestId('show-footprint');
   const shown = () => page.evaluate(() => window.__skeinStore.getState().showFootprint);
@@ -4722,6 +4825,36 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect.poll(playing, poll).toBe(true);
   await page.keyboard.press(' ');
   await expect.poll(playing, poll).toBe(false);
+  // The drone card's words change once a second at any speed (D4): its query lands twice a second, for the footprint and
+  // the NIS trace, but its position, speed and altitude change at most once a second, so at most 6 times over 5 s at 16×
+  // (8 to 9 times when the card read the answer live). The position changes at least once: the window measured a moving drone.
+  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
+  await expect(card.locator('[data-fact="Position"] dd')).toBeVisible(poll);
+  const windowMs = 5000;
+  const changed = await page.evaluate(async (ms) => {
+    const counts: Record<string, number> = {};
+    const last = new Map<string, string>();
+    const read = () => {
+      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="panel"] [data-fact]')) {
+        const [fact, text] = [el.dataset.fact!, el.querySelector('dd')?.textContent ?? ''];
+        if (last.has(fact) && last.get(fact) !== text) counts[fact] = (counts[fact] ?? 0) + 1;
+        last.set(fact, text);
+      }
+    };
+    read();
+    const observer = new MutationObserver(read);
+    observer.observe(document.querySelector('[data-testid="panel"]')!, { subtree: true, childList: true, characterData: true });
+    const s = window.__skeinStore.getState();
+    s.setRate(160);
+    s.play();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    s.pause();
+    observer.disconnect();
+    return counts;
+  }, windowMs);
+  console.log(`cards: the drone card's facts changed over ${windowMs} ms at 16×: ${JSON.stringify(changed)}`);
+  for (const fact of ['Position', 'Speed', 'Altitude']) expect(changed[fact] ?? 0, `${fact} changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
+  expect(changed.Position ?? 0, 'the position changed in the window').toBeGreaterThan(0);
 });
 
 /** The visible stage's inset centre, px in the stage: the point a fly centres. */

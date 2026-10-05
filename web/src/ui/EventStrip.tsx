@@ -6,7 +6,7 @@ import type { SimEvent } from '../transport/types';
 import { formatClock } from './format';
 import { jumpTo } from './jump';
 import { FRAME, useViewport } from './layout';
-import { FIGURE_HZ } from './rates';
+import { QUERY_HZ } from './rates';
 import {
   LANES,
   LANE_NAMES,
@@ -127,8 +127,8 @@ const Marks = memo(function Marks({ duration, lanes }: { duration: number; lanes
  * beyond it nothing is known yet. Sampled at 2 Hz.
  */
 function Simulated({ duration }: { duration: number }) {
-  // The simulated band follows the horizon at the figures' rate (spec §9 rule 7).
-  const horizon = useSampled(() => useStore.getState().horizon, FIGURE_HZ);
+  // The simulated band follows the horizon at the queries' rate, `QUERY_HZ` (D4): geometry, not words (spec §9 rule 7).
+  const horizon = useSampled(() => useStore.getState().horizon, QUERY_HZ);
   const f = Math.min(1, horizon / duration);
   const style = { '--simulated': f.toFixed(4) } as CSSProperties;
   return <div className="simulated" data-testid="simulated" data-horizon={horizon} style={style} />;

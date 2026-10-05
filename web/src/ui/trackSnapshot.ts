@@ -37,7 +37,7 @@ const NONE: TrackSnapshot = { found: false, number: 0, e: 0, n: 0, speed: 0, hea
  * shortfall shows. The slots are the frame's (`TRACK.slots`): the drones' own rule on the ground
  * station's intent and estimate, so a track in a priority-2 area has two whether or not the operator
  * set it HIGH. A drone handing over still watches (make-before-break) but no longer counts. Called
- * at 2 Hz by the card, never per frame.
+ * by the card once a second (`FIGURE_HZ`) and when what it shows changes, never per frame.
  */
 export function trackSnapshot(frame: Frame | null, origin: number, seq: number): TrackSnapshot {
   if (!frame) return NONE;

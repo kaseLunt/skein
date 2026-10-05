@@ -256,7 +256,8 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
           store.getState().pause();
           resolve(found);
         };
-        // A fall the HUD's 2 Hz sample can see: it lasts at least 1.5 simulated seconds.
+        // A fall the HUD's figure sample (`FIGURE_HZ`, once a second) can see, replayed below at 1×: it lasts at least 1.5
+        // simulated seconds.
         let candidate: { tick: number; h: number } | null = null;
         const off = store.subscribe((s) => {
           const c = s.curr;

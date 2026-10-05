@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
-import { usableInfo } from '../state/queryRule';
+import { answersKey, usableInfo } from '../state/queryRule';
 import { type SkeinState, noticeTrackName, refusedAtEnd, runEnded, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { CardActions, CardHead, CardSection, Facts } from './Card';
@@ -110,7 +110,8 @@ const EYEBROW = 'Track · ground vehicle';
  * and the custodians come from the custody links by the one holder rule (`holders.ts`). Its action is the operator's high
  * priority (§7.5), the one filled button (F22), set or cleared with it or `H` and pending until the ground station applies
  * it; then a quiet Center on. Under View as it is the viewed drone's own record of the track, by its own identity, and sends
- * nothing: its action returns to the operator picture (design §5; review m-4). Its words and facts come from `trackCard`; its figures change at 2 Hz (`FIGURE_HZ`).
+ * nothing: its action returns to the operator picture (design §5; review m-4). Its words and facts come from `trackCard`;
+ * its figures change once a second (`FIGURE_HZ`, D4), its custodian's NIS among them, though that query lands twice a second.
  */
 export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
@@ -120,8 +121,9 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const viewDrone = useStore((s) => s.viewDrone);
   const coordFormat = useStore((s) => s.coordFormat);
   const setLens = useStore((s) => s.setLens);
-  // The custodian's query only at the tick it answers for (`usableInfo`): no stale NIS after a seek.
-  const info = useStore((s) => usableInfo(s.droneInfo, s.curr));
+  // Which answers the card shows (`answersKey`): a change reads its figures again at once (the custodian's first answer, an
+  // answer about another custodian after a handover, the answers a seek drops, a lens switch).
+  const answers = useStore((s) => answersKey(s));
   const session = useStore((s) => s.session)!;
   // After the Operator picture action the focus goes to the card's heading (the controller's ruling): the button turns into
   // Set high priority, an order a second press must not send, and the heading, focused once the card shows the operator's
@@ -132,18 +134,21 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
     toHeading.current = false;
     document.querySelector<HTMLElement>('[data-testid="panel"]:not([hidden]) h2')?.focus({ preventScroll: true });
   }, [lens]);
-  // The frame, the log and the View-as query at 2 Hz: a frame carrying events does not re-render the card. Sampled at once
-  // when the HIGH flag changes (the station applied an input), so the chip and the slot line change with the button
-  // (`priorityButton`) before the next paint; and at a lens switch, so no word of the lens before outlives it.
+  // The frame, the log, the View-as query and the custodian's query once a second: a frame carrying events, or a later
+  // answer from the same custodian, does not re-render the card. The custodian's answer only at the tick it answers for
+  // (`usableInfo`): no stale NIS after a seek. Sampled at once when the HIGH flag changes (the station applied an input), so
+  // the chip and the slot line change with the button (`priorityButton`) before the next paint; and when its answers change
+  // (`answers`), a lens switch among them, so no word of the lens before outlives it.
   const sampled = useSampled(
     () => {
       const s = useStore.getState();
-      return { curr: s.curr, events: s.events, viewResult: s.viewResult };
+      return { curr: s.curr, events: s.events, viewResult: s.viewResult, info: usableInfo(s.droneInfo, s.curr) };
     },
     FIGURE_HZ,
     shallowEqual,
-    `${liveHigh}:${lens}:${viewDrone}`,
+    `${liveHigh}:${answers}`,
   );
+  const info = sampled.info;
   const card = useMemo(() => trackCard({ origin, seq }, { ...sampled, lens, viewDrone, coordFormat, info }, session), [origin, seq, sampled, lens, viewDrone, coordFormat, info, session]);
   const own = card.source === 'own';
   const button = priorityButton({ sent, sampled: { high: own ? liveHigh : card.high }, liveHigh });

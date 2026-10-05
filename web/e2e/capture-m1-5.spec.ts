@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MARK, TRACK_HELD } from '../src/scene/marks';
 import { KEY } from '../src/ui/labelKeys';
+import { FIGURE_MS } from '../src/ui/rates';
 import { holdNotices } from './notices';
 import { magnify } from './png';
 
@@ -48,20 +49,20 @@ type Win = {
 };
 
 /**
- * The canvas still: two readings of the frames it has drawn, 600 ms apart (the labels' 500 ms read and a frame), agree. It
- * draws on demand (Task 8b), so it stops once the view, the labels and the furniture they read have settled. Polled, not
- * slept on (Task 3 review M4): a machine of any pace.
+ * The canvas still: two readings of the frames it has drawn, `FIGURE_MS` and 100 ms apart (the labels' 1 s text read, the
+ * frames they owe within it, and a frame), agree. It draws on demand (Task 8b), so it stops once the view, the labels and
+ * the furniture they read have settled. Polled, not slept on (Task 3 review M4): a machine of any pace.
  */
 async function still(page: Page): Promise<void> {
   await expect
     .poll(
       () =>
-        page.evaluate(async () => {
+        page.evaluate(async (ms) => {
           const r = (window as unknown as Win).__skeinRender;
           const before = r.frames;
-          await new Promise((resolve) => setTimeout(resolve, 600));
+          await new Promise((resolve) => setTimeout(resolve, ms));
           return r.frames === before;
-        }),
+        }, FIGURE_MS + 100),
       { timeout: 60_000 },
     )
     .toBe(true);
@@ -93,7 +94,7 @@ async function openAt(page: Page, width: number, height: number, tick: number, q
     s.pause();
     await s.seek(t);
   }, tick);
-  // Landed; then still, which outlasts the strip's 2 Hz figures too.
+  // Landed; then still, which outlasts the labels' 1 s read and the strip's figures, read at the same rate.
   await still(page);
 }
 
@@ -149,7 +150,7 @@ test('@capture b-drone-card-factors: the drone card at T+05:10, the first custod
   await selectCustodian(page);
   await page.getByTestId('show-factors').click();
   await expect(page.getByTestId('alternatives').locator('.factors').first()).toBeVisible();
-  // The card's 2 Hz figures and the click draw nothing on the canvas; still, so the shot is of a settled scene.
+  // The card's figures and the click draw nothing on the canvas; still, so the shot is of a settled scene.
   await still(page);
   await shot(page, 'b-drone-card-factors');
 });
@@ -362,8 +363,8 @@ test('@capture a-boundary-truth: the boundary against the truth grey and the con
   for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -400);
   // Polled, not slept on (pre-flight H7): the scale bar follows the frame drawn at the new zoom.
   await expect.poll(mpp).toBeLessThan(before / 2);
-  // Nothing damps the zoom, so it has landed; the labels re-read the figures and the chrome on their 500 ms tick, then the
-  // canvas stops.
+  // Nothing damps the zoom, so it has landed; the labels re-read the chrome within QUERY_MS and the figures on their 1 s
+  // tick, then the canvas stops.
   await still(page);
   await expect(label).toHaveCount(1);
   await shot(page, 'a-boundary-truth');

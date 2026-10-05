@@ -2,7 +2,7 @@ import { useEffect, useRef } from 'react';
 import { askedHolder } from '../scene/holders';
 import { type Selection, useStore } from '../state/store';
 import type { QueryKind, QueryResults, SimTransport } from '../transport/types';
-import { FIGURE_HZ } from './rates';
+import { QUERY_HZ } from './rates';
 
 /**
  * The drone whose decision record the panel shows: the selected drone, or the selected track's
@@ -103,8 +103,9 @@ export class QueryPoller<K extends QueryKind> {
 }
 
 /**
- * Run a `QueryPoller` while the component is mounted: at `hz` (the panel's figures' rate by default,
- * `FIGURE_HZ`), and at once whenever the store
+ * Run a `QueryPoller` while the component is mounted: at `hz` (by default at `QUERY_HZ`, the queries' rate (D4), so the
+ * footprint, the View-as coverage wash and the NIS trace keep their pace while the cards' words change once a second), and
+ * at once whenever the store
  * changes what `subject` names or what `watch` returns. `subject`, `deliver` and `watch` are held
  * in a ref refreshed after every render, so the latest ones are used even if a caller passes
  * inline closures.
@@ -114,7 +115,7 @@ export function usePolledQuery<K extends QueryKind>(
   subject: () => number | null,
   deliver: (result: QueryResults[K] | null) => void,
   watch?: () => readonly unknown[],
-  hz = FIGURE_HZ,
+  hz = QUERY_HZ,
 ): void {
   const sources = useRef<QuerySources<K>>({ subject, deliver, watch });
   useEffect(() => {

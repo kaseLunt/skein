@@ -33,7 +33,7 @@ export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin:
  */
 export type Lens = 'picture' | 'truth' | 'view';
 
-/** The NIS trace keeps this many samples (at most two a second: the panel's query rate). */
+/** The NIS trace keeps this many samples (at most two a second: the queries' rate, `QUERY_HZ`). */
 export const MAX_NIS_SAMPLES = 60;
 
 /**

@@ -35,7 +35,7 @@ import {
   trackLabel,
 } from './labels';
 import { type StageRect, stageBounds, watchChrome } from './layout';
-import { FIGURE_MS } from './rates';
+import { FIGURE_MS, QUERY_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
 const LINE_H = 16;
@@ -88,7 +88,10 @@ export interface LabelState {
   /** Each label's priority before the selection dims it, and 1 where it is dimmed. */
   base: Float32Array;
   dim: Uint8Array;
-  /** Texts by text key, recomputed at most every `FIGURE_MS` (null: a drone left to a badge), and at once for a new lens. */
+  /**
+   * Texts by text key, recomputed at most every `FIGURE_MS`, once a second (null: a drone left to a badge), and at once for
+   * a new lens.
+   */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
   /**
@@ -273,7 +276,7 @@ const NO_DRONES: readonly number[] = [];
  * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6); a ghost's name never
  * dims (design §4.5, which closes D3's limit). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7), while a track's state (held, high, short, stale) is in its text's key,
+ * change at most once a second (spec §9 rule 7; D4), while a track's state (held, high, short, stale) is in its text's key,
  * so a step shows on its frame (Review Focus 2); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
@@ -339,7 +342,7 @@ export function collectLabels(
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
-      // Its text under a key that carries its state, so a step shows on its frame and its age figure keeps the 2 Hz; the
+      // Its text under a key that carries its state, so a step shows on its frame and its age figure keeps the figures' 1 Hz; the
       // label's own key, which its remembered slot follows, is the identity's.
       const flags = m.state[k];
       const state = (flags & (TRACK_HELD | TRACK_HIGH | TRACK_SHORT)) | (isStale(m.value[k]) ? TEXT_STALE : 0);
@@ -714,26 +717,39 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
 }
 
 /**
- * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed and
- * the furniture read at most every `FIGURE_MS` (last at `refreshedAt` and `chromeAt`), so a frame that did not read one of
- * them leaves it for a frame at or after its next read. The canvas renders on demand (Task 8b) and may draw no such frame
- * of its own: a paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both
- * owes nothing.
+ * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed at most
+ * every `FIGURE_MS` (last at `refreshedAt`) and the furniture read at most every `QUERY_MS` (last at `chromeAt`), two rates
+ * (D4), so a frame that did not read one of them leaves it for a frame at or after its next read, the earlier of the two.
+ * The canvas renders on demand (Task 8b) and may draw no such frame of its own: a paused seek's figures would never show,
+ * nor the labels move off a notice that came. A frame that read both owes nothing.
  */
 export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number): number | null {
-  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + FIGURE_MS : Infinity);
+  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + QUERY_MS : Infinity);
   return due === Infinity ? null : due;
 }
 
 /**
  * Whether a label frame at `now` reads the stage furniture again: whenever it refreshes the figures (last at `refreshedAt`,
- * every `FIGURE_MS`), every `FIGURE_MS` besides (last read at `chromeAt`), and at once when the visible stage moved (a
- * panel opened or closed, a resize). Read with the figures, the two never keep apart: a stage change read off the
- * figures' tick is read again at their next one, so the canvas, rendering on demand, owes one frame at most
- * (`labelFrameDue`), not one to each by turns for as long as it is paused (Task 8b review C1).
+ * every `FIGURE_MS`), every `QUERY_MS` besides (last read at `chromeAt`), so labels clear a notice within half a second,
+ * and at once when the visible stage moved (a panel opened or closed, a resize). Read with every figure refresh, the two
+ * never keep apart for long: a stage change read off the figures' tick is read again at most once at `QUERY_MS`, and again
+ * with the figures at their next tick, which reads both. So a paused canvas, rendering on demand, owes at most two frames
+ * after a change (`labelFrameDue`: one furniture read, one figure refresh), then none, never one to each by turns for as
+ * long as it is paused (Task 8b review C1).
  */
 export function readsFurniture(refreshedAt: number, chromeAt: number, now: number, stageMoved: boolean): boolean {
-  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= FIGURE_MS || stageMoved;
+  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= QUERY_MS || stageMoved;
+}
+
+/**
+ * The Truth count to write this frame (D7): the hidden count (`hidden`), on a frame that refreshed the figures
+ * (`refreshed`), when it differs from the one shown (`shown`); else null. So the lens bar's `not in picture` changes at most
+ * once a second at any speed, as the labels' figures do (spec §9 rule 7), and a change while paused shows at the figures'
+ * owed frame. A count that shows nothing yet (`shown` −1: a lens switch has just mounted it) reads at once, as a lens
+ * switch makes the labels' words anew at once.
+ */
+export function countToWrite(shown: number, hidden: number, refreshed: boolean): number | null {
+  return (refreshed || shown < 0) && hidden !== shown ? hidden : null;
 }
 
 /** The stage chrome's boxes (every `[data-chrome]` element in `stage`), relative to `host`, into `st.chrome`. */
@@ -998,34 +1014,36 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let drawnLens: string | null = null;
     let drawnDrone: number | null = null;
     let drawn = '';
-    // The lens bar's `not in picture` count (design §4.5), written when it changes. Its element is Truth's alone
-    // (`StageChrome`), so it is looked up only on a frame filled for Truth, and again only once the one held has left the
-    // page (a lens switch mounts a new one, which shows nothing until written).
+    // The lens bar's `not in picture` count (design §4.5), written only on a frame that refreshed the figures, and only when
+    // it changes (`countToWrite`, D7): at most once a second at any speed. Its element is Truth's alone (`StageChrome`), so
+    // it is looked up only on a frame filled for Truth, and again only once the one held has left the page (a lens switch
+    // mounts a new one, which shows nothing until written, and is written at once).
     let countEl: HTMLElement | null = null;
-    const writeCount = () => {
+    const writeCount = (now: number) => {
       if (countEl === null || !countEl.isConnected) {
         countEl = frameCache.lens === 'truth' && stage ? stage.querySelector<HTMLElement>('[data-untracked-count]') : null;
         st.shownUntracked = -1;
         if (countEl === null) return;
       }
-      if (st.shownUntracked === st.untrackedHidden) return;
-      st.shownUntracked = st.untrackedHidden;
-      countEl.textContent = notInPictureText(st.untrackedHidden);
+      const write = countToWrite(st.shownUntracked, st.untrackedHidden, st.refreshedAt === now);
+      if (write === null) return;
+      st.shownUntracked = write;
+      countEl.textContent = notInPictureText(write);
     };
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
       const camera = view.camera;
-      // A start or seek frame gets no refresh of its own: its figures show at the next 500 ms text
-      // tick, like any change, so however fast the timeline is dragged they change at most twice
-      // a second (spec §9 rule 7).
+      // A start or seek frame gets no refresh of its own: its figures show at the next text tick
+      // (`FIGURE_MS`), like any change, so however fast the timeline is dragged they change at most
+      // once a second (spec §9 rule 7).
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage.
         st.b.count = 0;
         st.dropped = 0;
         st.untracked = 0;
         writeLabels(st, pool, host, tier);
-        writeCount();
+        writeCount(now);
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -1042,7 +1060,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
-      writeCount();
+      writeCount(now);
       owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;

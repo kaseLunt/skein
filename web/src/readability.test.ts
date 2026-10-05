@@ -993,7 +993,7 @@ describe('lines and type (spec §9 rules 7 and 9)', () => {
   });
 });
 
-/** The one file that writes the figures' refresh rate (spec §9 rule 7), and the clock's. */
+/** The one file that writes every rate (spec §9 rule 7; D4): the text figures', the queries', the lists' and the clock's. */
 const CADENCE = 'ui/rates.ts';
 
 /** The top-level arguments of each call of `name(` in `text`, as source strings. */
@@ -1024,18 +1024,57 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(callArgs('useSampled(() => useStore.getState().curr?.tick ?? 0, 2)', 'useSampled')).toEqual([['() => useStore.getState().curr?.tick ?? 0', '2']]);
   });
 
-  test('every figure that changes at 2 Hz takes its rate from one constant: no rate or interval is written as a number elsewhere', () => {
+  test('every rate takes its value from the one cadence file: text figures at 1 Hz, queries and furniture reads at 2 Hz, the clock at 4 Hz; no rate or interval is written as a number elsewhere (spec §9 rule 7; D4)', () => {
     const found: string[] = [];
     for (const path of sources().filter(isScript)) {
       const text = read(path);
       // A sampled figure's rate is a name, never a number.
       for (const args of callArgs(text, 'useSampled')) if (/^[\d.]+$/.test(args[1] ?? '')) found.push(`${path}: useSampled(…, ${args[1]})`);
       if (path === CADENCE) continue;
-      // Nor is a 2 Hz rate, its 500 ms refresh interval, or the clock's 4 Hz, defined anywhere but the one place.
-      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*[24]|REFRESH_MS\s*=\s*500)\s*;/g)) found.push(`${path}: ${m[0]}`);
+      // Nor is a 1, 2 or 4 Hz rate, or its 500 or 1000 ms refresh interval, defined anywhere but the one place.
+      for (const m of text.matchAll(/\b\w*(?:_HZ\s*=\s*[124]|REFRESH_MS\s*=\s*(?:500|1000))\s*;/g)) found.push(`${path}: ${m[0]}`);
     }
     expect(found).toEqual([]);
-    expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 2;/);
+    expect(read(CADENCE)).toMatch(/export const FIGURE_HZ = 1;/);
+    expect(read(CADENCE)).toMatch(/export const QUERY_HZ = 2;/);
     expect(read(CADENCE)).toMatch(/export const CLOCK_HZ = 4;/);
+  });
+
+  test('text figures read at FIGURE_HZ; the queries, the furniture reads and the simulated band at QUERY_HZ (D4)', () => {
+    const uses = (path: string, ...names: string[]) => names.some((n) => new RegExp(`\\b${n}\\b`).test(read(path)));
+    for (const path of ['ui/Hud.tsx', 'ui/AlertsPanel.tsx', 'ui/OrdersPanel.tsx', 'ui/DronePanel.tsx', 'ui/TrackPanel.tsx'])
+      expect([path, uses(path, 'FIGURE_HZ', 'FIGURE_MS'), uses(path, 'QUERY_HZ', 'QUERY_MS')]).toEqual([path, true, false]);
+    for (const path of ['ui/useSelectionQuery.ts', 'ui/OffscreenChevron.tsx', 'ui/EventStrip.tsx'])
+      expect([path, uses(path, 'QUERY_HZ', 'QUERY_MS'), uses(path, 'FIGURE_HZ', 'FIGURE_MS')]).toEqual([path, true, false]);
+    expect(read('ui/useSelectionQuery.ts')).toMatch(/hz = QUERY_HZ/);
+  });
+
+  test("the cards read the drone query's answer with their figures at FIGURE_HZ, never live, and again at once when their answers change (D4)", () => {
+    for (const path of ['ui/DronePanel.tsx', 'ui/TrackPanel.tsx']) {
+      const text = read(path);
+      // No selector hands a card the answer live: the store's `droneInfo` reaches it through its sample alone.
+      const live = callArgs(text, 'useStore')
+        .map((args) => args[0])
+        .filter((selector) => /droneInfo|usableInfo/.test(selector));
+      const [sampled] = callArgs(text, 'useSampled');
+      expect({
+        path,
+        live,
+        sampledAnswer: /usableInfo\(s\.droneInfo, s\.curr\)/.test(sampled?.[0] ?? ''),
+        rate: sampled?.[1],
+        resampledOn: /\banswers\b/.test(sampled?.[3] ?? ''),
+        answersKey: /const answers = useStore\(\(s\) => answersKey\(s\b/.test(text),
+        shown: /const info = sampled\.info;/.test(text),
+      }).toEqual({ path, live: [], sampledAnswer: true, rate: 'FIGURE_HZ', resampledOn: true, answersKey: true, shown: true });
+    }
+  });
+
+  test("the browser tests wait out the labels' text read by FIGURE_MS, never by a number of the 2 Hz era (D4)", () => {
+    const e2e = (path: string) => readFileSync(join(SRC, '..', 'e2e', path), 'utf8');
+    const body = (text: string, head: string) => text.slice(text.indexOf(head), text.indexOf('\n}\n', text.indexOf(head)));
+    expect(e2e('readability.spec.ts')).toMatch(/\nconst SETTLE_MS = FIGURE_MS \+ \d+;/);
+    expect(body(e2e('capture-m1-5.spec.ts'), 'async function still(')).toMatch(/\}, FIGURE_MS \+ \d+\)/);
+    expect(body(e2e('frame.ts'), 'export async function framesSettled(')).toMatch(/Math\.max\(FIGURE_MS \+ \d+,/);
+    expect(body(e2e('smoke.spec.ts'), 'async function framesWhileStill(')).toMatch(/waitForTimeout\(FIGURE_MS \+/);
   });
 });

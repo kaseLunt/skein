@@ -2,7 +2,7 @@ import { flyTo } from '../scene/CameraRig';
 import { findFleet } from '../scene/frameCache';
 import { cellCenter } from '../scene/searchGrid';
 import { droneCell } from '../scene/symbolGeometry';
-import { usableInfo } from '../state/queryRule';
+import { answersKey, usableInfo } from '../state/queryRule';
 import { type SkeinState, useStore } from '../state/store';
 import { ACTIVITY_CODE, FLEET, FLEET_STRIDE, type Frame, TRACK_STRIDE, droneState } from '../transport/frame';
 import type { Activity, DroneInfo, SessionInfo, TerrainHeader } from '../transport/types';
@@ -159,11 +159,15 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
  * and the options it weighed at its latest allocation round, its choice first and marked, the rest best first, those another
  * drone holds apart (`whyRows`, cold visitor #3); each option's math under Show factors, which stays open for the next
  * drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Center on, Footprint.
- * Its words and facts come from `droneCard`, as the lens allows; its figures change at 2 Hz (`FIGURE_HZ`).
+ * Its words and facts come from `droneCard`, as the lens allows; its figures change once a second (`FIGURE_HZ`, D4), those
+ * its drone's query answers (position, altitude, speed, From GS, the options, the NIS figure) among them, though the query
+ * lands twice a second: the footprint and the NIS trace, graphics, follow every answer, while words wait for their tick.
  */
 export function DronePanel({ id }: { id: number }) {
-  // The query only at the tick it answers for (`usableInfo`); after a seek, "asking…" until it lands.
-  const info = useStore((s) => (s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null));
+  // Which answers the card shows (`answersKey`): a change reads its figures again at once, so "asking…" ends as the first
+  // answer lands, paused too; a later answer about the same drone waits for the next read.
+  const answers = useStore((s) => answersKey(s, id));
+  // The NIS trace, a graphic, takes every answer (D4: geometry at the queries' rate; the figure beside it once a second).
   const nis = useStore((s) => s.nisSamples);
   const session = useStore((s) => s.session)!;
   const lens = useStore((s) => s.lens);
@@ -174,17 +178,20 @@ export function DronePanel({ id }: { id: number }) {
   const setLens = useStore((s) => s.setLens);
   const open = useStore((s) => s.factorsOpen.drone);
   const toggleFactors = useStore((s) => s.toggleFactors);
-  // The frame, the log and the View-as query at 2 Hz: a frame carrying events does not re-render the card. The lens and the
-  // drone it shows are read live and sampled anew at a switch, so no word of the lens before outlives it.
+  // The frame, the log, the View-as query and the drone's own query once a second: a frame carrying events, or an answer
+  // about the same drone, does not re-render the card. The drone's answer only at the tick it answers for (`usableInfo`);
+  // after a seek, "asking…" until it lands. The lens and the drone it shows are read live and sampled anew at a switch, so
+  // no word of the lens before outlives it.
   const sampled = useSampled(
     () => {
       const s = useStore.getState();
-      return { curr: s.curr, events: s.events, pending: s.pending, viewResult: s.viewResult };
+      return { curr: s.curr, events: s.events, pending: s.pending, viewResult: s.viewResult, info: s.droneInfo?.id === id ? usableInfo(s.droneInfo, s.curr) : null };
     },
     FIGURE_HZ,
     shallowEqual,
-    `${lens}:${viewDrone}`,
+    answers,
   );
+  const info = sampled.info;
   if (!info) return <CardHead glyph={null} name={`D${id}`} eyebrow={EYEBROW} fresh="asking…" />;
   const card = droneCard(info, { ...sampled, lens, viewDrone, coordFormat }, session);
   // The View-as stage draws the drone query alone: no footprint there to show.

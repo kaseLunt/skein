@@ -79,8 +79,8 @@ const FAR = 0.91;
 /** Scrub targets, 50 to 99 ticks past a snapshot interval, as in M1c's probe. */
 const SCRUB_TARGETS = [1050, 2199, 1777, 2950, 1399];
 /**
- * The canvas rests once it has drawn nothing for this long, ms: past the labels' text tick (`FIGURE_MS`) and the frame it
- * owes, as the browser tests' `framesSettled` waits.
+ * The canvas rests once it has drawn nothing for this long, ms, 1,100: past the labels' text tick (`FIGURE_MS`) and the
+ * frames they owe (a furniture read, then a figure refresh, both within it), as the browser tests' `framesSettled` waits.
  */
 const STILL_MS = FIGURE_MS + 100;
 /** A drone flown to stands at least this far from the view's center before the fly, px: the move is seen. */

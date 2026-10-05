@@ -135,8 +135,8 @@ export function AlertsPanel() {
   // seek that lands; else at `FIGURE_HZ`.
   const sample = useSampled(readPanel, FIGURE_HZ, sameJson, `${acks}:${lens}:${seeks}`);
   const view = sample.view;
-  // The head's count is the bell's and the rail's one reading (`useAlertBadge`), not this panel's own sample: two 2 Hz
-  // timers out of phase would let it and the bell differ for up to a sample while playing (final review m-2).
+  // The head's count is the bell's and the rail's one reading (`useAlertBadge`), not this panel's own sample: two timers
+  // at `FIGURE_HZ` out of phase would let it and the bell differ for up to a sample while playing (final review m-2).
   const bellReading = useAlertBadge();
   const body = useRef<HTMLDivElement>(null);
   const head = useRef<HTMLHeadingElement>(null);

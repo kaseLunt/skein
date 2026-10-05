@@ -9,7 +9,7 @@ import { type Rgb, contrast, luminance, parseHex } from '../src/ui/contrast';
 import { unheldTracks } from '../src/ui/hudMath';
 import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
-import { CLOCK_HZ, FIGURE_HZ } from '../src/ui/rates';
+import { CLOCK_HZ, FIGURE_HZ, FIGURE_MS } from '../src/ui/rates';
 import { bannerCovered, framesSettled, labelsOutside, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
@@ -65,8 +65,8 @@ const ZOOM_3X_WHEEL = -2150;
  * docs/perf/m2a/unheld-scan.json).
  */
 const ONE_UNHELD_TICK = 2600;
-/** After a seek or a camera change: the camera's transition, then the labels' next 500 ms text tick. */
-const SETTLE_MS = 900;
+/** After a seek or a camera change: the camera's transition, then the labels' next text tick (`FIGURE_MS`). */
+const SETTLE_MS = FIGURE_MS + 400;
 /** The sweep's step, ticks. */
 const SWEEP_STEP = 100;
 /** The side of the crop about a drone, px. */
@@ -816,8 +816,8 @@ test('@readability changing figures update at a limited rate', async ({ page, he
   for (const t of tiers) {
     expect(t.byKind.clocks.changed, `${t.tier}: the clocks changed`).toBeGreaterThan(0);
     expect(t.byKind.labels.changed + t.byKind.badges.changed, `${t.tier}: a label or badge changed`).toBeGreaterThan(0);
-    // Spec §9 rule 7: the clocks at most 4 Hz; every other HUD figure, label and badge at most 2 Hz
-    // (over the window, with one change of slack).
+    // Spec §9 rule 7 (D4): the clocks at most 4 Hz; every other HUD figure, label and badge at most
+    // FIGURE_HZ, once a second (over the window, with one change of slack).
     for (const [k, n] of Object.entries(t.counts)) {
       expect(n, `${t.tier} ${k}`).toBeLessThanOrEqual(k.startsWith('clock:') ? limits.clocks : limits.others);
     }

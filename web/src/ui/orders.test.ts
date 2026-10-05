@@ -223,7 +223,7 @@ test('the reading is asked again at once for a new record, a pending input appli
   // The frame that applies an input clears its pending entry, and the map's outline turns solid: the card says AT STATION in
   // the same commit (Task 9 review m-3). `pending` changes only on a send, a schedule, an apply or a branch.
   expect(rereads({ ...base, pending: [] }, base)).toBe(true);
-  // A frame: the landed tick, the frame and its events move; the reading waits for its 2 Hz read.
+  // A frame: the landed tick, the frame and its events move; the reading waits for its next read, at the figures' 1 Hz.
   const frame = { tick: 101 } as Frame;
   const moved: SkeinState = { ...base, landed: 101, curr: frame, landedFrame: frame, events: [confirmed] };
   expect(rereads(moved, base)).toBe(false);
@@ -243,8 +243,8 @@ test('the shared reading reads every FIGURE_MS, and at once for a new record, a 
   onTestFinished(() => interval.mockRestore());
   const off = subscribeOrders(() => {});
   onTestFinished(off);
-  // Its period: the figures' rate, 2 Hz.
-  expect([interval.mock.calls.length, interval.mock.calls[0][1], FIGURE_MS]).toEqual([1, FIGURE_MS, 500]);
+  // Its period: the figures' rate, 1 Hz.
+  expect([interval.mock.calls.length, interval.mock.calls[0][1], FIGURE_MS]).toEqual([1, FIGURE_MS, 1000]);
   const states = () => readOrders().cards.map((c) => c.state);
   expect(states()).toEqual(['sent', 'sent']);
   // A frame alone (the landed tick reaches the area's apply tick): the reading waits for its next read, FIGURE_MS on.

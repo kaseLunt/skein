@@ -7,7 +7,7 @@ import { type Selection, useStore } from '../state/store';
 import { CHEVRON_PX, chevronAt, chevronDriver, sightPoint } from './furniture';
 import { ChevronRightIcon } from './icons';
 import { type StageRect, stageBounds } from './layout';
-import { FIGURE_MS } from './rates';
+import { QUERY_MS } from './rates';
 
 /** The mark drawing `s` this frame, or −1. */
 function markOf(s: Selection): number {
@@ -46,9 +46,9 @@ export function followSelections(): () => void {
  * that fly from where the camera stands (`followSelections`), so the camera never jumps toward the new goal (review m-2). A selection behind
  * the 3D camera points the way it lies and is never in sight (`sightPoint`, review I-3). Each move asks a frame
  * (`requestFrame`), as the notice and the draw popover do: `watchChrome` sees it show or hide, not a transform, and the
- * labels read the furniture again at their next figures refresh (`readsFurniture`), which a paused canvas's owed frame
- * brings. Hidden while it has the keyboard's focus, it hands the focus to the heading of the selection's card, which names
- * it (review m-1).
+ * labels read the furniture again at their next furniture read (`readsFurniture`, every `QUERY_MS`), which a paused
+ * canvas's owed frame brings. It reads the other furniture at that rate too. Hidden while it has the keyboard's focus, it
+ * hands the focus to the heading of the selection's card, which names it (review m-1).
  */
 export function OffscreenChevron() {
   const el = useRef<HTMLButtonElement>(null);
@@ -71,7 +71,7 @@ export function OffscreenChevron() {
         else if (out && !flying()) flyTo({ kind: 'selection' });
       }
       const now = performance.now();
-      if (now - readAt >= FIGURE_MS) [pieces, readAt] = [piecesBeside(b), now];
+      if (now - readAt >= QUERY_MS) [pieces, readAt] = [piecesBeside(b), now];
       const at = q === null || flying() ? null : chevronAt(inside, q.x, q.y, pieces, CHEVRON_PX);
       const move = at === null ? '' : `translate(${Math.round(at.x - stageBounds.left - CHEVRON_PX / 2)}px, ${Math.round(at.y - stageBounds.top - CHEVRON_PX / 2)}px)`;
       const turn = at === null ? '' : `rotate(${at.angle.toFixed(3)}rad)`;
