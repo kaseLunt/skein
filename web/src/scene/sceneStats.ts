@@ -12,7 +12,8 @@
  * ignores it shows here (M1.5c Task 13, C13; its review I-1): `linkSegments`, the custody and handover links;
  * `roadSegments`, the roads; `contextShown`, 1 while the context ring draws, else 0; `contourAlpha`, the contours' weight
  * in the terrain shader; `errorLineSegments`, Truth's error lines; `imageryOn`, 1 while the terrain shader draws the Imagery
- * drape, else 0 (M1.5d Task 3, the Basemap control). The trails' are `trailSegments` and `drSegments`.
+ * drape, else 0 (M1.5d Task 3, the Basemap control); `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
+ * 3D or not yet built (M1.5d Task 4). The trails' are `trailSegments` and `drSegments`.
  */
 export const sceneStats = {
   trailSegments: 0,
@@ -29,4 +30,5 @@ export const sceneStats = {
   contourAlpha: 0,
   errorLineSegments: 0,
   imageryOn: 0,
+  gridSegments: 0,
 };

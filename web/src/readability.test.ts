@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
 import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
+import { GRID_STYLE } from './scene/grid';
 import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
 import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
@@ -627,6 +628,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
       handoverLink: link(LINK_STYLES.handover.opacity),
       boundary: hex('boundary'),
+      // The MGRS grid's line (D3), drawn opaque in its premixed ink.
+      grid: parseHex(GRID_STYLE.color),
       // The selected drone's footprint (F19): its cells' fill over the lit terrain, and its outline and ring, each drawn
       // opaque in its premixed ink.
       footprintFill: over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit),
@@ -837,10 +840,15 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2; the exercise boundary between the two areas, its place recorded (Task 5 review m-9)', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < grid < road < area of weight 1 <= weight 2; the exercise boundary between the two areas, its place recorded (Task 5 review m-9; D3)', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
+    // The MGRS grid between the contours and the roads (1472H §5.17.21.1.15: unobtrusive), and still a line: 1.67:1. Over
+    // Imagery, whose ground lies between the shadowed and the lit terrain, it stands out more, never less.
+    const grid = on(parseHex(GRID_STYLE.color));
+    expect([contour < grid, grid < road, grid >= 1.5]).toEqual([true, true, true]);
+    expect(contrast(parseHex(GRID_STYLE.color), hex('terrainBase'))).toBeGreaterThan(grid);
     const normal = on(parseHex(areaStyle(1).color));
     const high = on(parseHex(areaStyle(2).color));
     expect(contour).toBeLessThan(road);

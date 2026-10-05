@@ -32,10 +32,13 @@ export const PRIORITY = {
   search: 2,
   ghost: 1,
   /**
-   * The exercise boundary's label: the lowest, so it hides first (design §4.4 F15). Below a label the selection dims too:
-   * the label layer takes 2 off those (a dimmed search label's stands at 0), and the boundary's is never dimmed.
+   * The exercise boundary's label: below every label but the grid's, so it hides first among them (design §4.4 F15). Below
+   * a label the selection dims too: the label layer takes 2 off those (a dimmed search label's stands at 0), and the
+   * boundary's is never dimmed.
    */
   boundary: -2,
+  /** The MGRS grid's figures (D3): below the boundary's label, so they hide first, never dimmed. */
+  grid: -3,
 } as const;
 
 /**
@@ -104,6 +107,12 @@ export function notInPictureText(n: number): string {
 export function lostLabel(number: number, measuredTick: number, hz: number): LabelText {
   return { line1: numberName(number), mono: true, line2: `LOST · LAST MEASURED ${formatClock(measuredTick, hz)}`, tone: 'plain', priority: PRIORITY.alert };
 }
+
+/**
+ * An MGRS grid line's label (design §4.4 F16; D3): its figure, `22` or `223` (`gridFigure`), a coordinate, so in Plex Mono,
+ * at the grid's priority, the lowest. Map structure: the label layer never dims it.
+ */
+export const gridLabelText = (figure: string): LabelText => ({ line1: figure, line2: '', tone: 'plain', priority: PRIORITY.grid, mono: true });
 
 /** A drone's altitude figure (spec §7.2) in the lists and the cards: its height above the ground under it, to the nearest 10 m. */
 export function altitudeText(aglM: number): string {

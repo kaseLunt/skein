@@ -1,8 +1,10 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
 import { imageryCaption } from '../scene/imagery';
 import { type Basemap, useStore } from '../state/store';
-import { FOOTPRINT_OFF, GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
+import type { SessionInfo } from '../transport/types';
+import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
 import { TITLES } from './ListPanel';
+import { utmFrameOf } from './mgrs';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 
 /** A row's checkbox's name: `Show pairing line (custody)`, the row's label in sentence case after Show (an acronym kept). */
@@ -39,16 +41,21 @@ export function SwatchView({ s }: { s: Swatch }) {
   return <span className="swatch wash" style={{ background: `linear-gradient(90deg, ${s.ground} 50%, ${s.washed} 50%)` }} aria-hidden="true" />;
 }
 
+/** Whether the session's terrain has a UTM frame, so an MGRS grid to draw (E7): a synthetic test world has none. */
+const hasGridOf = (session: SessionInfo | null): boolean => session !== null && utmFrameOf(session.terrain.header) !== null;
+
 /**
- * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. The
- * footprint's follows the card's Footprint control (SYNC B7 (2)) by the map's rule (`toggleOff`): under View as, where no
- * footprint is drawn, it is `aria-disabled`, keeps the focus, and a press changes nothing; its row's caption says why on
- * screen, and is its description (`describedBy`), so a keyboard and a screen reader get the reason, not a pointer alone.
+ * A toggled row's checkbox (C13), controlled by the store: `toggleLayer`, or the footprint's own `toggleFootprint`. A toggle
+ * that does nothing (`toggleOff`) is `aria-disabled`, keeps the focus, and a press changes nothing: the footprint's under
+ * View as, where no footprint is drawn, following the card's Footprint control (SYNC B7 (2)); the MGRS grid's on a terrain
+ * with no UTM frame. Its row's caption says why on screen, and is its description (`describedBy`), so a keyboard and a
+ * screen reader get the reason, not a pointer alone.
  */
 function RowToggle({ label, toggle, describedBy }: { label: string; toggle: LayerToggle | 'footprint'; describedBy: string }) {
   const lens = useStore((s) => s.lens);
+  const hasGrid = useStore((s) => hasGridOf(s.session));
   const shown = useStore((s) => (toggle === 'footprint' ? s.showFootprint : s.layers[toggle]));
-  const off = toggleOff(toggle, lens);
+  const off = toggleOff(toggle, lens, hasGrid);
   return (
     <input
       type="checkbox"
@@ -56,11 +63,12 @@ function RowToggle({ label, toggle, describedBy }: { label: string; toggle: Laye
       checked={shown}
       aria-disabled={off || undefined}
       aria-describedby={off ? describedBy : undefined}
-      title={off ? FOOTPRINT_OFF : undefined}
+      title={off ? (toggle === 'grid' ? GRID_OFF : FOOTPRINT_OFF) : undefined}
       onChange={() => {
         const s = useStore.getState();
-        if (toggle !== 'footprint') s.toggleLayer(toggle);
-        else if (!toggleOff(toggle, s.lens)) s.toggleFootprint();
+        if (toggleOff(toggle, s.lens, hasGridOf(s.session))) return;
+        if (toggle === 'footprint') s.toggleFootprint();
+        else s.toggleLayer(toggle);
       }}
     />
   );
@@ -104,6 +112,8 @@ export function LayersPanel() {
   const viewDrone = useStore((s) => s.viewDrone);
   // The Basemap row's caption as the drape stands: what Imagery is, what its load is doing, or its date once loaded (E4).
   const drape = useStore((s) => imageryCaption(s.imagery, s.imageryState));
+  // A terrain with no UTM frame has no grid: the grid's row says so in its caption's place (E7).
+  const hasGrid = useStore((s) => hasGridOf(s.session));
   const groups = layerGroups({ lens, viewDrone });
   const head = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -144,7 +154,7 @@ export function LayersPanel() {
             <h3 id={`layer-group-${g.id}`}>{g.title}</h3>
             <ul className="layer-rows">
               {g.rows.map((r) => {
-                const caption = r.toggle === 'basemap' ? drape : r.caption;
+                const caption = r.toggle === 'basemap' ? drape : r.toggle === 'grid' && !hasGrid ? GRID_OFF : r.caption;
                 return (
                   <li key={r.id} className="layer-row" data-row={r.id}>
                     <SwatchView s={r.swatch} />

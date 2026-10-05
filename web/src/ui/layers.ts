@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
+import { GRID_STYLE } from '../scene/grid';
 import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
@@ -71,6 +72,8 @@ export const SOURCES = 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads U
 export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
 /** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
 export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
+/** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
+export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
 
 /** A color as three.js holds it (linear light, as the shaders mix) shown as the screen shows it: `#rrggbb` in sRGB. */
 const shown = (c: THREE.Color) => `#${c.getHexString()}`;
@@ -86,10 +89,11 @@ const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on:
 
 /**
  * Whether a row's toggle does nothing in `lens`: the footprint's, where the lens draws no footprint (`drawsFootprint`, the
- * map's own rule), as the card's Footprint control is off there (SYNC B7 (2)). Every other toggle acts in every lens.
+ * map's own rule), as the card's Footprint control is off there (SYNC B7 (2)); the MGRS grid's on a terrain with no UTM
+ * frame (`hasGrid` false: `utmFrameOf` gives none), which has no grid to draw (E7). Every other toggle acts in every lens.
  */
-export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens): boolean {
-  return toggle === 'footprint' && !drawsFootprint(lens);
+export function toggleOff(toggle: LayerToggle | 'footprint', lens: Lens, hasGrid = true): boolean {
+  return (toggle === 'footprint' && !drawsFootprint(lens)) || (toggle === 'grid' && !hasGrid);
 }
 
 /**
@@ -111,6 +115,8 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'contours', label: 'Contours', caption: 'every 50 m; on in Relief, off in Imagery at first', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: line(ROAD_STYLE), toggle: 'roads' },
         { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', color: ringGround() }, toggle: 'context' },
+        // Off by default (D3); the panel shows `GRID_OFF` in its caption's place on a terrain with no UTM frame.
+        { id: 'grid', label: 'MGRS grid', caption: 'on the map; 1 km, 100 m when close', swatch: line(GRID_STYLE), toggle: 'grid' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: line(BOUNDARY_STYLE), toggle: null },
       ],
     },
@@ -181,4 +187,5 @@ export const GLOSSARY: readonly [string, string][] = [
   ['301405Z SEP 26', 'Date-time group in Zulu (UTC): the 30th, 14:05, September 2026'],
   ['SIDC', 'The 2525D code each symbol carries: its identity, symbol set and status'],
   ['MGRS', 'Military Grid Reference System: 11S QA 2231 3450 is to 10 m'],
+  ['22 · 223', 'MGRS grid figures: kilometers (two digits) or hundreds of meters (three) east or north within the 100 km square QA'],
 ];

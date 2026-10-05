@@ -14,6 +14,7 @@ import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
 import { PICK_PX, marks } from './marks';
+import { MgrsGrid } from './MgrsGrid';
 import { pointer } from './pointer';
 import { RenderPacer } from './RenderPacer';
 import { Roads } from './Roads';
@@ -160,6 +161,8 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
         <RenderPacer />
         <ContextTerrain session={session} />
         <Terrain session={session} />
+        {/* The MGRS grid, off by default: over the terrain and the context ring, under the roads and the boundary (D3). */}
+        <MgrsGrid session={session} />
         <Roads session={session} />
         <Areas session={session} />
         <Boundary session={session} />

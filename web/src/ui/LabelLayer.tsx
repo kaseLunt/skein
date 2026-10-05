@@ -8,6 +8,7 @@ import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
+import { GRID_LABEL_INSET_PX, type GridLine, drawsGrid, gridFigure, gridLabelAnchor, gridLineAnchor, gridLines, gridSamples, gridStep } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
@@ -15,9 +16,9 @@ import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { droneState } from '../transport/frame';
-import type { SessionInfo } from '../transport/types';
+import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
-import { KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
+import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
@@ -29,12 +30,14 @@ import {
   badgeText,
   droneLabel,
   ghostLabel,
+  gridLabelText,
   lostLabel,
   notInPictureText,
   tierOf,
   trackLabel,
 } from './labels';
 import { type StageRect, stageBounds, watchChrome } from './layout';
+import { type UtmFrame, utmFrameOf } from './mgrs';
 import { FIGURE_MS, QUERY_MS } from './rates';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
@@ -494,6 +497,95 @@ export function addBoundaryLabel(st: LabelState, anchor: BoundaryAnchor, camera:
   const x = ((v.x + 1) / 2) * width;
   const y = ((1 - v.y) / 2) * height;
   add(st, KEY.boundary, anchor.label, anchor.label.priority, x, y, x, y, x, y, -1);
+}
+
+/** One MGRS grid line as the label layer places its figure (`gridLabels`). */
+interface GridLabelLine {
+  /** `KEY.grid` and the line's UTM easting, or its northing plus `GRID_NORTHING`: its remembered slot follows the line. */
+  key: number;
+  text: LabelText;
+  /** The edge it comes in by (E7): an easting from the top, a northing from the left. */
+  from: 'top' | 'left';
+  /** The line as the map draws it: its samples on the ground, three.js axes (`gridSamples`). */
+  pts: Float32Array;
+}
+
+/** A step's grid lines as the label layer places their figures, made the first time the step is shown. */
+export interface GridLabels {
+  lines: GridLabelLine[];
+  /** The highest sample less the lowest, m: the most a tilt can carry a line off the straight line between its ends. */
+  relief: number;
+  /** Scratch: one line's samples on the screen, (x, y) px each, room for the longest. */
+  xy: Float64Array;
+}
+
+/** The figures of the grid's lines every `step` m on `tile` (`gridLines`), with `gridLabelText`'s words, and each line's samples. */
+export function gridLabels(tile: TerrainHeader, heights: Uint16Array, frame: UtmFrame, step: number): GridLabels {
+  const { e, n } = gridLines(tile, frame, step);
+  const line =
+    (axis: 'e' | 'n') =>
+    (l: GridLine): GridLabelLine => ({
+      key: KEY.grid + (axis === 'n' ? GRID_NORTHING : 0) + l.utm,
+      text: gridLabelText(gridFigure(l.utm, step)),
+      from: axis === 'e' ? 'top' : 'left',
+      pts: gridSamples(tile, heights, axis, l.at),
+    });
+  const lines = [...e.map(line('e')), ...n.map(line('n'))];
+  let [lo, hi, longest] = [Infinity, -Infinity, 0];
+  for (const l of lines) {
+    for (let k = 1; k < l.pts.length; k += 3) {
+      lo = Math.min(lo, l.pts[k]);
+      hi = Math.max(hi, l.pts[k]);
+    }
+    longest = Math.max(longest, l.pts.length / 3);
+  }
+  return { lines, relief: lines.length > 0 ? hi - lo : 0, xy: new Float64Array(longest * 2) };
+}
+
+/** The camera's projection times its view, made once a frame for the grid's points (`addGridLabels`). */
+const gridMatrix = new THREE.Matrix4();
+/** Scratch: where a grid figure stands. */
+const gridAt = { x: 0, y: 0 };
+
+/** Point (x, y, z), three.js axes, on a `width × height` stage through `m`, a camera's projection times its view, px, into `out` at `o`. */
+function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, width: number, height: number, out: Float64Array, o: number): void {
+  const w = m[3] * x + m[7] * y + m[11] * z + m[15];
+  out[o] = (((m[0] * x + m[4] * y + m[8] * z + m[12]) / w + 1) / 2) * width;
+  out[o + 1] = ((1 - (m[1] * x + m[5] * y + m[9] * z + m[13]) / w) / 2) * height;
+}
+
+/**
+ * Add the MGRS grid's figures (design §4.4 F16; D3; E7): each line of `grid` labelled where it comes into the visible stage
+ * `inside` as `camera`, the map's, draws it, `GRID_LABEL_INSET_PX` along it, an easting from the top and a northing from
+ * the left. Seen straight down, a line draped over any ground is drawn straight between its ends, and those two are all it
+ * reads (`gridLabelAnchor`); tilted, a line rides over the ridges it crosses, so its samples are read and the figure stands
+ * on the line as drawn (`gridLineAnchor`; Review Focus 3). At the grid's priority, the lowest: placed after every other
+ * label, so it displaces none and hides first; never dimmed, being the map's structure, as the boundary's label is.
+ * Allocates nothing.
+ */
+export function addGridLabels(st: LabelState, grid: GridLabels, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  const m = gridMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
+  // How far a meter of height moves a point on the screen, px: nothing on a map seen straight down.
+  const hx = (m[4] * width) / 2;
+  const hy = (m[5] * height) / 2;
+  const tilted = Math.sqrt(hx * hx + hy * hy) * grid.relief >= 0.5;
+  const xy = grid.xy;
+  for (let k = 0; k < grid.lines.length; k++) {
+    const line = grid.lines[k];
+    const p = line.pts;
+    const count = p.length / 3;
+    let placed: boolean;
+    if (tilted) {
+      for (let s = 0; s < count; s++) screenInto(m, p[s * 3], p[s * 3 + 1], p[s * 3 + 2], width, height, xy, s * 2);
+      placed = gridLineAnchor(xy, count, inside, GRID_LABEL_INSET_PX, line.from, gridAt);
+    } else {
+      const last = (count - 1) * 3;
+      screenInto(m, p[0], p[1], p[2], width, height, xy, 0);
+      screenInto(m, p[last], p[last + 1], p[last + 2], width, height, xy, 2);
+      placed = gridLabelAnchor(xy[0], xy[1], xy[2], xy[3], inside, GRID_LABEL_INSET_PX, line.from, gridAt);
+    }
+    if (placed) add(st, line.key, line.text, PRIORITY.grid, gridAt.x, gridAt.y, gridAt.x, gridAt.y, gridAt.x, gridAt.y, -1);
+  }
 }
 
 /**
@@ -991,6 +1083,12 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       y: heightAt(header, heights, 0, north) + LIFT_M,
       z: -north,
     };
+    // The MGRS grid's figures (D3; E7), on a tile with a UTM frame: each step's lines made the first time it is shown.
+    const gridFrame = utmFrameOf(header);
+    let gridKm: GridLabels | null = null;
+    let gridFine: GridLabels | null = null;
+    const gridFor = (step: number, frame: UtmFrame): GridLabels =>
+      step === 100 ? (gridFine ??= gridLabels(header, heights, frame, 100)) : (gridKm ??= gridLabels(header, heights, frame, 1000));
     const stage = host.parentElement;
     let chromeAt = -Infinity;
     let chromeEpoch = -1; // a panel opening moves the furniture: read it again at once
@@ -1058,6 +1156,8 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
       addAreaLabels(st, areaLabels.anchors, camera, width, height);
       addBoundaryLabel(st, boundary, camera, width, height);
+      // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
+      if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
       writeCount(now);

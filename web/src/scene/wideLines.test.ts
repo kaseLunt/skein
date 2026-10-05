@@ -10,6 +10,7 @@ import { SYMBOL_RENDER_ORDER } from './Symbols';
 import { TRACK_STYLES } from './Tracks';
 import { TRAIL_STYLE } from './Trails';
 import { RING_RENDER_ORDER } from './contextRing';
+import { GRID_STYLE } from './grid';
 import { LINE_PX } from './lineWidths';
 import { COLORS, MASK_INK } from './palette';
 import { contextMaterial, terrainMaterial } from './terrainMaterial';
@@ -182,6 +183,10 @@ describe('wideLines', () => {
     const ring = contextMaterial(new THREE.DataTexture(), { e0: 0, n0: 0, e1: 1, n1: 1 }, { origin_e: 0, origin_n: 0, cols: 1, rows: 1, cell_m: 40 });
     expect([ring.transparent, terrainMaterial().transparent]).toEqual([true, false]);
     expect([RING_RENDER_ORDER < road.line.renderOrder, RING_RENDER_ORDER < BOUNDARY_STYLE.renderOrder]).toEqual([true, true]);
+    // The MGRS grid (D3) draws over the ring and under the roads and the boundary, which outrank it in contrast: drawn with
+    // them, made later, it would cap the boundary's line at every one of its ends, and cut every road it crosses.
+    const grid = wideLines(1, GRID_STYLE);
+    expect([grid.material.transparent, RING_RENDER_ORDER < grid.line.renderOrder, grid.line.renderOrder < road.line.renderOrder, grid.line.renderOrder < boundary.line.renderOrder]).toEqual([true, true, true, true]);
   });
 
   test('a line on the ground follows the camera that draws: in the map in paint order, in 3D depth-tested (CD7)', () => {

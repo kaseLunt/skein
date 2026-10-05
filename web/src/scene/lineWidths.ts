@@ -14,6 +14,8 @@ export const LINE_PX = {
   areaHighOutline: 2,
   /** The exercise boundary and its corner ticks (design §4.4 F15). */
   boundary: 2,
+  /** The MGRS grid (design §4.4 F16): a road's weight, quieter in ink. */
+  grid: 1.5,
   ellipse: 1.5,
   velocity: 1.5,
   stalk: 1.5,

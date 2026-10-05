@@ -5,6 +5,7 @@ import { expect, test } from 'vitest';
 import { PENDING_DASH_PX, areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { FOOTPRINT_STYLES } from '../scene/Footprint';
+import { GRID_STYLE, gridFigure } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
@@ -22,7 +23,7 @@ import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
 import { ghostLabel } from './labels';
-import { FOOTPRINT_OFF, GLOSSARY, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { coverageLegend } from './LensSwitch';
 import { mgrs } from './mgrs';
@@ -57,6 +58,8 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     // The ground and the wash as the shaders draw them (Task 13 review m-2): the ring's lit ground at half its linear
     // luminance; the lit ground beside it washed toward white by `COVERAGE_WASH`.
     context: { kind: 'ground', color: ringGround() },
+    // The MGRS grid as its layer draws it (`GRID_STYLE`): the contour ink premixed over lit terrain, at opacity 1 (D3).
+    grid: line(GRID_STYLE),
     boundary: line(BOUNDARY_STYLE),
     drone: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' },
     handover: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' },
@@ -97,6 +100,7 @@ test('each swatch follows its constant: a style or width changed is the swatch c
   type Style = { color: string; widthPx: number; opacity: number };
   const styles: [string, Style][] = [
     ['roads', ROAD_STYLE],
+    ['grid', GRID_STYLE],
     ['boundary', BOUNDARY_STYLE],
     ['links', LINK_STYLES.custody],
     ['ellipse', TRACK_STYLES.outline],
@@ -153,7 +157,7 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
   const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
-  expect(toggled.sort()).toEqual(['basemap', 'context', 'contours', 'errorLines', 'footprint', 'links', 'roads', 'trails']);
+  expect(toggled.sort()).toEqual(['basemap', 'context', 'contours', 'errorLines', 'footprint', 'grid', 'links', 'roads', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
@@ -165,14 +169,21 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`). The basemap is the
   // store's `basemap`, not a layer toggle.
   expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint' && id !== 'basemap').sort());
-  expect(Object.values(LAYER_DEFAULTS).every((on) => on)).toBe(true);
+  // Every layer on at the start but the MGRS grid, off by default (D3; design §4.4 F16).
+  expect(Object.entries(LAYER_DEFAULTS).filter(([, on]) => !on).map(([k]) => k)).toEqual(['grid']);
+  expect([LAYER_DEFAULTS.grid, rows('picture').get('grid')!.toggle, rows('picture').get('grid')!.caption]).toEqual([false, 'grid', 'on the map; 1 km, 100 m when close']);
 });
 
 test("the footprint's toggle follows the card's Footprint control by the map's own rule: off under View as, where no footprint is drawn (SYNC B7 (2))", () => {
   expect((['picture', 'truth', 'view'] as const).map((lens) => toggleOff('footprint', lens))).toEqual([false, false, true]);
   // Every other toggle acts in every lens.
-  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines'];
+  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines', 'grid'];
   expect(others.flatMap((t) => (['picture', 'truth', 'view'] as const).filter((lens) => toggleOff(t, lens)))).toEqual([]);
+  // The grid's toggle does nothing on a terrain with no UTM frame (a synthetic test world, E7): its checkbox is off there,
+  // and its row says why, as the footprint's does under View as.
+  expect([toggleOff('grid', 'picture'), toggleOff('grid', 'picture', false), toggleOff('footprint', 'view')]).toEqual([false, true, true]);
+  expect((['contours', 'roads', 'context', 'trails', 'links', 'errorLines'] as const).filter((t) => toggleOff(t, 'picture', false))).toEqual([]);
+  expect(GRID_OFF).toBe('No grid on this terrain: it has no UTM frame');
 });
 
 test("rows are named in 2525's terms (the standards rulings' legend rows): the frames by identity and dimension, the amplifiers by their own names", () => {
@@ -216,6 +227,9 @@ test('the Basemap group opens on Relief or Imagery, and ends with every source (
   const basemap = layerGroups({ lens: 'picture', viewDrone: null })[0];
   expect([basemap.rows[0].id, basemap.rows[0].toggle, basemap.foot]).toEqual(['basemap', 'basemap', 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line']);
   expect(basemap.rows[0].caption).toBe(IMAGERY_CAPTION);
+  // The MGRS grid's row after the context's (D3): the ground's own structure first, then the grid over it, then the boundary.
+  expect(basemap.rows.map((r) => r.id)).toEqual(['basemap', 'contours', 'roads', 'context', 'grid', 'boundary']);
+  expect(basemap.rows.find((r) => r.id === 'grid')!.label).toBe('MGRS grid');
   // The contours' default per basemap, in words that stay true once the operator changes them (E6; m-8).
   expect(rows('picture').get('contours')!.caption).toBe('every 50 m; on in Relief, off in Imagery at first');
 });
@@ -236,7 +250,7 @@ test("under View as the Picture group describes what that lens draws (Task 13 re
 });
 
 test('the glossary defines every abbreviation and code the view shows (1472H §5.17.14.2.7)', () => {
-  expect(GLOSSARY.map(([term]) => term)).toEqual(['T039', 'D12·#26', 'V4', 'GS', 'AGL · MSL', 'P1 · P2', '2σ', 'NIS', 'T+05:10', '301405Z SEP 26', 'SIDC', 'MGRS']);
+  expect(GLOSSARY.map(([term]) => term)).toEqual(['T039', 'D12·#26', 'V4', 'GS', 'AGL · MSL', 'P1 · P2', '2σ', 'NIS', 'T+05:10', '301405Z SEP 26', 'SIDC', 'MGRS', '22 · 223']);
   expect(GLOSSARY.every(([, what]) => what.length > 10)).toBe(true);
 });
 
@@ -253,6 +267,9 @@ test("each glossary example is written as the view writes it, by the view's own 
   const example = /\d{1,2}[C-X] [A-Z]{2} \d{4} \d{4}/;
   expect(term.get('MGRS')).toMatch(example);
   expect(mgrs(722_310, 4_034_500, 11, 36.4)).toMatch(new RegExp(`^${example.source}$`));
+  // The grid's figures as its labels write them (D3): a kilometer's two digits, a hundred meters' three.
+  expect(`${gridFigure(722_000, 1000)} · ${gridFigure(722_300, 100)}`).toBe('22 · 223');
+  expect(term.get('22 · 223')).toMatch(/two digits.*three/);
 });
 
 test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in its ink; a line its style's stroke; a dash drops its round caps, so the dead-reckoned tail draws dotted, 1.5 px dots 3 px apart", () => {
@@ -277,7 +294,7 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   expect(draw(rows('view').get('coverage')!.swatch)).toBe(`<span class="swatch wash" style="background:linear-gradient(90deg, ${COLORS.terrainLit} 50%, ${washedGround()} 50%)" aria-hidden="true"></span>`);
 });
 
-test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines and both trail layers", () => {
+test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers and the MGRS grid", () => {
   const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
   const code = (f: string) => readFileSync(new URL(`../scene/${f}`, import.meta.url), 'utf8').replace(noise, ' ');
   const reads: [string, LayerToggle][] = [
@@ -287,6 +304,7 @@ test("each toggled layer reads its own toggle in its frame loop (C13): the terra
     ['Links.tsx', 'links'],
     ['TruthLens.tsx', 'errorLines'],
     ['Trails.tsx', 'trails'],
+    ['MgrsGrid.tsx', 'grid'],
   ];
   for (const [file, toggle] of reads) expect(code(file), file).toMatch(new RegExp(`\\blayers\\.${toggle}\\b`));
   // None writes the store: a layer reads, the panel's checkbox writes (`toggleLayer`).

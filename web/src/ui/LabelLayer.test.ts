@@ -6,19 +6,23 @@ import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT,
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
+import { gridFigure, gridLabelAnchor, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
+import type { TerrainHeader } from '../transport/types';
 import {
   type BoundaryAnchor,
   type LabelState,
   type Pooled,
   addAreaLabels,
   addBoundaryLabel,
+  addGridLabels,
   alertTarget,
   clickTarget,
   collectLabels,
   countToWrite,
   countsHidden,
+  gridLabels,
   labelFrameDue,
   labelSwitches,
   labelTarget,
@@ -29,9 +33,9 @@ import {
   readsFurniture,
   writeLabels,
 } from './LabelLayer';
-import { KEY, KEY_SPAN, isKey } from './labelKeys';
+import { GRID_NORTHING, KEY, KEY_SPAN, isKey } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
-import { type LabelText, PRIORITY, type Tier } from './labels';
+import { type LabelText, PRIORITY, type Tier, gridLabelText } from './labels';
 import { FIGURE_MS, QUERY_MS } from './rates';
 
 /** 7 px per character: label widths without a browser. */
@@ -163,6 +167,8 @@ describe("a lost track's mark and label (ruling 4; C7)", () => {
     const starts = Object.values(KEY);
     expect(new Set(starts).size).toBe(starts.length);
     expect(starts.every((k) => k > 0 && k % KEY_SPAN === 0)).toBe(true);
+    // The MGRS grid's figures take 11 (OD41 D3): 9 and 10 are M2a's (`group`, `droneGhost`), which this set meets at the merge.
+    expect(KEY.grid).toBe(11 * KEY_SPAN);
     // A lost label is no boundary's, track's or badge's, and a click on one's key names it alone.
     expect((['track', 'drone', 'station', 'badge', 'area', 'ghost', 'boundary'] as const).filter((kind) => isKey(KEY.lost + 41, kind))).toEqual([]);
     expect(isKey(KEY.lost + 41, 'lost')).toBe(true);
@@ -1172,5 +1178,107 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     for (let k = 0; k < st.b.count; k++) if (k !== i) expect(st.b.priority[k], String(st.keys[k])).toBeGreaterThan(st.b.priority[i]);
     // Never dimmed itself: it is the map's structure, as an area's label is.
     expect(st.dim[i]).toBe(0);
+  });
+});
+
+describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
+  test("grid labels rank below everything, the boundary's label included, so they hide first; they read in Plex Mono and never dim (D3)", () => {
+    expect(PRIORITY.grid).toBeLessThan(PRIORITY.boundary);
+    expect(Math.min(...Object.values(PRIORITY))).toBe(PRIORITY.grid);
+    expect(gridLabelText('22')).toEqual({ line1: '22', line2: '', tone: 'plain', priority: PRIORITY.grid, mono: true });
+  });
+
+  /**
+   * A 1,000 m tile in 10 m cells, flat but for a ridge running north and south, 50 m high at e 600 and gone by e 400 and
+   * e 800, whose south-west sample stands at 11S 717,050 4,029,050: the 100 m lines at 50, 150, …, 950 m each way.
+   */
+  const TILE: TerrainHeader = {
+    format: 'skein-terrain-v1',
+    name: 'test',
+    cols: 101,
+    rows: 101,
+    cell_m: 10,
+    height_scale_m: 1,
+    height_offset_m: 0,
+    heights: '',
+    provenance: { elevation: '', roads: '', epsg: 32611, origin_easting: 717_050, origin_northing: 4_029_050, center_lat: 36.4, center_lon: -114.5 },
+  };
+  const HEIGHTS = Uint16Array.from({ length: 101 * 101 }, (_, i) => Math.round(Math.max(0, 50 * (1 - Math.abs((i % 101) - 60) / 20))));
+  const FRAME = { epsg: 32611, origin_easting: 717_050, origin_northing: 4_029_050 };
+  /** The map's camera over (500, 500), 1 m per px on an 800 × 600 stage: straight down, or tilted `tilt` toward the north. */
+  function mapCamera(tilt = 0): THREE.OrthographicCamera {
+    const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 20_000);
+    camera.position.set(500, 5000 * Math.cos(tilt), -500 + 5000 * Math.sin(tilt));
+    camera.up.set(0, 0, -1);
+    camera.lookAt(500, 0, -500);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+  const VIEWPORT = { left: 0, top: 0, right: 800, bottom: 600 };
+  const round = (v: number) => Math.round(v * 1000) / 1000;
+  const grid = (st: LabelState) => labelsOf(st, 'grid').map(({ key }) => st.keys.indexOf(key));
+
+  test("each line in sight is labelled with its figure where it enters the visible stage, 12 px in: an easting from the top, a northing from the left; a line out of sight is not; keyed by the line, never dimmed by a selection", () => {
+    const st = newLabelState(measure);
+    const f = newFocus();
+    // A selection that relates to nothing on the stage: a label it dims would show it.
+    updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
+    collectLabels(st, scene([]), 'near', f, 0, 800, 600);
+    const labels = gridLabels(TILE, HEIGHTS, FRAME, 100);
+    addGridLabels(st, labels, mapCamera(), 800, 600, VIEWPORT);
+    // Straight down, 1 m per px: an easting at `at` stands at x = at − 100, a northing at y = 800 − at. In sight: the
+    // eastings at 150 … 850 m and the northings at 250 … 750 m; the ridge moves nothing seen from above.
+    const want = [
+      ...[150, 250, 350, 450, 550, 650, 750, 850].map((at) => ({ key: KEY.grid + 717_050 + at, x: at - 100, y: 12, figure: gridFigure(717_050 + at, 100) })),
+      ...[250, 350, 450, 550, 650, 750].map((at) => ({ key: KEY.grid + GRID_NORTHING + 4_029_050 + at, x: 12, y: 800 - at, figure: gridFigure(4_029_050 + at, 100) })),
+    ];
+    const got = grid(st).map((i) => ({ key: st.keys[i], x: round(st.b.ax[i]), y: round(st.b.ay[i]), figure: st.texts[i]!.line1 }));
+    expect(got).toEqual(want);
+    expect([want[0].figure, want[8].figure]).toEqual(['172', '293']);
+    // Each at the grid's priority, in Mono, and none dimmed: map structure, as the boundary's label is.
+    for (const i of grid(st)) {
+      expect([st.texts[i], st.b.priority[i], st.dim[i]]).toEqual([gridLabelText(st.texts[i]!.line1), PRIORITY.grid, 0]);
+      expect(isKey(st.keys[i], 'grid')).toBe(true);
+    }
+    // At 1 km: the one easting and the one northing on this tile, 718,000 and 4,030,000, both 950 m in: out of sight.
+    const km = newLabelState(measure);
+    collectLabels(km, scene([]), 'near', newFocus(), 0, 800, 600);
+    addGridLabels(km, gridLabels(TILE, HEIGHTS, FRAME, 1000), mapCamera(), 800, 600, VIEWPORT);
+    expect(labelsOf(km, 'grid')).toEqual([]);
+  });
+
+  test("on a tilted map each label stands on its line as drawn over the ridge, where the line enters the stage, not on the straight line between its ends (Review Focus 3)", () => {
+    // Tilted 30° toward the north: a northing, running across the screen, rides up over the ridge by half its height.
+    const camera = mapCamera(Math.PI / 6);
+    // The northing at 450 m, as the map draws it: its samples on the ground, projected.
+    const samples = gridSamples(TILE, HEIGHTS, 'n', 450);
+    const v = new THREE.Vector3();
+    const screen: [number, number][] = [];
+    for (let k = 0; k < samples.length; k += 3) {
+      v.set(samples[k], samples[k + 1], samples[k + 2]).project(camera);
+      screen.push([((v.x + 1) / 2) * 800, ((1 - v.y) / 2) * 600]);
+    }
+    // The visible stage's left edge on the ridge's crest, where the line rides 25 px above its ends' chord.
+    const crest = screen[12];
+    const inside = { left: Math.round(crest[0]), top: 0, right: 800, bottom: 600 };
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'near', newFocus(), 0, 800, 600);
+    addGridLabels(st, gridLabels(TILE, HEIGHTS, FRAME, 100), camera, 800, 600, inside);
+    const i = st.keys.indexOf(KEY.grid + GRID_NORTHING + 4_029_500);
+    expect(i).toBeGreaterThanOrEqual(0);
+    const [x, y] = [st.b.ax[i], st.b.ay[i]];
+    // On the line as drawn: within a hundredth of a pixel of one of its projected pieces.
+    const off = (px: number, py: number, [ax, ay]: [number, number], [bx, by]: [number, number]) => {
+      const t = Math.min(1, Math.max(0, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+      return Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
+    };
+    expect(Math.min(...screen.slice(1).map((b, k) => off(x, y, screen[k], b)))).toBeLessThan(0.01);
+    // 12 px along it inside the stage's left edge, the line running almost straight across the screen.
+    expect(x - inside.left).toBeGreaterThan(11);
+    expect(x - inside.left).toBeLessThan(13);
+    // The straight line between the ends would have put it well off the line drawn: some 20 px below it.
+    const chord = { x: 0, y: 0 };
+    expect(gridLabelAnchor(screen[0][0], screen[0][1], screen.at(-1)![0], screen.at(-1)![1], inside, 12, 'left', chord)).toBe(true);
+    expect(chord.y - y).toBeGreaterThan(15);
   });
 });

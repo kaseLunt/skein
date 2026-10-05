@@ -2,6 +2,7 @@ import { type BrowserContext, type Locator, type Page, expect, test } from '@pla
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
+import { GRID_FINE_MPP } from '../src/scene/grid';
 import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
 import { COLORS } from '../src/scene/palette';
 import { MARK, PICK_PX } from '../src/scene/marks';
@@ -12,7 +13,7 @@ import type { SimEvent } from '../src/transport/types';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
-import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
+import { GRID_NORTHING, KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
@@ -109,8 +110,9 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
-    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows. */
-    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines', boolean>;
+    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows; the MGRS grid's off at the start (M1.5d Task 4). */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid', boolean>;
+    toggleLayer(id: 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines' | 'grid'): void;
     /** The basemap asked for, its loaded drape, its load's state, and the switch (M1.5d Task 3; design §4.4 F14). */
     basemap: 'relief' | 'imagery';
     imagery: object | null;
@@ -168,6 +170,36 @@ interface TestAreas {
 const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
 
 /**
+ * The MGRS grid's figures shown (D3): each label in `KEY.grid`'s span, read by its number (a track's prefix, `1`, starts
+ * the grid's `11` too), with its line's axis (a northing's key adds `GRID_NORTHING`) and its words.
+ */
+function gridFigures(page: Page): Promise<{ axis: 'e' | 'n'; text: string }[]> {
+  return page.evaluate(
+    ({ start, span, northing }) =>
+      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].flatMap((el) => {
+        const id = Number(el.dataset.key) - start;
+        return id >= 0 && id < span ? [{ axis: id >= northing ? ('n' as const) : ('e' as const), text: el.textContent ?? '' }] : [];
+      }),
+    { start: KEY.grid, span: KEY_SPAN, northing: GRID_NORTHING },
+  );
+}
+
+/** How many pairs of shown labels overlap (spec §9 rule 4): none should. */
+function labelOverlaps(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const boxes = [...document.querySelectorAll('.label:not([hidden])')].map((el) => el.getBoundingClientRect());
+    let n = 0;
+    for (let i = 0; i < boxes.length; i++) {
+      for (let j = i + 1; j < boxes.length; j++) {
+        const [a, b] = [boxes[i], boxes[j]];
+        if (a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top) n++;
+      }
+    }
+    return n;
+  });
+}
+
+/**
  * A test's budget on CI. Each test states its own: its time here × 5.5 (frames drawn in software on CI) × 1.6. GitHub's
  * runners also vary about 2× from one run to the next (PR #6: the same shard took 5.8 min, then 11.1 min), so on CI
  * the budget doubles. A budget only bounds a hang; no test measures speed with it.
@@ -219,6 +251,8 @@ interface TestSceneStats {
   errorLineSegments: number;
   /** 1 while the terrain draws the Imagery drape, else 0 (M1.5d Task 3). */
   imageryOn: number;
+  /** The MGRS grid's segments drawn, 0 while it is off or in 3D (M1.5d Task 4). */
+  gridSegments: number;
 }
 
 declare global {
@@ -1182,7 +1216,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(errors).toEqual([]);
 });
 
-test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone, toggles a layer with one frame and switches the basemap (F31; M1.5d Task 3)", async ({ page }) => {
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone, toggles a layer with one frame, the MGRS grid on and off again, and switches the basemap (F31; M1.5d Tasks 3 and 4)", async ({ page }) => {
   // About 24.7 s here at its slowest (M1.5c Task 13 and its fix round, which added the Layers checks: `L` in Picture and
   // Truth, each of the six toggles off and on, three focus checks, and under View as the footprint's checkbox and the
   // page-wide read, twice): 24.4, 24.1 and 24.7 s over three runs on one worker at ~90 % CPU from other sessions. It seeks
@@ -1197,8 +1231,11 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s (est.), 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
   // the fix round (163.5–175.6 s) came while a paused seek to 3,100 took 93–138 s on its base build too, and are no basis.
   // Task 3's own fix round adds one press of the pressed button (m-1), well under a second; its runs at about 90 % CPU from
-  // other processes (65.4, 71.1 and 113.1 s) are no basis either.
-  test.setTimeout(onCi(ciTimeout(51_300)));
+  // other processes (65.4, 71.1 and 113.1 s) are no basis either. M1.5d Task 4 adds the MGRS grid's checkbox, on and off:
+  // 51.9, 51.3 and 49.2 s over three runs on one worker at about 56 % CPU from other sessions, before Task 3's fix round;
+  // on it, 48.1, 48.4 and 49.4 s at about 45 % CPU. The budget keeps the more loaded 51.9 s and the round's press: 52.9 s,
+  // so 52.9 s × 5.5 × 1.6 = 466 s.
+  test.setTimeout(onCi(ciTimeout(52_900)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1320,6 +1357,18 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     await box.check();
     await expect.poll(drawn, { timeout: 20_000, message: `${stat} on again` }).toBeGreaterThan(0);
   }
+  // The MGRS grid's checkbox (M1.5d Task 4; D3), proved the same way in reverse, since the grid starts off: checked, its
+  // lines draw and the store records it on; unchecked, they go.
+  const gridBox = layers.getByRole('checkbox', { name: 'Show MGRS grid' });
+  const gridDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridSegments);
+  await expect(gridBox).not.toBeChecked();
+  expect(await gridDrawn(), 'gridSegments before').toBe(0);
+  await gridBox.check();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(true);
+  await expect.poll(gridDrawn, { timeout: 20_000, message: 'gridSegments on' }).toBeGreaterThan(0);
+  await gridBox.uncheck();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await expect.poll(gridDrawn, { timeout: 20_000, message: 'gridSegments off' }).toBe(0);
   // The Basemap row's control (M1.5d Task 3; design §4.11), proved by what the terrain drew, as the toggles are: Imagery
   // loads the drape and the shader draws it, Relief returns with its contours; each button pressed as the map is asked to
   // show, the row's caption saying what Imagery is, then its date once loaded (E4).
@@ -4127,12 +4176,14 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   await expect(menu).toHaveCount(0);
 });
 
-test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12)', async ({ page }) => {
+test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3)", async ({ page }) => {
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
-  // on CI, so 13.7 s × 5.5 × 1.6 = 121 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(13_700 * 5.5 * 1.6))));
+  // on CI, so 13.7 s × 5.5 × 1.6 = 121 s. M1.5d Task 4 adds the grid: Layers opened and its checkbox pressed, three
+  // settlings of the canvas, the zoom on to 100 m lines, and 3D and back: 21.1, 20.4 and 19.4 s over three runs on one
+  // worker at about 56 % CPU from other sessions, so 21.1 s × 5.5 × 1.6 = 186 s.
+  test.setTimeout(onCi(ciTimeout(21_100)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4140,6 +4191,37 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const stage = (await page.getByTestId('stage').boundingBox())!;
+  const readout = page.getByTestId('cursor-readout');
+  // The MGRS grid (D3; design §4.4 F16) is off by default: no figure on the map.
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await framesSettled(page);
+  expect(await gridFigures(page)).toEqual([]);
+  // On from Layers: at the fit, its kilometer lines, each labelled with its two figures where it comes into the visible
+  // stage, inside it, clear of the furniture and of every other label.
+  await page.keyboard.press('l');
+  const gridBox = page.getByTestId('layers-panel').getByRole('checkbox', { name: 'Show MGRS grid' });
+  await expect(gridBox).not.toBeChecked();
+  await gridBox.check();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(true);
+  await framesSettled(page);
+  expect(await page.evaluate(() => window.__skeinSceneStats.gridSegments)).toBeGreaterThan(0);
+  const fit = await gridFigures(page);
+  expect(fit.length, JSON.stringify(fit)).toBeGreaterThanOrEqual(6);
+  expect(fit.length, JSON.stringify(fit)).toBeLessThanOrEqual(30);
+  expect(fit.filter((f) => !/^\d{2}$/.test(f.text))).toEqual([]);
+  expect(await labelsOutside(page)).toEqual([]);
+  expect(await labelOverlaps(page)).toBe(0);
+  // Its figures are the readout's own kilometers: under the visible stage's center, the readout's easting begins with an
+  // easting shown, or the one just west of it.
+  const v = await page.evaluate(() => ({ ...window.__skeinStage }));
+  await page.mouse.move(stage.x + (v.left + v.right) / 2, stage.y + (v.top + v.bottom) / 2);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  const km = Number(/^11S QA (\d{2})/.exec((await readout.textContent())!)![1]);
+  const eastings = fit.filter((f) => f.axis === 'e').map((f) => Number(f.text));
+  expect(eastings.length).toBeGreaterThan(0);
+  expect(eastings.flatMap((f) => [f, (f + 99) % 100]), `the readout's ${km} among the eastings shown`).toContain(km);
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toHaveCount(0);
   /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
   const station = async () => {
     const found = await page.waitForFunction((kind) => {
@@ -4155,7 +4237,6 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
   await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
   await station();
-  const readout = page.getByTestId('cursor-readout');
   await expect(readout).toHaveAttribute('data-grid', 'utm');
   await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
   // Its name says what it is and what a click does, whatever its text (Task 6 review M1).
@@ -4177,14 +4258,36 @@ test('the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await readout.click();
   await station();
   await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  // Closer, once 100 m spans 64 px, the grid steps by 100 m: three figures each, still clear and apart (D3).
+  const mpp = () => page.evaluate(() => window.__skeinView.mpp);
+  for (let before = await mpp(); before > GRID_FINE_MPP; before = await mpp()) {
+    await page.mouse.wheel(0, -600);
+    await expect.poll(mpp, FRAME_WAIT).toBeLessThan(before);
+  }
+  await framesSettled(page);
+  const close = await gridFigures(page);
+  expect(close.length, JSON.stringify(close)).toBeGreaterThan(0);
+  expect(close.filter((f) => !/^\d{3}$/.test(f.text))).toEqual([]);
+  expect(await labelsOutside(page)).toEqual([]);
+  expect(await labelOverlaps(page)).toBe(0);
+  // On the tactical map only (E7): 3D draws neither its lines nor its figures, and the map brings both back.
+  await page.keyboard.press('p');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await framesSettled(page);
+  expect([await page.evaluate(() => window.__skeinSceneStats.gridSegments), (await gridFigures(page)).length]).toEqual([0, 0]);
+  await page.keyboard.press('m');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.gridSegments), FRAME_WAIT).toBeGreaterThan(0);
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThan(0);
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
   expect(errors).toEqual([]);
 });
 
-test('on a test world with no place on the earth the readout gives the tile’s own metres, and never throws (pre-flight H4)', async ({ page }) => {
+test('on a test world with no place on the earth the readout gives the tile’s own metres, and never throws, and the MGRS grid’s checkbox is off and says why (pre-flight H4; E7)', async ({ page }) => {
   // About 0.74 s here at its slowest of three (one worker): Test Ridges loads, paused, and the pointer crosses it; frames
-  // drawn in software run ~5.5× slower on CI, so 0.74 s × 5.5 × 1.6 = 6.5 s, under the 60 s floor.
+  // drawn in software run ~5.5× slower on CI, so 0.74 s × 5.5 × 1.6 = 6.5 s, under the 60 s floor. M1.5d Task 4 adds the
+  // grid's checkbox in Layers: 0.6 s in each of three runs on one worker at about 56 % CPU, still under the floor.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(740 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -4211,6 +4314,22 @@ test('on a test world with no place on the earth the readout gives the tile’s 
   }
   // No other form to switch to, so no button.
   await expect(readout).toHaveAttribute('data-grid', 'local');
+  // No UTM frame, so no MGRS grid (E7; M1.5d Task 4): its checkbox is off, says why in its row's caption, which is its
+  // description and its title, keeps the focus, and a press changes nothing.
+  await page.keyboard.press('l');
+  const gridRow = page.getByTestId('layers-panel').locator('[data-row="grid"]');
+  const gridBox = gridRow.getByRole('checkbox', { name: 'Show MGRS grid' });
+  await expect(gridBox).toHaveAttribute('aria-disabled', 'true');
+  const why = (await gridRow.locator('.layer-caption').textContent())!;
+  expect(why).toMatch(/no UTM frame/);
+  await expect(gridBox).toHaveAccessibleDescription(why);
+  await expect(gridBox).toHaveAttribute('title', why);
+  // A real press at the checkbox (forced: Playwright waits for an `aria-disabled` control to turn on, which this one must not).
+  await gridBox.click({ force: true });
+  await expect(gridBox).toBeFocused();
+  await expect(gridBox).not.toBeChecked();
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(false);
+  await page.keyboard.press('l');
   // Its title says what the figures are, and claims nothing of the tile: a real one with a frame the view does not read,
   // a southern zone's, reads the same way (Task 6 review M3).
   await expect(readout).toHaveAttribute('title', /^Meters east and north of the map’s south-west corner, .* no earth grid is available for this map$/);
@@ -4677,7 +4796,7 @@ async function drapeReadback(page: Page): Promise<void> {
   }
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', async ({ page }) => {
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on, its drape then read back against its JPEGs north up and turned, then the MGRS grid on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5; M1.5d Task 3 review I-1)', async ({ page }) => {
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
@@ -4687,8 +4806,11 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   // one worker on a loaded machine (another lane's suites alongside; a frame took 525 ms, so each window's waits about
   // 5.6 s), so 44.5 s × 5.5 × 1.6 = 392 s. Its fix round adds the drape's readback (a zoom, a turn, two screenshots read
   // against the decoded JPEGs, five settled waits): 56.0, 59.6 and 57.1 s on one worker at about 90 % CPU from other
-  // processes, so 59.6 s × 5.5 × 1.6 = 525 s.
-  test.setTimeout(onCi(ciTimeout(59_600)));
+  // processes, so 59.6 s × 5.5 × 1.6 = 525 s. M1.5d Task 4 adds a seventh window after the readback, the MGRS grid on:
+  // without the readback, 41.1, 40.1 and 40.1 s in three runs on one worker at about 56 % CPU; with it, 59.4, 55.1 and
+  // 53.7 s at about 45 % CPU. The budget keeps the readback's 59.6 s at 90 % CPU and the window's 5.6 s at that load:
+  // 65.2 s, so 65.2 s × 5.5 × 1.6 = 574 s.
+  test.setTimeout(onCi(ciTimeout(65_200)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
@@ -4747,8 +4869,14 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, Imagery on').toBeLessThanOrEqual(1);
   expect(await page.evaluate(() => window.__skeinSceneStats.imageryOn), 'the drape drawn').toBe(1);
   // What the drape draws, read back against its JPEGs (Task 3 review I-1): the view is the flat, north-up map here, and
-  // nothing after the readback needs it back (the play below only counts frames).
+  // nothing after the readback needs it back (the grid's window and the play below take the view it leaves).
   await drapeReadback(page);
+  // The MGRS grid on (M1.5d Task 4; Review Focus 5), after the readback, which masks no grid line and leaves every layer
+  // off: its lines and figures draw their frame, then the canvas draws at most the labels' owed frame. No loop runs for the
+  // grid; its figures move with the camera alone.
+  await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.gridSegments), FRAME_WAIT).toBeGreaterThan(0);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the MGRS grid on').toBeLessThanOrEqual(1);
   await release();
   const paused = await framesDrawn(page);
   await page.evaluate(() => window.__skeinStore.getState().play());

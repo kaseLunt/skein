@@ -83,8 +83,9 @@ describe('badges', () => {
   });
 });
 
-test("the exercise boundary's label ranks below every other, so it hides first (F15)", () => {
-  for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+test("the exercise boundary's label ranks below every other but the MGRS grid's figures, so it hides first among them (F15; D3)", () => {
+  for (const [kind, p] of Object.entries(PRIORITY)) if (kind !== 'boundary' && kind !== 'grid') expect(p, kind).toBeGreaterThan(PRIORITY.boundary);
+  expect(PRIORITY.grid).toBeLessThan(PRIORITY.boundary);
 });
 
 describe('map amplifiers in upper case, one age format (2525D §5.3.6; C14)', () => {
