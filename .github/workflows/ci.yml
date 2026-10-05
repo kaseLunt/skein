@@ -83,6 +83,7 @@ jobs:
   # 15.7 min, and 13.9 for the @heavy shard. Scaled by M1.5b's one-worker run against this one (9.0 / 10.8 min), shards 1
   # to 3 would be about 14.0, 15.7 and 14.7 min, so the load's share is open. The owner's ruling (2026-10-04): the shard
   # times are measured on M1.5c's PR first, and a fifth web runner is added only if a real shard exceeds about 15 min.
+  # Measured on that PR (run 37265109517): 12.9, 7.9, 13.9 and 7.3 min, each under 15, so the matrix stays at four.
   # Every check still runs: the unit checks once, and every browser test in exactly one shard, since a test is @heavy or
   # not (`--grep` and `--grep-invert` part them) and `--shard` parts the rest. The list reporter logs each test's time, for
   # the next rebalance.

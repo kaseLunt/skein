@@ -226,6 +226,24 @@ tests split in four, `--shard=i/4` by the same lists, would take
 The fourth of four would want one test of about 10 s moved into the third's span. The close-out
 changed no shard: `ci.yml`'s matrix is as M1.5b left it, and its comment gives these figures.
 
+#### CI's own shard times, measured on M1.5c's PR (2026-10-04)
+By the owner's ruling the shards were measured on the PR before any change of runners. GitHub Actions run
+37265109517 (PR #9, at `ef5af08`), each job from its start to its end:
+
+| Job | On CI |
+|---|---|
+| web, shard 1 of 4 | 12.9 min |
+| web, shard 2 of 4 | 7.9 min (all 20 tests ran; one failed, the alerts test's pulse lifetime, fixed at `96c9d80`) |
+| web, shard 3 of 4 | 13.9 min |
+| web, shard 4 of 4 (@heavy) | 7.3 min |
+| rust | 8.7 min |
+| parity | 10.2 min |
+| gate (custody), gate (contact) | 7.7 min, 6.4 min |
+
+**Every web shard is under about 15 min, so no fifth web runner is needed** and the matrix stays at four. The
+projection above ran high: its one-worker times were taken with other sessions loading the desktop, and the CI
+factor of 5.5 then counted that load a second time.
+
 ### The readability suite: `READABILITY=1 npx playwright test --grep @readability --workers=1`, 23:36:52–23:52:06
 Against the build of 23:24, the spec at a fixed session start (`&epoch=2026-09-30T13:59:50Z` in
 `open`, so two sweeps' screenshots and figures compare). The seven tests, trimmed:
