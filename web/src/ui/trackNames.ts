@@ -28,6 +28,19 @@ export function trackName(id: TrackId, number: number | null): string {
   return number ? numberName(number) : ownName(id);
 }
 
+const byNumber = (id: TrackId, number: number | null): string => trackName(id, number);
+const byIdentity = (id: TrackId): string => ownName(id);
+
+/**
+ * How a lens names a track (F38; the Lenses constraint): in Picture and Truth by its station number (`trackName`: its own
+ * identity when it has none, never `T000`), under View as (`own`) by its identity alone, never a number. The one
+ * lens-aware namer: the timeline (`describe`, `markName`), the notices (`noticeTrackName`), the alert queue, the red toast
+ * and the order cards name tracks through it. Allocates nothing: two namers, made once.
+ */
+export function lensName(own: boolean): (id: TrackId, number: number | null) => string {
+  return own ? byIdentity : byNumber;
+}
+
 /** How a drone's card names its own tracks: by the station number of the operator track each links to (R4). */
 export function namesOf(info: Pick<DroneInfo, 'numbers'>): (id: TrackId) => string {
   return (id) => trackName(id, info.numbers.find((x) => x.track.origin === id.origin && x.track.seq === id.seq)?.number ?? null);

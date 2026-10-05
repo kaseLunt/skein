@@ -2,10 +2,10 @@ import { type Page, expect, test } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { MARK } from '../src/scene/marks';
+import { GHOST_UNTRACKED, MARK } from '../src/scene/marks';
 import { COLORS } from '../src/scene/palette';
-import { LINK } from '../src/transport/frame';
-import { parseHex } from '../src/ui/contrast';
+import { LINK, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
+import { type Rgb, contrast, luminance, parseHex } from '../src/ui/contrast';
 import { unheldTracks } from '../src/ui/hudMath';
 import { KEY } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
@@ -27,7 +27,8 @@ import { decodePng } from './png';
  * - A jump's forced labels (M1.5b Task 10, R13): `]` to a handoff at the far tier, at each viewport, gated as the
  *   reference scenes are.
  * - The hidden-alert sweep: every 100 ticks over the whole run, with the label solver's cover
- *   fallback and without it.
+ *   fallback and without it; and in Truth, with the fallback, every untracked vehicle labeled or counted in the lens bar,
+ *   and the untracked ghost's two sides read off the canvas (design §4.5).
  * - The rate at which changing figures change (rule 7), at the badge tier and the near tier.
  * - The classification banner at both edges, never covered, and every text drawn in IBM Plex (OD10;
  *   design §4.2), with the font bytes a session fetches from a cold cache (design §7).
@@ -71,8 +72,8 @@ const SWEEP_STEP = 100;
 /** The side of the crop about a drone, px. */
 const CROP_PX = 28;
 /**
- * A drone symbol keeps at least this many friendly-coloured pixels within 14 px of its centre: its
- * 2 px stroke, dashed while handing over, and never a sub-pixel dot.
+ * A drone symbol keeps at least this many friendly-colored pixels within 14 px of its center: its
+ * 2 px arch, always solid (handover is its NW badge, never a dash: TR1), and never a sub-pixel dot.
  */
 const MIN_FRIENDLY_PX = 40;
 /** A pixel is friendly-coloured within this RGB distance (8-bit channels) of the friendly token. */
@@ -84,7 +85,8 @@ const RATE_WINDOW_MS = 5000;
 interface Store {
   getState(): {
     session: { durationTicks: number } | null;
-    curr: { tick: number; tracks: Float32Array; links: Float32Array } | null;
+    curr: { tick: number; tracks: Float32Array; links: Float32Array; vehicles: Float32Array } | null;
+    setLens(lens: 'picture' | 'truth' | 'view'): void;
     pause(): void;
     play(): void;
     setRate(ticksPerSecond: number): void;
@@ -99,6 +101,7 @@ interface Marks {
   x: Float32Array;
   y: Float32Array;
   visible: Uint8Array;
+  state: Uint8Array;
 }
 type Win = {
   __skeinStore: Store;
@@ -158,11 +161,15 @@ function record(entries: Record<string, unknown>): void {
   writeFileSync(RESULTS, JSON.stringify({ ...prior, ...entries }, null, 2));
 }
 
-/** Open Valley Watch, seed 1, at `width × height`, framed by default and paused. */
+/**
+ * Open Valley Watch, seed 1, at `width × height`, framed by default and paused, at a fixed session start (M1.5c Task 5's
+ * `?epoch=`): the strip's Zulu DTG then reads the same in every run, so two sweeps' screenshots and figures compare (M1.5c
+ * Task 7a's concern 6).
+ */
 async function open(page: Page, width: number, height: number): Promise<void> {
   await page.setViewportSize({ width, height });
   // No look-ahead: these scenes do not need it, and it would take a core.
-  await page.goto('/?seed=1&lookahead=0');
+  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
   await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().session !== null);
   await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pause());
 }
@@ -308,7 +315,8 @@ async function browserHash(page: Page, png: Buffer): Promise<string> {
 }
 
 test('@readability the reference scenes', async ({ page }) => {
-  // An opt-in suite: five viewports, 75 scenes.
+  // An opt-in suite: five viewports, 75 scenes. 6.2 min at M1.5c's close-out with other sessions on the machine; loaded as
+  // the hidden-alerts sweep's budget assumes (2.74×), 6.2 min × 2.74 × 1.6 = 27.2 min, inside the 33.3 min kept here.
   test.setTimeout(2_000_000);
   mkdirSync(OUT, { recursive: true });
   const scenes: Scene[] = [];
@@ -463,12 +471,120 @@ test("@readability a jump's named drones at the far tier: their forced labels an
   expect(jumps.filter((j) => j.outside + j.underChrome > 0).map((j) => `${j.viewport}: ${j.offStage.join('; ')}`)).toEqual([]);
 });
 
+/**
+ * In Truth (design §4.5): the vehicles no operator track holds (the display frame's holder −1), the labels reading
+ * `NOT IN PICTURE`, the number the lens bar's count reads (0 when empty), and the lens bar's width.
+ */
+async function untrackedFacts(page: Page) {
+  return page.evaluate(
+    ({ stride, holder }) => {
+      const vehicles = (window as unknown as Win).__skeinStore.getState().curr!.vehicles;
+      let untracked = 0;
+      for (let o = 0; o + stride <= vehicles.length; o += stride) if (vehicles[o + holder] < 0) untracked++;
+      const labeled = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])')).filter((el) => el.querySelector('.l2')?.textContent === 'NOT IN PICTURE').length;
+      const text = document.querySelector('[data-untracked-count]')?.textContent ?? '';
+      const counted = text === '' ? 0 : Number(/^(\d+) not in picture$/.exec(text)?.[1] ?? NaN);
+      const bar = document.querySelector('[data-testid="lens-bar"]')!.getBoundingClientRect().width;
+      return { untracked, labeled, counted, text, bar };
+    },
+    { stride: VEHICLE_STRIDE, holder: VEHICLE.holderOrigin },
+  );
+}
+
+/** How far from an untracked ghost's anchor its parts reach along each axis, px (design §4.5; `symbolGeometry`'s quatrefoil). */
+const GHOST_READ = {
+  /** The middle of the band inside the stroke, which the halo and the 30 % fill cover: lobe reach 9 − stroke 1.25 − 1. */
+  band: 6.75,
+  /** The stroke's center line: a lobe's center 4.6 + its radius 4.4. */
+  stroke: 9,
+  /** The middle of the halo outside the stroke: 9 + 1.25 + 1. */
+  halo: 11.25,
+  /** The ground beyond the halo (it ends at 12.25). */
+  ground: 16,
+};
+/** A ghost read for its sides stands this far from any other mark and inside the visible stage, px. */
+const GHOST_CLEAR_PX = 32;
+/** Most ghosts read over the Truth pass: enough grounds, a bounded cost. */
+const MAX_GHOSTS_READ = 40;
+
+/**
+ * The untracked ghosts' two sides as drawn, read off the canvas (Task 3's adjudication: in-shader mixes are linear,
+ * framebuffer blends 8-bit sRGB, so the pixels are the measure): along each axis from each isolated untracked ghost, the
+ * stroke against the halo outside it (its boundary against its surroundings, gated at 3:1 by the contrast-scope ruling),
+ * against the band inside it (the 30 % fill over the halo: reported, not gated), and against the ground past the halo
+ * (reported). An axis whose readings meet a label, a piece of the furniture or the visible stage's edge is left out.
+ */
+async function ghostSides(page: Page, limit: number) {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const ghosts = await page.evaluate(
+    ({ kind, bit, clear, reach }) => {
+      const [m, v] = [(window as unknown as Win).__skeinMarks, (window as unknown as Win).__skeinStage];
+      const s = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      const boxes = [...document.querySelectorAll<HTMLElement>('.label:not([hidden]), [data-chrome]')]
+        .map((e) => e.getBoundingClientRect())
+        .filter((r) => r.width > 0 && r.height > 0)
+        .map((r) => ({ l: r.left - s.left, t: r.top - s.top, r: r.right - s.left, b: r.bottom - s.top }));
+      const out: { x: number; y: number; vehicle: number; axes: [number, number][] }[] = [];
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== kind || (m.state[i] & bit) === 0 || !m.visible[i]) continue;
+        const [x, y] = [m.x[i], m.y[i]];
+        if (x < v.left + clear || x > v.right - clear || y < v.top + clear || y > v.bottom - clear) continue;
+        let near = false;
+        for (let j = 0; j < m.count && !near; j++) near = j !== i && m.visible[j] === 1 && Math.hypot(m.x[j] - x, m.y[j] - y) < clear;
+        if (near) continue;
+        const axes = ([[1, 0], [-1, 0], [0, 1], [0, -1]] as [number, number][]).filter(([ux, uy]) => {
+          // The reach of the readings along this axis, a pixel either side.
+          const [x0, x1] = [Math.min(x, x + ux * reach) - 1, Math.max(x, x + ux * reach) + 1];
+          const [y0, y1] = [Math.min(y, y + uy * reach) - 1, Math.max(y, y + uy * reach) + 1];
+          return !boxes.some((b) => x0 < b.r && x1 > b.l && y0 < b.b && y1 > b.t);
+        });
+        out.push({ x, y, vehicle: m.a[i], axes });
+      }
+      return out;
+    },
+    { kind: MARK.ghost, bit: GHOST_UNTRACKED, clear: GHOST_CLEAR_PX, reach: GHOST_READ.ground },
+  );
+  const readings: { vehicle: number; outer: number; band: number; ground: number; offInk: boolean }[] = [];
+  const read = ghosts.filter((g) => g.axes.length > 0).slice(0, limit);
+  for (const g of read) {
+    const R = Math.ceil(GHOST_READ.ground) + 2;
+    const [ox, oy] = [Math.floor(stage.x + g.x) - R, Math.floor(stage.y + g.y) - R];
+    const img = decodePng(await page.screenshot({ clip: { x: ox, y: oy, width: 2 * R + 1, height: 2 * R + 1 } }));
+    // The pixel holding the point `r` px from the anchor along (ux, uy): its whole width lies inside the part it reads.
+    const at = (ux: number, uy: number, r: number): Rgb => {
+      const i = ((Math.floor(stage.y + g.y + uy * r) - oy) * img.width + (Math.floor(stage.x + g.x + ux * r) - ox)) * 4;
+      return { r: img.data[i] / 255, g: img.data[i + 1] / 255, b: img.data[i + 2] / 255 };
+    };
+    for (const [ux, uy] of g.axes) {
+      const stroke = at(ux, uy, GHOST_READ.stroke);
+      readings.push({
+        vehicle: g.vehicle,
+        outer: contrast(stroke, at(ux, uy, GHOST_READ.halo)),
+        band: contrast(stroke, at(ux, uy, GHOST_READ.band)),
+        ground: contrast(stroke, at(ux, uy, GHOST_READ.ground)),
+        // Whether the stroke failed to read as the truth ink itself: then the readings are of something else.
+        offInk: Math.abs(luminance(stroke) - luminance(parseHex(COLORS.truth))) > 0.02,
+      });
+    }
+  }
+  return { ghosts: read.length, readings };
+}
+
 test('@readability hidden alerts over the whole run, with the cover fallback and without', async ({ page }) => {
-  test.setTimeout(900_000);
-  /** Every `SWEEP_STEP` ticks from the first to the end, on a fresh page at 1600 × 900 on the default map. */
-  const sweep = async (cover: boolean) => {
+  // Three sweeps of the run: 7.0 min at M1.5c's close-out, in a suite of 15.2 min with other sessions on the machine. The
+  // suite has taken up to 41.6 min on a machine loaded to about 99 % (M1.5c Task 11), 2.74× as long, so a loaded run keeps
+  // the margin the other budgets keep: 7.0 min × 2.74 × 1.6 = 30.7 min, rounded up.
+  test.setTimeout(1_900_000);
+  /** Every `SWEEP_STEP` ticks from the first to the end, on a fresh page at 1600 × 900 on the default map, in `lens`. */
+  const sweep = async (cover: boolean, lens: 'picture' | 'truth' = 'picture') => {
     await open(page, 1600, 900);
     await page.evaluate((on) => ((window as unknown as Win).__skeinLabelSwitches.cover = on), cover);
+    if (lens === 'truth') {
+      // The lens bar's count is Truth's alone.
+      await expect(page.locator('[data-untracked-count]')).toHaveCount(0);
+      await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('truth'));
+      await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+    }
     const duration = await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().session!.durationTicks);
     const hiddenAt: Record<string, number> = {};
     const tiers = new Set<string>();
@@ -476,6 +592,14 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
     let overlaps = 0;
     let closePairs = 0;
     let minGapPx: number | null = null;
+    // Truth's: the ticks where the untracked vehicles are not all labeled or counted, the largest counts seen, the lens
+    // bar's widths, and the ghosts' sides read off the canvas.
+    const unaccounted: Record<string, string> = {};
+    let maxUntracked = 0;
+    let maxCounted = 0;
+    const barWidths = new Set<number>();
+    const sides: Awaited<ReturnType<typeof ghostSides>>['readings'] = [];
+    let ghostsRead = 0;
     for (let t = SWEEP_STEP; t <= duration; t += SWEEP_STEP) {
       await seek(page, t);
       await page.waitForTimeout(SETTLE_MS);
@@ -486,10 +610,23 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
       if (f.minGapPx !== null) minGapPx = minGapPx === null ? f.minGapPx : Math.min(minGapPx, f.minGapPx);
       tiers.add(f.tier);
       if (f.hiddenHigh > 0) hiddenAt[t] = f.hiddenHigh;
+      if (lens !== 'truth') continue;
+      const u = await untrackedFacts(page);
+      if (u.untracked !== u.labeled + u.counted) unaccounted[t] = `${u.untracked} untracked, ${u.labeled} labeled, '${u.text}'`;
+      maxUntracked = Math.max(maxUntracked, u.untracked);
+      maxCounted = Math.max(maxCounted, u.counted);
+      barWidths.add(u.bar);
+      if (u.untracked > 0 && ghostsRead < MAX_GHOSTS_READ) {
+        const read = await ghostSides(page, MAX_GHOSTS_READ - ghostsRead);
+        ghostsRead += read.ghosts;
+        sides.push(...read.readings);
+      }
     }
     const counts = Object.values(hiddenAt);
+    const range = (xs: number[]) => (xs.length ? [Math.min(...xs), Math.max(...xs)].map((x) => Math.round(x * 100) / 100) : null);
     return {
       cover,
+      lens,
       from: SWEEP_STEP,
       to: duration,
       ticks,
@@ -500,8 +637,47 @@ test('@readability hidden alerts over the whole run, with the cover fallback and
       closePairs,
       minGapPx,
       tiers: [...tiers],
+      ...(lens === 'truth' && {
+        unaccounted,
+        maxUntracked,
+        maxCounted,
+        barWidths: [...barWidths],
+        ghostSides: {
+          ghosts: ghostsRead,
+          vehicles: new Set(sides.map((r) => r.vehicle)).size,
+          axes: sides.length,
+          offInk: sides.filter((r) => r.offInk).length,
+          // The stroke against the halo outside it (gated), the band inside it and the ground past the halo (reported).
+          outer: range(sides.filter((r) => !r.offInk).map((r) => r.outer)),
+          band: range(sides.filter((r) => !r.offInk).map((r) => r.band)),
+          ground: range(sides.filter((r) => !r.offInk).map((r) => r.ground)),
+        },
+      }),
     };
   };
+  // Truth first, checked at once: a vehicle neither labeled nor counted fails in minutes, not after both picture sweeps.
+  const truth = await sweep(true, 'truth');
+  record({ truthSweep: { viewport: '1600x900', mode: 'map', step: SWEEP_STEP, ...truth, measuredAt: new Date().toISOString() } });
+  console.log(JSON.stringify({ truth }));
+  // In Truth (design §4.5; build notes §9 item 4): at every sampled tick each untracked vehicle is labeled NOT IN PICTURE or
+  // counted in the lens bar, and an untracked ghost is never a hidden alert (`countsHidden`): no alert hides there either.
+  expect(truth.ticks).toBe(Math.floor(truth.to / SWEEP_STEP));
+  expect(truth.unaccounted).toEqual({});
+  expect(truth.hiddenAt, 'hidden alerts in Truth').toEqual({});
+  expect(truth.overlaps, 'overlapping labels in Truth').toBe(0);
+  expect(truth.closePairs, `labels closer than ${LABEL_GAP_PX} px in Truth`).toBe(0);
+  // Not vacuous: untracked vehicles were on the run, and some were counted rather than labeled (out of the visible stage).
+  expect(truth.maxUntracked).toBeGreaterThan(0);
+  expect(truth.maxCounted).toBeGreaterThan(0);
+  // The count's box keeps the width of its longest text, so the lens bar never resizes with its words (Review Focus 3).
+  expect(truth.barWidths).toHaveLength(1);
+  // The untracked ghost's boundary: its stroke reaches 3:1 against the halo outside it, on every ground it was read over
+  // (the contrast-scope ruling). The band inside and the ground beyond are recorded, not gated.
+  const sides = truth.ghostSides!;
+  expect(sides.axes, 'untracked ghost axes read').toBeGreaterThanOrEqual(8);
+  expect(sides.offInk, 'axes whose stroke did not read as the truth ink').toBe(0);
+  expect(sides.outer![0]).toBeGreaterThanOrEqual(3);
+
   const on = await sweep(true);
   const off = await sweep(false);
   record({ sweep: { viewport: '1600x900', mode: 'map', step: SWEEP_STEP, on, off, measuredAt: new Date().toISOString() } });
@@ -580,7 +756,7 @@ test('@readability changing figures update at a limited rate', async ({ page, he
   await seek(page, 3000);
   await page.waitForTimeout(SETTLE_MS);
   const layer = page.getByTestId('labels');
-  // The default framing is the middle tier, where drones not holding custody are badged ("6 searching").
+  // The default framing is the middle tier, where drones not holding custody are badged ("6 SEARCHING").
   await expect(layer).toHaveAttribute('data-tier', 'mid');
   const midMpp = await mpp(page);
   const mid = await countChanges(page);
@@ -783,4 +959,20 @@ test('@readability a card holds at least three facts per 100 px of its facts gri
   record({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls });
   console.log(JSON.stringify({ cardFactsPer100px: density, symbolsUnderOpaqueChrome: underOpaque, symbolsUnderControls: underControls }));
   for (const [scene, d] of Object.entries(density)) expect(d, scene).toBeGreaterThanOrEqual(3);
+});
+
+test('@readability the slot maps as drawn: each live condition changes its sprite inside its slot and nowhere else (notes §9 item 1)', async ({ page }) => {
+  // 0.3 s here (timed: 305, 287 and 296 ms, three local runs): one load, the atlas built once in the page. Opt-in, so no CI
+  // factor.
+  test.setTimeout(120_000);
+  await open(page, 1600, 900);
+  const sprites = await page.evaluate(() => (window as unknown as { __skeinSlotSprites: () => Promise<{ name: string; inside: number; outside: number }[]> }).__skeinSlotSprites());
+  record({ slotSprites: sprites });
+  // Every live atlas condition with a base: the drone's custody, idle and handover; the track's held, needs attention and
+  // high; the untracked ghost. Exact, so a condition the maps lose fails here.
+  expect(sprites.map((s) => s.name)).toHaveLength(7);
+  for (const s of sprites) {
+    expect(s.inside, s.name).toBeGreaterThan(8);
+    expect(s.outside, s.name).toBe(0);
+  }
 });

@@ -1,4 +1,5 @@
 import { describe, expect, test } from 'vitest';
+import { TITLES, railButtonOf } from './ListPanel';
 import { cardList, headingTakesFocus, panelCaption, rescuesFocus } from './Panel';
 
 describe("the panel's caption", () => {
@@ -41,5 +42,10 @@ describe("the panel's caption", () => {
 
   test("a slot card steps through its own entity's list: a drone's the Drones list, a track's the Tracks list (review m-5)", () => {
     expect([cardList('drone'), cardList('track')]).toEqual(['drones', 'tracks']);
+  });
+
+  test('every slot panel has a title, and its rail button is found by data-panel, never by its label (the Alerts button reads "Alerts: 2 unacknowledged")', () => {
+    expect(Object.keys(TITLES).sort()).toEqual(['alerts', 'areas', 'drones', 'layers', 'orders', 'tracks']);
+    expect(railButtonOf('alerts')).toBe('.tool-rail button[data-panel="alerts"]');
   });
 });

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import type { AreaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
-import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, newMarks } from '../scene/marks';
+import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { isStale, needsMark } from '../scene/trackState';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, droneState } from '../transport/frame';
 import {
@@ -13,8 +14,10 @@ import {
   type Pooled,
   addAreaLabels,
   addBoundaryLabel,
+  alertTarget,
   clickTarget,
   collectLabels,
+  countsHidden,
   labelFrameDue,
   labelSwitches,
   labelTarget,
@@ -25,7 +28,7 @@ import {
   readsFurniture,
   writeLabels,
 } from './LabelLayer';
-import { KEY, KEY_SPAN } from './labelKeys';
+import { KEY, KEY_SPAN, isKey } from './labelKeys';
 import { MAX_LABELS } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier } from './labels';
 import { FIGURE_MS } from './rates';
@@ -64,7 +67,15 @@ function drone(id: number, x: number, y: number, activity: number, agl = 184): M
 
 function track(origin: number, seq: number, x: number, y: number, held: boolean, high = false, age = 1): Mark {
   const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0);
-  return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell(held, age > 5, high), state: flags, value: age };
+  return { kind: MARK.track, a: origin, b: seq, x, y, cell: trackCell({ held, high, mark: needsMark(held, isStale(age), false) }), state: flags, value: age };
+}
+
+/**
+ * A truth ghost of vehicle `v`, as `writeSymbols` writes it: untracked (no operator track holds it, by the evaluator's
+ * rule) in the bold cell with `GHOST_UNTRACKED` in its state, else in the tracked cell with none.
+ */
+function ghost(v: number, x: number, y: number, untracked = false): Mark {
+  return { kind: MARK.ghost, a: v, x, y, cell: cellOf(untracked ? 'ghost-untracked' : 'ghost'), state: untracked ? GHOST_UNTRACKED : 0 };
 }
 
 /** `mark` with station number `num`: a track of the operator picture. */
@@ -116,6 +127,74 @@ function frame(
   placeLabels(st, w, h);
 }
 
+describe("a lost track's mark and label (ruling 4; C7)", () => {
+  /** A lost mark as `writeSymbols` writes it: `a` the number, `b` the onset, `value` the measured tick. */
+  const lostMark = (number: number, onset: number, x: number, y: number, measured: number): Mark => ({ kind: MARK.lost, a: number, b: onset, x, y, cell: cellOf('lost'), value: measured });
+
+  test('a click on a lost mark, or on its label, opens its entry and selects nothing; clickTarget never makes it a track (C7)', () => {
+    const st = newLabelState(measure);
+    const lost: Mark = { kind: MARK.lost, a: 41, b: 500, x: 300, y: 300, cell: cellOf('lost'), value: 200 };
+    const m = scene([lost, drone(5, 600, 400, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'near', 0);
+    expect([alertTarget(st, m, 300, 300), clickTarget(st, m, 300, 300, 14)]).toEqual(['lost:41:500', null]);
+    // Its label, wherever the solver put it.
+    const i = st.keys.indexOf(labelsOf(st, 'lost')[0].key);
+    const [lx, ly] = [st.b.x[i] + 2, st.b.y[i] + 2];
+    expect([alertTarget(st, m, lx, ly), clickTarget(st, m, lx, ly, 14)]).toEqual(['lost:41:500', null]);
+    // Elsewhere it is no alert: the drone is still selected as before.
+    expect([alertTarget(st, m, 600, 400), clickTarget(st, m, 600, 400, 14)]).toEqual([null, { kind: 'drone', id: 5 }]);
+    // With no label layer mounted, the mark still opens its entry, and nothing else does.
+    expect([alertTarget(null, m, 300, 300), alertTarget(null, m, 600, 400)]).toEqual(['lost:41:500', null]);
+  });
+
+  test("with two losses drawn, a click on the second one's label opens the second entry, by its number (Task 8 review P2)", () => {
+    const st = newLabelState(measure);
+    const m = scene([lostMark(41, 500, 200, 300, 200), lostMark(42, 520, 500, 300, 200)]);
+    frame(st, m, 'near', 0);
+    for (const [num, onset] of [[41, 500], [42, 520]] as const) {
+      const i = st.keys.indexOf(KEY.lost + num);
+      expect(st.b.slot[i], `T0${num}'s label placed`).toBeGreaterThanOrEqual(0);
+      expect(alertTarget(st, m, st.b.x[i] + 2, st.b.y[i] + 2)).toBe(`lost:${num}:${onset}`);
+    }
+  });
+
+  test('every kind of label keys a range of its own, a lost square\'s among them: no label is taken for another kind (Task 8 review P2)', () => {
+    const starts = Object.values(KEY);
+    expect(new Set(starts).size).toBe(starts.length);
+    expect(starts.every((k) => k > 0 && k % KEY_SPAN === 0)).toBe(true);
+    // A lost label is no boundary's, track's or badge's, and a click on one's key names it alone.
+    expect((['track', 'drone', 'station', 'badge', 'area', 'ghost', 'boundary'] as const).filter((kind) => isKey(KEY.lost + 41, kind))).toEqual([]);
+    expect(isKey(KEY.lost + 41, 'lost')).toBe(true);
+  });
+
+  test('a drone drawn over a lost mark takes the click as it is drawn on top; a track label over a lost mark is no alert (P8)', () => {
+    const st = newLabelState(measure);
+    // Drone 5 drawn exactly over the square: the symbol drawn under the pointer, the later, is the drone.
+    const m = scene([lostMark(41, 500, 300, 300, 200), drone(5, 300, 300, ACTIVITY_CODE.Search)]);
+    frame(st, m, 'near', 0);
+    expect([alertTarget(st, m, 300, 300), clickTarget(st, m, 300, 300, 14)]).toEqual([null, { kind: 'drone', id: 5 }]);
+  });
+
+  test("its label: the number, then LOST · LAST MEASURED and the time, at the alert priority, at every tier, never dimmed by a selection", () => {
+    const st = newLabelState(measure);
+    st.hz = 10;
+    const m = scene([lostMark(41, 3300, 300, 300, 2800), drone(5, 600, 400, ACTIVITY_CODE.Custody)]);
+    for (const tier of ['near', 'mid', 'far'] as const) {
+      frame(st, m, tier, 0, { kind: 'drone', id: 5 });
+      const labels = labelsOf(st, 'lost');
+      expect(labels.map((l) => [l.key, l.text.line1, l.text.line2, l.text.priority]), tier).toEqual([[KEY.lost + 41, 'T041', 'LOST · LAST MEASURED T+04:40', PRIORITY.alert]]);
+      // Never dimmed: an alert is the operator's whatever is selected (spec §9 rule 6 keeps alerts whole).
+      const i = st.keys.indexOf(KEY.lost + 41);
+      expect([st.dim[i], st.b.priority[i]], tier).toEqual([0, PRIORITY.alert]);
+    }
+    // At another rate its time reads in that rate's clock.
+    const fast = newLabelState(measure);
+    fast.hz = 20;
+    frame(fast, m, 'near', 0);
+    expect(labelsOf(fast, 'lost')[0].text.line2).toBe('LOST · LAST MEASURED T+02:20');
+  });
+});
+
 describe('a click on a label (C5)', () => {
   test('selects the drone or track it names, and for a badge the drone nearest the click', () => {
     const st = newLabelState(measure);
@@ -153,13 +232,13 @@ describe('a click on a label (C5)', () => {
   test("a badge picks from its own screen bucket, never a drone of the next one inside the box round its drones", () => {
     const st = newLabelState(measure);
     // Three searchers in the 96 px bucket from (480, 384), and a fourth just over its right edge (x 576
-    // starts the next bucket): inside the box round the three, which their symbols widen past the edge.
-    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 566, 450, ACTIVITY_CODE.Search)];
+    // starts the next bucket): inside the box round the three, which their 20 px arches widen past the edge.
+    const own = [drone(20, 560, 390, ACTIVITY_CODE.Search), drone(21, 560, 470, ACTIVITY_CODE.Search), drone(22, 568, 450, ACTIVITY_CODE.Search)];
     const m = scene([...own, drone(30, 577, 405, ACTIVITY_CODE.Search)]);
     frame(st, m, 'mid', 0);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
     const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
-    // Right of the box (548–578 × 380–480), level with its centre.
+    // Right of the box (550–578 × 378.5–481.5), level with its center.
     expect([st.b.x[i], st.b.y[i]]).toEqual([584, 421]);
     // At the badge's top-left corner, drone 30 is the nearest drone of all, but not the badge's.
     const [cx, cy] = [584, 421];
@@ -202,10 +281,10 @@ describe('what a click selects (P8): the symbol under the pointer, then a label,
     const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), drone(9, 236, 221, ACTIVITY_CODE.Search)]);
     frame(st, m, 'mid', 0);
     const i = st.keys.indexOf(KEY.drone + 5);
-    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 212 px edge.
-    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([218, 191, 22, 18]);
+    // 'D5' is 22 px wide with its padding, one 18 px line, 6 px right of the symbol's 210 px edge.
+    expect([st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]]).toEqual([216, 191, 22, 18]);
     expect(labelsOf(st, 'drone')).toHaveLength(1);
-    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 211 px).
+    // On the label's bottom edge, 13 px above the searcher and outside its symbol's box (from 209.5 px).
     expect(clickTarget(st, m, 236, 208, 14)).toEqual({ kind: 'drone', id: 5 });
     // Inside the searcher's symbol, 3 px below the label: the symbol.
     expect(clickTarget(st, m, 236, 212, 14)).toEqual({ kind: 'drone', id: 9 });
@@ -224,20 +303,20 @@ describe('what the label layer keeps clear (D17)', () => {
     const m = scene([drone(5, 200, 200, ACTIVITY_CODE.Custody), track(2, 1, 400, 300, true, true), track(2, 2, 600, 300, false)]);
     frame(st, m, 'mid', 0);
     const box = (k: number) => Array.from(st.b.ob.subarray(k * 4, k * 4 + 4));
-    // The friendly air frame 18 × 14 with a 1 px half-stroke and a 2 px halo; a high-priority
-    // track's outer frame; an unheld track's attention mark, 20 px above the anchor.
-    expect(box(0)).toEqual([188, 190, 212, 210]);
-    expect(box(1)).toEqual([400 - 13.75, 300 - 13.75, 400 + 13.75, 300 + 13.75]);
-    expect(box(2)).toEqual([600 - 11, 300 - 20, 600 + 11, 300 + 11]);
+    // The friend-air arch 14 × 17 with a 1 px half-stroke and a 2 px halo; a high-priority
+    // track's outer frame; an unheld track's attention mark, its halo 23.2 px above the anchor.
+    expect(box(0)).toEqual([190, 188.5, 210, 211.5]);
+    expect(box(1)).toEqual([400 - 14.75, 300 - 14.75, 400 + 14.75, 300 + 14.75]);
+    box(2).forEach((v, k) => expect(v).toBeCloseTo([600 - 12, 300 - 23.2, 600 + 12, 300 + 12][k], 4));
     // Each label keeps clear of its own symbol's box.
     const d = labelsOf(st, 'drone');
     expect(d).toHaveLength(1);
     expect(st.b.own[0]).toBe(0);
     expect(Array.from(st.b.ref.subarray(0, 4))).toEqual(box(0));
-    expect(st.b.x[0]).toBe(212 + 6);
+    expect(st.b.x[0]).toBe(210 + 6);
 
     frame(st, m, 'mid', 1, { kind: 'drone', id: 5 });
-    expect(box(0)).toEqual([184, 184, 216, 216]);
+    expect(box(0)).toEqual([183, 183, 217, 217]);
   });
 
   // Under a docked panel a symbol is out of sight (design §3.1): nothing to keep clear, name or count. At the panel's
@@ -254,9 +333,9 @@ describe('what the label layer keeps clear (D17)', () => {
     // The same four 10 px left of it: each an obstacle at its drawn extent, the custodian labelled, the searchers counted.
     collectLabels(st, scene(at(310)), 'mid', newFocus(), 1, 800, 600, inside);
     expect(st.b.obstacles).toBe(4);
-    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([298, 190, 322, 210]);
+    expect(Array.from(st.b.ob.subarray(0, 4))).toEqual([300, 188.5, 320, 211.5]);
     expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D1']);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
   });
 });
 
@@ -266,7 +345,7 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
     frame(st, scene(six), 'mid', 0);
     const first = labelsOf(st, 'badge');
-    expect(first.map((l) => l.text.line1)).toEqual(['6 searching']);
+    expect(first.map((l) => l.text.line1)).toEqual(['6 SEARCHING']);
     // A seventh drone joins the cluster before the next tick: the figure holds, the badge is the same.
     const seven = [...six, drone(7, 110, 130, ACTIVITY_CODE.Search)];
     frame(st, scene(seven), 'mid', 200);
@@ -274,7 +353,7 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     frame(st, scene(seven), 'mid', 499);
     expect(labelsOf(st, 'badge')).toEqual(first);
     frame(st, scene(seven), 'mid', 500);
-    expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 searching']]);
+    expect(labelsOf(st, 'badge').map((l) => [l.key, l.text.line1])).toEqual([[first[0].key, '7 SEARCHING']]);
   });
 
   // A seek frame gets no refresh of its own: the regular tick is the only one, so a dragged timeline
@@ -313,11 +392,11 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(labelFrameDue(st.refreshedAt, 1000, 1000)).toBeNull();
     // A seek lands 200 ms later: its figures wait for the 500 ms tick, so a frame is owed then.
     frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1200);
-    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 searching');
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 SEARCHING');
     expect(labelFrameDue(st.refreshedAt, 1000, 1200)).toBe(1000 + FIGURE_MS);
     // That frame shows the landed figures, and owes nothing.
     frame(st, scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)]), 'mid', 1000 + FIGURE_MS);
-    expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 searching');
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 SEARCHING');
     expect(labelFrameDue(st.refreshedAt, 1000 + FIGURE_MS, 1000 + FIGURE_MS)).toBeNull();
     // The furniture read earlier than the figures: the frame is owed when the first of the two falls due.
     expect(labelFrameDue(1400, 1100, 1450)).toBe(1100 + FIGURE_MS);
@@ -370,10 +449,10 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
       drone(4, 170, 110, ACTIVITY_CODE.Search),
     ]);
     frame(st, m, 'mid', 0);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
     expect(labelsOf(st, 'drone').map((l) => l.text.line1)).toEqual(['D3']);
     frame(st, m, 'far', 1);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 custody · 3 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['1 CUSTODY · 3 SEARCHING']);
     expect(labelsOf(st, 'drone')).toEqual([]);
   });
 
@@ -383,9 +462,9 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     frame(st, m, 'mid', 0);
     const i = st.keys.indexOf(labelsOf(st, 'badge')[0].key);
     // The badge's reference box is the cluster's: the union of its drones' boxes.
-    expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([98, 110, 164, 148]);
+    expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([100, 108.5, 162, 149.5]);
     expect(st.b.slot[i]).toBe(0);
-    expect(st.b.x[i]).toBe(164 + 6);
+    expect(st.b.x[i]).toBe(162 + 6);
   });
 });
 
@@ -395,17 +474,17 @@ describe('the altitude figure (D20, spec §7.2)', () => {
     const m = scene([drone(12, 300, 300, ACTIVITY_CODE.Custody, 184), drone(13, 500, 300, ACTIVITY_CODE.Search, 247)]);
     const text = (id: number) => labelsOf(st, 'drone').find((l) => l.key === KEY.drone + id)?.text;
     frame(st, m, 'near', 0);
-    expect([text(12)?.line2, text(13)?.line2]).toEqual(['180 m', '250 m']);
+    expect([text(12)?.line2, text(13)?.line2]).toEqual(['180 M AGL', '250 M AGL']);
     frame(st, m, 'mid', 1);
     expect(text(12)?.line2).toBe('');
     expect(text(13)).toBeUndefined();
     // Selecting shows the figure at once, not at the next tick: a selection is not a figure.
     const selected: Selection = { kind: 'drone', id: 12 };
     frame(st, m, 'mid', 2, selected);
-    expect(text(12)).toMatchObject({ line1: 'D12', line2: '180 m' });
+    expect(text(12)).toMatchObject({ line1: 'D12', line2: '180 M AGL' });
     expect(st.b.priority[st.keys.indexOf(KEY.drone + 12)]).toBe(PRIORITY.selected);
     frame(st, m, 'far', 3, { kind: 'drone', id: 13 });
-    expect(text(13)).toMatchObject({ line1: 'D13', line2: '250 m' });
+    expect(text(13)).toMatchObject({ line1: 'D13', line2: '250 M AGL' });
     expect(text(12)).toBeUndefined();
   });
 });
@@ -417,16 +496,16 @@ describe('tiers', () => {
     const f = newFocus();
     updateFocus(f, { kind: 'track', origin: 1, seq: 1 }, NO_LINKS);
     collectLabels(st, m, 'far', f, 0, 800, 600, undefined, undefined, [7]);
-    expect(labelsOf(st, 'drone').map((l) => [l.key - KEY.drone, l.text.line2])).toEqual([[7, '180 m']]);
+    expect(labelsOf(st, 'drone').map((l) => [l.key - KEY.drone, l.text.line2])).toEqual([[7, '180 M AGL']]);
     // At high priority, second only to the selection's, and never dimmed by a selection it does not relate to (R13).
     const i = st.keys.indexOf(KEY.drone + 7);
     expect([st.b.priority[i], st.dim[i]]).toEqual([PRIORITY.high, 0]);
     // The other three stand in a badge. Unnamed (the notice gone), drone 7 has no label at once, and its badge counts it
     // at the figures' next tick (spec §9 rule 7).
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['3 SEARCHING']);
     collectLabels(st, m, 'far', f, FIGURE_MS, 800, 600);
     expect(labelsOf(st, 'drone')).toEqual([]);
-    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['4 searching']);
+    expect(labelsOf(st, 'badge').map((l) => l.text.line1)).toEqual(['4 SEARCHING']);
   });
 
   test('at the far tier only the tracks that need the operator, and the selection, keep a label', () => {
@@ -461,7 +540,7 @@ describe('tiers', () => {
     });
     const station: Mark = { kind: MARK.station, a: 0, x: 20, y: 20, cell: cellOf('ground-station') };
     frame(st, scene([station, drone(3, 400, 300, ACTIVITY_CODE.Custody), numbered(39, track(2, 17, 200, 400, false))]), 'near', 0);
-    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 m sans', 'T039 mono', 'unheld sans']));
+    expect(asked).toEqual(new Set(['GS mono', 'D3 mono', '180 M AGL sans', 'T039 mono', 'UNHELD sans']));
   });
 
   test('a width is measured once per text and face, kept by the text itself: the same frame again builds no key and measures nothing', () => {
@@ -474,7 +553,7 @@ describe('tiers', () => {
     frame(st, m, 'near', 0);
     // One map per face, keyed by the label's own text: a lookup concatenates nothing.
     expect(Object.fromEntries(widths.mono)).toEqual({ GS: 20, D3: 20, T039: 40 });
-    expect(Object.fromEntries(widths.sans)).toEqual({ '180 m': 35, unheld: 42 });
+    expect(Object.fromEntries(widths.sans)).toEqual({ '180 M AGL': 63, UNHELD: 42 });
     expect(reads.n).toBe(5);
     frame(st, m, 'near', 1);
     expect([reads.n, widths.mono.size, widths.sans.size]).toEqual([5, 3, 2]);
@@ -505,6 +584,37 @@ describe('tiers', () => {
     expect(labelsOf(st, 'track')[0].text.line1).toBe('T039');
     collectLabels(st, m, 'mid', newFocus(), 200, 800, 600, undefined, 'truth:null');
     expect(labelsOf(st, 'track')[0].text.line1).toBe('T040');
+  });
+
+  test("a track's line 2 changes on the frame its state does, between the figures' refreshes; its age figure keeps their 2 Hz (Review Focus 2)", () => {
+    const st = newLabelState(measure);
+    const line2 = (age: number, now: number) => {
+      frame(st, scene([numbered(39, track(1, 3, 300, 300, true, false, age))]), 'near', now);
+      return labelsOf(st, 'track')[0].text.line2;
+    };
+    expect(line2(Math.fround(9.9), 0)).toBe('');
+    // 100 ms on, inside the refresh: the step to stale shows at once, since the text key carries the state …
+    expect(line2(10, 100)).toBe('STALE 0:10');
+    // … while the age figure waits for the next refresh (spec §9 rule 7).
+    expect(line2(11.2, 200)).toBe('STALE 0:10');
+    expect(line2(11.2, FIGURE_MS)).toBe('STALE 0:11');
+  });
+
+  test("a track's held, high and short flags each change its text on their frame, and its label keeps its key (Review Focus 2)", () => {
+    const st = newLabelState(measure);
+    const shown = (flags: number, now: number) => {
+      const m = scene([numbered(39, track(1, 3, 300, 300, true, false, 1))]);
+      m.state[0] = flags;
+      frame(st, m, 'near', now);
+      const [l] = labelsOf(st, 'track');
+      return [l.key - KEY.track, l.text.line2];
+    };
+    // Each inside one refresh: the text follows the flags at once; the label's own key, which its slot follows, never moves.
+    expect(shown(TRACK_HELD, 0)).toEqual([1e6 + 3, '']);
+    expect(shown(0, 50)).toEqual([1e6 + 3, 'UNHELD']);
+    expect(shown(TRACK_HELD | TRACK_HIGH, 100)).toEqual([1e6 + 3, 'HIGH']);
+    expect(shown(TRACK_HELD | TRACK_SHORT, 150)).toEqual([1e6 + 3, '1 OF 2']);
+    expect(shown(TRACK_HELD | TRACK_HIGH | TRACK_SHORT, 200)).toEqual([1e6 + 3, '1 OF 2 · HIGH']);
   });
 });
 
@@ -641,10 +751,8 @@ function fakePool(writes: { n: number }): Pooled[] {
   );
 }
 
-describe('truth ghost labels (spec §7.3)', () => {
-  const ghost = (v: number, x: number, y: number, related = 0): Mark => ({ kind: MARK.ghost, a: v, x, y, cell: cellOf('ghost'), state: related });
-
-  test('name the true vehicle in truth grey at the lowest priority, and leave the far tier to the alerts', () => {
+describe('truth ghost labels (spec §7.3; design §4.5)', () => {
+  test('a tracked ghost names the true vehicle in truth grey at the lowest priority, and leaves the far tier to the alerts', () => {
     const st = newLabelState(measure);
     frame(st, scene([ghost(2, 400, 300)]), 'mid', 0);
     expect(labelsOf(st, 'ghost').map((l) => l.text)).toEqual([{ line1: 'V3', mono: true, line2: '', tone: 'truth', priority: PRIORITY.ghost }]);
@@ -652,32 +760,125 @@ describe('truth ghost labels (spec §7.3)', () => {
     expect(labelsOf(st, 'ghost')).toEqual([]);
   });
 
-  test('dim with the selection unless their holder track relates to it, and draw in the truth class', () => {
+  test('never dim, whatever is selected, and draw in the truth class (D3)', () => {
     const writes = { n: 0 };
     const pool = fakePool(writes);
     const host = node(writes) as unknown as HTMLElement;
     const st = newLabelState(measure);
-    frame(st, scene([ghost(0, 200, 300, 1), ghost(1, 600, 300, 0)]), 'mid', 0, { kind: 'track', origin: 1, seq: 1 });
-    expect(Array.from(st.dim.subarray(0, 2))).toEqual([0, 1]);
+    frame(st, scene([ghost(0, 200, 300), ghost(1, 600, 300)]), 'mid', 0, { kind: 'track', origin: 1, seq: 1 });
+    expect(Array.from(st.dim.subarray(0, 2))).toEqual([0, 0]);
+    // At their own priority: no dimmed label's penalty either.
+    expect(Array.from(st.b.priority.subarray(0, 2))).toEqual([PRIORITY.ghost, PRIORITY.ghost]);
     writeLabels(st, pool, host, 'mid');
     const classes = (p: Pooled) => (p.el as unknown as { classes: Record<string, boolean> }).classes;
-    expect([classes(pool[0]).truth, classes(pool[1]).truth]).toEqual([true, true]);
+    expect([classes(pool[0]).truth, classes(pool[1]).truth, classes(pool[0]).dim ?? false, classes(pool[1]).dim ?? false]).toEqual([true, true, false, false]);
     // A drone's label in the same pooled element afterwards is plain ink again.
     frame(st, scene([drone(6, 200, 300, ACTIVITY_CODE.Custody)]), 'mid', 1000);
     writeLabels(st, pool, host, 'mid');
     expect(classes(pool[0]).truth).toBe(false);
   });
+
+  test("a ghost's name never dims; an untracked ghost keeps its label at the far tier (design §4.5; D3)", () => {
+    const st = newLabelState(measure);
+    const m = scene([ghost(0, 300, 300, true), ghost(1, 340, 300), track(1, 5, 320, 300, true)]);
+    const dimOf = (key: number) => st.dim[st.keys.indexOf(key)] === 1;
+    frame(st, m, 'far', 0, { kind: 'track', origin: 1, seq: 5 });
+    expect(labelsOf(st, 'ghost').map((l) => [l.text.line1, dimOf(l.key)])).toEqual([['V1', false]]);
+    frame(st, m, 'near', 1, { kind: 'track', origin: 1, seq: 5 });
+    expect(labelsOf(st, 'ghost').every((l) => !dimOf(l.key))).toBe(true);
+    expect(st.untracked).toBe(1);
+  });
+
+  test('an untracked ghost that finds no place counts for the lens bar, never as a hidden alert (design §4.5; the Truth smoke reads hiddenHigh 0)', () => {
+    expect([countsHidden(PRIORITY.alert), countsHidden(PRIORITY.high), countsHidden(PRIORITY.untracked), countsHidden(PRIORITY.held)]).toEqual([true, true, false, false]);
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    // A 30 px stage holds no two-line label: the ghost's finds no place.
+    frame(st, scene([ghost(7, 15, 15, true)]), 'near', 0, null, 30, 30);
+    writeLabels(st, pool, host, 'near');
+    expect([st.b.slot[0], st.untrackedHidden, host.dataset.hiddenHigh]).toEqual([-1, 1, '0']);
+  });
+
+  test('every untracked ghost is labeled or counted: one off the stage and one under a docked panel are counted, one placed is not; the count starts afresh each frame', () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    // V1 on the stage, V2 beyond its edge (not visible), V3 under a list docked over the left 272 px; V4 tracked, placed.
+    const m = scene([ghost(0, 500, 300, true), ghost(1, 900, 300, true), ghost(2, 100, 300, true), ghost(3, 650, 300)]);
+    m.visible[1] = 0;
+    const inside = { left: 272, top: 0, right: 800, bottom: 600 };
+    collectLabels(st, m, 'mid', newFocus(), 0, 800, 600, inside);
+    placeLabels(st, 800, 600, inside);
+    writeLabels(st, pool, host, 'mid');
+    expect(labelsOf(st, 'ghost').map((l) => [l.text.line1, l.text.line2])).toEqual([['V1', 'NOT IN PICTURE'], ['V4', '']]);
+    expect([st.untracked, st.untrackedHidden, host.dataset.hiddenHigh]).toEqual([3, 2, '0']);
+    // The next frame holds none: nothing is carried over.
+    collectLabels(st, scene([ghost(3, 650, 300)]), 'mid', newFocus(), 1, 800, 600, inside);
+    placeLabels(st, 800, 600, inside);
+    writeLabels(st, pool, host, 'mid');
+    expect([st.untracked, st.untrackedHidden]).toEqual([0, 0]);
+  });
+
+  test("an untracked ghost's label keeps clear of its own bold cell, halo included, as every label keeps clear of its symbol", () => {
+    const st = newLabelState(measure);
+    frame(st, scene([ghost(4, 400, 300, true)]), 'mid', 0);
+    const i = st.keys.indexOf(KEY.ghost + 4);
+    expect(st.b.slot[i]).toBeGreaterThanOrEqual(0);
+    const e = cellOf('ghost-untracked') * 4;
+    const [gx0, gy0, gx1, gy1] = [400 + EXTENTS[e], 300 + EXTENTS[e + 1], 400 + EXTENTS[e + 2], 300 + EXTENTS[e + 3]];
+    const [lx0, ly0, lx1, ly1] = [st.b.x[i], st.b.y[i], st.b.x[i] + st.b.w[i], st.b.y[i] + st.b.h[i]];
+    expect(lx0 < gx1 && lx1 > gx0 && ly0 < gy1 && ly1 > gy0, 'label over its ghost').toBe(false);
+  });
+
+  test("a ghost's words follow its state on the frame it changes, not at the figures' next tick: tracked, it no longer reads NOT IN PICTURE", () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    frame(st, scene([ghost(5, 400, 300, true)]), 'mid', 0);
+    writeLabels(st, pool, host, 'mid');
+    expect([labelsOf(st, 'ghost')[0].text.line2, st.untrackedHidden]).toEqual(['NOT IN PICTURE', 0]);
+    // 10 ms later, inside one figures' tick, a track holds it: its label is a tracked ghost's at once, under the same key.
+    frame(st, scene([ghost(5, 400, 300)]), 'mid', 10);
+    writeLabels(st, pool, host, 'mid');
+    expect(labelsOf(st, 'ghost').map((l) => [l.key, l.text.line2, l.text.priority])).toEqual([[KEY.ghost + 5, '', PRIORITY.ghost]]);
+    expect([st.untracked, st.untrackedHidden]).toEqual([0, 0]);
+    // And back again.
+    frame(st, scene([ghost(5, 400, 300, true)]), 'mid', 20);
+    expect(labelsOf(st, 'ghost')[0].text.line2).toBe('NOT IN PICTURE');
+  });
+
+  test('a full buffer counts an untracked ghost it has no room for in the lens bar, never as a hidden alert (countsHidden, in add)', () => {
+    const writes = { n: 0 };
+    const host = node(writes) as unknown as HTMLElement;
+    // Every label HIGH: the untracked ghost, after them, finds no room.
+    const highs = Array.from({ length: MAX_LABELS }, (_, k) => track(1, k, 20 + (k % 40) * 100, 20 + Math.floor(k / 40) * 60, true, true));
+    const full = newLabelState(measure);
+    frame(full, scene([...highs, ghost(9, 5000, 700, true)]), 'mid', 0, null, 6000, 800);
+    writeLabels(full, fakePool(writes), host, 'mid');
+    expect([full.b.count, full.keys.indexOf(KEY.ghost + 9), full.dropped, full.untracked, full.untrackedHidden]).toEqual([MAX_LABELS, -1, 0, 1, 1]);
+    // Every label an untracked ghost's: a HIGH track's, after them, takes one's room, and that one is no hidden alert.
+    const ghosts = Array.from({ length: MAX_LABELS }, (_, k) => ghost(k, 20 + (k % 40) * 100, 20 + Math.floor(k / 40) * 60, true));
+    const st = newLabelState(measure);
+    frame(st, scene([...ghosts, track(2, 1, 5000, 700, true, true)]), 'mid', 0, null, 6000, 800);
+    expect([st.b.count, st.dropped, st.untracked]).toEqual([MAX_LABELS, 0, MAX_LABELS]);
+    expect(labelsOf(st, 'track')).toHaveLength(1);
+  });
 });
 
 describe('writing the labels (D8)', () => {
   /**
-   * A custodian with a neighbour on each near slot, the right one standing high enough to leave the
-   * way to the far right slot clear: its label goes out there, with a leader.
+   * A custodian with a neighbor on each near slot, the right one standing high enough to leave the
+   * way to the far right slot clear (its box ends at 298.5, the leader's stroke starts at 299): its
+   * label goes out there, with a leader.
    */
   const crowd = (dx: number) =>
     scene([
       drone(1, 400 + dx, 300, ACTIVITY_CODE.Custody),
-      drone(2, 424 + dx, 289, ACTIVITY_CODE.Search),
+      drone(2, 424 + dx, 287, ACTIVITY_CODE.Search),
       drone(3, 376 + dx, 300, ACTIVITY_CODE.Search),
       drone(4, 400 + dx, 278, ACTIVITY_CODE.Search),
       drone(5, 400 + dx, 322, ACTIVITY_CODE.Search),
@@ -693,8 +894,8 @@ describe('writing the labels (D8)', () => {
     expect(st.b.slot[0]).toBe(4);
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBeGreaterThan(0);
-    expect(pool[0].el.style.transform).toBe('translate(436px, 291px)');
-    expect([pool[0].leader, pool[0].lx1, pool[0].ly1, pool[0].lx2, pool[0].ly2]).toEqual([true, 436, 300, 412, 300]);
+    expect(pool[0].el.style.transform).toBe('translate(434px, 291px)');
+    expect([pool[0].leader, pool[0].lx1, pool[0].ly1, pool[0].lx2, pool[0].ly2]).toEqual([true, 434, 300, 410, 300]);
     expect(host.dataset.hiddenHigh).toBe('0');
     expect(host.dataset.tier).toBe('mid');
 
@@ -708,7 +909,7 @@ describe('writing the labels (D8)', () => {
     frame(st, crowd(1), 'mid', 20);
     writeLabels(st, pool, host, 'mid');
     expect(writes.n).toBe(3);
-    expect(pool[0].el.style.transform).toBe('translate(437px, 291px)');
+    expect(pool[0].el.style.transform).toBe('translate(435px, 291px)');
   });
 
   test('counts in data-hidden-high every label of alert priority or more that found no place', () => {
@@ -923,15 +1124,15 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
   test('ranks below every label the layer adds, one the selection dims too, so it hides first', () => {
     const st = newLabelState(measure);
     const f = newFocus();
-    // A selection that relates to nothing on the stage: the ghost's, the drone's and the station's labels dim.
+    // A selection that relates to nothing on the stage: the drone's and the station's labels dim; a ghost's never does
+    // (design §4.5), and still ranks above the boundary's.
     updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
-    const ghost: Mark = { kind: MARK.ghost, a: 0, x: 200, y: 300, cell: cellOf('ghost'), state: 0 };
     const station: Mark = { kind: MARK.station, a: 0, x: 400, y: 200, cell: cellOf('ground-station') };
-    collectLabels(st, scene([ghost, station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
+    collectLabels(st, scene([ghost(0, 200, 300), station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
     addAreaLabels(st, [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }], mapCamera(), 800, 600);
     addBoundaryLabel(st, corner, mapCamera(), 800, 600);
     const i = at(st, KEY.boundary);
-    expect(Array.from(st.dim.subarray(0, 3))).toEqual([1, 1, 1]);
+    expect(Array.from(st.dim.subarray(0, 3))).toEqual([0, 1, 1]);
     expect(st.b.count).toBe(5);
     for (let k = 0; k < st.b.count; k++) if (k !== i) expect(st.b.priority[k], String(st.keys[k])).toBeGreaterThan(st.b.priority[i]);
     // Never dimmed itself: it is the map's structure, as an area's label is.

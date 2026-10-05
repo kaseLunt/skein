@@ -13,33 +13,35 @@ import {
   droneState,
 } from '../transport/frame';
 import { sameSelection } from '../state/selection';
-import { type Selection, useStore } from '../state/store';
+import { type Lens, type Selection, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { type AlertLog, type Episode, type EpisodeDetail, alertLog, custodyOpenAt, forEachLostMark } from '../ui/alerts';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { reducedMotion, view } from './CameraRig';
 import { heightAt } from './coords';
 import { type Focus, droneRelated, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_DRONES, MAX_TRACKS, MAX_VEHICLES, findFleet, frameCache } from './frameCache';
-import { heldInto } from './holders';
+import { custodiansInto, heldInto } from './holders';
 import { findTrack } from './linkSegments';
-import { MARK, TRACK_HELD, TRACK_HIGH, marks } from './marks';
+import { GHOST_UNTRACKED, MARK, MAX_LOST_MARKS, TRACK_HELD, TRACK_HIGH, TRACK_MARK, TRACK_SHORT, marks } from './marks';
 import { pulsePhase } from './pace';
-import { COLORS, FRESH_S, trackColorInto } from './palette';
+import { COLORS, trackColorInto } from './palette';
 import { sceneStats } from './sceneStats';
 import { spriteMaterial } from './spriteMaterial';
 import { ATLAS_COLS, buildSymbolAtlas } from './symbolAtlas';
 import { FOOT_MIN_STALK_PX, SYMBOLS, cellOf, droneCell, trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
 import { LIFT_M } from './Tracks';
+import { custodyClassOf, isStale, needsMark } from './trackState';
 
 /** Symbols draw after every line layer, over everything. */
 export const SYMBOL_RENDER_ORDER = 20;
 /**
- * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true
- * vehicle, the ground station, a foot and a frame for every drone, every track, the selected
- * symbol drawn again with its ring, a list row's hover ring (R8), and the pulse of each drone a jump names (R13).
+ * Most symbol instances in a frame, the worst case of `writeSymbols`: a ghost for every true vehicle (one each, tracked or
+ * not), the ground station, a foot and a frame for every drone, every track, the lost marks (at most `MAX_LOST_MARKS`),
+ * the selected symbol drawn again with its ring, a list row's hover ring (R8), and the pulse of each drone a jump names (R13).
  */
-export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + 2 + 1 + MAX_NAMED;
+export const SYMBOL_CAPACITY = MAX_VEHICLES + 1 + MAX_DRONES + MAX_TRACKS + MAX_DRONES + MAX_LOST_MARKS + 2 + 1 + MAX_NAMED;
 /** How much a jump's pulse ring grows as it fades, in the symbol's boxes: from 1× its box to 1.8× (design §4.12). */
 const PULSE_GROWTH = 0.8;
 /** No drone named: the frames between jumps allocate nothing. */
@@ -47,7 +49,22 @@ const NONE: readonly number[] = [];
 /** The foot marks the ground under a drone, quieter than the drone itself. */
 const FOOT_ALPHA = 0.8;
 /** The fixed symbols' atlas cells, looked up once. */
-const CELL = { station: cellOf('ground-station'), foot: cellOf('foot'), selection: cellOf('selection'), ghost: cellOf('ghost') };
+const CELL = {
+  station: cellOf('ground-station'),
+  foot: cellOf('foot'),
+  selection: cellOf('selection'),
+  ghost: cellOf('ghost'),
+  ghostUntracked: cellOf('ghost-untracked'),
+  lost: cellOf('lost'),
+};
+
+/** What the map draws from the alert queue (C4): the log's episodes, the acknowledgments, and the ground under a lost mark. */
+export interface AlertMarks {
+  log: AlertLog;
+  acks: ReadonlyMap<string, number>;
+  /** The terrain height at (e, n), m: where a lost track's square stands. */
+  ground: (e: number, n: number) => number;
+}
 
 /**
  * Drone `id`'s activity code in the display frame (drones are listed in id order from 1): drone
@@ -64,10 +81,13 @@ function droneCellOf(c: FrameCache, id: number): number {
   return droneCell(droneState(activityOf(c, id)));
 }
 
-/** The atlas cell for track `i` of the display frame, `held` when a custody link reaches it. */
-function trackCellAt(c: FrameCache, i: number, held: boolean): number {
-  const o = i * TRACK_STRIDE;
-  return trackCell(held, c.tracks[o + TRACK.age] > FRESH_S, c.tracks[o + TRACK.high] === 1);
+/**
+ * The atlas cell for track `i` of the display frame, `held` when a custody link reaches it, carrying the attention mark
+ * when `mark` (the track loop decides it by the one rule, `needsMark`, the custody entry's included): the selected track's
+ * redraw passes the mark the loop drew, so the ring's symbol never differs from the track's.
+ */
+function trackCellAt(c: FrameCache, i: number, held: boolean, mark: boolean): number {
+  return trackCell({ held, high: c.tracks[i * TRACK_STRIDE + TRACK.high] === 1, mark });
 }
 
 /** `writeSymbols`' working buffers and colours, allocated once. */
@@ -75,14 +95,24 @@ export function newSymbolScratch() {
   return {
     /** Per track of the display frame: 1 when a custody link reaches it. */
     held: new Uint8Array(MAX_TRACKS),
+    /** Per track: its custodians, handovers apart (`custodiansInto`): the short rule's count. */
+    custodians: new Uint8Array(MAX_TRACKS),
+    /** Per track: 1 when the loop drew its attention mark: the selected track's redraw reads it. */
+    trackMarks: new Uint8Array(MAX_TRACKS),
     friendly: new THREE.Color(COLORS.friendly),
     selection: new THREE.Color(COLORS.selection),
     /** A list row's hover ring (R8): the focus ring's neutral. */
     control: new THREE.Color(COLORS.control),
     truth: new THREE.Color(COLORS.truth),
+    /** A lost track's square: the alert ink, the one red thing on the map (ruling 4). */
+    alert: new THREE.Color(COLORS.alert),
     trackColor: new THREE.Color(),
     /** Where the selection or the hovered entity stands this frame (`anchorOf`). */
     at: { x: 0, y: 0, z: 0 } as Anchor,
+    /** The frame the lost-mark writer draws into, and the ground it stands each square on (`putLost` reads them). */
+    lost: { w: null as SymbolWriter | null, ground: (() => 0) as AlertMarks['ground'] },
+    /** The lost-mark writer, made once, so no closure is made per frame. */
+    putLost: null as ((ep: Episode) => void) | null,
   };
 }
 
@@ -119,14 +149,28 @@ function anchorOf(c: FrameCache, sel: Selection, out: Anchor): number {
 }
 
 /**
+ * Whether a frame filled for `lens` draws the station's alert marks (the lost tracks' squares and the custody entries'
+ * triangles): the operator's lenses do; View as does not, whose stage is one drone's own knowledge (the Lenses constraint;
+ * M1.5c Task 8). The Layers panel's legend follows it (`layerGroups`).
+ */
+export function drawsStationAlerts(lens: Lens): boolean {
+  return lens !== 'view';
+}
+
+/**
  * Put every symbol of display frame `c` through `w`, between its `begin` and `finish`, in draw
- * order (later ones on top): a truth ghost at each vehicle `c` holds (only in the Truth lens: see
- * `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
- * fleet, then the selected symbol again with its ring, the ring of what a list row hovers (`hover`, R8), and last the
+ * order (later ones on top): a truth ghost at each vehicle `c` holds that an operator track holds (only in the Truth
+ * lens: see `displayFrame`), the ground station at `station`, each drone's foot, the frame's tracks, its
+ * fleet, the lost marks, the bold ghost of each vehicle no operator track holds (design §4.5; C9), then the selected
+ * symbol again with its ring, the ring of what a list row hovers (`hover`, R8), and last the
  * pulse of each drone a jump names (`named`, F34, R13) that the frame holds: a friendly ring at `phase` of its pulse
  * (0 at its start, 1 and over once it ends, when none is drawn), growing from the symbol's box by `PULSE_GROWTH` as it
  * fades out. With a selection (`f`), what it does not relate to is drawn at `DIM` (spec §9 rule 6), the ground station
- * among them; a ghost relates to it through the track that holds its vehicle. At most `SYMBOL_CAPACITY` instances.
+ * among them; a tracked ghost relates to it through the track that holds its vehicle, and an untracked one never dims. At
+ * most `SYMBOL_CAPACITY` instances.
+ * From the alert queue (`alerts`, M1.5c Task 8; C4), read at the frame's tick in the operator's lenses alone: each track's
+ * triangle once its custody entry opens (F44), and each lost track's hollow square in the alert ink at its last measured
+ * position for 60 s or until acknowledged (ruling 4), after the fleet and before the selection, never dimmed.
  * Allocates nothing. M1.5c reads these parameters (sync point B4): keep them.
  */
 export function writeSymbols(
@@ -138,19 +182,25 @@ export function writeSymbols(
   hover: Selection | null = null,
   named: readonly number[] = NONE,
   phase = 1,
+  alerts: AlertMarks | null = null,
 ): void {
   const selection = f.selection;
-  // Truth ghosts first, beneath everything, hollow, dashed and grey: the evaluator's view is the
-  // poorer layer (spec §7.3), haloed like every symbol (§9 rule 2). The mark carries the
-  // vehicle's index and whether the selection relates to it.
+  // Station alerts only where the frame is the station's picture (the Lenses constraint): the lens the display frame was
+  // filled for decides, as the trails read it, so the frame a switch to View as lands in draws no lost mark and no entry's
+  // triangle, whatever the caller passes.
+  const a = drawsStationAlerts(c.lens) ? alerts : null;
+  // Tracked truth ghosts first, beneath everything, hollow, solid and gray: a vehicle the picture holds is the poorer
+  // layer (spec §7.3; C9), haloed like every symbol (§9 rule 2), dimmed unless the selection relates to the track holding
+  // its vehicle. The untracked ones are drawn after the picture, below. The mark carries the vehicle's index.
   for (let v = 0; v < c.vehicleCount; v++) {
     const o = v * VEHICLE_STRIDE;
     const origin = c.vehicles[o + VEHICLE.holderOrigin];
-    const related = origin >= 0 && trackRelated(f, origin, c.vehicles[o + VEHICLE.holderSeq]);
+    if (origin < 0) continue;
+    const related = trackRelated(f, origin, c.vehicles[o + VEHICLE.holderSeq]);
     const x = c.vehicles[o + VEHICLE.e];
     const y = c.vehicles[o + VEHICLE.u] + LIFT_M;
     const z = -c.vehicles[o + VEHICLE.n];
-    w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v, 0, related ? 1 : 0);
+    w.put(x, y, z, CELL.ghost, s.truth, focusAlpha(f, related), MARK.ghost, v);
   }
   // The ground station, in every lens: its position is public mission data
   // (`MissionPublic.ground_station`) that every drone holds, so under View as it is no leak.
@@ -168,22 +218,31 @@ export function writeSymbols(
     }
   }
 
-  // Tracks: held when any custody link reaches them, a handover included (spec §7.2): the one rule (`heldInto`).
+  // Tracks: held when any custody link reaches them, a handover included (spec §7.2): the one rule (`heldInto`); short by
+  // their custodians alone (`custodiansInto`).
   heldInto(s.held, c.tracks, c.trackCount, c.links);
+  custodiansInto(s.custodians, c.tracks, c.trackCount, c.links);
   for (let i = 0; i < c.trackCount; i++) {
     const o = i * TRACK_STRIDE;
     const age = c.tracks[o + TRACK.age];
+    const number = c.tracks[o + TRACK.number];
+    const held = s.held[i] === 1;
+    const high = c.tracks[o + TRACK.high] === 1;
+    // The custody rule from its counts (`custodyClassOf`, `trackState.ts`): written once, never again here.
+    const short = custodyClassOf(s.custodians[i], held, c.tracks[o + TRACK.slots]) === 'short';
+    // The triangle (F44): at once while unheld, while stale, and once the custody entry has opened, read at the display
+    // frame's tick (the queue's own rule, C4). A track the log has numbered nothing (0, and every track under View as) has none.
+    const mark = needsMark(held, isStale(age), a !== null && number > 0 && custodyOpenAt(a.log, number, c.tick));
+    s.trackMarks[i] = mark ? 1 : 0;
     trackColorInto(s.trackColor, age);
     const e = c.tracks[o + TRACK.e];
     const n = c.tracks[o + TRACK.n];
     const u = c.tracks[o + TRACK.u] + LIFT_M;
-    const held = s.held[i] === 1;
     // The label layer reads the flags, the age and the station number (F38; 0 under View as) from the mark.
-    const flags = (held ? TRACK_HELD : 0) | (c.tracks[o + TRACK.high] === 1 ? TRACK_HIGH : 0);
-    const cell = trackCellAt(c, i, held);
+    const flags = (held ? TRACK_HELD : 0) | (high ? TRACK_HIGH : 0) | (short ? TRACK_SHORT : 0) | (mark ? TRACK_MARK : 0);
     const origin = c.tracks[o + TRACK.origin];
     const seq = c.tracks[o + TRACK.seq];
-    w.put(e, u, -n, cell, s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age, c.tracks[o + TRACK.number]);
+    w.put(e, u, -n, trackCellAt(c, i, held, mark), s.trackColor, focusAlpha(f, trackRelated(f, origin, seq)), MARK.track, origin, seq, flags, age, number);
   }
 
   // The fleet where the ground station sees it (under View as, the viewed drone alone, where its
@@ -199,6 +258,29 @@ export function writeSymbols(
     w.put(c.fleet[o + FLEET.e], c.fleet[o + FLEET.u], -c.fleet[o + FLEET.n], cell, s.friendly, alpha, MARK.drone, id, 0, activity, c.fleetAgl[i]);
   }
 
+  // Lost tracks (ruling 4): a hollow square at each last measured position, over the tracks, the trails and the fleet, under
+  // the selection's ring. An alert: never dimmed. At most `MAX_LOST_MARKS`, the newest, so the rings after them fit; any
+  // older ones due are counted (`sceneStats.lostUndrawn`), never dropped unseen. The mark carries the station number and the
+  // drop's tick (its entry's key) and the last measured tick (its label's time).
+  sceneStats.lostUndrawn = 0;
+  if (a !== null) {
+    s.lost.w = w;
+    s.lost.ground = a.ground;
+    s.putLost ??= (ep) => {
+      const d = ep.detail as Extract<EpisodeDetail, { kind: 'lost' }>;
+      s.lost.w!.put(d.last.e, s.lost.ground(d.last.e, d.last.n) + LIFT_M, -d.last.n, CELL.lost, s.alert, 1, MARK.lost, ep.number, ep.onset, 0, d.last.tick);
+    };
+    sceneStats.lostUndrawn = forEachLostMark(a.log, c.tick, a.acks, MAX_LOST_MARKS, s.putLost);
+  }
+
+  // Untracked vehicles (design §4.5, cold visitor #6): no operator track holds them, by the evaluator's rule. The bold cell,
+  // over every picture symbol, never dimmed: the most salient mark in Truth. Each vehicle is drawn once, here or above.
+  for (let v = 0; v < c.vehicleCount; v++) {
+    const o = v * VEHICLE_STRIDE;
+    if (c.vehicles[o + VEHICLE.holderOrigin] >= 0) continue;
+    w.put(c.vehicles[o + VEHICLE.e], c.vehicles[o + VEHICLE.u] + LIFT_M, -c.vehicles[o + VEHICLE.n], CELL.ghostUntracked, s.truth, 1, MARK.ghost, v, 0, GHOST_UNTRACKED);
+  }
+
   // The selected symbol once more, over any neighbour, and its ring, last so they sit on top.
   const at = s.at;
   const row = selection ? anchorOf(c, selection, at) : -1;
@@ -207,7 +289,7 @@ export function writeSymbols(
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   } else if (selection?.kind === 'track' && row >= 0) {
     trackColorInto(s.trackColor, c.tracks[row * TRACK_STRIDE + TRACK.age]);
-    w.put(at.x, at.y, at.z, trackCellAt(c, row, s.held[row] === 1), s.trackColor, 1, 0);
+    w.put(at.x, at.y, at.z, trackCellAt(c, row, s.held[row] === 1, s.trackMarks[row] === 1), s.trackColor, 1, 0);
     w.put(at.x, at.y, at.z, CELL.selection, s.selection, 1, 0);
   }
   // A list row's hover (R8): the entity's ring in the focus ring's neutral, never the selection's white, and none over
@@ -265,6 +347,12 @@ export function Symbols({ session }: { session: SessionInfo }) {
     const { header, heights } = session.terrain;
     return { x: e, y: heightAt(header, heights, e, n) + LIFT_M, z: -n };
   }, [session]);
+  // What the map reads of the alert queue, one object refreshed in each frame without allocating: the log as episodes
+  // (grown with the store's), the acknowledgments, and the ground under a lost mark.
+  const alerts = useMemo((): AlertMarks => {
+    const { header, heights } = session.terrain;
+    return { log: alertLog(useStore.getState().events, session.tickHz), acks: useStore.getState().acks, ground: (e, n) => heightAt(header, heights, e, n) };
+  }, [session]);
 
   useFrame((state) => {
     const camera = view.camera;
@@ -276,10 +364,14 @@ export function Symbols({ session }: { session: SessionInfo }) {
     }
     const { width, height } = state.size;
     res.writer.begin(camera, width, height);
-    const { hover, named } = useStore.getState();
+    const st = useStore.getState();
+    // Passed in every lens: the lens the display frame was filled for gates it (`writeSymbols`), so a lens the store
+    // switched to before the frame was filled for it draws nothing stale. Read, never written: no frame loop writes the store.
+    alerts.log = alertLog(st.events, session.tickHz);
+    alerts.acks = st.acks;
     // The pulse's phase on the display frame's clock (`frameCache.at`), as `keepRendering` reads it; none drawn under
     // reduced motion (design §4.12), where the named drones' labels alone show.
-    writeSymbols(res.writer, frameCache, res.scratch, station, focus, hover, named?.drones ?? NONE, pulsePhase(named, frameCache.at, reducedMotion()));
+    writeSymbols(res.writer, frameCache, res.scratch, station, focus, st.hover, st.named?.drones ?? NONE, pulsePhase(st.named, frameCache.at, reducedMotion()), alerts);
     res.geometry.instanceCount = res.writer.finish();
     res.material.uniforms.uResolution.value.set(width, height);
   });

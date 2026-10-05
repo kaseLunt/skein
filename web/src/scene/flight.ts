@@ -20,6 +20,15 @@ export type FlyGoal =
   | { kind: 'fit' }
   | { kind: 'zoom'; factor: number };
 
+/**
+ * The box a fly frames for a polygon (an area's row, an area order's card, a jump to an area input): its bounds, written
+ * once (D5).
+ */
+export function boxOf(polygon: readonly { e: number; n: number }[]): Extract<FlyGoal, { kind: 'box' }> {
+  const [es, ns] = [polygon.map((v) => v.e), polygon.map((v) => v.n)];
+  return { kind: 'box', e0: Math.min(...es), n0: Math.min(...ns), e1: Math.max(...es), n1: Math.max(...ns) };
+}
+
 /** Screen px per metre at a ground point: (∂x/∂e, ∂y/∂e, ∂x/∂n, ∂y/∂n). Exact on the map; the tangent in 3D. */
 export type Jacobian = [number, number, number, number];
 

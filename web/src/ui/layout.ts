@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { requestFrame } from '../scene/demand';
+// A type alone, so no import at run time: the store imports this file (`focusAlert`), never the reverse.
+import type { Selection } from '../state/store';
 
 /**
  * The frame's fixed sizes, px (design §3.1, §3.2): the one place they are written. `.app` takes them as custom properties
@@ -160,4 +162,18 @@ export function useViewport(): { width: number; height: number } {
 /** Below 1500 px wide: the compact layout (design §3.2). */
 export function useCompact(): boolean {
   return useViewport().width < FRAME.compactBelowPx;
+}
+
+/** The laptop's layout now, for code outside React (F3): false where no window is, as in the unit tests. */
+export function compactNow(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth < FRAME.compactBelowPx;
+}
+
+/**
+ * Whether a card stands in the list slot now, where the list would be (below 1500 px, F3): the list is hidden. The one
+ * rule: `keys.ts` (Esc and `/`), `openPanel` and `togglePanel` (`ToolRail.tsx`) and the store's `focusAlert` read it; the
+ * rail's `aria-pressed` reads its hook form (`useCompact() && selected`).
+ */
+export function cardInSlot(selection: Selection | null): boolean {
+  return selection !== null && compactNow();
 }

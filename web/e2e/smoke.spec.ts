@@ -1,19 +1,21 @@
-import { type BrowserContext, type Page, expect, test } from '@playwright/test';
+import { type BrowserContext, type Locator, type Page, expect, test } from '@playwright/test';
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
-import { LINK, TRACK, TRACK_STRIDE } from '../src/transport/frame';
+import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent } from '../src/transport/types';
+import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
-import { THUMB_PX, jumpNotice, markOf, prevEvent, stripX, tipLeft } from '../src/ui/timelineMath';
+import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
+import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
 import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
@@ -49,6 +51,7 @@ interface TestStore {
       vehicles: number;
       scenario: { name: string };
       frameStrides: Record<string, number>;
+      stale_after_s: number;
     } | null;
     transport: {
       send(input: PatrolInput | WatchInput | PriorityInput): Promise<number>;
@@ -103,6 +106,30 @@ interface TestStore {
     /** Whether the selected drone's footprint is drawn (`DronePanel`'s Footprint). */
     showFootprint: boolean;
     toggleFootprint(): void;
+    /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows. */
+    layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines', boolean>;
+    /** The acknowledged annunciations, each `ackKey` with the tick it names (M1.5c Task 6). */
+    acks: Map<string, number>;
+    ackAlert(key: string): void;
+    /** The entry the Alerts panel brings into view and focuses, and the request for it (M1.5c Task 7). */
+    alertFocus: string | null;
+    focusAlert(key: string | null): void;
+    /** Whether that request takes the keyboard's focus, and the order card the Orders panel brings into view (Task 10 fix round). */
+    alertFocusTakes: boolean;
+    orderReveal: number | null;
+    setListPanel(panel: string | null): void;
+    /** The tick of the latest frame that was no seek's preview (`receiveFrame`). */
+    landed: number | null;
+    /** The list slot's panel (M1.5b Task 4; M1.5c Task 7's Alerts among them), null collapsed. */
+    listPanel: string | null;
+    /** The session's UTC start, ms (M1.5c Task 5). */
+    epochMs: number;
+    /** The lens (spec §7.3), and the switch to one (View as takes the selected drone). */
+    lens: 'picture' | 'truth' | 'view';
+    setLens(lens: 'picture' | 'truth' | 'view'): void;
+    /** The red toast and its count of raises (M1.5c Task 8), and the call that raises or closes it. */
+    alertToast: { entries: { key: string; ackKey: string; number: number }[]; onset: number; seq: number } | null;
+    showAlertToast(t: unknown): void;
   };
 }
 
@@ -166,6 +193,22 @@ async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> 
   await framesSettled(page);
 }
 
+/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13). */
+interface TestSceneStats {
+  trailSegments: number;
+  drSegments: number;
+  trailBuilds: number;
+  footprintLoops: number;
+  footprintClipped: number;
+  footprintBuilds: number;
+  pulsesDrawn: number;
+  linkSegments: number;
+  roadSegments: number;
+  contextShown: number;
+  contourAlpha: number;
+  errorLineSegments: number;
+}
+
 declare global {
   interface Window {
     __skeinStore: TestStore;
@@ -178,8 +221,8 @@ declare global {
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
     __skeinRender: { frames: number; request(): void };
-    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them. */
-    __skeinSceneStats: { trailSegments: number; trailBuilds: number; footprintLoops: number; footprintClipped: number; footprintBuilds: number; pulsesDrawn: number };
+    /** What the scene drew last (`scene/sceneStats.ts`, M1.5b): the trail segments in the latest frame among them, solid and dotted. */
+    __skeinSceneStats: TestSceneStats;
   }
 }
 
@@ -213,8 +256,10 @@ test('loads the test world, renders and simulates without errors', async ({ page
 test('the HUD sums up custody and the timeline marks and steps through events', async ({ page }) => {
   // About 30.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks at 1500 × 720, then steps the timeline through frames
-  // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
-  // in software run ~5.5× slower on CI, so 30.9 s × 5.5 × 1.6 = 272 s.
+  // drawn in software. Re-timed with M1.5c Task 10's lanes, their buttons, nine hovers and its fix round's seek to 3,400
+  // and lane click: 14.5–16.0 s alone over three runs, under that figure, which stays the budget's. The larger canvas and
+  // the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 30.9 s
+  // × 5.5 × 1.6 = 272 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(30_900 * 5.5 * 1.6))));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -244,6 +289,64 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12 in custody · evaluator$/);
   await page.keyboard.press('1');
   await expect(page.getByTestId('custody')).toHaveText(/^\d+\/12( held| · duplicates)$/);
+  // The strip's three lanes (F32) at 720 px tall, the shortest window that keeps them (C10; the laptop's strip test folds
+  // them at 630): Tracks, Custody and Orders, 8 px each and 2 px apart, 28 px, and the slider 2 px under them.
+  const lanesCanvas = page.getByTestId('event-strip');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  const stripBox = (await page.locator('.event-strip').boundingBox())!;
+  const sliderBox = (await page.getByRole('slider', { name: 'Simulation time' }).boundingBox())!;
+  expect([(await lanesCanvas.boundingBox())!.height, stripBox.height, sliderBox.y - (stripBox.y + stripBox.height)]).toEqual([28, 28, 2]);
+  const log = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    return { events: s.events as SimEvent[], duration: s.session!.durationTicks, hz: s.session!.tickHz };
+  });
+  const markedEvents = log.events.filter((e) => markOf(e) !== null);
+  // Each mark's button stands over its tick's first mark in that mark's lane, so its focus ring rings the mark.
+  const buttons = await page
+    .getByRole('toolbar', { name: 'Events' })
+    .getByRole('button')
+    .evaluateAll((els) => els.map((el) => ({ tick: Number((el as HTMLElement).dataset.tick), top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
+  const laneOfTick = (tick: number) => laneBox(markOf(markedEvents.find((e) => e.tick === tick)!)!, 3, 28);
+  expect(buttons.map((b) => [b.tick, b.top, b.height])).toEqual(buttons.map((b) => [b.tick, laneOfTick(b.tick).top, laneOfTick(b.tick).height]));
+  // The premise: buttons in the Tracks and the Custody lanes both.
+  expect(new Set(buttons.map((b) => laneAt(b.top + b.height / 2, 3, 28)))).toEqual(new Set(['tracks', 'custody']));
+  // Hovering a lane where it holds no mark names the lane in the notice line (design §4.3): the first tick past the first
+  // mark with no mark within 8 px in any lane, the Orders lane 24 px down the strip.
+  const xs = markedEvents.map((e) => stripX(e.tick, log.duration, stripBox.width, THUMB_PX));
+  let clear = markedEvents[0].tick + 1;
+  while (xs.some((x) => Math.abs(x - stripX(clear, log.duration, stripBox.width, THUMB_PX)) <= 8)) clear++;
+  const clearX = stripBox.x + stripX(clear, log.duration, stripBox.width, THUMB_PX);
+  const laneTip = page.getByRole('tooltip');
+  await page.mouse.move(clearX, stripBox.y + 24);
+  await expect(laneTip).toHaveText('Orders lane: operator inputs the station applied');
+  // In the notice line, under the slider; nothing to click, so no pointer.
+  const [laneTipBox, noteBox] = [(await laneTip.boundingBox())!, (await page.getByTestId('jump-notice').boundingBox())!];
+  expect(Math.abs(laneTipBox.y - noteBox.y)).toBeLessThanOrEqual(0.5);
+  await expect(page.locator('.event-strip')).not.toHaveClass(/over-mark/);
+  // The other lanes by name at the same tick, top to bottom; the 2 px gap between two lanes names none.
+  await page.mouse.move(clearX, stripBox.y + 4);
+  await expect(laneTip).toHaveText(LANE_NAMES.tracks);
+  await page.mouse.move(clearX, stripBox.y + 14);
+  await expect(laneTip).toHaveText(LANE_NAMES.custody);
+  await page.mouse.move(clearX, stripBox.y + 9);
+  await expect(laneTip).toHaveCount(0);
+  // A hover takes only its own lane's marks: over a confirmation alone at its tick (no other mark within 8 px), the
+  // Orders lane is still named, and the Tracks lane names the confirmation.
+  const lone = markedEvents.find((e, i) => 'TrackConfirmed' in e.kind && xs.every((x, j) => j === i || Math.abs(x - xs[i]) > 8))!;
+  expect(lone, 'premise: a confirmation with no other mark within 8 px').toBeDefined();
+  const loneX = stripBox.x + stripX(lone.tick, log.duration, stripBox.width, THUMB_PX);
+  await page.mouse.move(loneX, stripBox.y + 24);
+  await expect(laneTip).toHaveText(LANE_NAMES.orders);
+  await page.mouse.move(loneX, stripBox.y + 4);
+  await expect(laneTip).toHaveText(new RegExp(`^${formatClock(lone.tick, log.hz).replace('+', '\\+')} · \\S+ confirmed$`));
+  await expect(page.locator('.event-strip')).toHaveClass(/over-mark/);
+  // The 2 px gaps between the lanes name nothing, even right over a mark (Task 10 review R4).
+  await page.mouse.move(loneX, stripBox.y + 9);
+  await expect(laneTip).toHaveCount(0);
+  await page.mouse.move(loneX, stripBox.y + 19);
+  await expect(laneTip).toHaveCount(0);
+  await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
+  await expect(laneTip).toHaveCount(0);
   // Next event: from 3 s before a track's first detection, the next mark is no later than it.
   const detection = await page.evaluate(() => {
     const e = window.__skeinStore.getState().events.find((x) => x.tick > 100 && 'TrackConfirmed' in x.kind);
@@ -257,6 +360,9 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
     return { stage: await box('stage'), strip: await box('event-strip'), slider, note: await box('jump-notice') };
   };
   const before = await boxes();
+  // Behind the head, its mark stands on the slider, under the lanes (`--lanes-h`).
+  await expect(page.getByTestId('head-mark')).toBeVisible();
+  expect((await page.getByTestId('head-mark').boundingBox())!.y).toBe(before.slider.y);
   // Held (`holdNotices`), so the boxes after are measured with the notice showing, and a notice the
   // jump put over the stage would still be there to count, on a machine of any pace.
   const release = await holdNotices(page);
@@ -291,6 +397,22 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(page.getByTestId('message-rate')).toHaveText(/^\d+\.\d msg\/s·drone$/);
   await page.evaluate(() => window.__skeinStore.getState().pause());
+  // A click on a lane's mark jumps to that lane's mark at its tick, the one its hover names, not the tick's first mark in
+  // any lane (Task 10 review m-3). Seed 1's first tick with marks in two lanes is 3,329: a confirmation, then a handoff. A
+  // seek simulates past it; the click on the handoff, in the Custody lane, names it first and selects its track.
+  await page.evaluate(() => window.__skeinStore.getState().seek(3400));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3400, undefined, { timeout: 20_000 });
+  const twoLanes = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
+  const lanesAt = (tick: number) => twoLanes.filter((e) => e.tick === tick && markOf(e) !== null).map((e) => LANE_OF[markOf(e)!]);
+  const sharedTick = twoLanes.find((e) => markOf(e) !== null && new Set(lanesAt(e.tick)).size > 1)?.tick;
+  expect([sharedTick, sharedTick === undefined ? [] : lanesAt(sharedTick)], 'premise: seed 1 confirms, then hands over, at 3,329').toEqual([3329, ['tracks', 'custody']]);
+  const handoff = twoLanes.find((e) => e.tick === sharedTick && markOf(e) === 'handoff')!.kind as { Custody: { drone: number; from: number; number: number; track: { origin: number; seq: number } } };
+  const releaseShared = await holdNotices(page);
+  await page.mouse.click(stripBox.x + stripX(sharedTick!, log.duration, stripBox.width, THUMB_PX), stripBox.y + 14);
+  await expect(page.getByTestId('jump-notice')).toHaveText(`Jumped to ${formatClock(sharedTick!, log.hz)} · D${handoff.Custody.from} → D${handoff.Custody.drone} · ${numberName(handoff.Custody.number)} (and 1 more)`);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection)).toEqual({ kind: 'track', ...handoff.Custody.track });
+  await releaseShared();
+  await page.mouse.move(stripBox.x + stripBox.width / 2, stripBox.y - 40);
   // At the live edge nothing is simulated beyond: next is disabled and says why.
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().horizon));
   const nextButton = page.getByRole('button', { name: 'Next event' });
@@ -306,9 +428,10 @@ test('the HUD sums up custody and the timeline marks and steps through events', 
 
 test("the strip's hover tip and the jump notice never show together in their shared line (rule 4)", async ({ page }) => {
   // About 11.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): the tip checked at both ends of the strip after a seek to 1,800. The larger canvas and the
-  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 11.4 s
-  // × 5.5 × 1.6 = 101 s.
+  // timing, pre-flight M4): the tip checked at both ends of the strip after a seek to 1,800. Re-timed with each mark
+  // hovered in its lane (M1.5c Task 10): 6.4–6.7 s alone over three runs, under that figure, which stays the budget's. The
+  // larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5×
+  // slower on CI, so 11.4 s × 5.5 × 1.6 = 101 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(11_400 * 5.5 * 1.6))));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -335,17 +458,25 @@ test("the strip's hover tip and the jump notice never show together in their sha
     return { left: words.left, right: words.right, events: s.events, duration: s.session!.durationTicks };
   });
   const middle = (seen.left + seen.right) / 2;
-  const xs = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX));
+  // Each mark where the strip draws it: along the strip as the thumb stands for its tick, and down it in its lane (F32).
+  const lanes = Number(await page.getByTestId('event-strip').getAttribute('data-lanes'));
+  const laneY = (e: SimEvent) => {
+    const box = laneBox(markOf(e)!, lanes, stripHeightPx(lanes));
+    return strip.y + box.top + box.height / 2;
+  };
+  const marks = seen.events.filter((e) => markOf(e as SimEvent) !== null).map((e) => ({ x: strip.x + stripX(e.tick, seen.duration, strip.width, THUMB_PX), y: laneY(e as SimEvent) }));
+  const xs = marks.map((m) => m.x);
   expect(xs.length, 'marks on the strip').toBeGreaterThan(0);
-  const x = xs.reduce((best, m) => (Math.abs(m - middle) < Math.abs(best - middle) ? m : best));
+  const mid = marks.reduce((best, m) => (Math.abs(m.x - middle) < Math.abs(best.x - middle) ? m : best));
+  const x = mid.x;
   const tip = page.getByRole('tooltip');
   /**
-   * Hovers the mark at `markX` and reads the tip: where it stands on the strip, px from its left, and the timeline's
-   * other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so only standing on
-   * the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
+   * Hovers the mark at `markX`, in its lane at `markY`, and reads the tip: where it stands on the strip, px from its left,
+   * and the timeline's other controls it meets (design §4.3, pre-flight L5). It shares their height in the 72 px band, so
+   * only standing on the strip keeps it off them: M1's centred tip reached under the Next-event button's lower 7 px.
    */
-  const tipAt = async (markX: number) => {
-    await page.mouse.move(markX, strip.y + strip.height / 2);
+  const tipAt = async (markX: number, markY: number) => {
+    await page.mouse.move(markX, markY);
     await expect(tip).toBeVisible();
     return page.evaluate(() => {
       const t = document.querySelector('[role="tooltip"]')!.getBoundingClientRect();
@@ -359,7 +490,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
       return { left: t.left - s.left, right: t.right - s.left, width: t.width, strip: s.width, meets };
     });
   };
-  const middleTip = await tipAt(x);
+  const middleTip = await tipAt(x, mid.y);
   // The tip names the mark as the strip does; the notice, still set, is hidden while it shows.
   await expect(tip).toHaveText(/^T\+\d\d:\d\d · /);
   await expect(note).toHaveText(said);
@@ -373,7 +504,8 @@ test("the strip's hover tip and the jump notice never show together in their sha
   await expect(note).toBeVisible();
   await expect(note).toHaveText(said);
   // The leftmost mark: the tip is held in at the strip's left end, clear of the event buttons.
-  const first = await tipAt(Math.min(...xs));
+  const leftmost = marks.reduce((best, m) => (m.x < best.x ? m : best));
+  const first = await tipAt(leftmost.x, leftmost.y);
   expect(first.meets).toEqual([]);
   expect(Math.abs(first.left)).toBeLessThanOrEqual(1);
   // The rightmost: the log reaches only T+03:00 here, so a mark of the run's last tick is added to it. The tip is held in
@@ -385,7 +517,7 @@ test("the strip's hover tip and the jump notice never show together in their sha
     const end = s.getState().session!.durationTicks;
     s.setState({ events: [...s.getState().events, { tick: end, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }] });
   });
-  const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX));
+  const last = await tipAt(strip.x + stripX(seen.duration, seen.duration, strip.width, THUMB_PX), laneY({ tick: seen.duration, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } }));
   // Named by its station number (F38).
   await expect(tip).toHaveText(/ · T099 confirmed$/);
   expect(last.meets).toEqual([]);
@@ -394,10 +526,11 @@ test("the strip's hover tip and the jump notice never show together in their sha
 
 test('the event strip neither re-renders nor redraws its marks on frames without new events', async ({ page }) => {
   // About 18.4 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. The larger canvas and the
-  // context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 18.4 s
-  // × 5.5 × 1.6 = 162 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(18_400 * 5.5 * 1.6))));
+  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and waits out the strip. Re-timed with M1.5c Task 10's
+  // transition frame, the mark's pixels and its fix round's fold and duplicate's pixels: 17.6–18.9 s alone over three runs,
+  // past that figure, so 18.9 s is the budget's. The larger canvas and the context ring make every Valley Watch frame
+  // costlier, and frames drawn in software run ~5.5× slower on CI, so 18.9 s × 5.5 × 1.6 = 167 s.
+  test.setTimeout(onCi(ciTimeout(18_900)));
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(async () => {
@@ -429,15 +562,79 @@ test('the event strip neither re-renders nor redraws its marks on frames without
   expect(await renders()).toBe(rendersBefore);
   expect(await draws()).toBe(drawsBefore);
   expect(await band.getAttribute('data-horizon')).not.toBe(bandBefore);
-  // A frame with a new event renders and draws once more: that mark.
+  // A frame whose one new event is a transition, no mark: the log changed, so the strip renders once more, and it draws
+  // nothing (the transitions arrive far more often than marks, and each would otherwise run a pass over nothing).
   await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const event = { tick: c.tick + 1, kind: { CustodyMet: { track: { origin: 99, seq: 99 }, number: 99 } } };
+    s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
+  });
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+  expect(await draws()).toBe(drawsBefore);
+  // A frame with a new mark renders and draws once more: that mark, in the Tracks lane alone (F32).
+  const confirmed = await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     const c = s.curr!;
     const event = { tick: c.tick + 1, kind: { TrackConfirmed: { track: { origin: 99, seq: 99 }, number: 99 } } };
     s.receiveFrame({ ...c, tick: c.tick + 1, events: [event], stats: { stepMs: 0, ticksStepped: 1, droneMessages: 0, preview: false, at: 0, horizon: c.tick + 1 } }, performance.now());
+    return { tick: c.tick + 1, duration: s.session!.durationTicks };
   });
   await expect(strip).toHaveAttribute('data-draws', String(drawsBefore + 1));
-  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 1));
+  await expect(strip).toHaveAttribute('data-renders', String(rendersBefore + 2));
+  // The canvas rows holding the confirmation's yellow within 3 device px of its tick: the Tracks lane's 8 px, and no more.
+  const inked = await strip.evaluate((el, { tick, duration, thumb, yellow }) => {
+    const c = el as HTMLCanvasElement;
+    const dpr = window.devicePixelRatio || 1;
+    const x = Math.round(thumb * dpr / 2 + Math.min(1, tick / duration) * (c.width - thumb * dpr));
+    const px = c.getContext('2d')!.getImageData(x - 3, 0, 7, c.height).data;
+    const rows: number[] = [];
+    for (let y = 0; y < c.height; y++) for (let i = 0; i < 7; i++) {
+      const k = (y * 7 + i) * 4;
+      if (px[k] === yellow[0] && px[k + 1] === yellow[1] && px[k + 2] === yellow[2] && px[k + 3] === 255 && rows[rows.length - 1] !== y) rows.push(y);
+    }
+    return { rows, dpr };
+  }, { ...confirmed, thumb: THUMB_PX, yellow: [0xe8, 0xc5, 0x47] });
+  expect(inked.rows).toEqual(Array.from({ length: Math.round(8 * inked.dpr) }, (_, y) => y));
+  // Folded (630 px tall, C10), a likely duplicate's drop shares the one lane with orders, in an ink close to theirs: its tick
+  // is half the lane, centered, so its form tells it apart (spec §9 rule 1; Task 10 review m-2). Its rows, by the canvas's
+  // pixels in the muted ink: the middle 4 of the folded lane's 8, and no others.
+  await page.setViewportSize({ width: 1280, height: 630 });
+  await expect(strip).toHaveAttribute('data-lanes', '1');
+  const duplicate = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const c = s.curr!;
+    const tick = c.tick + 1000;
+    const event = { tick, kind: { TrackDropped: { track: { origin: 98, seq: 98 }, number: 97, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor: { number: 96, distance_m: 30 } } } };
+    s.receiveFrame({ ...c, tick, events: [event], stats: { stepMs: 0, ticksStepped: 1000, droneMessages: 0, preview: false, at: 0, horizon: tick } }, performance.now());
+    return { tick, duration: s.session!.durationTicks };
+  });
+  const rowsOf = (mark: { tick: number; duration: number }, ink: number[]) =>
+    strip.evaluate(
+      (el, { tick, duration, thumb, ink }) => {
+        const c = el as HTMLCanvasElement;
+        const dpr = window.devicePixelRatio || 1;
+        const x = Math.round((thumb * dpr) / 2 + Math.min(1, tick / duration) * (c.width - thumb * dpr));
+        const px = c.getContext('2d')!.getImageData(x - 3, 0, 7, c.height).data;
+        const rows: number[] = [];
+        for (let y = 0; y < c.height; y++)
+          for (let i = 0; i < 7; i++) {
+            const k = (y * 7 + i) * 4;
+            if (px[k] === ink[0] && px[k + 1] === ink[1] && px[k + 2] === ink[2] && px[k + 3] === 255 && rows[rows.length - 1] !== y) rows.push(y);
+          }
+        return { rows, dpr };
+      },
+      { ...mark, thumb: THUMB_PX, ink },
+    );
+  const muted = [0x95, 0xa4, 0xb3];
+  await expect.poll(async () => (await rowsOf(duplicate, muted)).rows.length).toBeGreaterThan(0);
+  const half = await rowsOf(duplicate, muted);
+  // Literal geometry, not `laneBox`'s (which the unit test pins): the folded lane's 8 px start 2 px down the 12 px strip, so
+  // the half tick spans 4 px from 4 px down.
+  expect(half.rows).toEqual(Array.from({ length: Math.round(4 * half.dpr) }, (_, y) => Math.round(4 * half.dpr) + y));
+  // The confirmation drawn before the fold, redrawn in the folded lane: its full 8 px.
+  const full = await rowsOf(confirmed, [0xe8, 0xc5, 0x47]);
+  expect(full.rows).toEqual(Array.from({ length: Math.round(8 * full.dpr) }, (_, y) => Math.round(2 * full.dpr) + y));
 });
 
 test('the branch notice shows on the notice line only when an input discards simulated ticks; at the end, next says so', async ({ page }) => {
@@ -507,6 +704,9 @@ test('the notice line reads the same words again as a new notice: each in an ele
 });
 
 test('the keys list is a modal dialog: focus moves in and stays, a close button, focus comes back', async ({ page }) => {
+  // About 7.5 s here at its slowest of three (7.4–7.5 s; M1.5c Task 10's fix round added the lanes legend's order): a load
+  // and a few keys; frames drawn in software run ~5.5× slower on CI, so 7.5 s × 5.5 × 1.6 = 66 s.
+  test.setTimeout(onCi(ciTimeout(7_500)));
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   const map = page.getByRole('button', { name: 'Map', exact: true });
@@ -515,6 +715,8 @@ test('the keys list is a modal dialog: focus moves in and stays, a close button,
   const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
   await expect(dialog).toHaveAttribute('aria-modal', 'true');
   await expect(dialog).toBeFocused();
+  // Its legend names the timeline's lanes top to bottom (notes §4.1; Task 10 review R3).
+  await expect(dialog.getByTestId('lanes-legend').getByRole('listitem')).toHaveText([LANE_NAMES.tracks, LANE_NAMES.custody, LANE_NAMES.orders]);
   // While it is open only ? and Esc act (F36): P leaves the view as it is. A key runs in its keydown, so a read after the
   // press sees what it did.
   await page.keyboard.press('p');
@@ -815,8 +1017,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
         tier: layer.dataset.tier,
         // Named by station number (F38): `T039`.
         tracks: texts.filter((t) => /^T\d{3,}/.test(t)).length,
-        badges: texts.filter((t) => /searching|custody/.test(t)).length,
-        ghosts: texts.filter((t) => /^V\d+$/.test(t)).length,
+        badges: texts.filter((t) => /SEARCHING|CUSTODY/.test(t)).length,
+        ghosts: texts.filter((t) => /^V\d+(NOT IN PICTURE)?$/.test(t)).length,
         // Labels of alert priority (6) or more on screen.
         alerts: shown.filter((el) => Number(el.dataset.priority) >= 6).map((el) => el.textContent ?? ''),
         selected: selected ? [selected.querySelector('.l1')?.textContent, selected.querySelector('.l2')?.textContent] : null,
@@ -853,8 +1055,8 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
     await page.keyboard.press('1');
   }
   // The alert check is not vacuous: these scenes put alerts on screen, each with its label.
-  expect(alerts.some((t) => t.includes('unheld'))).toBe(true);
-  expect(alerts.some((t) => t.includes('handover'))).toBe(true);
+  expect(alerts.some((t) => t.includes('UNHELD'))).toBe(true);
+  expect(alerts.some((t) => t.includes('HANDOVER'))).toBe(true);
 
   // Select the first custodian at tick 3,100: at the middle tier its label carries the altitude figure.
   await at(3100);
@@ -867,7 +1069,7 @@ test('in the reference scenes no two labels overlap or touch, every alert keeps 
   await page.waitForTimeout(300);
   const selected = await labels();
   expect(selected.tier).toBe('mid');
-  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 m$/)]);
+  expect(selected.selected).toEqual([`D${id}`, expect.stringMatching(/^\d*0 M AGL$/)]);
   expect(selected.overlaps).toBe(0);
   expect(selected.close).toBe(0);
   expect(selected.hiddenHigh).toBe('0');
@@ -966,19 +1168,78 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(errors).toEqual([]);
 });
 
-test("the three lenses: picture, truth with ghosts, and one drone's own knowledge", async ({ page }) => {
-  // About 16.1 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): it seeks Valley Watch 3,100 ticks and back to 1,000 through three lenses. The larger canvas
-  // and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI,
-  // so 16.1 s × 5.5 × 1.6 = 142 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(16_100 * 5.5 * 1.6))));
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)", async ({ page }) => {
+  // About 24.7 s here at its slowest (M1.5c Task 13 and its fix round, which added the Layers checks: `L` in Picture and
+  // Truth, each of the six toggles off and on, three focus checks, and under View as the footprint's checkbox and the
+  // page-wide read, twice): 24.4, 24.1 and 24.7 s over three runs on one worker at ~90 % CPU from other sessions. It seeks
+  // Valley Watch 100 ticks, then 3,100 and back to 1,000 through three lenses. The larger canvas and the context ring make
+  // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 24.7 s × 5.5 × 1.6 = 217 s
+  // (it was 169 s from Task 11's minor round's 19.1 s).
+  test.setTimeout(onCi(ciTimeout(24_700)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text());
   });
+  // 1600 × 900: the reference framing (the readability sweep's), where Truth's count at tick 100 below is known.
+  await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // Truth's `not in picture` count in the lens bar (design §4.5; M1.5c Task 11 review m-1): at tick 100 no track holds 11
+  // vehicles, 9 of them labeled NOT IN PICTURE, so the count reads the 2 out of sight; none in the operator picture.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(100);
+  });
+  const count = page.getByTestId('untracked-count');
+  await expect(count).toHaveCount(0);
+  await page.keyboard.press('2');
+  await expect(count).toHaveText('2 not in picture', { timeout: 20_000 });
+  const untracked = await page.evaluate(
+    ({ stride, holder }) => {
+      const v = window.__skeinStore.getState().curr!.vehicles;
+      let n = 0;
+      for (let o = 0; o + stride <= v.length; o += stride) if (v[o + holder] < 0) n++;
+      const labeled = Array.from(document.querySelectorAll<HTMLElement>('.label:not([hidden])')).filter((el) => el.querySelector('.l2')?.textContent === 'NOT IN PICTURE').length;
+      return { untracked: n, labeled };
+    },
+    { stride: VEHICLE_STRIDE, holder: VEHICLE.holderOrigin },
+  );
+  // Every untracked vehicle labeled or counted: the count is those no label shows, not all of them.
+  expect(untracked).toEqual({ untracked: 11, labeled: 9 });
+  // A lens round trip mounts a new count, which reads the same at once.
+  await page.keyboard.press('1');
+  await expect(count).toHaveCount(0);
+  await page.keyboard.press('2');
+  await expect(count).toHaveText('2 not in picture', { timeout: 20_000 });
+  // Written only when its words change, never once a frame: playing, the count records no more writes than changes.
+  await page.evaluate(() => {
+    const el = document.querySelector('[data-untracked-count]')!;
+    const w = window as unknown as { __countWrites: { writes: number; changes: number; last: string | null; frames: number } };
+    w.__countWrites = { writes: 0, changes: 0, last: el.textContent, frames: window.__skeinRender.frames };
+    new MutationObserver((records) => {
+      w.__countWrites.writes += records.length;
+      if (el.textContent !== w.__countWrites.last) {
+        w.__countWrites.changes++;
+        w.__countWrites.last = el.textContent;
+      }
+    }).observe(el, { childList: true, characterData: true, subtree: true });
+    const s = window.__skeinStore.getState();
+    s.setRate(20);
+    s.play();
+  });
+  type CountWrites = { __countWrites: { writes: number; changes: number; frames: number } };
+  await expect
+    .poll(() => page.evaluate(() => window.__skeinRender.frames - (window as unknown as CountWrites).__countWrites.frames), { timeout: 30_000 })
+    .toBeGreaterThanOrEqual(8);
+  const writes = await page.evaluate(() => {
+    window.__skeinStore.getState().pause();
+    return (window as unknown as CountWrites).__countWrites;
+  });
+  expect(writes.writes, `count writes, for ${writes.changes} changes of its words`).toBeLessThanOrEqual(writes.changes);
+  await page.keyboard.press('1');
+  await expect(count).toHaveCount(0);
   const drone = await page.evaluate(async () => {
     const s = window.__skeinStore.getState();
     s.pause();
@@ -1002,10 +1263,64 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     });
   await expect.poll(async () => (await kinds()).drones).toBe(50);
   expect((await kinds()).ghosts).toBe(0);
+  // Layers, the legend (design §4.11, F31), checked before the drone is selected: `L` opens it in the list slot, with the
+  // Basemap and Picture groups in the operator picture, and its glossary at its foot.
+  const layers = page.getByTestId('layers-panel');
+  const groups = layers.locator('.layer-group:not([data-group="glossary"]) > h3');
+  await page.keyboard.press('l');
+  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await expect(layers.locator('[data-glossary] dt').first()).toHaveText('T039');
   await page.keyboard.press('2');
   await expect(tag).toHaveText('TRUTH · EVALUATOR');
   // One ghost per true vehicle.
   await expect.poll(async () => (await kinds()).ghosts).toBe(12);
+  // Truth adds its group. Each of the six layer toggles hides its layer and brings it back (Task 13 review I-1): what the
+  // layer drew in its latest frame (`sceneStats`, read from what it handed the GPU) goes to nothing with its box unchecked,
+  // the store's record off, and returns with the box checked. Each change is a frame drawn; then the canvas settles (render
+  // on demand).
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'Truth']);
+  const toggled: [string, keyof TestSceneStats, 'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines'][] = [
+    ['Show contours', 'contourAlpha', 'contours'],
+    ['Show roads', 'roadSegments', 'roads'],
+    ['Show terrain beyond the exercise area', 'contextShown', 'context'],
+    ['Show pairing line (custody)', 'linkSegments', 'links'],
+    ['Show trail: the last 60 s', 'trailSegments', 'trails'],
+    ['Show error line: vehicle to its track', 'errorLineSegments', 'errorLines'],
+  ];
+  for (const [name, stat, key] of toggled) {
+    const box = layers.getByRole('checkbox', { name });
+    const drawn = () => page.evaluate((k) => window.__skeinSceneStats[k], stat);
+    await expect.poll(drawn, { timeout: 20_000, message: `${stat} before` }).toBeGreaterThan(0);
+    await box.uncheck();
+    expect(await page.evaluate((k) => window.__skeinStore.getState().layers[k], key)).toBe(false);
+    await expect.poll(drawn, { timeout: 20_000, message: `${stat} off` }).toBe(0);
+    await box.check();
+    await expect.poll(drawn, { timeout: 20_000, message: `${stat} on again` }).toBeGreaterThan(0);
+  }
+  await framesSettled(page);
+  // The focus never falls to the page (design §10.1): a checkbox the lens takes away (Truth's error lines) hands it to the
+  // panel's heading, and `L` pressed in the panel hands it to the panel's rail button as the slot collapses.
+  await layers.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus();
+  await page.keyboard.press('1');
+  await expect(layers.getByRole('heading', { name: 'Layers', exact: true })).toBeFocused();
+  await expect(groups).toHaveText(['Basemap', 'Picture']);
+  await page.keyboard.press('2');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  // A press on the map ends the panel's memory of its focus (Task 13 review m-6): the lens key that then takes the checkbox
+  // away leaves the focus where the press put it, and never pulls it into the panel's heading.
+  await layers.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus();
+  const ground = await openGround(page);
+  expect(ground).not.toBeNull();
+  await page.mouse.click(ground!.x, ground!.y);
+  await page.keyboard.press('1');
+  await expect(tag).toHaveText('OPERATOR PICTURE');
+  await expect(layers.getByRole('heading', { name: 'Layers', exact: true })).not.toBeFocused();
+  await page.keyboard.press('2');
+  await expect(tag).toHaveText('TRUTH · EVALUATOR');
+  await layers.getByRole('checkbox', { name: 'Show roads' }).focus();
+  await page.keyboard.press('l');
+  await expect(layers).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="layers"]')).toBeFocused();
   // View as needs a selected drone: without one the key changes nothing, and a notice says why, held
   // (`holdNotices`) past the checks between, which CI's pace can make longer than its 4 s.
   const release = await holdNotices(page);
@@ -1018,6 +1333,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('panel-lens')).toHaveText('Operator picture');
   await page.keyboard.press('3');
   await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  // Truth's count is Truth's alone: no box for it, not even an empty one, in View as's lens bar.
+  await expect(page.locator('.untracked-count')).toHaveCount(0);
   await expect(legend).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
   // Only the viewed drone is drawn, no truth, and its own tracks once its view arrives.
   await expect.poll(async () => (await kinds()).drones).toBe(1);
@@ -1033,6 +1350,56 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // The drone panel is the drone's own record, and says so; the footprint it toggles is not drawn.
   await expect(page.getByTestId('panel-lens')).toHaveText(`D${drone}'s own record`);
   await expect(page.getByTestId('show-footprint')).toBeDisabled();
+  // Under View as `L` opens Layers in the list slot (at 1600 px the card stands at the right), and View as holds: its group
+  // repeats the coverage legend's words, and the stage's own legend still shows (the controller's ruling on M14).
+  await page.keyboard.press('l');
+  await expect(layers).toBeVisible();
+  await expect(tag).toHaveText(`VIEW AS D${drone} · LOCAL KNOWLEDGE`);
+  await expect(groups).toHaveText(['Basemap', 'Picture', 'View as']);
+  await expect(layers.locator('[data-group="view"] .layer-label')).toHaveText(`Lighter ground: cells D${drone} knows were observed, lightest within 5 s, fading out by 2 min`);
+  await expect(legend).toBeVisible();
+  // The footprint's checkbox follows the card's Footprint control: off here, where no footprint is drawn, it says why in
+  // words on screen that are its description, so a keyboard and a screen reader get the reason too (Task 13 review m-5),
+  // keeps the focus, and a press changes nothing.
+  const footprint = layers.getByRole('checkbox', { name: "Show the selected drone's footprint" });
+  await expect(footprint).toHaveAttribute('aria-disabled', 'true');
+  await expect(layers.locator('[data-row="footprint"] .layer-caption')).toHaveText(/^Not drawn under View as/);
+  await expect(footprint).toHaveAttribute('aria-describedby', 'layer-caption-footprint');
+  await expect(footprint).toHaveAccessibleDescription(/^Not drawn under View as/);
+  const footprintShown = await page.evaluate(() => window.__skeinStore.getState().showFootprint);
+  // A real press at the checkbox (forced: Playwright waits for an `aria-disabled` control to turn on, which this one must not).
+  await footprint.click({ force: true });
+  expect(await page.evaluate(() => window.__skeinStore.getState().showFootprint)).toBe(footprintShown);
+  await expect(footprint).toBeFocused();
+  await expect(footprint).toBeChecked({ checked: footprintShown });
+  // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
+  // regions included, and every visible element's placeholder, title and accessible name, which show as text too (Task 13
+  // review I-2). The glossary's fixed examples (`T039`) are legend text, not a track's number, so its `[data-glossary]` is
+  // left out of the read, and nothing else is.
+  const onScreen = () =>
+    page.evaluate(() => {
+      const parts: string[] = [];
+      const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+        const el = n.parentElement;
+        if (el && !el.closest('[data-glossary]') && el.checkVisibility()) parts.push(n.textContent ?? '');
+      }
+      for (const el of document.body.querySelectorAll('[placeholder], [title], [aria-label]')) {
+        if (el.closest('[data-glossary]') || !el.checkVisibility()) continue;
+        for (const name of ['placeholder', 'title', 'aria-label']) parts.push(el.getAttribute(name) ?? '');
+      }
+      return parts.join(' ');
+    });
+  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  // The positive control: the glossary itself shows `T039`, so the read above left out what it had to.
+  await expect(page.locator('[data-glossary]')).toContainText('T039');
+  // Again with the Tracks list in the slot: its rows and its search's placeholder name tracks by identity alone.
+  await page.locator('.tool-rail button[data-panel="tracks"]').click();
+  const list = page.getByTestId('list-slot');
+  await expect(list).toHaveAttribute('data-panel', 'tracks');
+  await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'D12·#26');
+  await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
+  expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
   // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
   // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
   const afterSeek = await page.evaluate(async () => {
@@ -1054,13 +1421,14 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   expect(errors).toEqual([]);
 });
 
-test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it', async ({ page }) => {
-  // About 27.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): the longest end-to-end test, it seeks 3,100 ticks, then plays until each input applies
-  // (25.9 s at most in Task 8's runs, 27.7 s in Task 1's: the larger). The larger canvas and the context ring make
-  // every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 27.7 s × 5.5 × 1.6 = 244
-  // s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(27_700 * 5.5 * 1.6))));
+test('an operator draws a watch area and sets a track to high priority, each pending until the ground station applies it; each is an order card that reads SENT, then AT STATION (F30)', async ({ page }) => {
+  // About 19.2 s here at its slowest of three runs on one worker (M1.5c Task 9: 19.2, 17.9 and 19.2 s; the test before
+  // the Orders checks took 19.8, 15.5 and 16.5 s on the same build): the longest end-to-end test, it seeks 3,100 ticks,
+  // then plays until each input applies, and reads each order's card at SENT and at AT STATION, and under View as. Frames
+  // drawn in software run ~5.5× slower on CI, so 19.2 s × 5.5 × 1.6 = 169 s (it was 244 s from M1.5a's 27.7 s, before
+  // the scene's canvas, M1.5c Task 7a, drew its frames faster). M1.5c Task 10's fix round adds the jump to the area's input
+  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s.
+  test.setTimeout(onCi(ciTimeout(22_100)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1111,6 +1479,20 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   const areas = () => page.evaluate(() => ({ texts: window.__skeinAreas.anchors.map((a) => a.text), dashed: window.__skeinAreas.dashed }));
   await expect.poll(async () => (await areas()).dashed).toBe(1);
   expect((await areas()).texts).toContain('Smoke watch · pending');
+  // Its order (design §4.10, F30). Typed into a field that takes letters, `o` is a letter: the Tracks list keeps the slot.
+  // Pressed on the page, it opens Orders, whose newest card is the area, SENT while it waits; the rail counts it in progress.
+  const search = page.getByTestId('list-search');
+  await search.focus();
+  await page.keyboard.type('o');
+  await expect(search).toHaveValue('o');
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
+  await search.press('Escape');
+  await page.keyboard.press('o');
+  const newest = page.getByTestId('orders-panel').getByTestId('order-card').first();
+  await expect(newest.locator('.order-title')).toHaveText('Watch area · Smoke watch · P1');
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('orders-count')).toHaveText('1');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
   // knowledge: no dashed outline, no pending label, no Smoke watch at all.
   await page.evaluate(() => {
@@ -1135,20 +1517,25 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(logged?.AddWatchArea?.polygon).toHaveLength(3);
   await expect.poll(async () => (await areas()).dashed).toBe(0);
   expect((await areas()).texts).toContain('Smoke watch · P1');
+  // At the station: its card says so, the time it was sent beside the chip, and nothing is in progress.
+  await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
+  await expect(newest.locator('.past')).toHaveText('sent T+05:10');
+  await expect(page.getByTestId('orders-count')).toHaveText('0');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
     .toContain('Smoke watch');
 
   // High priority on the track the first custodian holds: an operator track at this tick, not HIGH yet.
-  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high };
+  const layout = { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq, high: TRACK.high, number: TRACK.number };
   const track = await page.evaluate((k) => {
     const s = window.__skeinStore.getState();
     s.pause();
     const { links: l, tracks: t } = s.curr!;
-    let high = -1;
-    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) high = t[o + k.high];
+    let [high, number] = [-1, 0];
+    for (let o = 0; o + k.stride <= t.length; o += k.stride) if (t[o + k.origin] === l[1] && t[o + k.seq] === l[2]) [high, number] = [t[o + k.high], t[o + k.number]];
     s.select({ kind: 'track', origin: l[1], seq: l[2] });
-    return { origin: l[1], seq: l[2], high };
+    return { origin: l[1], seq: l[2], high, number };
   }, layout);
   expect(track.high).toBe(0);
   const button = page.getByTestId('high-priority');
@@ -1156,12 +1543,20 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await page.keyboard.press('h');
   await expect(button).toHaveText('Pending…');
   await expect(button).toBeDisabled();
+  // Its order, the newest card, named by the track's station number: SENT, and in progress.
+  const named = `High priority · ${numberName(track.number)}`;
+  await expect(newest.locator('.order-title')).toHaveText(named);
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // Paused, it stays pending; the frame's HIGH flag has not moved.
   await page.waitForTimeout(1200);
   await expect(button).toHaveText('Pending…');
+  await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect(page.getByTestId('panel')).toContainText('HIGH PRIORITY · 2 slots');
   await expect(page.getByTestId('custody-count')).toHaveText(/^[0-9] of 2$/);
   // The station applied it: the selected track (renames followed) is HIGH in the frame.
@@ -1173,12 +1568,58 @@ test('an operator draws a watch area and sets a track to high priority, each pen
     return -1;
   }, layout);
   expect(high).toBe(1);
+  // Under View as the Orders panel stays, the operator's in every lens, and shows no station number, its Go to's names and
+  // tooltips included: the track by its own identity (the Lenses constraint). Back in the picture, by its number.
+  const words = () =>
+    page.getByTestId('orders-panel').evaluate((p) => [p.textContent ?? '', ...[...p.querySelectorAll('[aria-label], [title]')].flatMap((el) => [el.getAttribute('aria-label') ?? '', el.getAttribute('title') ?? ''])].join(' | '));
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: s.curr!.links[0] });
+  });
+  await page.keyboard.press('3');
+  await expect.poll(() => newest.locator('.order-title').textContent()).toBe(`High priority · ${ownName(track)}`);
+  expect(await words()).not.toMatch(/\bT\d{3}\b/);
+  // Its Go to, named for the track by its identity here, returns to the operator picture first, as every Go to under View as
+  // does, and selects the track (`goTo`).
+  await newest.getByRole('button', { name: `Go to ${ownName(track)}`, exact: true }).click();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection?.kind)).toBe('track');
+  await expect.poll(() => newest.locator('.order-title').textContent()).toBe(named);
+  expect(await words()).toMatch(/\bT\d{3}\b/);
+  // A jump to the area's input shows its order's card without taking the focus (C16; F34; Task 10 review m-4): from the
+  // Tracks panel, Enter on the input's mark on the strip opens Orders, the card in view and marked with the rows' pulse, and
+  // the focus still on the mark.
+  const areaTick = await page.evaluate(() => window.__skeinStore.getState().events.find((x) => 'OperatorInput' in x.kind && 'AddWatchArea' in (x.kind.OperatorInput as object))!.tick);
+  const areaCard = page.getByTestId('orders-panel').getByTestId('order-card').filter({ hasText: 'Watch area · Smoke watch' });
+  const areaId = (await areaCard.getAttribute('data-id'))!;
+  await page.evaluate(() => {
+    const w = window as unknown as { __cards: string[] };
+    w.__cards = [];
+    new MutationObserver(() => {
+      for (const c of document.querySelectorAll<HTMLElement>('.order-card.onset')) if (!w.__cards.includes(c.dataset.id!)) w.__cards.push(c.dataset.id!);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+    window.__skeinStore.getState().setListPanel('tracks');
+  });
+  await expect(page.getByTestId('list-slot')).toHaveAttribute('data-panel', 'tracks');
+  const inputMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: `Operator input: watch area Smoke watch, ${formatClock(areaTick, 10)}`, exact: true });
+  await inputMark.focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed)).toBe(areaTick);
+  await expect(page.getByTestId('orders-panel')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __cards: string[] }).__cards)).toEqual([areaId]);
+  await expect(areaCard).toBeInViewport();
+  expect(await page.evaluate(() => window.__skeinStore.getState().orderReveal)).toBeNull();
+  await expect(inputMark).toBeFocused();
   expect(errors).toEqual([]);
 });
 
 test("a degenerate outline cannot be placed, and an input the engine refuses shows the engine's reason in the operator's words and does not stay pending", async ({
   page,
 }) => {
+  // About 1.8 s here in one run on one worker (M1.5c Task 9's fix round, with another lane's browser suite on the machine;
+  // 1.0 to 1.2 s on a quiet one before the fix round's focus checks, 0.9 s before the Orders checks): the load, the drawing
+  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(1_800)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -1218,6 +1659,13 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(pending).toBe(0);
   // The engine's reason in the operator's words: the form's parts, no input or field names (#10).
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the outline needs at least 3 points, found 2');
+  // Its order keeps its card (design §4.10, F30): REFUSED, in the same words; nothing in progress.
+  await page.keyboard.press('o');
+  const cards = page.getByTestId('orders-panel').getByTestId('order-card');
+  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Line · P1');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('the outline needs at least 3 points, found 2');
+  await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   // At the end of the run an input would be scheduled for a tick never stepped: the engine refuses
   // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
   // checks between it and its own, which CI's pace can make longer than its 4 s.
@@ -1232,12 +1680,15 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   // Said as the run having ended, not as ticks (#10).
   expect(end.tick).toBe(await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks));
   await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
-  // There the view refuses a watch area at once, before anything is drawn, and its button is off.
-  await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('the run has ended, so nothing more can be applied');
+  // There the view refuses a watch area at once, before anything is drawn, and its button is off (by its exact name: an
+  // order card's Go to names a watch area too).
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toBeDisabled();
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
-  await expect(page.getByRole('button', { name: 'Watch area' })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
   const gone = await page.evaluate(async (input) => {
@@ -1249,15 +1700,57 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   expect(gone).toBe(0);
   // A station identity the log never numbered reads as its own, never as the engine's `T999.999` (F38, H5).
   await expect(page.getByTestId('toast')).toHaveText('High priority refused: D999·#999 is not in the operator picture; it may have been renamed or dropped');
+  // Its card says the same; the one refused at the run's end, sent after the tick now shown, reads AHEAD with no branch:
+  // it is in the timeline still (notes §4.1). The view's own refusal of a drawing sent nothing, so it has no card.
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().locator('.order-title')).toHaveText('High priority · D999·#999');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
+  await expect(cards.first().locator('.detail')).toHaveText('D999·#999 is not in the operator picture; it may have been renamed or dropped');
+  await expect(cards.nth(1).getByTestId('order-chip')).toHaveText('AHEAD');
+  await expect(cards.nth(1)).toHaveClass(/\bahead\b/);
+  // An area sent here branches the timeline at 1,000, and scheduled after it, it waits, paused: SENT, in progress. The
+  // branch discards the run-end refusal with the future it was made in, and says so (Task 9 review m-1).
+  const spur = (name: string) => watchAreaInput(name, [{ e: 1000, n: 1000 }, { e: 1600, n: 1000 }, { e: 1600, n: 1600 }], 2);
+  await page.evaluate((input) => window.__skeinStore.getState().sendInput(input), spur('Spur'));
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+  await expect(cards.filter({ hasText: 'the run has ended' })).toHaveCount(0);
+  await expect(cards).toHaveCount(3);
+  await expect(cards.first().locator('.order-title')).toHaveText('Watch area · Spur · P1');
+  await expect(cards.first().getByTestId('order-chip')).toHaveText('SENT');
+  await expect(page.getByTestId('rail-orders')).toHaveText('1');
+  // A second branch, at 500, discards it and the refusal sent at 1,000, and says so (C12); its Go to had the focus, which
+  // goes to the panel's heading, never to the page (design §10.1).
+  await cards.first().getByRole('button', { name: 'Go to Watch area · Spur · P1' }).focus();
+  await page.evaluate(async (input) => {
+    const s = window.__skeinStore.getState();
+    await s.seek(500);
+    await s.sendInput(input);
+  }, spur('Spur 2'));
+  await expect(page.getByTestId('jump-notice')).toHaveText('Timeline branched at T+00:50; the earlier future is discarded, with 2 orders');
+  await expect(cards.locator('.order-title')).toHaveText(['Watch area · Spur 2 · P1', 'Watch area · Line · P1']);
+  const heading = page.getByTestId('orders-panel').getByRole('heading', { name: 'Orders' });
+  await expect(heading).toBeFocused();
+  // O collapses the panel that holds the focus: the focus goes to its rail button, never to the page (Task 9 review m-4).
+  await page.keyboard.press('o');
+  await expect(page.getByTestId('orders-panel')).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="orders"]')).toBeFocused();
+  // So does N, from the Alerts panel.
+  await page.keyboard.press('n');
+  await page.getByTestId('alerts-panel').getByRole('heading', { name: 'Alerts' }).focus();
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toHaveCount(0);
+  await expect(page.locator('.tool-rail button[data-panel="alerts"]')).toBeFocused();
 });
 
-test('the header and the timeline show one clock, and the slider reads out as that time', async ({ page }) => {
-  // About 19.6 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
-  // timing, pre-flight M4): most of it 90 display frames of Valley Watch at 16×. The larger canvas and the context ring
-  // make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower on CI, so 19.6 s × 5.5 × 1.6
-  // = 173 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(19_600 * 5.5 * 1.6))));
-  await page.goto('/?seed=1&lookahead=0');
+test('the header and the timeline show one clock, and the slider reads out as that time; the Zulu DTG beside it is the same instant, 12 px after it (ruling 5)', async ({ page }) => {
+  // About 21.7 s here at its slowest of six runs on one worker (M1.5c Task 5; 21.4 s in the one with no engine run
+  // beside it): most of it 90 display frames of Valley Watch at 16×, then the frames in flight at the pause waited out.
+  // The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run
+  // ~5.5× slower on CI, so 21.7 s × 5.5 × 1.6 = 191 s.
+  test.setTimeout(onCi(ciTimeout(21_700)));
+  // The session's start the URL fixes (C11): 13:59:50Z, so the DTG's minute turns at T+00:10, T+01:10, and so on.
+  const EPOCH = Date.UTC(2026, 8, 30, 13, 59, 50);
+  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
@@ -1266,18 +1759,39 @@ test('the header and the timeline show one clock, and the slider reads out as th
   });
   // At 16× a quarter second is four simulated seconds: two clocks sampled apart disagree at once.
   const pairs = await page.evaluate(async () => {
-    const out: [string, string][] = [];
+    const out: [string, string, string][] = [];
     for (let i = 0; i < 90; i++) {
       await new Promise((resolve) => requestAnimationFrame(resolve));
       const hud = document.querySelector('[data-testid="clock"]')!.textContent!;
       const timeline = document.querySelector('[data-testid="timeline-clock"]')!.textContent!.split(' / ')[0];
-      out.push([hud, timeline]);
+      out.push([hud, timeline, document.querySelector('[data-testid="dtg"]')!.textContent!]);
     }
     return out;
   });
   expect(new Set(pairs.map(([h]) => h)).size, 'the clock moved').toBeGreaterThan(2);
   expect(pairs.filter(([h, t]) => h !== t)).toEqual([]);
+  // The DTG is the instant of the same sample's `T+` on every frame (no second clock): its minute turns with `T+`'s second.
+  const seconds = (clock: string) => clock.slice(2).split(':').reduce((m, v) => m * 60 + Number(v), 0);
+  expect(pairs.filter(([h, , d]) => d !== dtg(EPOCH, seconds(h) * 10, 10, true))).toEqual([]);
+  // That check bites only across a minute's turn, so one must fall inside the frames (Task 5 review m-2): the loop starts
+  // near T+00:00 and runs 24 simulated seconds or more at 16×, past the first turn at T+00:10. `Hud.test.ts` holds the
+  // same one-clock rule without timing.
+  expect(new Set(pairs.map(([, , d]) => d)).size, 'a minute turned inside the 90 frames').toBeGreaterThan(1);
   await page.evaluate(() => window.__skeinStore.getState().pause());
+  // The frames in flight at the pause land first, so the tick read is the one the strip settles on, a minute's turn
+  // included. The paused canvas then draws nothing, the DTG's clock among what it does not wait on (Review Focus 3).
+  await framesSettled(page);
+  const at = await page.evaluate(() => window.__skeinStore.getState().curr!.tick);
+  // At the default 1280 px the strip is compact (below 1500 px): `301405Z`, the day, hour and minute of that tick. The full
+  // form in the strip is the laptop's strip test's, at 1600 px, where its frames cost this loop nothing.
+  await expect(page.getByTestId('dtg')).toHaveText(dtg(EPOCH, at, 10, true), { timeout: 20_000 });
+  // Shown, not only present: neither `visibility: hidden` nor a zero box (Task 5 review m-3).
+  await expect(page.getByTestId('dtg')).toBeVisible();
+  // Its tooltip leads with the same instant in full, then the session's start (the Global Constraints' DTG).
+  await expect(page.getByTestId('dtg')).toHaveAttribute('title', dtgTitle(EPOCH, at, 10));
+  // One baseline group (ruling 8): the DTG stands the group's 12 px after `T+`.
+  const [clock, group] = [(await page.getByTestId('clock').boundingBox())!, (await page.getByTestId('dtg').boundingBox())!];
+  expect(Math.round(group.x - (clock.x + clock.width))).toBe(12);
   const slider = page.getByRole('slider', { name: 'Simulation time' });
   await expect(slider).toHaveAttribute('aria-valuetext', /^T\+\d\d:\d\d$/);
   // Both read in one pass: a frame that lands after the pause cannot fall between the two reads.
@@ -1436,10 +1950,11 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
   }
 });
 
-test('trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none (TR3, notes §2.3)', async ({ page }) => {
-  // About 8.2 s here at its slowest of three, on one worker: Crossing's load, 3 s of play at 16×, four seeks, a still
-  // window, a paused pan and two lens switches.
-  test.setTimeout(onCi(ciTimeout(8_200)));
+test("trails survive seeks: the trail layer a seek lands on is the one playing sent at that tick; drawn paused, they ask no frame; View as draws none; a stale track's trail since its last measurement is dotted from the step on (TR3, notes §2.3; ruling 4)", async ({ page }) => {
+  // About 12.5 s here at its slowest of three, on one worker (8.4 s before M1.5c Task 12, measured beside it): Crossing's
+  // load, 3 s of play at 16×, four seeks, a still window, a paused pan and two lens switches; then the test world's load,
+  // three seeks, a still window and two lens switches.
+  test.setTimeout(onCi(ciTimeout(12_500)));
   await page.goto('/?scenario=/crossing.json&seed=3&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   // Live: each trail layer playback sends at 16× over 3 s (one a simulated second), with the tick of the frame it came on.
@@ -1504,6 +2019,43 @@ test('trails survive seeks: the trail layer a seek lands on is the one playing s
   await expect.poll(segments, poll).toBeGreaterThan(0);
   // Not vacuous: a lens switch is an input the trails read, so it rebuilt them.
   expect(await builds()).toBeGreaterThan(built);
+  // The dead-reckoning tail (M1.5c Task 12; 2525D amplifier AI; ruling 4): a stale track's trail since its last measurement
+  // dotted, the rest solid. Crossing keeps its tracks fresh, so the test world's first track to go stale, from its log
+  // (Test Ridges seed 1: T001 from tick 1,049 to its drop at 1,250, measured): a tick before, fresh, nothing dotted; at the
+  // step, its last 10 s, exactly 10 segments (samples 1,040 back to 950, since the measurement at 949; a step on a whole
+  // second would add the zero-length segment to its own sample, 11); drawn paused, the dots ask no frame; View as draws
+  // neither layer.
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  const stale = await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(1300);
+    return window.__skeinStore.getState().events.find((e) => 'TrackStale' in e.kind)?.tick ?? null;
+  });
+  expect(stale, 'a track stale by tick 1,300').not.toBeNull();
+  const dotted = () => page.evaluate(() => window.__skeinSceneStats.drSegments);
+  const drawnAt = async (tick: number) => {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().curr?.tick === t, tick, poll);
+    await framesSettled(page);
+    return [await segments(), await dotted()];
+  };
+  const [freshSolid, freshDotted] = await drawnAt(stale! - 1);
+  expect([freshSolid > 0, freshDotted], 'a tick before the step: solid trails, none dotted').toEqual([true, 0]);
+  const [solid, dots] = await drawnAt(stale!);
+  expect([solid > 0, dots], 'at the step: its 10 s since the measurement dotted, one segment a second, the rest solid').toEqual([true, 10]);
+  // Settled already (`drawnAt`), over the same window as the solid trails above.
+  const still = await page.evaluate(() => window.__skeinRender.frames);
+  await page.waitForTimeout(1500);
+  expect((await page.evaluate(() => window.__skeinRender.frames)) - still, 'frames paused and still, a dotted tail drawn').toBe(0);
+  expect(await dotted()).toBe(dots);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  await expect(tag).toHaveText('VIEW AS D1 · LOCAL KNOWLEDGE');
+  await expect.poll(async () => [await segments(), await dotted()], poll).toEqual([0, 0]);
+  await page.keyboard.press('1');
+  await expect.poll(dotted, poll).toBe(dots);
 });
 
 test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
@@ -1551,7 +2103,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named?.drones ?? []), poll).toEqual(handoff!.drones);
   // Labeled at the far tier, and only they: every other drone stands in a badge.
   // Each with its altitude, as a selected drone at every tier; the one handing over says so.
-  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(handover · )?\\d+ m$`), poll);
+  for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(HANDOVER · )?\\d+ M AGL$`), poll);
   await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
   // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
   // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
@@ -1972,6 +2524,728 @@ test('playback continues after reaching the end and seeking back', async ({ page
     timeout: 5_000,
   });
   expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(true);
+});
+
+/**
+ * The Alerts panel's closed rows (cleared or ended), in one read (M1.5c Task 7 review D1, m-1, m-2): the chip carries the word
+ * alone, its end time on its tooltip and in its words for a screen reader, as ruling 5 puts the DTG on a row's time, so the
+ * message, the cause and its duration, shows whole beside it, a reopen count's chip included; its Acknowledge says why it acts
+ * on nothing, and looks it, while a live one looks live. How many closed rows, and the problems found.
+ */
+async function closedRows(page: Page): Promise<{ rows: number; problems: string[] }> {
+  return page.evaluate(() => {
+    const rows = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="cleared"], [data-testid="alert-row"][data-state="ended"]')];
+    const problems = rows.flatMap((r) => {
+      const state = r.dataset.state!;
+      const word = state.toUpperCase();
+      const chip = r.querySelector<HTMLElement>('.line2 .chip.closed');
+      const message = r.querySelector<HTMLElement>('.line2 .message')!;
+      const ack = r.querySelector<HTMLElement>('[data-role="ack"]')!;
+      const out: string[] = [];
+      if (!chip || chip.childNodes[0].textContent !== word) out.push(`${r.dataset.key}: the chip shows "${chip?.childNodes[0].textContent}"`);
+      if (!chip || !new RegExp(`^${word} T\\+\\d\\d:\\d\\d$`).test(chip.textContent ?? '') || chip.title !== chip.textContent) out.push(`${r.dataset.key}: the chip says "${chip?.textContent}", its tooltip "${chip?.title}"`);
+      if (message.scrollWidth > message.clientWidth) out.push(`${r.dataset.key}: the message "${message.textContent}" cut by ${message.scrollWidth - message.clientWidth} px`);
+      if (ack.title !== `${word[0]}${state.slice(1)}: nothing to acknowledge`) out.push(`${r.dataset.key}: Acknowledge titled "${ack.title}"`);
+      if (getComputedStyle(ack).opacity !== '0.5') out.push(`${r.dataset.key}: Acknowledge at opacity ${getComputedStyle(ack).opacity}`);
+      return out;
+    });
+    const live = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="active"]:not([data-level="info"]) [data-role="ack"]')].filter((b) => getComputedStyle(b).opacity !== '1');
+    return { rows: rows.length, problems: [...problems, ...live.map((b) => `${b.closest<HTMLElement>('[data-key]')!.dataset.key}: a live Acknowledge dimmed`)] };
+  });
+}
+
+/**
+ * A lost row's facts on line 2 (C7; Task 7 review m-5; Task 8 review m-3): each fact's words, those cut or past the line,
+ * the line's tooltip and its words for a screen reader.
+ */
+function lostFacts(row: Locator): Promise<{ words: (string | null)[]; cut: (string | null)[]; title: string; spoken: string | null }> {
+  return row.evaluate((r) => {
+    const line = r.querySelector('.line2')!.getBoundingClientRect();
+    const parts = [...r.querySelectorAll<HTMLElement>('.lost-facts > [aria-hidden="true"]')];
+    const holder = r.querySelector<HTMLElement>('.lost-facts')!;
+    return {
+      words: parts.map((x) => x.textContent),
+      cut: parts.filter((x) => x.scrollWidth > x.clientWidth || x.getBoundingClientRect().right > line.right + 0.5).map((x) => x.textContent),
+      title: holder.title,
+      spoken: holder.querySelector('.visually-hidden')!.textContent,
+    };
+  });
+}
+
+test('alerts: a seek to a lost track shows its entry and the bell, and no toast; acknowledging dims it, keeps the focus and lowers the count; a seek before it hides it and after it shows it acknowledged; a branch before it clears the acknowledgment; playing across a loss raises one red toast and puts its square on the map at the last measured position; under View as the queue and the toast stay, naming the track by identity, the map draws no lost mark, and Go to returns to the operator picture with the focus on the entry; acknowledging takes the square away (design §4.9; notes §3.2; Review Focus 1; ruling 4; the Lenses constraint)', async ({ page }) => {
+  // About 8.5 s here at its slowest of three (8.3–8.5 s, one worker; Task 7's fix round added the pulses as the run plays
+  // at 4×, the seeks with the panel open, the focus, Info and closed-row checks and every entry acknowledged): the test
+  // world's load, fifteen seeks, an input and a resize in a paused scene; 8.5 s × 5.5 × 1.6 = 75 s. Task 8 extends it with
+  // the red toast played into at 4×, the map's square, the stacked notices and the View-as pass: 12.7–12.9 s in three runs
+  // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s.
+  test.setTimeout(onCi(ciTimeout(16_000)));
+  const poll = { timeout: 20_000 };
+  // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  // The app plays at session start and a seek does not pause: paused, the seeks below settle and stay still.
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  /**
+   * A seek, paused, to `tick`, waited for until it lands and two frames on: the panel and the badge read a landing at once
+   * (D3), so React has drawn what it brought. The canvas is waited for (`framesSettled`) only where a step reads it.
+   */
+  const seekLanded = async (tick: number) => {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, poll);
+    await page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  };
+  /**
+   * Every pulse that starts (the bell's and each row's, with its computed animation, and how long its class stays) and every
+   * polite announcement (the toast's live region), recorded as the page changes: a MutationObserver, no timer, so nothing
+   * between two reads is missed.
+   */
+  await page.evaluate(() => {
+    type Recorded = { pulses: string[]; on: Record<string, number>; lifetimes: Record<string, number>; notes: string[]; alarms: string[] };
+    const w = window as unknown as { __alertsSeen: Recorded };
+    const s: Recorded = { pulses: [], on: {}, lifetimes: {}, notes: [], alarms: [] };
+    w.__alertsSeen = s;
+    const note = () => {
+      const now = performance.now();
+      const live = new Map<string, Element>();
+      const bell = document.querySelector('[data-testid="bell"] .onset');
+      if (bell) live.set('bell', bell);
+      for (const r of document.querySelectorAll<HTMLElement>('.alert-row.onset')) live.set(r.dataset.key!, r);
+      for (const [id, el] of live) {
+        if (id in s.on) continue;
+        s.on[id] = now;
+        s.pulses.push(`${id}:${getComputedStyle(el).animationName}:${getComputedStyle(el).animationDuration}`);
+      }
+      for (const id of Object.keys(s.on)) {
+        if (live.has(id)) continue;
+        s.lifetimes[id] = Math.round(now - s.on[id]);
+        delete s.on[id];
+      }
+      const words = document.querySelector('[data-testid="toast-announce"]')?.textContent ?? '';
+      if (words && s.notes[s.notes.length - 1] !== words) s.notes.push(words);
+      // The alert level's own region, assertive (M1.5c Task 8): what the red toast says.
+      const alarm = document.querySelector('[data-testid="alert-toast-announce"]')?.textContent ?? '';
+      if (alarm && s.alarms[s.alarms.length - 1] !== alarm) s.alarms.push(alarm);
+    };
+    new MutationObserver(note).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true, attributeFilter: ['class'] });
+  });
+  type Seen = { pulses: string[]; lifetimes: Record<string, number>; notes: string[]; alarms: string[] };
+  const seen = () => page.evaluate(() => (window as unknown as { __alertsSeen: Seen }).__alertsSeen);
+  const forget = () =>
+    page.evaluate(() => {
+      const s = (window as unknown as { __alertsSeen: Seen }).__alertsSeen;
+      s.pulses.length = 0;
+      s.notes.length = 0;
+      s.alarms.length = 0;
+      for (const k of Object.keys(s.lifetimes)) delete s.lifetimes[k];
+    });
+  await seekLanded(6000);
+  const lost = await page.evaluate(() => {
+    for (const e of window.__skeinStore.getState().events) {
+      type Drop = { number: number; track: { origin: number; seq: number }; last_measured: { e: number; n: number; tick: number }; neighbor: unknown };
+      const k = e.kind as { TrackDropped?: Drop };
+      const d = k.TrackDropped;
+      if (d && d.neighbor === null) return { tick: e.tick, number: d.number, track: d.track, e: d.last_measured.e, n: d.last_measured.n, measured: d.last_measured.tick };
+    }
+    return null;
+  });
+  expect(lost, 'the test world loses a track with no neighbor by T+10:00').not.toBeNull();
+  const name = `T${String(lost!.number).padStart(3, '0')}`;
+  const key = `lost:${lost!.number}:${lost!.tick}`;
+  const row = page.locator(`[data-testid="alert-row"][data-key="${key}"]`);
+  const panel = page.getByTestId('alerts-panel');
+  await seekLanded(lost!.tick);
+  // Nor does a seek pulse the bell or announce anything, though the seeks raised its count from none: a rise a landing
+  // brings is no news (Review Focus 1), as the custody figure never pulses across one (C7).
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  expect(await seen()).toMatchObject({ pulses: [], notes: [], alarms: [] });
+  // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
+  // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
+  // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
+  const lostRow = page.getByTestId('list-slot').locator(`.list-row[data-key="${key}"]`);
+  await expect(lostRow).toBeVisible(poll);
+  const atOnce = await page.evaluate(async (k) => {
+    const shown = () => document.querySelector(`[data-testid="list-slot"] .list-row[data-key="${k}"]`) !== null;
+    const before = shown();
+    window.__skeinStore.getState().ackAlert(`${k}@${k.slice(k.lastIndexOf(':') + 1)}`);
+    // React renders a store change in a microtask: a task on, the list has read again, or it waits for its interval.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    return { before, after: shown() };
+  }, key);
+  expect(atOnce, "an acknowledged loss leaves the Tracks list's Needs attention at once").toEqual({ before: true, after: false });
+  await page.evaluate(() => window.__skeinStore.setState({ acks: new Map() }));
+  await expect(lostRow).toBeVisible(poll);
+  await page.keyboard.press('n');
+  await expect(row).toHaveAttribute('data-state', 'active', poll);
+  // The bell opens the panel and never collapses it (P38): pressed with the panel open, it stays.
+  await page.getByTestId('bell').click();
+  expect(await page.evaluate(() => window.__skeinStore.getState().listPanel)).toBe('alerts');
+  // With the panel open, a seek that lands brings its rows in without a pulse, as it raises the bell without one (Task 7
+  // review I-1).
+  await seekLanded(1000);
+  await expect(panel.locator('[data-testid="alert-row"]').first()).toBeVisible(poll);
+  await forget();
+  await seekLanded(3000);
+  expect(await panel.locator('[data-testid="alert-row"]').count()).toBeGreaterThan(5);
+  expect(await seen(), 'a landing pulses no row and announces nothing').toMatchObject({ pulses: [], notes: [], alarms: [] });
+  // Playing across an entry's onset (C8; Task 7 review I-2, m-6, m-9): `custody:6:1361` opens after its on-delay as the run
+  // plays at 4×. The bell pulses once and the new row once, the rows' keyframes for `PULSE_MS` (600 ms), and the row's pulse
+  // runs its whole length; a screen reader hears the entry, politely, in the toast's live region, while no notice shows.
+  await seekLanded(1420);
+  await forget();
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(40);
+    s.play();
+  });
+  await expect.poll(async () => (await seen()).lifetimes['custody:6:1361'] ?? null, { timeout: 60_000 }).not.toBeNull();
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const played = await seen();
+  expect(played.pulses).toContain('bell:onset:0.6s');
+  expect(played.pulses).toContain('custody:6:1361:onset:0.6s');
+  expect(played.lifetimes['custody:6:1361'], "the row's pulse is not cut short by the panel's next read").toBeGreaterThanOrEqual(550);
+  expect(played.notes.some((n) => /^Needs attention: T006, unheld for \d+:\d\d$/.test(n)), JSON.stringify(played.notes)).toBe(true);
+  expect(await page.getByTestId('toast').count()).toBe(0);
+  console.log(`alerts: as the run played, pulses ${played.pulses.join(', ')}; the row's class held ${played.lifetimes['custody:6:1361']} ms; heard ${JSON.stringify(played.notes)}`);
+  // An entry's time pauses a playing run and seeks there (design §4.9; Task 7 review m-7).
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await row.locator('[data-role="time"]').click();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().landed), poll).toBe(lost!.tick);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  await framesSettled(page);
+  await expect(row).toContainText(name);
+  await expect(row).toContainText(/^.*lost: no measurement for 30 s · last measured /);
+  // Its facts on line 2, within the row (C7; Task 7 review m-5): where and when it was last measured and its last
+  // custodian, none cut; the whole message on the line's tooltip and in its words for a screen reader, which hears it once.
+  // The test world has no place on the earth, so its position is the tile's own metres; MGRS and latitude and longitude are
+  // checked on Cut Off's real loss in the toast's test below. The slot is 272 px at 1600 and at 1366: both are read.
+  for (const width of [1600, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    const facts = await lostFacts(row);
+    expect(facts.words[1], `${width}`).toBe(`· ${formatClock(lost!.measured, 10)}`);
+    expect([facts.words.length >= 2, /^E \d+ m N \d+ m$/.test(facts.words[0] ?? ''), facts.words.slice(2).every((w) => /^· D\d+$/.test(w ?? ''))], `${width}`).toEqual([true, true, true]);
+    expect(facts.cut, `no fact cut at ${width}`).toEqual([]);
+    expect([facts.title === facts.spoken, /^lost: no measurement for 30 s · last measured .+ at T\+\d\d:\d\d( · last held by D\d+)?$/.test(facts.title)]).toEqual([true, true]);
+    console.log(`alerts: the loss's line 2 at ${width} shows ${JSON.stringify(facts.words)}`);
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  // A seek never toasts (notes §3.2).
+  expect(await page.getByTestId('alert-toast').count()).toBe(0);
+  // Playing across the loss: one red toast, said assertively, and the square on the map, labeled, at the last measured
+  // position (ruling 4; M1.5c Task 8). Each toast raised is recorded as the store raises it, so none between reads is missed.
+  const onMap = () =>
+    page.evaluate(
+      ([n, lostKind]) => {
+        const m = window.__skeinMarks;
+        return Array.from({ length: m.count }, (_, i) => i).some((i) => m.kind[i] === lostKind && m.a[i] === n);
+      },
+      [lost!.number, MARK.lost] as const,
+    );
+  const lostLabel = page.locator(`.label:not([hidden])[data-key="${KEY.lost + lost!.number}"]`);
+  await page.evaluate(() => {
+    const w = window as unknown as { __toastsRaised: string[][] };
+    w.__toastsRaised = [];
+    // Against the toast last seen, not the listener's `prev`: a set made inside another set's listeners (the watcher's raise,
+    // inside the frame's) reaches the outer set's later listeners with the new state and the outer one's old state.
+    let last: ReturnType<typeof window.__skeinStore.getState>['alertToast'] = null;
+    window.__skeinStore.subscribe((s) => {
+      const t = s.alertToast;
+      if (t === last) return;
+      if (t !== null && (last === null || t.seq !== last.seq)) w.__toastsRaised.push(t.entries.map((x) => x.key));
+      last = t;
+    });
+  });
+  const raised = () => page.evaluate(() => (window as unknown as { __toastsRaised: string[][] }).__toastsRaised);
+  /** The control with the focus: its row's key and its role (`data-role`), else its tag. */
+  const focusedIn = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      return `${a?.closest<HTMLElement>('[data-key]')?.dataset.key ?? a?.tagName}|${a?.dataset.role ?? ''}`;
+    });
+  // The assertive region is on the page before any toast, empty, so the first is announced (N-1).
+  await expect(page.getByTestId('alert-toast-announce')).toHaveAttribute('role', 'alert');
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText('');
+  await seekLanded(lost!.tick - 30);
+  await framesSettled(page);
+  expect(await onMap(), 'no square before the drop').toBe(false);
+  await forget();
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setRate(40);
+    s.play();
+  });
+  await expect.poll(raised, poll).toEqual([[key]]);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await raised(), 'one toast for one loss').toEqual([[key]]);
+  // Said once, assertively, in the station's name (a loss is the alert level; Task 7 review concern 3), and never politely.
+  await expect.poll(async () => (await seen()).alarms, poll).toEqual([`Track lost: ${name}`]);
+  expect((await seen()).notes.filter((n) => /lost/i.test(n)), 'a loss is not said politely').toEqual([]);
+  await expect.poll(onMap, poll).toBe(true);
+  await expect(lostLabel).toHaveText(`${name}LOST · LAST MEASURED ${formatClock(lost!.measured, 10)}`, poll);
+  // Raised again and held up past its 8 s from here, so each check below reads it on a machine of any pace.
+  const raise = () =>
+    page.evaluate((l) => {
+      window.__skeinStore.getState().showAlertToast({ entries: [{ ackKey: `lost:${l.number}:${l.tick}@${l.tick}`, key: `lost:${l.number}:${l.tick}`, number: l.number, track: l.track, e: l.e, n: l.n }], onset: l.tick });
+    }, lost!);
+  // The crossing's toast closed first, so the neutral notice below comes before any red toast.
+  await page.evaluate(() => window.__skeinStore.getState().showAlertToast(null));
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  const releaseToast = await holdAlertToast(page);
+  // Above a neutral notice already showing, which steps below it, both clear of every other piece of the furniture
+  // (`keepClear`: the red one never steps below the neutral one).
+  const releaseNotices = await holdNotices(page);
+  await page.evaluate(() => window.__skeinStore.getState().showToast('A notice'));
+  await expect(page.getByTestId('toast')).toBeVisible(poll);
+  await raise();
+  await expect(page.getByTestId('alert-toast')).toContainText(`Track lost: ${name}`, poll);
+  await expect.poll(() => furnitureProblems(page), poll).toEqual([]);
+  const stacked = async () => {
+    const [red, plain] = [(await page.getByTestId('alert-toast').boundingBox())!, (await page.getByTestId('toast').boundingBox())!];
+    return plain.y >= red.y + red.height;
+  };
+  await expect.poll(stacked, { ...poll, message: 'the neutral notice below the red toast' }).toBe(true);
+  await releaseNotices();
+  /**
+   * Every text, `aria-label` and `title` holding a station number (`T001`) in the Alerts panel, the bell, the red toast,
+   * both live regions and the map's shown labels: what View as must never show (the Lenses constraint; Task 7 review m-8).
+   */
+  const stationNumbers = () =>
+    page.evaluate(() => {
+      const scopes = ['[data-testid="alerts-panel"]', '[data-testid="bell"]', '[data-testid="alert-toast"]', '[data-testid="alert-toast-announce"]', '[data-testid="toast-announce"]', '.label:not([hidden])'];
+      const found: string[] = [];
+      for (const el of document.querySelectorAll<HTMLElement>(scopes.join(', '))) {
+        for (const node of [el, ...el.querySelectorAll<HTMLElement>('*')]) {
+          for (const [where, words] of [['text', node === el ? node.textContent : ''], ['aria-label', node.getAttribute('aria-label')], ['title', node.getAttribute('title')]] as const) {
+            if (words && /\bT\d{3}\b/.test(words)) found.push(`${where}: ${words}`);
+          }
+        }
+      }
+      return found;
+    });
+  // The positive control: the operator picture names the loss by its number in the panel, the toast and on the map.
+  expect((await stationNumbers()).length, 'station numbers in the operator picture').toBeGreaterThan(3);
+  // View as (the Lenses constraint): the queue, the bell and the toast stay, naming the loss by identity; no station number
+  // shows in any word, name or tooltip; the map draws no lost mark and no lost label.
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: 1 });
+    s.setLens('view');
+  });
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'view', poll);
+  await expect(row).toHaveAttribute('data-state', 'active', poll);
+  await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
+  await expect(page.getByTestId('alert-toast')).toContainText(/Track lost: (GS|D\d+)·#\d+/, poll);
+  // The switch empties the assertive region, silently: it says the toast up already neither again nor by number (Task 8
+  // review m-2). A toast raised under View as is said by identity.
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText('', poll);
+  await forget();
+  await raise();
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText(/^Track lost: (GS|D\d+)·#\d+$/, poll);
+  expect((await seen()).alarms.filter((w) => /\bT\d{3}\b/.test(w)), 'nothing said by number under View as').toEqual([]);
+  await expect.poll(onMap, poll).toBe(false);
+  await expect(lostLabel).toHaveCount(0, poll);
+  await expect.poll(stationNumbers, poll).toEqual([]);
+  // The toast's Go to from the keyboard: back to the operator picture, the toast closed, the focus on the entry's time.
+  await releaseToast();
+  await page.getByTestId('alert-toast').getByRole('button', { name: 'Go to' }).focus();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().lens), poll).toBe('picture');
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  await expect.poll(focusedIn, poll).toBe(`${key}|time`);
+  await expect.poll(onMap, poll).toBe(true);
+  // Back where the checks below begin, paused at the drop, the Alerts panel's own: the toast raised and held again, so
+  // the row's Acknowledge is what closes it (D7; the store test pins the same rule without the timer).
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await seekLanded(lost!.tick);
+  await framesSettled(page);
+  const releaseAgain = await holdAlertToast(page);
+  await raise();
+  await expect(page.getByTestId('alert-toast')).toBeVisible(poll);
+  expect(await raised(), 'raised by hand three times since, never by a seek').toEqual([[key], [key], [key], [key]]);
+  /**
+   * The badge beside the panel's own reading, in one read: the panel's count, the bell's level, count and spoken name, the
+   * rail's mark, count and name, and the worst level among the panel's rows that are active (holding and unacknowledged).
+   */
+  const badge = () =>
+    page.evaluate(() => {
+      const bell = document.querySelector<HTMLElement>('[data-testid="bell"]')!;
+      const rail = document.querySelector<HTMLElement>('.tool-rail button[data-panel="alerts"]')!;
+      const counted = [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"][data-state="active"]')].map((r) => r.dataset.level);
+      return {
+        panel: Number(document.querySelector('[data-testid="alerts-count"]')!.textContent),
+        bell: [...bell.classList].find((c) => c !== 'bell'),
+        bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
+        bellName: bell.getAttribute('aria-label'),
+        rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
+        railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
+        railName: rail.getAttribute('aria-label'),
+        worst: counted.includes('alert') ? 'alert' : counted.includes('attention') ? 'attention' : 'none',
+      };
+    });
+  // The count is named for what it counts, the unacknowledged entries, apart from the Active section's rows (Task 7 review
+  // m-11); the bell's name says the worst level (m-7).
+  const before = await badge();
+  expect(before).toMatchObject({
+    bell: 'alert',
+    worst: 'alert',
+    railMark: 'alert',
+    bellCount: before.panel,
+    bellName: `Alerts: ${before.panel} unacknowledged, the worst a lost track`,
+    rail: before.panel,
+    railName: `Alerts: ${before.panel} unacknowledged`,
+  });
+  await expect(panel.locator('.list-head [title="Unacknowledged"]')).toHaveText(`${before.panel} unacknowledged`);
+  /**
+   * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
+   * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink, of an acknowledged one muted
+   * (D2); the level spoken with the row's state, where it is not active (Task 7 review m-1). The problems found.
+   */
+  const icons = () =>
+    page.evaluate(() => {
+      const token = (name: string) => {
+        const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+        return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+      };
+      const ink: Record<string, string> = { alert: token('--alert'), attention: token('--attention'), info: token('--muted') };
+      const shape: Record<string, string> = { alert: 'rect', attention: 'path', info: 'circle' };
+      const word: Record<string, string> = { alert: 'Alert', attention: 'Needs attention', info: 'Info' };
+      return [...document.querySelectorAll<HTMLElement>('[data-testid="alert-row"]')].flatMap((r) => {
+        const [level, state] = [r.dataset.level!, r.dataset.state!];
+        const svg = r.querySelector<SVGElement>('svg.severity')!;
+        const drawn = svg.querySelector('rect, path, circle')!;
+        const hollow = state === 'acknowledged' || level === 'info';
+        const nameInk = getComputedStyle(r.querySelector('.alert-name')!).color;
+        const spoken = r.querySelector('.severity-slot .visually-hidden')!.textContent;
+        const problems: string[] = [];
+        if (drawn.tagName !== shape[level]) problems.push(`${r.dataset.key}: a ${drawn.tagName} for ${level}`);
+        if (getComputedStyle(svg).color !== ink[level]) problems.push(`${r.dataset.key}: ${getComputedStyle(svg).color} for ${level}`);
+        if ((drawn.getAttribute('fill') === 'none') !== hollow) problems.push(`${r.dataset.key}: fill ${drawn.getAttribute('fill')} while ${state}`);
+        if (nameInk !== token(state === 'active' ? '--text' : '--muted')) problems.push(`${r.dataset.key}: its name in ${nameInk} while ${state}`);
+        if (spoken !== (state === 'active' ? word[level] : `${word[level]}, ${state}`)) problems.push(`${r.dataset.key}: spoken "${spoken}" while ${state}`);
+        return problems;
+      });
+    });
+  expect(await icons()).toEqual([]);
+  // Acknowledged from the keyboard's focus: the count falls at once, a task on, in the panel, the bell and the rail alike,
+  // never at their next 2 Hz read (D3; the badge's one reading, Task 7 review m-12).
+  await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'false');
+  const atAck = await page.evaluate(async (k) => {
+    const ack = document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="ack"]`)!;
+    ack.focus();
+    ack.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const n = (sel: string) => Number(document.querySelector(sel)?.textContent ?? 0);
+    return { panel: n('[data-testid="alerts-count"]'), bell: n('[data-testid="bell"] .count'), rail: n('[data-testid="rail-alerts"] .mono') };
+  }, key);
+  expect(atAck, 'the count falls at once everywhere it shows').toEqual({ panel: before.panel - 1, bell: before.panel - 1, rail: before.panel - 1 });
+  await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  // The row's Acknowledge closed the red toast held up since, and took the square off the map (D7; ruling 4).
+  await expect(page.getByTestId('alert-toast')).toHaveCount(0, poll);
+  await expect.poll(onMap, poll).toBe(false);
+  await expect(lostLabel).toHaveCount(0, poll);
+  await releaseAgain();
+  // The row moved from Active to Earlier and was mounted again there: its Acknowledge, now aria-disabled, keeps the focus
+  // (design §10.1: focus never lands on the page).
+  await expect.poll(focusedIn, poll).toBe(`${key}|ack`);
+  await expect(row.getByRole('button', { name: `Acknowledge ${name}` })).toHaveAttribute('aria-disabled', 'true');
+  await expect(row.locator('[data-role="ack"]')).toHaveAttribute('title', 'Acknowledged');
+  expect(await row.evaluate((r) => r.closest('[role="group"]')!.getAttribute('aria-labelledby'))).toBe('alerts-earlier');
+  // Dimmed, never deleted: its icon hollow, its words muted; the badge counts it no more, and the bell's level, ink and
+  // spoken name, is the worst still unacknowledged, no longer the loss's (ruling 6).
+  await expect(row.locator('.line2')).toHaveClass(/\bmuted\b/);
+  expect(await icons()).toEqual([]);
+  const after = await badge();
+  expect(after.worst, 'no other loss is active at the drop').toBe('attention');
+  expect(after).toMatchObject({
+    panel: before.panel - 1,
+    bell: 'attention',
+    bellCount: before.panel - 1,
+    bellName: `Alerts: ${before.panel - 1} unacknowledged, the worst needing attention`,
+    rail: before.panel - 1,
+    railName: `Alerts: ${before.panel - 1} unacknowledged`,
+  });
+  // An acknowledged Attention entry stays in Active while its condition holds, hollow, its name muted (D2; Task 7 review m-7).
+  const attention = panel.locator('[data-testid="alert-row"][data-state="active"][data-level="attention"]').first();
+  const attentionKey = (await attention.getAttribute('data-key'))!;
+  await attention.locator('[data-role="ack"]').click();
+  const held = panel.locator(`[data-testid="alert-row"][data-key="${attentionKey}"]`);
+  await expect(held).toHaveAttribute('data-state', 'acknowledged', poll);
+  expect(await held.evaluate((r) => r.closest('[role="group"]')!.getAttribute('aria-labelledby'))).toBe('alerts-active');
+  expect(await icons()).toEqual([]);
+  await seekLanded(lost!.tick - 50);
+  await expect(row).toHaveCount(0, poll);
+  await seekLanded(lost!.tick + 50);
+  await expect(row).toHaveAttribute('data-state', 'acknowledged', poll);
+  const closed = () => closedRows(page);
+  const wide = await closed();
+  expect(wide.rows, 'closed rows at the drop plus 5 s').toBeGreaterThanOrEqual(2);
+  expect(wide.problems).toEqual([]);
+  // Go to frames the loss's last measured position: read as the click asks the camera (`flyTo`), before a frame takes it.
+  const asked = await page.evaluate((k) => {
+    document.querySelector<HTMLButtonElement>(`[data-testid="alert-row"][data-key="${k}"] [data-role="go"]`)!.click();
+    return window.__skeinFlight.asked;
+  }, key);
+  expect(asked).toEqual({ kind: 'point', e: lost!.e, n: lost!.n });
+  await page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, poll);
+  // A lost mark clicked or a drop jumped to asks for its entry (C7, C16; Tasks 8 and 10): the panel brings it into view, its
+  // time takes the focus, and the request is cleared.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate((k) => window.__skeinStore.getState().focusAlert(k), key);
+  await expect.poll(focusedIn, poll).toBe(`${key}|time`);
+  expect(await page.evaluate(() => window.__skeinStore.getState().alertFocus)).toBeNull();
+  // A row gone from under the focus hands it to the panel's heading; a press on the map ends the memory, so a row that moves
+  // next leaves the focus where the press put it (design §10.1; D5; Task 7 review m-7). T004's staleness, from 4,712, is an
+  // entry from 4,812 (its on-delay) until a merge ends T004 at 4,838, and under Active for 60 s from there.
+  await seekLanded(4900);
+  await panel.locator('[data-key="stale:4:4712"] [data-role="time"]').focus();
+  await seekLanded(4700);
+  await expect.poll(focusedIn, poll).toBe('H2|');
+  await seekLanded(4900);
+  await panel.locator('[data-key="stale:4:4712"] [data-role="ack"]').focus();
+  await page.mouse.click(1100, 500);
+  await seekLanded(5500);
+  // Nothing to wait for but a sample (`FIGURE_MS`): the row moved at the landing, and the next reading leaves the focus too.
+  await page.waitForTimeout(FIGURE_MS + 100);
+  expect(await focusedIn()).toBe('BODY|');
+  // An Info entry (the run complete) has nothing to acknowledge, and says so; its Go to, with nowhere to go, looks disabled
+  // (Task 7 review m-12, m-2).
+  await seekLanded(6000);
+  const info = panel.locator('[data-testid="alert-row"][data-level="info"]').first();
+  await expect(info.locator('[data-role="ack"]')).toHaveAttribute('aria-disabled', 'true', poll);
+  await expect(info.locator('[data-role="ack"]')).toHaveAttribute('title', 'Info: nothing to acknowledge');
+  expect(await info.locator('[data-role="ack"]').evaluate((b) => getComputedStyle(b).opacity)).toBe('0.5');
+  // A branch before the drop (an input behind the horizon) discards that future, and the acknowledgment with it.
+  await seekLanded(lost!.tick - 100);
+  await framesSettled(page);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const t = s.curr!.tracks;
+    return s.sendInput({ SetTrackPriority: { track: { origin: t[0], seq: t[1] }, high: true } });
+  });
+  await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
+  // At the laptop a card takes the slot, its back control named for the panel it gave way to; back hands the focus to that
+  // panel's rail button, found by `data-panel` (its name carries the count), never to the page (design §3.2 F3, §10.1).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  const back = page.getByTestId('panel').getByTestId('back');
+  await expect(back).toHaveAccessibleName('Back to Alerts', poll);
+  await back.click();
+  await expect(panel).toBeVisible(poll);
+  await expect.poll(() => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.panel), poll).toBe('alerts');
+  // The bell at the laptop closes a card in the slot and shows Alerts (P38; Task 7 review m-7).
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 2 }));
+  await expect(back).toBeVisible(poll);
+  await page.getByTestId('bell').click();
+  await expect(panel).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  // The closed rows at the laptop's width: the same chips, every message whole.
+  const narrow = await closed();
+  expect(narrow.rows, 'closed rows at the laptop').toBeGreaterThanOrEqual(1);
+  expect(narrow.problems).toEqual([]);
+  console.log(`alerts: closed rows checked, ${wide.rows} at 1600 px and ${narrow.rows} at 1366 px`);
+  // Every counted entry acknowledged: the panel counts 0, the bell is muted with no count, the rail has no badge (ruling 6;
+  // Task 7 review m-7).
+  for (;;) {
+    const next = panel.locator('[data-testid="alert-row"][data-state="active"]:not([data-level="info"]) [data-role="ack"]').first();
+    if ((await next.count()) === 0) break;
+    await next.click();
+  }
+  await expect(page.getByTestId('alerts-count')).toHaveText('0', poll);
+  await expect(page.getByTestId('bell')).toHaveClass(/\bnone\b/, poll);
+  await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Alerts: nothing flagged');
+  expect(await page.locator('[data-testid="bell"] .count').count()).toBe(0);
+  expect(await page.getByTestId('rail-alerts').count()).toBe(0);
+  expect(await panel.locator('[data-testid="alert-row"][data-state="acknowledged"]').count()).toBeGreaterThanOrEqual(2);
+});
+
+test("the red toast: a lost row's facts whole in MGRS and in latitude and longitude at 1600 and 1366; the toast closes 8 s after each raise, an acknowledgment leaving an entry keeps its time; its region says each raise once; whatever closes it hands the focus back where it came from, else to the bell (C7; design §4.9, §10.1; Task 8 review I-2, m-2, m-3)", async ({ page }) => {
+  // Cut Off's load and a seek to its real loss, four readings of its row, then two timed toasts (8 and 13 s) and four quick
+  // closes: 35.3–37.1 s in three runs on a loaded machine. M1.5c Task 10's fix round adds two jumps onto the loss, a played
+  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s.
+  test.setTimeout(onCi(ciTimeout(43_200)));
+  const poll = { timeout: 20_000 };
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // Cut Off seed 1's T006, dropped at 3,299, last measured at 2,999, last held by D33 (Task 1 review's case).
+  await page.evaluate(() => window.__skeinStore.getState().seek(3305));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3305, undefined, poll);
+  await page.keyboard.press('n');
+  const row = page.locator('[data-testid="alert-row"][data-key="lost:6:3299"]');
+  await expect(row).toBeVisible(poll);
+  // The row's position in each coordinate format, at both widths: no fact cut, both hemispheres whole (Task 8 review m-3).
+  const want = { mgrs: /^11S [A-Z]{2} \d{4} \d{4}$/, latlon: /^\d{1,2}\.\d{4}°N \d{1,3}\.\d{4}°W$/ };
+  for (const width of [1600, 1366]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const format of ['mgrs', 'latlon'] as const) {
+      await page.evaluate((f) => {
+        const s = window.__skeinStore.getState() as unknown as { coordFormat: string; toggleCoordFormat(): void };
+        if (s.coordFormat !== f) s.toggleCoordFormat();
+      }, format);
+      await expect.poll(async () => (await lostFacts(row)).words[0] ?? '', poll).toMatch(want[format]);
+      const facts = await lostFacts(row);
+      expect([facts.cut, facts.words.slice(1)], `${format} at ${width}`).toEqual([[], ['· T+04:59', '· D33']]);
+      expect(facts.title, `${format} at ${width}: the whole position on the tooltip`).toMatch(format === 'latlon' ? /last measured \d+\.\d{5}° N \d+\.\d{5}° W at T\+04:59 · last held by D33$/ : /last measured 11S /);
+      console.log(`toast: the loss's line 2 in ${format} at ${width} shows ${JSON.stringify(facts.words)}`);
+    }
+  }
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // A jump shows its target without taking the focus (F34; the controller's ruling on Task 10 review I-2). Each entry asked
+  // for (its key, and whether it takes the focus) and each row that starts its pulse are recorded as the page changes.
+  await page.evaluate(() => {
+    const w = window as unknown as { __asked: string[]; __marked: string[] };
+    [w.__asked, w.__marked] = [[], []];
+    window.__skeinStore.subscribe((st, prev) => {
+      if (st.alertFocus !== null && st.alertFocus !== prev.alertFocus) w.__asked.push(`${st.alertFocus}|${st.alertFocusTakes ? 'takes' : 'shows'}`);
+    });
+    new MutationObserver(() => {
+      for (const r of document.querySelectorAll<HTMLElement>('.alert-row.onset')) if (!w.__marked.includes(r.dataset.key!)) w.__marked.push(r.dataset.key!);
+    }).observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['class'] });
+  });
+  const asked = () => page.evaluate(() => (window as unknown as { __asked: string[] }).__asked);
+  const focusedIn = () =>
+    page.evaluate(() => {
+      const el = document.activeElement as HTMLElement | null;
+      return `${el?.closest<HTMLElement>('[data-key]')?.dataset.key ?? el?.dataset.tick ?? el?.tagName}|${el?.dataset.role ?? ''}`;
+    });
+  // From 3,298, the focus on the page, `]` lands on T006's loss at 3,299: its entry in view and marked with the row's pulse,
+  // the request answered, and the focus still on the page, so Space plays (F36).
+  await page.evaluate(() => window.__skeinStore.getState().seek(3298));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3298, undefined, poll);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.keyboard.press(']');
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows']);
+  await expect(row).toBeInViewport(poll);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __marked: string[] }).__marked), poll).toContain('lost:6:3299');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
+  expect(await focusedIn(), 'the focus stays where it was').toBe('BODY|');
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  // Enter on the loss's mark on the strip: the jump shows the entry again, and the focus stays on the mark, where the arrows
+  // go on along the strip (F34; WCAG 2.1.1).
+  const lossMark = page.getByRole('toolbar', { name: 'Events' }).getByRole('button', { name: 'Track dropped T006, T+05:29', exact: true });
+  await lossMark.focus();
+  await page.keyboard.press('Enter');
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 3299, undefined, poll);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
+  await expect(lossMark).toBeFocused();
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3299);
+  // A deliberate move into the panel still takes the focus: a click on the lost square, framed by the row's Go to, focuses
+  // its entry's time (C7; Task 8).
+  await row.locator('[data-role="go"]').click();
+  await page.waitForFunction(() => window.__skeinFlight.asked === null && window.__skeinFlight.goal === null, undefined, poll);
+  await framesSettled(page);
+  const square = await page.evaluate((lostKind) => {
+    const m = window.__skeinMarks;
+    for (let i = 0; i < m.count; i++) if (m.kind[i] === lostKind && m.a[i] === 6 && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+    return null;
+  }, MARK.lost);
+  expect(square, "T006's square on the map").not.toBeNull();
+  const stageBox = (await page.getByTestId('stage').boundingBox())!;
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.mouse.click(stageBox.x + square!.x, stageBox.y + square!.y);
+  await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows', 'lost:6:3299|takes']);
+  await expect.poll(focusedIn, poll).toBe('lost:6:3299|time');
+  /**
+   * Each raise and close of the red toast, timed as the store makes it, against the toast last seen; and each word the
+   * assertive region gains (a span added or its words rewritten), never its emptying: what a screen reader would say.
+   */
+  await page.evaluate(() => {
+    const w = window as unknown as { __toast: { at: number; seq: number | null }[]; __said: string[] };
+    w.__toast = [];
+    w.__said = [];
+    let last: ReturnType<typeof window.__skeinStore.getState>['alertToast'] = null;
+    window.__skeinStore.subscribe((s) => {
+      const t = s.alertToast;
+      if (t === last || (t !== null && last !== null && t.seq === last.seq)) {
+        last = t;
+        return;
+      }
+      w.__toast.push({ at: performance.now(), seq: t?.seq ?? null });
+      last = t;
+    });
+    const region = document.querySelector('[data-testid="alert-toast-announce"]')!;
+    new MutationObserver(() => {
+      const words = region.textContent ?? '';
+      if (words !== '') w.__said.push(words);
+    }).observe(region, { subtree: true, childList: true, characterData: true });
+  });
+  const timeline = () => page.evaluate(() => (window as unknown as { __toast: { at: number; seq: number | null }[] }).__toast.splice(0));
+  const said = () => page.evaluate(() => (window as unknown as { __said: string[] }).__said.splice(0));
+  const entry = (n: number) => ({ ackKey: `lost:${n}:1@1`, key: `lost:${n}:1`, number: n, track: { origin: 1, seq: n }, e: 0, n: 0 });
+  const raise = (...numbers: number[]) => page.evaluate((es) => window.__skeinStore.getState().showAlertToast({ entries: es, onset: 1 }), numbers.map(entry));
+  const toast = page.getByTestId('alert-toast');
+  // (a) An acknowledgment that leaves an entry keeps the 8 s from the raise, and the region says nothing of it.
+  await raise(91, 92);
+  await expect(toast).toBeVisible(poll);
+  await page.waitForTimeout(5000);
+  await page.evaluate(() => window.__skeinStore.getState().ackAlert('lost:91:1@1'));
+  await expect(toast).toContainText('Track lost: T092');
+  await expect(toast).toHaveCount(0, poll);
+  const a = await timeline();
+  expect(a.map((x) => x.seq === null), 'one raise, then its close').toEqual([false, true]);
+  const closedA = a[1].at - a[0].at;
+  expect(closedA, `closed ${Math.round(closedA)} ms after its raise`).toBeGreaterThanOrEqual(7_900);
+  expect(closedA, `closed ${Math.round(closedA)} ms after its raise`).toBeLessThanOrEqual(9_500);
+  expect(await said(), 'said once, at the raise').toEqual(['Tracks lost: T091, T092']);
+  // (b) A raise that grows it restarts the 8 s; the focus in it when its time closes it goes back where it came from.
+  const lens = page.locator('[data-testid="lens-bar"] button').first();
+  const back = () => page.evaluate(() => document.activeElement === document.querySelector('[data-testid="lens-bar"] button'));
+  await lens.focus();
+  await raise(93);
+  await toast.getByRole('button', { name: 'Acknowledge' }).focus();
+  await page.waitForTimeout(5000);
+  await raise(93, 94);
+  await expect(toast).toHaveCount(0, poll);
+  const b = await timeline();
+  expect(b.map((x) => x.seq === null), 'two raises, then a close').toEqual([false, false, true]);
+  const [sinceFirst, sinceGrowth] = [b[2].at - b[0].at, b[2].at - b[1].at];
+  expect([sinceFirst >= 12_800, sinceGrowth >= 7_900 && sinceGrowth <= 9_500], `closed ${Math.round(sinceFirst)} ms after the first raise, ${Math.round(sinceGrowth)} after the growth`).toEqual([true, true]);
+  expect(await back(), 'the focus back on the lens switch after the timer closed the toast').toBe(true);
+  expect(await said(), 'each raise said once').toEqual(['Track lost: T093', 'Tracks lost: T093, T094']);
+  // (c) A lens switch with the toast up: its words follow the lens, the region says nothing again (Task 8 review m-2).
+  await raise(95);
+  await expect(toast).toContainText('Track lost: T095');
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: 1 });
+    s.setLens('view');
+  });
+  await expect(toast).toContainText('Track lost: D1·#95', poll);
+  await expect(page.getByTestId('alert-toast-announce')).toHaveText('');
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.setLens('picture');
+    s.select(null);
+  });
+  await expect(toast).toContainText('Track lost: T095', poll);
+  expect(await said(), 'said at its raise alone, never at the switches').toEqual(['Track lost: T095']);
+  await page.evaluate(() => window.__skeinStore.getState().showAlertToast(null));
+  await expect(toast).toHaveCount(0, poll);
+  // (d) Its Acknowledge, and (e) its Go to, from the keyboard: the focus back on the control it came from.
+  for (const [n, control] of [[96, 'Acknowledge'], [97, 'Go to']] as const) {
+    await lens.focus();
+    await raise(n);
+    await toast.getByRole('button', { name: control }).focus();
+    await page.keyboard.press('Enter');
+    await expect(toast).toHaveCount(0, poll);
+    expect(await back(), `the focus back on the lens switch after ${control}`).toBe(true);
+  }
+  // (f) Come from the page: the focus goes to the bell, never to the page.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await raise(98);
+  await toast.getByRole('button', { name: 'Acknowledge' }).focus();
+  await page.keyboard.press('Enter');
+  await expect(toast).toHaveCount(0, poll);
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName)).toBe('bell');
+  console.log(`toast: closed ${Math.round(closedA)} ms after a raise (an entry acknowledged at 5 s), ${Math.round(sinceFirst)} ms after a raise grown at 5 s`);
 });
 
 test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
@@ -2543,13 +3817,21 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens and the message rate moves into the fleet's tooltip, still read out; the keys button opens the list (design §3.2, §4.3)", async ({ page }) => {
-  // About 6.1 s here at its slowest of three: a Valley Watch load and a resize, each waiting out frames drawn in
-  // software, which run ~5.5× slower on CI, so 6.1 s × 5.5 × 1.6 = 54 s, under the 60 s floor.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(6_100 * 5.5 * 1.6))));
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
+  // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
+  // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
+  // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
+  // 10.0–10.8 s over three runs. Frames drawn in software run ~5.5× slower on CI, so 10.8 s × 5.5 × 1.6 = 96 s.
+  test.setTimeout(onCi(ciTimeout(10_800)));
   await page.setViewportSize({ width: 1366, height: 630 });
-  await page.goto('/?seed=1&lookahead=0');
+  // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
+  // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
+  const loaded = Date.now();
+  await page.goto('/?seed=1&lookahead=0&epoch=2026-09-30T13:59:50');
   await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  // Paused, so the page answers each read at once: Valley Watch playing in software holds every read about 1.3 s here, and
+  // nothing the strip shows needs the run to move.
+  await page.evaluate(() => window.__skeinStore.getState().pause());
   const strip = page.locator('.status-strip');
   const exercise = strip.locator('.exercise');
   const rate = page.getByTestId('message-rate');
@@ -2561,15 +3843,137 @@ test("the laptop's strip: below 1500 px the exercise shortens and the message ra
   await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
   // Everything fits on the one line: nothing runs past the strip's edge.
   expect(await strip.evaluate((el) => el.scrollWidth - el.clientWidth)).toBe(0);
+  // The compact DTG (ruling 5): the day, hour and minute, with the full form, month and year, leading its tooltip.
+  const dtgShown = page.getByTestId('dtg');
+  await expect(dtgShown).toHaveText(/^\d{6}Z$/);
+  await expect(dtgShown).toHaveAttribute('title', /^\d{6}Z [A-Z]{3} \d\d: .*: epoch ignored; session start used\.$/);
+  const began = /The session began (\d{6}Z [A-Z]{3} \d\d) \(UTC\)/.exec((await dtgShown.getAttribute('title'))!)![1];
+  expect([dtg(loaded, 0, 1), dtg(Date.now(), 0, 1)]).toContain(began);
+  /**
+   * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
+   * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
+   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7); no part ending
+   * past its content edge; whether the exercise is cut, and by how much, so no squeeze hides behind its ellipsis; the DTG
+   * whole; and the DTG's type, Plex Mono 13 px in the muted ink `--muted` names (the Global Constraints' DTG; Task 5 review
+   * m-4). One read: each costs a round trip.
+   */
+  const fit = () =>
+    strip.evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      const edge = box.right - parseFloat(getComputedStyle(el).paddingRight);
+      const named: [string, string][] = [
+        ['brand', '.brand'],
+        ['exercise', '.exercise'],
+        ['clock', '[data-testid="clock"]'],
+        ['dtg', '[data-testid="dtg"]'],
+        ['rate', '.rate-chip'],
+        ['chip', '[data-testid="time-chip"]'],
+        ['custody', '[data-testid="custody"]'],
+        ['fleet', '.fleet'],
+        ['message rate', '[data-testid="message-rate"]'],
+        ['bell', '[data-testid="bell"]'],
+        ['keys', 'button[aria-label="Keys"]'],
+      ];
+      const at = named
+        .map(([name, sel]) => ({ name, e: el.querySelector(sel)! }))
+        .filter(({ e }) => !e.classList.contains('visually-hidden'))
+        .map(({ name, e }) => ({ name, e, r: e.getBoundingClientRect() }));
+      const required = ['clock', 'dtg', 'chip', 'bell', 'keys'];
+      const inside = (r: DOMRect) => r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
+      const parts = [...el.children, ...el.querySelector('.mission-time')!.children].filter((c) => !c.classList.contains('visually-hidden'));
+      const exercise = el.querySelector('.exercise')!;
+      const dtgShown = el.querySelector('[data-testid="dtg"]')!;
+      const dtgStyle = getComputedStyle(el.querySelector('[data-testid="dtg"]')!);
+      const token = getComputedStyle(document.documentElement).getPropertyValue('--muted').trim();
+      const muted = `rgb(${[1, 3, 5].map((i) => parseInt(token.slice(i, i + 2), 16)).join(', ')})`;
+      return {
+        type: { family: dtgStyle.fontFamily.split(',')[0].trim(), size: dtgStyle.fontSize, ink: dtgStyle.color === muted ? '--muted' : dtgStyle.color },
+        order: [...at].sort((a, b) => a.r.left - b.r.left).map((p) => p.name),
+        outside: at.filter((p) => required.includes(p.name) && !inside(p.r)).map((p) => p.name),
+        hidden: at.filter((p) => required.includes(p.name) && !p.e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((p) => p.name),
+        past: parts.filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName),
+        cut: exercise.scrollWidth > exercise.clientWidth,
+        cutPx: exercise.scrollWidth - exercise.clientWidth,
+        dtgCut: dtgShown.scrollWidth > dtgShown.clientWidth,
+        slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
+      };
+    });
+  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
+  const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
+  // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
+  // slider and the notice line in it, still fits its 56 px.
+  const lanesCanvas = page.getByTestId('event-strip');
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '1');
+  await expect(lanesCanvas).toHaveAttribute('data-draws', /^[1-9]\d*$/);
+  const band = () =>
+    page.evaluate(() => {
+      const box = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();
+      const [timeline, strip, note] = [box('.timeline'), box('[data-testid="event-strip"]'), box('[data-testid="jump-notice"]')];
+      return { timeline: timeline.height, strip: strip.height, inside: strip.top >= timeline.top && note.bottom <= timeline.bottom };
+    });
+  expect(await band()).toEqual({ timeline: 56, strip: 12, inside: true });
+  const foldedDraws = Number(await lanesCanvas.getAttribute('data-draws'));
+  await expect(dtgShown).toBeVisible();
+  const short = await fit();
+  expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
   await page.getByRole('button', { name: 'Keys' }).click();
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('keys')).toHaveCount(0);
+  // The laptop's taller screen: the same strip, as the width alone decides it. The event strip's three lanes come back, its
+  // marks redrawn in them though its width is the same: the canvas 28 px tall, its pixels too.
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '3');
+  await expect.poll(async () => Number(await lanesCanvas.getAttribute('data-draws'))).toBeGreaterThan(foldedDraws);
+  expect(await band()).toEqual({ timeline: 72, strip: 28, inside: true });
+  expect(await lanesCanvas.evaluate((c) => (c as HTMLCanvasElement).height === Math.round(28 * (window.devicePixelRatio || 1)))).toBe(true);
+  await expect(dtgShown).toHaveText(/^\d{6}Z$/);
+  await expect(dtgShown).toBeVisible();
+  const tall = await fit();
+  expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768`);
   // At 1600 px: the scenario and its place, and the rate in the strip again.
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect(exercise).toHaveText('Valley Watch · Valley of Fire, NV');
   await expect.poll(async () => (await rate.boundingBox())!.width).toBeGreaterThan(40);
   await expect(strip.locator('.fleet')).not.toHaveAttribute('title', /msg\/s·drone/);
+  // The full DTG in the strip, the very words its tooltip leads with: read together, so a minute's turn falls on neither.
+  await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
+  const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
+  expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
+  // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
+  const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
+  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
+  // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
+  // way, ruling 5's first drop, behind its ellipsis, its tooltip holding the whole (the slack and the cut are logged).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
+  const replay = await fit();
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+  await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
+  const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
+  console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
+  // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
+  // never below it on the slider (C10; Task 10 review R11).
+  await page.setViewportSize({ width: 1366, height: 630 });
+  await expect(lanesCanvas).toHaveAttribute('data-lanes', '1');
+  const folded = await page.evaluate(() => window.__skeinStore.getState().events as SimEvent[]);
+  const foldedButtons = await page
+    .getByRole('toolbar', { name: 'Events' })
+    .getByRole('button')
+    .evaluateAll((els) => els.map((el) => ({ tick: Number((el as HTMLElement).dataset.tick), top: (el as HTMLElement).offsetTop, height: (el as HTMLElement).offsetHeight })));
+  const foldedBox = (tick: number) => laneBox(markOf(folded.find((e) => e.tick === tick && markOf(e) !== null)!)!, 1, 12);
+  expect(new Set(foldedButtons.map((b) => LANE_OF[markOf(folded.find((e) => e.tick === b.tick && markOf(e) !== null)!)!])), 'premise: Tracks and Custody marks').toEqual(new Set(['tracks', 'custody']));
+  expect(foldedButtons.map((b) => [b.tick, b.top, b.height])).toEqual(foldedButtons.map((b) => [b.tick, foldedBox(b.tick).top, foldedBox(b.tick).height]));
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
@@ -2825,11 +4229,38 @@ function frameMs(page: Page): Promise<number> {
  * frame takes longer: on CI a frame drawn in software takes about a second, where a 1 s window would pass a canvas drawing
  * continuously.
  */
-async function framesWhileStill(page: Page, frame: number): Promise<number> {
+async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Promise<number> {
   await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
   const before = await framesDrawn(page);
-  await page.waitForTimeout(Math.max(1000, 4 * frame));
+  await page.waitForTimeout(Math.max(windowMs, 4 * frame));
   return (await framesDrawn(page)) - before;
+}
+
+/**
+ * The paused-and-still test's window, ms: a redraw at 1 Hz (a label's second ticking) draws at least twice in it, and one at
+ * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frame
+ * waited out before it (`framesWhileStill`), the canvas then draws nothing at all.
+ */
+const STILL_WINDOW_MS = 2500;
+
+/**
+ * Keep the red toast up from now on (its 8 s time, which CI's pace can outlast, closes nothing): only its closing call is
+ * swallowed, a swap of the action, which draws nothing (`drawnChange`); an acknowledgment still drops its entries. The
+ * function returned lets it go.
+ */
+async function holdAlertToast(page: Page): Promise<() => Promise<void>> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __skeinShowAlertToast: (t: unknown) => void };
+    const show = window.__skeinStore.getState().showAlertToast;
+    w.__skeinShowAlertToast = show;
+    window.__skeinStore.setState({ showAlertToast: (t: unknown) => (t === null ? undefined : show(t)) });
+  });
+  return async () => {
+    await page.evaluate(() => {
+      const w = window as unknown as { __skeinShowAlertToast: (t: unknown) => void };
+      window.__skeinStore.setState({ showAlertToast: w.__skeinShowAlertToast });
+    });
+  };
 }
 
 /** How many of a PNG's pixels are near white (each channel at least 235), and its mean channel value. */
@@ -2844,10 +4275,12 @@ function pixels(png: Buffer): { white: number; mean: number } {
   return { white, mean: sum / ((data.length / 4) * 3) };
 }
 
-test('paused and still, the canvas draws at most 2 frames a second, a drone selected too; playing, it draws frame after frame (Task 8b, CD1)', async ({ page }) => {
-  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, and three still windows
-  // (their waits scale with the frame's time). Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
+  // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
+  // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
+  // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
+  // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s.
+  test.setTimeout(onCi(ciTimeout(30_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
@@ -2856,14 +4289,48 @@ test('paused and still, the canvas draws at most 2 frames a second, a drone sele
   await expect.poll(async () => (await framesDrawn(page)) - playing, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  // Nothing at all once the labels' owed frame is drawn, over a window a 1 Hz redraw would draw in twice (Task 5 review m-7).
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused and still').toBe(0);
   // A drone selected: its query and its footprint answer twice a second, for the same tick, and draw nothing new.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForFunction(() => window.__skeinStore.getState().droneInfo?.id === 1);
-  expect(await framesWhileStill(page, frame), 'frames paused, a drone selected').toBeLessThanOrEqual(2);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, a drone selected').toBe(0);
   // Nothing selected and still again, then played: the store's change alone starts it drawing frame after frame.
   await page.evaluate(() => window.__skeinStore.getState().select(null));
-  expect(await framesWhileStill(page, frame), 'frames paused, the selection cleared').toBeLessThanOrEqual(2);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the selection cleared').toBe(0);
+  // Truth (M1.5c Task 11; design §4.5): the untracked vehicles' bold ghosts over the picture, labeled NOT IN PICTURE, and
+  // the lens bar's count, which the label layer writes only when it changes: none asks for a frame once drawn. Before the
+  // alerts' window: the red toast raised there, once let go, closes 8 s after its raise, a drawn change that would land in
+  // a window after it. Then back to the operator picture.
+  await page.evaluate(() => window.__skeinStore.getState().setLens('truth'));
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
+  await expect(page.getByTestId('untracked-count')).toHaveCount(1);
+  await expect(page.locator('.label:not([hidden])').filter({ hasText: 'NOT IN PICTURE' }).first()).toBeVisible(FRAME_WAIT);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused in Truth, its untracked ghosts and the count drawn').toBe(0);
+  await page.evaluate(() => window.__skeinStore.getState().setLens('picture'));
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
+  // The alerts drawn and the chrome that reads them (M1.5c Task 8; Review Focus 3): the Alerts panel open (its 2 Hz read),
+  // a lost track's square on the map with its label, and the red toast raised through the store and held up past its 8 s.
+  // None of them asks for a frame once drawn, and no frame loop writes the store. Valley Watch loses no track with no
+  // neighbor (Task 1 review), so the loss is put in the log by hand, at the tick shown, beside the ground station.
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible();
+  const release = await holdAlertToast(page);
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    const { e, n } = (s.session as unknown as { scenario: { ground_station: { e: number; n: number } } }).scenario.ground_station;
+    const tick = s.curr!.tick;
+    const drop = { tick, kind: { TrackDropped: { track: { origin: 99, seq: 99 }, number: 999, last_measured: { e: e + 600, n: n + 600, tick: tick - 1 }, neighbor: null } } };
+    window.__skeinStore.setState({ events: [...s.events, drop] });
+    s.showAlertToast({ entries: [{ ackKey: 'lost:1:1@1', key: 'lost:1:1', number: 1, track: { origin: 1, seq: 1 }, e: 0, n: 0 }], onset: 1 });
+  });
+  await expect(page.getByTestId('alert-toast')).toBeVisible();
+  await expect
+    .poll(() => page.evaluate((lost) => Array.from({ length: window.__skeinMarks.count }, (_, i) => i).some((i) => window.__skeinMarks.kind[i] === lost && window.__skeinMarks.a[i] === 999), MARK.lost), FRAME_WAIT)
+    .toBe(true);
+  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('lost')}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the Alerts panel, a lost square and a toast up').toBe(0);
+  await release();
   const paused = await framesDrawn(page);
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect.poll(async () => (await framesDrawn(page)) - paused, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
@@ -2925,7 +4392,7 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
     await expect.poll(() => framesDrawn(page), FRAME_WAIT).toBeGreaterThan(f);
     return labels();
   };
-  // At tick 100 the badge by the ground station reads 5 searching; at 200, under the same key, 3 searching (measured).
+  // At tick 100 the badge by the ground station reads 5 SEARCHING; at 200, under the same key, 3 SEARCHING (measured).
   const at100 = await settledAt(100);
   const at200 = await settledAt(200);
   const key = Object.keys(at100).find((k) => k in at200 && at100[k] !== at200[k]);
@@ -3233,10 +4700,11 @@ test("the cards: a track is named by its station number in its label, its card a
   // The previous event: with the look-ahead off nothing past T+05:10 is simulated, so `]` would find none. The notice
   // reads as `jumpNotice` words it over the page's own log, its tracks by station number.
   const events = (await page.evaluate(() => window.__skeinStore.getState().events)) as SimEvent[];
+  const staleAfterS = await page.evaluate(() => window.__skeinStore.getState().session?.stale_after_s ?? Number.NaN);
   const to = prevEvent(events, 3100, 10);
   expect(to).not.toBeNull();
   await page.keyboard.press('[');
-  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10), poll);
+  await expect(page.getByTestId('jump-notice')).toHaveText(jumpNotice(events, to!, 10, staleAfterS), poll);
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+/);
   await expect(page.getByTestId('jump-notice')).not.toHaveText(/T\d+\.\d+/);
   await release();
@@ -3421,11 +4889,12 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(0);
   expect((await rows.first().boundingBox())!.height).toBe(28);
   expect(await slot.locator('.list-group h3').first().textContent()).toMatch(/^(Needs attention|Held|Not yet held) \d+$/);
-  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`.
+  // One holder rule (review I-1): the rows not unheld are the HUD's held count, N of `N/12 held`. An unheld row reads
+  // `unheld 0:12`, and an unacknowledged loss sits in Needs attention as `lost 0:05`, no track (M1.5c Task 6).
   const agree = async () => {
     const hud = Number(/^(\d+)\//.exec((await page.getByTestId('custody').innerText()).trim())?.[1]);
     const statuses = await slot.locator('.list-row .status').allTextContents();
-    return { hud, list: statuses.filter((t) => t !== 'unheld').length };
+    return { hud, list: statuses.filter((t) => !/^(unheld|lost)\b/.test(t)).length };
   };
   await expect.poll(async () => { const a = await agree(); return a.hud === a.list && a.hud > 0; }, poll).toBe(true);
   // Hover: a ring on the map, nothing selected. It draws its frame, then nothing more while the list refreshes at 1 Hz.
@@ -3477,7 +4946,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).not.toHaveAttribute('data-selected', 'none', poll);
   // A focused row that moves to another group keeps the focus and its ring (review I-2): its track's links taken out of a
-  // frame send it to Needs attention, and the frame given back returns it to Held.
+  // frame send it to Not yet held (unheld, with no custody entry in the log: under 10 s, M1.5c Task 6's C5), and the frame
+  // given back returns it to Held.
   const moved = (await rows.nth(1).getAttribute('data-key'))!;
   const own = await page.evaluate(() => window.__skeinStore.getState().selection as { kind: string; origin: number; seq: number });
   const groupOf = () => page.evaluate((k) => document.querySelector(`.list-row[data-key="${k}"]`)?.closest('.list-group')?.getAttribute('aria-labelledby'), moved);
@@ -3495,7 +4965,7 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
     (window as unknown as { __t4Frame: unknown }).__t4Frame = c;
     st.receiveFrame({ ...c, links, events: [], stats: { ...c.stats, ticksStepped: 0, preview: false } }, performance.now());
   }, [own.origin, own.seq]);
-  await expect.poll(groupOf, poll).toBe('list-group-attention');
+  await expect.poll(groupOf, poll).toBe('list-group-young');
   expect(await kept()).toEqual({ focus: moved, hover: own });
   await page.evaluate(() => {
     const st = window.__skeinStore.getState();
@@ -3817,13 +5287,44 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
 });
 
-test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus (F3; review I-1, I-2, m-2, m-5)", async ({ page }) => {
-  // About 26.0 s here at its slowest of three (24.9–26.0 s, one worker; Task 7's fix round 1 added the focus checks and the
-  // rename, about 4 s, and the desktop's rename about 1.5 s more): the load, one seek, keys and clicks in a paused scene at
-  // 1366 × 768 with two still windows, then three short seeks to a rename of the selected track, and two more at 1600 × 900.
-  test.setTimeout(onCi(ciTimeout(26_000)));
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
+  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
+  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
+  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
+  // reopened entry's scene first: 27.1–28.2 s in three runs.
+  test.setTimeout(onCi(ciTimeout(28_200)));
   const poll = { timeout: 20_000 };
+  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
+  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
+  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
+  // cleared at 2,288 (`not measured for 0:25`).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2500);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
+  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
+  await page.keyboard.press('n');
+  for (const [width, height] of [
+    [1366, 768],
+    [1600, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
+    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
+    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
+  }
   await atFiveTen(page, 1366, 768);
+  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   const rows = page.getByTestId('list-slot').locator('button.list-row');
   await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
   const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];

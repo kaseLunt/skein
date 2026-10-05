@@ -1,11 +1,13 @@
 import { useFrame } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import { useStore } from '../state/store';
 import { TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import { type Focus, focus, focusAlpha, trackRelated } from './focus';
 import { type FrameCache, MAX_VEHICLES, frameCache } from './frameCache';
 import { LINE_PX } from './lineWidths';
 import { findTrack } from './linkSegments';
 import { COLORS, DIM } from './palette';
+import { sceneStats } from './sceneStats';
 import { LIFT_M } from './Tracks';
 import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, wideLines } from './wideLines';
 
@@ -60,7 +62,8 @@ export function errorLinesInto(full: Float32Array, dim: Float32Array, counts: Er
 /**
  * The Truth lens's error lines (spec §7.3), written by `errorLinesInto`; the ghosts themselves are
  * drawn by `Symbols`. It draws the vehicles the display frame holds, which `displayFrame` keeps to
- * the Truth lens, so it draws nothing in any other lens.
+ * the Truth lens, so it draws nothing in any other lens; and only while the Layers panel's toggle is on
+ * (`layers.errorLines`, C13), read in the frame loop: off, nothing is computed, sent or drawn.
  */
 export function TruthLens() {
   const res = useMemo(
@@ -80,12 +83,19 @@ export function TruthLens() {
   );
 
   useFrame((state) => {
-    const n = errorLinesInto(res.full.positions, res.dim.positions, res.counts, frameCache, focus);
-    // The vehicles and tracks move every frame, so the segments drawn are uploaded every frame.
-    uploadWideLines(res.full, n.full);
-    uploadWideLines(res.dim, n.dim);
+    const n = res.counts;
+    if (useStore.getState().layers.errorLines) {
+      errorLinesInto(res.full.positions, res.dim.positions, n, frameCache, focus);
+      // The vehicles and tracks move every frame, so the segments drawn are uploaded every frame.
+      uploadWideLines(res.full, n.full);
+      uploadWideLines(res.dim, n.dim);
+    } else {
+      n.full = 0;
+      n.dim = 0;
+    }
     showWideLines(res.full, n.full, state.size.width, state.size.height);
     showWideLines(res.dim, n.dim, state.size.width, state.size.height);
+    sceneStats.errorLineSegments = res.full.geometry.instanceCount + res.dim.geometry.instanceCount;
   });
 
   return (

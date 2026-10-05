@@ -9,9 +9,11 @@ import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, dimInto, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
+import { FRESH_S } from './scene/trackState';
+import { trailAlpha } from './scene/trailMath';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
@@ -112,6 +114,89 @@ function colourLiterals(text: string, script: boolean): string[] {
     }
   }
   return found;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Muted text on --line (ruling 7; Task 5 review m-6)
+
+/** `text` cut at each character `sep` matches at its top level: never inside (), [] or a quoted string. */
+function splitTop(text: string, sep: RegExp): string[] {
+  const parts: string[] = [];
+  let [depth, quote, start] = [0, '', 0];
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '(' || c === '[') depth++;
+    else if (c === ')' || c === ']') depth--;
+    else if (depth === 0 && sep.test(c)) {
+      parts.push(text.slice(start, i));
+      start = i + 1;
+    }
+  }
+  parts.push(text.slice(start));
+  return parts.map((p) => p.trim()).filter((p) => p !== '');
+}
+
+/** A selector as its compounds, the subject last; each compound the set of its simple selectors (tag, class, attribute, pseudo). */
+type Compounds = Set<string>[];
+const SIMPLE = /::?[\w-]+(?:\((?:[^()]|\([^()]*\))*\))?|\.[\w-]+|#[\w-]+|\[[^\]]*\]|\*|[a-zA-Z][\w-]*/g;
+const compounds = (selector: string): Compounds => splitTop(selector, /[\s>+~]/).map((c) => new Set(c.match(SIMPLE) ?? []));
+const within = (a: Set<string>, b: Set<string>) => [...a].every((s) => b.has(s));
+/** Whether a rule on `rule` reaches an element in the context `context`: its subject within the context's, its ancestors in order. */
+function reaches(rule: Compounds, context: Compounds): boolean {
+  if (!within(rule[rule.length - 1], context[context.length - 1])) return false;
+  let j = context.length - 2;
+  for (let i = rule.length - 2; i >= 0; i--) {
+    while (j >= 0 && !within(rule[i], context[j])) j--;
+    if (j < 0) return false;
+    j--;
+  }
+  return true;
+}
+
+/**
+ * Each selector context in `css` whose text is muted (`color: var(--muted)`) on a `--line` ground, as the cascade reads
+ * them: the most specific rule that reaches the context (its simple selectors counted, the later one on a tie) sets its
+ * ink and its ground; no ink, or `inherit`, takes the enclosing context's, and no ground, `none` or `transparent` shows
+ * the enclosing context's. Its limit: an element that joins two rules' classes no selector names is not seen, which
+ * the a11y suite's live page covers in the states it visits.
+ */
+function mutedOnLine(css: string): string[] {
+  const rules = [...css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, head, block], order) => {
+    const decls = new Map<string, string>();
+    for (const d of splitTop(block, /;/)) {
+      const at = d.indexOf(':');
+      if (at > 0) decls.set(d.slice(0, at).trim(), d.slice(at + 1).trim());
+    }
+    return { selectors: splitTop(head, /,/).map(compounds), decls, order };
+  });
+  const winner = (context: Compounds, props: string[]): string | null => {
+    let best: { weight: number; order: number; value: string } | null = null;
+    for (const r of rules) {
+      const prop = props.find((p) => r.decls.has(p));
+      if (!prop) continue;
+      for (const s of r.selectors) {
+        if (!reaches(s, context)) continue;
+        const weight = s.reduce((n, c) => n + c.size, 0);
+        if (!best || weight > best.weight || (weight === best.weight && r.order >= best.order)) best = { weight, order: r.order, value: r.decls.get(prop)! };
+      }
+    }
+    return best?.value ?? null;
+  };
+  const ink = (context: Compounds): string => {
+    const v = winner(context, ['color']);
+    if (v !== null && v !== 'inherit') return v;
+    return context.length > 1 ? ink(context.slice(0, -1)) : 'var(--text)';
+  };
+  const ground = (context: Compounds): string => {
+    const v = winner(context, ['background', 'background-color']);
+    if (v !== null && v !== 'none' && v !== 'transparent') return v;
+    return context.length > 1 ? ground(context.slice(0, -1)) : 'var(--bg)';
+  };
+  const named = (context: Compounds) => context.map((c) => [...c].join('')).join(' ');
+  return rules.flatMap((r) => r.selectors).filter((c) => ink(c).includes('var(--muted)') && ground(c).includes('var(--line)')).map(named);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -242,10 +327,13 @@ const tooSmall = ({ px }: { px: number | null }) => px !== null && !(px >= MIN_T
 /** `text` without comments, so a commented-out attribute cannot pass a check. */
 const stripComments = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:\\])\/\/.*$/gm, '$1');
 
-/** The opening tag of every `<Canvas` element, up to the first `>` outside braces. */
+/**
+ * The opening tag of every `<Canvas` or `<SkeinCanvas` element (the scene's own, which hands `flat` to r3f's root: Task
+ * 7a), up to the first `>` outside braces.
+ */
 function canvasTags(text: string): string[] {
   const tags: string[] = [];
-  for (const m of text.matchAll(/<Canvas\b/g)) {
+  for (const m of text.matchAll(/<(?:Skein)?Canvas\b/g)) {
     let depth = 0;
     let i = m.index;
     for (; i < text.length; i++) {
@@ -376,7 +464,7 @@ describe('colour discipline (spec §9 rule 1)', () => {
   });
 
   test('the flat check finds every canvas and ignores comments and flat={false}', () => {
-    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>'];
+    const flat = ['<Canvas flat>', '<Canvas dpr={[1, 2]} flat />', '<Canvas flat={true}>', '<Canvas onCreated={() => ready()} flat>', '<SkeinCanvas className="scene" flat>'];
     for (const text of flat) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([true]);
     const toneMapped = [
       '<Canvas>',
@@ -385,9 +473,10 @@ describe('colour discipline (spec §9 rule 1)', () => {
       '<Canvas>{/* flat */}',
       '<Canvas\n  // flat\n  dpr={1}\n>',
       '<Canvas className="scene" /* flat */>',
+      '<SkeinCanvas\n  // flat\n  dpr={1}\n>',
     ];
     for (const text of toneMapped) expect(canvasTags(stripComments(text)).map(isFlat), text).toEqual([false]);
-    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>')).toHaveLength(2);
+    expect(canvasTags('<Canvas flat><mesh /></Canvas>\n<Canvas>\n<SkeinCanvas flat>')).toHaveLength(3);
   });
 
   test('every canvas draws the tokens as written: flat, without tone mapping', () => {
@@ -420,6 +509,39 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       expect(contrast(parseHex(tokens[name]), panel), name).toBeGreaterThanOrEqual(4.5);
       expect(contrast(parseHex(tokens[name]), bg), name).toBeGreaterThanOrEqual(4.5);
     }
+  });
+
+  test('muted text reaches 1472H’s 6:1 on the panel and the raised ground, a step under the text ink (ruling 7)', () => {
+    expect(tokens.muted).toBe('#95a4b3');
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.panel))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens['panel-raised']))).toBeGreaterThanOrEqual(6);
+    expect(contrast(parseHex(tokens.text), parseHex(tokens.muted))).toBeGreaterThan(1.5);
+    expect(COLORS.boundary).toBe(tokens.muted);
+  });
+
+  test('the muted-on-line check reads the cascade: a rule, a state of it, a descendant and an inherited ink are caught; another context, or a state with its own ink or ground, passes (Task 5 review m-6)', () => {
+    const caught = [
+      '.a { background: var(--line); color: var(--muted); }',
+      '.a { color: var(--muted); } .a:hover { background: var(--line); }',
+      '.a { color: var(--muted); } .a.b { background: var(--line); }',
+      '.a { background-color: var(--line); } .a .b { color: var(--muted); }',
+      '.a { color: var(--muted); } .a .c:focus { background: var(--line); }',
+      '.a { color: var(--muted); } @media (max-width: 1499px) { .a { background: var(--line); } }',
+    ];
+    for (const css of caught) expect(mutedOnLine(css), css).not.toEqual([]);
+    const passed = [
+      '.a { background: var(--line); color: var(--text); }',
+      '.a { color: var(--muted); } .a.b { color: var(--text); } .a.b:hover { background: var(--line); }',
+      '.x button { color: var(--muted); } .y button { background: var(--line); }',
+      '.a { background: var(--line); } .a .b { background: var(--panel); color: var(--muted); }',
+      '.a { color: var(--muted); background: var(--panel); } .b:not(.a, .c) { background: var(--line); }',
+    ];
+    for (const css of passed) expect(mutedOnLine(css), css).toEqual([]);
+  });
+
+  test('no muted text sits on --line, where it reads 5.19:1, under 1472H’s 6:1 (ruling 7; Task 5 review m-6)', () => {
+    expect(contrast(parseHex(tokens.muted), parseHex(tokens.line))).toBeLessThan(6);
+    expect(mutedOnLine(read(STYLESHEET))).toEqual([]);
   });
 
   test('the fleet bar: each segment reaches 3:1 against the panel, the only colour it borders (WCAG 1.4.11)', () => {
@@ -478,15 +600,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(users).toEqual(['.banner']);
   });
 
-  /** The staleness ramp's colour at `age` s, in sRGB, as a track's symbol, ellipse and age words take it. */
-  const ramp = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
-  const AGES = [0, 10, 20, STALE_S];
+  /** A track's ink at `age` s, in sRGB, as its symbol, ellipse and trail take it: fresh, or stale from `FRESH_S` (OD22). */
+  const trackInkAt = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
+  /** A fresh track, one at the step, and one at the age the station drops it: the two inks. */
+  const AGES = [0, FRESH_S, STALE_S];
 
   /**
    * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
    * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
    * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
-   * track's ellipse fill, outline and velocity leader along the staleness ramp.
+   * track's ellipse fill, outline and velocity leader in each of its two inks.
    */
   const mapGrounds = (): Record<string, Rgb> => {
     const link = (opacity: number) => over(hex('friendly'), opacity, lit);
@@ -510,9 +633,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
     };
     for (const age of AGES) {
-      grounds[`ellipseFill${age}`] = over(ramp(age), TRACK_FILL_ALPHA, lit);
-      grounds[`ellipseOutline${age}`] = over(ramp(age), TRACK_STYLES.outline.opacity, lit);
-      grounds[`leader${age}`] = over(ramp(age), TRACK_STYLES.leader.opacity, lit);
+      grounds[`ellipseFill${age}`] = over(trackInkAt(age), TRACK_FILL_ALPHA, lit);
+      grounds[`ellipseOutline${age}`] = over(trackInkAt(age), TRACK_STYLES.outline.opacity, lit);
+      grounds[`leader${age}`] = over(trackInkAt(age), TRACK_STYLES.leader.opacity, lit);
     }
     return grounds;
   };
@@ -524,7 +647,6 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       intent: hex('intent'),
       truth: hex('truth'),
       selection: hex('selection'),
-      ...Object.fromEntries(AGES.map((age) => [`ramp${age}`, ramp(age)])),
     };
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -550,11 +672,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const onDimLabel = rules.filter((r) => r.selectors.includes('.label.dim'));
     expect(onDimLabel.filter((r) => /background|opacity/.test(r.declarations)).map((r) => r.declarations.trim())).toEqual([]);
     // Only its words dim, to the palette's DIM_LABEL_TEXT: the names in the text ink and a plain second
-    // line. Alert and age words keep their full ink, and a truth ghost's name never dims.
+    // line. Alert words (a stale track's age among them) keep their full ink. A truth ghost's label is never dimmed at all
+    // (design §4.5: `LabelLayer`'s ghost branch, `LabelLayer.test.ts`), so no rule needs to spare its name.
     expect(Number(tokens['label-dim-words'])).toBe(DIM_LABEL_TEXT);
     expect(DIM_LABEL_TEXT).toBeLessThanOrEqual(0.7);
     const dimming = rules.filter((r) => r.declarations.includes('var(--label-dim-words)')).flatMap((r) => r.selectors);
-    expect(dimming).toEqual(['.label.dim:not(.truth) .l1', '.label.dim .l2:not(.attention):not(.ramp)']);
+    expect(dimming).toEqual(['.label.dim .l1', '.label.dim .l2:not(.attention)']);
     // The dimmed words, on the full pill, over every ground and line the map draws.
     const short: string[] = [];
     for (const [g, ground] of Object.entries(mapGrounds())) {
@@ -563,9 +686,16 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       if (c < 4.5) short.push(`dimmed words over ${g}: ${c.toFixed(2)}`);
     }
     expect(short).toEqual([]);
+    // A ghost's words, undimmed in the truth ink on the full pill, reach 4.5:1 over every ground: D3's pinned 4.17:1 for a
+    // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.81:1 over the lit terrain, as before; the least,
+    // 4.62:1, over a fresh track's ellipse outline.
+    const ghostWords = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('truth'), over(pill.c, pill.a, ground))] as const);
+    expect(ghostWords.filter(([, c]) => c < 4.5).map(([g, c]) => `ghost words over ${g}: ${c.toFixed(2)}`)).toEqual([]);
+    const round = (c: number) => Math.round(c * 100) / 100;
+    expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.81, 4.62]);
   });
 
-  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens', () => {
+  test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens; Truth\'s count beside it takes the truth ink', () => {
     const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
     // Picture, Truth and View as.
     const inks = [parseHex(tokens.muted), hex('truth'), hex('friendly')];
@@ -573,6 +703,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
       const behind = over(pill.c, pill.a, ground);
       for (const ink of inks) expect(contrast(ink, behind)).toBeGreaterThanOrEqual(4.5);
     }
+    // Truth's `not in picture` count (design §4.5), on the same pill: the evaluator's ink, as the Truth tag's, never a hue
+    // kept for attention (spec §9 rule 1). Its contrast is the truth ink's above.
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const count = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s.trim() === '.untracked-count').map(([, , d]) => d);
+    expect(count).toHaveLength(1);
+    expect([...count[0].matchAll(/(?:^|;)\s*color:\s*([^;]+)/g)].map((m) => m[1].trim())).toEqual(['var(--truth)']);
   });
 
   test('label leader lines draw whole pixels of the label ink, at least 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
@@ -590,15 +726,25 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
 
   test('every symbol colour reaches 3:1 against its halo and the lit terrain (WCAG 1.4.11)', () => {
     const halo = over(bg, HALO_ALPHA, lit);
-    const ramp = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return { r: c.r, g: c.g, b: c.b };
-    });
-    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...ramp];
+    const inks = [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)];
     for (const ink of inks) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
       expect(contrast(ink, lit)).toBeGreaterThanOrEqual(3);
     }
+    // The stale ink, the darker of a track's two (ruling 3): 5.59:1 on its halo and 3.16:1 on the lit terrain as written
+    // (`#a78d31`; the unrounded 48 % ink measures 5.61 and 3.18).
+    expect(contrast(hex('trackStale'), halo)).toBeGreaterThanOrEqual(3);
+    expect(contrast(hex('trackStale'), lit)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a stale trail at its 0.15 floor on lit terrain, and a stale trail's newest part against a fresh one's mid-fade: recorded (Task 8 review concern 4)", () => {
+    const hex = (c: THREE.Color) => `#${c.getHexString()}`;
+    const floor = hex(dimInto(new THREE.Color(COLORS.trackStale), trailAlpha(60)));
+    const freshMid = hex(dimInto(new THREE.Color(COLORS.trackFresh), trailAlpha(30)));
+    const lit = parseHex(COLORS.terrainLit);
+    console.log(`stale trail at its floor on lit terrain ${contrast(parseHex(floor), lit).toFixed(2)}:1; stale newest against fresh mid-fade ${contrast(parseHex(COLORS.trackStale), parseHex(freshMid)).toFixed(2)}:1`);
+    // The one gate the rulings set: the stale ink itself at 3:1 on lit terrain (ruling 3).
+    expect(contrast(parseHex(COLORS.trackStale), lit)).toBeGreaterThanOrEqual(3);
   });
 
   test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
@@ -624,26 +770,44 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
     // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
     const halo = over(bg, HALO_ALPHA, fill);
-    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(ramp)]) {
+    for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)]) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
   });
 
-  test("the truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
-    // Spec §9 rule 2: every symbol carries a dark halo, the ghost too (hollow, so not backed).
-    const ghost = SYMBOLS[cellOf('ghost')];
-    expect([ghost.halo, ghost.backed]).toEqual([true, false]);
-    // As the sprite shader draws it: the halo is the background at HALO_ALPHA over whatever lies
-    // beneath (the dashed stroke's gaps show it too); the stroke is the truth ink at full strength.
-    // A ghost sits on the terrain, or inside the ellipse of the track that follows its vehicle,
-    // whose fill is the track's colour at TRACK_FILL_ALPHA over the terrain, fresh to stale.
-    const fills = [0, 10, 20, STALE_S].map((age) => {
-      const c = trackColorInto(new THREE.Color(), age).convertLinearToSRGB();
-      return over({ r: c.r, g: c.g, b: c.b }, TRACK_FILL_ALPHA, lit);
-    });
-    for (const ground of [lit, floor, contourOnLit, hex('road'), ...fills]) {
-      expect(contrast(hex('truth'), over(bg, HALO_ALPHA, ground))).toBeGreaterThanOrEqual(3);
-    }
+  test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {
+    // Spec §9 rule 2: every symbol carries a dark halo, both ghosts too (hollow or translucent, so not backed): the tracked
+    // ghost and the untracked one (design §4.5), each solid, never dashed.
+    // Each as the figures below model it: one solid frame, its fill and its width (a change to either re-opens them).
+    const ghosts = [SYMBOLS[cellOf('ghost')], SYMBOLS[cellOf('ghost-untracked')]];
+    expect(ghosts.map((g) => [g.name, g.halo, g.backed, g.shapes.length, g.shapes[0].dashed, g.shapes[0].fill, g.shapes[0].width])).toEqual([
+      ['ghost', true, false, 1, false, 0, LINE_PX.symbolGhost],
+      ['ghost-untracked', true, false, 1, false, 0.3, LINE_PX.symbolGhostUntracked],
+    ]);
+    // As the sprite shader draws a ghost (`spriteMaterial`): its stroke is the truth ink at full strength; outside it, the
+    // halo, the background at HALO_ALPHA over whatever lies beneath; inside it, the band the halo's wider stroke covers,
+    // where the ghost's own fill (its coverage `fill`) mixes the truth ink into the halo on linear channels (three.js holds
+    // colors linear; read off the canvas, a custodian's 0.35 fill over its backing matches this mix, not one on sRGB values:
+    // Task 3 fix round), at alpha max(fill, HALO_ALPHA). A ghost sits on the terrain, or inside the ellipse of a track (the
+    // one that follows its vehicle, or another's), whose fill is the track's color at TRACK_FILL_ALPHA over the terrain.
+    const fills = AGES.map((age) => over(trackInkAt(age), TRACK_FILL_ALPHA, lit));
+    const grounds = [lit, floor, contourOnLit, hex('road'), ...fills];
+    const truth = hex('truth');
+    const sides = (fill: number) =>
+      grounds.map((ground) => ({
+        outside: contrast(truth, over(bg, HALO_ALPHA, ground)),
+        inside: contrast(truth, over(linearMix(bg, truth, fill), Math.max(fill, HALO_ALPHA), ground)),
+      }));
+    const [tracked, untracked] = ghosts.map((g) => sides(g.shapes[0].fill));
+    // The tracked ghost, hollow: 3:1 on both sides of its stroke, whatever the ground.
+    for (const s of tracked) expect([s.outside >= 3, s.inside >= 3]).toEqual([true, true]);
+    // The untracked ghost: 3:1 against its halo outside, its boundary against its surroundings, where the 3:1 rule applies
+    // (the contrast-scope ruling); inside, its 0.3 fill lifts the band to 2.24–2.57:1, a stroke against its own fill:
+    // recorded, not gated (design §4.5; the readability sweep reads both sides off the canvas, `ghostSides`). Recorded here,
+    // so a change to its fill moves them.
+    for (const s of untracked) expect(s.outside, 'ghost-untracked').toBeGreaterThanOrEqual(3);
+    const band = untracked.map((s) => s.inside);
+    expect([Math.min(...band), Math.max(...band)].map((v) => Math.round(v * 100) / 100)).toEqual([2.24, 2.57]);
   });
 
   test('mission area outlines keep the intent hue and reach 3:1 against the lit terrain and the valley floor (WCAG 1.4.11)', () => {
@@ -656,6 +820,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the exercise boundary reads against the lit terrain and the valley floor, solid, 2 px, in the muted ink (WCAG 1.4.11; F15)', () => {
+    // In 1472H's muted ink (ruling 7) it stands 4.01:1 on the lit terrain, still a quiet 2 px line; 3:1 is the floor.
     for (const ground of [lit, floor]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
     expect(LINE_PX.boundary).toBe(2);
   });
@@ -671,7 +836,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const ground of [ring('terrainLit'), ring('terrainBase')]) expect(contrast(hex('boundary'), ground)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2', () => {
+  test('the map layers climb in contrast against the lit terrain: contour < road < area of weight 1 <= weight 2; the exercise boundary between the two areas, its place recorded (Task 5 review m-9)', () => {
     const on = (c: Rgb) => contrast(c, lit);
     const contour = on(contourOnLit);
     const road = on(over(hex('road'), ROAD_STYLE.opacity, lit));
@@ -680,6 +845,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contour).toBeLessThan(road);
     expect(road).toBeLessThan(normal);
     expect(normal).toBeLessThanOrEqual(high);
+    // Recorded, not ruled: in 1472H's muted ink (ruling 7) the boundary reads 4.01:1, above a weight-1 area outline's
+    // 3.39:1 and below a weight-2's. Whether it should out-contrast a mission area is M1.5d's question; a change to
+    // either figure, or to the order, shows here first.
+    const boundary = on(hex('boundary'));
+    expect([boundary, normal].map((v) => v.toFixed(2))).toEqual(['4.01', '3.39']);
+    expect([normal < boundary, boundary < high]).toEqual([true, true]);
   });
 
   test('the map stays below every symbol in luminance', () => {
@@ -691,7 +862,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const wash = terrainMaterial().uniforms.uWash.value as THREE.Color;
     const ink = wash.clone().convertLinearToSRGB();
     const white = { r: ink.r, g: ink.g, b: ink.b };
-    // No hue: the staleness ramp stays the one hue ramp (spec §9 rule 1).
+    // No hue: colour stays for meaning (spec §9 rule 1), and the wash is luminance only, as a track's age is (OD22).
     expect(Number.isNaN(hue(white))).toBe(true);
     // The freshest cell over the lit terrain, mixed as the shader mixes.
     const washed = linearMix(lit, white, COVERAGE_WASH);

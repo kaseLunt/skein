@@ -4,11 +4,13 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { ZOOM_STEP } from '../scene/flight';
 import { SETTLE_AT, useStore } from '../state/store';
+import { AlertToast } from './AlertToast';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
+import { notInPictureText } from './labels';
 
 /** The §8.2 probe, loaded only when the URL asks for it (`?probe=1`): its pill is stage furniture. */
 const ProbePanel = lazy(() => import('../probe/ProbePanel'));
@@ -51,16 +53,20 @@ function SettleStatus() {
 
 /**
  * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
- * - top left, the lens bar, the lens switch merged with the lens tag; under View as, the legend of its coverage shading
- *   (`coverageLegend`) until the Layers panel takes it (M1.5c). The two lenses that are not the operator picture frame
- *   the visible stage in their colour;
+ * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
+ *   vehicles no label shows (`2 not in picture`, design §4.5), which the label layer writes into `[data-untracked-count]`,
+ *   its box as wide as the longest it can read, so it never resizes with its words (no label solve moves the furniture);
+ *   under View as, the legend of its coverage shading (`coverageLegend`), repeated in the Layers panel's View-as group
+ *   (M1.5c). The two
+ *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns
  *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
  *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
  *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
  * - bottom centre, a long seek's status, with the probe's pill above it;
- * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner;
+ * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
+ *   notice (`AlertToast`, design §4.9);
  * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
  *   F16).
  */
@@ -69,6 +75,8 @@ export function StageChrome() {
   const setViewMode = useStore((s) => s.setViewMode);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  // Every vehicle the scenario declares: the most the count can name, so the longest it can read.
+  const declared = useStore((s) => s.session?.scenario.vehicles.count ?? 0);
   const [probe] = useState(() => probeRequested(window.location.search));
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
@@ -109,6 +117,15 @@ export function StageChrome() {
         <span className={`lens-tag ${lens}`} data-testid="lens-tag" data-lens={lens}>
           {lensTag(lens, viewDrone)}
         </span>
+        {lens === 'truth' && (
+          <span className="untracked-count">
+            {/* The longest the count can read, unseen: the box keeps its width, so no label solve resizes the lens bar. */}
+            <span className="reserve" aria-hidden="true">
+              {notInPictureText(declared)}
+            </span>
+            <span data-untracked-count data-testid="untracked-count" />
+          </span>
+        )}
       </div>
       {lens === 'view' && (
         <div className="coverage-legend" data-testid="coverage-legend" data-chrome>
@@ -150,6 +167,7 @@ export function StageChrome() {
         )}
         <SettleStatus />
       </div>
+      <AlertToast />
       <Toast />
       <OffscreenChevron />
     </div>

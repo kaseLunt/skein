@@ -1,3 +1,4 @@
+import { custodyClass } from '../scene/trackState';
 import type { DecisionRecord, SimEvent, TrackId, Vec2 } from '../transport/types';
 import { formatClock } from './format';
 import { reasonText } from './reasonText';
@@ -58,7 +59,8 @@ export function trackSummary(t: { holders: number[]; handover?: number[]; slots:
     return `Held by ${and(handing)}, handing over: ${handing.length === 1 ? 'it watches' : 'they watch'} until a new custodian reports. ${measured}`;
   }
   const when = since === null ? '' : ` since ${formatClock(since, hz)}`;
-  const short = t.holders.length < t.slots ? `, ${t.holders.length} of its ${t.slots} slots` : '';
+  // Short of its slots by the one custody rule (`custodyClass`): custodians only, a drone handing over never counts.
+  const short = custodyClass({ custody: t.holders, handover: handing }, t.slots) === 'short' ? `, ${t.holders.length} of its ${t.slots} slots` : '';
   const over = handing.length === 0 ? '' : `; ${and(handing)} handing over`;
   return `Held by ${and(t.holders)}${when}${short}${over}. ${measured}`;
 }

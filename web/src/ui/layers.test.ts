@@ -1,0 +1,282 @@
+import { readFileSync } from 'node:fs';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import { expect, test } from 'vitest';
+import { PENDING_DASH_PX, areaStyle } from '../scene/Areas';
+import { BOUNDARY_STYLE } from '../scene/Boundary';
+import { FOOTPRINT_STYLES } from '../scene/Footprint';
+import { LINE_PX } from '../scene/lineWidths';
+import { LINK_STYLES } from '../scene/Links';
+import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
+import { ROAD_STYLE } from '../scene/Roads';
+import { SIDC, SYMBOLS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
+import { terrainMaterial } from '../scene/terrainMaterial';
+import { FRESH_S } from '../scene/trackState';
+import { DR_STYLE, TRAIL_STYLE } from '../scene/Trails';
+import { LEADER_S, TRACK_STYLES } from '../scene/Tracks';
+import { ERROR_LINE_STYLE } from '../scene/TruthLens';
+import { COVERAGE_WASH } from '../scene/terrainMaterial';
+import { LOST_MARK_S, ON_DELAY_S } from './alerts';
+import { altitudeFact } from './cardText';
+import { dtg } from './dtg';
+import { formatClock } from './format';
+import { ghostLabel } from './labels';
+import { FOOTPRINT_OFF, GLOSSARY, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { SwatchView } from './LayersPanel';
+import { coverageLegend } from './LensSwitch';
+import { mgrs } from './mgrs';
+import { NIS_95 } from './nis';
+import { priorityLabel } from './priority';
+import { SymbolGlyph, trackInk } from './SymbolGlyph';
+import { numberName, ownName } from './trackNames';
+
+/** An sRGB channel (0–255) as linear light, and back, rounded to 8 bits: the shaders mix in linear light, the screen shows sRGB. */
+const lin = (v: number) => (v / 255 <= 0.04045 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4);
+const srgb = (l: number) => Math.round(255 * (l <= 0.0031308 ? 12.92 * l : 1.055 * l ** (1 / 2.4) - 0.055));
+const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
+const toHex = (rgb: number[]) => `#${rgb.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+/** The context ring's lit ground (its shader: the tile's hillshade times `CONTEXT_LUMINANCE`, in linear light). */
+const ringGround = () => toHex(hex(COLORS.terrainLit).map((v) => srgb(CONTEXT_LUMINANCE * lin(v))));
+/** The lit ground under View as's freshest wash (the terrain shader: `mix(color, uWash, uWashAlpha)`, in linear light). */
+const washedGround = () => toHex(hex(COLORS.terrainLit).map((v, i) => srgb(lin(v) + COVERAGE_WASH * (lin(hex(COLORS.selection)[i]) - lin(v)))));
+
+const rows = (lens: 'picture' | 'truth' | 'view') => new Map(layerGroups({ lens, viewDrone: 6 }).flatMap((g) => g.rows).map((r) => [r.id, r]));
+/** A line swatch from a layer's own style, as the map draws it: its color (or the ink a vertex-colored layer takes), width, opacity and dash. */
+const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on: number; gap: number } }, color = s.color): Swatch => ({ kind: 'line', color, widthPx: s.widthPx, opacity: s.opacity, dash: s.dash ?? null });
+
+test("an honest legend: each swatch is the map's own cell or style, every row of every lens (notes §9 item 8)", () => {
+  const all = new Map([...rows('truth'), ...rows('view')]);
+  const want: Record<string, Swatch> = {
+    // The contours at the width the terrain shader draws them (`LINE_PX.contour`, its falloff), not a road's.
+    contours: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null },
+    // The roads at the opacity their layer draws (`ROAD_STYLE`, 70 %), the boundary as its layer draws it.
+    roads: line(ROAD_STYLE),
+    // The ground and the wash as the shaders draw them (Task 13 review m-2): the ring's lit ground at half its linear
+    // luminance; the lit ground beside it washed toward white by `COVERAGE_WASH`.
+    context: { kind: 'ground', color: ringGround() },
+    boundary: line(BOUNDARY_STYLE),
+    drone: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' },
+    handover: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' },
+    track: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 },
+    // Stale at its first age (`FRESH_S`): the stale ink, and the triangle, which a stale track carries.
+    stale: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S },
+    attention: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 },
+    high: { kind: 'glyph', cell: trackCell({ held: true, high: true, mark: false }), ink: 0 },
+    // The vertex-colored layers in the fresh track's ink, as the newest part of each draws.
+    ellipse: line(TRACK_STYLES.outline, COLORS.trackFresh),
+    leader: line(TRACK_STYLES.leader, COLORS.trackFresh),
+    links: line(LINK_STYLES.custody),
+    trails: line(TRAIL_STYLE, COLORS.trackFresh),
+    // The dead-reckoning tail: its own dotted style (Task 12), in the stale ink it only ever takes.
+    deadReckoned: line(DR_STYLE, COLORS.trackStale),
+    // The areas as their layer draws them (`areaStyle`): the intent ink premixed over the lit terrain, P1 the wider.
+    areaP1: line(areaStyle(2)),
+    areaP2: line(areaStyle(1)),
+    orders: line(areaStyle(1, true)),
+    // The footprint as the map draws it: its outline's premixed ink at opacity 1 (SYNC B3), not the selection's white at 0.6.
+    footprint: line(FOOTPRINT_STYLES.outline),
+    lost: { kind: 'glyph', cell: cellOf('lost'), ink: 'alert' },
+    station: { kind: 'glyph', cell: cellOf('ground-station'), ink: 'friendly' },
+    ghost: { kind: 'glyph', cell: cellOf('ghost'), ink: 'truth' },
+    untracked: { kind: 'glyph', cell: cellOf('ghost-untracked'), ink: 'truth' },
+    errorLines: line(ERROR_LINE_STYLE),
+    coverage: { kind: 'wash', ground: COLORS.terrainLit, washed: washedGround() },
+  };
+  expect(Object.fromEntries([...all].map(([id, r]) => [id, r.swatch]))).toEqual(want);
+  // Spelled out where a value matters: the ring's ground and the wash as the map draws them (its pixels measured (38, 46, 54)
+  // and (71, 79, 88) by the review), the dotted tail, and the dashed order.
+  expect([ringGround(), washedGround()]).toEqual(['#262e36', '#474f58']);
+  expect(all.get('deadReckoned')!.swatch).toEqual({ kind: 'line', color: COLORS.trackStale, widthPx: LINE_PX.deadReckoned, opacity: 1, dash: { on: 1.5, gap: 3 } });
+  expect(all.get('orders')!.swatch).toMatchObject({ widthPx: LINE_PX.areaOutline, dash: PENDING_DASH_PX });
+});
+
+test('each swatch follows its constant: a style or width changed is the swatch changed, so no row holds a copy of a value', () => {
+  type Style = { color: string; widthPx: number; opacity: number };
+  const styles: [string, Style][] = [
+    ['roads', ROAD_STYLE],
+    ['boundary', BOUNDARY_STYLE],
+    ['links', LINK_STYLES.custody],
+    ['ellipse', TRACK_STYLES.outline],
+    ['leader', TRACK_STYLES.leader],
+    ['trails', TRAIL_STYLE],
+    ['deadReckoned', DR_STYLE],
+    ['footprint', FOOTPRINT_STYLES.outline],
+    ['errorLines', ERROR_LINE_STYLE],
+  ];
+  for (const [id, style] of styles) {
+    const was = { opacity: style.opacity, widthPx: style.widthPx };
+    Object.assign(style, { opacity: 0.123, widthPx: 7.5 });
+    try {
+      expect(rows('truth').get(id)!.swatch, id).toMatchObject({ opacity: 0.123, widthPx: 7.5 });
+    } finally {
+      Object.assign(style, was);
+    }
+  }
+  // The widths the areas and the contours take from `LINE_PX`, and the contours' ink from the palette.
+  const px = LINE_PX as unknown as Record<string, number>;
+  const colors = COLORS as unknown as Record<string, string>;
+  const was = { contour: px.contour, high: px.areaHighOutline, low: px.areaOutline, ink: colors.contour };
+  Object.assign(px, { contour: 9.5, areaHighOutline: 8.5, areaOutline: 6.5 });
+  colors.contour = '#010203';
+  try {
+    const r = rows('picture');
+    expect([r.get('contours')!.swatch, r.get('areaP1')!.swatch, r.get('areaP2')!.swatch, r.get('orders')!.swatch].map((s) => (s.kind === 'line' ? s.widthPx : null))).toEqual([9.5, 8.5, 6.5, 6.5]);
+    expect(r.get('contours')!.swatch).toMatchObject({ color: '#010203' });
+  } finally {
+    Object.assign(px, { contour: was.contour, areaHighOutline: was.high, areaOutline: was.low });
+    colors.contour = was.ink;
+  }
+  // No swatch field written as a literal in the legend's source (a cell, a width, an opacity, a luminance, a color).
+  const source = readFileSync(new URL('./layers.ts', import.meta.url), 'utf8');
+  expect(source.match(/\b(?:cell|widthPx|opacity|luminance|color)\s*:\s*['"`#\d.]/g)).toBeNull();
+});
+
+test("the contour swatch's width is the terrain shader's own falloff: the shader reads `LINE_PX.contour`, no literal of its own", () => {
+  expect(LINE_PX.contour).toBe(1.5);
+  const shader = terrainMaterial().fragmentShader;
+  expect(shader).toContain(`smoothstep(0.0, ${LINE_PX.contour} * fwidth(f)`);
+  const px = LINE_PX as unknown as Record<string, number>;
+  px.contour = 2;
+  try {
+    // A whole width stays a GLSL float literal.
+    expect(terrainMaterial().fragmentShader).toContain('smoothstep(0.0, 2.0 * fwidth(f)');
+  } finally {
+    px.contour = 1.5;
+  }
+});
+
+test("Truth's group shows only in Truth, View as's only under View as; a toggle only where hiding is safe (C13)", () => {
+  expect(layerGroups({ lens: 'picture', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture']);
+  expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
+  expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
+  const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
+  expect(toggled.sort()).toEqual(['context', 'contours', 'errorLines', 'footprint', 'links', 'roads', 'trails']);
+  // Each toggled row hides its own layer, by its own name.
+  expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
+  // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
+  // the orders, which the operator always sees; and the dead-reckoned tail, part of the trail, which the trail's checkbox
+  // hides with it (its row says so, Task 13 review m-1; C13 lists trails as safe to hide).
+  const fixed = ['drone', 'handover', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
+  expect(fixed.filter((id) => rows('truth').get(id)!.toggle !== null)).toEqual([]);
+  expect(rows('view').get('coverage')!.toggle).toBeNull();
+  // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`).
+  expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint').sort());
+  expect(Object.values(LAYER_DEFAULTS).every((on) => on)).toBe(true);
+});
+
+test("the footprint's toggle follows the card's Footprint control by the map's own rule: off under View as, where no footprint is drawn (SYNC B7 (2))", () => {
+  expect((['picture', 'truth', 'view'] as const).map((lens) => toggleOff('footprint', lens))).toEqual([false, false, true]);
+  // Every other toggle acts in every lens.
+  const others: LayerToggle[] = ['contours', 'roads', 'context', 'trails', 'links', 'errorLines'];
+  expect(others.flatMap((t) => (['picture', 'truth', 'view'] as const).filter((lens) => toggleOff(t, lens)))).toEqual([]);
+});
+
+test("rows are named in 2525's terms (the standards rulings' legend rows): the frames by identity and dimension, the amplifiers by their own names", () => {
+  const r = rows('truth');
+  const named = (id: string) => [r.get(id)!.label, r.get(id)!.caption ?? null];
+  expect(named('drone')[0]).toBe('Drone: friend air');
+  expect(named('track')).toEqual(['Track: unknown ground vehicle', 'filled when held (custody); named by station number, as T039']);
+  expect(named('ellipse')[0]).toBe('Area of uncertainty (2σ)');
+  expect(named('leader')[0]).toBe(`Speed leader (${LEADER_S} s)`);
+  expect(named('links')[0]).toBe('Pairing line (custody)');
+  expect(named('deadReckoned')).toEqual(['Dead-reckoned since the last measurement', 'dotted; shown with the trail']);
+  expect(named('lost')).toEqual(['Lost track: its last measured position', `until acknowledged, or for ${LOST_MARK_S} s`]);
+  expect(named('station')[0]).toBe('Ground station: friend land installation');
+  // The identities named are the SIDCs' own: friend (3) for the drone and the station, unknown (1) for the track.
+  expect([SIDC.drone[3], SIDC.station[3], SIDC.track[3]]).toEqual(['3', '3', '1']);
+  expect([SYMBOLS[droneCell('custody')].sidc, SYMBOLS[cellOf('ground-station')].sidc, SYMBOLS[trackCell({ held: true, high: false, mark: false })].sidc]).toEqual([SIDC.drone, SIDC.station, SIDC.track]);
+  // The ages the captions give are the rules' own.
+  expect(named('stale')[1]).toBe(`not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`);
+  expect(named('attention')[1]).toBe(`unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`);
+  // Nothing on the map is named as a weapon would name it (the content boundary).
+  const words = [...rows('truth').values(), ...rows('view').values()].flatMap((x) => [x.label, x.caption ?? '']).join(' ');
+  expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
+});
+
+test('the Picture group ends with the simulation note, the Basemap group with the sources; View as repeats its coverage legend; no internal decision number on screen (Task 13 review m-4)', () => {
+  for (const lens of ['picture', 'truth', 'view'] as const) {
+    const groups = layerGroups({ lens, viewDrone: 6 });
+    expect(groups.find((g) => g.id === 'basemap')!.foot).toBe(SOURCES);
+    expect(groups.find((g) => g.id === 'picture')!.foot).toBe(SIMULATED);
+    // The project's decision numbers (OD23) stay in the code's comments: they mean nothing on a C2 display.
+    expect(JSON.stringify([groups, GLOSSARY])).not.toMatch(/\bOD\d+\b/);
+  }
+  expect(SOURCES).toBe('Elevation USGS 3DEP · Roads US Census TIGER/Line');
+  expect(SIMULATED).toBe('Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.');
+  // Every SIDC is in simulation context, as the note says.
+  expect(Object.values(SIDC).every((s) => s[2] === '2')).toBe(true);
+  expect(rows('view').get('coverage')!.label).toBe(coverageLegend(6));
+});
+
+test("under View as the Picture group describes what that lens draws (Task 13 review m-3; the Lenses constraint): tracks named by their own identity, no lost square, the footprint's reason in words", () => {
+  const [picture, truth, view] = [rows('picture'), rows('truth'), rows('view')];
+  // Named as the lens names a track (`lensName`): by station number in the operator's lenses, by identity under View as.
+  expect(view.get('track')!.caption).toBe("filled when held (custody); named by its own identity, as D12·#26");
+  expect([picture.get('track')!.caption, truth.get('track')!.caption]).toEqual(Array(2).fill('filled when held (custody); named by station number, as T039'));
+  // The lost square is the station's alert mark, never drawn from a View-as frame (`drawsStationAlerts`).
+  expect([picture.has('lost'), truth.has('lost'), view.has('lost')]).toEqual([true, true, false]);
+  // The footprint's checkbox is off under View as, and its row says why in words a keyboard reaches (m-5).
+  expect(view.get('footprint')!.caption).toBe(FOOTPRINT_OFF);
+  expect([picture.get('footprint')!.caption, truth.get('footprint')!.caption]).toEqual([undefined, undefined]);
+  expect(FOOTPRINT_OFF).toMatch(/^Not drawn under View as/);
+  // No row, caption or foot names a track by number under View as: only the glossary's fixed example may (its own selector).
+  expect(JSON.stringify(layerGroups({ lens: 'view', viewDrone: 6 }))).not.toMatch(/\bT\d{3}\b/);
+});
+
+test('the glossary defines every abbreviation and code the view shows (1472H §5.17.14.2.7)', () => {
+  expect(GLOSSARY.map(([term]) => term)).toEqual(['T039', 'D12·#26', 'V4', 'GS', 'AGL · MSL', 'P1 · P2', '2σ', 'NIS', 'T+05:10', '301405Z SEP 26', 'SIDC', 'MGRS']);
+  expect(GLOSSARY.every(([, what]) => what.length > 10)).toBe(true);
+});
+
+test("each glossary example is written as the view writes it, by the view's own formatters, so the glossary cannot drift from the screen", () => {
+  const term = new Map(GLOSSARY);
+  expect([numberName(39), ownName({ origin: 12, seq: 26 }), ghostLabel(3).line1, ownName({ origin: 0, seq: 1 }).split('·')[0]]).toEqual(['T039', 'D12·#26', 'V4', 'GS']);
+  expect(altitudeFact(249, 861)).toBe('249 m AGL · 861 m MSL');
+  expect(`${priorityLabel(2)} · ${priorityLabel(1)}`).toBe('P1 · P2');
+  expect(formatClock(3100, 10)).toBe('T+05:10');
+  expect(dtg(Date.UTC(2026, 8, 30, 13, 59, 50), 3100, 10)).toBe('301405Z SEP 26');
+  // The figures the definitions give: the 2σ area's share of a 2-D normal, the NIS bound, an MGRS reference's form.
+  expect(term.get('2σ')).toContain(`about ${Math.round(100 * (1 - Math.exp(-2)))} %`);
+  expect(term.get('NIS')).toContain(`${NIS_95.toFixed(2)} is its 95 % bound`);
+  const example = /\d{1,2}[C-X] [A-Z]{2} \d{4} \d{4}/;
+  expect(term.get('MGRS')).toMatch(example);
+  expect(mgrs(722_310, 4_034_500, 11, 36.4)).toMatch(new RegExp(`^${example.source}$`));
+});
+
+test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in its ink; a line its style's stroke; a dash drops its round caps, so the dead-reckoned tail draws dotted, 1.5 px dots 3 px apart", () => {
+  const draw = (s: Swatch) => renderToStaticMarkup(createElement(SwatchView, { s }));
+  const attrs = (markup: string) => Object.fromEntries([...(/<line\b([^>]*)\/?>/.exec(markup)?.[1] ?? '').matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+  const r = rows('truth');
+  // The dotted tail, as the map's dashed lines draw (`WideLineStyle.dash`: dashes discard their round caps).
+  const dr = attrs(draw(r.get('deadReckoned')!.swatch));
+  expect([dr.stroke, dr['stroke-width'], dr['stroke-opacity'], dr['stroke-dasharray'], dr['stroke-linecap']]).toEqual([COLORS.trackStale, '1.5', '1', '1.5 3', 'butt']);
+  expect(attrs(draw(r.get('orders')!.swatch))['stroke-dasharray']).toBe(`${PENDING_DASH_PX.on} ${PENDING_DASH_PX.gap}`);
+  // A solid line: no dash, round caps, its style's ink, width and opacity.
+  const link = attrs(draw(r.get('links')!.swatch));
+  expect([link.stroke, link['stroke-width'], link['stroke-opacity'], link['stroke-dasharray'], link['stroke-linecap']]).toEqual([COLORS.friendly, String(LINE_PX.link), String(LINK_STYLES.custody.opacity), undefined, 'round']);
+  // A glyph: the list's own SymbolGlyph, a track's age in the map's two age inks.
+  const glyph = (id: string, ink: string) => expect(draw(r.get(id)!.swatch)).toBe(renderToStaticMarkup(createElement(SymbolGlyph, { cell: (r.get(id)!.swatch as { cell: number }).cell, ink })));
+  glyph('stale', trackInk(FRESH_S));
+  glyph('track', trackInk(0));
+  glyph('lost', 'alert');
+  expect([trackInk(FRESH_S), trackInk(0)]).toEqual([COLORS.trackStale, COLORS.trackFresh]);
+  // The context ground and the wash in the colors the shaders give them: one ground, and the lit ground beside it washed.
+  expect(draw(r.get('context')!.swatch)).toBe(`<span class="swatch ground" style="background:${ringGround()}" aria-hidden="true"></span>`);
+  expect(draw(rows('view').get('coverage')!.swatch)).toBe(`<span class="swatch wash" style="background:linear-gradient(90deg, ${COLORS.terrainLit} 50%, ${washedGround()} 50%)" aria-hidden="true"></span>`);
+});
+
+test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines and both trail layers", () => {
+  const noise = /\/\*[\s\S]*?\*\/|\/\/[^\n]*|'(?:\\.|[^'\\\n])*'|"(?:\\.|[^"\\\n])*"|`(?:\\.|[^`\\])*`/g;
+  const code = (f: string) => readFileSync(new URL(`../scene/${f}`, import.meta.url), 'utf8').replace(noise, ' ');
+  const reads: [string, LayerToggle][] = [
+    ['Terrain.tsx', 'contours'],
+    ['Roads.tsx', 'roads'],
+    ['ContextTerrain.tsx', 'context'],
+    ['Links.tsx', 'links'],
+    ['TruthLens.tsx', 'errorLines'],
+    ['Trails.tsx', 'trails'],
+  ];
+  for (const [file, toggle] of reads) expect(code(file), file).toMatch(new RegExp(`\\blayers\\.${toggle}\\b`));
+  // None writes the store: a layer reads, the panel's checkbox writes (`toggleLayer`).
+  for (const [file] of reads) expect(code(file).match(/\btoggleLayer\b|\bsetState\b/g), file).toBeNull();
+});

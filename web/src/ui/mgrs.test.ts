@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import type { TerrainHeader } from '../transport/types';
 import { outsideFace } from './glyphs';
-import { gridText, mgrs, readoutText, utmFrameOf, utmToLatLon } from './mgrs';
+import { gridText, gridTextShort, latLonShort, mgrs, readoutText, utmFrameOf, utmToLatLon } from './mgrs';
 
 /** Valley of Fire's frame (`scenarios/tiles/valley-of-fire/tile.json`). */
 const FRAME = { epsg: 32611, origin_easting: 717195, origin_northing: 4029385 };
@@ -120,5 +120,26 @@ describe('a tile with no place on the earth (pre-flight H4)', () => {
     expect(readoutText(1270.9, 645.2, 612.4, null, 'latlon')).toBe(local);
     expect(readoutText(1270.9, 645.2, Number.NaN, null, 'mgrs')).toBe('—');
     expect(outsideFace(local, 'mono')).toEqual([]);
+  });
+});
+
+describe("a position in a row's room: a lost row's facts (C7; Task 8 review m-3)", () => {
+  test('latitude and longitude to four places, each hemisphere letter against its figure, 20 characters at most on any hemisphere', () => {
+    expect(latLonShort(36.4195312, -114.5161549)).toBe('36.4195°N 114.5162°W');
+    expect(latLonShort(-33.8688, 151.2093)).toBe('33.8688°S 151.2093°E');
+    // The widest form there is: two-digit latitude, three-digit longitude.
+    expect(latLonShort(-89.99999, -179.99999)).toBe('90.0000°S 180.0000°W');
+    for (const [lat, lon] of [[0, 0], [-89.99999, -179.99999], [45.12345, 99.5]]) expect(latLonShort(lat, lon).length).toBeLessThanOrEqual(20);
+  });
+
+  test('MGRS keeps its 10 m form, which already fits; latitude and longitude shorten; both draw in Plex Mono', () => {
+    expect(gridTextShort(5115, 5115, FRAME, 'mgrs')).toBe(gridText(5115, 5115, FRAME, 'mgrs'));
+    const full = gridText(5115, 5115, FRAME, 'latlon');
+    const short = gridTextShort(5115, 5115, FRAME, 'latlon');
+    expect(short).toMatch(/^\d{1,2}\.\d{4}°[NS] \d{1,3}\.\d{4}°[EW]$/);
+    // The same point: each figure within half a unit of its fourth place of the full one's (about 6 m).
+    const nums = (t: string) => [...t.matchAll(/[\d.]+/g)].map((m) => Number(m[0]));
+    expect(nums(short).map((x, i) => Math.abs(x - nums(full)[i]) <= 0.00006)).toEqual([true, true]);
+    expect(outsideFace(short, 'mono')).toEqual([]);
   });
 });

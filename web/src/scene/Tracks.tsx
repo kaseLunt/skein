@@ -11,8 +11,8 @@ import { type WideLineStyle, disposeWideLines, showWideLines, uploadWideLines, w
 
 /** Track overlays, and the custody links that end on them, float this far above the terrain under the track, m. */
 export const LIFT_M = 6;
-/** The velocity leader reaches where the track will be this many seconds ahead. */
-const LEADER_S = 10;
+/** The velocity leader reaches where the track will be this many seconds ahead (the Layers panel's row names it). */
+export const LEADER_S = 10;
 /** Segments per uncertainty ellipse. */
 const ELLIPSE_SEGMENTS = 32;
 /** Smallest drawn scale, m, so a degenerate axis never collapses a matrix. */
@@ -27,7 +27,7 @@ for (let k = 0; k <= ELLIPSE_SEGMENTS; k++) {
 }
 
 /**
- * Both line layers take each track's ramp colour per vertex, drawn as written (`MASK_INK`). The
+ * Both line layers take each track's age ink per vertex, drawn as written (`MASK_INK`). The
  * outline is joined from short pieces, so it draws at opacity 1: LineMaterial's round caps overlap
  * at every joint, and a translucent outline would blend there twice and bead. A leader is one
  * segment and may stay translucent.
@@ -40,8 +40,8 @@ export const TRACK_STYLES: { outline: WideLineStyle; leader: WideLineStyle } = {
 /**
  * The display frame's track geometry (spec §7.2): each ground-station track's 2σ position ellipse
  * (under View as, each of the viewed drone's own tracks'), outlined at 1.5 px over a faint fill,
- * and its 10 s velocity leader, coloured by the staleness
- * ramp. With a selection, the tracks it does not relate to take their colour at `DIM` over the
+ * and its 10 s velocity leader, coloured by the track's age in its two inks (`trackColorInto`,
+ * OD22). With a selection, the tracks it does not relate to take their colour at `DIM` over the
  * lit terrain, as their symbols are dimmed (spec §9 rule 6). The track's symbol itself is drawn by
  * `Symbols`. Reads the display frame (`frameCache`).
  */

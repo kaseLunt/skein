@@ -16,6 +16,7 @@ import {
   decodeReason,
   decodeViewConfig,
 } from './decode';
+import { FRESH_S } from '../scene/trackState';
 import { ACTIVITY_CODE, TRAIL_PERIOD_TICKS, TRAIL_SAMPLES, TRAIL_STRIDE } from './frame';
 import { trackPriorityInput, watchAreaInput } from './inputs';
 import type { OperatorInput } from './types';
@@ -176,12 +177,21 @@ describe('the engine contract', () => {
   test('track events carry their station numbers; the drone query names its tracks by them (F38)', () => {
     const kinds = decodeEvents(fixture('events.json')).map((e) => e.kind);
     expect(kinds.find((k) => 'TrackConfirmed' in k)).toEqual({ TrackConfirmed: { track: { origin: 12, seq: 3 }, number: 39 } });
-    expect(kinds.find((k) => 'TrackDropped' in k)).toEqual({ TrackDropped: { track: { origin: 7, seq: 1 }, number: 41 } });
+    expect(kinds.find((k) => 'TrackDropped' in k)).toEqual({
+      TrackDropped: { track: { origin: 7, seq: 1 }, number: 41, last_measured: { e: 1270, n: 645, tick: 2800 }, neighbor: null },
+    });
     expect(kinds.find((k) => 'TrackRenamed' in k)).toEqual({
       TrackRenamed: { old: { origin: 7, seq: 1 }, new: { origin: 12, seq: 3 }, number: 39, retired: 41 },
     });
     expect(kinds.flatMap((k) => ('Custody' in k ? [k.Custody.number] : []))).toEqual([39, null]);
     expect(decodeDroneInfo(fixture('drone-info.json')).numbers).toEqual([{ track: { origin: 12, seq: 3 }, number: 39 }]);
     expect(decodeViewConfig(fixture('view-config.json')).forecast_s).toBe(20);
+  });
+
+  test("the transition events and a drop's last measurement decode; the age threshold is the engine's (notes §3.1; C3)", () => {
+    const kinds = decodeEvents(fixture('events.json')).map((e) => e.kind);
+    expect(kinds.find((k) => 'CustodyShort' in k)).toEqual({ CustodyShort: { track: { origin: 12, seq: 3 }, number: 39, held: 1, slots: 2 } });
+    expect(kinds.flatMap((k) => ('TrackDropped' in k ? [k.TrackDropped.neighbor] : []))).toEqual([null, { number: 39, distance_m: 40 }]);
+    expect(decodeViewConfig(fixture('view-config.json')).stale_after_s).toBe(FRESH_S);
   });
 });

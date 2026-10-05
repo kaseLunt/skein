@@ -6,13 +6,15 @@ import { applyBranch, useStore } from './state/store';
 import type { LoadStage } from './transport/types';
 import { workerOptions } from './transport/workerOptions';
 import { WorkerTransport } from './transport/workerTransport';
+import { watchAlertToasts } from './ui/AlertToast';
 import { Banner } from './ui/Banner';
 import { Hud } from './ui/Hud';
-import { ListSlot } from './ui/ListPanel';
 import { KeysOverlay, Loading } from './ui/Overlays';
 import { Panel } from './ui/Panel';
+import { SlotPanel } from './ui/SlotPanel';
 import { Timeline } from './ui/Timeline';
 import { ToolRail } from './ui/ToolRail';
+import { sessionEpoch } from './ui/dtg';
 import { useShortcuts } from './ui/keys';
 import { frameLayout, frameVars, publishStage, useViewport } from './ui/layout';
 
@@ -29,6 +31,8 @@ export function App() {
   useLayoutEffect(() => publishStage({ left: v.left, top: v.top, right: v.right, bottom: v.bottom }), [v.left, v.top, v.right, v.bottom]);
   const vars = frameVars(layout) as CSSProperties;
   useShortcuts();
+  // The red toast rises when playback crosses a lost track (notes §3.2): a store subscription for the app's life.
+  useEffect(() => watchAlertToasts(), []);
 
   useEffect(() => {
     // React StrictMode mounts effects twice in development; results from a disposed transport
@@ -61,7 +65,10 @@ export function App() {
         })
         .then((s) => {
           if (!active) return;
-          useStore.getState().setSession(transport, s);
+          // The session's UTC start, where the strip's DTG counts from (C11): now, or the URL's `?epoch=` for tests,
+          // captures and share links; one refused is said in the DTG's tooltip.
+          const epoch = sessionEpoch(window.location.search, Date.now());
+          useStore.getState().setSession(transport, s, epoch.epochMs, epoch.ignored);
           useStore.getState().play();
         })
         .catch((e: Error) => {
@@ -101,7 +108,7 @@ export function App() {
       <Banner edge="top" />
       <Hud />
       <ToolRail />
-      {listPanel !== null && layout.card !== 'slot' && <ListSlot key={listPanel} panel={listPanel} />}
+      {listPanel !== null && layout.card !== 'slot' && <SlotPanel key={listPanel} panel={listPanel} />}
       <Scene session={session} />
       <Panel slot={layout.card} />
       <Timeline />

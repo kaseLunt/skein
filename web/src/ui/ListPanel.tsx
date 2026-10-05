@@ -4,23 +4,34 @@ import { flyTo } from '../scene/CameraRig';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
 import { sameSelection, selectionKey } from '../state/selection';
-import { type Selection, type SkeinState, useStore } from '../state/store';
+import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { alertLog } from './alerts';
 import { SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
-import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, areaModel, droneModel, focusAfter, isGhost, trackModel } from './lists';
+import { LIST_HZ, type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
 import { filterGroups } from './search';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { numberIndex } from './trackNames';
 import { useSampled } from './useSampled';
 
-/** Each panel's title, and what its search asks for (design §4.8). */
-export const TITLES: Record<ListPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas' };
+/** Each slot panel's title (design §3.1, §4.8): its heading, its rail button's name and the slot card's back control's. */
+export const TITLES: Record<SlotPanel, string> = { tracks: 'Tracks', drones: 'Drones', areas: 'Areas', alerts: 'Alerts', orders: 'Orders', layers: 'Layers' };
+
+/** The rail's button for panel `p` (`ToolRail`'s `data-panel`): never by its label, which a badge changes (`Alerts: 2 unacknowledged`). */
+export function railButtonOf(p: SlotPanel): string {
+  return `.tool-rail button[data-panel="${p}"]`;
+}
 /**
- * What each search finds, in the forms the view writes (`rowMatches`): a station number, or an identity as the card's Origin
- * fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's name.
+ * What each list's search finds, in the forms the lens writes (`rowMatches`): a station number, or an identity as the card's
+ * Origin fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's
+ * name. Under View as tracks are named by identity alone, and no station number shows (the Lenses constraint; Task 13
+ * review I-2): the placeholder offers the identity's form only. Pure.
  */
-const PLACEHOLDERS: Record<ListPanel, string> = { tracks: 'T039 or D12·#26', drones: 'D12', areas: 'Name' };
+export function placeholderOf(panel: ListPanel, lens: Lens): string {
+  if (panel === 'tracks') return lens === 'view' ? 'D12·#26' : 'T039 or D12·#26';
+  return panel === 'drones' ? 'D12' : 'Name';
+}
 /** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
 const LENS_WAIT_FRAMES = 60;
 /** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
@@ -30,22 +41,23 @@ const EMPTY: ListModel = { count: 0, groups: [], note: null };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** What the lists read from the store: these alone, so no row can take a card's answer (`droneInfo`, M16). */
-export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult'>;
+export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult' | 'acks'>;
 /** What the lists read from the session. */
 export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario: Pick<SessionInfo['scenario'], 'areas'> };
 
 /**
  * A panel's rows (design §4.8), read from display frame `c`, which the lens filled (`frameCache`), so the lenses drive them
- * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks (under View as
- * `trackModel` reads none); its clearance guards mark the drones in Picture and Truth, and none under View as: the engine
- * logs a guard from the world's kinematics, and the drone's query holds none (review I-1; a drone-side source waits for
- * M2a's heartbeat). The areas are those the lens draws (`stageAreas`: under View as the drone's own copy of the intent).
- * The store's part is typed to what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16);
- * `viewLens.test.ts` poisons the rest, through this function, in every lens.
+ * (F37, R12); and from the store as the lens allows. The log's numbers name the operator's tracks, and its alert entries
+ * group them, with the unacknowledged losses (under View as `trackModel` reads neither); its clearance guards mark the
+ * drones in Picture and Truth, and none under View as: the engine logs a guard from the world's kinematics, and the
+ * drone's query holds none (review I-1; a drone-side source waits for M2a's heartbeat). The areas are those the lens draws
+ * (`stageAreas`: under View as the drone's own copy of the intent). The store's part is typed to what it reads, so no list
+ * can show `DroneInfo.numbers`, the station's knowledge (M16); `viewLens.test.ts` poisons the rest, through this function,
+ * in every lens.
  */
 export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache): ListModel {
   const tick = s.curr?.tick ?? 0;
-  if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles);
+  if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles, { log: alertLog(s.events, session.tickHz), acks: s.acks });
   if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
   return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
 }
@@ -57,6 +69,15 @@ export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c:
  */
 export function frameShows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
   return c.lens === s.lens && c.viewDrone === s.viewDrone && s.curr !== null && c.tick === s.curr.tick;
+}
+
+/**
+ * The header's count (design §4.8): the panel's entities, `count`, and under a search how many of them its rows hold. Truth's
+ * ghosts ("Not in the picture") are no tracks (review m-6), nor is a lost row, a track the station dropped (Task 6 review
+ * m-8), so the count found never passes the tracks. Pure.
+ */
+export function countText(rows: ListRow[], count: number, query: string): string {
+  return query.trim() ? `${rows.filter((r) => !isGhost(r) && !isLost(r)).length} of ${count}` : String(count);
 }
 
 /** The key of the row of `rows` that selects `selection`, or null while no row read holds it. Pure. */
@@ -112,7 +133,10 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   // The seeks landed (`seeks`) that the display frame has shown: a seek or a jump reads the rows again, as a lens does.
   const seeks = useStore((s) => s.seeks);
   const [landedKey, setLandedKey] = useState(seeks);
-  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}`);
+  // An acknowledged loss leaves its row at once, not at the next 1 Hz read: the acknowledgments only grow between branches,
+  // and a branch replaces the log, which the landed tick follows.
+  const acks = useStore((s) => s.acks);
+  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}|${acks.size}`);
   useEffect(() => {
     // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
     let [raf, frames] = [0, 0];
@@ -138,8 +162,6 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const model = pending ? EMPTY : current.model;
   const groups = filterGroups(model.groups, query);
   const rows = groups.flatMap((g) => g.rows);
-  // The header counts the panel's entities: Truth's ghosts ("Not in the picture") are no tracks (review m-6).
-  const found = rows.filter((r) => !isGhost(r)).length;
   // One tab stop in the listbox: the row last focused, else the selected one, else the first.
   const [active, setActive] = useState<string | null>(null);
   const selectedKey = selectedKeyOf(rows, selection);
@@ -227,7 +249,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     <section className="list-slot" data-testid="list-slot" data-panel={panel} data-lens={lens} aria-label={title}>
       <div className="list-head">
         <h2>{title}</h2>
-        <span data-testid="list-count">{pending ? '' : query.trim() ? `${found} of ${model.count}` : model.count}</span>
+        <span data-testid="list-count">{pending ? '' : countText(rows, model.count, query)}</span>
       </div>
       <label className="list-search">
         <SearchIcon />
@@ -236,7 +258,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
           data-testid="list-search"
           aria-label={`Search ${title.toLowerCase()}`}
           aria-controls="list-body"
-          placeholder={PLACEHOLDERS[panel]}
+          placeholder={placeholderOf(panel, lens)}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -351,7 +373,7 @@ function Row({
 
 /**
  * A row's mark, drawn by the map's own code: a symbol from the atlas's shapes (`SymbolGlyph`), a track's in the map's
- * staleness ramp; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
+ * age ink; or an area's outline, in the intent token at the map's widths, dashed as the map dashes a pending one.
  */
 function RowMark({ icon }: { icon: RowIcon }) {
   if ('cell' in icon) return <SymbolGlyph cell={icon.cell} ink={typeof icon.ink === 'number' ? trackInk(icon.ink) : icon.ink} />;

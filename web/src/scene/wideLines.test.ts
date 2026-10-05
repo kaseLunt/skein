@@ -13,7 +13,7 @@ import { RING_RENDER_ORDER } from './contextRing';
 import { LINE_PX } from './lineWidths';
 import { COLORS, MASK_INK } from './palette';
 import { contextMaterial, terrainMaterial } from './terrainMaterial';
-import { type WideLines, followView, scaleDashes, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
+import { type WideLines, followView, scaleDashes, segmentDistancesInto, showWideLines, staticWideLines, uploadWideLines, wideLines } from './wideLines';
 
 const style = { color: COLORS.friendly, widthPx: LINE_PX.link, opacity: 0.85, renderOrder: 9, depthTest: false };
 
@@ -115,6 +115,38 @@ describe('wideLines', () => {
       scaleDashes(dashed, 12.5);
       expect(dashed.material.dashScale).toBe(1 / 12.5);
     }
+  });
+
+  test('a dynamic dashed layer measures its distances in place at each build: run on along joined segments from the older end of each run, afresh where one does not join, sent as its segments are (ruling 4; Task 12 review I-1)', () => {
+    const w = wideLines(4, { ...style, color: MASK_INK, vertexColors: true, dash: { on: 1.5, gap: 3 }, dynamicDash: true });
+    const start = w.geometry.getAttribute('instanceDistanceStart') as InterleavedBufferAttribute;
+    const end = w.geometry.getAttribute('instanceDistanceEnd') as InterleavedBufferAttribute;
+    // One buffer, made once, in place: its start and end distances interleaved, two a segment.
+    expect([start.data === end.data, start.data.array === w.distances, start.offset, end.offset, start.data.stride]).toEqual([true, true, 0, 1, 2]);
+    expect(start.data.usage).toBe(THREE.DynamicDrawUsage);
+    // Two joined pieces, 3 m and 4 m (a tail's seconds, newer end first), then one 5 m long that starts elsewhere (another
+    // track's tail). Each run is measured from its older end, which stays put on the ground: 0 there, 7 at the newest end.
+    w.positions.set([0, 0, 0, 3, 0, 0, 3, 0, 0, 3, 0, -4, 10, 0, 0, 10, 0, -5]);
+    const version = start.data.version;
+    segmentDistancesInto(w, 3);
+    expect(Array.from(w.distances!.subarray(0, 6))).toEqual([7, 4, 4, 0, 5, 0]);
+    expect(start.data.updateRanges).toEqual([{ start: 0, count: 6 }]);
+    expect(start.data.version).toBe(version + 1);
+    // The newest end moves on 1 m (a playing track): only its own piece grows; the older piece's distances, so its dots,
+    // stay where they were (spec §9 rule 8: nothing moves but what moves).
+    w.positions[0] = -1;
+    segmentDistancesInto(w, 3);
+    expect(Array.from(w.distances!.subarray(0, 6))).toEqual([8, 4, 4, 0, 5, 0]);
+    // Capped at the capacity, through the same range object (a frame loop allocates nothing).
+    const range = start.data.updateRanges[0];
+    segmentDistancesInto(w, 9);
+    expect(start.data.updateRanges).toEqual([{ start: 0, count: 8 }]);
+    expect(start.data.updateRanges[0]).toBe(range);
+    // None drawn, none sent (a zero-length range would make WebGL2 send the whole array).
+    segmentDistancesInto(w, 0);
+    expect(start.data.version).toBe(version + 3);
+    // A static dashed line measures its own once (`staticWideLines`), and a solid one has none: both keep no buffer here.
+    expect([wideLines(1, { ...style, dash: { on: 8, gap: 6 } }).distances, wideLines(1, style).distances, wideLines(1, { ...style, dynamicDash: true }).distances]).toEqual([null, null, null]);
   });
 
   test('every line layer draws in the transparent pass, where renderOrder alone puts road < area < trail < stalk < link < ellipse < leader < symbol', () => {

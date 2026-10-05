@@ -70,8 +70,8 @@ export const ZoomOutIcon = stroked(<path d="M3.5 8h9" />);
 export const CenterOnIcon = stroked(<path d="M13.5 2.5 2.5 7l4.75 1.75L9 13.5z" />);
 /** Tracks: the unknown ground frame, a quatrefoil. */
 export const TracksIcon = stroked(<path d="M8 2.25a2.6 2.6 0 0 1 2.75 2.9 2.6 2.6 0 0 1 2.9 2.85 2.6 2.6 0 0 1-2.9 2.85A2.6 2.6 0 0 1 8 13.75a2.6 2.6 0 0 1-2.75-2.9A2.6 2.6 0 0 1 2.35 8a2.6 2.6 0 0 1 2.9-2.85A2.6 2.6 0 0 1 8 2.25z" />);
-/** Drones: the friendly air frame, an arch on its base. */
-export const DronesIcon = stroked(<path d="M2.5 12.5V8a5.5 5.5 0 0 1 11 0v4.5z" />);
+/** Drones: the friend-air frame, an arch open at its base (2525D). */
+export const DronesIcon = stroked(<path d="M3.5 13.5V7a4.5 4.5 0 0 1 9 0v6.5" />);
 /** Areas: a watch area's outline. */
 export const AreasIcon = stroked(<path d="M2.5 5.5 7 2.5l6.5 3-1.5 7.5-8 1z" />);
 /** Search: a lens. */
@@ -96,3 +96,45 @@ export function DotIcon() {
     </svg>
   );
 }
+
+/*
+ * The three alert levels (design §4.9; standards ruling 6): each by its shape and its token together, the token set per
+ * level by the stylesheet (`.severity.alert` and its kin), on the icon alone; an entry's words stay in the text ink. 10 px
+ * shapes on the 16 px grid, 1.5 px strokes.
+ */
+
+/** The Alert level (design §4.9; ruling 6): a square, filled; hollow once acknowledged. A dropped track's, and nothing else's. */
+export function AlertIcon({ hollow = false }: { hollow?: boolean }) {
+  return (
+    <svg className="icon severity alert" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <rect x="3" y="3" width="10" height="10" fill={hollow ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={LINE_PX.icon} />
+    </svg>
+  );
+}
+
+/** The Attention level: a triangle, apex up, the map's own mark; hollow once acknowledged (ruling 6: the diamond leaves the system). */
+export function AttentionIcon({ hollow = false }: { hollow?: boolean }) {
+  return (
+    <svg className="icon severity attention" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M8 3 13 12H3z" fill={hollow ? 'none' : 'currentColor'} stroke="currentColor" strokeWidth={LINE_PX.icon} strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+/** The Info level: a ring, in the muted ink. A log, never counted, so never hollowed: it stands in its kin's place, ignoring `hollow`. */
+export function InfoIcon() {
+  return (
+    <svg className="icon severity info" width={16} height={16} viewBox="0 0 16 16" aria-hidden="true">
+      <circle cx="8" cy="8" r="4.25" fill="none" stroke="currentColor" strokeWidth={LINE_PX.icon} />
+    </svg>
+  );
+}
+
+/** Alerts: a bell (design §4.12). */
+export const BellIcon = stroked(<><path d="M4 11.5V7.5a4 4 0 0 1 8 0v4l1 1H3z" /><path d="M6.75 14h2.5" /></>);
+/** Acknowledge: a check. */
+export const AckIcon = stroked(<path d="m3.5 8.5 3 3 6-7" />);
+/** Orders: a page of lines (design §4.10; C15). */
+export const OrdersIcon = stroked(<><rect x="3" y="2.5" width="10" height="11" rx="1" /><path d="M5.5 6h5M5.5 8.5h5M5.5 11h3" /></>);
+/** Layers, the legend (design §4.11; F31): three sheets stacked. */
+export const LayersIcon = stroked(<><path d="M8 2.5 14 5.5 8 8.5 2 5.5z" /><path d="m2 8.5 6 3 6-3M2 11.5l6 3 6-3" /></>);

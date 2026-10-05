@@ -5,7 +5,7 @@
 
 use crate::DT;
 use crate::evaluator::{CUSTODY_GATE, CUSTODY_RULE, CustodyRule};
-use crate::sim::Sim;
+use crate::sim::{Sim, TRACK_STALE_S};
 use serde::Serialize;
 use skein_autonomy::station::Contact;
 use skein_model::geom::Vec3;
@@ -125,6 +125,8 @@ pub struct ViewConfig {
     /// A custody option's line-of-sight forecast horizon, s (`CustodyParams::horizon_s`): WHY's
     /// visibility factor covers it, and the drone card's summary says so.
     pub forecast_s: f64,
+    /// A track turns stale at this age, s (`sim::TRACK_STALE_S`): the web's one age threshold (`trackState.ts`).
+    pub stale_after_s: f64,
 }
 
 /// The evaluator's custody test, which the Truth lens puts in words: a track holds a vehicle
@@ -151,6 +153,7 @@ impl Sim {
                 gate_sigma: CUSTODY_GATE.sqrt(),
             },
             forecast_s: self.bundle().scenario.custody.horizon_s,
+            stale_after_s: TRACK_STALE_S,
         }
     }
 
@@ -396,6 +399,8 @@ mod tests {
                 "custody": { "rule": { "MaxAge": { "max_age_s": 5.0 } }, "gate_sigma": 3.0 },
                 // The custody forecast horizon, which the drone card's summary names.
                 "forecast_s": 16.0,
+                // The age a track turns stale at, the web's one age threshold.
+                "stale_after_s": 10.0,
             })
         );
     }

@@ -692,7 +692,8 @@ test('@capture the labels: badges at the middle tier, the selected altitude, nea
   // none under keep-station, OD26): its label's alert line, magnified 2×.
   await openAt(page, 2600);
   await page.screenshot({ path: join(OUT, 'valley-watch-2600.png') });
-  const unheld = await page.locator('.label:not([hidden])', { hasText: 'unheld' }).first().boundingBox();
+  // A regular expression matches case and all: the label's line 2 reads UNHELD (a map amplifier, C14).
+  const unheld = await page.locator('.label:not([hidden])', { hasText: /UNHELD/ }).first().boundingBox();
   if (unheld) {
     const clip = { x: unheld.x - 60, y: unheld.y - 40, width: unheld.width + 120, height: unheld.height + 80 };
     writeFileSync(join(OUT, 'valley-watch-2600-unheld-2x.png'), await magnify(page, await page.screenshot({ clip }), 2));

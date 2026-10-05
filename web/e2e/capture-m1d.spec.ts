@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { PRIORITY } from '../src/ui/labels';
+import { laneBox, stripHeightPx } from '../src/ui/timelineMath';
 import { holdNotices } from './notices';
 
 /*
@@ -223,10 +224,13 @@ test('@capture close-out: the jump notice and the hover tip take turns in their 
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to /);
   const line = { x: 0, y: 800, width: 1600, height: 100 };
   await page.screenshot({ path: join(OUT, 'close-out-jump-notice.png'), clip: line });
-  // Along the strip under the notice's words until a mark's tip shows.
+  // Along the strip under the notice's words until a mark's tip shows: in the Tracks lane, where confirmations draw (M1.5c
+  // Task 10's lanes; the strip's middle is now the Custody lane, which holds only handoffs).
   const strip = (await page.getByTestId('event-strip').boundingBox())!;
+  const lanes = Number(await page.getByTestId('event-strip').getAttribute('data-lanes'));
+  const lane = laneBox('detection', lanes, stripHeightPx(lanes));
   for (let x = strip.x + 8; x < strip.x + 300; x += 2) {
-    await page.mouse.move(x, strip.y + strip.height / 2);
+    await page.mouse.move(x, strip.y + lane.top + lane.height / 2);
     if (await page.getByRole('tooltip').isVisible()) break;
   }
   await expect(page.getByRole('tooltip')).toBeVisible();

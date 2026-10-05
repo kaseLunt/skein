@@ -14,7 +14,9 @@ const TRAIL_FLOOR = 0.15;
 
 /**
  * A trail's opacity at a point `ageS` old: 1 at the track, falling linearly to 0.15 at 60 s (notes §4.1). Opacity, never
- * hue or dash: the track's ink says what the track is, and a dashed line never means age (OD22).
+ * hue or dash: the track's ink says what the track is, and a dashed line never means age (OD22). The one dotted part of a
+ * trail says how it was made, not how old it is: a stale track's tail since its last measurement, where the estimate
+ * coasted (`deadReckonedCount`; 2525D's dead-reckoning trailer, ruling 4).
  */
 export function trailAlpha(ageS: number): number {
   return 1 - (1 - TRAIL_FLOOR) * Math.min(1, Math.max(0, ageS / TRAIL_FADE_S));
@@ -90,6 +92,18 @@ export function trailSegmentsInto(
     pt = t;
   }
   return k - at;
+}
+
+/**
+ * How many of the `n` segments from `at` (newest first) are dead-reckoned (2525D amplifier AI; ruling 4): those whose older
+ * end (`spans[(at + k) * 2 + 1]`, as `trailSegmentsInto` writes it) is at or after `measuredTick`, the track's last
+ * measurement, so the station's estimate coasted along all of them. The segment through the measurement stays solid (at most
+ * 1 s of it coasted). Allocates nothing.
+ */
+export function deadReckonedCount(spans: Float64Array, at: number, n: number, measuredTick: number): number {
+  let k = 0;
+  while (k < n && spans[(at + k) * 2 + 1] >= measuredTick) k++;
+  return k;
 }
 
 const log: Grown<Map<number, number[]>> = { events: null, n: 0, value: new Map() };

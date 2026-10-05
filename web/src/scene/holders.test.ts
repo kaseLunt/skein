@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
 import { TRACK_STRIDE } from '../transport/frame';
-import { askedHolder, heldInto, holdersOf, holdingOf } from './holders';
+import { askedHolder, custodiansInto, heldInto, holdersOf, holdingOf } from './holders';
 
 /** Operator tracks (origin, seq), ascending by identity, as the frame holds them. */
 const tracks = (...ids: [number, number][]) => {
@@ -45,4 +45,17 @@ test("the drone a track's card asks about: its first custodian in link order, el
     const h = holdersOf(links, origin, seq);
     expect(askedHolder(links, origin, seq)).toBe(h.custody[0] ?? h.handover[0] ?? null);
   }
+});
+
+test('custodians per track count custody links alone: a drone handing over holds it but is no custodian (the short rule)', () => {
+  const t = tracks([1, 1], [1, 2]);
+  const links = new Float32Array([4, 1, 1, 0, 5, 1, 1, 1, 6, 1, 2, 0]);
+  expect(Array.from(custodiansInto(new Uint8Array(2), t, 2, links))).toEqual([1, 1]);
+  // Two custodians, a handover alone (none), a link to a track not in the picture (counted nowhere), and the buffer past
+  // `count` left as it was: the per-frame loop reuses it.
+  const more = tracks([1, 0], [2, 7], [4, 1]);
+  const many = new Float32Array([3, 1, 0, 0, 6, 1, 0, 0, 40, 2, 7, 1, 8, 9, 9, 0]);
+  expect(Array.from(custodiansInto(new Uint8Array(4).fill(7), more, 3, many))).toEqual([2, 0, 0, 7]);
+  // The same counts `holdersOf` gives, the one rule read the other way.
+  for (const [i, [origin, seq]] of [[1, 0], [2, 7], [4, 1]].entries()) expect(custodiansInto(new Uint8Array(3), more, 3, many)[i]).toBe(holdersOf(many, origin, seq).custody.length);
 });

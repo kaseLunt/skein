@@ -6,8 +6,9 @@ export function formatSpan(ticks: number, hz: number): string {
 
 /**
  * A moment of the run as mission-elapsed time, `T+05:10` (TR2): every moment the view names, the clocks (set in Plex
- * Mono), the jump notice, the chip, the settle status, the strip's tip and the histories (in Sans) alike. No Zulu date
- * (F10): the run has no wall-clock time.
+ * Mono), the jump notice, the chip, the settle status, the strip's tip and the histories (in Sans) alike. The mission's
+ * own clock, primary everywhere; the strip adds the Zulu date-time group from the session's real start beside it (`dtg`,
+ * ruling 5).
  */
 export function formatClock(tick: number, hz: number): string {
   return `T+${formatSpan(tick, hz)}`;

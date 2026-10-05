@@ -7,6 +7,7 @@ import { flight, view } from './scene/CameraRig';
 import { render } from './scene/demand';
 import { marks } from './scene/marks';
 import { sceneStats } from './scene/sceneStats';
+import { ATLAS_COLS, ATLAS_SCALE, buildSymbolAtlas } from './scene/symbolAtlas';
 import { useStore } from './state/store';
 import { labelSwitches } from './ui/LabelLayer';
 import { stageBounds } from './ui/layout';
@@ -29,6 +30,10 @@ import './ui/app.css';
 (window as unknown as { __skeinFlight: typeof flight }).__skeinFlight = flight;
 // And the frames the canvas draws, on demand (Task 8b): how many, and how to ask for one.
 (window as unknown as { __skeinRender: typeof render }).__skeinRender = render;
+// Test use only (notes §9 item 1): the slot maps' sprite check, its module fetched on the first call. The page hands it the
+// atlas builder, already in this chunk, so the module imports no three.js and three stays in the main chunk.
+(window as unknown as { __skeinSlotSprites: () => Promise<ReturnType<typeof import('./scene/slotSprites').slotSprites>> }).__skeinSlotSprites = () =>
+  import('./scene/slotSprites').then((m) => m.slotSprites({ build: buildSymbolAtlas, cols: ATLAS_COLS, scale: ATLAS_SCALE }));
 
 // With `?probe`, record paints, layout shifts, long tasks and visibility from the first moment (the §8.2 probe).
 startEarlyObservers(window.location.search);

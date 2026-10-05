@@ -117,6 +117,8 @@ export interface ViewConfig {
   custody: CustodyView;
   /** A custody option's line-of-sight forecast horizon, s (`CustodyParams::horizon_s`). */
   forecast_s: number;
+  /** A track turns stale at this age, s (`sim::TRACK_STALE_S`): the web's one age threshold. */
+  stale_after_s: number;
 }
 
 export interface SessionInfo extends ViewConfig {
@@ -269,16 +271,38 @@ export interface DroneViewResult {
   coverage: Uint16Array;
 }
 
+/** Where and when a track was last measured (`skein_autonomy::ledger::LastMeasured`): a lost track's mark stands there. */
+export interface LastMeasuredAt {
+  e: number;
+  n: number;
+  tick: number;
+}
+
+/** The nearest other operator track a dropped one lay beside at its last measurement: a likely duplicate (notes §3.1). */
+export interface DropNeighbor {
+  number: number;
+  distance_m: number;
+}
+
 /** Mirrors `skein_engine::sim::EventKind` (serde externally tagged JSON). */
 export type SimEventKind =
   | { OperatorInput: OperatorInput }
   | { ClearanceGuard: { drone: number } }
   | { TrackConfirmed: { track: TrackId; number: number } }
-  | { TrackDropped: { track: TrackId; number: number } }
+  /** `last_measured` is where and when the dropped track was last measured; `neighbor` the likely duplicate, if any. */
+  | { TrackDropped: { track: TrackId; number: number; last_measured: LastMeasuredAt; neighbor: DropNeighbor | null } }
   /** `number` is the survivor's station number at the end of the step; `retired` the number a merge retired. */
   | { TrackRenamed: { old: TrackId; new: TrackId; number: number; retired: number | null } }
   /** `number` is `track`'s station number; null when the drone's own track links to no operator track. */
-  | { Custody: { drone: number; track: TrackId; from: number | null; number: number | null } };
+  | { Custody: { drone: number; track: TrackId; from: number | null; number: number | null } }
+  /** A numbered track's custody fell below its slots or entered below them: `held` custodians (0: unheld) of `slots`. */
+  | { CustodyShort: { track: TrackId; number: number; held: number; slots: number } }
+  /** Its custody reached its slots again. */
+  | { CustodyMet: { track: TrackId; number: number } }
+  /** Its age reached `ViewConfig.stale_after_s`. */
+  | { TrackStale: { track: TrackId; number: number } }
+  /** A measurement brought its age back under `ViewConfig.stale_after_s`. */
+  | { TrackFresh: { track: TrackId; number: number } };
 
 /** Mirrors `skein_engine::sim::Event`: what the timeline shows (spec §7.5). */
 export interface SimEvent {

@@ -9,9 +9,10 @@ import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
-import { MARK, type Marks, TRACK_HELD, TRACK_HIGH, marks, pick, pickUnder } from '../scene/marks';
-import { DIM, trackColorInto } from '../scene/palette';
+import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
+import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
+import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { droneState } from '../transport/frame';
 import type { SessionInfo } from '../transport/types';
@@ -28,6 +29,8 @@ import {
   badgeText,
   droneLabel,
   ghostLabel,
+  lostLabel,
+  notInPictureText,
   tierOf,
   trackLabel,
 } from './labels';
@@ -56,8 +59,22 @@ const SVG_NS = 'http://www.w3.org/2000/svg';
  */
 const TEXT_TIER: Record<Tier, number> = { far: 1e8, mid: 2e8, near: 3e8 };
 const TEXT_SELECTED = 5e8;
+/**
+ * A track text's state in its cache key (Review Focus 2): held, high, short and stale, 0 to 15, times this, above the
+ * identity. Origin ≤ `MAX_DRONES` (512), so the identity is under 512 × `TRACK_ORIGIN` = 5.12e8 < 6e8, and the largest key,
+ * 15 × 6e8 + 5.13e8 ≈ 9.51e9, stays under `KEY_SPAN` (1e10): no two tracks or states share a key, nor reach the next kind.
+ */
+const TEXT_TRACK_STATE = 6e8;
+/** The stale bit of a track text's state, above its flags (`TRACK_HELD | TRACK_HIGH | TRACK_SHORT`, 7). */
+const TEXT_STALE = 8;
+/**
+ * An untracked ghost's text key adds this to its label's key, so a vehicle a track takes up or lets go reads its new words
+ * on that frame, while its remembered slot follows the vehicle. Above any vehicle index (`MAX_VEHICLES`, 256), far under
+ * `KEY_SPAN`: still the ghost's range.
+ */
+const TEXT_UNTRACKED = 1e8;
 /** Line 2's class for each tone (the truth tone inks the whole label, through its `truth` class). */
-const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', ramp: 'l2 ramp', truth: 'l2' };
+const TONE_CLASS: Record<Tone, string> = { plain: 'l2', attention: 'l2 attention', truth: 'l2' };
 
 /** The selection ring's extent: a selected symbol's labels stand clear of the ring. */
 const RING = cellOf('selection') * 4;
@@ -82,8 +99,14 @@ export interface LabelState {
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
-  /** Labels of alert priority or more the buffers had no room for this frame. */
+  /** Labels the buffers had no room for this frame that count as hidden alerts (`countsHidden`). */
   dropped: number;
+  /** The untracked ghosts among this frame's marks, on the stage or off it (design §4.5). */
+  untracked: number;
+  /** Of those, how many no label shows this frame (`writeLabels`): the lens bar's `not in picture` count. */
+  untrackedHidden: number;
+  /** The count the layer's driver last wrote into the lens bar (`[data-untracked-count]`); −1 for none yet. */
+  shownUntracked: number;
   /** The badge buckets this frame, across and down the stage (`BADGE_BUCKET_PX` each). */
   cols: number;
   rows: number;
@@ -107,9 +130,10 @@ export interface LabelState {
   /** What the host's data attributes say now, so they are written only on change. */
   shownTier: string;
   shownHiddenHigh: number;
-  color: THREE.Color;
   v: THREE.Vector3;
   leader: Float64Array;
+  /** The session's ticks per second, for a lost track's `LAST MEASURED T+04:40` (`lostLabel`): 10 until the layer sets it. */
+  hz: number;
 }
 
 export function newLabelState(measure: (text: string, mono: boolean) => number): LabelState {
@@ -126,6 +150,9 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     measure,
     memory: new SlotMemory(),
     dropped: 0,
+    untracked: 0,
+    untrackedHidden: 0,
+    shownUntracked: -1,
     cols: 1,
     rows: 1,
     custody: new Uint16Array(cells),
@@ -143,9 +170,9 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     chromeCount: 0,
     shownTier: '',
     shownHiddenHigh: -1,
-    color: new THREE.Color(),
     v: new THREE.Vector3(),
     leader: new Float64Array(4),
+    hz: 10,
   };
 }
 
@@ -169,7 +196,7 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * Add one label to the solver's input: anchored at (ax, ay), clear of the box (x0, y0)–(x1, y1),
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
  * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
- * outranks it; a label of alert priority or more left out, dimmed or not, is counted in `dropped`.
+ * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
  */
 function add(
   st: LabelState,
@@ -192,10 +219,10 @@ function add(
     let low = 0;
     for (let j = 1; j < MAX_LABELS; j++) if (b.priority[j] <= b.priority[low]) low = j;
     if (b.priority[low] >= placed) {
-      if (priority >= PRIORITY.alert) st.dropped++;
+      if (countsHidden(priority)) st.dropped++;
       return;
     }
-    if (st.base[low] >= PRIORITY.alert) st.dropped++;
+    if (countsHidden(st.base[low])) st.dropped++;
     i = low;
   } else {
     b.count = i + 1;
@@ -239,12 +266,15 @@ const NO_DRONES: readonly number[] = [];
  * This frame's obstacles and labels from the marks on screen (`m`), before the solver places
  * them. Every visible mark is an obstacle the size its symbol is drawn; stalk feet, which are not
  * marks, and symbols whose centre is off screen are not obstacles. Tracks, drones, the ground
- * station and truth ghosts are labelled as the tier allows; drones the tier leaves unlabelled count
+ * station and tracked truth ghosts are labelled as the tier allows, a lost track's square and an untracked ghost at every
+ * tier (`lostLabel`, `ghostLabel`, never dimmed); every untracked ghost is counted, on the stage or off it (`untracked`),
+ * so one no label shows is counted in the lens bar (design §4.5); drones the tier leaves unlabelled count
  * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
- * what it does not relate to are dimmed, a badge when none of its drones is related, a ghost when
- * the track holding its vehicle is not (spec §9 rule 6). Texts come
+ * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6); a ghost's name never
+ * dims (design §4.5, which closes D3's limit). Texts come
  * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
- * change at most twice a second (spec §9 rule 7); `drawn` names the lens the marks were drawn for
+ * change at most twice a second (spec §9 rule 7), while a track's state (held, high, short, stale) is in its text's key,
+ * so a step shows on its frame (Review Focus 2); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
  * neither obstacles nor labelled. The drones the last jump named (`named`, F34, R13) are labeled as the selected drone
@@ -277,6 +307,7 @@ export function collectLabels(
   b.count = 0;
   b.obstacles = 0;
   st.dropped = 0;
+  st.untracked = 0;
   const cols = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(width / BADGE_BUCKET_PX)));
   const rows = Math.max(1, Math.min(MAX_BUCKET_SIDE, Math.ceil(height / BADGE_BUCKET_PX)));
   const cells = cols * rows;
@@ -292,8 +323,10 @@ export function collectLabels(
   st.by1.fill(-Infinity, 0, cells);
 
   for (let k = 0; k < m.count; k++) {
-    if (!m.visible[k]) continue;
     const kind = m.kind[k];
+    // Every untracked ghost is counted wherever it stands, so the one no label shows is the lens bar's (design §4.5).
+    if (kind === MARK.ghost && (m.state[k] & GHOST_UNTRACKED) !== 0) st.untracked++;
+    if (!m.visible[k]) continue;
     const a = m.a[k];
     const x = m.x[k];
     const y = m.y[k];
@@ -306,11 +339,15 @@ export function collectLabels(
     if (kind === MARK.track) {
       const seq = m.b[k];
       const key = KEY.track + a * TRACK_ORIGIN + seq;
-      let text = st.cache.get(key);
+      // Its text under a key that carries its state, so a step shows on its frame and its age figure keeps the 2 Hz; the
+      // label's own key, which its remembered slot follows, is the identity's.
+      const flags = m.state[k];
+      const state = (flags & (TRACK_HELD | TRACK_HIGH | TRACK_SHORT)) | (isStale(m.value[k]) ? TEXT_STALE : 0);
+      const textKey = key + state * TEXT_TRACK_STATE;
+      let text = st.cache.get(textKey);
       if (!text) {
-        const flags = m.state[k];
-        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0);
-        st.cache.set(key, text);
+        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0, (flags & TRACK_SHORT) !== 0);
+        st.cache.set(textKey, text);
       }
       // At the far tier only the tracks that need the operator keep a label.
       if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
@@ -353,16 +390,29 @@ export function collectLabels(
     } else if (kind === MARK.station) {
       addFor(st, KEY.station, st.station, st.station.priority, x, y, own, focused);
     } else if (kind === MARK.ghost) {
-      // A truth ghost; at the far tier only the operator picture's alerts keep a label.
-      if (tier === 'far') continue;
+      // A truth ghost. Tracked, it leaves the far tier to the operator picture's alerts; untracked (no operator track holds
+      // its vehicle), it keeps its label there, just below a selected or HIGH label (design §4.5).
+      const untracked = (m.state[k] & GHOST_UNTRACKED) !== 0;
+      if (tier === 'far' && !untracked) continue;
       const key = KEY.ghost + a;
+      const textKey = key + (untracked ? TEXT_UNTRACKED : 0);
+      let text = st.cache.get(textKey);
+      if (!text) {
+        text = ghostLabel(a, untracked);
+        st.cache.set(textKey, text);
+      }
+      // Never dimmed: a ghost's name keeps the evaluator's ink at full strength whatever is selected (design §4.5; D3).
+      addFor(st, key, text, text.priority, x, y, own, false);
+    } else if (kind === MARK.lost) {
+      // A lost track's square (ruling 4), its number in `a` and its last measured tick in `value`: an alert, labeled at
+      // every tier and never dimmed. Only the operator's lenses draw it (`writeSymbols`).
+      const key = KEY.lost + a;
       let text = st.cache.get(key);
       if (!text) {
-        text = ghostLabel(a);
+        text = lostLabel(a, m.value[k], st.hz);
         st.cache.set(key, text);
       }
-      // Related through the track that holds its vehicle (the mark's state).
-      addFor(st, key, text, text.priority, x, y, own, focused && m.state[k] === 0);
+      addFor(st, key, text, text.priority, x, y, own, false);
     }
   }
 
@@ -475,8 +525,6 @@ export interface Pooled {
   mono: boolean;
   line2: string;
   tone: Tone;
-  /** The ramp colour's age, s (NaN for none). */
-  ramp: number;
   priority: number;
   selected: boolean;
   /** Drawn at `DIM`: the selection does not relate to it. */
@@ -512,7 +560,6 @@ export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElem
     mono: false,
     line2: '',
     tone: 'plain',
-    ramp: NaN,
     priority: NaN,
     selected: false,
     dim: false,
@@ -570,12 +617,6 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.tone = text.tone;
     p.l2.className = TONE_CLASS[text.tone];
   }
-  // A stale track's line 2 takes the staleness ramp's colour at its age, as its symbol does.
-  const ramp = text.tone === 'ramp' ? (text.rampS ?? 0) : NaN;
-  if (!Object.is(p.ramp, ramp)) {
-    p.ramp = ramp;
-    p.l2.style.color = Number.isNaN(ramp) ? '' : trackColorInto(st.color, ramp).getStyle();
-  }
   const priority = b.priority[i];
   if (p.priority !== priority) {
     p.priority = priority;
@@ -632,23 +673,36 @@ function show(st: LabelState, p: Pooled, i: number): void {
 }
 
 /**
+ * Whether a label left out counts as a hidden alert: alert priority or more, but an untracked ghost, which the lens bar
+ * counts instead (design §4.5). The one rule for what `dropped` and `data-hidden-high` count.
+ */
+export function countsHidden(priority: number): boolean {
+  return priority >= PRIORITY.alert && priority !== PRIORITY.untracked;
+}
+
+/**
  * Show each placed label in its pooled element and hide the rest, writing only what changed. The
- * host publishes the tier (`data-tier`) and how many labels of alert priority or more found no
- * place this frame (`data-hidden-high`), and each shown label its key (`data-key`), for the tests.
+ * host publishes the tier (`data-tier`) and how many labels that count as hidden alerts found no
+ * place this frame (`data-hidden-high`, `countsHidden`), and each shown label its key (`data-key`), for the tests. How
+ * many untracked ghosts no label shows goes to `st.untrackedHidden`, for the lens bar: no document is touched for it here.
  */
 export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, tier: Tier): void {
   const b = st.b;
   let hiddenHigh = st.dropped;
+  let untrackedShown = 0;
   for (let i = 0; i < pool.length; i++) {
     const p = pool[i];
     if (i < b.count && b.slot[i] >= 0) {
       show(st, p, i);
+      // No other label stands at the untracked ghost's priority (`labels.test.ts`).
+      if (st.base[i] === PRIORITY.untracked) untrackedShown++;
       continue;
     }
     // A dimmed alert that found no place is still an alert out of sight.
-    if (i < b.count && st.base[i] >= PRIORITY.alert) hiddenHigh++;
+    if (i < b.count && countsHidden(st.base[i])) hiddenHigh++;
     hide(p);
   }
+  st.untrackedHidden = st.untracked - untrackedShown;
   if (st.shownTier !== tier) {
     st.shownTier = tier;
     host.dataset.tier = tier;
@@ -776,15 +830,37 @@ function selectionOf(m: Marks, i: number): Selection {
  * drawn under the pointer (`pickUnder`), so a label never takes a click meant for a symbol it covers
  * (an alert's label may cover symbols, `COVER_PRIORITY`); then what a label under the pointer names
  * (`labelTarget`, with the layer's state `st`, null while none is mounted); then the drone or track
- * within `radius` px (`pick`). Null for none: the click clears the selection.
+ * within `radius` px (`pick`). Null for none: the click clears the selection. A lost track's square drawn under the pointer
+ * selects nothing, never a bogus track: the stage asks `alertTarget` first, which opens its entry (C7).
  */
 export function clickTarget(st: LabelState | null, m: Marks, x: number, y: number, radius: number): Selection | null {
   const under = pickUnder(m, x, y);
-  if (under >= 0) return selectionOf(m, under);
+  if (under >= 0) return m.kind[under] === MARK.lost ? null : selectionOf(m, under);
   const named = st ? labelTarget(st, m, x, y) : null;
   if (named) return named;
   const near = pick(m, x, y, radius);
   return near >= 0 ? selectionOf(m, near) : null;
+}
+
+/**
+ * The alert entry a click at (x, y), stage px, opens (C7): a lost track's square drawn under the pointer, or a lost
+ * square's label under it, by its entry's key (`lost:41:500`, the number and the drop's tick the mark carries); null for
+ * anything else, a symbol drawn over the square included (P8). The stage asks this before `clickTarget`, behind its input
+ * gate (a tool that owns the map, today the draw tool, takes the click first).
+ */
+export function alertTarget(st: LabelState | null, m: Marks, x: number, y: number): string | null {
+  const under = pickUnder(m, x, y);
+  if (under >= 0) return m.kind[under] === MARK.lost ? `lost:${m.a[under]}:${m.b[under]}` : null;
+  if (!st) return null;
+  const b = st.b;
+  for (let i = 0; i < b.count; i++) {
+    if (b.slot[i] < 0 || x < b.x[i] || x > b.x[i] + b.w[i] || y < b.y[i] || y > b.y[i] + b.h[i]) continue;
+    if (!isKey(st.keys[i], 'lost')) return null;
+    const number = st.keys[i] - KEY.lost;
+    for (let k = 0; k < m.count; k++) if (m.kind[k] === MARK.lost && m.a[k] === number) return `lost:${number}:${m.b[k]}`;
+    return null;
+  }
+  return null;
 }
 
 /** The per-frame update the canvas calls (`LabelDriver`), registered by `LabelLayer`. */
@@ -888,6 +964,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     document.fonts.addEventListener('loadingdone', remeasure);
     void document.fonts.ready.then(remeasure);
     const st = newLabelState(widths.measure);
+    st.hz = session.tickHz;
     labelHits.st = st;
     // The exercise boundary's label, over the tile's north-west corner (design §4.4 F15).
     const { header, heights } = session.terrain;
@@ -921,6 +998,20 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     let drawnLens: string | null = null;
     let drawnDrone: number | null = null;
     let drawn = '';
+    // The lens bar's `not in picture` count (design §4.5), written when it changes. Its element is Truth's alone
+    // (`StageChrome`), so it is looked up only on a frame filled for Truth, and again only once the one held has left the
+    // page (a lens switch mounts a new one, which shows nothing until written).
+    let countEl: HTMLElement | null = null;
+    const writeCount = () => {
+      if (countEl === null || !countEl.isConnected) {
+        countEl = frameCache.lens === 'truth' && stage ? stage.querySelector<HTMLElement>('[data-untracked-count]') : null;
+        st.shownUntracked = -1;
+        if (countEl === null) return;
+      }
+      if (st.shownUntracked === st.untrackedHidden) return;
+      st.shownUntracked = st.untrackedHidden;
+      countEl.textContent = notInPictureText(st.untrackedHidden);
+    };
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
@@ -932,7 +1023,9 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         // Nothing is placed until the camera rig has framed the stage.
         st.b.count = 0;
         st.dropped = 0;
+        st.untracked = 0;
         writeLabels(st, pool, host, tier);
+        writeCount();
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -949,6 +1042,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       addBoundaryLabel(st, boundary, camera, width, height);
       placeLabels(st, width, height, stageBounds);
       writeLabels(st, pool, host, tier);
+      writeCount();
       owe(labelFrameDue(st.refreshedAt, stage ? chromeAt : now, now), now);
       if (labelCost.updates < labelCost.times.length) labelCost.times[labelCost.updates] = performance.now() - now;
       labelCost.updates++;

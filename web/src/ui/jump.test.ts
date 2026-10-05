@@ -4,6 +4,9 @@ import type { Frame } from '../transport/frame';
 import type { DroneViewResult, SessionInfo, SimEvent, SimTransport } from '../transport/types';
 import { jumpTo } from './jump';
 
+// The camera rig stands outside the unit tests: a jump's fly is a call, checked by its goal.
+vi.mock('../scene/CameraRig', () => ({ flyTo: vi.fn() }));
+
 /*
  * A jump to an event (F34, R13; cold visitor #7) through the store, with a transport that lands each seek at once, as the
  * worker does: its landing frame first, then its answer.
@@ -27,7 +30,7 @@ const id = (origin: number, seq: number) => ({ origin, seq });
 const log: SimEvent[] = [
   { tick: 50, kind: { TrackConfirmed: { track: id(3, 0), number: 39 } } },
   { tick: 400, kind: { Custody: { drone: 12, track: id(3, 0), from: 3, number: 39 } } },
-  { tick: 900, kind: { TrackDropped: { track: id(5, 5), number: 41 } } },
+  { tick: 900, kind: { TrackDropped: { track: id(5, 5), number: 41, last_measured: { e: 1270, n: 645, tick: 600 }, neighbor: null } } },
   { tick: 1400, kind: { Custody: { drone: 2, track: id(8, 1), from: 8, number: 40 } } },
 ];
 
@@ -66,6 +69,12 @@ beforeEach(() => {
     seekTo: null,
     seekSince: null,
     landed: 300,
+    listPanel: 'tracks',
+    listQuery: '',
+    alertFocus: null,
+    alertFocusTakes: true,
+    orderReveal: null,
+    orders: [],
   });
 });
 
@@ -194,4 +203,129 @@ test("under View as an answer for another tick than the jump's is no knowledge o
   useStore.setState({ transport: t, lens: 'view', viewDrone: 12 });
   await jumpTo(400);
   expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 12 });
+});
+
+test('a jump to a drop opens its entry and frames its last position; under View as it does neither (the Lenses constraint)', async () => {
+  const { flyTo } = await import('../scene/CameraRig');
+  useStore.setState({ listPanel: 'tracks', alertFocus: null });
+  await jumpTo(900);
+  // Shown, not focused: the focus stays on the mark or button pressed (F34; the controller's ruling on Task 10 review I-2).
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual(['alerts', 'lost:41:900', false]);
+  expect(flyTo).toHaveBeenLastCalledWith({ kind: 'point', e: 1270, n: 645 });
+  // Truth is an operator lens: the same (Task 10 review R7, concern 3).
+  vi.mocked(flyTo).mockClear();
+  useStore.setState({ lens: 'truth', listPanel: 'tracks', alertFocus: null });
+  await jumpTo(900);
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual(['alerts', 'lost:41:900']);
+  expect(flyTo).toHaveBeenLastCalledWith({ kind: 'point', e: 1270, n: 645 });
+  vi.mocked(flyTo).mockClear();
+  useStore.setState({ lens: 'view', viewDrone: 12, listPanel: 'tracks', alertFocus: null, selection: { kind: 'drone', id: 12 } });
+  await jumpTo(900);
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus, useStore.getState().lens]).toEqual(['tracks', null, 'view']);
+  expect(flyTo).not.toHaveBeenCalled();
+});
+
+test('a jump to an area input opens the Orders panel and keeps it open, and frames the area; under View as it does neither (C16; openPanel)', async () => {
+  const { flyTo } = await import('../scene/CameraRig');
+  vi.mocked(flyTo).mockClear();
+  const polygon = [
+    { e: 400, n: 300 },
+    { e: 900, n: 300 },
+    { e: 900, n: 1100 },
+  ];
+  const input = { AddWatchArea: { name: 'Ridge', priority: 2, polygon } };
+  const area: SimEvent = { tick: 1600, kind: { OperatorInput: input } };
+  // The order this session sent for it, scheduled for 1600, and an older one for another area (C16: its card is shown).
+  const orders = [
+    { id: 4, input: { AddWatchArea: { name: 'Ford', priority: 1, polygon } }, sent: 1000, tick: 1001, refused: null },
+    { id: 5, input, sent: 1500, tick: 1600, refused: null },
+  ];
+  useStore.setState({ events: [...log, area], listPanel: 'tracks', orders });
+  await jumpTo(1600);
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus, useStore.getState().orderReveal]).toEqual(['orders', null, 5]);
+  expect(flyTo).toHaveBeenLastCalledWith({ kind: 'box', e0: 400, n0: 300, e1: 900, n1: 1100 });
+  // Orders already open: a jump opens it, never collapses it (`openPanel`, not the rail's toggle).
+  await jumpTo(1600);
+  expect(useStore.getState().listPanel).toBe('orders');
+  expect(flyTo).toHaveBeenCalledTimes(2);
+  // A handoff opens nothing and flies nothing of the jump's own: R10 flies a selection into sight.
+  vi.mocked(flyTo).mockClear();
+  await jumpTo(400);
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual(['orders', null]);
+  expect(flyTo).not.toHaveBeenCalled();
+  // Under View as: no panel opened, no card shown, no fly.
+  useStore.setState({ lens: 'view', viewDrone: 12, listPanel: 'tracks', selection: { kind: 'drone', id: 12 }, orderReveal: null });
+  await jumpTo(1600);
+  expect([useStore.getState().listPanel, useStore.getState().lens, useStore.getState().orderReveal]).toEqual(['tracks', 'view', null]);
+  expect(flyTo).not.toHaveBeenCalled();
+  // An area input this session sent no order for (another session's, a replay's): Orders opens, no card is asked for.
+  useStore.setState({ lens: 'picture', viewDrone: null, selection: null, listPanel: 'tracks', orders: [] });
+  await jumpTo(1600);
+  expect([useStore.getState().listPanel, useStore.getState().orderReveal]).toEqual(['orders', null]);
+});
+
+test('a jump that a later one takes over opens and flies nothing of its own', async () => {
+  const { flyTo } = await import('../scene/CameraRig');
+  vi.mocked(flyTo).mockClear();
+  const { t } = transport();
+  const land = t.seek.bind(t);
+  let release = () => {};
+  let hold = false;
+  t.seek = (tick: number) => (hold ? new Promise<void>((resolve) => (release = () => resolve(land(tick)))) : land(tick));
+  useStore.setState({ transport: t });
+  // The drop's seek lands only after a jump to the handoff is asked: it opens no entry and frames nothing.
+  hold = true;
+  const first = jumpTo(900);
+  hold = false;
+  await jumpTo(400);
+  release();
+  await first;
+  expect([useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual(['tracks', null]);
+  expect(flyTo).not.toHaveBeenCalled();
+});
+
+test('a selection the operator made while a jump to a loss settled stands: the jump opens, closes and flies nothing over it (M1.5b review m1; Task 10 review I-1)', async () => {
+  const { flyTo } = await import('../scene/CameraRig');
+  vi.mocked(flyTo).mockClear();
+  // The laptop: below 1500 px the card shares the list slot (`cardInSlot`), so opening Alerts would close it.
+  vi.stubGlobal('window', { innerWidth: 1366 });
+  try {
+    const { t } = transport();
+    const land = t.seek.bind(t);
+    let release = () => {};
+    t.seek = (tick: number) => new Promise<void>((resolve) => (release = () => resolve(land(tick))));
+    useStore.setState({ transport: t });
+    const jumped = jumpTo(900);
+    useStore.getState().select({ kind: 'track', origin: 3, seq: 0 });
+    const panel = useStore.getState().listPanel;
+    release();
+    await jumped;
+    expect([useStore.getState().selection, useStore.getState().listPanel, useStore.getState().alertFocus]).toEqual([{ kind: 'track', origin: 3, seq: 0 }, panel, null]);
+    expect(flyTo).not.toHaveBeenCalled();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test("a click on a lane's mark jumps to that lane's mark at its tick: its notice, its selection, its entry (Task 10 review m-3)", async () => {
+  const { flyTo } = await import('../scene/CameraRig');
+  vi.mocked(flyTo).mockClear();
+  // At 1500 the station confirms T050 (9, 9), D4 hands T040 (8, 1) to D6, and it loses T041: three lanes' marks at one tick.
+  const shared: SimEvent[] = [
+    ...log,
+    { tick: 1500, kind: { TrackConfirmed: { track: id(9, 9), number: 50 } } },
+    { tick: 1500, kind: { Custody: { drone: 6, track: id(8, 1), from: 4, number: 40 } } },
+    { tick: 1500, kind: { TrackDropped: { track: id(5, 6), number: 42, last_measured: { e: 300, n: 200, tick: 1200 }, neighbor: null } } },
+  ];
+  useStore.setState({ events: shared });
+  // The Custody lane's mark: the handoff's track, its drones, the handoff named first; no entry opened, nothing flown.
+  await jumpTo(1500, 'custody');
+  expect(useStore.getState().jumpNote).toBe('Jumped to T+02:30 · D4 → D6 · T040 (and 2 more)');
+  expect([useStore.getState().selection, useStore.getState().named?.drones, useStore.getState().alertFocus]).toEqual([{ kind: 'track', origin: 8, seq: 1 }, [6, 4], null]);
+  expect(flyTo).not.toHaveBeenCalled();
+  // No lane (a keyboard jump, its button over the tick's first mark): the confirmation, as before.
+  useStore.setState({ selection: null });
+  await jumpTo(1500);
+  expect(useStore.getState().jumpNote).toBe('Jumped to T+02:30 · T050 confirmed (and 2 more)');
+  expect(useStore.getState().selection).toEqual({ kind: 'track', origin: 9, seq: 9 });
 });

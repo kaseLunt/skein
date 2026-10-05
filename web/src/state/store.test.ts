@@ -1,11 +1,15 @@
-import { beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
+import { alertToastText, watchAlertToasts } from '../ui/AlertToast';
+import { ordersNow } from '../ui/orders';
+import { LAYER_DEFAULTS } from '../ui/layers';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
+import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -17,6 +21,21 @@ const triangle = [
 
 /** A transport whose `send` is `send`; nothing else is called. */
 const transportWith = (send: (input: OperatorInput) => Promise<number>) => ({ send, setRate: () => {} }) as unknown as SimTransport;
+
+/** A transport that answers each `send` with the next of `answers`: the tick it schedules the input for, or the error it refuses it with. */
+const transportScheduling = (answers: (number | Error)[]) => {
+  let next = 0;
+  return transportWith(() => {
+    const answer = answers[next++];
+    return answer instanceof Error ? Promise.reject(answer) : Promise.resolve(answer);
+  });
+};
+
+/** A session as the store's tests need one: the run's length and its rate. */
+const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+
+/** A watch area as the draw tool sends one. */
+const watchInput = () => watchAreaInput('Junction west', triangle, 1);
 
 /** A frame at `tick`; `horizon` is the worker's, where its timeline has simulated to (the tick by default). */
 function frame(tick: number, events: SimEvent[] = [], ticksStepped = 1, preview = false, horizon = tick): Frame {
@@ -50,8 +69,8 @@ describe('the store', () => {
     useStore.setState({ curr: null, prev: null, events: [], selection: null, droneInfo: null, nisSamples: [], nisTick: -1 });
     useStore.setState({ lens: 'picture', viewDrone: null, viewResult: null });
     useStore.setState({ horizon: 0, toast: null, jumpNote: null, keysOpen: false });
-    useStore.setState({ transport: null, session: null, pending: [], drawing: false, viewMode: 'map' });
-    useStore.setState({ landed: null, seekTo: null, seekSince: null });
+    useStore.setState({ transport: null, session: null, pending: [], orders: [], drawing: false, viewMode: 'map' });
+    useStore.setState({ landed: null, seekTo: null, seekSince: null, landedFrame: null, acks: new Map() });
   });
 
   test('plays at 1×, 2×, 4×, 8× and 16× (spec §7.5), 4× by default', () => {
@@ -431,6 +450,127 @@ describe('the store', () => {
     expect(useStore.getState().pending.map((p) => p.tick)).toEqual([1001]);
   });
 
+  test('every input sent is an order: scheduled, refused with its words, and dropped by a branch before its tick (C12)', async () => {
+    useStore.getState().setSession(transportScheduling([501, new Error('invalid operator input: area outside the tile')]), fakeSession());
+    await useStore.getState().sendInput(watchInput());
+    await useStore.getState().sendInput(watchInput());
+    expect(useStore.getState().orders.map((o) => [o.tick, o.refused !== null])).toEqual([
+      [501, false],
+      [null, true],
+    ]);
+    // An order's id is its pending entry's (`pendingSeq + 1`), which no session resets: read relative to the first.
+    const [first, second] = useStore.getState().orders.map((o) => o.id);
+    expect(second).toBe(first + 1);
+    useStore.getState().resetEvents([], 400);
+    expect(useStore.getState().orders.map((o) => o.id)).toEqual([second]);
+  });
+
+  test("an order keeps what it was: the tick shown when sent, the input, and the engine's reason as the engine gave it, worded only when read (C12; the Lenses constraint)", async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(3100, [], 0), 0);
+    const reason = 'invalid operator input: SetTrackPriority.track T2.3 is not in the operator picture; it may have been renamed or dropped';
+    useStore.setState({ transport: transportScheduling([3101, new Error(reason)]), events: [{ tick: 3000, kind: { TrackConfirmed: { track: t(2, 3), number: 39 } } }] });
+    const input = trackPriorityInput(t(2, 3), true);
+    const sent = s.sendInput(watchInput());
+    // Recorded at the send, before the worker answers, beside its pending entry and with its id.
+    expect(useStore.getState().orders).toEqual([{ id: useStore.getState().pending[0].id, input: watchInput(), sent: 3100, tick: null, refused: null }]);
+    await sent;
+    await s.sendInput(input);
+    // The reason unworded: the card words it in the lens it is read in (a refusal made in the picture would read T039 under View as).
+    expect(useStore.getState().orders.map((o) => [o.input, o.sent, o.tick, o.refused])).toEqual([
+      [watchInput(), 3100, 3101, null],
+      [input, 3100, null, reason],
+    ]);
+    // The toast still says it at once, as before (`refusalText`, named as the lens names the track).
+    expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+    // A non-Error reason is kept as its text.
+    useStore.setState({ transport: transportWith(() => Promise.reject('no simulation is loaded')) });
+    await s.sendInput(watchInput());
+    expect(useStore.getState().orders.at(-1)?.refused).toBe('no simulation is loaded');
+    // A new session starts with none, and its first order's id still follows the last: an old answer finds nothing.
+    const last = useStore.getState().orders.at(-1)!.id;
+    let answer: (tick: number) => void = () => {};
+    useStore.setState({ transport: transportWith(() => new Promise<number>((resolve) => (answer = resolve))) });
+    const late = s.sendInput(watchInput());
+    s.setSession(transportScheduling([7]), fakeSession());
+    expect(useStore.getState().orders).toEqual([]);
+    answer(3200);
+    await late;
+    expect(useStore.getState().orders).toEqual([]);
+    await useStore.getState().sendInput(watchInput());
+    expect(useStore.getState().orders.map((o) => [o.id, o.tick])).toEqual([[last + 2, 7]]);
+  });
+
+  test('a branch says how many orders it discards: those scheduled after it, never one refused before it or one not yet scheduled (C12; notes §4.1)', async () => {
+    const s = useStore.getState();
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(300), 100);
+    // Refused at 300, before every branch below.
+    useStore.setState({ transport: transportScheduling([new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 2001, 2501, 1001, 1000]), session: fakeSession() });
+    await s.sendInput(watchInput());
+    s.receiveFrame(frame(3000), 200);
+    for (let i = 0; i < 4; i++) await s.sendInput(watchInput());
+    // One more on its way: the worker branches before it answers.
+    useStore.setState({ transport: transportWith(() => new Promise<number>(() => {})) });
+    void s.sendInput(watchInput());
+    applyBranch([], 1500);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+02:30; the earlier future is discarded, with 2 orders');
+    expect(useStore.getState().orders.map((o) => o.tick)).toEqual([null, 1001, 1000, null]);
+    // One, said as one. An order scheduled for the branch's own tick stays: the branch keeps that tick's events (as pending).
+    applyBranch([], 1000);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    expect([useStore.getState().orders.map((o) => o.tick), useStore.getState().pending.map((p) => p.tick)]).toEqual([
+      [null, 1000, null],
+      [1000, null],
+    ]);
+    applyBranch([], 500);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+00:50; the earlier future is discarded, with 1 order');
+    // None: the notice says nothing of orders.
+    applyBranch([], 400);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+00:40; the earlier future is discarded');
+    expect(useStore.getState().orders.map((o) => o.tick)).toEqual([null, null]);
+  });
+
+  test('a branch discards the refusals sent after it with the rest of that future, and counts them; one refused at the branch stays; with no branch a refusal sent after the tick shown reads AHEAD (Task 9 review m-1)', async () => {
+    const s = useStore.getState();
+    useStore.setState({ session: fakeSession() });
+    s.receiveFrame(frame(0, [], 0), 0);
+    s.receiveFrame(frame(12_000), 100);
+    useStore.setState({ transport: transportScheduling([new Error('the run ends at tick 12000; an input for tick 12001 would never be applied')]) });
+    await s.sendInput(trackPriorityInput(t(1, 1), true));
+    // A seek back to 1,000 branches nothing: the refusal is in the timeline still, after the tick shown.
+    s.receiveFrame(frame(1000, [], 0, false, 12_000), 200);
+    expect(ordersNow(useStore.getState()).cards.map((c) => [c.state, c.ahead])).toEqual([['refused', true]]);
+    // A refusal at 1,000, then an area sent there branches at 1,000 (the worker posts the reset before it answers).
+    useStore.setState({ transport: transportScheduling([new Error('AddWatchArea.polygon needs at least 3 vertices, found 2'), 1001]) });
+    await s.sendInput(watchAreaInput('Line', triangle.slice(0, 2), 2));
+    const branching = s.sendInput(watchInput());
+    applyBranch([], 1000);
+    await branching;
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    // The run-end refusal went with the future it was made in; the one at 1,000 is in the timeline kept.
+    expect(useStore.getState().orders.map((o) => [o.sent, o.refused !== null, o.tick])).toEqual([
+      [1000, true, null],
+      [1000, false, 1001],
+    ]);
+  });
+
+  test('a branch counts an order the station applied in the future it discards: played past, sought back and sent again (Task 9 review M6)', async () => {
+    const s = useStore.getState();
+    useStore.setState({ session: fakeSession() });
+    s.receiveFrame(frame(3100, [], 0), 0);
+    useStore.setState({ transport: transportScheduling([3101]) });
+    await s.sendInput(watchInput());
+    // Applied: its pending entry clears, its order stays.
+    const echoed = JSON.parse(JSON.stringify(watchInput())) as OperatorInput;
+    s.receiveFrame(frame(3101, [{ tick: 3101, kind: { OperatorInput: echoed } }]), 100);
+    expect([useStore.getState().pending, useStore.getState().orders.map((o) => o.tick)]).toEqual([[], [3101]]);
+    s.receiveFrame(frame(1000, [], 0, false, 3101), 200);
+    applyBranch([], 1000);
+    expect(useStore.getState().jumpNote).toBe('Timeline branched at T+01:40; the earlier future is discarded, with 1 order');
+    expect(useStore.getState().orders).toEqual([]);
+  });
+
   test('drawing a watch area switches to the map; a new session drops the drawing and the pending inputs', async () => {
     const s = useStore.getState();
     s.setViewMode('3d');
@@ -527,6 +667,51 @@ describe('the store', () => {
     s.select({ kind: 'drone', id: 6 });
     expect([useStore.getState().droneInfo, useStore.getState().nisSamples]).toEqual([null, []]);
   });
+
+  test('acknowledgments survive seeks; a branch clears those annunciated after it, by the tick each key names; acknowledging twice changes nothing (notes §3.2)', () => {
+    onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
+    const s = useStore.getState();
+    // Each key names the annunciation it acknowledges, and the store keeps that tick for a branch's rule.
+    s.ackAlert('lost:41:400@400');
+    s.ackAlert('custody:39:100@200');
+    expect([...useStore.getState().acks]).toEqual([
+      ['lost:41:400@400', 400],
+      ['custody:39:100@200', 200],
+    ]);
+    const once = useStore.getState().acks;
+    s.ackAlert('lost:41:400@400');
+    expect(useStore.getState().acks).toBe(once);
+    // A seek, its preview and the frame it lands on keep them all: an acknowledgment holds across the seek.
+    void s.seek(100);
+    s.receiveFrame(frame(300, [], 0, true), 1);
+    s.receiveFrame(frame(100, [], 0, false), 2);
+    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400@400', 'custody:39:100@200']);
+    s.resetEvents([], 300);
+    expect([...useStore.getState().acks.keys()]).toEqual(['custody:39:100@200']);
+    // A branch at an annunciation's own tick keeps it, the same event in every future; one that removes none keeps the map
+    // itself, so it draws nothing for it; a new session starts with none (review m-2).
+    const kept = useStore.getState().acks;
+    s.resetEvents([], 200);
+    expect(useStore.getState().acks).toBe(kept);
+    // A branch one tick before it drops it, the only one after the branch (re-review m-5).
+    s.resetEvents([], 199);
+    expect([...useStore.getState().acks.keys()]).toEqual([]);
+    s.ackAlert('custody:39:100@200');
+    s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
+    expect(useStore.getState().acks.size).toBe(0);
+  });
+
+  test('the landed frame is the latest frame that was no preview: a seek’s previews leave it; a new session drops it', () => {
+    onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, events: [], horizon: 0 }));
+    const s = useStore.getState();
+    s.receiveFrame(frame(500, [], 1, false), 1);
+    s.receiveFrame(frame(900, [], 0, true), 2);
+    expect(useStore.getState().landedFrame?.tick).toBe(500);
+    s.receiveFrame(frame(900, [], 0, false), 3);
+    expect(useStore.getState().landedFrame?.tick).toBe(900);
+    s.setSession({ setRate: () => {}, seek: () => Promise.resolve() } as unknown as SimTransport, { durationTicks: 12_000, tickHz: 10 } as SessionInfo, 0);
+    expect(useStore.getState().landedFrame).toBeNull();
+  });
 });
 
 test('the trail layer is kept until a frame brings another; a new session drops it (build notes §2.3)', () => {
@@ -539,6 +724,21 @@ test('the trail layer is kept until a frame brings another; a new session drops 
   expect(useStore.getState().trails?.tick).toBe(110);
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect(useStore.getState().trails).toBeNull();
+});
+
+test("the Layers panel's toggles (C13): toggleLayer flips one layer and leaves the rest; a new session restores the defaults, every layer shown", () => {
+  onTestFinished(() => useStore.setState({ layers: LAYER_DEFAULTS }));
+  const s = useStore.getState();
+  expect(s.layers).toEqual(LAYER_DEFAULTS);
+  s.toggleLayer('roads');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, roads: false });
+  useStore.getState().toggleLayer('links');
+  useStore.getState().toggleLayer('roads');
+  expect(useStore.getState().layers).toEqual({ ...LAYER_DEFAULTS, links: false });
+  // The defaults themselves are never edited: a toggle makes a new record, which draws one frame (`layers` is drawn).
+  expect(LAYER_DEFAULTS.links).toBe(true);
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().layers).toBe(LAYER_DEFAULTS);
 });
 
 test('the list slot opens on Tracks; a new panel or a new session clears its search; a hover is set only when it names another entity (design §4.8; R8)', () => {
@@ -559,6 +759,306 @@ test('the list slot opens on Tracks; a new panel or a new session clears its sea
   expect(useStore.getState().hover).toEqual({ kind: 'drone', id: 2 });
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
+});
+
+test('an entry to focus opens the Alerts panel, a card in the list slot giving way first below 1500 px; the panel clears it, and so does a new session (C7, C16; F3)', () => {
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null, alertFocus: null });
+  });
+  useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: { kind: 'drone', id: 3 }, alertFocus: null });
+  // At the desktop the card docks at the right and stays.
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().alertFocus, useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().selection]).toEqual(['lost:41:400', 'alerts', '', { kind: 'drone', id: 3 }]);
+  // The panel brought it into view and cleared the request: the panel stays.
+  useStore.getState().focusAlert(null);
+  expect([useStore.getState().alertFocus, useStore.getState().listPanel]).toEqual([null, 'alerts']);
+  // Below 1500 px the card stands in the slot, where the panel would be: it gives way, a plain deselect (no focus handed back).
+  vi.stubGlobal('window', { innerWidth: 1366 });
+  useStore.setState({ listPanel: 'tracks' });
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().selection, useStore.getState().returnTo, useStore.getState().listPanel]).toEqual([null, null, 'alerts']);
+  // Clearing the request leaves a selection made since alone.
+  useStore.setState({ selection: { kind: 'drone', id: 3 } });
+  useStore.getState().focusAlert(null);
+  expect(useStore.getState().selection).toEqual({ kind: 'drone', id: 3 });
+  useStore.setState({ alertFocus: 'lost:41:400' });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().alertFocus).toBeNull();
+  // A request whose row never came goes with the panel: another panel, or the slot collapsed, never answers it later
+  // (Task 7 review m-12). Opening Alerts again keeps none.
+  for (const panel of ['tracks', null] as const) {
+    useStore.setState({ listPanel: 'alerts', alertFocus: 'lost:41:400' });
+    useStore.getState().setListPanel(panel);
+    expect(useStore.getState().alertFocus, String(panel)).toBeNull();
+  }
+  useStore.setState({ listPanel: 'tracks', alertFocus: null });
+  useStore.getState().setListPanel('alerts');
+  expect(useStore.getState().alertFocus).toBeNull();
+});
+
+test("a jump's entry or order is shown without taking the focus: focusAlert's take option, and an order card to bring into view that goes with its panel (F34; the controller's ruling on Task 10 review I-2; m-4)", () => {
+  onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '', selection: null, alertFocus: null, alertFocusTakes: true, orderReveal: null }));
+  useStore.setState({ listPanel: 'tracks', selection: null, alertFocus: null, alertFocusTakes: true, orderReveal: null });
+  // A deliberate move into the panel (a lost square clicked, the red toast's Go to) takes the focus; a jump does not.
+  useStore.getState().focusAlert('lost:41:400');
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes, useStore.getState().listPanel]).toEqual(['lost:41:400', true, 'alerts']);
+  useStore.getState().focusAlert('lost:41:400', { take: false });
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual(['lost:41:400', false]);
+  // Answered (or dropped), the next request takes the focus unless it says otherwise.
+  useStore.getState().focusAlert(null);
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, true]);
+  useStore.getState().focusAlert('lost:41:400', { take: false });
+  useStore.getState().setListPanel('tracks');
+  expect([useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, true]);
+  // An order card to bring into view: kept while Orders shows, answered by the panel, dropped by another panel and by a new
+  // session, so a request whose card never came is never answered on a later open.
+  useStore.setState({ listPanel: 'orders' });
+  useStore.getState().revealOrder(5);
+  expect(useStore.getState().orderReveal).toBe(5);
+  useStore.getState().revealOrder(null);
+  expect([useStore.getState().orderReveal, useStore.getState().listPanel]).toEqual([null, 'orders']);
+  useStore.getState().revealOrder(5);
+  useStore.getState().setListPanel('alerts');
+  expect(useStore.getState().orderReveal).toBeNull();
+  useStore.setState({ listPanel: 'orders', orderReveal: 6, alertFocus: 'lost:41:400', alertFocusTakes: false });
+  useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect([useStore.getState().orderReveal, useStore.getState().alertFocus, useStore.getState().alertFocusTakes]).toEqual([null, null, true]);
+});
+
+test("a new Attention entry's polite note: each shown counts, it clears, and a switch of lens or a new session drops it, whose words name tracks as the lens left did (Task 7 review m-9; the Lenses constraint)", () => {
+  onTestFinished(() => useStore.setState({ attentionNote: null, lens: 'picture', viewDrone: null, selection: null }));
+  const s = useStore.getState();
+  const seq = s.attentionNoteSeq;
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  expect([useStore.getState().attentionNote, useStore.getState().attentionNoteSeq]).toEqual(['Needs attention: T006, unheld for 0:10', seq + 2]);
+  s.showAttentionNote(null);
+  expect(useStore.getState().attentionNote).toBeNull();
+  s.showAttentionNote('Needs attention: T006, unheld for 0:10');
+  useStore.setState({ selection: { kind: 'drone', id: 4 } });
+  s.setLens('view');
+  expect(useStore.getState().attentionNote).toBeNull();
+  s.showAttentionNote('Needs attention: D4·#2, unheld for 0:10');
+  s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+  expect(useStore.getState().attentionNote).toBeNull();
+});
+
+/** A frame at `tick` as the worker sends one: a seek's preview, or not; stepped `ticksStepped` ticks (0 for a seek's frame). */
+const frameAt = (tick: number, { preview, ticksStepped = 1 }: { preview: boolean; ticksStepped?: number }) => frame(tick, [], ticksStepped, preview);
+
+/** A red toast's entry for loss `num` at tick 400, at the origin (its words and Go to read no more). */
+const lostEntry = (num: number) => ({ ackKey: `lost:${num}:400@400`, key: `lost:${num}:400`, number: num, track: { origin: 1, seq: num }, e: 0, n: 0 });
+
+/** The real event logs `tools/fixtures/alert-logs.mjs` writes from the engine (Task 1 review's cases for Task 8). */
+const LOGS = JSON.parse(readFileSync(new URL('../ui/fixtures/alert-logs.json', import.meta.url), 'utf8')) as { lost: { events: SimEvent[] }; duplicates: { seed: number; events: SimEvent[] }[] };
+
+describe('the red toast (design §4.9; notes §3.2; M1.5c Task 8)', () => {
+  beforeEach(() => useStore.setState({ alertToast: null, acks: new Map(), session: null, events: [], curr: null, prev: null, lens: 'picture', viewDrone: null, selection: null }));
+  afterEach(() => useStore.setState({ alertToast: null, acks: new Map(), session: null, events: [], curr: null }));
+
+  test('acknowledging a toast entry drops it from the red toast, which closes when none is left (notes §3.2; D7)', () => {
+    useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
+    const seq = useStore.getState().alertToast!.seq;
+    useStore.getState().ackAlert('lost:41:400@400');
+    // The rest stays, its count kept: the live region says nothing new.
+    expect([useStore.getState().alertToast?.entries.map((x) => x.number), useStore.getState().alertToast?.seq]).toEqual([[42], seq]);
+    // An acknowledgment of anything else leaves the toast itself, so it draws nothing for it.
+    const shown = useStore.getState().alertToast;
+    useStore.getState().ackAlert('stale:10:2545@2545');
+    expect(useStore.getState().alertToast).toBe(shown);
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().alertToast).toBeNull();
+    expect([...useStore.getState().acks.keys()]).toEqual(['lost:41:400@400', 'stale:10:2545@2545', 'lost:42:400@400']);
+  });
+
+  test('its words name each loss as the lens names a track: by station number, and under View as by identity alone (the Lenses constraint)', () => {
+    expect(alertToastText([lostEntry(41)], false)).toBe('Track lost: T041');
+    expect(alertToastText([lostEntry(41), lostEntry(42)], false)).toBe('Tracks lost: T041, T042');
+    expect(alertToastText([lostEntry(41), lostEntry(42)], true)).toBe('Tracks lost: D1·#41, D1·#42');
+  });
+
+  test('each toast raised counts, so the same words raised again are announced again; a lens switch leaves it up, a new session drops it (the Lenses constraint)', () => {
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    const first = useStore.getState().alertToast!.seq;
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    expect(useStore.getState().alertToast!.seq).toBe(first + 1);
+    // Counted across a close too, never from 1 again: each raise is new to the live region (Task 8 review m-2).
+    useStore.getState().showAlertToast(null);
+    useStore.getState().showAlertToast({ entries: [lostEntry(41)], onset: 400 });
+    expect(useStore.getState().alertToast!.seq).toBe(first + 2);
+    // An alarm is annunciated in every view: View as keeps it (its words follow the lens), as the operator's lenses do.
+    useStore.setState({ selection: { kind: 'drone', id: 4 } });
+    useStore.getState().setLens('view');
+    useStore.getState().setLens('truth');
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:400']);
+    useStore.getState().setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
+    expect(useStore.getState().alertToast).toBeNull();
+  });
+
+  test("the red toast rises only for a frame that stepped across a loss: never for a seek's preview or its landing (Review Focus 1)", () => {
+    const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }), alertToast: null });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    // Each guard alone: a seek's landing (no ticks stepped), then a preview that stepped, each from before the loss to past it.
+    useStore.setState({ curr: frameAt(530, { preview: false, ticksStepped: 0 }) });
+    expect(useStore.getState().alertToast).toBeNull();
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+    useStore.setState({ curr: frameAt(520, { preview: true, ticksStepped: 70 }) });
+    expect(useStore.getState().alertToast).toBeNull();
+    // Back before it, then playing across it: one toast, naming the loss, its entry what the toast reads and no more.
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: 'lost:41:500@500', key: 'lost:41:500', number: 41, track: { origin: 9, seq: 9 }, e: 1270, n: 645 }]);
+    expect(useStore.getState().alertToast?.onset).toBe(500);
+    // Playing on past it raises nothing more; a frame on its own tick is no crossing.
+    const shown = useStore.getState().alertToast;
+    useStore.setState({ curr: frameAt(520, { preview: false, ticksStepped: 10 }) });
+    expect(useStore.getState().alertToast).toBe(shown);
+  });
+
+  test('losses within 5 s of the toast’s first share it; a later one raises its own (notes §3.2)', () => {
+    const drop = (tick: number, number: number): SimEvent => ({ tick, kind: { TrackDropped: { track: { origin: 9, seq: number }, number, last_measured: { e: 0, n: 0, tick: tick - 300 }, neighbor: null } } });
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop(500, 41), drop(550, 42), drop(551, 43), drop(700, 44)], curr: frameAt(450, { preview: false }) });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    const keys = () => useStore.getState().alertToast?.entries.map((x) => x.number);
+    useStore.setState({ curr: frameAt(510, { preview: false }) });
+    const seq = useStore.getState().alertToast!.seq;
+    // 5 s on: the first's toast, grown, and announced anew.
+    useStore.setState({ curr: frameAt(550, { preview: false }) });
+    expect([keys(), useStore.getState().alertToast?.onset, useStore.getState().alertToast?.seq]).toEqual([[41, 42], 500, seq + 1]);
+    // 5.1 s on: a toast of its own.
+    useStore.setState({ curr: frameAt(560, { preview: false }) });
+    expect([keys(), useStore.getState().alertToast?.onset]).toEqual([[43], 551]);
+    // Two crossed in one frame share it, the first's onset its own.
+    useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }), alertToast: null });
+    useStore.setState({ curr: frameAt(560, { preview: false, ticksStepped: 110 }) });
+    expect([keys(), useStore.getState().alertToast?.onset]).toEqual([[41, 42, 43], 500]);
+  });
+
+  test("the real cases: playing across Cut Off seed 1's T006 raises its toast at the last measured position; across a likely duplicate, none (Task 1 review)", () => {
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: LOGS.lost.events, curr: frameAt(3290, { preview: false }) });
+    const stop = watchAlertToasts();
+    onTestFinished(stop);
+    useStore.setState({ curr: frameAt(3300, { preview: false, ticksStepped: 10 }) });
+    expect(useStore.getState().alertToast?.entries).toEqual([{ ackKey: 'lost:6:3299@3299', key: 'lost:6:3299', number: 6, track: { origin: 1, seq: 13 }, e: 5497.531071929168, n: 3964.123921696716 }]);
+    for (const d of LOGS.duplicates) {
+      const at = d.events.at(-1)!.tick;
+      useStore.setState({ alertToast: null, events: d.events, curr: frameAt(at - 10, { preview: false, ticksStepped: 0 }) });
+      useStore.setState({ curr: frameAt(at + 10, { preview: false, ticksStepped: 20 }) });
+      expect([d.seed, useStore.getState().alertToast]).toEqual([d.seed, null]);
+    }
+  });
+
+  /** One loss at 500 (T041), the watcher on, the frame at 450: the replay cases' start (Task 8 review I-1, m-1). */
+  const replayFrom450 = () => {
+    const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }) });
+    onTestFinished(watchAlertToasts());
+    /** A seek back to 450 (a landing), then playing across the loss to 510. */
+    return () => {
+      useStore.setState({ curr: frameAt(450, { preview: false, ticksStepped: 0 }) });
+      useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    };
+  };
+
+  test('playing again across a loss already acknowledged raises no red toast: an acknowledgment survives seeks, and an acknowledged alarm is never annunciated again (Task 8 review I-1; ISA-18.2)', () => {
+    const replay = replayFrom450();
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+    useStore.getState().ackAlert('lost:41:500@500');
+    expect(useStore.getState().alertToast).toBeNull();
+    replay();
+    expect(useStore.getState().alertToast, 'a toast for an acknowledged loss').toBeNull();
+    // Not vacuous: without the acknowledgment the same replay raises it.
+    useStore.setState({ acks: new Map() });
+    replay();
+    expect(useStore.getState().alertToast?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+  });
+
+  test('an entry acknowledged already still leaves the toast on its Acknowledge, which closes it; the acknowledgments stay as they were (Task 8 review I-1)', () => {
+    useStore.getState().ackAlert('lost:41:400@400');
+    const acks = useStore.getState().acks;
+    useStore.getState().showAlertToast({ entries: [lostEntry(41), lostEntry(42)], onset: 400 });
+    // What the toast's Acknowledge does: each entry, the one held already among them.
+    useStore.getState().ackAlert('lost:41:400@400');
+    expect([useStore.getState().alertToast?.entries.map((x) => x.number), useStore.getState().acks]).toEqual([[42], acks]);
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().alertToast).toBeNull();
+    // A key held already and on no toast changes nothing: the same map, nothing drawn.
+    const held = useStore.getState().acks;
+    useStore.getState().ackAlert('lost:42:400@400');
+    expect(useStore.getState().acks).toBe(held);
+  });
+
+  test('playing again across a loss while its toast is still up names it once, not twice, and raises nothing new (Task 8 review m-1)', () => {
+    const replay = replayFrom450();
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+    const shown = useStore.getState().alertToast;
+    replay();
+    expect(useStore.getState().alertToast).toBe(shown);
+    expect(shown?.entries.map((x) => x.key)).toEqual(['lost:41:500']);
+  });
+
+  test('a frame landing on a loss’s own tick, then a step on, raises one toast, once (Task 8 review P4)', () => {
+    replayFrom450();
+    useStore.setState({ curr: frameAt(500, { preview: false, ticksStepped: 50 }) });
+    const seq = useStore.getState().alertToast?.seq;
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 10 }) });
+    expect([seq !== undefined, useStore.getState().alertToast?.seq, useStore.getState().alertToast?.entries.length]).toEqual([true, seq, 1]);
+  });
+
+  test('a branch takes from the red toast the losses after it, by the acknowledgments’ rule: its Acknowledge stores nothing past the branch, and the same loss in the new future arrives unacknowledged (final review m-1; notes §3.2)', () => {
+    onTestFinished(() => useStore.setState({ horizon: 0, jumpNote: null }));
+    const drop: SimEvent = { tick: 2604, kind: { TrackDropped: { track: { origin: 9, seq: 4 }, number: 4, last_measured: { e: 1270, n: 645, tick: 2400 }, neighbor: null } } };
+    useStore.setState({ session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], horizon: 3000, curr: frameAt(2590, { preview: false }) });
+    onTestFinished(watchAlertToasts());
+    useStore.setState({ curr: frameAt(2610, { preview: false, ticksStepped: 20 }) });
+    const shown = useStore.getState().alertToast;
+    expect(shown?.entries.map((x) => x.ackKey)).toEqual(['lost:4:2604@2604']);
+    // A branch at the loss's own tick keeps it, the same event in every future (as one past it does: an input sent as the
+    // run plays branches at the tick shown): the toast stays itself, drawing nothing.
+    applyBranch([drop], 2604);
+    expect(useStore.getState().alertToast).toBe(shown);
+    // Sought back within its 8 s, an input sent there: the worker branches at 2,000, before the loss.
+    useStore.setState({ curr: frameAt(2000, { preview: false, ticksStepped: 0 }) });
+    applyBranch([], 2000);
+    // What the toast's Acknowledge does (`AlertToast`), on whatever toast is up: nothing, since the branch took its loss.
+    for (const x of useStore.getState().alertToast?.entries ?? []) useStore.getState().ackAlert(x.ackKey);
+    expect([useStore.getState().alertToast, [...useStore.getState().acks]]).toEqual([null, []]);
+    // The new future loses the same number at the same tick, under the old key: played across, it raises its own toast.
+    useStore.setState({ events: [drop] });
+    useStore.setState({ curr: frameAt(2610, { preview: false, ticksStepped: 610 }) });
+    expect([useStore.getState().alertToast?.entries.map((x) => x.ackKey), useStore.getState().acks.has('lost:4:2604@2604')]).toEqual([['lost:4:2604@2604'], false]);
+  });
+});
+
+/*
+ * A tripwire on zustand's own behavior, which a store subscriber must not assume away (Task 8 review m-5): a `set` made
+ * inside a listener (the red toast's watcher raising a toast as a frame arrives) reaches the listeners after it twice,
+ * first nested, with the frame already in their previous state, then in the outer loop, with the newest state against
+ * the outer set's previous one. So a listener after the watcher that diffs `alertToast` against its `prev` sees the raise
+ * twice; one that diffs `curr` sees the frame once. A subscriber that acts on such a change must compare with the state
+ * it last saw, as the smoke test's toast recorder does, or be idempotent, as the toast's focus hand-back is.
+ */
+test('a set made inside a store listener reaches later listeners twice, the second time against the outer previous state (zustand; Task 8 review m-5)', () => {
+  const drop: SimEvent = { tick: 500, kind: { TrackDropped: { track: { origin: 9, seq: 9 }, number: 41, last_measured: { e: 1270, n: 645, tick: 200 }, neighbor: null } } };
+  useStore.setState({ alertToast: null, acks: new Map(), session: { tickHz: 10, durationTicks: 12_000 } as SessionInfo, events: [drop], curr: frameAt(450, { preview: false }) });
+  const seen: Record<'before' | 'after', string[]> = { before: [], after: [] };
+  const note = (who: 'before' | 'after') => (s: SkeinState, p: SkeinState) => {
+    if (s.curr !== p.curr) seen[who].push(`curr ${p.curr?.tick}->${s.curr?.tick}`);
+    if (s.alertToast !== p.alertToast) seen[who].push(`toast ${p.alertToast === null ? 'none' : 'up'}->${s.alertToast === null ? 'none' : 'up'}`);
+  };
+  const offs = [useStore.subscribe(note('before')), watchAlertToasts(), useStore.subscribe(note('after'))];
+  try {
+    useStore.setState({ curr: frameAt(510, { preview: false, ticksStepped: 60 }) });
+  } finally {
+    for (const off of offs) off();
+    useStore.setState({ alertToast: null, session: null, events: [], curr: null });
+  }
+  expect(seen).toEqual({ before: ['curr 450->510', 'toast none->up'], after: ['toast none->up', 'curr 450->510', 'toast none->up'] });
 });
 
 test("Show factors is closed at first, and stays as the operator left it from one drone's card to the next (design §5; R14)", () => {
@@ -675,4 +1175,33 @@ test('a switch of lens clears a toast made in the lens left, and a refusal that 
   useStore.setState({ transport: transportWith(() => Promise.reject(new Error(reason))) });
   await useStore.getState().sendInput(trackPriorityInput({ origin: 2, seq: 3 }, true));
   expect(useStore.getState().toast).toBe('High priority refused: T039 is not in the operator picture; it may have been renamed or dropped');
+});
+
+test('the session keeps the epoch it started with; seeks and branches never move it (C11)', () => {
+  onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, seekTo: null, seekSince: null, events: [], horizon: 0 }));
+  // As the other session tests build them, with the seek this one sends answered at once.
+  const fakeTransport = () => ({ setRate: () => {}, seek: () => Promise.resolve() }) as unknown as SimTransport;
+  const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
+  void useStore.getState().seek(500);
+  useStore.getState().resetEvents([], 400);
+  expect(useStore.getState().epochMs).toBe(1_790_000_000_000);
+  // A new session starts its own: by default the moment it starts, never the last session's.
+  const before = Date.now();
+  useStore.getState().setSession(fakeTransport(), fakeSession());
+  expect(useStore.getState().epochMs).toBeGreaterThanOrEqual(before);
+  expect(useStore.getState().epochMs).toBeLessThanOrEqual(Date.now());
+});
+
+test('a URL epoch refused is a fact of the session, kept for the DTG’s tooltip through seeks and branches; a new session starts without it (Task 5 review m-1)', () => {
+  onTestFinished(() => useStore.setState({ transport: null, session: null, epochMs: 0, epochIgnored: false, seekTo: null, seekSince: null, events: [], horizon: 0 }));
+  const fakeTransport = () => ({ setRate: () => {}, seek: () => Promise.resolve() }) as unknown as SimTransport;
+  const fakeSession = () => ({ durationTicks: 12_000, tickHz: 10 }) as SessionInfo;
+  expect(useStore.getInitialState().epochIgnored).toBe(false);
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000, true);
+  void useStore.getState().seek(500);
+  useStore.getState().resetEvents([], 400);
+  expect([useStore.getState().epochMs, useStore.getState().epochIgnored]).toEqual([1_790_000_000_000, true]);
+  useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
+  expect(useStore.getState().epochIgnored).toBe(false);
 });

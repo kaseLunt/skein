@@ -2,7 +2,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, TILT_3D, distanceForMpp } from './cameraMath';
 import { MIN_MPP } from './controls';
-import { LIMIT_MARGIN, MID_TIER_MPP, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, scaleAt, screenOffset, stageTarget } from './flight';
+import { LIMIT_MARGIN, MID_TIER_MPP, aimAt, boxOf, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, scaleAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -186,4 +186,10 @@ describe("a fly's last scale and 3D distance (review C-1 (a); m-3)", () => {
     expect(d).toBe(far * (1 - LIMIT_MARGIN));
     expect(d).toBeLessThan(far);
   });
+});
+
+test("a polygon's box is the one goal an area's row, its order card and a jump to its input fly to (D5)", () => {
+  expect(boxOf([{ e: 100, n: 100 }, { e: 300, n: 100 }, { e: 300, n: 400 }])).toEqual({ kind: 'box', e0: 100, n0: 100, e1: 300, n1: 400 });
+  // Its bounds whatever the order of the vertices, west and south below east and north.
+  expect(boxOf([{ e: 900, n: -20 }, { e: -50, n: 700 }, { e: 400, n: 10 }, { e: 120, n: 250 }])).toEqual({ kind: 'box', e0: -50, n0: -20, e1: 900, n1: 700 });
 });

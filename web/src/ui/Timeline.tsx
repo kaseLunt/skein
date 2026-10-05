@@ -2,13 +2,13 @@ import { type CSSProperties, useEffect } from 'react';
 import { NOTICE_MS, RATES, timelineTick, useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
 import { CursorReadout } from './CursorReadout';
-import { EventStrip } from './EventStrip';
+import { EventStrip, useLanes } from './EventStrip';
 import { formatClock, formatSpan } from './format';
 import { NextIcon, PauseIcon, PlayIcon, PrevIcon } from './icons';
 import { jumpTo } from './jump';
 import { useCompact } from './layout';
 import { CLOCK_HZ } from './rates';
-import { THUMB_PX, nextEvent, noNextEvent, prevEvent } from './timelineMath';
+import { THUMB_PX, nextEvent, noNextEvent, prevEvent, stripHeightPx } from './timelineMath';
 import { shallowEqual, useSampled } from './useSampled';
 
 /**
@@ -72,15 +72,19 @@ interface Sampled {
  * menu below 1500 px, and at its right the cursor readout (`CursorReadout`). The clock and the slider show the HUD's one
  * clock (`useClockTick`), and the event buttons are sampled at the same rate. A drag of the slider seeks, and the clock
  * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
- * until the seek lands. The slider reads out as that time (C15). An event button with no event to go to is
- * `aria-disabled`, not disabled: a jump to the last event keeps the focus on the button pressed, never dropping it to the
- * page (F34). Pressed so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
+ * until the seek lands. The slider reads out as that time (C15). A jump keeps the focus on the button pressed (F34): what
+ * it lands on, a loss's entry or an area's order card included, is shown and marked, never focused, so the next Enter
+ * presses the same button and Space still plays (the controller's ruling on Task 10 review I-2). An event button with no
+ * event to go to is `aria-disabled`, not disabled, so a jump to the last event never drops the focus to the page. Pressed
+ * so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
  */
 export function Timeline() {
   const session = useStore((s) => s.session);
   const playing = useStore((s) => s.playing);
   const rate = useStore((s) => s.rate);
   const compact = useCompact();
+  // The event strip's lanes (F32, C10): its height, `--lanes-h`, places the slider, the head's mark and the notice line.
+  const lanes = useLanes();
   // A seek's target while it settles, not the snapshot it shows first (`timelineTick`).
   const tick = useClockTick();
   // In replay, the head the slider marks: the clock's time state, from the sample the thumb and the clocks read, so the
@@ -98,9 +102,9 @@ export function Timeline() {
   );
   if (!session) return null;
   const { play, pause, setRate, seek } = useStore.getState();
-  // The thumb's width, and the played part of the track up to the thumb's centre, for the CSS.
+  // The thumb's width and the strip's height, and the played part of the track up to the thumb's centre, for the CSS.
   const f = Math.min(1, tick / session.durationTicks);
-  const scrub = { '--thumb': `${THUMB_PX}px` } as CSSProperties;
+  const scrub = { '--thumb': `${THUMB_PX}px`, '--lanes-h': `${stripHeightPx(lanes)}px` } as CSSProperties;
   const played = { '--played': `calc(var(--thumb) / 2 + (100% - var(--thumb)) * ${f.toFixed(4)})` } as CSSProperties;
   return (
     <footer className="timeline" data-testid="timeline">

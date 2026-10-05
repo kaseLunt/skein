@@ -1,28 +1,29 @@
 import { describe, expect, test } from 'vitest';
 import * as THREE from 'three';
-import { over, parseHex } from '../ui/contrast';
-import { COLORS, DIM, FRESH_S, STALE_S, dimInto, premixed, staleness, trackColorInto } from './palette';
+import { over, parseHex, toHex } from '../ui/contrast';
+import { trackInk } from '../ui/SymbolGlyph';
+import { COLORS, DIM, dimInto, premixed, trackColorInto } from './palette';
 
-describe('staleness ramp', () => {
-  test('is flat while fresh, linear to 30 s and then full', () => {
-    expect(staleness(0)).toBe(0);
-    expect(staleness(FRESH_S)).toBe(0);
-    expect(staleness((FRESH_S + STALE_S) / 2)).toBeCloseTo(0.5, 12);
-    expect(staleness(STALE_S)).toBe(1);
-    expect(staleness(1000)).toBe(1);
+describe('track age: two levels at constant hue (OD22)', () => {
+  test('the stale ink is the fresh yellow at 48 % of its luminance in linear light: the same chromaticity', () => {
+    const lin = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
+    const enc = (v: number) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055);
+    const f = parseHex(COLORS.trackFresh);
+    const s = (c: number) => enc(lin(c) * 0.48);
+    expect(toHex({ r: s(f.r), g: s(f.g), b: s(f.b) })).toBe(COLORS.trackStale);
+    expect(COLORS.trackStale).toBe('#a78d31');
+    expect(COLORS.trackStale).not.toBe(COLORS.attention);
   });
 
-  test('fresh tracks are the unknown yellow and stale ones turn amber, never fading out', () => {
+  test('a track is drawn in one of the two inks, by `isStale`, never between', () => {
     const c = new THREE.Color();
-    expect(trackColorInto(c, 4.9).equals(new THREE.Color(COLORS.trackFresh))).toBe(true);
-    expect(trackColorInto(c, STALE_S).equals(new THREE.Color(COLORS.trackStale))).toBe(true);
-    // Brightness falls monotonically along the ramp, from yellow to amber.
-    const lum = (age: number) => {
-      const x = trackColorInto(new THREE.Color(), age);
-      return x.r + x.g + x.b;
-    };
-    expect(lum(10)).toBeLessThan(lum(5));
-    expect(lum(29)).toBeLessThan(lum(10));
+    expect(trackColorInto(c, Math.fround(9.9)).equals(new THREE.Color(COLORS.trackFresh))).toBe(true);
+    expect(trackColorInto(c, 10).equals(new THREE.Color(COLORS.trackStale))).toBe(true);
+    expect(trackColorInto(c, 25).equals(new THREE.Color(COLORS.trackStale))).toBe(true);
+  });
+
+  test("one change reaches every reader of the ink: the rows' and cards' glyphs (`trackInk`) and the trails (`trackColorInto`) take the same two (M1.5b final review's carry)", () => {
+    expect([trackInk(Math.fround(9.9)), trackInk(10), trackInk(25)]).toEqual([COLORS.trackFresh, COLORS.trackStale, COLORS.trackStale]);
   });
 });
 
