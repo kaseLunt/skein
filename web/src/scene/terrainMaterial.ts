@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { RING_FADE_M } from './contextRing';
+import { IMAGERY_GLSL } from './imagery';
 import { LINE_PX } from './lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from './palette';
 import { CELL_UV_GLSL } from './searchGrid';
@@ -30,7 +31,8 @@ const glslFloat = (px: number) => (Number.isInteger(px) ? px.toFixed(1) : String
  * every symbol in luminance. Under the View-as lens (`uCoverageOn`), `uCoverage` (one byte of
  * freshness per search cell, `uGrid` cells of `uCellM` m, set from the engine's resolved grid)
  * washes each cell toward white by how recently the viewed drone knows it was observed: luminance
- * only, as a track's age is (OD22), so color keeps to meaning.
+ * only, as a track's age is (OD22), so color keeps to meaning. With the Imagery basemap the shade is the drape's luma
+ * through its tone (`IMAGERY_GLSL`), in the same range: relief through light, never hue.
  */
 export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
   return new THREE.ShaderMaterial({
@@ -48,6 +50,12 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       uCellM: { value: 1 },
       uWash: { value: new THREE.Color(COLORS.selection) },
       uWashAlpha: { value: COVERAGE_WASH },
+      // The Imagery drape (`Terrain` sets them from the store's loaded drape); off, and unread, until it lands.
+      uImagery: { value: [null, null, null, null] as (THREE.Texture | null)[] },
+      uImageryOn: { value: 0 },
+      uTone: { value: new THREE.Vector3(0, 255, 1) },
+      uImageryOrigin: { value: new THREE.Vector2(0, 0) },
+      uImageryHalf: { value: 1 },
     },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
@@ -76,8 +84,9 @@ export function terrainMaterial(interval = 50): THREE.ShaderMaterial {
       varying float vHeight;
       varying vec2 vGround;
       ${CELL_UV_GLSL}
+      ${IMAGERY_GLSL}
       void main() {
-        float shade = clamp(dot(normalize(vNormal), uLight), 0.0, 1.0);
+        float shade = uImageryOn > 0.5 ? imageryShade(vGround) : clamp(dot(normalize(vNormal), uLight), 0.0, 1.0);
         vec3 color = mix(uBase, uLit, shade);
         if (uCoverageOn > 0.5) {
           float fresh = texture2D(uCoverage, cellUv(vGround, uGrid, uCellM)).r;

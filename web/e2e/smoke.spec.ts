@@ -2,6 +2,7 @@ import { type BrowserContext, type Locator, type Page, expect, test } from '@pla
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
+import { IMAGERY_CAPTION } from '../src/scene/imagery';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
@@ -109,6 +110,10 @@ interface TestStore {
     toggleFootprint(): void;
     /** The Layers panel's toggles (M1.5c Task 13; C13): what each layer that may hide shows. */
     layers: Record<'contours' | 'roads' | 'context' | 'trails' | 'links' | 'errorLines', boolean>;
+    /** The basemap asked for, its loaded drape, and the switch (M1.5d Task 3; design §4.4 F14). */
+    basemap: 'relief' | 'imagery';
+    imagery: object | null;
+    setBasemap(b: 'relief' | 'imagery'): void;
     /** The acknowledged annunciations, each `ackKey` with the tick it names (M1.5c Task 6). */
     acks: Map<string, number>;
     ackAlert(key: string): void;
@@ -194,7 +199,7 @@ async function atFiveTen(page: Page, width = 1600, height = 900): Promise<void> 
   await framesSettled(page);
 }
 
-/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13). */
+/** What the scene drew last (`scene/sceneStats.ts`): the six layers the Layers panel toggles among it (M1.5c Task 13), and the basemap. */
 interface TestSceneStats {
   trailSegments: number;
   drSegments: number;
@@ -208,6 +213,8 @@ interface TestSceneStats {
   contextShown: number;
   contourAlpha: number;
   errorLineSegments: number;
+  /** 1 while the terrain draws the Imagery drape, else 0 (M1.5d Task 3). */
+  imageryOn: number;
 }
 
 declare global {
@@ -1169,7 +1176,7 @@ test('the panel explains a selected custodian and inspects the track it holds', 
   expect(errors).toEqual([]);
 });
 
-test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone and toggles a layer with one frame (F31)", async ({ page }) => {
+test("the three lenses: picture, truth with ghosts, and one drone's own knowledge; Layers, the legend, shows the Truth group in Truth alone, toggles a layer with one frame and switches the basemap (F31; M1.5d Task 3)", async ({ page }) => {
   // About 24.7 s here at its slowest (M1.5c Task 13 and its fix round, which added the Layers checks: `L` in Picture and
   // Truth, each of the six toggles off and on, three focus checks, and under View as the footprint's checkbox and the
   // page-wide read, twice): 24.4, 24.1 and 24.7 s over three runs on one worker at ~90 % CPU from other sessions. It seeks
@@ -1179,8 +1186,11 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
   // so 40.3 s × 5.5 × 1.6 = 355 s. Its fix round reads the count's accounting twice, each after the frames settle (about
   // 3 s more): 46 s (est.), the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8 and
-  // 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run.
-  test.setTimeout(onCi(ciTimeout(46_000)));
+  // 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
+  // Task 3 adds the Basemap control's pass (a load of the drape, two switches): 46.7, 48.2 and 48.3 s with it before that
+  // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s (est.), 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
+  // the fix round (163.5–175.6 s) came while a paused seek to 3,100 took 93–138 s on its base build too, and are no basis.
+  test.setTimeout(onCi(ciTimeout(51_300)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -1302,6 +1312,21 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
     await box.check();
     await expect.poll(drawn, { timeout: 20_000, message: `${stat} on again` }).toBeGreaterThan(0);
   }
+  // The Basemap row's control (M1.5d Task 3; design §4.11), proved by what the terrain drew, as the toggles are: Imagery
+  // loads the drape and the shader draws it, Relief returns with its contours; each button pressed as the map is asked to
+  // show, the row's caption saying what Imagery is, then its date once loaded (E4).
+  const basemaps = layers.getByRole('group', { name: 'Basemap' });
+  const [relief, imagery] = [basemaps.getByRole('button', { name: 'Relief', exact: true }), basemaps.getByRole('button', { name: 'Imagery', exact: true })];
+  const imageryOn = () => page.evaluate(() => window.__skeinSceneStats.imageryOn);
+  await expect(relief).toHaveAttribute('aria-pressed', 'true');
+  await expect(basemaps).toHaveAccessibleDescription(IMAGERY_CAPTION);
+  await imagery.click();
+  await expect.poll(imageryOn, { timeout: 20_000 }).toBe(1);
+  await expect(imagery).toHaveAttribute('aria-pressed', 'true');
+  await expect(layers.locator('[data-row="basemap"] .layer-caption')).toHaveText('Imagery: USDA NAIP, 12 June 2022, gray at 2.5 m');
+  await relief.click();
+  await expect.poll(imageryOn, { timeout: 20_000 }).toBe(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().layers.contours)).toBe(true);
   await framesSettled(page);
   // The focus never falls to the page (design §10.1): a checkbox the lens takes away (Truth's error lines) hands it to the
   // panel's heading, and `L` pressed in the panel hands it to the panel's rail button as the slot collapses.
@@ -4221,14 +4246,26 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });
 
-test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5)', async ({ page }) => {
+test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, and the next B loads it (design §4.4 F14; Review Focus 1)', async ({ page }) => {
   // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
   // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
-  // in software run ~5.5× slower on CI, so 16.9 s × 5.5 × 1.6 = 149 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(16_900 * 5.5 * 1.6))));
+  // in software run ~5.5× slower on CI. M1.5d Task 3 adds the Imagery passes (a held and failed load, a second load of
+  // the four tiles, three settled waits): 17.8, 19.7 and 17.1 s in three runs on one worker on a loaded machine (another
+  // lane's suites alongside), so 19.7 s × 5.5 × 1.6 = 174 s.
+  test.setTimeout(onCi(ciTimeout(19_700)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
+  // The north-east tile fails once (Review Focus 1), held until the test lets it go, so the map is read while the drape loads.
+  let [failNe, neAsked] = [true, false];
+  let releaseNe = () => {};
+  const neHeld = new Promise<void>((resolve) => (releaseNe = resolve));
+  await page.route('**/imagery-ne.jpg', async (route) => {
+    if (!failNe) return route.continue();
+    [failNe, neAsked] = [false, true];
+    await neHeld;
+    await route.fulfill({ status: 404, body: '' });
+  });
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null);
@@ -4275,8 +4312,64 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   await expect.poll(outside).toEqual([]);
   // Turned, its east span is no longer the canvas's side along a grid line: the footprint moved with the view.
   expect(await span()).not.toBe(30680);
+  // Imagery (design §4.4 F14; notes §6): fetched on the first switch only.
+  const drapeRequests = () => page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /\/imagery(-(sw|se|nw|ne)\.jpg|\.json)$/.test(new URL(e.name).pathname)).length);
+  expect(await drapeRequests()).toBe(0);
+  await page.keyboard.press('b');
+  // While it loads, its last tile held, the map stays Relief, its contours with it (E6): no drape half drawn or black.
+  await expect.poll(() => neAsked, { timeout: 20_000 }).toBe(true);
+  await framesSettled(page);
+  expect(await page.evaluate(() => [window.__skeinStore.getState().basemap, window.__skeinStore.getState().imagery, window.__skeinSceneStats.imageryOn, window.__skeinSceneStats.contourAlpha > 0])).toEqual(['imagery', null, 0, true]);
+  releaseNe();
+  // The pill (the live region speaks the same words, hidden).
+  await expect(page.getByTestId('toast')).toHaveText('Imagery could not be loaded: the map stays on Relief', { timeout: 20_000 });
+  expect(await page.evaluate(() => [window.__skeinStore.getState().basemap, window.__skeinSceneStats.imageryOn])).toEqual(['relief', 0]);
+  await framesSettled(page);
+  const ground = await stageCrop(page);
+  await page.keyboard.press('b');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imagery !== null), { timeout: 20_000 }).toBe(true);
+  await framesSettled(page);
+  expect(
+    await page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      return [s.basemap, s.layers.contours, window.__skeinSceneStats.imageryOn];
+    }),
+  ).toEqual(['imagery', false, 1]);
+  expect(await stageCrop(page)).not.toEqual(ground);
+  const fetched = await drapeRequests();
+  await page.keyboard.press('b');
+  await page.keyboard.press('b');
+  expect(await drapeRequests()).toBe(fetched);
+  // Each tile decoded with its rows running north, as the shader samples them (`imageryUv`'s v): the south-west texture's
+  // first row is its JPEG's last, read again here (after the count above, which this fetch would change).
+  expect(
+    await page.evaluate(async () => {
+      const drape = window.__skeinStore.getState().imagery as unknown as { tileUrl: string; textures: { image: ImageBitmap }[] };
+      const blob = await (await fetch(new URL('imagery-sw.jpg', drape.tileUrl).href)).blob();
+      const raw = await createImageBitmap(blob, { colorSpaceConversion: 'none', premultiplyAlpha: 'none' });
+      const row = (b: ImageBitmap, y: number) => {
+        const g = new OffscreenCanvas(b.width, 1).getContext('2d')!;
+        g.drawImage(b, 0, -y);
+        return Array.from(g.getImageData(0, 0, b.width, 1).data.filter((_, i) => i % 4 === 0));
+      };
+      const [south, top, bottom] = [row(drape.textures[0].image, 0), row(raw, 0), row(raw, raw.height - 1)];
+      const apart = (a: number[], b: number[]) => Math.max(...a.map((v, i) => Math.abs(v - b[i])));
+      return [apart(south, bottom), apart(south, top) > 8];
+    }),
+  ).toEqual([0, true]);
   expect(errors).toEqual([]);
 });
+
+/** The mean luminance of a 64 × 64 px crop at the visible stage's centre, to 0.1: what the ground there draws. */
+async function stageCrop(page: Page): Promise<number> {
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const v = await page.evaluate(() => window.__skeinStage);
+  const [x, y] = [stage.x + (v.left + v.right) / 2, stage.y + (v.top + v.bottom) / 2];
+  const { data } = decodePng(await page.screenshot({ clip: { x: x - 32, y: y - 32, width: 64, height: 64 } }));
+  let sum = 0;
+  for (let i = 0; i < data.length; i += 4) sum += 0.2126 * data[i] + 0.7152 * data[i + 1] + 0.0722 * data[i + 2];
+  return Math.round((sum / (data.length / 4)) * 10) / 10;
+}
 
 // Rendering on demand (Task 8b, controller ruling CD1): the canvas draws a frame only when what it shows changes, and frame
 // after frame only while something moves (`scene/pace.ts`). `window.__skeinRender.frames` counts the frames it draws.
@@ -4350,13 +4443,16 @@ function pixels(png: Buffer): { white: number; mean: number } {
   return { white, mean: sum / ((data.length / 4) * 3) };
 }
 
-test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3)', async ({ page }) => {
+test('paused and still, the canvas draws nothing, a drone selected, in Truth, the Alerts panel, a lost square and the red toast up too, Imagery on; playing, it draws frame after frame (Task 8b, CD1; M1.5c Review Focus 3; M1.5d Review Focus 5)', async ({ page }) => {
   // A Valley Watch load until the ring, and five still windows of 2.5 s (Task 5 review m-7; M1.5c Task 8 added the one
   // with the Alerts panel, a lost square and the red toast; Task 11 the one in Truth), their waits scaling with the
   // frame's time: 27.4–30.6 s in three runs on one worker on a loaded machine (Task 11). Frames drawn in software run ~5.5×
   // slower on CI: 30.6 s × 5.5 × 1.6 = 270 s. M1.5d Task 2's waits before each window are 0.5 s longer (`FIGURE_MS` 1000):
   // 27.9, 29.1 and 27.9 s in three runs on one worker at about 40 % CPU, so the budget keeps the 30.6 s measured under load.
-  test.setTimeout(onCi(ciTimeout(30_600)));
+  // M1.5d Task 3 adds the drape's load and a sixth window, about 6.4 s of the run: 42.4, 44.5 and 42.6 s in three runs on
+  // one worker on a loaded machine (another lane's suites alongside; a frame took 525 ms, so each window's waits about
+  // 5.6 s), so 44.5 s × 5.5 × 1.6 = 392 s.
+  test.setTimeout(onCi(ciTimeout(44_500)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
@@ -4406,6 +4502,14 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
     .toBe(true);
   await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('lost')}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the Alerts panel, a lost square and a toast up').toBe(0);
+  // Imagery on (M1.5d Task 3; Review Focus 5), the red toast still held: the drape's arrival and the contours it turns off
+  // draw their frames, then the canvas draws at most the labels' owed frame. No loop runs for the drape.
+  await page.keyboard.press('b');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imagery !== null), FRAME_WAIT).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.evaluate(() => window.__skeinStore.getState().basemap)).toBe('imagery');
+  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, Imagery on').toBeLessThanOrEqual(1);
+  expect(await page.evaluate(() => window.__skeinSceneStats.imageryOn), 'the drape drawn').toBe(1);
   await release();
   const paused = await framesDrawn(page);
   await page.evaluate(() => window.__skeinStore.getState().play());

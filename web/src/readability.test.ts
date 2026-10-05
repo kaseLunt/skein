@@ -5,13 +5,14 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { areaStyle } from './scene/Areas';
 import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
+import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
 import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
 import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, dimInto, premixed, trackColorInto } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
-import { COVERAGE_WASH, terrainMaterial } from './scene/terrainMaterial';
+import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
 import { FRESH_S } from './scene/trackState';
 import { trailAlpha } from './scene/trailMath';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
@@ -870,6 +871,29 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(washed, lit)).toBeGreaterThanOrEqual(1.15);
     // A road drawn at its opacity over the freshest cell keeps at least 1.5:1 against it.
     expect(contrast(over(hex('road'), ROAD_STYLE.opacity, washed), washed)).toBeGreaterThanOrEqual(1.5);
+  });
+
+  test('the Imagery ground lies inside lit Relief\'s range, so no symbol loses contrast over it (design §4.4 F14; E1)', () => {
+    const { tone } = JSON.parse(readFileSync(join(SRC, '../../scenarios/tiles/valley-of-fire/imagery.json'), 'utf8')) as { tone: ImageryTone };
+    // three holds the uniforms in linear light and the shader mixes there: a linear mix's luminance lies between its ends.
+    const linear = (hex: string) => {
+      const { r, g, b } = parseHex(hex);
+      return [r, g, b].map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    };
+    const [base, lit] = [linear(COLORS.terrainBase), linear(COLORS.terrainLit)];
+    const y = (c: number[]) => 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+    for (let v = 0; v <= 255; v++) {
+      const t = imageryTone(v, tone);
+      const ground = base.map((b, i) => b + (lit[i] - b) * t);
+      expect(y(ground)).toBeLessThanOrEqual(y(lit) + 1e-12);
+      expect(y(ground)).toBeGreaterThanOrEqual(y(base) - 1e-12);
+    }
+    // The shader takes the same path: the drape's shade, then Relief's own mix.
+    const src = terrainMaterial().fragmentShader;
+    expect(src).toContain(IMAGERY_GLSL);
+    expect(src).toMatch(/uImageryOn > 0\.5 \? imageryShade\(vGround\) : clamp\(dot\(/);
+    expect(src).toContain('mix(uBase, uLit, shade)');
+    expect(contextMaterial.toString()).not.toMatch(/imagery/i);
   });
 });
 

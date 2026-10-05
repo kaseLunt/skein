@@ -191,6 +191,21 @@ describe('every key means one thing (design §5, F36)', () => {
     for (const k of ['c', 'x', 'a', 'd']) expect(KEY_PLAN[k], k).toMatch(/^M[23]: /);
   });
 
+  test('B is bound once, to Relief or Imagery, which it switches through the store; the plan no longer reserves it (design §4.4 F14, §5; M1.5d Task 3)', () => {
+    expect(shortcuts().filter((k) => k.key === 'b').map((k) => k.label)).toEqual(['Relief or Imagery']);
+    expect('b' in KEY_PLAN).toBe(false);
+    const setBasemap = vi.fn();
+    const real = useStore.getState().setBasemap;
+    useStore.setState({ setBasemap, basemap: 'relief' });
+    onTestFinished(() => useStore.setState({ setBasemap: real, basemap: 'relief' }));
+    shortcutFor('B', false)!.run();
+    useStore.setState({ basemap: 'imagery' });
+    shortcutFor('b', false)!.run();
+    expect(setBasemap.mock.calls).toEqual([['imagery'], ['relief']]);
+    // With the keys list open it does nothing: a modal dialog.
+    expect(shortcutFor('b', true)).toBeUndefined();
+  });
+
   test('N is bound once, to the Alerts panel, and the plan no longer reserves it (design §5; M1.5c Task 7)', () => {
     expect(shortcuts().filter((k) => k.key === 'n').map((k) => k.label)).toEqual(['The Alerts panel']);
     expect('n' in KEY_PLAN).toBe(false);
@@ -214,9 +229,9 @@ describe('every key means one thing (design §5, F36)', () => {
     expect(shortcutFor('o', true)).toBeUndefined();
   });
 
-  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: b, c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
+  test('L is bound once, to the Layers panel, which it toggles as its rail button does; the plan keeps only the keys still to come: c, x, a and d (design §4.11, §5; M1.5c Task 13)', () => {
     expect(shortcuts().filter((k) => k.key === 'l').map((k) => k.label)).toEqual(['The Layers panel: the legend']);
-    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'b', 'c', 'd', 'x']);
+    expect(Object.keys(KEY_PLAN).sort()).toEqual(['a', 'c', 'd', 'x']);
     useStore.setState({ listPanel: 'tracks', listQuery: 'T03', selection: null });
     onTestFinished(() => useStore.setState({ listPanel: 'tracks', listQuery: '' }));
     shortcutFor('L', false)!.run();

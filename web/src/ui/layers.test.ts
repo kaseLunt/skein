@@ -8,6 +8,7 @@ import { FOOTPRINT_STYLES } from '../scene/Footprint';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
+import { IMAGERY_CAPTION } from '../scene/imagery';
 import { ROAD_STYLE } from '../scene/Roads';
 import { SIDC, SYMBOLS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { terrainMaterial } from '../scene/terrainMaterial';
@@ -47,6 +48,8 @@ const line = (s: { color: string; widthPx: number; opacity: number; dash?: { on:
 test("an honest legend: each swatch is the map's own cell or style, every row of every lens (notes §9 item 8)", () => {
   const all = new Map([...rows('truth'), ...rows('view')]);
   const want: Record<string, Swatch> = {
+    // The basemap's ground: lit Relief, the brightest either basemap draws (the drape's tone tops out there; E1).
+    basemap: { kind: 'ground', color: COLORS.terrainLit },
     // The contours at the width the terrain shader draws them (`LINE_PX.contour`, its falloff), not a road's.
     contours: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null },
     // The roads at the opacity their layer draws (`ROAD_STYLE`, 70 %), the boundary as its layer draws it.
@@ -150,7 +153,7 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   expect(layerGroups({ lens: 'truth', viewDrone: null }).map((g) => g.id)).toEqual(['basemap', 'picture', 'truth']);
   expect(layerGroups({ lens: 'view', viewDrone: 6 }).map((g) => g.id)).toEqual(['basemap', 'picture', 'view']);
   const toggled = [...rows('truth').values()].filter((r) => r.toggle !== null).map((r) => r.id);
-  expect(toggled.sort()).toEqual(['context', 'contours', 'errorLines', 'footprint', 'links', 'roads', 'trails']);
+  expect(toggled.sort()).toEqual(['basemap', 'context', 'contours', 'errorLines', 'footprint', 'links', 'roads', 'trails']);
   // Each toggled row hides its own layer, by its own name.
   expect([...rows('truth').values()].filter((r) => r.toggle !== null).every((r) => r.toggle === r.id)).toBe(true);
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
@@ -159,8 +162,9 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   const fixed = ['drone', 'handover', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
   expect(fixed.filter((id) => rows('truth').get(id)!.toggle !== null)).toEqual([]);
   expect(rows('view').get('coverage')!.toggle).toBeNull();
-  // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`).
-  expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint').sort());
+  // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`). The basemap is the
+  // store's `basemap`, not a layer toggle.
+  expect(Object.keys(LAYER_DEFAULTS).sort()).toEqual(toggled.filter((id) => id !== 'footprint' && id !== 'basemap').sort());
   expect(Object.values(LAYER_DEFAULTS).every((on) => on)).toBe(true);
 });
 
@@ -201,11 +205,19 @@ test('the Picture group ends with the simulation note, the Basemap group with th
     // The project's decision numbers (OD23) stay in the code's comments: they mean nothing on a C2 display.
     expect(JSON.stringify([groups, GLOSSARY])).not.toMatch(/\bOD\d+\b/);
   }
-  expect(SOURCES).toBe('Elevation USGS 3DEP · Roads US Census TIGER/Line');
+  expect(SOURCES).toBe('Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line');
   expect(SIMULATED).toBe('Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.');
   // Every SIDC is in simulation context, as the note says.
   expect(Object.values(SIDC).every((s) => s[2] === '2')).toBe(true);
   expect(rows('view').get('coverage')!.label).toBe(coverageLegend(6));
+});
+
+test('the Basemap group opens on Relief or Imagery, and ends with every source (design §4.11; D1)', () => {
+  const basemap = layerGroups({ lens: 'picture', viewDrone: null })[0];
+  expect([basemap.rows[0].id, basemap.rows[0].toggle, basemap.foot]).toEqual(['basemap', 'basemap', 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line']);
+  expect(basemap.rows[0].caption).toBe(IMAGERY_CAPTION);
+  // The contours' default per basemap, in words (E6).
+  expect(rows('picture').get('contours')!.caption).toBe('every 50 m; on in Relief, off in Imagery');
 });
 
 test("under View as the Picture group describes what that lens draws (Task 13 review m-3; the Lenses constraint): tracks named by their own identity, no lost square, the footprint's reason in words", () => {

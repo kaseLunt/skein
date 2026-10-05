@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { areaStyle } from '../scene/Areas';
 import { BOUNDARY_STYLE } from '../scene/Boundary';
 import { FOOTPRINT_STYLES, drawsFootprint } from '../scene/Footprint';
+import { IMAGERY_CAPTION } from '../scene/imagery';
 import { LINE_PX } from '../scene/lineWidths';
 import { LINK_STYLES } from '../scene/Links';
 import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA } from '../scene/palette';
@@ -45,8 +46,11 @@ export interface LayerRow {
   label: string;
   caption?: string;
   swatch: Swatch;
-  /** What the row's checkbox hides, by the row's own id; null where hiding is not safe (C13). */
-  toggle: LayerToggle | 'footprint' | null;
+  /**
+   * What the row's checkbox hides, by the row's own id; null where hiding is not safe (C13). `'basemap'` is no checkbox: the
+   * Basemap row's Relief or Imagery control, the store's `basemap` (`setBasemap`).
+   */
+  toggle: LayerToggle | 'footprint' | 'basemap' | null;
 }
 
 export interface LayerGroup {
@@ -61,8 +65,8 @@ export interface LayersContext {
   viewDrone: number | null;
 }
 
-/** The data's sources (design §4.11); M1.5d adds the imagery's. */
-export const SOURCES = 'Elevation USGS 3DEP · Roads US Census TIGER/Line';
+/** The data's sources: design §4.11's line. */
+export const SOURCES = 'Elevation USGS 3DEP · Imagery USDA NAIP 2022 · Roads US Census TIGER/Line';
 /** The documented deviation from 2525D's simulation frames (OD23; the decision number stays here, off the screen). */
 export const SIMULATED = 'Every symbol is in simulation context (2525D context 2, in each SIDC). The banner marks the whole display as simulated, so no S is drawn on each symbol.';
 /** Why the footprint's checkbox is off under View as: the row's caption there, and the checkbox's description (m-5). */
@@ -102,7 +106,9 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       title: 'Basemap',
       foot: SOURCES,
       rows: [
-        { id: 'contours', label: 'Contours', caption: 'every 50 m', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
+        // The ground either basemap draws reaches lit Relief at its brightest: the drape's tone tops out there (E1).
+        { id: 'basemap', label: 'Relief or Imagery (B)', caption: IMAGERY_CAPTION, swatch: { kind: 'ground', color: COLORS.terrainLit }, toggle: 'basemap' },
+        { id: 'contours', label: 'Contours', caption: 'every 50 m; on in Relief, off in Imagery', swatch: { kind: 'line', color: COLORS.contour, widthPx: LINE_PX.contour, opacity: CONTOUR_ALPHA, dash: null }, toggle: 'contours' },
         { id: 'roads', label: 'Roads', swatch: line(ROAD_STYLE), toggle: 'roads' },
         { id: 'context', label: 'Terrain beyond the exercise area', caption: 'at half brightness; nothing moves there', swatch: { kind: 'ground', color: ringGround() }, toggle: 'context' },
         { id: 'boundary', label: 'Exercise boundary', caption: 'always shown', swatch: line(BOUNDARY_STYLE), toggle: null },

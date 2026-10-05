@@ -299,6 +299,11 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .layer-foot { margin: 4px 12px 8px; }
 .layer-row input[type='checkbox'] { width: 16px; height: 16px; margin: 0; cursor: pointer; }
 .layer-row input[aria-disabled='true'] { accent-color: var(--muted); cursor: default; opacity: 0.5; }
+/*
+ * The Basemap row's Relief or Imagery control (M1.5d Task 3), in the checkbox's place: on its own line under the row's
+ * words, both buttons whole and the caption at the text column's full width in the 272 px slot (Review Focus 6).
+ */
+.layer-row .basemap-switch { grid-column: 2 / 4; justify-self: start; }
 .glossary { margin: 0; padding: 0 12px 12px; font-size: 12px; line-height: 16px; }
 .glossary div { padding: 4px 0; scroll-margin-top: 24px; }
 .glossary dd { margin: 0; color: var(--muted); }

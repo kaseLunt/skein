@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, onTestFinished, test, vi } from 'vitest';
+import { type Imagery, type ImageryHeader, imageryLoader } from '../scene/imagery';
 import type { Frame } from '../transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../transport/inputs';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport } from '../transport/types';
@@ -1204,4 +1205,92 @@ test('a URL epoch refused is a fact of the session, kept for the DTG’s tooltip
   expect([useStore.getState().epochMs, useStore.getState().epochIgnored]).toEqual([1_790_000_000_000, true]);
   useStore.getState().setSession(fakeTransport(), fakeSession(), 1_790_000_000_000);
   expect(useStore.getState().epochIgnored).toBe(false);
+});
+
+describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () => {
+  const tile = { cols: 1024, rows: 1024, cell_m: 10 } as SessionInfo['terrain']['header'];
+  const session = (url = 'http://h/tiles/v/tile.json') => ({ ...fakeSession(), terrain: { url, header: tile } }) as SessionInfo;
+  const drape = (tileUrl: string) => ({ tileUrl, header: {} as ImageryHeader, textures: [] });
+  let resolve: (r: Awaited<ReturnType<typeof imageryLoader.load>>) => void = () => {};
+  const load = vi.fn(() => new Promise<Awaited<ReturnType<typeof imageryLoader.load>>>((r) => (resolve = r)));
+  const real = imageryLoader.load;
+  beforeEach(() => {
+    load.mockClear();
+    imageryLoader.load = load;
+    useStore.setState({ session: session(), basemap: 'relief', imagery: null, imageryState: 'idle', contourMemory: { relief: true, imagery: false }, layers: LAYER_DEFAULTS, toast: null });
+  });
+  afterEach(() => void (imageryLoader.load = real));
+
+  test('the first switch loads once, shows Imagery when the drape lands, and a second press while it loads fetches nothing more', async () => {
+    useStore.getState().setBasemap('imagery');
+    useStore.getState().setBasemap('relief');
+    useStore.getState().setBasemap('imagery');
+    expect([load.mock.calls.length, useStore.getState().imageryState]).toEqual([1, 'loading']);
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(useStore.getState().imagery).not.toBeNull());
+    expect([useStore.getState().basemap, useStore.getState().imageryState]).toEqual(['imagery', 'idle']);
+    useStore.getState().setBasemap('relief');
+    useStore.getState().setBasemap('imagery');
+    expect(load.mock.calls.length).toBe(1);
+  });
+
+  test('a failure returns to Relief, says why once, and the next switch tries again', async () => {
+    useStore.getState().setBasemap('imagery');
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(useStore.getState().imageryState).toBe('failed'));
+    expect([useStore.getState().basemap, useStore.getState().toast]).toEqual(['relief', 'Imagery could not be loaded: the map stays on Relief']);
+    useStore.getState().setBasemap('imagery');
+    expect([load.mock.calls.length, useStore.getState().imageryState]).toEqual([2, 'loading']);
+    resolve({ problem: 'none', why: 'this terrain has no imagery' });
+    await vi.waitFor(() => expect(useStore.getState().toast).toBe('This terrain has no imagery: the map stays on Relief'));
+  });
+
+  test("a drape that lands after a new session is dropped: the old tile's imagery never shows on the new one", async () => {
+    useStore.getState().setBasemap('imagery');
+    useStore.setState({ session: session('http://h/tiles/other/tile.json'), basemap: 'relief', imageryState: 'idle' });
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await new Promise((r) => setTimeout(r, 0));
+    expect([useStore.getState().imagery, useStore.getState().basemap]).toEqual([null, 'relief']);
+  });
+
+  test("contours follow the basemap shown: Relief's until the drape lands, then off; each basemap remembers the last choice (E6)", async () => {
+    const s = () => useStore.getState();
+    s().setBasemap('imagery');
+    // Still Relief on the map while the drape loads: its contours stay.
+    expect([s().basemap, s().layers.contours]).toEqual(['imagery', true]);
+    resolve({ imagery: drape('http://h/tiles/v/tile.json') });
+    await vi.waitFor(() => expect(s().imagery).not.toBeNull());
+    expect(s().layers.contours).toBe(false);
+    s().toggleLayer('contours');
+    s().setBasemap('relief');
+    expect(s().layers.contours).toBe(true);
+    s().toggleLayer('contours');
+    s().setBasemap('imagery');
+    expect(s().layers.contours).toBe(true);
+    s().setBasemap('relief');
+    expect(s().layers.contours).toBe(false);
+  });
+
+  test('no switch without a session', () => {
+    useStore.setState({ session: null });
+    useStore.getState().setBasemap('imagery');
+    expect([useStore.getState().basemap, load.mock.calls.length]).toEqual(['relief', 0]);
+  });
+
+  test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed", () => {
+    const dispose = vi.fn();
+    const kept = { tileUrl: 'http://h/tiles/v/tile.json', header: {} as ImageryHeader, textures: [{ dispose }, { dispose }] as unknown as Imagery['textures'] };
+    useStore.setState({ basemap: 'imagery', imagery: kept, imageryState: 'failed', contourMemory: { relief: false, imagery: true }, layers: { ...LAYER_DEFAULTS, contours: false } });
+    const transport = { setRate: () => {} } as unknown as SimTransport;
+    const now = () => {
+      const s = useStore.getState();
+      return [s.basemap, s.imagery, s.imageryState, s.contourMemory, s.layers.contours];
+    };
+    useStore.getState().setSession(transport, session());
+    expect(now()).toEqual(['relief', kept, 'idle', { relief: true, imagery: false }, true]);
+    expect(dispose).not.toHaveBeenCalled();
+    useStore.getState().setSession(transport, session('http://h/tiles/other/tile.json'));
+    expect(now()).toEqual(['relief', null, 'idle', { relief: true, imagery: false }, true]);
+    expect(dispose).toHaveBeenCalledTimes(2);
+  });
 });

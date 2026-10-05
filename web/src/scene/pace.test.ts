@@ -108,6 +108,10 @@ const DRAWN: (keyof SkeinState)[] = [
   'alertToast',
   // The Layers panel's toggles (M1.5c Task 13; C13): each layer reads its own in its frame loop, so a toggle draws one frame.
   'layers',
+  // The basemap and its loaded drape (M1.5d Task 3; design §4.4 F14): the terrain draws a frame for a switch and for the
+  // drape's arrival.
+  'basemap',
+  'imagery',
 ];
 
 const info = (id: number, tick: number) => ({ id, tick, footprint: [1, 2] }) as unknown as DroneInfo;

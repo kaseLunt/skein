@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { ContextTerrain } from '../scene/contextRing';
+import { type Imagery, imageryLoader } from '../scene/imagery';
 import type { Frame, TrailLayer } from '../transport/frame';
 import { clampTick } from '../transport/ticks';
 import type { DroneInfo, DroneViewResult, OperatorInput, SessionInfo, SimEvent, SimTransport, TrackId } from '../transport/types';
@@ -23,6 +24,9 @@ export const RATES = [10, 20, 40, 80, 160] as const;
 
 /** The tactical map (default) or 3D perspective (spec §7.2). */
 export type ViewMode = 'map' | '3d';
+
+/** The ground the terrain draws (design §4.4, §4.11): Relief's hillshade, or the Imagery drape. */
+export type Basemap = 'relief' | 'imagery';
 
 /** What the operator selected: a drone by id, or an operator track by identity. */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
@@ -161,6 +165,20 @@ export interface SkeinState {
   layers: Readonly<Record<LayerToggle, boolean>>;
   /** Show layer `id` or hide it (the Layers panel's checkbox): a new record, the rest as they were. */
   toggleLayer(id: LayerToggle): void;
+  /** The basemap (design §4.4, §4.11): Relief, or the Imagery drape (`B`). Drawn: the terrain draws a frame on a switch. */
+  basemap: Basemap;
+  /** The loaded drape, once the first switch fetched it (E5); kept for the session's tile. Drawn: its arrival draws. */
+  imagery: Imagery | null;
+  /** The drape's load (quiet): the Layers row's words. `failed` lets the next switch try again. */
+  imageryState: 'idle' | 'loading' | 'failed';
+  /** Each basemap's last contours choice (quiet): on in Relief, off in Imagery by default (E6). */
+  contourMemory: Readonly<Record<Basemap, boolean>>;
+  /**
+   * Switch the basemap (`B`, the Layers panel's Basemap control). The first switch to Imagery fetches the drape (E5); the map
+   * shows Relief, with Relief's contours, until it lands, and a failure returns to Relief with a toast that says why. Nothing
+   * without a session.
+   */
+  setBasemap(b: Basemap): void;
   /** How every coordinate the view shows reads: MGRS by default, latitude and longitude on a click of the readout (TR2). */
   coordFormat: CoordFormat;
   toggleCoordFormat(): void;
@@ -344,6 +362,9 @@ export interface SkeinState {
  */
 let toastsRaised = 0;
 
+/** Each basemap's contours at the start and in a new session (design §4.11; E6): on in Relief, off in Imagery. */
+const CONTOUR_MEMORY: Readonly<Record<Basemap, boolean>> = { relief: true, imagery: false };
+
 export const useStore = create<SkeinState>()((set, get) => ({
   transport: null,
   session: null,
@@ -428,6 +449,31 @@ export const useStore = create<SkeinState>()((set, get) => ({
   toggleFootprint: () => set({ showFootprint: !get().showFootprint }),
   layers: LAYER_DEFAULTS,
   toggleLayer: (id) => set({ layers: { ...get().layers, [id]: !get().layers[id] } }),
+  basemap: 'relief',
+  imagery: null,
+  imageryState: 'idle',
+  contourMemory: CONTOUR_MEMORY,
+  setBasemap: (to) => {
+    const s = get();
+    if (!s.session || to === s.basemap) return;
+    set({ basemap: to, ...contoursFor(s, { basemap: to, imagery: s.imagery }) });
+    if (to !== 'imagery' || s.imagery !== null || s.imageryState === 'loading') return;
+    const session = s.session;
+    set({ imageryState: 'loading' });
+    void imageryLoader.load(session.terrain.url, session.terrain.header).then((r) => {
+      // A new session came while it loaded: the drape is the old tile's, and the new session's own switch loads its own.
+      if (get().session !== session) return;
+      const now = get();
+      if ('imagery' in r) {
+        // The contours switch with the map, in the update that lands the drape (E6).
+        set({ imagery: r.imagery, imageryState: 'idle', ...contoursFor(now, { basemap: now.basemap, imagery: r.imagery }) });
+        return;
+      }
+      set({ imageryState: 'failed', basemap: 'relief', ...contoursFor(now, { basemap: 'relief', imagery: now.imagery }) });
+      now.showToast(r.problem === 'none' ? 'This terrain has no imagery: the map stays on Relief' : 'Imagery could not be loaded: the map stays on Relief');
+      console.warn(`imagery not loaded: ${r.why}`);
+    });
+  },
   coordFormat: 'mgrs',
   toggleCoordFormat: () => set({ coordFormat: get().coordFormat === 'mgrs' ? 'latlon' : 'mgrs' }),
   context: null,
@@ -534,8 +580,13 @@ export const useStore = create<SkeinState>()((set, get) => ({
   },
   epochMs: 0,
   epochIgnored: false,
-  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) =>
-    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS }),
+  setSession: (transport, session, epochMs = Date.now(), epochIgnored = false) => {
+    // The drape belongs to its tile: kept for a session on the same tile, else its textures freed (the store owns them).
+    const was = get().imagery;
+    const imagery = was !== null && was.tileUrl === session.terrain?.url ? was : null;
+    if (was !== null && imagery === null) for (const t of was.textures) t.dispose();
+    set({ transport, session, epochMs, epochIgnored, error: null, events: [], trails: null, horizon: 0, lens: 'picture', viewDrone: null, viewResult: null, pending: [], orders: [], drawing: false, landed: null, landedFrame: null, acks: new Map(), alertToast: null, seekTo: null, seekSince: null, context: null, listQuery: '', hover: null, returnTo: null, named: null, alertFocus: null, alertFocusTakes: true, orderReveal: null, attentionNote: null, layers: LAYER_DEFAULTS, basemap: 'relief', imagery, imageryState: 'idle', contourMemory: CONTOUR_MEMORY });
+  },
   setError: (message) => set({ error: message }),
   play: () => {
     const { transport, rate } = get();
@@ -622,6 +673,17 @@ function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<
   // The toast and an Attention entry's note name tracks as the lens left does (Task 7 review m-9): both go.
   const toast = s.toast !== null ? { ...line, toast: null } : line;
   return s.attentionNote !== null ? { ...toast, attentionNote: null } : toast;
+}
+
+/** The basemap the map shows: Imagery only once its drape is loaded (E6). */
+export const shownBasemap = (s: Pick<SkeinState, 'basemap' | 'imagery'>): Basemap => (s.basemap === 'imagery' && s.imagery !== null ? 'imagery' : 'relief');
+
+/** `next`'s contours, for the basemap it shows, the last shown one's choice remembered (E6); unchanged when the map shows the same. */
+function contoursFor(prev: SkeinState, next: Pick<SkeinState, 'basemap' | 'imagery'>): Pick<SkeinState, 'layers' | 'contourMemory'> {
+  const [from, to] = [shownBasemap(prev), shownBasemap(next)];
+  if (from === to) return { layers: prev.layers, contourMemory: prev.contourMemory };
+  const contourMemory = { ...prev.contourMemory, [from]: prev.layers.contours };
+  return { contourMemory, layers: { ...prev.layers, contours: contourMemory[to] } };
 }
 
 /**

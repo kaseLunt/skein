@@ -1,5 +1,6 @@
 import { type FocusEvent, useEffect, useLayoutEffect, useRef } from 'react';
-import { useStore } from '../state/store';
+import { imageryCaption } from '../scene/imagery';
+import { type Basemap, useStore } from '../state/store';
 import { FOOTPRINT_OFF, GLOSSARY, type LayerToggle, type Swatch, layerGroups, toggleOff } from './layers';
 import { TITLES } from './ListPanel';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
@@ -65,10 +66,35 @@ function RowToggle({ label, toggle, describedBy }: { label: string; toggle: Laye
   );
 }
 
+/** The Basemap control's two choices, in its order: the default first. */
+const BASEMAPS: readonly [Basemap, string][] = [
+  ['relief', 'Relief'],
+  ['imagery', 'Imagery'],
+];
+
+/**
+ * The Basemap row's control (design §4.11; `B`): Relief or Imagery, a pair of pressed buttons in the segmented style, where a
+ * toggled row has its checkbox. It shows the basemap asked for (`basemap`), so Imagery stays pressed while its drape loads,
+ * the row's caption saying so; a failed load returns it to Relief. Described by that caption, as a checkbox is by its reason.
+ */
+function BasemapControl({ describedBy }: { describedBy: string }) {
+  const basemap = useStore((s) => s.basemap);
+  return (
+    <div className="segmented basemap-switch" role="group" aria-label="Basemap" aria-describedby={describedBy}>
+      {BASEMAPS.map(([b, name]) => (
+        <button key={b} type="button" aria-pressed={basemap === b} onClick={() => useStore.getState().setBasemap(b)}>
+          {name}
+        </button>
+      ))}
+    </div>
+  );
+}
+
 /**
  * The Layers panel (design §4.11, F31), the legend: its head, then the groups the lens shows (`layerGroups`), each under its
  * sticky head, a row each mark the map draws (its swatch, drawn by the map's own code, its 2525 name and a caption), a
- * checkbox where hiding is safe, and the group's foot: Basemap's the data's sources, Picture's the simulation note (OD23).
+ * checkbox where hiding is safe (the Basemap row's Relief or Imagery control in its place), and the group's foot: Basemap's
+ * the data's sources, Picture's the simulation note (OD23).
  * The panel's foot is the glossary, `[data-glossary]`: its fixed examples are legend text, not a track's number, so the
  * page-wide View-as check leaves it out by that selector (the Lenses constraint). The operator's in every lens. The focus
  * never falls to the page (design §10.1): a checkbox a lens takes away (Truth's error lines) hands it to the heading.
@@ -76,6 +102,8 @@ function RowToggle({ label, toggle, describedBy }: { label: string; toggle: Laye
 export function LayersPanel() {
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
+  // The Basemap row's caption as the drape stands: what Imagery is, what its load is doing, or its date once loaded (E4).
+  const drape = useStore((s) => imageryCaption(s.imagery, s.imageryState));
   const groups = layerGroups({ lens, viewDrone });
   const head = useRef<HTMLHeadingElement>(null);
   const body = useRef<HTMLDivElement>(null);
@@ -115,20 +143,27 @@ export function LayersPanel() {
           <section key={g.id} className="list-group layer-group" data-group={g.id} aria-labelledby={`layer-group-${g.id}`}>
             <h3 id={`layer-group-${g.id}`}>{g.title}</h3>
             <ul className="layer-rows">
-              {g.rows.map((r) => (
-                <li key={r.id} className="layer-row" data-row={r.id}>
-                  <SwatchView s={r.swatch} />
-                  <span className="layer-text">
-                    <span className="layer-label">{r.label}</span>
-                    {r.caption && (
-                      <span className="layer-caption" id={`layer-caption-${r.id}`}>
-                        {r.caption}
-                      </span>
+              {g.rows.map((r) => {
+                const caption = r.toggle === 'basemap' ? drape : r.caption;
+                return (
+                  <li key={r.id} className="layer-row" data-row={r.id}>
+                    <SwatchView s={r.swatch} />
+                    <span className="layer-text">
+                      <span className="layer-label">{r.label}</span>
+                      {caption && (
+                        <span className="layer-caption" id={`layer-caption-${r.id}`}>
+                          {caption}
+                        </span>
+                      )}
+                    </span>
+                    {r.toggle === 'basemap' ? (
+                      <BasemapControl describedBy={`layer-caption-${r.id}`} />
+                    ) : (
+                      r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} describedBy={`layer-caption-${r.id}`} />
                     )}
-                  </span>
-                  {r.toggle !== null && <RowToggle label={r.label} toggle={r.toggle} describedBy={`layer-caption-${r.id}`} />}
-                </li>
-              ))}
+                  </li>
+                );
+              })}
             </ul>
             {g.foot && <p className="layer-foot">{g.foot}</p>}
           </section>
