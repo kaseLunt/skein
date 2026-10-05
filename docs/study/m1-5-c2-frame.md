@@ -241,16 +241,17 @@ that the transition events agree with the frame's layers: 0 disagreements over 1
 
 **The on-delay earned its place by measurement.** The first run, with staleness alarming at once,
 put three custody worlds past both lines: Valley Watch 2.375 per 10 minutes with a window of 11,
-Valley Watch (radio) 2.525 with 14, Cut Off 4.417 with 11. Stale spells are short (Valley Watch's
-median 4.3 s; 78 of 86 end within 10 s), so most "alarms" were gone before an operator could act.
-Giving staleness custody's 10 s on-delay brought every custody world inside both lines, and only
-staleness moved. The map still shows a stale track at once (its ink, triangle, `STALE 0:12` and
+Valley Watch (radio) 2.525 with 14, Cut Off 4.417 with 11. Stale spells are short, so most "alarms"
+were gone before an operator could act. Giving staleness custody's 10 s on-delay, which voids a spell
+over inside it, brought every custody world inside both lines (Valley Watch from 2.375 to 0.425), and
+only staleness moved. The map still shows a stale track at once (its ink, triangle, `STALE 0:12` and
 dotted tail); only the alarm waits, as custody's `1 OF 2` shows before its entry opens.
 
 **The patrol worlds are reported, not gated.** A patrol fleet takes no custody, yet the engine asks
 custody of every track it confirms, so each track opens an Unheld entry 10 s after its confirmation:
 Valley Watch (M0) 13.375 per 10 minutes with a window of 28, Test Ridges 8.6 with 15, Straight Road
-2.25 with 10. The fix, custody demand from tasking, is M3's.
+2.25 with 10. The first two flood, past both lines; Straight Road exceeds the mean line only, its
+busiest window at the flood line but not over it. The fix, custody demand from tasking, is M3's.
 
 **The T+05:10 queue.** At T+05:10 of Valley Watch seed 1, the five-second test's scene, with nothing
 acknowledged, the queue holds nothing: `counted 0`, `active []` (`queueAt0510`). The bell reads
@@ -312,7 +313,8 @@ The release note gives the bundle, the frame budget and the readability figures.
   no entry opens; the engine fix is M2d's, and M1.5 adds no display dwell (OD41).
 - **A rename then a drop in one step raises no lost entry** (no `TrackDropped`, no last measurement);
   never seen in the surveyed runs; M2d's engine fix.
-- **The patrol worlds flood**, as §5 says, until M3's custody from tasking.
+- **Two patrol worlds flood** (Valley Watch (M0) and Test Ridges; Straight Road exceeds the mean line
+  only), as §5 says, until M3's custody from tasking.
 - **The dotted tail is faint** (1.19:1 at its floor on lit terrain).
 
 ## 9. Questions to be able to answer
@@ -395,11 +397,12 @@ View-as frame.
 
 <details><summary><b>10. The first alert count failed its gate. What did you change, and what didn't you?</b></summary>
 
-Staleness had no on-delay, and stale spells are short (median 4.3 s in Valley Watch), so three
-custody worlds passed both ISA lines. Staleness took custody's 10 s on-delay and reopen rule, by one
-function. The thresholds did not move, no entry was hidden, the map still shows staleness at once,
-and the rates were re-measured: every custody world inside both lines, only staleness's share moved.
-The patrol worlds stayed reported, not gated, with the reason written down.
+Staleness had no on-delay, and stale spells are short (given the on-delay, which voids the spells
+over inside 10 s, Valley Watch fell from 2.375 to 0.425 per 10 minutes), so three custody worlds
+passed both ISA lines. Staleness took custody's 10 s on-delay and reopen rule, by one function. The
+thresholds did not move, no entry was hidden, the map still shows staleness at once, and the rates
+were re-measured: every custody world inside both lines, only staleness's share moved. The patrol
+worlds stayed reported, not gated, with the reason written down.
 </details>
 
 <details><summary><b>11. What does the dotted tail promise, and why measure it from its older end?</b></summary>
