@@ -1,10 +1,11 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { TILT_3D, distanceForMpp, frameStage, placeCamera, stageCameras } from '../scene/cameraMath';
+import { MAP_HEIGHT_M, TILT_3D, TOP_DOWN, distanceForMpp, frameStage, placeCamera, placeMap, stageCameras } from '../scene/cameraMath';
 import { heightAt } from '../scene/coords';
-import { screenOf } from '../scene/groundPick';
+import { groundAt, pickGround, screenOf } from '../scene/groundPick';
 import type { TerrainHeader } from '../transport/types';
 import { vertexAt } from './DrawTool';
+import { drawnVertex } from './intent';
 
 const [WIDTH, HEIGHT] = [1280, 700];
 
@@ -37,5 +38,33 @@ describe('a watch area drawn in 3D (Task 8a)', () => {
     }
     const centre = vertexAt(persp, WIDTH / 2, HEIGHT / 2, WIDTH, HEIGHT, header, heights)!;
     expect(Math.hypot(centre.e - 5120, centre.n - 5120), JSON.stringify(centre)).toBeLessThan(0.5);
+  });
+
+  test('a vertex is the ground under the click kept on the tile and to the centimetre: a click past the edge lands on it; with no ray, no vertex (Task 8a review m-2, m-3)', () => {
+    const { header, heights } = valley();
+    // Straight down at 10 m per px, 500 m in from the tile's west edge: the canvas's left reaches some 5.9 km past it.
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, WIDTH, HEIGHT);
+    placeMap(ortho, { target: [500, heightAt(header, heights, 500, 5000), -5000], distance: MAP_HEIGHT_M, polar: TOP_DOWN, azimuth: 0 }, 10);
+    ortho.updateMatrixWorld();
+    const ground = pickGround(header, heights, null);
+    for (const [x, y] of [
+      [640, 350],
+      [10, 350],
+      [900.4, 123.7],
+    ]) {
+      const v = vertexAt(ortho, x, y, WIDTH, HEIGHT, header, heights)!;
+      // The pick, as `drawnVertex` keeps it: on the tile, to the centimetre, so the engine echoes it exactly.
+      expect(v, `at ${x}, ${y}`).toEqual(drawnVertex(groundAt(ortho, x, y, WIDTH, HEIGHT, ground)!, header));
+      for (const c of [v.e, v.n]) expect(Math.abs(c * 100 - Math.round(c * 100)), `${c} at ${x}, ${y}`).toBeLessThan(1e-6);
+    }
+    // Past the west edge, on it.
+    expect(vertexAt(ortho, 10, 350, WIDTH, HEIGHT, header, heights)!.e).toBe(0);
+    // No ray (a stage with no size, or a camera with NaN in it): no vertex, never a NaN one.
+    expect(vertexAt(ortho, 0, 0, 0, 0, header, heights)).toBeNull();
+    const broken = persp.clone();
+    broken.position.set(Number.NaN, Number.NaN, Number.NaN);
+    broken.updateMatrixWorld();
+    expect(vertexAt(broken, 640, 350, WIDTH, HEIGHT, header, heights)).toBeNull();
   });
 });

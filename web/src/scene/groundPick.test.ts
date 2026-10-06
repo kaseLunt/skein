@@ -85,15 +85,20 @@ function camera3d(distance = 1800, u = 700): THREE.PerspectiveCamera {
   return persp;
 }
 
-/** The first ground along the pixel's ray, walked from the camera in 1 cm steps: the truth a pick is held to. */
-function firstGround(camera: THREE.Camera, x: number, y: number, ground: Ground): { e: number; n: number } {
+/**
+ * The first ground along the pixel's ray, walked from the camera in 1 cm steps: the truth a pick is held to. Null for a
+ * ray that rises over the ground's highest level, or meets nothing within 50 km.
+ */
+function firstGround(camera: THREE.Camera, x: number, y: number, ground: Ground): { e: number; n: number } | null {
   const ray = new THREE.Raycaster();
   ray.setFromCamera(new THREE.Vector2((x / WIDTH) * 2 - 1, 1 - (y / HEIGHT) * 2), camera);
   const { origin: o, direction: d } = ray.ray;
   for (let t = 0; t < 50_000; t += 0.01) {
-    if (o.y + d.y * t <= ground.height(o.x + d.x * t, -(o.z + d.z * t))) return { e: o.x + d.x * t, n: -(o.z + d.z * t) };
+    const u = o.y + d.y * t;
+    if (u <= ground.height(o.x + d.x * t, -(o.z + d.z * t))) return { e: o.x + d.x * t, n: -(o.z + d.z * t) };
+    if (d.y >= 0 && u > ground.max) return null;
   }
-  throw new Error('no ground within 50 km');
+  return null;
 }
 
 /** How far a pick stands from where its pixel is, px, at the ground's height there. */
@@ -129,7 +134,7 @@ describe('the ground under the pointer, on any ground (Task 8a; Task 6 review: G
     const ridge: Ground = { height: (_e, n) => 700 + Math.max(0, 400 - (400 / 60) * Math.abs(n - 3500)), min: 700, max: 1100 };
     const camera = camera3d();
     const p = pick(camera, WIDTH / 2, HEIGHT / 2, ridge)!;
-    const truth = firstGround(camera, WIDTH / 2, HEIGHT / 2, ridge);
+    const truth = firstGround(camera, WIDTH / 2, HEIGHT / 2, ridge)!;
     expect(Math.hypot(p.e - truth.e, p.n - truth.n), JSON.stringify({ p, truth })).toBeLessThan(0.05);
     // On its near face, not the hidden focus behind it.
     expect([truth.n > 3440 && truth.n < 3500, Math.abs(p.n - 4000) > 400]).toEqual([true, true]);
@@ -181,7 +186,8 @@ describe('the ground under the pointer, on any ground (Task 8a; Task 6 review: G
     expect([met.includes(true), met.includes(false)]).toEqual([true, true]);
   });
 
-  test('bounded: one pick reads the ground at most PICK_STEPS times, and a few more to halve its last step, however the ray meets it', () => {
+  test('bounded: one pick reads the ground at most 4,161 times (its first read, PICK_STEPS steps and 64 halvings), however the ray meets it', () => {
+    expect(1 + PICK_STEPS + 64).toBe(4161);
     const counting = (ground: Ground) => {
       const count = { reads: 0 };
       return { count, ground: { ...ground, height: (e: number, n: number) => (count.reads++, ground.height(e, n)) } };
@@ -199,8 +205,74 @@ describe('the ground under the pointer, on any ground (Task 8a; Task 6 review: G
       for (const y of [5, 120, 350, 690]) {
         const { count, ground: g } = counting(ground);
         pick(camera, 640, y, g);
-        expect(count.reads, `${name} at y ${y}`).toBeLessThanOrEqual(PICK_STEPS + 64 + 2);
+        expect(count.reads, `${name} at y ${y}`).toBeLessThanOrEqual(1 + PICK_STEPS + 64);
       }
+    }
+  });
+
+  test("a fin 20 m across a grazing view at the orbit's lowest elevation: each row's pick is the first ground its ray meets, the fin where it stands in front (Task 8a review I-1)", () => {
+    // Flat at 700 m, a fin 40 m high and 20 m across the view 500 m short of the focus, and a plateau at 1,600 m 20 km off
+    // that sets the ground's highest level, as Valley of Fire's ring does: each ray's stretch is long, so its shortest step
+    // is too. At 256 steps the march passed through the fin on 3 of these 51 rows and picked the ground behind it.
+    const fin = (n: number) => Math.max(0, 40 - 4 * Math.abs(n - 3500));
+    const ground: Ground = { height: (e, n) => (Math.hypot(e - 25_000, n - 25_000) < 1000 ? 1600 : 700 + fin(n)), min: 700, max: 1600 };
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, WIDTH, HEIGHT);
+    placeCamera(persp, { target: [5000, 700, -4000], distance: 2000, polar: Math.PI * 0.48, azimuth: 0 });
+    persp.updateMatrixWorld();
+    const wrong: string[] = [];
+    let onFin = 0;
+    for (let y = 300; y <= 400; y += 2) {
+      const truth = firstGround(persp, WIDTH / 2, y, ground)!;
+      const p = pick(persp, WIDTH / 2, y, ground);
+      if (!p || Math.hypot(p.e - truth.e, p.n - truth.n) > 0.5) wrong.push(`y ${y}: pick n ${p?.n.toFixed(1)}, first ground n ${truth.n.toFixed(1)}`);
+      if (Math.abs(truth.n - 3500) < 10) onFin++;
+    }
+    expect(wrong).toEqual([]);
+    expect(onFin, 'rows whose first ground is the fin').toBeGreaterThan(0);
+  });
+
+  test("a camera under the ground's highest level: the sky is null, a hill above its horizon is picked however far off, and ground behind it never (Task 8a review m-1)", () => {
+    // 700 m flat ahead, a plateau at 1,600 m from 4 km to 5 km north of the camera, and a wall at 1,600 m from 500 m
+    // behind it. At the orbit's lowest elevation, 1 km from its focus, the camera stands about 63 m over the flat, far
+    // under the ground's highest level: every row whose ray rises takes the level-or-rising path.
+    const ground: Ground = { height: (_e, n) => ((n > 7000 && n < 8000) || n < 2500 ? 1600 : 700), min: 700, max: 1600 };
+    const { ortho, persp } = stageCameras();
+    frameStage(ortho, persp, WIDTH, HEIGHT);
+    placeCamera(persp, { target: [5000, 700, -4000], distance: 1000, polar: Math.PI * 0.48, azimuth: 0 });
+    persp.updateMatrixWorld();
+    const cameraN = -persp.position.z;
+    expect(persp.position.y).toBeLessThan(ground.max);
+    const kinds = { sky: 0, plateau: 0, ahead: 0 };
+    for (let y = 0; y < HEIGHT; y += 10) {
+      const truth = firstGround(persp, WIDTH / 2, y, ground);
+      const p = pick(persp, WIDTH / 2, y, ground);
+      // As the ray has it: null where it meets nothing ahead, else that ground, never anything behind the camera.
+      expect([y, p === null], JSON.stringify({ p, truth })).toEqual([y, truth === null]);
+      if (!p || !truth) {
+        kinds.sky++;
+        continue;
+      }
+      expect([y, Math.hypot(p.e - truth.e, p.n - truth.n) < 0.5, p.n > cameraN]).toEqual([y, true, true]);
+      if (p.n > 6999 && p.n < 7001) kinds.plateau++;
+      else kinds.ahead++;
+    }
+    // Each kind is on the canvas: the sky, the plateau's face over 3 km off seen above the horizon, and the flat ahead.
+    expect([kinds.sky > 0, kinds.plateau > 0, kinds.ahead > 0], JSON.stringify(kinds)).toEqual([true, true, true]);
+  });
+
+  test('no ray, no ground: a camera with NaN in it, or a stage with no size, gives null, never a NaN point (Task 8a review m-2)', () => {
+    const camera = camera3d();
+    const broken = camera.clone();
+    broken.position.set(Number.NaN, Number.NaN, Number.NaN);
+    broken.updateMatrixWorld();
+    for (const ground of [
+      { height: () => 700, min: 700, max: 700 },
+      // Under the ground's highest level, where a level or rising ray is followed.
+      { height: () => 700, min: 700, max: 5000 },
+    ]) {
+      expect(groundAt(broken, 640, 350, WIDTH, HEIGHT, ground)).toBeNull();
+      expect(groundAt(camera, 0, 0, 0, 0, ground)).toBeNull();
     }
   });
 
@@ -288,5 +360,12 @@ describe('the ground a pick reads (pickGround; Task 8a)', () => {
     console.log(JSON.stringify(Object.fromEntries(Object.entries(found).map(([k, v]) => [k, Math.round(v * 100) / 100]))));
     expect(Object.keys(found)).toContain('valley-of-fire ring');
     expect(Object.entries(found).filter(([, s]) => s >= MAX_GROUND_SLOPE)).toEqual([]);
+  });
+
+  test("the cursor readout picks through the ring's ground, the ring it has, and reuses its point (Task 8a review m-4)", () => {
+    // Built with the ring in place of none, 8,430 of 9,457 3D rays that land on the ring would move by over 10 m.
+    const src = readFileSync(new URL('../ui/CursorReadout.tsx', import.meta.url), 'utf8');
+    expect(src).toMatch(/const ground = useMemo\(\(\) => pickGround\(session\.terrain\.header, session\.terrain\.heights, ctx\), \[session, ctx\]\);/);
+    expect(src).toMatch(/groundAt\(camera, pointer\.x, pointer\.y, view\.width, view\.height, ground, found\)/);
   });
 });

@@ -34,9 +34,9 @@ export const drawClicks: { add: ((x: number, y: number) => void) | null; x: numb
 
 /**
  * Where a click at stage pixel (x, y) puts a vertex: on the first ground the pixel's ray meets (`groundAt`, through the
- * tile's ground, `pickGround`), on the map, tilted or in 3D, steep ground included (Task 8a); kept on the tile (a click
- * beyond its edge lands on the edge) and to the centimetre, so the engine echoes the vertex exactly (`drawnVertex`). Null
- * where the pixel shows no ground.
+ * tile's ground, `pickGround`, its near-horizon limit aside), on the map, tilted or in 3D, steep ground included (Task
+ * 8a); kept on the tile (a click beyond its edge lands on the edge) and to the centimetre, so the engine echoes the vertex
+ * exactly (`drawnVertex`). Null where the pixel shows no ground, or there is no ray to follow: never a NaN vertex.
  */
 export function vertexAt(camera: Camera, x: number, y: number, width: number, height: number, header: TerrainHeader, heights: Uint16Array): Vec2 | null {
   const p = groundAt(camera, x, y, width, height, pickGround(header, heights, null));

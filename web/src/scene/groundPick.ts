@@ -5,15 +5,19 @@ import { type ContextTerrain, groundHeight } from './contextRing';
 import { heightAt } from './coords';
 
 /**
- * The most steps one pick marches (`groundAt`), and so, with its first read, the most times it reads the ground before it
- * halves its last step: no step is shorter than this share of the stretch of ray it walks.
+ * The most steps one pick marches (`groundAt`): no step is shorter than this share of the stretch of ray it walks, so a
+ * pick reads the ground at most 1 + 4,096 + 64 (its halvings) = 4,161 times. 4,096 as measured (Task 8a review I-1): no
+ * wrong pick of 17,079 in the app's 3D view at the orbit's lowest elevation, a ray grazing a silhouette within 0.6 px of
+ * it, 2.5 px at worst within a degree of the horizon; 6 to 57 µs a pick on average.
  */
-export const PICK_STEPS = 256;
+export const PICK_STEPS = 4096;
 /**
  * The steepest the ground rises, m per metre, as the march's steps assume (`groundAt`): a step no longer than the ray's
- * height over the ground, divided by how fast that height can fall, never passes through ground that rises no faster.
+ * height over the ground, divided by how fast that height can fall, cannot pass through ground that rises no faster.
  * Valley of Fire's bilinear ground rises at most 5.28 m per metre in any cell (its steepest post-to-post rise 5.14 m in
- * 10 m), its ring 3.39; `groundPick.test.ts` holds every committed tile and ring under this.
+ * 10 m), its ring 3.39; `groundPick.test.ts` holds every committed tile and ring under this. The readout's ground joins
+ * them with two steps the bound does not cover, 22.4 m at the tile's edge and 590 m at the ring's outer edge, where the
+ * tile's edge carried on takes over: a step that ends under the ground still finds such a rise, and none was missed.
  */
 export const MAX_GROUND_SLOPE = 8;
 /** How far a level ray under the ground's highest level is followed, m: past any ground the map has. */
@@ -43,14 +47,19 @@ function pointAt(t: number, out?: Vec2): Vec2 {
 
 /**
  * The ground point under stage pixel (x, y), px from the stage's top left, as `camera` shows a `width × height` stage:
- * the first ground the pixel's view ray meets, which is the ground drawn there.
+ * the first ground the pixel's view ray meets, the ground drawn there, but for the near-horizon limit below.
  * - The ray is walked only where a crossing can be: from where it comes down to the ground's highest level (or from its
  *   start, under it) to where it passes the lowest (or, rising, back over the highest, or `REACH_M`).
- * - Each step is no longer than the ray's height over the ground allows at `MAX_GROUND_SLOPE`, so no step passes through
- *   ground, and no shorter than that stretch's `PICK_STEPS`th part, so there are at most `PICK_STEPS` of them; the step
- *   that reaches the ground is halved to a tenth of a millimetre. Straight down, on the map, the first step lands on it.
- * - Null only when the ray never comes down to the ground's highest level in front of the camera (above the horizon, or
- *   level over every hill): a ray that descends always meets the ground.
+ * - Each step is no longer than the ray's height over the ground allows at `MAX_GROUND_SLOPE`, unless that is shorter
+ *   than the shortest step, the stretch's `PICK_STEPS`th part, which then governs. So a step can pass through ground only
+ *   where the ray runs close over it for long, near the horizon, and then only a feature narrower than the shortest step,
+ *   within a pixel or so of its silhouette: 2.5 px at worst within a degree of the horizon, measured. At most `PICK_STEPS`
+ *   steps; the step that reaches the ground is halved to a tenth of a millimetre. Straight down, on the map, the first
+ *   step lands on it. An exact first ground would walk the ray cell by cell over the posts, solving each bilinear cell's
+ *   quadratic in turn.
+ * - Null when the ray meets no ground the march finds: one that never comes down to the ground's highest level in front
+ *   of the camera (above the horizon, or level over every hill), or one level or rising that leaves the stretch, and
+ *   when there is no ray at all (a camera with NaN in it, a stage with no size). A ray that descends always meets ground.
  *
  * Called on a click (`DrawTool`'s `vertexAt`), and by the cursor readout on a frame the pointer or the view has moved
  * (`restamp`), never on a still one; it allocates nothing when the caller passes `out`, which it fills and returns. It
@@ -62,6 +71,8 @@ export function groundAt(camera: THREE.Camera, x: number, y: number, width: numb
   ray.setFromCamera(ndc, camera);
   origin.copy(ray.ray.origin);
   dir.copy(ray.ray.direction);
+  // No ray to follow: a camera with NaN in it, or a stage with no size (Task 8a review m-2).
+  if (!(Number.isFinite(origin.x + origin.y + origin.z) && Number.isFinite(dir.x + dir.y + dir.z))) return null;
   let t0 = 0;
   let t1 = REACH_M;
   if (dir.y < 0) {
