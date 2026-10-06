@@ -21,6 +21,7 @@ import {
   ringGeometry,
   ringLattice,
   ringMaxMpp,
+  ringSlack,
   ringSquare,
 } from './contextRing';
 import { heightAt } from './coords';
@@ -291,6 +292,31 @@ describe('the context ring (design §4.4 TR6, F13)', () => {
     // Inside at one level, 500 m past the north edge at the other: back by 500 m.
     ringClamp(Float64Array.of(0, 0, 10000, 0, 10000, 5000, 0, 5000, 0, 15455, 10000, 15455, 10000, 20955, 0, 20955), RING, out);
     expect(out).toEqual({ scale: 1, de: 0, dn: -500 });
+  });
+
+  test("how far the map can zoom out before the clamp stops it: north up, the ring's side over the canvas's longer side; turned or tilted, less; once the clamp has fitted it, nothing (Task 8 review I-1)", () => {
+    const [w, h] = [1552, 744];
+    const most = ringMaxMpp(RING, w, h);
+    const fp = new Float64Array(16);
+    /** The farthest zoom-out of `ortho`'s pose, m per px: its scale times the slack its footprint at 300 and 1,500 m leaves. */
+    const farthest = (ortho: THREE.OrthographicCamera) => {
+      ortho.updateMatrixWorld();
+      footprintInto(ortho, 300, fp, 0);
+      footprintInto(ortho, 1500, fp, 8);
+      return (1 / ortho.zoom) * ringSlack(fp, RING);
+    };
+    // North up and untilted, at any scale: the north-up limit, `ringMaxMpp`, so nothing moves there.
+    for (const mpp of [2, 10, most]) expect(Math.abs(farthest(mapCamera(5115, 5115, 800, TOP_DOWN, 0, mpp, w, h)) / most - 1), `${mpp} m per px`).toBeLessThan(1e-9);
+    // Turned 0.6 rad, the corners' box grows: less. Tilted 30° as well, the two levels part: less again.
+    const turned = farthest(mapCamera(5115, 5115, 800, TOP_DOWN, 0.6, 10, w, h));
+    const tilted = farthest(mapCamera(5115, 5115, 800, MAP_MAX_TILT, 0.6, 10, w, h));
+    expect([turned < most * 0.95, tilted < turned], JSON.stringify({ most, turned, tilted })).toEqual([true, true]);
+    // At its farthest, turned and tilted, the clamp zooms in until the canvas fits: there no slack is left, so Zoom out is
+    // spent where the clamp stops it, and the pose's farthest is its own scale.
+    const ortho = mapCamera(5115, 5115, 800, MAP_MAX_TILT, 0.6, most, w, h);
+    clampToRing(ortho, new THREE.Vector3(5115, 800, -5115), RING, 300, 1500, fp, { scale: 0, de: 0, dn: 0 });
+    expect(Math.abs(ringSlack(fp, RING) - 1)).toBeLessThan(1e-8);
+    expect(Math.abs(farthest(ortho) / tilted - 1)).toBeLessThan(1e-6);
   });
 
   test('one clamp fits a tilted, turned map at both levels: each level zooms about its own centre (Task 8 review M2)', () => {

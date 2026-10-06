@@ -28,12 +28,12 @@ describe('label tiers (spec §9 rule 5)', () => {
 });
 
 describe('the altitude figure (spec §7.2)', () => {
-  test('is the height above ground to the nearest 10 m, never below the ground', () => {
-    expect(altitudeText(184.9)).toBe('180 m');
-    expect(altitudeText(185)).toBe('190 m');
-    expect(altitudeText(1004)).toBe('1000 m');
-    expect(altitudeText(3)).toBe('0 m');
-    expect(altitudeText(-6)).toBe('0 m');
+  test('is the height above ground to the nearest 10 m, never below the ground, its datum named as every height is (Task 8 review m-6)', () => {
+    expect(altitudeText(184.9)).toBe('180 m AGL');
+    expect(altitudeText(185)).toBe('190 m AGL');
+    expect(altitudeText(1004)).toBe('1000 m AGL');
+    expect(altitudeText(3)).toBe('0 m AGL');
+    expect(altitudeText(-6)).toBe('0 m AGL');
   });
 
   test('on the map it is an amplifier: the same figure in upper case with its datum (2525D field X; C14)', () => {

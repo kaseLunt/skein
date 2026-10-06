@@ -11,9 +11,9 @@ import { readoutText, utmFrameOf } from './mgrs';
 const OFF_MAP = '—';
 
 const TITLES = {
-  mgrs: 'Grid reference (MGRS, to 10 m) and elevation above sea level under the pointer · click for latitude and longitude',
-  latlon: 'Latitude and longitude, degrees, and elevation above sea level under the pointer · click for the grid reference',
-  local: 'Meters east and north of the map’s south-west corner, and elevation above sea level, under the pointer · no earth grid is available for this map',
+  mgrs: 'Grid reference (MGRS, to 10 m) and elevation above mean sea level (MSL) under the pointer · click for latitude and longitude',
+  latlon: 'Latitude and longitude, degrees, and elevation above mean sea level (MSL) under the pointer · click for the grid reference',
+  local: 'Meters east and north of the map’s south-west corner, and elevation above mean sea level (MSL), under the pointer · no earth grid is available for this map',
 };
 
 /**

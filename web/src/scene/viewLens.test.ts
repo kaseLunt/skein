@@ -499,7 +499,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // its own in the log included: the engine logs a guard from the world's kinematics, and the drone's query holds none
     // (review I-1). The scenario's areas and its own copy of the operator's, with itself inside.
     expect(rowsOf(tracks)).toEqual([['Known to D2', ['D2·#7 claimed by D9 0 s', 'D5·#1 claimed by D2 0 s']]]);
-    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m']]]);
+    expect(rowsOf(drones)).toEqual([['Custody', ['D2 holding D5·#1 800 m AGL']]]);
     expect(drones.count).toBe(1);
     expect(rowsOf(areas)).toEqual([['Operator', ['Drone copy P1 1 inside']], ['Scenario', ['Scenario P1 1 inside']]]);
   });

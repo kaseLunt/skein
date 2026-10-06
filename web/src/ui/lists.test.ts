@@ -179,9 +179,9 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     const guard: SimEvent = { tick: 950, kind: { ClearanceGuard: { drone: 2 } } };
     const m = droneModel(c, [guard], 1000, 10);
     expect(rowsOf(m)).toEqual([
-      ['Needs attention', ['D2 guard 5 s ago · searching 180 m']],
-      ['Custody', ['D1 holding T003 250 m']],
-      ['Idle', ['D3 idle 0 m']],
+      ['Needs attention', ['D2 guard 5 s ago · searching 180 m AGL']],
+      ['Custody', ['D1 holding T003 250 m AGL']],
+      ['Idle', ['D3 idle 0 m AGL']],
     ]);
     expect(m.count).toBe(3);
     // A row selects its drone, whose card opens on its WHY, and flies to it; its mark is the map's, in the friendly token.
@@ -199,7 +199,7 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     const code = ACTIVITY_CODE;
     setFleet(c, [[1, 0, 0, 400, 0], [4, 0, 0, 400, 0], [5, 0, 0, 400, 0]], [200, 210, 220], [code.Custody, code.Idle, code.Idle, code.Handover, code.Custody]);
     const m = droneModel(c, [], 1000, 10);
-    expect(rowsOf(m)).toEqual([['Custody', ['D1 holding T003 200 m', 'D4 handing over T003 210 m', 'D5 holding D7·#2 220 m']]]);
+    expect(rowsOf(m)).toEqual([['Custody', ['D1 holding T003 200 m AGL', 'D4 handing over T003 210 m AGL', 'D5 holding D7·#2 220 m AGL']]]);
     expect(m.groups[0].rows[1].icon).toEqual({ cell: droneCell('handover'), ink: 'friendly' });
     // The map, the HUD and the Tracks list read the same links: each drone is among its track's holders.
     expect([holdersOf(c.links, 2, 0), holdersOf(c.links, 7, 2)]).toEqual([{ custody: [1], handover: [4] }, { custody: [5], handover: [] }]);

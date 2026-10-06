@@ -114,9 +114,13 @@ export function lostLabel(number: number, measuredTick: number, hz: number): Lab
  */
 export const gridLabelText = (figure: string): LabelText => ({ line1: figure, line2: '', tone: 'plain', priority: PRIORITY.grid, mono: true });
 
-/** A drone's altitude figure (spec §7.2) in the lists and the cards: its height above the ground under it, to the nearest 10 m. */
+/**
+ * A drone's altitude figure (spec §7.2) in the lists: its height above the ground under it, to the nearest 10 m, its datum
+ * named, `250 m AGL`, as every height the frame shows names one (the map's `250 M AGL`, the card's `249 m AGL · 861 m MSL`,
+ * the readout's `612 m MSL`; Task 8 review m-6).
+ */
 export function altitudeText(aglM: number): string {
-  return `${Math.max(0, Math.round(aglM / 10) * 10)} m`;
+  return `${Math.max(0, Math.round(aglM / 10) * 10)} m AGL`;
 }
 
 /**

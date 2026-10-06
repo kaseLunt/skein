@@ -33,7 +33,7 @@ import {
   standardLens,
 } from './cameraMath';
 import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleControls, whenMoved } from './controls';
-import { type Square, clampToRing, contextRange, ringMaxMpp, ringSquare } from './contextRing';
+import { type Square, clampToRing, contextRange, ringMaxMpp, ringSlack, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
 import { FLY_MS, type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, scaleAt, stageTarget } from './flight';
@@ -53,8 +53,10 @@ export const view = {
   /** Metres per CSS pixel at the focus: exact on the map, at the orbit target in perspective. */
   mpp: 10,
   /**
-   * The farthest zoom-out, m per px at the focus, for the stage drawn: the context ring across the canvas's longer side (R5),
-   * both cameras' limit. The closest is `MIN_MPP`. The zoom buttons read both (`zoomAvailable`).
+   * The farthest zoom-out of the pose on screen, m per px at the focus: in 3D (and while a switch runs) the controls' own,
+   * the context ring across the canvas's longer side (R5); on the map that, or less where the ring clamp stops a turned or
+   * tilted map first (`ringSlack`; Task 8 review I-1). The closest is `MIN_MPP`. The zoom buttons read both
+   * (`zoomAvailable`), and a fly's scale keeps within them.
    */
   maxMpp: Infinity,
   /** The view's azimuth (see `Pose.azimuth`): north on screen stands this many radians clockwise from up. */
@@ -407,7 +409,8 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       view.mpp = mppAtDistance(orbit.getDistance(), height);
       view.azimuth = orbit.getAzimuthalAngle();
     }
-    view.maxMpp = rig.maxMpp;
+    // On the map, the farthest the clamp above lets this pose zoom out: north up, `rig.maxMpp` itself; turned or tilted, less.
+    view.maxMpp = onMap && rig.ring ? Math.min(rig.maxMpp, view.mpp * ringSlack(view.footprint, rig.ring)) : rig.maxMpp;
     view.camera = camera;
     view.width = width;
     view.height = height;
@@ -485,7 +488,9 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
       fromN: tn,
       fromU: target.y,
       fromMpp: mpp,
-      toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: rig.maxMpp }),
+      // Never past the pose's farthest (`view.maxMpp`, the last frame's): on a turned map a step out lands where the clamp
+      // would stop it, rather than flying into the clamp (Task 8 review I-1).
+      toMpp: flightScale(goal, { mpp, drone, insetW: inset.right - inset.left, insetH: inset.bottom - inset.top, fitMpp: fit.mpp, minMpp: MIN_MPP, maxMpp: onMap ? Math.min(rig.maxMpp, view.maxMpp) : rig.maxMpp }),
       pointE: point.e,
       pointN: point.n,
       pointU: goal.kind === 'fit' ? ground.height(centre.e, centre.n) : target.y,

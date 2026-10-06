@@ -15,8 +15,10 @@ import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
 import { trailAlpha } from './scene/trailMath';
 import { staticWideLines } from './scene/wideLines';
+import type { TerrainHeader } from './transport/types';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
+import { readoutText, utmFrameOf } from './ui/mgrs';
 
 /*
  * The automated readability checks of spec §9 that need no browser: colour discipline, contrast
@@ -699,7 +701,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(parseHex(COLORS.trackStale), lit)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter, the ring 3:1 too (F19, R15; D11)', () => {
+  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter, the ring 3:1 on the terrain too (F19, R15; D11)', () => {
     const chroma = ({ r, g, b }: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
     const fill = over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit);
     const [outline, ring] = [parseHex(FOOTPRINT_STYLES.outline.color), parseHex(FOOTPRINT_STYLES.ring.color)];
@@ -716,8 +718,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(lit));
     // Solid and opaque: a footprint line that is drawn is present (design §4.6).
     for (const style of [FOOTPRINT_STYLES.outline, FOOTPRINT_STYLES.ring]) expect([style.dash, style.opacity, style.widthPx]).toEqual([undefined, 1, LINE_PX.footprint]);
-    // The outline reads against the terrain (4.85:1); the ring at 3:1 too (3.09:1, WCAG 1.4.11), told apart from the
-    // outline by its fainter ink, 1.5:1 or more apart (L15; 1.57:1).
+    // The outline reads against the terrain (4.85:1); the ring at 3:1 on the terrain too (3.09:1, WCAG 1.4.11), told apart
+    // from the outline by its fainter ink, 1.5:1 or more apart (L15; 1.57:1).
     for (const ground of [lit, floor]) expect(contrast(outline, ground)).toBeGreaterThanOrEqual(3);
     expect(contrast(ring, lit)).toBeGreaterThanOrEqual(3);
     expect(contrast(ring, lit)).toBeLessThan(contrast(outline, lit));
@@ -726,6 +728,9 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     // drawn): D11's 4.87, 3.07 and 1.58 are the unrounded mix's.
     const round = (c: number) => Math.round(c * 100) / 100;
     expect([contrast(outline, lit), contrast(ring, lit), contrast(outline, ring)].map(round)).toEqual([4.85, 3.09, 1.57]);
+    // Over the footprint's own fill, where the cells seen reach past the flat-ground ring (rising ground), the ring reads
+    // 2.43:1: recorded, not gated, as the stale trail's floor is (Task 8 review m-1). The outline there reads 3.82:1.
+    expect([contrast(ring, fill), contrast(outline, fill)].map(round)).toEqual([2.43, 3.82]);
     // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
     const halo = over(bg, HALO_ALPHA, fill);
     for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)]) {
@@ -800,6 +805,35 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     const border = /border:\s*var\(--line-rule\)\s+solid\s+var\(--([\w-]+)\)/.exec(rule);
     if (!border) throw new Error(`no border on the rate menu: ${rule}`);
     expect(contrast(parseHex(tokens[border[1]]), panel)).toBeGreaterThanOrEqual(3);
+  });
+
+  test("a zoom button's focus ring is the icon buttons', drawn inside it, where the pair's clip cannot cut it, 3:1 against the pill and the terrain beside it; a spent button fades its icon, never its ring (WCAG 1.4.11, 2.4.7; Task 8 review m-2)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const ring = /\.zoom button:focus-visible\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const outline = /outline:\s*var\(--line-rule\)\s+solid\s+var\(--([\w-]+)\)/.exec(ring);
+    const offset = /outline-offset:\s*-(\d+)px/.exec(ring);
+    if (!outline || !offset) throw new Error(`no focus ring inside the zoom buttons: ${ring}`);
+    // Inside the button by at least its own width: `.zoom`'s `overflow: hidden` clips whatever stands outside.
+    expect(Number(offset[1])).toBeGreaterThanOrEqual(Number.parseFloat(tokens['line-rule']));
+    for (const ground of [over(pill.c, pill.a, lit), lit]) expect(contrast(parseHex(tokens[outline[1]]), ground)).toBeGreaterThanOrEqual(3);
+    // Spent, the icon fades and the button does not, so neither does the ring drawn with it.
+    const spent = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(([, s]) => s.trim() === ".zoom button[aria-disabled='true']").map(([, , d]) => d);
+    expect(spent.length).toBeGreaterThan(0);
+    expect(spent.join(';')).not.toMatch(/opacity/);
+    expect(css).toMatch(/\.zoom button\[aria-disabled='true'\] svg\s*{[^}]*opacity:\s*0\.5/);
+  });
+
+  test("the cursor readout holds the width of its longest words, latitude and longitude with a four-figure elevation and its datum, so a click moves nothing (Task 8 review m-4)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.timeline > \.cursor-readout\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const reserve = Number(/min-width:\s*([\d.]+)px/.exec(rule)?.[1]);
+    const padding = /padding:\s*[\d.]+px\s+([\d.]+)px/.exec(rule);
+    // The ring's south-west corner, the farthest west and south, at the tile's peak height and more (1,133.8 m).
+    const valley = JSON.parse(read('../../scenarios/tiles/valley-of-fire/tile.json')) as TerrainHeader;
+    const longest = readoutText(-10_225, -10_225, 1133.8, utmFrameOf(valley), 'latlon');
+    expect(longest).toMatch(/^\d{2}\.\d{5}° N \d{3}\.\d{5}° W · \d{4} m MSL$/);
+    // Plex Mono's advance is 600 of its 1,000 units: 7.2 px a character at the readout's 12 px.
+    expect(reserve, longest).toBeGreaterThanOrEqual(longest.length * 0.6 * 12 + 2 * Number(padding?.[1]));
   });
 
   test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {

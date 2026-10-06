@@ -73,4 +73,9 @@ test("the zoom pair says when it can go no further: within the camera's float to
   expect(zoomAvailable(0.5 + 1e-9, 0.5, 24.95)).toEqual({ in: false, out: true });
   expect(zoomAvailable(24.95, 0.5, 24.95)).toEqual({ in: true, out: false });
   expect(zoomAvailable(0.51, 0.5, 24.95)).toEqual({ in: true, out: true });
+  // The farthest side's tolerance as well as the closest's: a 3D fly ends `LIMIT_MARGIN` (1e-9) inside its far limit.
+  expect(zoomAvailable(24.95 * (1 - 1e-9), 0.5, 24.95)).toEqual({ in: true, out: false });
+  // And no wider than a millionth (Task 8 review m-3): ten millionths short of either limit, the button can still go.
+  expect(zoomAvailable(0.5 * (1 + 1e-5), 0.5, 24.95)).toEqual({ in: true, out: true });
+  expect(zoomAvailable(24.95 * (1 - 1e-5), 0.5, 24.95)).toEqual({ in: true, out: true });
 });

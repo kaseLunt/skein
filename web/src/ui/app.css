@@ -420,11 +420,14 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* The furniture (design §3.1): bottom right the zoom pair, the compass and scale; bottom centre a seek's status, the probe's pill above it. */
 .instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
 /* The zoom pair (F16): two 28 px quiet buttons, stacked on the pill. At its limit a button is spent: `aria-disabled`, so it
- * keeps the focus (R1), muted and faded as a disabled control is. */
+ * keeps the focus (R1), its icon muted and faded as a disabled control's is. Its focus ring is the icon buttons', drawn
+ * inside it, where the pill's clip cannot cut it, and never faded with the icon (Task 8 review m-2). */
 .zoom { display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; background: var(--pill); }
 .zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; background: none; color: var(--control); cursor: pointer; }
 .zoom button:hover:not([aria-disabled='true']) { background: var(--panel-raised); color: var(--text); }
-.zoom button[aria-disabled='true'] { color: var(--muted); opacity: 0.5; cursor: default; }
+.zoom button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: -2px; }
+.zoom button[aria-disabled='true'] { color: var(--muted); cursor: default; }
+.zoom button[aria-disabled='true'] svg { opacity: 0.5; }
 /* A yielding instrument over a symbol draws at DIM (palette.ts), so the symbol shows through (CD2). */
 [data-yield][data-over='1'] { opacity: 0.4; }
 /* The off-screen chevron (F16): a 28 px round button, its icon turned toward the selection on the canvas's frames. */
