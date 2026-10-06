@@ -30,6 +30,7 @@ import {
 import { useAlertBadge } from './AlertsPanel';
 import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
+import { usePulse } from './pulse';
 import { FIGURE_HZ, PULSE_MS } from './rates';
 import { EXERCISE_FLOOR_PX, type StripForms, stripLayout } from './stripLayout';
 import { openPanel } from './ToolRail';
@@ -181,19 +182,15 @@ function Bell() {
   const v = useAlertBadge();
   // The count named for what it counts, apart from the Active section's rows (Task 7 review m-11).
   const label = v.count === 0 ? 'Alerts: nothing flagged' : `Alerts: ${v.count} unacknowledged, the worst ${v.worst === 'alert' ? 'a lost track' : 'needing attention'}`;
-  // The pulse's class stays its `PULSE_MS` and then goes, as the custody figure's does, so a later read finds none.
-  const [pulse, setPulse] = useState({ count: 0, on: false });
-  const pulseEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // The pulse's class stays its `PULSE_MS` from the commit that puts it on the page, then goes, as the custody figure's
+  // does, so a later read finds none (`usePulse`).
+  const [pulse, startPulse] = usePulse();
   const last = useRef({ count: v.count, seeks: v.seeks });
-  useEffect(() => () => clearTimeout(pulseEnd.current), []);
   useEffect(() => {
     const rose = v.count > last.current.count && v.seeks === last.current.seeks;
     last.current = { count: v.count, seeks: v.seeks };
-    if (!rose) return;
-    setPulse((p) => ({ count: p.count + 1, on: true }));
-    clearTimeout(pulseEnd.current);
-    pulseEnd.current = setTimeout(() => setPulse((p) => ({ ...p, on: false })), PULSE_MS);
-  }, [v.count, v.seeks]);
+    if (rose) startPulse();
+  }, [v.count, v.seeks, startPulse]);
   return (
     <button type="button" className={`bell ${v.worst ?? 'none'}`} data-testid="bell" data-strip="fixed" aria-label={label} title={`${label} (N)`} onClick={() => openPanel('alerts')} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
       {/* A new key restarts the pulse if one still runs. */}
@@ -318,27 +315,23 @@ export function Hud() {
   // faster (a track handed between drones, a rate to one decimal) cannot be read.
   const f = useSampled(() => readFigures(history.current, jumps.current), FIGURE_HZ, shallowEqual, landings);
   const previous = useRef<FigureSample | null>(null);
-  const [pulse, setPulse] = useState({ count: 0, on: false });
-  const pulseEnd = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  // Its `PULSE_MS` from the commit that applies the class, not from the sample that asks for it (`usePulse`).
+  const [pulse, startPulse] = usePulse();
   const truth = lens === 'truth';
   const n = truth ? f.evaluator : f.held;
 
   // The count the exercise declares: scenario metadata, not something the station senses.
   const declared = session?.scenario.vehicles.count ?? 0;
 
-  useEffect(() => () => clearTimeout(pulseEnd.current), []);
   // A figure falling short pulses once (spec §9 rule 8), in the attention colour: red is kept for a
-  // track dropped. Compared at every sample, so a fall right after a seek still counts.
+  // track dropped. Compared at every sample, so a fall right after a seek still counts. A new key restarts the pulse if one
+  // is still running.
   useEffect(() => {
     const sample: FigureSample = { n, lens, jumps: jumps.current };
     const dropped = fell(previous.current, sample, declared);
     previous.current = sample;
-    if (!dropped) return;
-    // A new key restarts the pulse if one is still running.
-    setPulse((p) => ({ count: p.count + 1, on: true }));
-    clearTimeout(pulseEnd.current);
-    pulseEnd.current = setTimeout(() => setPulse((p) => ({ ...p, on: false })), PULSE_MS);
-  }, [n, lens, f.tick, jumps, declared]);
+    if (dropped) startPulse();
+  }, [n, lens, f.tick, jumps, declared, startPulse]);
 
   if (!session) return null;
   const figure = custodyFigure({ lens, held: f.held, evaluator: f.evaluator, unheld: f.unheld, declared, custody: session.custody });
