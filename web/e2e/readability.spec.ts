@@ -1073,11 +1073,10 @@ const IMAGERY_VIEWPORTS = [
   { width: 1600, height: 900 },
 ];
 /**
- * Each Imagery test's budget, ms: its slowest loaded run × 1.6 (the Timeouts constraint). Three timed runs at 53–76 % CPU
- * took 44.8–48.6 s a test (× 1.6 = 78 s); the first run, at 60–96 %, took 3.5 min for the three, about 70 s each, and that
- * heavier figure sets it: 70 s × 1.6 = 112 s (M1.5d Task 5).
+ * Each Imagery test's budget, ms: its slowest of three runs × 1.6. Three quiet runs (9–20 % CPU, the browser free of Windows'
+ * efficiency-core throttling) took 42.5–44.9 s a test, so 44.9 s × 1.6 = 72 s (M1.5d Task 5).
  */
-const IMAGERY_TIMEOUT_MS = 112_000;
+const IMAGERY_TIMEOUT_MS = 72_000;
 /** Drones read for their sides in each Imagery map scene. */
 const IMAGERY_SIDES_LIMIT = 8;
 
@@ -1235,10 +1234,10 @@ const PERF = fileURLToPath(new URL('../../docs/perf/m1-5/', import.meta.url));
 /** The stylesheet whose `:root` holds the text tokens. */
 const STYLESHEET = fileURLToPath(new URL('../src/ui/app.css', import.meta.url));
 /**
- * The block's budget, ms: its slowest of three loaded runs × 1.6 (the Timeouts constraint): 24.2, 24.5 and 66.0 s, the last at
- * 91 % CPU, so 66.0 s × 1.6 = 106 s (M1.5d Task 5).
+ * The block's budget, ms: its slowest of three runs × 1.6. Three quiet runs (9–20 % CPU, the browser free of Windows'
+ * efficiency-core throttling) took 22.3, 22.4 and 22.4 s, so 22.4 s × 1.6 = 36 s (M1.5d Task 5).
  */
-const MIL1472H_TIMEOUT_MS = 106_000;
+const MIL1472H_TIMEOUT_MS = 36_000;
 
 /** `xs`' least, median and most, to `places` decimal places; null when empty. */
 function spread(xs: number[], places = 2): { n: number; least: number; median: number; most: number } | null {

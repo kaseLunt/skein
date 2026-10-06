@@ -135,10 +135,10 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   // M1.5c Task 16 the Layers panel in Truth, the Orders panel, the red toast, the Alerts panel and the laptop card in the
   // slot the Alerts panel held, 23.3 s before them), more beside the probe (the 'after' project runs both at once when it
   // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5× slower
-  // (`smoke.spec.ts`): 28.3 s × 5.5 × 1.6 = 249 s. M1.5d Task 5's Imagery scene rides on the page the scene before left,
-  // no load or seek of its own: 0.46–0.47 s in three runs with the WebGL on this machine's GPU, 2.8 s with it drawn in
-  // software, as CI's is. So (28.3 + 2.8) s × 5.5 × 1.6 = 274 s, inside the 300 s kept here.
-  test.setTimeout(300_000);
+  // (`smoke.spec.ts`): 28.3 s × 5.5 × 1.6 = 249 s. M1.5d Task 5's Imagery scene, the nineteenth, rides on the page the
+  // scene before left, no load or seek of its own: 2.44–2.48 s of the whole test's 33.4–34.3 s in three quiet runs (the
+  // browser free of Windows' efficiency-core throttling), so 34.3 s × 5.5 × 1.6 = 302 s.
+  test.setTimeout(302_000);
   await open(page);
   const panel = page.getByTestId('panel');
   let release = async () => {};
@@ -387,9 +387,11 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     {
       // Imagery (design §4.4 F14; notes §9 item 5): the operator picture over the drape, the MGRS grid on (D3) with its
       // figures shown, the Layers panel open with Imagery pressed and the grid's row checked, checked over the whole page:
-      // the grid's figures over the canvas come back unread, as every label there does. It rides on the scene before,
-      // Valley Watch at 1600 × 900 with the Layers panel open, at `open`'s tick: a page of its own at the captures' T+05:10,
-      // a fresh load and seek, took about 39 s here (× 5.5, about 3.5 min on CI) for the same strip, timeline and panel.
+      // the grid's figures over the canvas, out of the accessibility tree but still text on the screen, come back unread
+      // (the contrast rule reads what is seen), as every label there does. It rides on the scene before,
+      // Valley Watch at 1600 × 900 with the Layers panel open, at `open`'s tick: a page of its own at the captures' T+05:10
+      // would add a fresh load and seek, about as long as `open`'s 8.0–8.3 s here (× 5.5 on CI), for the same strip,
+      // timeline and panel.
       // `B` asks for the drape as an operator does; `B` again and the grid off after, as the scenes after were written for.
       name: 'Imagery, Layers open, the grid on',
       // It checked 44 when added (M1.5d Task 5): the floor is ten under, as a new scene's is.
