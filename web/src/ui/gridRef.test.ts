@@ -93,7 +93,8 @@ test("only the exercise area is read, by a square's centre: its corner squares a
   // On the context ring, which the camera's focus cannot reach (`TARGET_REACH`): its east edge's last square, and its south-west corner's.
   for (const q of ['3764 3450', '0697 1917']) expect(parseGridRef(q, FRAME, AREA), q).toEqual({ refused: 'outside the exercise area', text: `11S QA ${q}` });
   // A 1 km square is read when its centre is inside, refused with that why when it is not. Each refusal prints the reference
-  // read back, so a short form shows the zone and square it was read in (the brief: only malformed digits keep the words).
+  // read back, so a short form shows the zone and square it was read in (malformed digits, a zone with no square and another
+  // zone keep the operator's own words, as `parseGridRef`'s comment says).
   expect(parseGridRef('26 39', FRAME, AREA)).toMatchObject({ kind: 'box', e0: 8805, n0: 9615 });
   expect(parseGridRef('27 39', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '11S QA 27 39' });
   expect(parseGridRef('qa2739', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '11S QA 27 39' });
