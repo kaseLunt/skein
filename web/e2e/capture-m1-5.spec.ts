@@ -3,7 +3,8 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MARK, TRACK_HELD } from '../src/scene/marks';
-import { KEY } from '../src/ui/labelKeys';
+import { LINK } from '../src/transport/frame';
+import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { FIGURE_MS } from '../src/ui/rates';
 import { holdNotices } from './notices';
 import { magnify } from './png';
@@ -29,7 +30,7 @@ interface Store {
     play(): void;
     setRate(ticksPerSecond: number): void;
     seek(tick: number): Promise<void>;
-    select(s: { kind: 'drone'; id: number } | null): void;
+    select(s: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     /** The drones the last jump named (F34, R13). */
     named: { drones: number[]; at: number } | null;
     landed: number | null;
@@ -37,15 +38,21 @@ interface Store {
     listPanel: string | null;
     setLens(lens: 'picture' | 'truth' | 'view'): void;
     sendInput(input: unknown): Promise<void>;
+    /** The basemap asked for (design §4.4 F14): Imagery loads the drape on the first switch. */
+    setBasemap(b: 'relief' | 'imagery'): void;
+    /** The drape, once loaded; null before and on a terrain with none. */
+    imagery: object | null;
+    layers: Record<string, boolean>;
+    toggleLayer(id: string): void;
   };
 }
 type Win = {
   __skeinStore: Store;
   __skeinView: { mode: string; moving: boolean; mpp: number };
   __skeinRender: { frames: number };
-  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
+  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; b: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number };
+  __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number; imageryOn: number; gridSegments: number };
 };
 
 /**
@@ -518,4 +525,71 @@ test('@capture c-lanes: Valley Watch at T+10:00, the timeline magnified 2×: the
   const png = await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } });
   mkdirSync(OUT, { recursive: true });
   writeFileSync(join(OUT, 'c-lanes.png'), await magnify(page, png, 2));
+});
+
+// M1.5d's captures (design §8): the Imagery basemap at both desktop sizes and with a track selected close in, and the MGRS
+// grid. Valley Watch seed 1 at T+05:10, the fixed session start, still before each shot.
+
+/** Imagery asked for, as `B` asks (design §4.4 F14), and the drape loaded and drawn. */
+async function imagery(page: Page): Promise<void> {
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setBasemap('imagery'));
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinStore.getState().imagery !== null), { timeout: 20_000 }).toBe(true);
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinSceneStats.imageryOn), { timeout: 20_000 }).toBe(1);
+}
+
+for (const [name, width, height] of [['d-imagery-1600', 1600, 900], ['d-imagery-1366', 1366, 768]] as const) {
+  test(`@capture ${name}: Valley Watch at T+05:10 over the gray NAIP drape, every symbol over it, at ${width} × ${height}`, async ({ page }) => {
+    test.setTimeout(120_000);
+    await openAt(page, width, height, 3100);
+    await imagery(page);
+    await still(page);
+    await shot(page, name);
+  });
+}
+
+test('@capture d-imagery-selected: Imagery at T+05:10, zoomed 3× about the first held track, selected: its card, its trail, the rest dimmed, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await imagery(page);
+  // The first custody link's track: held, by its link.
+  const track = await page.evaluate((link) => {
+    const l = (window as unknown as Win).__skeinStore.getState().curr!.links;
+    return { origin: l[link.origin], seq: l[link.seq] };
+  }, LINK);
+  await page.evaluate((t) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', ...t }), track);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${track.origin}.${track.seq}`);
+  await expect(page.getByTestId('panel').getByTestId('summary')).toHaveText(/^Held by D\d+/);
+  const at = await page.waitForFunction(
+    ({ kind, t }) => {
+      const m = (window as unknown as Win).__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === t.origin && m.b[i] === t.seq && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+      return null;
+    },
+    { kind: MARK.track, t: track },
+    { timeout: 20_000 },
+  );
+  await zoomAbout(page, (await at.jsonValue())!, 3);
+  // Its trail drawn (focus and context: the selection's own).
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.trailSegments)).toBeGreaterThan(0);
+  await shot(page, 'd-imagery-selected');
+});
+
+test('@capture d-grid: Relief at T+05:10, the MGRS grid on, zoomed 2× about the visible stage centre: kilometer lines and their figures, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.evaluate(() => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    if (!s.layers.grid) s.toggleLayer('grid');
+  });
+  await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinSceneStats.gridSegments), { timeout: 20_000 }).toBeGreaterThan(0);
+  const v = await page.evaluate(() => (window as unknown as Win).__skeinStage);
+  await zoomAbout(page, { x: (v.left + v.right) / 2, y: (v.top + v.bottom) / 2 }, 2);
+  // The grid's figures, by their keys' exact span (a key prefix would take them for tracks' too).
+  const figures = await page.evaluate(
+    ({ start, span }) => [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span).map((el) => el.textContent),
+    { start: KEY.grid, span: KEY_SPAN },
+  );
+  expect(figures.length).toBeGreaterThan(0);
+  for (const f of figures) expect(f).toMatch(/^\d\d$/);
+  await shot(page, 'd-grid');
 });

@@ -2,6 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { type Page, expect, test } from '@playwright/test';
 import { LINK } from '../src/transport/frame';
 import { watchAreaInput } from '../src/transport/inputs';
+import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { holdNotices } from './notices';
 
 /*
@@ -25,10 +26,21 @@ interface Store {
     setLens(lens: 'picture' | 'truth' | 'view'): void;
     sendInput(input: unknown): Promise<void>;
     showAlertToast(t: { entries: { ackKey: string; key: string; number: number; track: { origin: number; seq: number }; e: number; n: number }[]; onset: number } | null): void;
+    /** The basemap asked for (design §4.4 F14): Imagery loads the drape on the first switch. */
+    setBasemap(b: 'relief' | 'imagery'): void;
+    /** The drape, once loaded; null before and on a terrain with none. */
+    imagery: object | null;
+    layers: Record<string, boolean>;
+    toggleLayer(id: string): void;
   };
   setState(partial: object): void;
 }
-type Win = { __skeinStore: Store; __skeinShowAlertToast?: (t: unknown) => void };
+type Win = {
+  __skeinStore: Store;
+  __skeinShowAlertToast?: (t: unknown) => void;
+  /** 1 while the terrain shader draws the drape (`sceneStats.ts`). */
+  __skeinSceneStats: { imageryOn: number };
+};
 
 /**
  * The Alerts panel's scene (M1.5c Task 16): Test Ridges seed 16, 30 s after its first loss (T004, dropped at 2,604), where
@@ -116,14 +128,16 @@ interface Scene {
   structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
   // About 28.3 s here alone at its slowest of three (27.3–28.3 s, on a machine other sessions loaded) with its eighteen
   // scenes (M1.5b Task 4 added the Tracks list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the
   // final review's fix round the View-as drone card's; Task 6 opens the drone card's factors and checks its structure;
   // M1.5c Task 16 the Layers panel in Truth, the Orders panel, the red toast, the Alerts panel and the laptop card in the
   // slot the Alerts panel held, 23.3 s before them), more beside the probe (the 'after' project runs both at once when it
   // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5× slower
-  // (`smoke.spec.ts`): 28.3 s × 5.5 × 1.6 = 249 s, inside the 300 s kept here.
+  // (`smoke.spec.ts`): 28.3 s × 5.5 × 1.6 = 249 s. M1.5d Task 5's Imagery scene rides on the page the scene before left,
+  // no load or seek of its own: 0.46–0.47 s in three runs with the WebGL on this machine's GPU, 2.8 s with it drawn in
+  // software, as CI's is. So (28.3 + 2.8) s × 5.5 × 1.6 = 274 s, inside the 300 s kept here.
   test.setTimeout(300_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -368,6 +382,50 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
         if ((await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().listPanel)) !== 'layers') await page.locator('.tool-rail button[data-panel="layers"]').click();
         await expect(page.getByTestId('layers-panel')).toHaveAttribute('data-lens', 'truth');
+      },
+    },
+    {
+      // Imagery (design §4.4 F14; notes §9 item 5): the operator picture over the drape, the MGRS grid on (D3) with its
+      // figures shown, the Layers panel open with Imagery pressed and the grid's row checked, checked over the whole page:
+      // the grid's figures over the canvas come back unread, as every label there does. It rides on the scene before,
+      // Valley Watch at 1600 × 900 with the Layers panel open, at `open`'s tick: a page of its own at the captures' T+05:10,
+      // a fresh load and seek, took about 39 s here (× 5.5, about 3.5 min on CI) for the same strip, timeline and panel.
+      // `B` asks for the drape as an operator does; `B` again and the grid off after, as the scenes after were written for.
+      name: 'Imagery, Layers open, the grid on',
+      // It checked 44 when added (M1.5d Task 5): the floor is ten under, as a new scene's is.
+      floor: 34,
+      reads: 'layers-panel',
+      show: async () => {
+        await page.setViewportSize({ width: 1600, height: 900 });
+        await page.evaluate(() => {
+          const s = (window as unknown as Win).__skeinStore.getState();
+          s.setLens('picture');
+          if (!s.layers.grid) s.toggleLayer('grid');
+        });
+        await page.keyboard.press('b');
+        await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinSceneStats.imageryOn), { timeout: 20_000 }).toBe(1);
+        // The grid's figures on the page for axe to meet, by their keys' exact span (a key prefix would take tracks' too).
+        await expect
+          .poll(
+            () =>
+              page.evaluate(
+                ({ start, span }) => [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span).length,
+                { start: KEY.grid, span: KEY_SPAN },
+              ),
+            { timeout: 20_000 },
+          )
+          .toBeGreaterThan(0);
+        const layers = page.getByTestId('layers-panel');
+        await expect(layers).toHaveAttribute('data-lens', 'picture');
+        await expect(layers.getByRole('group', { name: 'Basemap' }).getByRole('button', { name: 'Imagery' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(layers.getByRole('checkbox', { name: 'Show MGRS grid' })).toBeChecked();
+      },
+      done: async () => {
+        await page.keyboard.press('b');
+        await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().toggleLayer('grid'));
+        const layers = page.getByTestId('layers-panel');
+        await expect(layers.getByRole('group', { name: 'Basemap' }).getByRole('button', { name: 'Relief' })).toHaveAttribute('aria-pressed', 'true');
+        await expect(layers.getByRole('checkbox', { name: 'Show MGRS grid' })).not.toBeChecked();
       },
     },
     {
