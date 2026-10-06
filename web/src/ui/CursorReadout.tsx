@@ -1,11 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { view } from '../scene/CameraRig';
 import { groundHeight } from '../scene/contextRing';
-import { heightAt } from '../scene/coords';
-import { groundAt } from '../scene/groundPick';
+import { groundAt, pickGround } from '../scene/groundPick';
 import { newStamp, pointer, restamp } from '../scene/pointer';
 import { useStore } from '../state/store';
-import type { SessionInfo } from '../transport/types';
+import type { SessionInfo, Vec2 } from '../transport/types';
 import { readoutText, utmFrameOf } from './mgrs';
 
 /** The readout off the map: over a panel, the rail or the timeline, or past the context ring (past the tile's edge without one). */
@@ -45,14 +44,13 @@ export function CursorReadout({ session }: { session: SessionInfo }) {
   const toggle = useStore((s) => s.toggleCoordFormat);
   const out = useRef<HTMLSpanElement>(null);
   const frame = useMemo(() => utmFrameOf(session.terrain.header), [session]);
+  // The pick follows the ring's heights over the ring, so a 3D pick lands where the ring is drawn; past it, the tile's
+  // edge carried on, so the ray still meets a level (`pickGround`).
+  const ground = useMemo(() => pickGround(session.terrain.header, session.terrain.heights, ctx), [session, ctx]);
   useEffect(() => {
     const { header, heights } = session.terrain;
-    // The pick follows the ring's heights over the ring, so a 3D pick lands where the ring is drawn; past it, the tile's
-    // edge carried on, so the ray still meets a level.
-    const ground = (e: number, n: number) => {
-      const h = groundHeight(header, heights, ctx, e, n);
-      return Number.isNaN(h) ? heightAt(header, heights, e, n) : h;
-    };
+    // The point under the pointer, written in place by each pick: a pointer move allocates nothing.
+    const found: Vec2 = { e: 0, n: 0 };
     const stamp = newStamp();
     let raf = 0;
     let shown = '';
@@ -67,13 +65,13 @@ export function CursorReadout({ session }: { session: SessionInfo }) {
         return;
       }
       if (!restamp(stamp, pointer, camera, view.width, view.height)) return;
-      const g = pointer.on ? groundAt(camera, pointer.x, pointer.y, view.width, view.height, ground) : null;
+      const g = pointer.on ? groundAt(camera, pointer.x, pointer.y, view.width, view.height, ground, found) : null;
       show(g ? readoutText(g.e, g.n, groundHeight(header, heights, ctx, g.e, g.n), frame, format) : OFF_MAP);
     };
     tick();
     return () => cancelAnimationFrame(raf);
     // The ring arriving restarts it, so its heights show without the pointer moving.
-  }, [session, frame, format, ctx]);
+  }, [session, frame, format, ctx, ground]);
   if (!frame) {
     return (
       <span className="cursor-readout mono" data-testid="cursor-readout" data-grid="local" title={TITLES.local}>

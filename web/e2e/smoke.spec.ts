@@ -4396,7 +4396,9 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // Its fix round adds a 1 km square framed, the exercise area's corner flown to and a square past it refused, the row
   // pressed and the map pressed: 45.3, 42.0 and 41.2 s over three runs on one worker, loaded (a second browser of this
   // checkout ran the lists-and-instruments test throughout, beside another worktree's), so 45.3 s × 5.5 × 1.6 = 399 s.
-  test.setTimeout(onCi(ciTimeout(45_300)));
+  // M1.5d Task 8a adds the Go to in 3D, read at the inset centre, and back to the map: 43.7, 47.2 and 46.9 s over three
+  // runs on one worker, the machine at about 60 % CPU from other sessions, so 47.2 s × 5.5 × 1.6 = 415 s.
+  test.setTimeout(onCi(ciTimeout(47_200)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4588,6 +4590,19 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await expect(tag).toHaveAttribute('data-lens', 'view');
   await expect(search).toHaveAttribute('title', 'D12·#26 or a grid reference such as 11S QA 2231 3450');
   expect(await search.getAttribute('title')).not.toMatch(/\bT\d{3}\b/);
+  // In 3D, at the map's scale, the same Go to names the same square at the inset centre: there the ground rises about
+  // 1.4 m per metre away from the camera, and the readout's pick once read it 70 m short (`2230 3443`). It now follows the
+  // ray to the first ground it meets (Task 8a; Task 6 review). Then back to the map for the squares below.
+  const viewMode = (mode: '3d' | 'map') =>
+    page.evaluate((m) => (window.__skeinStore.getState() as unknown as { setViewMode: (to: '3d' | 'map') => void }).setViewMode(m), mode);
+  await viewMode('3d');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
+  await expect(search).toBeFocused();
+  await flyBy('Enter');
+  expect(await page.evaluate(() => window.__skeinView.mpp)).toBeLessThanOrEqual(2);
+  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
+  await viewMode('map');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
   // A kilometer square is framed, its side and a margin across the inset's shorter side, and centred (E8; review m-4): its
   // centre, 722,500 / 4,034,500, lies on 10 m lines, so a pixel either side reads one less.
   await search.fill('22 34');
