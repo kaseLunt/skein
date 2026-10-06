@@ -213,9 +213,9 @@ function Bell() {
 /**
  * The strip's crowding rule, measured (R2; `stripLayout` decides). The strip alone is watched: its size, which is the
  * viewport's and no form changes, and its words (the custody figure and breakdown, the chip, the bell's count, the message
- * rate), which change its parts' widths but never its own; read again when the layout crosses 1500 px and when the fonts
- * have come. Never a part: the exercise's width moves with the forms, so watching it would measure the strip's own answer
- * again (a resize loop). Each reading takes the parts that never yield (`data-strip="fixed"`), the strip's two paddings and
+ * rate), which change its parts' widths but never its own; read again when the layout crosses 1500 px and when a face
+ * loads or all have come. Never a part: the exercise's width moves with the forms, so watching it would measure the strip's
+ * own answer again (a resize loop). Each reading takes the parts that never yield (`data-strip="fixed"`), the strip's two paddings and
  * its gaps (one between each pair of the row's items, the spacer and the exercise counted; the message rate's own gap goes
  * with it, while it may show), the exercise's natural width and the message rate's (its twin's, which never folds). The
  * exercise's is its words' extent (a Range over them), never its clipped box: clipping leaves the words whole, and unlike
@@ -266,7 +266,10 @@ function useStripForms(compact: boolean) {
       sizes.observe(strip);
       const words = new MutationObserver(measure);
       words.observe(strip, { subtree: true, childList: true, characterData: true });
+      // A face loads: read again in it, as the label layer measures again (`LabelLayer`), and once all have come. A face the
+      // first reading's own layout asked for is not yet in `ready`'s set, so its load is heard through `loadingdone`.
       let live = true;
+      document.fonts.addEventListener('loadingdone', measure);
       void document.fonts.ready.then(() => {
         if (live) measure();
       });
@@ -275,6 +278,7 @@ function useStripForms(compact: boolean) {
         live = false;
         sizes.disconnect();
         words.disconnect();
+        document.fonts.removeEventListener('loadingdone', measure);
         element.current = null;
       };
     },

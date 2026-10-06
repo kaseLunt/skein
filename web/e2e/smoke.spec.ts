@@ -2759,8 +2759,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // wait for a sample (`FIGURE_MS + 100`) and its alerts' readings: 18.2, 18.2 and 18.5 s in three runs, one worker, about
   // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s. M1.5d Task 7 reads the bell's level icon: 19.1, 19.2 and 19.2 s in three runs
   // beside a second browser, 18.5–19.5 s alone (the QoS fix on; the test waits more than it computes), so the slowest of
-  // the six: 19.5 s × 5.5 × 1.6 = 172 s.
-  test.setTimeout(onCi(ciTimeout(19_500)));
+  // the six: 19.5 s × 5.5 × 1.6 = 172 s. Its review's fix round reads the level's fill and ink and the bell at 1500 px: 19.3,
+  // 19.2 and 19.6 s in three runs beside another task's readability sweep: 19.6 s × 5.5 × 1.6 = 173 s.
+  test.setTimeout(onCi(ciTimeout(19_600)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -3071,9 +3072,21 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
         bell: [...bell.classList].find((c) => c !== 'bell'),
         bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
         bellName: bell.getAttribute('aria-label'),
-        // The level's shape beside the bell (TR5; M1.5d Task 7): its level and what its icon draws.
+        // The level's shape beside the bell (TR5; M1.5d Task 7): its level, what its icon draws, filled or hollow (hollow is
+        // an acknowledged entry's form, ruling 6), and the token its ink is (Task 7 review m-3).
         bellLevel: bell.querySelector<HTMLElement>('[data-testid="bell-level"]')?.dataset.level ?? null,
         bellShape: bell.querySelector('[data-testid="bell-level"] svg')?.firstElementChild?.tagName ?? null,
+        bellFill: bell.querySelector('[data-testid="bell-level"] svg')?.firstElementChild?.getAttribute('fill') ?? null,
+        bellInk: (() => {
+          const svg = bell.querySelector('[data-testid="bell-level"] svg');
+          if (!svg) return null;
+          const ink = getComputedStyle(svg).color;
+          const token = (name: string) => {
+            const hex = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+            return `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+          };
+          return ['--alert', '--attention', '--muted', '--text'].find((name) => token(name) === ink) ?? ink;
+        })(),
         rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
         railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
         railName: rail.getAttribute('aria-label'),
@@ -3087,6 +3100,8 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     bell: 'alert',
     bellLevel: 'alert',
     bellShape: 'rect',
+    bellFill: 'currentColor',
+    bellInk: '--alert',
     worst: 'alert',
     railMark: 'alert',
     bellCount: before.panel,
@@ -3161,6 +3176,8 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     bell: 'attention',
     bellLevel: 'attention',
     bellShape: 'path',
+    bellFill: 'currentColor',
+    bellInk: '--attention',
     bellCount: before.panel - 1,
     bellName: `Alerts: ${before.panel - 1} unacknowledged, the worst needing attention`,
     rail: before.panel - 1,
@@ -3225,6 +3242,24 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     return s.sendInput({ SetTrackPriority: { track: { origin: t[0], seq: t[1] }, high: true } });
   });
   await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
+  /**
+   * The bell keeps its level's shape beside its count, whole, and the Keys button its 28 px, at 1500 px and below it (R2; TR5;
+   * M1.5d Task 7; its review m-5): the laptop strip's reference state counts nothing, so the level is read here, where
+   * entries count.
+   */
+  const bellWhole = async () => {
+    await expect(page.getByTestId('bell-level')).toHaveAttribute('data-level', /^(alert|attention)$/, poll);
+    expect(
+      await page.getByTestId('bell').evaluate((b) => ({
+        levelPx: b.querySelector('[data-testid="bell-level"]')!.getBoundingClientRect().width,
+        counted: b.querySelector('.count') !== null,
+        whole: b.scrollWidth <= b.clientWidth + 0.5,
+        keysPx: document.querySelector('.status-strip button[aria-label="Keys"]')!.getBoundingClientRect().width,
+      })),
+    ).toEqual({ levelPx: 16, counted: true, whole: true, keysPx: 28 });
+  };
+  await page.setViewportSize({ width: 1500, height: 900 });
+  await bellWhole();
   // At the laptop a card takes the slot, its back control named for the panel it gave way to; back hands the focus to that
   // panel's rail button, found by `data-panel` (its name carries the count), never to the page (design §3.2 F3, §10.1).
   await page.setViewportSize({ width: 1366, height: 768 });
@@ -3241,17 +3276,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.getByTestId('bell').click();
   await expect(panel).toBeVisible(poll);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
-  // Below 1500 px the bell keeps its level's shape beside its count, whole, and the Keys button its 28 px (R2; TR5; M1.5d
-  // Task 7): the laptop strip's reference state counts nothing, so its level is read here.
-  await expect(page.getByTestId('bell-level')).toHaveAttribute('data-level', /^(alert|attention)$/, poll);
-  expect(
-    await page.getByTestId('bell').evaluate((b) => ({
-      levelPx: b.querySelector('[data-testid="bell-level"]')!.getBoundingClientRect().width,
-      counted: b.querySelector('.count') !== null,
-      whole: b.scrollWidth <= b.clientWidth + 0.5,
-      keysPx: document.querySelector('.status-strip button[aria-label="Keys"]')!.getBoundingClientRect().width,
-    })),
-  ).toEqual({ levelPx: 16, counted: true, whole: true, keysPx: 28 });
+  await bellWhole();
   // The closed rows at the laptop's width: the same chips, every message whole.
   const narrow = await closed();
   expect(narrow.rows, 'closed rows at the laptop').toBeGreaterThanOrEqual(1);
@@ -4030,14 +4055,16 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, to its 80 px floor, and no other part shrinks, at 1366, 1499, 1500, 1550, 1580 and 1582 px", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, to its 80 px floor, and no other part shrinks, at 1366, 1499 and 1500 px, as the words change at 1500 px, and either side of where the exercise is first cut; its cap is what it shows (M1.5d Task 7 review m-1, m-4, m-5)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
   // 10.0–10.8 s over three runs. Frames drawn in software run ~5.5× slower on CI, so 10.8 s × 5.5 × 1.6 = 96 s.
   // M1.5d Task 7 reads every width in R2's reference state, the seek first, and adds four widths, each read until the strip
   // settles: 12.4–13.1 s alone; 19.8, 20.0 and 13.0 s in three runs beside a second browser (the QoS fix on), the loaded
-  // runs the budget takes (the Global Constraints' timeouts): 20 s × 5.5 × 1.6 = 176 s.
+  // runs the budget takes (the Global Constraints' timeouts): 20 s × 5.5 × 1.6 = 176 s. Its review's fix round adds a change
+  // of words at 1500 px (two short seeks) and reads either side of the first cut: 20.0, 18.7 and 19.2 s in three runs beside
+  // another task's readability sweep, so the budget stands.
   test.setTimeout(onCi(ciTimeout(20_000)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
@@ -4132,13 +4159,18 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
    * counts nothing, so the alerts test reads the icon at the laptop's width; R2's fixed width assumes the icon and a
    * two-digit count, so none only adds room); every part but the exercise, the spacer and the message rate, which yield,
    * marked fixed and neither growing nor shrinking; the exercise at least 80 px or whole, and when cut taking all the room
-   * left (read from its natural width, never its clipped one, it widens again with the strip); the message rate shown at
-   * 1500 px and over and folded below, out of the row with no gap left for it; nothing past the strip's edge.
+   * left (read from its natural width, never its clipped one, it widens again with the strip) and exactly as wide as its cap,
+   * which is set: a reading too small or stale leaves the cap wide and flex squeezes the exercise under it, which the strip
+   * alone would never show (Task 7 review m-1); the message rate shown at 1500 px and over and folded below, out of the row
+   * with no gap left for it; its measuring twin never shown, and as wide as the rate where the rate shows (m-4); nothing
+   * past the strip's edge.
    */
   const r2 = (width: number) =>
     strip.evaluate((el, w) => {
       const rect = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
-      const exercise = el.querySelector('.exercise')!;
+      const exercise = el.querySelector<HTMLElement>('.exercise')!;
+      const cap = exercise.style.maxWidth;
+      const twin = el.querySelector('.message-rate-twin')!;
       const keys = rect('button[aria-label="Keys"]').width;
       const level = el.querySelector<HTMLElement>('[data-testid="bell"] [data-testid="bell-level"]');
       const counted = el.querySelector('[data-testid="bell"] .count') !== null;
@@ -4172,8 +4204,14 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
           }),
         cutPx > 0 && exercisePx < 80 - 0.01 ? `the exercise cut to ${exercisePx} px` : '',
         cutPx > 0 && spacer > 0.5 ? `the exercise cut by ${cutPx} px with ${spacer} px spare` : '',
+        cutPx > 0 && cap === '' ? 'the exercise cut with no cap' : '',
+        cutPx > 0 && cap !== '' && Math.abs(exercisePx - parseFloat(cap)) > 0.5 ? `the exercise ${exercisePx} px under its cap of ${cap}` : '',
         rateForm === (w >= 1500 ? 'shown' : 'folded') ? '' : `the message rate ${rateForm} at ${w} px`,
         rateForm === 'folded' && Math.abs(gap - 24) > 0.5 ? `the folded message rate leaves ${gap} px between the fleet and the bell` : '',
+        twin.checkVisibility({ visibilityProperty: true }) ? 'the message rate twin shown' : '',
+        rateForm === 'shown' && Math.abs(twin.getBoundingClientRect().width - rect('[data-testid="message-rate"]').width) > 0.5
+          ? `the message rate twin ${twin.getBoundingClientRect().width} px against the rate's ${rect('[data-testid="message-rate"]').width} px`
+          : '',
       ].filter((p) => p !== '');
       return { problems, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
     }, width);
@@ -4230,10 +4268,14 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
-  await settled(1600);
+  // Whole here, the exercise is first cut where the strip loses what is spare: R2's 1,581 px with its bell (a level icon
+  // and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5).
+  const firstCut = 1600 - (await settled(1600)).spacer;
   // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
   const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  expect(firstCut, 'the exercise first cut within the full layout').toBeGreaterThan(1503);
+  expect(firstCut).toBeLessThan(1597);
   // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
   // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
   // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
@@ -4246,21 +4288,37 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
-  // R2's widths up from 1500 px: the exercise widens with the strip (its natural width read, not its clipped one), whole
-  // again at 1582 px, the message rate shown throughout; then 1499 px, the compact layout's widest, the rate folded.
-  for (const width of [1550, 1580, 1582]) {
+  // The words change at this width, with no resize (Task 7 review m-1): at T+04:19 the breakdown is `1 untracked`, so the
+  // strip's words are narrower and the exercise stands whole; back at T+04:20 it is cut again. The chip keeps its words.
+  // Each settles to a reading of its own words, never the last one's: a change in the words alone is read.
+  for (const [tick, words, cut] of [
+    [2590, '1 untracked', false],
+    [2600, '1 unheld · 1 untracked', true],
+  ] as const) {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await expect(page.getByTestId('custody-breakdown')).toHaveText(words);
+    await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+    expect((await settled(1500)).cutPx > 0, `the exercise ${cut ? 'cut' : 'whole'} at 1500 px at tick ${tick}`).toBe(cut);
+  }
+  // Either side of where the exercise is first cut: cut 2 px under it, whole 1 px over it; the exercise widening with the
+  // strip (its natural width read, not its clipped one), the message rate shown throughout. Then 1499 px, the compact
+  // layout's widest, the rate folded.
+  for (const [width, cut] of [
+    [Math.floor(firstCut) - 2, true],
+    [Math.ceil(firstCut) + 1, false],
+  ] as const) {
     await page.setViewportSize({ width, height: 900 });
     await settled(width);
-    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut, dtgCut: false });
   }
-  expect((await fit()).cut, 'the exercise whole at 1582 px').toBe(false);
   await page.setViewportSize({ width: 1499, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(exercise).toHaveText('Valley Watch');
   await settled(1499);
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
   await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
-  console.log(`the strip under R2 in its reference state: ${r2Read.join('; ')}`);
+  console.log(`the strip under R2 in its reference state, the exercise first cut below ${firstCut.toFixed(1)} px: ${r2Read.join('; ')}`);
   // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
   // never below it on the slider (C10; Task 10 review R11).
   await page.setViewportSize({ width: 1366, height: 630 });

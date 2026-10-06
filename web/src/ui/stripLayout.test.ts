@@ -37,8 +37,20 @@ test("with M2a's Mesh: the exercise to its floor, then the message rate folds, t
   expect(stripLayout(1366, c).exercisePx).toBeCloseTo(80.3, 6);
 });
 
+// The controller's ruling on the Task 7 review's m-6: each width shows the most that fits, a function of the width alone,
+// and the compact layout's short DTG and scenario name free about 163 px, so just below 1500 px the Mesh shows fuller than at
+// 1500 px. No hysteresis: the same width always gives the same forms, whichever way the strip was resized.
+test("across 1500 px the Mesh may show fuller below than at 1500 px: compact at 1500, full from 1499 down to 1,477.6 px with Valley Watch's name, at R2's widths (the m-6 ruling)", () => {
+  expect(stripLayout(1500, { ...full, mesh })).toMatchObject({ messageRate: 'folded', mesh: 'compact', short: false });
+  const valleyWatch = { ...compact, mesh };
+  expect(stripLayout(1499, valleyWatch)).toEqual({ exercisePx: 74.9, messageRate: 'folded', mesh: 'full', short: false });
+  expect(stripLayout(1478, valleyWatch)).toMatchObject({ mesh: 'full', exercisePx: 74.9 });
+  expect(stripLayout(1477, valleyWatch)).toMatchObject({ mesh: 'compact', exercisePx: 74.9 });
+});
+
 test('short only when even the last form leaves the exercise under its floor, a finding and never a layout; a name narrower than the floor stands whole while it fits (R2)', () => {
-  // Below 1,310.7 px the compact strip leaves Valley Watch under its floor: everything else has already given way.
+  // Below 1,305.6 px the compact strip leaves Valley Watch under its floor (74.9 px, narrower than 80, is its own
+  // threshold; a name of 80 px or more goes under below 1,310.7 px): everything else has already given way.
   const narrow = stripLayout(1300, compact);
   expect(narrow).toMatchObject({ messageRate: 'folded', mesh: null, short: true });
   expect(narrow.exercisePx).toBeCloseTo(69.3, 6);
@@ -59,13 +71,17 @@ test('short only when even the last form leaves the exercise under its floor, a 
 
 // The strip's width is the viewport's, which no form changes; a part's is not: the exercise's moves with the forms, so an
 // observer on the parts measures its own layout again (a resize loop). Words that change are read by a MutationObserver on
-// the strip, never by a part's size. Checked in the source, the strip's two observers being the strip's alone.
-test('the strip measures itself alone: one ResizeObserver, on the strip, and the words observed on the strip; no part observed (R2; a resize loop)', () => {
+// the strip, never by a part's size. Checked in the source, the strip's two observers being the strip's alone; the words'
+// text changes (React writes a text node's value) among what is observed; a face's load heard, and unheard on cleanup.
+test('the strip measures itself alone: one ResizeObserver, on the strip, and the words observed on the strip, their text too; no part observed; a face loading heard (R2; a resize loop; Task 7 review m-1, m-7)', () => {
   const source = readFileSync(new URL('./Hud.tsx', import.meta.url), 'utf8');
   const code = source.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/.*$/gm, '');
   expect(code.match(/new ResizeObserver\(/g)).toHaveLength(1);
   expect(code.match(/new MutationObserver\(/g)).toHaveLength(1);
   expect([...code.matchAll(/\.observe\(([^,)]+)/g)].map((m) => m[1].trim())).toEqual(['strip', 'strip']);
+  expect(code).toMatch(/words\.observe\(strip, \{ subtree: true, childList: true, characterData: true \}\);/);
+  expect(code).toMatch(/document\.fonts\.addEventListener\('loadingdone', measure\);/);
+  expect(code).toMatch(/document\.fonts\.removeEventListener\('loadingdone', measure\);/);
   // The strip is the header's own element, handed to the hook by its ref.
   expect(code).toMatch(/<header className="status-strip" ref=\{stripRef\}/);
   expect(code).toMatch(/const \{ stripRef, [^}]*\} = useStripForms\(/);

@@ -4,7 +4,10 @@
  * into the fleet's tooltip and leaves the row; then M2a's Mesh readout takes its compact form, then its icon-only form (the
  * glyph and the count of groups out, its words on its tooltip and its live region). The bell, `T+`, the DTG and
  * every other part never shrink (the DTG compacts below 1500 px, as the strip's compact layout always has). Pure: the strip
- * measures, this decides.
+ * measures, this decides. Each width shows the most that fits there, a function of the width alone with no memory of the
+ * last, so no answer feeds back into the next reading (no resize loop). So the Mesh may show fuller just below 1500 px than
+ * at it: the compact layout's short DTG and scenario name free width (at R2's widths, compact at 1500 px, full from 1499
+ * down to 1,477.6 px).
  */
 
 /** The exercise name never truncates below this, px: `Valley W…`; the scenario's own name below 1500 px while room allows. */
