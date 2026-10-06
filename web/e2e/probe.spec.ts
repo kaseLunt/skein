@@ -7,10 +7,12 @@ import { expect, test } from '@playwright/test';
  * filled, on the small test world so it adds little load beside the other suites.
  */
 test('the §8.2 probe runs in the page and shows its result, ready to copy', async ({ page }) => {
-  // About 21 s here, beside the a11y suite too. The probe's waits are bounded: the load watch 20 s at
-  // most after the first frame, and with `coverWait=30` its waits for the look-ahead end by 30 s after
-  // it; then 10 s of playback and 4 s at rest. So about 45 s after the first frame, besides the
-  // CPU-bound steps (about 3.6 times slower on CI): well inside the 150 s wait for the result below.
+  // About 28 s here (27.7, 27.8 and 29.1 s, M1.5d Task 10; 21 s before it added the cold load's rest, the card and the
+  // Imagery attempt). The probe's waits are bounded: the load watch 20 s at most after the first frame, the network's
+  // rest 30 s at most (about 2 s: a rest of 2 s after the last fetch), and with `coverWait=30` its waits for the
+  // look-ahead end by 30 s after the first frame; then the Tracks list's held row 5 s at most, 10 s of playback, the
+  // Imagery attempt, which ends on the store's refusal (no drape is waited for), and 4 s at rest. So about 50 s after the
+  // first frame, besides the CPU-bound steps (about 3.6 times slower on CI): inside the 150 s wait for the result below.
   // Exempt from the suite's CI rule (local × 5.5 × 1.6, which gives 185 s; Task 8 review M6): most of
   // its time is those waits, bounded by the wall clock, not frames drawn in software, and Test Ridges
   // has no context ring to draw.
@@ -25,7 +27,7 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   await expect(result).toBeVisible({ timeout: 150_000 });
   const r = JSON.parse(await result.inputValue());
   expect(r).not.toHaveProperty('error');
-  expect(r.probe).toBe('m1-5b-1');
+  expect(r.probe).toBe('m1-5d-1');
   // The build it measured (P21): the commit the app was built from.
   expect(r.buildCommit).toMatch(/^[0-9a-f]{7,}(-dirty)?$|^unknown$/);
   // What the URL set: the worker's options and each wait for the look-ahead (M-5).
@@ -39,7 +41,27 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   // Test Ridges has no context ring: none arrives to set beside time to interactive.
   expect(r.load.contextRing).toBeNull();
   expect(r.definitions.contextRing).toBeTruthy();
+  // The cold load (E15), once the network rests (with no ring to wait for): the worker's fetches included, which the page's
+  // resource timing never sees (the WASM and the scenario load only there), and no imagery.
+  const bytes = r.load.transferredBytes;
+  expect(bytes.rested).toBe(true);
+  expect([bytes.resources.page > 0, bytes.resources.worker >= 3]).toEqual([true, true]);
+  expect([bytes.byKind.wasm > 0, bytes.byKind.scenario > 0, bytes.byKind.tile > 0, bytes.byKind.script > 0, bytes.imagery]).toEqual([true, true, true, true, 0]);
+  expect(bytes.total).toBe(Object.values(bytes.byKind as Record<string, number>).reduce((a, b) => a + b, 0));
+  expect(r.definitions.transferredBytes).toBeTruthy();
+  // 16× playback with design §7's view: the Tracks list open and a track's card, in Relief, drawn without the drape.
+  expect(r.playback.card).toMatch(/^track:/);
+  expect([r.playback.basemap, r.playback.drapedFrames]).toEqual(['relief', 0]);
   expect(r.playback.frames.count).toBeGreaterThan(0);
+  // Its long animation frames (Chromium reports them) and its panel updates, each timed.
+  expect(r.playback.costs.longAnimationFrames.over).toBeGreaterThanOrEqual(0);
+  expect(r.playback.costs.panelUpdateMs.n).toBeGreaterThan(0);
+  expect(r.playback.costs.panelUpdates).toBeGreaterThanOrEqual(r.playback.costs.panelUpdateMs.n);
+  for (const d of ['card', 'longAnimationFrames', 'panelUpdateMs', 'playbackImagery', 'imageryAbsent', 'basemapFirst']) expect(r.definitions[d], d).toBeTruthy();
+  // Test Ridges has no imagery: the Imagery figures are null, with the store's own words, and nothing waited for a drape.
+  expect([r.playbackImagery, r.interaction.basemapFirst, r.imageryAbsent]).toEqual([null, null, 'This terrain has no imagery: the map stays on Relief']);
+  // The light run takes no interactions: the basemap's five switches are the full run's.
+  expect(r.interaction).not.toHaveProperty('basemapSwitch');
   expect(r.playback.stepMs.n).toBeGreaterThan(0);
   expect(r.playback.costs.receiveFrameMs.n).toBe(r.playback.stepMs.n);
   // The frame verdict under vsync (P10): the dropped-frame share and the main thread's work per frame.

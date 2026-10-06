@@ -255,8 +255,10 @@ interface TestSceneStats {
   errorLineSegments: number;
   /** 1 while the terrain draws the Imagery drape, else 0 (M1.5d Task 3). */
   imageryOn: number;
-  /** The MGRS grid's segments drawn, 0 while it is off or in 3D (M1.5d Task 4). */
+  /** The MGRS grid's segments drawn, 0 while it is off or in 3D (M1.5d Task 4), only those in view (M1.5d Task 10). */
   gridSegments: number;
+  /** Their step, 100 or 1000 m; 0 while none is drawn (M1.5d Task 10). */
+  gridStep: number;
 }
 
 declare global {
@@ -4453,8 +4455,9 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     });
   });
   expect(bars).toEqual([['.mode-switch', true], ['.lens-switch', true], ['.basemap-switch', true], ['.tool-rail', true]]);
-  // The lines drawn are the step the figures show (Task 4 review m-2): every segment of that step's lines, the tile's
-  // eastings and northings each in pieces of `GRID_SAMPLE_M`, as `gridSegments` drapes them.
+  // The lines drawn are the step the figures show (Task 4 review m-2): that step's lines (`gridStep`), as many segments as
+  // lie on the ground the canvas shows (culled to the view: M1.5d Task 10), the tile's eastings and northings each in
+  // pieces of `GRID_SAMPLE_M`, as `gridSegments` drapes them. At the fit the whole tile is in view: every kilometer segment.
   const header = await page.evaluate(() => (window.__skeinStore.getState().session as unknown as { terrain: { header: TerrainHeader } }).terrain.header);
   const segmentsAt = (step: number) => {
     const lines = gridLines(header, utmFrameOf(header)!, step);
@@ -4464,7 +4467,8 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // Valley of Fire's: 20 kilometer lines in 205 pieces each, and 206 lines every 100 m.
   expect([segmentsAt(1000), segmentsAt(100)]).toEqual([4100, 42230]);
   const gridDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridSegments);
-  expect(await gridDrawn()).toBe(segmentsAt(1000));
+  const gridStepDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridStep);
+  expect([await gridDrawn(), await gridStepDrawn()]).toEqual([segmentsAt(1000), 1000]);
   const fit = await gridFigures(page);
   expect(fit.length, JSON.stringify(fit)).toBeGreaterThanOrEqual(6);
   expect(fit.length, JSON.stringify(fit)).toBeLessThanOrEqual(30);
@@ -4503,7 +4507,9 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await framesSettled(page);
   const above = await page.evaluate(() => window.__skeinView.mpp);
   expect([above > GRID_FINE_MPP, above < 2], `${above} m per px`).toEqual([true, true]);
-  expect(await gridDrawn()).toBe(segmentsAt(1000));
+  // The kilometer step's lines, those in view: some of the tile's.
+  const kmDrawn = await gridDrawn();
+  expect([await gridStepDrawn(), kmDrawn > 0, kmDrawn < segmentsAt(1000)], `${kmDrawn} segments`).toEqual([1000, true, true]);
   const kilometers = await gridFigures(page);
   expect(kilometers.length).toBeGreaterThan(0);
   expect(kilometers.filter((f) => !/^\d{2}$/.test(f.text)), `${above} m per px`).toEqual([]);
@@ -4561,7 +4567,10 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   const close = await gridFigures(page);
   expect(close.length, JSON.stringify(close)).toBeGreaterThan(0);
   expect(close.filter((f) => !/^\d{3}$/.test(f.text))).toEqual([]);
-  expect(await gridDrawn()).toBe(segmentsAt(100));
+  // The 100 m step's lines, only those in view: well under its 42,230 segments, which took a frame in software from 152 to
+  // 383 ms when all were drawn (M1.5d Task 10; Task 4 review m-6).
+  const fineDrawn = await gridDrawn();
+  expect([await gridStepDrawn(), fineDrawn > 0, fineDrawn < segmentsAt(100) / 10], `${fineDrawn} segments`).toEqual([100, true, true]);
   expect(await labelsOutside(page)).toEqual([]);
   expect(await labelOverlaps(page)).toBe(0);
   // The figures come in from the visible stage, not the canvas (Task 4 review m-2): with Layers docked over the canvas's
@@ -5084,6 +5093,19 @@ async function framesWhileStill(page: Page, frame: number, windowMs = 1000): Pro
 }
 
 /**
+ * Over one still window, waited for as `framesWhileStill` waits: the frames the canvas drew, and the animation frames the
+ * page asked for (`__rafCalls`, which an init script counts).
+ */
+async function stillCounts(page: Page, frame: number, windowMs: number): Promise<{ frames: number; rafs: number }> {
+  const read = () => page.evaluate(() => [window.__skeinRender.frames, (window as unknown as { __rafCalls: number }).__rafCalls]);
+  await page.waitForTimeout(FIGURE_MS + 3 * frame + 500);
+  const [frames, rafs] = await read();
+  await page.waitForTimeout(Math.max(windowMs, 4 * frame));
+  const [framesAfter, rafsAfter] = await read();
+  return { frames: framesAfter - frames, rafs: rafsAfter - rafs };
+}
+
+/**
  * The paused-and-still test's window, ms: a redraw at 1 Hz (a label's second ticking) draws at least twice in it, and one at
  * 0.4 Hz at least once; a slower one may draw none (Task 5 review m-7; Task 8 review m-6). With the labels' owed frames
  * waited out before it (`framesWhileStill`), the canvas then draws nothing at all.
@@ -5327,6 +5349,14 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   // 65.2 s, so 65.2 s × 5.5 × 1.6 = 574 s.
   test.setTimeout(onCi(ciTimeout(65_200)));
   await page.setViewportSize({ width: 1600, height: 900 });
+  // Every animation frame the page asks for, counted (M1.5d Task 10): the stage chrome steps with the canvas's frames and the
+  // pointer, so a still page runs no loop of its own.
+  await page.addInitScript(() => {
+    const w = window as unknown as { __rafCalls: number };
+    const raf = window.requestAnimationFrame.bind(window);
+    w.__rafCalls = 0;
+    window.requestAnimationFrame = (cb) => (w.__rafCalls++, raf(cb));
+  });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
   // The positive control: playing, the counter counts frame after frame.
@@ -5335,7 +5365,12 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const frame = await frameMs(page);
   // Nothing at all once the labels' owed frame is drawn, over a window a 1 Hz redraw would draw in twice (Task 5 review m-7).
-  expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused and still').toBe(0);
+  // And no animation frame asked for in it beyond the labels' owed frame and its echo, the pointer off the stage (it has not
+  // moved onto it): the compass, the scale bar, the zoom pair and the cursor readout once ran a loop each, about 120 asks a
+  // second each (M1.5a carry; M1.5d Task 10).
+  const still = await stillCounts(page, frame, STILL_WINDOW_MS);
+  expect(still.frames, 'frames paused and still').toBe(0);
+  expect(still.rafs, 'animation frames asked for, paused and still').toBeLessThanOrEqual(4);
   // A drone selected: its query and its footprint answer twice a second, for the same tick, and draw nothing new.
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await page.waitForFunction(() => window.__skeinStore.getState().droneInfo?.id === 1);
@@ -6468,7 +6503,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(inSightKey, 'a held track in sight on the map').toBeDefined();
   await slot.locator(`.list-row[data-sel="${inSightKey}"]`).hover(poll);
   await expect.poll(hoverNow, poll).toEqual(expect.objectContaining({ kind: 'track' }));
-  // The chevron steps with the stage chrome: two animation frames on, it has read the hover and the marks.
+  // The chevron steps with the stage chrome, after the canvas frame the hover draws: two animation frames on, it has read
+  // the hover and the marks.
   await twoFrames();
   await expect(chevron, 'no hover chevron for a track in sight').toBeHidden();
   let hidden = '';

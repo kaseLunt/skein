@@ -6,24 +6,28 @@ import { contrast, parseHex } from '../ui/contrast';
 import { LIFT_M } from './boundaryLines';
 import { heightAt } from './coords';
 import {
+  GRID_CULL_MARGIN_M,
   GRID_FINE_MPP,
   GRID_SAMPLE_M,
   GRID_STYLE,
   type GridLayers,
+  cullGrid,
   disposeGrid,
   drawsGrid,
+  gridBoxInto,
   gridFigure,
   gridLabelAnchor,
+  gridLayout,
   gridLineAnchor,
   gridLines,
   gridSamples,
   gridSegments,
   gridStep,
+  gridStepLines,
   showGrid,
 } from './grid';
 import { LINE_PX } from './lineWidths';
 import { COLORS, GRID_ALPHA, premixed } from './palette';
-import { staticWideLines } from './wideLines';
 
 const VALLEY = { cols: 1024, rows: 1024, cell_m: 10 };
 const FRAME = { epsg: 32611, origin_easting: 717195, origin_northing: 4029385 };
@@ -155,12 +159,12 @@ test("the grid's line: the contour ink premixed over lit terrain at GRID_ALPHA, 
   expect(contrast(parseHex(GRID_STYLE.color), parseHex(COLORS.terrainLit)).toFixed(2)).toBe('1.67');
 });
 
-/** The map's camera: orthographic, straight down over (500, 500), 1 m per px on an 800 × 600 stage. */
-function mapCamera(): THREE.OrthographicCamera {
-  const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 10_000);
-  camera.position.set(500, 5000, -500);
+/** The map's camera: orthographic, straight down over (`e`, `n`), `mpp` m per px on an 800 × 600 stage; (500, 500) at 1 m per px by default. */
+function mapCamera(e = 500, n = 500, mpp = 1): THREE.OrthographicCamera {
+  const camera = new THREE.OrthographicCamera(-400 * mpp, 400 * mpp, 300 * mpp, -300 * mpp, 1, 10_000);
+  camera.position.set(e, 5000, -n);
   camera.up.set(0, 0, -1);
-  camera.lookAt(500, 0, -500);
+  camera.lookAt(e, 0, -n);
   camera.updateMatrixWorld();
   return camera;
 }
@@ -173,30 +177,112 @@ test('the grid draws on the tactical map only, when turned on: never in 3D (E7)'
 test('each frame shows the step the scale asks for, drawn in paint order on the map; the other step, 3D and the toggle off draw nothing', () => {
   const flat = new Uint16Array(SMALL.cols * SMALL.rows);
   const lines = { e: [{ utm: 0, at: 100 }], n: [{ utm: 0, at: 100 }] };
-  const km = staticWideLines(gridSegments(SMALL, flat, lines), GRID_STYLE);
-  const fine = staticWideLines(gridSegments(SMALL, flat, { e: [...lines.e, { utm: 0, at: 200 }], n: lines.n }), GRID_STYLE);
+  const km = gridStepLines(SMALL, flat, lines);
+  const fine = gridStepLines(SMALL, flat, { e: [...lines.e, { utm: 0, at: 200 }], n: lines.n });
   const layers: GridLayers = { km, fine };
-  const shown = () => [km.line.visible, fine.line.visible];
-  // On the map: the kilometer lines, all of them, in paint order (`followView`: no depth test, no offset).
-  expect(showGrid(layers, 1000, true, mapCamera(), 800, 600)).toBe(km.capacity);
-  expect([shown(), km.material.depthTest, km.material.polygonOffset, km.geometry.instanceCount]).toEqual([[true, false], false, false, km.capacity]);
-  expect(km.material.resolution.toArray()).toEqual([800, 600]);
+  const shown = () => [km.lines.line.visible, fine.lines.line.visible];
+  // The whole small tile in view.
+  const over = mapCamera(150, 100);
+  // On the map: the kilometer lines, all of them in view, in paint order (`followView`: no depth test, no offset).
+  expect(showGrid(layers, 1000, true, over, 800, 600)).toBe(km.lines.capacity);
+  expect([shown(), km.lines.material.depthTest, km.lines.material.polygonOffset, km.lines.geometry.instanceCount]).toEqual([[true, false], false, false, km.lines.capacity]);
+  expect(km.lines.material.resolution.toArray()).toEqual([800, 600]);
   // Closer: the 100 m lines instead.
-  expect(showGrid(layers, 100, true, mapCamera(), 800, 600)).toBe(fine.capacity);
+  expect(showGrid(layers, 100, true, over, 800, 600)).toBe(fine.lines.capacity);
   expect(shown()).toEqual([false, true]);
   // In 3D, or turned off: nothing.
   expect(showGrid(layers, 100, true, new THREE.PerspectiveCamera(), 800, 600)).toBe(0);
   expect(shown()).toEqual([false, false]);
-  expect(showGrid(layers, 1000, false, mapCamera(), 800, 600)).toBe(0);
+  expect(showGrid(layers, 1000, false, over, 800, 600)).toBe(0);
   expect(shown()).toEqual([false, false]);
   // A step not built yet draws nothing until it is.
-  expect(showGrid({ km: null, fine: null }, 1000, true, mapCamera(), 800, 600)).toBe(0);
+  expect(showGrid({ km: null, fine: null }, 1000, true, over, 800, 600)).toBe(0);
+});
+
+test("a step's segments lie as `gridSegments` lays them: each easting in its pieces along the north, then each northing along the east, every GRID_SAMPLE_M m", () => {
+  const lines = { e: [{ utm: 0, at: 100 }, { utm: 0, at: 200 }], n: [{ utm: 0, at: 100 }] };
+  const layout = gridLayout(SMALL, lines);
+  expect([Array.from(layout.e), Array.from(layout.n), layout.piecesE, layout.piecesN]).toEqual([[100, 200], [100], 4, 6]);
+  expect(gridSegments(SMALL, new Uint16Array(12), lines).length / 6).toBe(2 * 4 + 6);
+  // Valley of Fire's 10,230 m in 205 pieces, as `gridSamples` drapes them.
+  const valley = gridLayout({ cols: 1024, rows: 1024, cell_m: 10 }, gridLines(VALLEY, FRAME, 100));
+  expect([valley.e.length, valley.n.length, valley.piecesE, valley.piecesN]).toEqual([103, 103, 205, 205]);
+});
+
+test('only the segments in view are drawn: each line inside the box keeps the whole pieces of it that meet the box, in order, and nothing else (M1.5d Task 10; Task 4 review m-6)', () => {
+  const heights = Uint16Array.from({ length: 12 }, (_, i) => i * 3);
+  const lines = { e: [{ utm: 0, at: 100 }, { utm: 0, at: 200 }], n: [{ utm: 0, at: 100 }] };
+  const all = gridSegments(SMALL, heights, lines);
+  const layout = gridLayout(SMALL, lines);
+  const out = new Float32Array(all.length);
+  const segs = (from: number, count: number) => Array.from(all.subarray(from * 6, (from + count) * 6));
+  const kept = (n: number) => Array.from(out.subarray(0, n * 6));
+  // The east half, near the south edge: the easting at 200's first two pieces (0–50 m and 50–100 m north); no northing.
+  let n = cullGrid(all, layout, Float64Array.from([150, 300, 0, 60]), out);
+  expect([n, kept(n)]).toEqual([2, segs(4, 2)]);
+  // A band across the middle: both eastings' pieces about 100 m north, and the whole northing at 100.
+  n = cullGrid(all, layout, Float64Array.from([0, 300, 90, 110]), out);
+  expect([n, kept(n)]).toEqual([10, [...segs(1, 2), ...segs(5, 2), ...segs(8, 6)]]);
+  // The whole tile, and more: every segment, as laid out.
+  n = cullGrid(all, layout, Float64Array.from([-10, 310, -10, 210]), out);
+  expect([n, kept(n)]).toEqual([14, Array.from(all)]);
+  // Off the tile: none.
+  expect(cullGrid(all, layout, Float64Array.from([400, 500, 0, 200]), out)).toBe(0);
+});
+
+test("the box a frame culls to: the ground under the canvas's corners at the grid's lowest and highest level, widened by a margin and out to whole samples, so a pan inside a sample culls nothing again", () => {
+  expect(GRID_CULL_MARGIN_M).toBe(GRID_SAMPLE_M);
+  const box = new Float64Array(4);
+  // Straight down over (500, 500) at 1 m per px: the canvas spans 100–900 m east and 200–800 m north at any level.
+  expect(Array.from(gridBoxInto(mapCamera(), 400, 600, box))).toEqual([50, 950, 150, 850]);
+  // A few metres over: out to the same whole samples.
+  expect(Array.from(gridBoxInto(mapCamera(503, 498), 400, 600, box))).toEqual([50, 1000, 100, 850]);
+  // Turned 90°: the canvas's 800 px run north and its 600 px east.
+  const turned = mapCamera();
+  turned.up.set(1, 0, 0);
+  turned.lookAt(500, 0, -500);
+  turned.updateMatrixWorld();
+  expect(Array.from(gridBoxInto(turned, 400, 600, box))).toEqual([150, 850, 50, 950]);
+  // Tilted, the levels see different ground: the box takes both.
+  const tilted = mapCamera();
+  tilted.position.set(500, 5000, -500 + 5000 * Math.tan(Math.PI / 6));
+  tilted.lookAt(500, 0, -500);
+  tilted.updateMatrixWorld();
+  const [low, high] = [Array.from(gridBoxInto(tilted, 0, 0, box)), Array.from(gridBoxInto(tilted, 600, 600, new Float64Array(4)))];
+  const both = Array.from(gridBoxInto(tilted, 0, 600, new Float64Array(4)));
+  expect(both).toEqual([Math.min(low[0], high[0]), Math.max(low[1], high[1]), Math.min(low[2], high[2]), Math.max(low[3], high[3])]);
+  expect(both[3] - both[2]).toBeGreaterThan(low[3] - low[2]);
+});
+
+test('at the 100 m step a frame draws the segments in view, well under the step\'s all; the view moving culls again, and a still view uploads nothing (M1.5d Task 10; Task 4 review m-6)', () => {
+  const valley = { ...SMALL, cols: 1024, rows: 1024, cell_m: 10 };
+  const flat = new Uint16Array(1024 * 1024);
+  const fine = gridStepLines(valley, flat, gridLines(valley, FRAME, 100));
+  expect(fine.lines.capacity).toBe(42_230);
+  const layers: GridLayers = { km: null, fine };
+  // 1.5 m per px over the tile's middle: about 1.2 by 0.9 km of 10.2 km square.
+  const camera = mapCamera(5115, 5115, 1.5);
+  const drawn = showGrid(layers, 100, true, camera, 800, 600);
+  expect([drawn > 0, drawn < 42_230 / 20]).toEqual([true, true]);
+  // What it drew is what the cull keeps, at the front of the buffer, uploaded.
+  const want = new Float32Array(fine.all.length);
+  const n = cullGrid(fine.all, fine.layout, gridBoxInto(camera, fine.low, fine.high, new Float64Array(4)), want);
+  expect([n, Array.from(fine.lines.positions.subarray(0, n * 6)).every((v, i) => v === want[i]), fine.lines.geometry.instanceCount]).toEqual([drawn, true, drawn]);
+  const data = (fine.lines.geometry.getAttribute('instanceStart') as THREE.InterleavedBufferAttribute).data;
+  const version = data.version;
+  // The same view again: nothing culled or sent.
+  expect(showGrid(layers, 100, true, camera, 800, 600)).toBe(drawn);
+  expect(data.version).toBe(version);
+  // Moved a kilometre east: culled again and sent.
+  showGrid(layers, 100, true, mapCamera(6115, 5115, 1.5), 800, 600);
+  expect(data.version).toBeGreaterThan(version);
 });
 
 test("a new session lets the grid go: both steps out of the scene, their buffers and materials freed, built again for the new tile (Task 4 review m-3)", () => {
   const flat = new Uint16Array(SMALL.cols * SMALL.rows);
   const lines = { e: [{ utm: 0, at: 100 }], n: [{ utm: 0, at: 100 }] };
-  const [km, fine] = [staticWideLines(gridSegments(SMALL, flat, lines), GRID_STYLE), staticWideLines(gridSegments(SMALL, flat, lines), GRID_STYLE)];
+  const [kmStep, fineStep] = [gridStepLines(SMALL, flat, lines), gridStepLines(SMALL, flat, lines)];
+  const [km, fine] = [kmStep.lines, fineStep.lines];
   const group = new THREE.Group();
   group.add(km.line, fine.line);
   const freed: string[] = [];
@@ -204,7 +290,7 @@ test("a new session lets the grid go: both steps out of the scene, their buffers
     w.geometry.addEventListener('dispose', () => freed.push(`${name} geometry`));
     w.material.addEventListener('dispose', () => freed.push(`${name} material`));
   }
-  const layers: GridLayers = { km, fine };
+  const layers: GridLayers = { km: kmStep, fine: fineStep };
   disposeGrid(layers);
   expect([layers.km, layers.fine, group.children.length, freed.sort()]).toEqual([null, null, 0, ['fine geometry', 'fine material', 'km geometry', 'km material']]);
   // Nothing built: nothing to free.

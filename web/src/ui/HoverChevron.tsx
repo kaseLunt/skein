@@ -29,8 +29,8 @@ export function hoverMark(h: Hover | null, selection: Selection | null, m: Pick<
 }
 
 /**
- * The hover chevron's step (`HoverChevron`), registered while it is mounted: run by the stage chrome's step (`StageChrome`;
- * M1.5d Task 10 moves that step onto the canvas's frames), never by a loop of its own.
+ * The hover chevron's step (`HoverChevron`), registered while it is mounted: run by the stage chrome's step after each frame
+ * the canvas draws (`StageChrome`'s `chromeFrame`; a hover is drawn, so it draws a frame), never by a loop of its own.
  */
 export const hoverChevron = { step: null as (() => void) | null };
 

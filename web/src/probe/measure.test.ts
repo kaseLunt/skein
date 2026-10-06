@@ -14,6 +14,7 @@ import {
   summarize,
   throttling,
   timeToInteractive,
+  transferred,
 } from './measure';
 
 describe('the probe arithmetic', () => {
@@ -221,5 +222,31 @@ describe('a wait for the look-ahead to cover the run', () => {
     const moving = [0, 5000, 10_000].map((ms, i) => at(ms, 3000 + i));
     expect(coverWait(moving, END, 0, 10_000, 10_000)).toEqual({ at: null, ended: 'wait' });
     expect(coverWait(moving, END, 0, 9999, 10_000)).toBeNull();
+  });
+});
+
+describe('the default cold load', () => {
+  test("the cold load's bytes: every resource the page and the worker fetched until the network rests, by transfer size and by kind, present kinds only; the imagery none (design §7's ≤ 5 MB; E15)", () => {
+    // A resource from the cache transferred nothing, whatever its encoded size: it counts 0.
+    const page = [
+      { name: 'http://h/assets/index-a.js', transferSize: 300_000, encodedBodySize: 299_700 },
+      { name: 'http://h/fonts/plex.woff2', transferSize: 0, encodedBodySize: 24_000 },
+      { name: 'http://h/tiles/valley-of-fire/context.u16', transferSize: 1_179_648, encodedBodySize: 1_179_348 },
+    ];
+    // The worker's own resource timing: the WASM, the scenario, the tile and the roads load there (sim.worker.ts).
+    const worker = [
+      { name: 'http://h/assets/skein_wasm_bg-x.wasm', transferSize: 216_000 },
+      { name: 'http://h/valley-watch.json', transferSize: 4_000 },
+      { name: 'http://h/tiles/valley-of-fire/height.u16', transferSize: 2_097_152 },
+      { name: 'http://h/tiles/valley-of-fire/roads.json', transferSize: 17_822 },
+    ];
+    expect(transferred([...page, ...worker])).toEqual({ total: 3_814_622, byKind: { script: 300_000, font: 0, tile: 3_294_622, wasm: 216_000, scenario: 4_000 }, imagery: 0 });
+    expect(transferred([{ name: 'http://h/tiles/valley-of-fire/imagery-sw.jpg', transferSize: 360_000 }])).toEqual({ total: 360_000, byKind: {}, imagery: 360_000 });
+  });
+
+  test('each kind by its file: a stylesheet is a script, the tile and context headers are the tile, the imagery header is imagery, a query string or an unknown file changes nothing', () => {
+    const files = ['a.css?v=2', 'tile.json', 'context.json', 'imagery.json', 'index.html', 'favicon.svg'].map((f, i) => ({ name: `http://h/x/${f}`, transferSize: 10 ** i }));
+    expect(transferred(files)).toEqual({ total: 111_111, byKind: { script: 1, tile: 110, other: 110_000 }, imagery: 1000 });
+    expect(transferred([])).toEqual({ total: 0, byKind: {}, imagery: 0 });
   });
 });

@@ -318,6 +318,68 @@ export function coverWait(
   return null;
 }
 
+/** A long animation frame, ms: design §7's budget reads "none over 50 ms during 16× playback". */
+export const LONG_FRAME_MS = 50;
+
+/** One `long-animation-frame` entry, ms on the page's clock. */
+export interface Loaf {
+  startTime: number;
+  duration: number;
+}
+
+/**
+ * The long animation frames of a window: of `entries`, those that began in [`from`, `to`), ms on the page's clock (one that
+ * began before it is the window's start, not its own), how many lasted over `overMs` (50 ms itself is not over), and the
+ * longest of them all; null with none.
+ */
+export function loafsDuring(entries: readonly Loaf[], from: number, to: number, overMs = LONG_FRAME_MS): { over: number; worstMs: number | null } {
+  let over = 0;
+  let worstMs: number | null = null;
+  for (const e of entries) {
+    if (!(e.startTime >= from && e.startTime < to)) continue;
+    if (e.duration > overMs) over++;
+    if (worstMs === null || e.duration > worstMs) worstMs = e.duration;
+  }
+  return { over, worstMs };
+}
+
+/** What a fetched resource is, by its file (`transferred`): `imagery` is kept apart from the cold load's kinds. */
+export type ResourceKind = 'script' | 'wasm' | 'tile' | 'font' | 'scenario' | 'other';
+
+/** The tile's own files besides its heights (`.u16`): its header, its roads and the context ring's header. */
+const TILE_FILES = new Set(['tile.json', 'roads.json', 'context.json']);
+
+/** The kind of the resource at `url`, by its file name, or `imagery` for the drape's files (`imagery.json`, `imagery-*.jpg`). */
+function kindOf(url: string): ResourceKind | 'imagery' {
+  const path = url.replace(/[?#].*$/, '');
+  const file = path.slice(path.lastIndexOf('/') + 1);
+  if (file.startsWith('imagery')) return 'imagery';
+  if (/\.(js|css)$/.test(file)) return 'script';
+  if (file.endsWith('.wasm')) return 'wasm';
+  if (file.endsWith('.u16') || TILE_FILES.has(file)) return 'tile';
+  if (file.endsWith('.woff2')) return 'font';
+  if (file.endsWith('.json')) return 'scenario';
+  return 'other';
+}
+
+/**
+ * What a visit transferred (design §7's cold load, at most 5 MB; E15): the sum of every resource's `transferSize` (a cached
+ * resource's is 0, which is what this visit moved), by kind, a key only for a kind present, and the imagery's apart from
+ * the kinds (the drape is fetched only on a switch, and has its own budget). `entries` are the page's and the worker's.
+ */
+export function transferred(entries: readonly { name: string; transferSize: number }[]): { total: number; byKind: Partial<Record<ResourceKind, number>>; imagery: number } {
+  let total = 0;
+  let imagery = 0;
+  const byKind: Partial<Record<ResourceKind, number>> = {};
+  for (const e of entries) {
+    total += e.transferSize;
+    const kind = kindOf(e.name);
+    if (kind === 'imagery') imagery += e.transferSize;
+    else byKind[kind] = (byKind[kind] ?? 0) + e.transferSize;
+  }
+  return { total, byKind, imagery };
+}
+
 /** A run is throttled when the page's frame interval at rest after it exceeds its own before it by more than this. */
 export const THROTTLE_RATIO = 1.5;
 

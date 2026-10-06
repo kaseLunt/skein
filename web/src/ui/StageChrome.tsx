@@ -1,3 +1,4 @@
+import { addAfterEffect } from '@react-three/fiber';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { probeRequested } from '../probe/observe';
 import { flyTo, view } from '../scene/CameraRig';
@@ -77,8 +78,8 @@ function SettleStatus() {
  * - top right, Map · 3D;
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown; at its limit a button is
  *   spent, `aria-disabled` so the focus stays, and its press does nothing: `zoomAvailable`), then a compass that turns
- *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
- *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
+ *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM after each frame the
+ *   canvas draws (`chromeFrame`), never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
  *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
  * - bottom centre, a long seek's status, with the probe's pill above it;
  * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
@@ -102,10 +103,11 @@ export function StageChrome() {
   const zoomOut = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    let frame = 0;
     const shown = { azimuth: NaN, mpp: NaN, mode: '', in: true, out: true, zoomMpp: NaN, maxMpp: NaN };
-    const tick = () => {
-      frame = requestAnimationFrame(tick);
+    // The chrome's step, after each frame the canvas draws (r3f's after-frame effect): a camera move, a resize, a new visible
+    // stage or a hover each draw one, and the step reads what that frame left; a still canvas runs nothing (render on
+    // demand, Task 8b; M1.5a's carry, M1.5d Task 10). Each part writes the DOM only when what it shows has changed.
+    const chromeFrame = () => {
       // Nothing to show until the camera rig has framed the stage.
       if (!view.camera) return;
       if (view.azimuth !== shown.azimuth && north.current) {
@@ -134,8 +136,9 @@ export function StageChrome() {
       // The hover chevron follows the marks the canvas last placed (E9).
       hoverChevron.step?.();
     };
-    tick();
-    return () => cancelAnimationFrame(frame);
+    // Once now, for a frame the canvas drew before this mounted.
+    chromeFrame();
+    return addAfterEffect(chromeFrame);
   }, []);
 
   return (

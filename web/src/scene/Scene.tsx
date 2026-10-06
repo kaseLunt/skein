@@ -1,6 +1,7 @@
 import { type PointerEvent, memo, useEffect, useRef, useState } from 'react';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
+import { cursorFrame } from '../ui/CursorReadout';
 import { DrawTool, drawClicks } from '../ui/DrawTool';
 import { LabelDriver, LabelLayer, alertTarget, clickTarget, labelHits } from '../ui/LabelLayer';
 import { StageChrome } from '../ui/StageChrome';
@@ -119,10 +120,12 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
     const x = e.clientX - r.left;
     const y = e.clientY - r.top;
     clicks.move(x, y);
-    // For the cursor readout: over the map only where the canvas itself has the pointer.
+    // For the cursor readout: over the map only where the canvas itself has the pointer. A move over a still map draws no
+    // frame, so the readout is stepped here (`cursorFrame`), as it is after each frame the canvas draws.
     pointer.x = x;
     pointer.y = y;
     pointer.on = e.target instanceof HTMLCanvasElement;
+    cursorFrame();
     if (!(e.target instanceof HTMLCanvasElement)) return;
     const drawing = useStore.getState().drawing;
     if (drawing) {
@@ -140,7 +143,9 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       onPointerUp={onPointerUp}
       onPointerMove={onPointerMove}
       onPointerLeave={() => {
+        // Off the stage: the readout reads a dash at once.
         pointer.on = false;
+        cursorFrame();
       }}
       onPointerCancel={() => clicks.cancel()}
     >

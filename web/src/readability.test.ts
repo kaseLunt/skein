@@ -1216,6 +1216,15 @@ describe('figure cadence (spec §9 rule 7)', () => {
   });
 });
 
+describe('render on demand (Task 8b, CD1)', () => {
+  test("no stage chrome runs its own animation-frame loop: the compass, the scale bar, the zoom pair, the hover chevron and the cursor readout step with the canvas's frames and the pointer (render on demand; M1.5a carry)", () => {
+    for (const file of ['ui/StageChrome.tsx', 'ui/CursorReadout.tsx', 'ui/HoverChevron.tsx']) {
+      const src = readFileSync(join(SRC, file), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+      expect([file, /requestAnimationFrame\(/.test(src)]).toEqual([file, false]);
+    }
+  });
+});
+
 describe('label keys', () => {
   test("no source, unit test or browser test selects labels by a key prefix: a track's `1` also starts the MGRS grid's keys (`11…`) and M2a's (`10…`), so a kind is read by its key's span (`isKey`, `labelKeys`; Task 4 review m-4)", () => {
     /** Every script and stylesheet under web/`dir`, the WASM package's aside, relative to web/ with `/`. */

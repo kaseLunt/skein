@@ -13,7 +13,8 @@
  * `roadSegments`, the roads; `contextShown`, 1 while the context ring draws, else 0; `contourAlpha`, the contours' weight
  * in the terrain shader; `errorLineSegments`, Truth's error lines; `imageryOn`, 1 while the terrain shader draws the Imagery
  * drape, else 0 (M1.5d Task 3, the Basemap control); `gridSegments`, the MGRS grid's segments, 0 while it is off, hidden in
- * 3D or not yet built (M1.5d Task 4). The trails' are `trailSegments` and `drSegments`.
+ * 3D or not yet built (M1.5d Task 4), only those in view (culled to the canvas's ground: M1.5d Task 10), and `gridStep`,
+ * their step, 100 or 1000 m, 0 while none is drawn. The trails' are `trailSegments` and `drSegments`.
  */
 export const sceneStats = {
   trailSegments: 0,
@@ -31,4 +32,5 @@ export const sceneStats = {
   errorLineSegments: 0,
   imageryOn: 0,
   gridSegments: 0,
+  gridStep: 0,
 };

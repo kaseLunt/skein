@@ -3,10 +3,11 @@ import type { TerrainHeader } from '../transport/types';
 import type { StageRect } from '../ui/layout';
 import type { UtmFrame } from '../ui/mgrs';
 import { LIFT_M } from './boundaryLines';
+import { footprintInto } from './contextRing';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { GRID_ALPHA, premixed } from './palette';
-import { type WideLineStyle, type WideLines, disposeWideLines, followView, showWideLines } from './wideLines';
+import { type WideLineStyle, type WideLines, disposeWideLines, followView, showWideLines, staticWideLines, uploadWideLines } from './wideLines';
 
 /*
  * The MGRS grid (design §4.4 F16; D3; E7): zone 11's kilometer lines over the exercise area. ENU is the UTM grid less the
@@ -192,10 +193,126 @@ export function gridLabelAnchor(ax: number, ay: number, bx: number, by: number, 
   return gridLineAnchor(pair, 2, r, inset, from, out);
 }
 
+/*
+ * Culled to the view (M1.5d Task 10; Task 4 review m-6). The 100 m step lays 42,230 segments over the tile, and drawing all
+ * of them took a frame in software rendering from 152 to 383 ms, though a view at that scale shows about a kilometre of
+ * the 10 km tile. So each frame draws only the segments on the ground the canvas can show: every line is straight in the
+ * map's frame and draped in whole pieces of `GRID_SAMPLE_M`, so the pieces in a box are index ranges, copied to the front
+ * of the GPU buffer when the box moves. The figures are the label layer's, read from the lines' ends (`gridLabelAnchor`),
+ * and never depend on what is culled.
+ */
+
+/** The cull's margin past the canvas's ground, m: one sample, so a line at the canvas's edge keeps its width there. */
+export const GRID_CULL_MARGIN_M = GRID_SAMPLE_M;
+/** A box edge this close to a whole sample, in samples, snaps to it: unprojecting the canvas's corners leaves rounding. */
+const SNAP_EPS = 1e-9;
+
+/** How a step's segments lie, as `gridSegments` lays them: each easting at `e[i]` in `piecesE` pieces along the north, then each northing at `n[j]` in `piecesN` along the east. */
+export interface GridLayout {
+  e: Float64Array;
+  n: Float64Array;
+  piecesE: number;
+  piecesN: number;
+}
+
+/** The layout of `lines`' segments on `tile` (`gridSegments`, `gridSamples`: a piece every `GRID_SAMPLE_M` m, the last to the far edge). */
+export function gridLayout(tile: Pick<TerrainHeader, 'cols' | 'rows' | 'cell_m'>, lines: { e: GridLine[]; n: GridLine[] }): GridLayout {
+  const pieces = (extent: number) => Math.ceil(extent / GRID_SAMPLE_M);
+  return {
+    e: Float64Array.from(lines.e, (l) => l.at),
+    n: Float64Array.from(lines.n, (l) => l.at),
+    piecesE: pieces((tile.rows - 1) * tile.cell_m),
+    piecesN: pieces((tile.cols - 1) * tile.cell_m),
+  };
+}
+
+/** The lines at `ats` (one axis, `pieces` each, from segment `first` of `all`) inside [a0, a1], each its pieces meeting [b0, b1], copied to `out` from float `o`; the floats written then. */
+function cullAxis(all: Float32Array, first: number, ats: Float64Array, pieces: number, a0: number, a1: number, b0: number, b1: number, out: Float32Array, o: number): number {
+  const lo = Math.max(0, Math.floor(b0 / GRID_SAMPLE_M));
+  const hi = Math.min(pieces - 1, Math.floor(b1 / GRID_SAMPLE_M));
+  if (!(lo <= hi)) return o;
+  for (let i = 0; i < ats.length; i++) {
+    if (!(ats[i] >= a0 && ats[i] <= a1)) continue;
+    const to = (first + i * pieces + hi + 1) * 6;
+    for (let j = (first + i * pieces + lo) * 6; j < to; j++) out[o++] = all[j];
+  }
+  return o;
+}
+
+/**
+ * The segments of `all` (laid out as `layout`) on the ground in `box` (e0, e1, n0, n1, ENU m): each easting inside [e0, e1]
+ * keeps its pieces that meet [n0, n1], and each northing inside [n0, n1] its pieces that meet [e0, e1], whole and in order,
+ * copied to the front of `out`. Returns how many. Allocates nothing.
+ */
+export function cullGrid(all: Float32Array, layout: GridLayout, box: Float64Array, out: Float32Array): number {
+  const o = cullAxis(all, 0, layout.e, layout.piecesE, box[0], box[1], box[2], box[3], out, 0);
+  return cullAxis(all, layout.e.length * layout.piecesE, layout.n, layout.piecesN, box[2], box[3], box[0], box[1], out, o) / 6;
+}
+
+/** Scratch for `gridBoxInto`: the canvas's corners on the ground at two levels. */
+const corners = new Float64Array(16);
+
+/**
+ * The box a frame culls the grid to, into `out` (e0, e1, n0, n1, ENU m): the ground under the canvas's four corners at the
+ * grid's lowest and its highest level (`footprintInto`; a tilted map sees them apart, and every line lies between them),
+ * widened by `GRID_CULL_MARGIN_M` and out to whole samples, so a pan within a sample leaves the box as it was. `camera`'s
+ * matrices must be current. Allocates nothing.
+ */
+export function gridBoxInto(camera: Camera, low: number, high: number, out: Float64Array): Float64Array {
+  footprintInto(camera, low, corners, 0);
+  footprintInto(camera, high, corners, 8);
+  let e0 = Infinity;
+  let e1 = -Infinity;
+  let n0 = Infinity;
+  let n1 = -Infinity;
+  for (let k = 0; k < 16; k += 2) {
+    e0 = Math.min(e0, corners[k]);
+    e1 = Math.max(e1, corners[k]);
+    n0 = Math.min(n0, corners[k + 1]);
+    n1 = Math.max(n1, corners[k + 1]);
+  }
+  const s = GRID_SAMPLE_M;
+  const m = GRID_CULL_MARGIN_M;
+  out[0] = Math.floor((e0 - m) / s + SNAP_EPS) * s;
+  out[1] = Math.ceil((e1 + m) / s - SNAP_EPS) * s;
+  out[2] = Math.floor((n0 - m) / s + SNAP_EPS) * s;
+  out[3] = Math.ceil((n1 + m) / s - SNAP_EPS) * s;
+  return out;
+}
+
+/**
+ * One step of the grid as built: the lines the GPU draws (`lines`: the segments in view at the front of its buffer, which
+ * holds them all), every segment of the step (`all`) and how they lie (`layout`), the lowest and the highest level a line
+ * reaches (m, three.js up), and the box last culled to (NaN before the first) with the segments in it.
+ */
+export interface GridStepLines {
+  lines: WideLines;
+  all: Float32Array;
+  layout: GridLayout;
+  low: number;
+  high: number;
+  box: Float64Array;
+  drawn: number;
+}
+
+/** `lines` draped on `tile` (`gridSegments`) as one step, every segment uploaded once; each frame then draws those in view (`showGrid`). */
+export function gridStepLines(tile: TerrainHeader, heights: Uint16Array, lines: { e: GridLine[]; n: GridLine[] }): GridStepLines {
+  const all = gridSegments(tile, heights, lines);
+  let low = Infinity;
+  let high = -Infinity;
+  // Every point's level: the second of its three floats.
+  for (let i = 1; i < all.length; i += 3) {
+    low = Math.min(low, all[i]);
+    high = Math.max(high, all[i]);
+  }
+  const w = staticWideLines(all, GRID_STYLE);
+  return { lines: w, all, layout: gridLayout(tile, lines), low: Number.isFinite(low) ? low : 0, high: Number.isFinite(high) ? high : 0, box: new Float64Array(4).fill(Number.NaN), drawn: w.capacity };
+}
+
 /** The grid's two steps as drawn (`MgrsGrid`): each built the first time it is shown, and kept; null until then. */
 export interface GridLayers {
-  km: WideLines | null;
-  fine: WideLines | null;
+  km: GridStepLines | null;
+  fine: GridStepLines | null;
 }
 
 /**
@@ -204,26 +321,37 @@ export interface GridLayers {
  * leaks; both steps are null again, to be built for the new tile.
  */
 export function disposeGrid(layers: GridLayers): void {
-  for (const w of [layers.km, layers.fine]) {
-    if (!w) continue;
-    w.line.removeFromParent();
-    disposeWideLines(w);
+  for (const s of [layers.km, layers.fine]) {
+    if (!s) continue;
+    s.lines.line.removeFromParent();
+    disposeWideLines(s.lines);
   }
   layers.km = null;
   layers.fine = null;
 }
 
+/** Scratch for `showGrid`: this frame's box. */
+const frameBox = new Float64Array(4);
+
 /**
  * This frame's grid: the lines of `step`, where they are built, shown when the grid draws with `camera` (`drawsGrid`), in
- * paint order on the map (`followView`); the other step hidden, and both while the grid is off or in 3D. Returns the
+ * paint order on the map (`followView`), only those on the ground the canvas shows (`gridBoxInto`, `cullGrid`: culled
+ * and sent again only when that box moves); the other step hidden, and both while the grid is off or in 3D. Returns the
  * segments drawn. Every frame; allocates nothing.
  */
 export function showGrid(layers: GridLayers, step: number, on: boolean, camera: Camera, width: number, height: number): number {
   const shown = drawsGrid(on, camera) ? (step === 100 ? layers.fine : layers.km) : null;
-  if (layers.km) layers.km.line.visible = layers.km === shown;
-  if (layers.fine) layers.fine.line.visible = layers.fine === shown;
+  if (layers.km) layers.km.lines.line.visible = layers.km === shown;
+  if (layers.fine) layers.fine.lines.line.visible = layers.fine === shown;
   if (shown === null) return 0;
-  followView(shown, camera);
-  showWideLines(shown, shown.capacity, width, height);
-  return shown.geometry.instanceCount;
+  const w = shown.lines;
+  followView(w, camera);
+  const box = gridBoxInto(camera, shown.low, shown.high, frameBox);
+  if (box[0] !== shown.box[0] || box[1] !== shown.box[1] || box[2] !== shown.box[2] || box[3] !== shown.box[3]) {
+    shown.box.set(box);
+    shown.drawn = cullGrid(shown.all, shown.layout, box, w.positions);
+    uploadWideLines(w, shown.drawn);
+  }
+  showWideLines(w, shown.drawn, width, height);
+  return w.geometry.instanceCount;
 }
