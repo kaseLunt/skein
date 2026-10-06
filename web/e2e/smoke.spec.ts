@@ -2893,12 +2893,14 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     s.setRate(40);
     s.play();
   });
-  await expect.poll(async () => (await seen()).lifetimes['custody:6:1361'] ?? null, { timeout: 60_000 }).not.toBeNull();
+  await expect.poll(async () => { const l = (await seen()).lifetimes; return 'custody:6:1361' in l && 'bell' in l; }, { timeout: 60_000 }).toBe(true);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const played = await seen();
   expect(played.pulses).toContain('bell:onset:0.6s');
   expect(played.pulses).toContain('custody:6:1361:onset:0.6s');
   expect(played.lifetimes['custody:6:1361'], "the row's pulse is not cut short by the panel's next read").toBeGreaterThanOrEqual(550);
+  // The bell's too: its `PULSE_MS` runs from the commit that puts its class on the page (`usePulse`; M1.5c 96c9d80's carry).
+  expect(played.lifetimes.bell, "the bell's pulse is not cut short by a frame before its commit").toBeGreaterThanOrEqual(550);
   expect(played.notes.some((n) => /^Needs attention: T006, unheld for \d+:\d\d$/.test(n)), JSON.stringify(played.notes)).toBe(true);
   expect(await page.getByTestId('toast').count()).toBe(0);
   console.log(`alerts: as the run played, pulses ${played.pulses.join(', ')}; the row's class held ${played.lifetimes['custody:6:1361']} ms; heard ${JSON.stringify(played.notes)}`);
@@ -5901,6 +5903,18 @@ async function insetCentreOf(page: Page): Promise<{ x: number; y: number }> {
   }, FIT_INSET);
 }
 
+/**
+ * How many pixels of the stage, or of `clip` (px in the page), are the control neutral's, within 12 levels a channel: what a
+ * list row's hover draws on the map, a ring (R8) or an area's outline drawn again over itself (E9).
+ */
+async function controlPixels(page: Page, clip?: { x: number; y: number; width: number; height: number }): Promise<number> {
+  const { data } = decodePng(await (clip ? page.screenshot({ clip }) : page.getByTestId('stage').screenshot()));
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(COLORS.control.slice(i, i + 2), 16));
+  let n = 0;
+  for (let o = 0; o < data.length; o += 4) if (Math.abs(data[o] - r) <= 12 && Math.abs(data[o + 1] - g) <= 12 && Math.abs(data[o + 2] - b) <= 12) n++;
+  return n;
+}
+
 /** Drag the map by (dx, dy) from open ground, then let the frames settle before anything reads the marks (H8). */
 async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
   const stage = (await page.getByTestId('stage').boundingBox())!;
@@ -5925,8 +5939,11 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // return to the operator picture (76.0–77.1 s); the final review's m-2 step in the short window two seeks and a
   // selection's scroll (79.0–81.2 s, three runs, one worker). M1.5d Task 8 zooms by the button to its limit, presses it
   // once more and fits again (10.0–10.9 s of its own): 114.0, 109.1 and 116.4 s over three runs on one worker with the
-  // machine at 88–100 % CPU from other sessions, so 116.4 s × 5.5 × 1.6 = 1,025 s.
-  test.setTimeout(onCi(ciTimeout(116_400)));
+  // machine at 88–100 % CPU from other sessions, so 116.4 s × 5.5 × 1.6 = 1,025 s. M1.5d Task 9 rings a ghost in Truth
+  // (6.2 s), hovers an area row (6.5 s) and, back on the map at the laptop's size, shows and hides the hover chevron (16.7 s:
+  // a switch from 3D and up to six drags): 136.5, 137.8 and 135.1 s over three runs on one worker at 28–45 % CPU, so
+  // 137.8 s × 5.5 × 1.6 = 1,213 s.
+  test.setTimeout(onCi(ciTimeout(137_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -6219,11 +6236,55 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await slot.locator('button.list-row').last().click();
   await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, framedFrom), poll).toBe(true);
   expect(await framesWhileStill(page, frame), 'frames paused, an area framed, its row focused').toBe(0);
+  // Its row hovered, with nothing else ringed, draws its outline again over itself in the control neutral (E9; the M1.5b
+  // carry: an area row rang nothing on the map), in the frame the hover asks; then nothing more.
+  const areaRow = slot.locator('button.list-row').last();
+  const areaIndex = Number((await areaRow.getAttribute('data-key'))!.split(':')[1]);
+  await page.mouse.move(800, 890);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().hover), poll).toBeNull();
+  await framesSettled(page);
+  const [outlineBefore, outlineFrom] = [await controlPixels(page), await framesDrawn(page)];
+  await areaRow.hover(poll);
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().hover), poll).toEqual({ kind: 'area', i: areaIndex });
+  expect(await framesWhileStill(page, frame), 'frames paused, an area row hovered').toBe(0);
+  const outlineFrames = (await framesDrawn(page)) - outlineFrom;
+  expect(outlineFrames, 'the frames an area row hover drew').toBeGreaterThanOrEqual(1);
+  expect(outlineFrames, 'the frames an area row hover drew').toBeLessThanOrEqual(2);
+  const outlineAfter = await controlPixels(page);
+  expect(outlineAfter - outlineBefore, `control-neutral px with the area hovered (${outlineAfter}) and without (${outlineBefore})`).toBeGreaterThan(400);
   // Truth: the evaluator's column.
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   await page.keyboard.press('2');
   await expect.poll(() => slot.locator('.list-row .evaluator').count(), poll).toBeGreaterThan(0);
   await expect(slot.locator('.list-row .evaluator').first()).toHaveText(/^(V\d+|—)$/, poll);
+  // A vehicle not in the picture (Truth's ghost): its row's click flies to the ghost and selects nothing; the row focused
+  // rings the ghost where it stands, in the control neutral (E9; M1.5b m-9); with the focus and the pointer gone, no ring.
+  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
+  const ghostRow = slot.locator('[aria-labelledby="list-group-absent"] .list-row').first();
+  const ghostIndex = Number((await ghostRow.getAttribute('data-key', poll))!.split(':')[1]);
+  const ghostFlown = await page.evaluate(() => window.__skeinFlight.doneAt);
+  await ghostRow.click(poll);
+  await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null, ghostFlown), poll).toBe(true);
+  await expect.poll(hoverNow, poll).toEqual({ kind: 'vehicle', v: ghostIndex });
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  await framesSettled(page);
+  const ghostAt = (await page.evaluate(
+    ([kind, v]) => {
+      const m = window.__skeinMarks;
+      for (let k = 0; k < m.count; k++) if (m.kind[k] === kind && m.a[k] === v) return { x: m.x[k], y: m.y[k] };
+      return null;
+    },
+    [MARK.ghost, ghostIndex],
+  ))!;
+  const ringBox = { x: stage.x + ghostAt.x - 20, y: stage.y + ghostAt.y - 20, width: 40, height: 40 };
+  const ghostRinged = await controlPixels(page, ringBox);
+  await page.mouse.move(800, 890);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect.poll(hoverNow, poll).toBeNull();
+  await framesSettled(page);
+  const ghostBare = await controlPixels(page, ringBox);
+  expect(ghostRinged - ghostBare, `control-neutral px at the ghost, ringed (${ghostRinged}) and not (${ghostBare})`).toBeGreaterThan(20);
   // View as a drone holding a track: its own record (F37, M16). Its Drones list holds itself alone, holding its own track
   // by its own name; its Tracks list, its own tracks, never a T name.
   await page.keyboard.press('1');
@@ -6352,7 +6413,6 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await kept()).toEqual(ringed);
   // A list that goes takes its ring with it (review N-1): collapsed from the rail with a row focused, and, at the laptop's
   // size, replaced by the card a row's click opens. Each removal draws the frame that clears the ring, then nothing.
-  const hoverNow = () => page.evaluate(() => window.__skeinStore.getState().hover);
   expect(await hoverNow()).not.toBeNull();
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
   await expect(slot).toHaveCount(0);
@@ -6361,6 +6421,72 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  // The hover chevron (E9), back on the map: a row whose held track is in sight shows none; the held track nearest the
+  // list's middle, dragged under the list in steps of at most 380 px, is ringed out of sight there, so its row's hover
+  // puts the chevron on the inset's edge toward it: hidden from assistive technology, unfocusable, the pointer passing
+  // through it, and nothing drawn for it. The pointer off the row hides it.
+  await page.keyboard.press('m');
+  await expect.poll(() => page.evaluate(() => window.__skeinView.mode === 'map' && !window.__skeinView.moving), poll).toBe(true);
+  await framesSettled(page);
+  const laptop = (await page.getByTestId('stage').boundingBox())!;
+  const listBox = (await slot.boundingBox())!;
+  const visible = await page.evaluate(() => window.__skeinStage);
+  const underList = { x: listBox.x + listBox.width / 2 - laptop.x, y: listBox.y + listBox.height / 2 - laptop.y };
+  const heldKeys = await slot.locator('[aria-labelledby="list-group-held"] .list-row').evaluateAll((els) => els.map((e) => e.getAttribute('data-sel')!));
+  const trackMarks = () =>
+    page.evaluate((kind) => {
+      const m = window.__skeinMarks;
+      const at: Record<string, { x: number; y: number }> = {};
+      for (let k = 0; k < m.count; k++) if (m.kind[k] === kind) at[`track:${m.a[k]}.${m.b[k]}`] = { x: m.x[k], y: m.y[k] };
+      return at;
+    }, MARK.track);
+  const chevron = page.getByTestId('hover-chevron');
+  const twoFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  const seen = await trackMarks();
+  const inSightKey = heldKeys.find((key) => {
+    const q = seen[key];
+    return q && q.x > visible.left + FIT_INSET.left + 20 && q.x < visible.right - FIT_INSET.right - 20 && q.y > visible.top + FIT_INSET.top + 20 && q.y < visible.bottom - FIT_INSET.bottom - 20;
+  });
+  expect(inSightKey, 'a held track in sight on the map').toBeDefined();
+  await slot.locator(`.list-row[data-sel="${inSightKey}"]`).hover(poll);
+  await expect.poll(hoverNow, poll).toEqual(expect.objectContaining({ kind: 'track' }));
+  // The chevron steps with the stage chrome: two animation frames on, it has read the hover and the marks.
+  await twoFrames();
+  await expect(chevron, 'no hover chevron for a track in sight').toBeHidden();
+  let hidden = '';
+  for (let k = 0; k < 6; k++) {
+    const at = await trackMarks();
+    hidden ||= heldKeys.filter((key) => at[key]).sort((a, b) => Math.hypot(at[a].x - underList.x, at[a].y - underList.y) - Math.hypot(at[b].x - underList.x, at[b].y - underList.y))[0];
+    const q = at[hidden];
+    if (q.x < visible.left - 40 && q.y > visible.top + 40 && q.y < visible.bottom - 40) break;
+    await dragMap(page, Math.max(-380, Math.min(380, underList.x - q.x)), Math.max(-200, Math.min(200, underList.y - q.y)));
+  }
+  expect((await trackMarks())[hidden].x, 'the track stands under the list').toBeLessThan(visible.left - 40);
+  // A drag can end over the list: the pointer leaves it, so nothing is hovered before the row is.
+  await page.mouse.move(laptop.x + laptop.width / 2, 2);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await expect(chevron).toBeHidden(poll);
+  await framesSettled(page);
+  const stillFrom = await framesDrawn(page);
+  await slot.locator(`.list-row[data-sel="${hidden}"]`).hover(poll);
+  await expect(chevron).toBeVisible(poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  const quiet = await chevron.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    (el as HTMLElement).focus();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { label: el.getAttribute('aria-hidden'), focused: document.activeElement === el, tabIndex: (el as HTMLElement).tabIndex, through: hit !== el && !el.contains(hit), pointer: getComputedStyle(el).pointerEvents, left: r.left, top: r.top, bottom: r.bottom };
+  });
+  expect(quiet).toMatchObject({ label: 'true', focused: false, tabIndex: -1, through: true, pointer: 'none' });
+  // On the inset's left edge, pointing at the list, within the visible stage's height.
+  expect(quiet.left - laptop.x).toBeCloseTo(visible.left + FIT_INSET.left, 0);
+  expect(quiet.top - laptop.y).toBeGreaterThanOrEqual(visible.top + FIT_INSET.top - 0.5);
+  expect(quiet.bottom - laptop.y).toBeLessThanOrEqual(visible.bottom - FIT_INSET.bottom + 0.5);
+  expect(await framesWhileStill(page, frame), 'frames paused, the hover chevron shown').toBe(0);
+  expect((await framesDrawn(page)) - stillFrom, 'the frames the hover drew, the chevron none of them').toBeLessThanOrEqual(2);
+  await page.mouse.move(laptop.x + laptop.width / 2, 2);
+  await expect.poll(hoverNow, poll).toBeNull();
+  await expect(chevron).toBeHidden(poll);
   await rows.first().hover();
   await expect.poll(hoverNow, poll).not.toBeNull();
   await rows.first().click();
@@ -6368,6 +6494,93 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(slot).toHaveCount(0);
   await expect.poll(hoverNow, poll).toBeNull();
   expect(await framesWhileStill(page, frame), 'frames paused, the list gone and its ring cleared').toBe(0);
+  console.log(JSON.stringify({ hoverKinds: { ghostPx: [ghostRinged, ghostBare], areaPx: [outlineAfter, outlineBefore], areaFrames: outlineFrames, chevron: quiet } }));
+});
+
+test("the focus never falls to the page when what holds it changes: content that leaves hands it to its container's heading; a control that becomes unavailable keeps it; a jump keeps it on the mark pressed (WCAG 2.4.3; R1; E12; Review Focus 2)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy with the lists-and-instruments test, its neighbor in the plan (Task 11 places it by CI's measured times).
+  // About 14.8 s here at its slowest of three (13.7, 14.8 and 13.8 s, one worker, CPU at about 40 %): the load, four seeks
+  // and a jump in a paused scene, and two inputs held pending; 14.8 s × 5.5 × 1.6 = 130 s.
+  test.setTimeout(onCi(ciTimeout(14_800)));
+  const poll = { timeout: 20_000 };
+  await page.setViewportSize({ width: 1600, height: 900 });
+  // Cut Off seed 1 loses T006 at tick 3,299 (last measured 2,999): the alert path needs a loss.
+  await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const landing = () =>
+    page.evaluate(() => {
+      const a = document.activeElement as HTMLElement | null;
+      if (a === null || a === document.body) return 'body';
+      if (a.tagName === 'H2') return `h2:${(a.textContent ?? '').trim()}`;
+      return a.dataset.testid ?? (a.dataset.panel ? `rail:${a.dataset.panel}` : (a.getAttribute('aria-label') ?? a.tagName));
+    });
+  const audit: Record<string, string> = {};
+
+  // 1. Layers in Truth: the error lines' checkbox focused, then 1: the Truth group leaves; the Layers heading takes it.
+  await page.keyboard.press('2');
+  await page.keyboard.press('l');
+  await page.getByRole('checkbox', { name: 'Show error line: vehicle to its track' }).focus(poll);
+  await page.keyboard.press('1');
+  await expect.poll(landing, poll).toBe('h2:Layers');
+  audit.layersTruthGroup = await landing();
+
+  // 4. Alerts: the loss's Acknowledge focused at 3,400, then a seek to 3,000, before the loss: the row leaves; the heading.
+  //    Before paths 2 and 3, whose inputs branch the timeline: the loss is the run's as the scenario plays it, untouched.
+  await page.evaluate(async () => void (await window.__skeinStore.getState().seek(3400)));
+  await page.keyboard.press('n');
+  await page.locator('[data-testid="alert-row"][data-level="alert"]').first().locator('[data-role="ack"]').focus(poll);
+  await page.evaluate(async () => void (await window.__skeinStore.getState().seek(3000)));
+  await expect.poll(landing, poll).toMatch(/^h2:Alerts/);
+  audit.alertVoided = await landing();
+
+  // 2. The priority button while its order pends (paused, the input waits for the next tick): aria-disabled, the focus kept.
+  //    Pressed again, by Enter and by Space, it sends nothing more: its click returns at once while pending.
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(1200);
+    const t = window.__skeinStore.getState().curr!.tracks;
+    s.select({ kind: 'track', origin: t[0], seq: t[1] });
+  });
+  await page.getByTestId('high-priority').focus(poll);
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('high-priority')).toHaveAttribute('aria-disabled', 'true', poll);
+  expect(await landing()).toBe('high-priority');
+  audit.priorityPending = await landing();
+  await page.keyboard.press('Enter');
+  await page.keyboard.press(' ');
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length), 'one order pending, however often it is pressed').toBe(1);
+  await expect(page.getByTestId('high-priority')).toHaveText('Pending…');
+  expect(await landing()).toBe('high-priority');
+
+  // 3. Orders: the pending order's Go to focused; back to 600, a track held there selected, and H (a page shortcut, so no
+  //    focus moves): an input before the order's tick branches it away; the Orders heading takes the focus.
+  await page.keyboard.press('o');
+  await page.getByTestId('order-card').first().getByRole('button', { name: /^Go to/ }).focus(poll);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(600);
+    const t = window.__skeinStore.getState().curr!.tracks;
+    s.select({ kind: 'track', origin: t[0], seq: t[1] });
+  });
+  await page.keyboard.press('h');
+  await expect.poll(landing, poll).toMatch(/^h2:Orders/);
+  audit.orderBranched = await landing();
+
+  // 5. The zoom pair at its limit (M1.5d Task 8) is pinned where it is already pressed to spent from the keyboard, the focus
+  //    kept through one more press: "lists and instruments" (Zoom in), and the camera at its limits (each limit).
+
+  // 6. A lane jump: the strip's first mark focused and pressed; the jump lands at its tick, and the focus stays on it (F34).
+  const mark = page.locator('.strip-marks button[data-tick]').first();
+  const tick = await mark.getAttribute('data-tick', poll);
+  await mark.focus(poll);
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => String(window.__skeinStore.getState().landed)), poll).toBe(tick);
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.tick ?? null)).toBe(tick);
+  audit.laneJump = await landing();
+
+  console.log(JSON.stringify({ focusAudit: audit }));
+  expect(Object.values(audit)).not.toContain('body');
 });
 
 /** The context ring's side, m: `ringSquare` of Valley of Fire's tile, the span the context-ring test reads all the way out. */

@@ -10,6 +10,7 @@ import { LAYER_DEFAULTS } from '../ui/layers';
 import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
+import { sameHover } from './selection';
 import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
@@ -63,6 +64,19 @@ describe('followRenames', () => {
     const id = t(5, 5);
     expect(followRenames(events, id, 0, 300)).toBe(id);
   });
+});
+
+test('hovers compare by kind and identity, the new kinds included, so a pointer resting on a row asks no frame (E9)', () => {
+  expect(sameHover({ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 2 })).toBe(true);
+  expect(sameHover({ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 3 })).toBe(false);
+  expect(sameHover({ kind: 'area', i: 0 }, { kind: 'vehicle', v: 0 })).toBe(false);
+  expect(sameHover({ kind: 'drone', id: 7 }, { kind: 'drone', id: 7 })).toBe(true);
+  expect(sameHover({ kind: 'area', i: 1 }, null)).toBe(false);
+  // A selection's kinds as `sameSelection` compares them; an area never equals a ghost of the same number, nor another area.
+  expect(sameHover({ kind: 'track', origin: 1, seq: 2 }, { kind: 'track', origin: 1, seq: 2 })).toBe(true);
+  expect(sameHover({ kind: 'track', origin: 1, seq: 2 }, { kind: 'track', origin: 1, seq: 3 })).toBe(false);
+  expect(sameHover({ kind: 'area', i: 1 }, { kind: 'area', i: 2 })).toBe(false);
+  expect(sameHover({ kind: 'vehicle', v: 1 }, { kind: 'drone', id: 1 })).toBe(false);
 });
 
 describe('the store', () => {
@@ -758,6 +772,19 @@ test('the list slot opens on Tracks; a new panel or a new session clears its sea
   expect(useStore.getState().hover).toBe(hover);
   s.setHover({ kind: 'drone', id: 2 });
   expect(useStore.getState().hover).toEqual({ kind: 'drone', id: 2 });
+  // The new kinds too (E9): the same ghost or area again, a new object from the list's next read, keeps the hover; another
+  // ghost or area changes it, so the ring moves (one frame each).
+  for (const [same, other] of [
+    [{ kind: 'vehicle', v: 2 }, { kind: 'vehicle', v: 3 }],
+    [{ kind: 'area', i: 1 }, { kind: 'area', i: 0 }],
+  ] as const) {
+    s.setHover({ ...same });
+    const held = useStore.getState().hover;
+    s.setHover({ ...same });
+    expect(useStore.getState().hover).toBe(held);
+    s.setHover({ ...other });
+    expect(useStore.getState().hover).toEqual(other);
+  }
   s.setSession({ setRate: () => {} } as unknown as SimTransport, {} as SessionInfo);
   expect([useStore.getState().listPanel, useStore.getState().listQuery, useStore.getState().hover]).toEqual(['tracks', '', null]);
 });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { DIM } from '../scene/palette';
-import { chevronAt, overSymbols, sightPoint, zoomAvailable } from './furniture';
+import { chevronAt, hoverOutOfSight, overSymbols, sightPoint, zoomAvailable } from './furniture';
 
 describe('the off-screen chevron (design §4.4 F16)', () => {
   const inside = { left: 0, top: 0, right: 400, bottom: 300 };
@@ -78,4 +78,12 @@ test("the zoom pair says when it can go no further: within the camera's float to
   // And no wider than a millionth (Task 8 review m-3): ten millionths short of either limit, the button can still go.
   expect(zoomAvailable(0.5 * (1 + 1e-5), 0.5, 24.95)).toEqual({ in: true, out: true });
   expect(zoomAvailable(24.95 * (1 - 1e-5), 0.5, 24.95)).toEqual({ in: true, out: true });
+});
+
+test('an entity hovered out of sight (under the list, off the visible stage) gets the hover chevron; one in sight gets none (E9)', () => {
+  const inside = { left: 272, top: 40, right: 1280, bottom: 704 };
+  expect([hoverOutOfSight(200, 300, inside), hoverOutOfSight(700, 300, inside), hoverOutOfSight(700, 900, inside)]).toEqual([true, false, true]);
+  // Each edge is in sight, a pixel past it is not; above and to the right too.
+  expect([272, 1280].map((x) => hoverOutOfSight(x, 40, inside))).toEqual([false, false]);
+  expect([hoverOutOfSight(271, 300, inside), hoverOutOfSight(1281, 300, inside), hoverOutOfSight(700, 39, inside), hoverOutOfSight(700, 705, inside)]).toEqual([true, true, true, true]);
 });

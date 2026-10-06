@@ -18,8 +18,8 @@ function markOf(s: Selection): number {
   return -1;
 }
 
-/** The other furniture in the visible stage, px in the canvas. */
-function piecesBeside(self: HTMLElement): StageRect[] {
+/** The other furniture in the visible stage, px in the canvas: what a chevron (this one, or the hover chevron) steps past. */
+export function piecesBeside(self: HTMLElement): StageRect[] {
   const stage = self.closest('.stage')!.getBoundingClientRect();
   return [...document.querySelectorAll<HTMLElement>('.visible-stage [data-chrome]')]
     .filter((e) => e !== self)

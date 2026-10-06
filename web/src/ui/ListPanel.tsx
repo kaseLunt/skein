@@ -147,7 +147,8 @@ export function moveFocusIn(container: HTMLElement, selector: string, e: Keyboar
 /**
  * The list slot (design §3.1, §4.8; notes §4.1): a panel's header and count, its search, and its rows in sticky groups,
  * a listbox of options. The rows are read at most once a second (`LIST_HZ`) from the display frame, so the list costs
- * the canvas no frame; a hover or a focus rings the entity on the map (R8); a click or Enter selects it and flies to it.
+ * the canvas no frame; a hover or a focus rings the entity on the map (R8), a ghost in Truth or an area's outline (E9), with
+ * a quiet chevron at the stage's edge while it is out of sight (`HoverChevron`); a click or Enter selects it and flies to it.
  * ↑ ↓ Home End move the focus among the rows, Esc in the search clears it, and ↓ there reaches the first row.
  */
 export function ListSlot({ panel }: { panel: ListPanel }) {
@@ -221,15 +222,16 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     body.current?.querySelector('[aria-selected="true"]')?.scrollIntoView({ block: 'nearest' });
   }, [selection, selectedKey]);
 
-  // The ring on the map (R8): the entity of the row the operator moved to last, by the pointer or the keyboard; when the
-  // pointer leaves, the focused row's (review m-3); else none.
+  // The ring on the map (R8): what the row the operator moved to last rings, by the pointer or the keyboard; when the pointer
+  // leaves, the focused row's (review m-3); else none. A row's hover is its entity, a ghost in Truth or an area (E9).
   const rowsNow = useRef<ListRow[]>(rows);
   const pointer = useRef<string | null>(null);
   const lead = useRef<'pointer' | 'focus'>('focus');
   // The row with the keyboard focus: its key, its place among the rows, and its element (review I-2).
   const focused = useRef<{ key: string; index: number; el: HTMLElement } | null>(null);
   const ring = () => {
-    const of = (key: string | null | undefined) => (key ? (rowsNow.current.find((r) => r.key === key)?.select ?? null) : null);
+    const ringOf = (row: ListRow | undefined) => (row ? (row.hover ?? row.select) : null);
+    const of = (key: string | null | undefined) => (key ? ringOf(rowsNow.current.find((r) => r.key === key)) : null);
     const [p, f] = [of(pointer.current), of(focused.current?.key)];
     useStore.getState().setHover(lead.current === 'pointer' ? (p ?? f) : (f ?? p));
   };

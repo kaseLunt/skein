@@ -9,7 +9,7 @@ import { centroid, drapedLoop } from './areaLines';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
-import { premixed } from './palette';
+import { COLORS, premixed } from './palette';
 import { type WideLineStyle, type WideLines, disposeWideLines, followView, scaleDashes, showWideLines, staticWideLines } from './wideLines';
 
 /** Area outlines float this far above the terrain under them, m, as roads do. */
@@ -47,6 +47,24 @@ export function areaStyle(priority: number, pending = false): WideLineStyle {
   };
 }
 
+/** A hovered area's outline draws over the areas' own (3) and under the trails (5) and Truth's error lines (4). */
+const AREA_HOVER_RENDER_ORDER = 3.5;
+
+/**
+ * A hovered area's outline (E9): its row's hover draws it again over itself in the control neutral, the hover ring's ink,
+ * at a weight-2 area's width; dashed as a pending one is, so the hover never makes a pending area look applied.
+ */
+export function areaHoverStyle(pending = false): WideLineStyle {
+  return {
+    color: COLORS.control,
+    widthPx: LINE_PX.areaHighOutline,
+    opacity: 1,
+    renderOrder: AREA_HOVER_RENDER_ORDER,
+    depthTest: true,
+    ...(pending ? { dash: PENDING_DASH_PX } : {}),
+  };
+}
+
 /**
  * A mission area's label: its text, where it stands (ENU m), on the ground at the polygon's vertex
  * mean, and whether the area is pending (its label then outranks the other areas').
@@ -66,10 +84,10 @@ export interface AreaAnchor {
  */
 export const areaLabels: { anchors: AreaAnchor[]; dashed: number } = { anchors: [], dashed: 0 };
 
-function outline(shown: ShownArea, session: SessionInfo): WideLines {
+function outline(shown: ShownArea, session: SessionInfo, style: WideLineStyle = areaStyle(shown.area.priority, shown.state === 'pending')): WideLines {
   const { header, heights } = session.terrain;
   const segs = drapedLoop(shown.area.polygon, STEP_M, LIFT_M, (e, n) => heightAt(header, heights, e, n));
-  return staticWideLines(segs, areaStyle(shown.area.priority, shown.state === 'pending'));
+  return staticWideLines(segs, style);
 }
 
 function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
@@ -102,7 +120,9 @@ function signatureOf(list: ShownArea[]): string {
  * station applied by the tick shown, solid, and the operator's pending ones, dashed; under View as,
  * those in the viewed drone's own copy of the intent, from its query as the other View-as layers
  * take it. Its sources come from the store through `areaSources`, one path. Outlines and labels are
- * rebuilt only when the set of areas drawn changes, never per frame.
+ * rebuilt only when the set of areas drawn changes, never per frame. An area a list row hovers (`hover`, E9; its place
+ * among `stageAreas`' areas, as the Areas list keys it) is drawn again over itself (`areaHoverStyle`): one line, rebuilt
+ * only when the hovered area or the areas drawn change; the hover is drawn, so its change asks the frame that shows it.
  */
 export function Areas({ session }: { session: SessionInfo }) {
   const sources = useStore(useShallow(areaSources));
@@ -128,12 +148,26 @@ export function Areas({ session }: { session: SessionInfo }) {
       }
     };
   }, [drawn, invalidate]);
-  useFrame((state) => showAreas(drawn.lines, state.camera, state.size.width, state.size.height, view.mpp));
+  const hovered = useStore((s) => (s.hover?.kind === 'area' ? s.hover.i : -1));
+  const hoverLine = useMemo(() => {
+    const a = hovered >= 0 && hovered < list.length ? list[hovered] : null;
+    return a === null ? null : outline(a, session, areaHoverStyle(a.state === 'pending'));
+    // Rebuilt for another hovered area or another set drawn (the signature), as the outlines are.
+  }, [hovered, signature, session]);
+  useEffect(
+    () => () => {
+      if (hoverLine) disposeWideLines(hoverLine);
+    },
+    [hoverLine],
+  );
+  const lines = useMemo(() => (hoverLine === null ? drawn.lines : [...drawn.lines, hoverLine]), [drawn, hoverLine]);
+  useFrame((state) => showAreas(lines, state.camera, state.size.width, state.size.height, view.mpp));
   return (
     <>
       {drawn.lines.map((w, i) => (
         <primitive key={i} object={w.line} />
       ))}
+      {hoverLine && <primitive key="hover" object={hoverLine.line} />}
     </>
   );
 }

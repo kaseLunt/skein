@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { contrast, parseHex } from '../ui/contrast';
-import { areaStyle } from './Areas';
+import { areaHoverStyle, areaStyle } from './Areas';
 import { centroid, drapedLoop } from './areaLines';
 import { COLORS } from './palette';
 
@@ -120,6 +120,17 @@ describe('areaStyle', () => {
       expect(t).toBeGreaterThan(0.5);
       for (const k of ['r', 'g'] as const) expect(c[k]).toBeCloseTo(ground[k] + (intent[k] - ground[k]) * t, 2);
     }
+  });
+
+  test("a hovered area's outline is drawn again over its own, in the hover ring's control neutral at a weight-2 width, brighter on the ground than either weight; dashed while pending (E9)", () => {
+    const [hover, pending] = [areaHoverStyle(), areaHoverStyle(true)];
+    expect([hover.color, hover.widthPx, hover.opacity, hover.depthTest, hover.dash]).toEqual([COLORS.control, areaStyle(2).widthPx, 1, true, undefined]);
+    expect(pending.dash).toEqual(areaStyle(1, true).dash);
+    // Over the areas' own outlines, under the error lines and the trails.
+    expect(hover.renderOrder).toBeGreaterThan(areaStyle(2).renderOrder);
+    expect(hover.renderOrder).toBeLessThan(4);
+    const ground = parseHex(COLORS.terrainLit);
+    for (const weight of [1, 2]) expect(contrast(parseHex(hover.color), ground)).toBeGreaterThan(contrast(parseHex(areaStyle(weight).color), ground));
   });
 });
 

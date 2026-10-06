@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { DRONE, DRONE_STRIDE, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent } from '../transport/types';
-import { type Selection, useStore } from '../state/store';
+import { type Hover, type Selection, useStore } from '../state/store';
 import { LOST_MARK_S, alertLog } from '../ui/alerts';
 import { numberName } from '../ui/trackNames';
 import { newFocus, updateFocus } from './focus';
@@ -405,6 +405,30 @@ describe('writeSymbols', () => {
     expect(w.finish()).toBe(none + 1);
     expect([w.cell.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(s.control.r)]);
     expect(run({ kind: 'drone', id: 7 }, { kind: 'drone', id: 7 }).finish()).toBe(none + 2);
+  });
+
+  test('a hovered vehicle not in the picture is ringed at its ghost in Truth, and nowhere in Picture, which draws no ghost (E9; M1.5b m-9)', () => {
+    const s = newSymbolScratch();
+    const run = (c: FrameCache, hover: Hover | null) => {
+      const w = new SymbolWriter(SYMBOL_CAPACITY, marks);
+      w.begin(camera(false), 800, 600);
+      writeSymbols(w, c, s, { x: 0, y: 0, z: 0 }, focusOn(c, null), hover);
+      return w;
+    };
+    const truth = fullFrame();
+    expect(truth.vehicleCount).toBeGreaterThan(2);
+    const none = run(truth, null).finish();
+    const w = run(truth, { kind: 'vehicle', v: 2 });
+    expect(w.finish()).toBe(none + 1);
+    // The ring in the control neutral, where the ghost stands: its east, lifted as its symbol is.
+    expect([w.cell.getX(none), w.tint.getX(none)]).toEqual([cellOf('selection'), Math.fround(s.control.r)]);
+    expect([w.anchor.getX(none), w.anchor.getY(none), w.anchor.getZ(none) + 0]).toEqual([2, LIFT_M, 0]);
+    // A vehicle the frame holds not (past its count) rings nothing; nor does any in Picture, whose frame holds no vehicle.
+    expect(run(truth, { kind: 'vehicle', v: truth.vehicleCount }).finish()).toBe(none);
+    const picture = { ...fullFrame(), vehicleCount: 0 };
+    expect(run(picture, { kind: 'vehicle', v: 2 }).finish()).toBe(run(picture, null).finish());
+    // An area's hover is no symbol: its outline brightens on the map instead (`Areas`).
+    expect(run(truth, { kind: 'area', i: 0 }).finish()).toBe(none);
   });
 
   test('a drone a jump names pulses once: a friendly ring growing and fading, and none once the pulse is over (F34)', () => {

@@ -221,3 +221,27 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     expect(wash.icon).toEqual({ weight: 2, pending: true });
   });
 });
+
+test('each row says what its hover rings: an entity its selection, a vehicle not in the picture its ghost, an area itself (E9; M1.5b m-9)', () => {
+  // In Truth, with a declared vehicle no track holds (V2, the Truth-column test's), and the Areas test's areas.
+  const vehicles = [[10, 20, 0, 0, 1, 0], [30, 40, 0, 0, -1, -1]];
+  const tracksModel = trackModel(cache(tracks, links, vehicles), 1000, 10, index, 'truth', null, 7, alerts([short(0, 3, 0), short(0, 4, 1), drop(990, 9), short(995, 2, 0)]));
+  const ghost = tracksModel.groups.find((g) => g.id === 'absent')!.rows[0];
+  expect([ghost.select, ghost.hover]).toEqual([null, { kind: 'vehicle', v: Number(ghost.key.split(':')[1]) }]);
+  expect(ghost.hover).toEqual({ kind: 'vehicle', v: 1 });
+  const square = (name: string, priority: number, x: number) => ({ name, priority, polygon: [{ e: x, n: 0 }, { e: x + 300, n: 0 }, { e: x + 300, n: 300 }, { e: x, n: 300 }] });
+  const areas = areaModel([{ area: square('Valley', 1, 0), state: 'scenario' }, { area: square('Ridge watch', 2, 0), state: 'applied' }], cache([]));
+  const area = areas.groups[0].rows[0];
+  expect(area.hover).toEqual({ kind: 'area', i: Number(area.key.split(':')[1]) });
+  // Each area its own index among the areas drawn, which the map's outlines share (`stageAreas`): the newest operator's first.
+  expect(areas.groups.flatMap((g) => g.rows.map((r) => r.hover))).toEqual([{ kind: 'area', i: 1 }, { kind: 'area', i: 0 }]);
+  const held = tracksModel.groups.find((g) => g.id === 'held')!.rows[0];
+  expect(held.hover).toEqual(held.select);
+  // A drone row rings its drone; a lost track's row, which selects nothing and holds no symbol, rings nothing.
+  const c = cache([]);
+  setFleet(c, [[4, 0, 0, 400, 0]], [200], [0, 0, 0, 0]);
+  const drone = droneModel(c, [], 1000, 10).groups[0].rows[0];
+  expect(drone.hover).toEqual({ kind: 'drone', id: 4 });
+  const lost = tracksModel.groups.find((g) => g.id === 'attention')!.rows.find((r) => r.key.startsWith('lost:'))!;
+  expect([lost.select, lost.hover ?? null]).toEqual([null, null]);
+});

@@ -5,7 +5,7 @@ import { findTrack } from '../scene/linkSegments';
 import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { custodyClass, isStale, needsMark } from '../scene/trackState';
 import { selectionKey } from '../state/selection';
-import type { Lens, Selection } from '../state/store';
+import type { Hover, Lens, Selection } from '../state/store';
 import { DRONE, DRONE_STRIDE, type DroneState, FLEET, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE, droneState } from '../transport/frame';
 import type { SimEvent, TrackId } from '../transport/types';
 import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from './alerts';
@@ -37,6 +37,11 @@ export interface ListRow {
   key: string;
   /** What a click or Enter selects; null for a row that only flies (a ghost, an area). */
   select: Selection | null;
+  /**
+   * What the row's hover or focus rings on the map (E9): its `select`; a vehicle not in the picture, its ghost; an area, its
+   * outline. None for a lost track's row, which selects nothing and has no symbol to ring (its square is the alert's).
+   */
+  hover?: Hover;
   /** Where a click or Enter flies. */
   go: FlyGoal;
   icon: RowIcon;
@@ -143,7 +148,8 @@ export function trackModel(
     const isHeld = held[i] === 1;
     const holders = holdersOf(c.links, origin, seq);
     const high = c.tracks[o + TRACK.high] === 1;
-    const base = { select: { kind: 'track' as const, origin, seq }, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
+    const select = { kind: 'track' as const, origin, seq };
+    const base = { select, hover: select, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
     // Stale by the one predicate the map, the label and the card read (`trackState.ts`).
     const stale = isStale(age);
     if (lens === 'view') {
@@ -193,7 +199,7 @@ export function trackModel(
     const o = v * VEHICLE_STRIDE;
     if (c.vehicles[o + VEHICLE.holderOrigin] >= 0) continue;
     const go = { kind: 'point' as const, e: c.vehicles[o + VEHICLE.e], n: c.vehicles[o + VEHICLE.n] };
-    absent.push({ key: `vehicle:${v}`, select: null, go, icon: { cell: GHOST, ink: 'truth' }, name: `V${v + 1}`, mono: true, status: 'not in picture', attention: false, aside: '', truth: null, number: null, ids: [] });
+    absent.push({ key: `vehicle:${v}`, select: null, hover: { kind: 'vehicle', v }, go, icon: { cell: GHOST, ink: 'truth' }, name: `V${v + 1}`, mono: true, status: 'not in picture', attention: false, aside: '', truth: null, number: null, ids: [] });
   }
   const groups =
     lens === 'view'
@@ -255,7 +261,8 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const guard = guards.get(id);
     const status = guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
     const icon = { cell: droneCell(state), ink: 'friendly' as const };
-    const row: ListRow = { key: `drone:${id}`, select: { kind: 'drone', id }, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
+    const select = { kind: 'drone' as const, id };
+    const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };
     groups[guard !== undefined ? 'attention' : state].push(row);
   }
   const list = [
@@ -279,7 +286,7 @@ export function areaModel(shown: ShownArea[], c: FrameCache): ListModel {
     for (let k = 0; k < c.fleetCount; k++) if (contains(p, { e: c.fleet[k * FLEET_STRIDE + FLEET.e], n: c.fleet[k * FLEET_STRIDE + FLEET.n] })) inside++;
     const go = boxOf(p);
     const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
-    return { key: `area:${i}`, select: null, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
+    return { key: `area:${i}`, select: null, hover: { kind: 'area', i }, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
   });
   const operator = rows.filter((_, i) => shown[i].state !== 'scenario').reverse();
   const scenario = rows.filter((_, i) => shown[i].state === 'scenario');

@@ -11,6 +11,7 @@ import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
 import { zoomAvailable } from './furniture';
+import { HoverChevron, hoverChevron } from './HoverChevron';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
 import { notInPictureText } from './labels';
 
@@ -83,7 +84,8 @@ function SettleStatus() {
  * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
  *   notice (`AlertToast`, design §4.9);
  * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
- *   F16).
+ *   F16); toward what a list row hovers out of sight, the hover chevron, which does nothing (`HoverChevron`, E9), stepped
+ *   here with the compass and the scale bar.
  */
 export function StageChrome() {
   const mode = useStore((s) => s.viewMode);
@@ -129,6 +131,8 @@ export function StageChrome() {
         if (can.out !== shown.out) spend(zoomOut.current, !can.out);
         Object.assign(shown, { in: can.in, out: can.out, zoomMpp: view.mpp, maxMpp: view.maxMpp });
       }
+      // The hover chevron follows the marks the canvas last placed (E9).
+      hoverChevron.step?.();
     };
     tick();
     return () => cancelAnimationFrame(frame);
@@ -195,6 +199,7 @@ export function StageChrome() {
       <AlertToast />
       <Toast />
       <OffscreenChevron />
+      <HoverChevron />
     </div>
   );
 }

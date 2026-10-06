@@ -17,7 +17,7 @@ import { MAX_NAMED } from '../ui/timelineMath';
 import { lensName, numberIndex } from '../ui/trackNames';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
-import { sameSelection, selectionKey } from './selection';
+import { sameHover, selectionKey } from './selection';
 
 /** Ticks per second for 1×, 2×, 4×, 8× and 16× playback (spec §7.5: rates 1×–16×). */
 export const RATES = [10, 20, 40, 80, 160] as const;
@@ -30,6 +30,13 @@ export type Basemap = 'relief' | 'imagery';
 
 /** What the operator selected: a drone by id, or an operator track by identity. */
 export type Selection = { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number };
+
+/**
+ * What a list row's hover or focus rings (E9): an entity it would select, a vehicle not in the picture by its index in the
+ * display frame (Truth's ghost; no selection, so the selection stays two-kind), or an area by its place among the areas the
+ * map draws (`stageAreas`), whose outline brightens.
+ */
+export type Hover = Selection | { kind: 'vehicle'; v: number } | { kind: 'area'; i: number };
 
 /**
  * The lens (spec §7.3), an information boundary: the operator picture (what the ground station
@@ -336,10 +343,13 @@ export interface SkeinState {
   /** The open list's search (design §4.8), `''` for none: Esc clears it before the selection (design §5). */
   listQuery: string;
   setListQuery(query: string): void;
-  /** What a list row's hover or focus rings on the map (R8), never selected: the entity the operator is looking at. */
-  hover: Selection | null;
-  /** Ring another entity, or none; the same entity again changes nothing, so the canvas draws only for a new one. */
-  setHover(hover: Selection | null): void;
+  /**
+   * What a list row's hover or focus rings on the map (R8, E9), never selected: the entity the operator is looking at, a
+   * ghost in Truth, or an area's outline.
+   */
+  hover: Hover | null;
+  /** Ring another, or none; the same again (`sameHover`) changes nothing, so the canvas draws only for a new one. */
+  setHover(hover: Hover | null): void;
   /**
    * Whether a card's WHY shows its math (design §4.7, F21; R14): "Show factors" stays open per entity type for the session
    * (design §5), so the next drone's card opens as the last one was left. Read by the card alone; the canvas draws none of it.
@@ -652,7 +662,7 @@ export const useStore = create<SkeinState>()((set, get) => ({
   hover: null,
   setHover: (hover) => {
     const was = get().hover;
-    if (hover === was || (hover !== null && sameSelection(hover, was))) return;
+    if (hover === was || (hover !== null && sameHover(hover, was))) return;
     set({ hover });
   },
   factorsOpen: { drone: false },

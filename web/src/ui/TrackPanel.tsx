@@ -232,7 +232,18 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
             Operator picture
           </button>
         ) : (
-          <button type="button" className="btn filled" data-testid="high-priority" disabled={button === 'pending'} onClick={toggleHighPriority} title={PRIORITY_TITLE}>
+          // While its order pends it is unavailable, never removed from the focus order: `aria-disabled`, not `disabled`, so
+          // the focus stays on it (R1; E12), and a press returns at once, sending nothing.
+          <button
+            type="button"
+            className="btn filled"
+            data-testid="high-priority"
+            aria-disabled={button === 'pending' || undefined}
+            onClick={() => {
+              if (button !== 'pending') toggleHighPriority();
+            }}
+            title={PRIORITY_TITLE}
+          >
             {action}
           </button>
         )}

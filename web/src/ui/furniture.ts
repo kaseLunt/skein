@@ -49,6 +49,15 @@ export function sightPoint(inside: StageRect, x: number, y: number, behind: bool
 }
 
 /**
+ * Whether a hovered entity standing at (x, y), px in the canvas (its `sightPoint`), is out of sight: outside `inside`, the
+ * visible stage less its inset, so under the list or a card, or off the stage. It then gets the hover chevron (E9); an
+ * entity in sight shows its ring alone. Each edge is in sight, as the off-screen chevron counts it (`chevronAt`).
+ */
+export function hoverOutOfSight(x: number, y: number, inside: StageRect): boolean {
+  return x < inside.left || x > inside.right || y < inside.top || y > inside.bottom;
+}
+
+/**
  * How near a zoom limit, relative, the view's scale counts as at it. The camera ends exactly inside its limits, never on
  * them: a 3D fly `LIMIT_MARGIN` (1e-9) inside the orbit's distances (M1.5b's `whenMoved`, review C-1), the map's zoom an
  * ulp beside the inverse of its own; both far inside this, and a real step (a factor of 2) far outside it.
