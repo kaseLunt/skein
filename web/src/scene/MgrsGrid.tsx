@@ -5,9 +5,9 @@ import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { utmFrameOf } from '../ui/mgrs';
 import { view } from './CameraRig';
-import { GRID_STYLE, type GridLayers, drawsGrid, gridLines, gridSegments, gridStep, showGrid } from './grid';
+import { GRID_STYLE, type GridLayers, disposeGrid, drawsGrid, gridLines, gridSegments, gridStep, showGrid } from './grid';
 import { sceneStats } from './sceneStats';
-import { disposeWideLines, staticWideLines } from './wideLines';
+import { staticWideLines } from './wideLines';
 
 /**
  * The MGRS grid (design §4.4 F16; E7), while the Layers panel's toggle is on (`layers.grid`, C13), read in the frame loop:
@@ -19,17 +19,10 @@ export function MgrsGrid({ session }: { session: SessionInfo }) {
   const frame = useMemo(() => utmFrameOf(session.terrain.header), [session]);
   const group = useRef<THREE.Group>(null);
   const layers = useRef<GridLayers>({ km: null, fine: null });
+  // A new session, or unmount, lets the old tile's lines go (`disposeGrid`; Task 4 review m-3).
   useEffect(() => {
     const built = layers.current;
-    return () => {
-      for (const w of [built.km, built.fine]) {
-        if (!w) continue;
-        w.line.removeFromParent();
-        disposeWideLines(w);
-      }
-      built.km = null;
-      built.fine = null;
-    };
+    return () => disposeGrid(built);
   }, [session]);
   useFrame((state) => {
     const on = useStore.getState().layers.grid;

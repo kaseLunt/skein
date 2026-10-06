@@ -746,6 +746,7 @@ function node(writes: { n: number }): Record<string, unknown> {
       },
     });
   const classes: Record<string, boolean> = {};
+  const attrs: Record<string, string> = {};
   return counted({
     style: counted({}),
     dataset: counted({}),
@@ -756,8 +757,14 @@ function node(writes: { n: number }): Record<string, unknown> {
         classes[name] = on;
       },
     },
-    setAttribute: () => {
+    attrs,
+    setAttribute: (name: string, value: string) => {
       writes.n++;
+      attrs[name] = value;
+    },
+    removeAttribute: (name: string) => {
+      writes.n++;
+      delete attrs[name];
     },
   });
 }
@@ -1240,6 +1247,21 @@ describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
       expect([st.texts[i], st.b.priority[i], st.dim[i]]).toEqual([gridLabelText(st.texts[i]!.line1), PRIORITY.grid, 0]);
       expect(isKey(st.keys[i], 'grid')).toBe(true);
     }
+    // Shown, each grid figure is out of the accessibility tree (Task 4 review m-8), and an element that shows another kind
+    // of label next is back in it.
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    placeLabels(st, 800, 600, VIEWPORT);
+    writeLabels(st, pool, host, 'near');
+    const hidden = (p: Pooled) => (p.el as unknown as { attrs: Record<string, string> }).attrs['aria-hidden'];
+    const first = pool.slice(0, 4);
+    expect(first.map((p) => [p.shown, isKey(p.key, 'grid'), hidden(p)])).toEqual(first.map(() => [true, true, 'true']));
+    // The same four elements, next frame, each showing a drone's label: in the tree again.
+    collectLabels(st, scene([0, 1, 2, 3].map((k) => drone(k, 150 + k * 160, 300, ACTIVITY_CODE.Custody))), 'near', newFocus(), 1, 800, 600);
+    placeLabels(st, 800, 600, VIEWPORT);
+    writeLabels(st, pool, host, 'near');
+    expect(first.map((p) => [p.shown, isKey(p.key, 'drone'), hidden(p)])).toEqual(first.map(() => [true, true, undefined]));
     // At 1 km: the one easting and the one northing on this tile, 718,000 and 4,030,000, both 950 m in: out of sight.
     const km = newLabelState(measure);
     collectLabels(km, scene([]), 'near', newFocus(), 0, 800, 600);

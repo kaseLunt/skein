@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import * as THREE from 'three';
 import { expect, test } from 'vitest';
 import type { TerrainHeader } from '../transport/types';
@@ -9,6 +10,7 @@ import {
   GRID_SAMPLE_M,
   GRID_STYLE,
   type GridLayers,
+  disposeGrid,
   drawsGrid,
   gridFigure,
   gridLabelAnchor,
@@ -101,6 +103,26 @@ test("on a tilted map a line bends with the ground it lies on: its label stands 
   expect(gridLineAnchor(Float64Array.from([100, -50, 100, 900]), 2, STAGE, 12, 'top', out)).toBe(false);
 });
 
+// The review's two tests (Task 4 review m-2; its U1 and U2): the anchor's two room rules.
+test('a line inside the stage for more than one inset but less than two gets no label: no room for its figure (U1)', () => {
+  const out = { x: 0, y: 0 };
+  // From (1265, −5) to (1285, 15): in through the top at (1270, 0), out through the right edge at (1280, 10), 14.1 px inside.
+  expect(gridLabelAnchor(1265, -5, 1285, 15, STAGE, 12, 'top', out)).toBe(false);
+});
+
+test('an entry piece shorter than the inset: the figure stands the inset from the entry, measured across samples (U2)', () => {
+  const out = { x: 0, y: 0 };
+  // In at (600, 0); the first piece holds 5 px of the 12, the next the other 7.
+  expect(gridLineAnchor(Float64Array.from([600, -5, 600, 5, 600, 100]), 3, STAGE, 12, 'top', out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 12 });
+});
+
+test("the anchor's clip keeps its scratch typed: no module-level `let`, which V8 boxes on every write (Task 4 review m-6)", () => {
+  const code = readFileSync(new URL('./grid.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
+  expect(code.match(/^let /gm)).toBeNull();
+  expect(code).toMatch(/^const clipT = new Float64Array\(2\);$/m);
+});
+
 /** A small tile, 300 × 200 m in 100 m cells, its ground rising east and north. */
 const SMALL: TerrainHeader = { format: 'skein-terrain-v1', name: 'test', cols: 4, rows: 3, cell_m: 100, height_scale_m: 1, height_offset_m: 500, heights: '' };
 const SMALL_HEIGHTS = Uint16Array.from([0, 10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110]);
@@ -169,4 +191,26 @@ test('each frame shows the step the scale asks for, drawn in paint order on the 
   expect(shown()).toEqual([false, false]);
   // A step not built yet draws nothing until it is.
   expect(showGrid({ km: null, fine: null }, 1000, true, mapCamera(), 800, 600)).toBe(0);
+});
+
+test("a new session lets the grid go: both steps out of the scene, their buffers and materials freed, built again for the new tile (Task 4 review m-3)", () => {
+  const flat = new Uint16Array(SMALL.cols * SMALL.rows);
+  const lines = { e: [{ utm: 0, at: 100 }], n: [{ utm: 0, at: 100 }] };
+  const [km, fine] = [staticWideLines(gridSegments(SMALL, flat, lines), GRID_STYLE), staticWideLines(gridSegments(SMALL, flat, lines), GRID_STYLE)];
+  const group = new THREE.Group();
+  group.add(km.line, fine.line);
+  const freed: string[] = [];
+  for (const [name, w] of [['km', km], ['fine', fine]] as const) {
+    w.geometry.addEventListener('dispose', () => freed.push(`${name} geometry`));
+    w.material.addEventListener('dispose', () => freed.push(`${name} material`));
+  }
+  const layers: GridLayers = { km, fine };
+  disposeGrid(layers);
+  expect([layers.km, layers.fine, group.children.length, freed.sort()]).toEqual([null, null, 0, ['fine geometry', 'fine material', 'km geometry', 'km material']]);
+  // Nothing built: nothing to free.
+  disposeGrid(layers);
+  expect(freed).toHaveLength(4);
+  // The layer runs it as its session effect's cleanup, so a new session, or unmount, lets the old tile's lines go.
+  const layer = readFileSync(new URL('./MgrsGrid.tsx', import.meta.url), 'utf8');
+  expect(layer).toMatch(/useEffect\(\(\) => \{\s*const (\w+) = layers\.current;\s*return \(\) => disposeGrid\(\1\);\s*\}, \[session\]\);/);
 });

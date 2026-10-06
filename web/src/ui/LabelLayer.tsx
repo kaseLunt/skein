@@ -690,6 +690,13 @@ function show(st: LabelState, p: Pooled, i: number): void {
     p.el.hidden = false;
   }
   if (p.key !== st.keys[i]) {
+    // The MGRS grid's figures stay out of the accessibility tree (Task 4 review m-8): 20 to 30 bare numbers among the
+    // track names would only bury them, and the cursor readout and the glossary say what a figure is.
+    const grid = isKey(st.keys[i], 'grid');
+    if (grid !== isKey(p.key, 'grid')) {
+      if (grid) p.el.setAttribute('aria-hidden', 'true');
+      else p.el.removeAttribute('aria-hidden');
+    }
     p.key = st.keys[i];
     p.el.dataset.key = String(p.key);
   }

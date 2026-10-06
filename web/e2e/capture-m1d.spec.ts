@@ -2,9 +2,9 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { PRIORITY } from '../src/ui/labels';
 import { laneBox, stripHeightPx } from '../src/ui/timelineMath';
+import { labelKeys } from './frame';
 import { holdNotices } from './notices';
 
 /*
@@ -82,8 +82,10 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   // A seek starts the message rate afresh: paused, it says what it waits for (C7).
   await expect(page.getByTestId('message-rate')).toHaveText('— msg/s·drone');
   await shot(page, 'rate-after-seek');
-  // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's.
-  const label = page.locator(`.label:not([hidden])[data-key^="${KEY.track / KEY_SPAN}"][data-priority="${PRIORITY.held}"]`).first();
+  // A held track's label: below alert priority, it never covers a symbol, so a click on it is the label's. Found by its
+  // key's span and its priority (`labelKeys`), never by a key prefix, which other kinds' keys can share (Task 4 review m-4).
+  await expect.poll(async () => (await labelKeys(page, 'track', PRIORITY.held)).length).toBeGreaterThan(0);
+  const label = page.locator(`.label:not([hidden])[data-key="${(await labelKeys(page, 'track', PRIORITY.held))[0]}"]`);
   const box = (await label.boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', /^track:/);

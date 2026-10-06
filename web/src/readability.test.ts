@@ -1158,3 +1158,20 @@ describe('figure cadence (spec §9 rule 7)', () => {
     expect(body(e2e('smoke.spec.ts'), 'async function framesWhileStill(')).toMatch(/waitForTimeout\(FIGURE_MS \+/);
   });
 });
+
+describe('label keys', () => {
+  test("no source, unit test or browser test selects labels by a key prefix: a track's `1` also starts the MGRS grid's keys (`11…`) and M2a's (`10…`), so a kind is read by its key's span (`isKey`, `labelKeys`; Task 4 review m-4)", () => {
+    /** Every script and stylesheet under web/`dir`, the WASM package's aside, relative to web/ with `/`. */
+    const files = (dir: string): string[] =>
+      readdirSync(join(SRC, '..', dir)).flatMap((name) => {
+        const path = `${dir}/${name}`;
+        if (statSync(join(SRC, '..', path)).isDirectory()) return name === 'wasm' ? [] : files(path);
+        return /\.(ts|tsx|css|mjs|js)$/.test(name) ? [path] : [];
+      });
+    const scanned = [...files('src'), ...files('e2e')];
+    expect(scanned).toEqual(expect.arrayContaining(['src/ui/LabelLayer.tsx', 'src/ui/LabelLayer.test.ts', 'e2e/frame.ts', 'e2e/smoke.spec.ts', 'e2e/capture-m1d.spec.ts']));
+    // An attribute prefix selector on the key, comments included.
+    const prefix = /data-key\s*\^=/;
+    expect(scanned.filter((path) => prefix.test(readFileSync(join(SRC, '..', path), 'utf8')))).toEqual([]);
+  });
+});

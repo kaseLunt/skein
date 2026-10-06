@@ -6,7 +6,7 @@ import { LIFT_M } from './boundaryLines';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { GRID_ALPHA, premixed } from './palette';
-import { type WideLineStyle, type WideLines, followView, showWideLines } from './wideLines';
+import { type WideLineStyle, type WideLines, disposeWideLines, followView, showWideLines } from './wideLines';
 
 /*
  * The MGRS grid (design §4.4 F16; D3; E7): zone 11's kilometer lines over the exercise area. ENU is the UTM grid less the
@@ -99,24 +99,27 @@ export function gridSegments(tile: TerrainHeader, heights: Uint16Array, lines: {
   return out;
 }
 
-/** The part of the segment `clip` kept last, as parameters along it: module scratch, so a clip allocates nothing. */
-let clipFrom = 0;
-let clipTo = 1;
+/**
+ * The part of the segment `clip` kept last, as parameters along it, [from, to]: module scratch, so a clip allocates
+ * nothing. Typed, not a pair of module `let`s: V8 boxes a double held in a module `let` on every write, which made the
+ * figures' clips allocate at every sample (Task 4 review m-6; `grid.test.ts` pins it).
+ */
+const clipT = new Float64Array(2);
 
-/** One edge of Liang–Barsky's clip, as the terrain tool's `clip_segment`: narrows [`clipFrom`, `clipTo`]; false once empty. */
+/** One edge of Liang–Barsky's clip, as the terrain tool's `clip_segment`: narrows `clipT`; false once it is empty. */
 function edge(p: number, q: number): boolean {
   if (p === 0) return q >= 0;
   const t = q / p;
   if (p < 0) {
-    if (t > clipFrom) clipFrom = t;
-  } else if (t < clipTo) clipTo = t;
-  return clipFrom <= clipTo;
+    if (t > clipT[0]) clipT[0] = t;
+  } else if (t < clipT[1]) clipT[1] = t;
+  return clipT[0] <= clipT[1];
 }
 
-/** Clip the segment (ax, ay)–(bx, by) to `r`: true with its visible part in [`clipFrom`, `clipTo`], or false when it misses. */
+/** Clip the segment (ax, ay)–(bx, by) to `r`: true with its visible part in `clipT`, or false when it misses. */
 function clip(ax: number, ay: number, bx: number, by: number, r: StageRect): boolean {
-  clipFrom = 0;
-  clipTo = 1;
+  clipT[0] = 0;
+  clipT[1] = 1;
   const dx = bx - ax;
   const dy = by - ay;
   return edge(-dx, ax - r.left) && edge(dx, r.right - ax) && edge(-dy, ay - r.top) && edge(dy, r.bottom - ay);
@@ -146,6 +149,8 @@ export function gridLineAnchor(xy: Float64Array, count: number, r: StageRect, in
       run = -1;
       continue;
     }
+    const clipFrom = clipT[0];
+    const clipTo = clipT[1];
     // A piece that starts outside the stage starts a run: the line comes in here.
     if (run < 0 || clipFrom > 0) {
       run = 0;
@@ -187,10 +192,25 @@ export function gridLabelAnchor(ax: number, ay: number, bx: number, by: number, 
   return gridLineAnchor(pair, 2, r, inset, from, out);
 }
 
-/** The grid's two steps as drawn (`Grid`): each built the first time it is shown, and kept; null until then. */
+/** The grid's two steps as drawn (`MgrsGrid`): each built the first time it is shown, and kept; null until then. */
 export interface GridLayers {
   km: WideLines | null;
   fine: WideLines | null;
+}
+
+/**
+ * Let the grid's built steps go (`MgrsGrid`, on a new session or unmount): each taken out of the scene and its GPU buffers
+ * and material freed (the 100 m step's are about 1 MB), so the old tile's lines never draw over the new one and nothing
+ * leaks; both steps are null again, to be built for the new tile.
+ */
+export function disposeGrid(layers: GridLayers): void {
+  for (const w of [layers.km, layers.fine]) {
+    if (!w) continue;
+    w.line.removeFromParent();
+    disposeWideLines(w);
+  }
+  layers.km = null;
+  layers.fine = null;
 }
 
 /**

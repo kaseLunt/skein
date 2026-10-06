@@ -2,26 +2,27 @@ import { type BrowserContext, type Locator, type Page, expect, test } from '@pla
 import { FIT_INSET, TILT_3D, distanceForMpp } from '../src/scene/cameraMath';
 import { MIN_MPP } from '../src/scene/controls';
 import { FLY_MS } from '../src/scene/flight';
-import { GRID_FINE_MPP } from '../src/scene/grid';
+import { GRID_FINE_MPP, GRID_SAMPLE_M, gridLines } from '../src/scene/grid';
 import { IMAGERY_CAPTION, IMAGERY_FETCH_MS } from '../src/scene/imagery';
 import { COLORS } from '../src/scene/palette';
 import { MARK, PICK_PX } from '../src/scene/marks';
 import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
-import type { SimEvent } from '../src/transport/types';
+import type { SimEvent, TerrainHeader } from '../src/transport/types';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { GRID_NORTHING, KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
 import { LABEL_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
+import { utmFrameOf } from '../src/ui/mgrs';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
 import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
 import { LOOP_MS } from '../src/worker/timeline';
-import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelsOutside, openGround, symbolsUnder } from './frame';
+import { bannerCovered, ciTimeout, droneAt, framesSettled, furnitureProblems, labelKeys, labelsOutside, openGround, symbolsUnder } from './frame';
 import { holdNotices } from './notices';
 import { decodePng } from './png';
 
@@ -166,20 +167,21 @@ interface TestAreas {
   dashed: number;
 }
 
-/** The leading digit of every shown label key of one kind (`KEY`), for a `[data-key^=…]` selector. */
-const keyPrefix = (kind: keyof typeof KEY) => String(KEY[kind] / KEY_SPAN);
-
 /**
  * The MGRS grid's figures shown (D3): each label in `KEY.grid`'s span, read by its number (a track's prefix, `1`, starts
- * the grid's `11` too), with its line's axis (a northing's key adds `GRID_NORTHING`) and its words.
+ * the grid's `11` too), with its line's axis (a northing's key adds `GRID_NORTHING`), its words, and its left edge on the
+ * stage, px.
  */
-function gridFigures(page: Page): Promise<{ axis: 'e' | 'n'; text: string }[]> {
+function gridFigures(page: Page): Promise<{ axis: 'e' | 'n'; text: string; x: number }[]> {
   return page.evaluate(
-    ({ start, span, northing }) =>
-      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].flatMap((el) => {
+    ({ start, span, northing }) => {
+      const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+      return [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].flatMap((el) => {
         const id = Number(el.dataset.key) - start;
-        return id >= 0 && id < span ? [{ axis: id >= northing ? ('n' as const) : ('e' as const), text: el.textContent ?? '' }] : [];
-      }),
+        const x = el.getBoundingClientRect().left - stage.left;
+        return id >= 0 && id < span ? [{ axis: id >= northing ? ('n' as const) : ('e' as const), text: el.textContent ?? '', x }] : [];
+      });
+    },
     { start: KEY.grid, span: KEY_SPAN, northing: GRID_NORTHING },
   );
 }
@@ -1234,7 +1236,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // other processes (65.4, 71.1 and 113.1 s) are no basis either. M1.5d Task 4 adds the MGRS grid's checkbox, on and off:
   // 51.9, 51.3 and 49.2 s over three runs on one worker at about 56 % CPU from other sessions, before Task 3's fix round;
   // on it, 48.1, 48.4 and 49.4 s at about 45 % CPU. The budget keeps the more loaded 51.9 s and the round's press: 52.9 s,
-  // so 52.9 s × 5.5 × 1.6 = 466 s.
+  // so 52.9 s × 5.5 × 1.6 = 466 s. Task 4's fix round shows the grid under View as and turns it off again, a frame
+  // or two each: paired in one session, this version took 2.3 and 2.3 min and the one before it 2.4 and 2.4 min, so
+  // nothing measurable. That session ran every seek-heavy test at 2–4× its basis, on either version, so its runs are no
+  // basis and the budget stays.
   test.setTimeout(onCi(ciTimeout(52_900)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1464,6 +1469,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   expect(await page.evaluate(() => window.__skeinStore.getState().showFootprint)).toBe(footprintShown);
   await expect(footprint).toBeFocused();
   await expect(footprint).toBeChecked({ checked: footprintShown });
+  // The MGRS grid is lens-neutral (the Lenses constraint; Task 4 review m-2): on under View as, its figures stand on the map
+  // as in the operator picture, bare digits, and the page-wide reads below take them in.
+  await layers.getByRole('checkbox', { name: 'Show MGRS grid' }).check();
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThanOrEqual(6);
   // No station number on screen under View as (the Lenses constraint), read over every visible text on the page, live
   // regions included, and every visible element's placeholder, title and accessible name, which show as text too (Task 13
   // review I-2). The glossary's fixed examples (`T039`) are legend text, not a track's number, so its `[data-glossary]` is
@@ -1492,6 +1501,9 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'D12·#26');
   await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
   expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
+  expect((await gridFigures(page)).length, 'the grid still on').toBeGreaterThanOrEqual(6);
+  await page.evaluate(() => window.__skeinStore.getState().toggleLayer('grid'));
+  await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBe(0);
   // A seek drops the drone's knowledge of the old tick, and the selected drone's query with it:
   // nothing of either is drawn until it is asked again, at once, at the tick the seek landed on.
   const afterSeek = await page.evaluate(async () => {
@@ -2014,10 +2026,14 @@ test('a click on a label selects what it names, and a press on one still pans th
   // A shown track label whose centre lies outside every drawn symbol and farther than the pick radius
   // from each, so only the label can name what a click there selects: page coordinates, and its key.
   const label = await page.evaluate(
-    ({ prefix, extents, pickPx }) => {
+    ({ start, span, extents, pickPx }) => {
       const m = window.__skeinMarks;
       const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
-      for (const el of document.querySelectorAll<HTMLElement>(`.label:not([hidden])[data-key^="${prefix}"]`)) {
+      // A track's label by its key's span, never by the prefix `1`, which the grid's `11…` keys match too (Task 4
+      // review m-4).
+      for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+        const key = Number(el.dataset.key);
+        if (!(key >= start && key < start + span)) continue;
         const r = el.getBoundingClientRect();
         const [x, y] = [r.left + r.width / 2 - stage.left, r.top + r.height / 2 - stage.top];
         let clear = true;
@@ -2031,7 +2047,7 @@ test('a click on a label selects what it names, and a press on one still pans th
       }
       return null;
     },
-    { prefix: keyPrefix('track'), extents: Array.from(EXTENTS), pickPx: PICK_PX },
+    { start: KEY.track, span: KEY_SPAN, extents: Array.from(EXTENTS), pickPx: PICK_PX },
   );
   expect(label, 'a track label clear of every symbol').not.toBeNull();
   const { origin, seq } = trackOfKey(label!.key);
@@ -2043,8 +2059,10 @@ test('a click on a label selects what it names, and a press on one still pans th
   // label takes no pointer events, so the press lands on the map's canvas; were labels to take them,
   // the click above would fail (a press on a label is no press on the map), and this pan with it.
   const before = await page.evaluate(() => JSON.stringify(window.__skeinStore.getState().selection));
-  const other = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`).first();
-  const drone = Number(await other.getAttribute('data-key')) - KEY.drone;
+  await expect.poll(async () => (await labelKeys(page, 'drone')).length).toBeGreaterThan(0);
+  const otherKey = (await labelKeys(page, 'drone'))[0];
+  const other = page.locator(`.label:not([hidden])[data-key="${otherKey}"]`);
+  const drone = otherKey - KEY.drone;
   const ob = (await other.boundingBox())!;
   const [ox, oy] = [ob.x + ob.width / 2, ob.y + ob.height / 2];
   const under = await page.evaluate(([x, y]) => document.elementFromPoint(x, y) === document.querySelector('[data-testid="stage"] canvas'), [ox, oy]);
@@ -2264,7 +2282,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   // Labeled at the far tier, and only they: every other drone stands in a badge.
   // Each with its altitude, as a selected drone at every tier; the one handing over says so.
   for (const d of handoff!.drones) await expect(page.locator(`.label:not([hidden])[data-key="${KEY.drone + d}"]`)).toHaveText(new RegExp(`^D${d}(HANDOVER · )?\\d+ M AGL$`), poll);
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(2, poll);
+  await expect.poll(() => labelKeys(page, 'drone'), poll).toHaveLength(2);
   // A smoke check only (H7): `Symbols.test.ts` proves the pulse, and the count is cumulative. The frames inside its 600 ms
   // draw it, so it must show where two frames fit in it (here, about 230 ms a frame: 3 frames, 6 rings); CI draws in
   // software, about a second a frame, and records the check as left to the unit test.
@@ -2332,7 +2350,7 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await release();
   // The notice cleared, the names go with it.
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().named), poll).toBeNull();
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('drone')}"]`)).toHaveCount(0, poll);
+  await expect.poll(() => labelKeys(page, 'drone'), poll).toEqual([]);
   // A switch to View as clears a notice made in the Picture, held or not, so no station number shows under it; nor does
   // any mark's name (review I-1, m3).
   const held = await holdNotices(page);
@@ -4182,8 +4200,12 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
   // on CI, so 13.7 s × 5.5 × 1.6 = 121 s. M1.5d Task 4 adds the grid: Layers opened and its checkbox pressed, three
   // settlings of the canvas, the zoom on to 100 m lines, and 3D and back: 21.1, 20.4 and 19.4 s over three runs on one
-  // worker at about 56 % CPU from other sessions, so 21.1 s × 5.5 × 1.6 = 186 s.
-  test.setTimeout(onCi(ciTimeout(21_100)));
+  // worker at about 56 % CPU from other sessions, so 21.1 s × 5.5 × 1.6 = 186 s. Its fix round (Task 4 review m-2, m-8)
+  // pins the lines to the figures' step at three scales, with three zooms in and three out between, docks Layers at the
+  // 100 m step and reads the figures' aria-hidden: 33.9, 31.6 and 31.3 s over three runs on one worker at a median
+  // 16 % CPU (paired in one session, this version 33.7 and 32.2 s, the one before it 21.7 and 21.3 s), so
+  // 33.9 s × 5.5 × 1.6 = 298 s.
+  test.setTimeout(onCi(ciTimeout(33_900)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4204,11 +4226,29 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await gridBox.check();
   expect(await page.evaluate(() => window.__skeinStore.getState().layers.grid)).toBe(true);
   await framesSettled(page);
-  expect(await page.evaluate(() => window.__skeinSceneStats.gridSegments)).toBeGreaterThan(0);
+  // The lines drawn are the step the figures show (Task 4 review m-2): every segment of that step's lines, the tile's
+  // eastings and northings each in pieces of `GRID_SAMPLE_M`, as `gridSegments` drapes them.
+  const header = await page.evaluate(() => (window.__skeinStore.getState().session as unknown as { terrain: { header: TerrainHeader } }).terrain.header);
+  const segmentsAt = (step: number) => {
+    const lines = gridLines(header, utmFrameOf(header)!, step);
+    const pieces = (extent: number) => Math.ceil(extent / GRID_SAMPLE_M);
+    return lines.e.length * pieces((header.rows - 1) * header.cell_m) + lines.n.length * pieces((header.cols - 1) * header.cell_m);
+  };
+  // Valley of Fire's: 20 kilometer lines in 205 pieces each, and 206 lines every 100 m.
+  expect([segmentsAt(1000), segmentsAt(100)]).toEqual([4100, 42230]);
+  const gridDrawn = () => page.evaluate(() => window.__skeinSceneStats.gridSegments);
+  expect(await gridDrawn()).toBe(segmentsAt(1000));
   const fit = await gridFigures(page);
   expect(fit.length, JSON.stringify(fit)).toBeGreaterThanOrEqual(6);
   expect(fit.length, JSON.stringify(fit)).toBeLessThanOrEqual(30);
   expect(fit.filter((f) => !/^\d{2}$/.test(f.text))).toEqual([]);
+  // Both axes labeled.
+  expect([...new Set(fit.map((f) => f.axis))].sort(), JSON.stringify(fit)).toEqual(['e', 'n']);
+  // Out of the accessibility tree, every figure and no other label (Task 4 review m-8).
+  const ariaHidden = () =>
+    page.evaluate((start) => [...document.querySelectorAll<HTMLElement>('.label:not([hidden])[aria-hidden="true"]')].filter((el) => Number(el.dataset.key) < start).length, KEY.grid);
+  expect(await ariaHidden()).toBe(0);
+  expect(await page.locator('.label:not([hidden])[aria-hidden="true"]').count()).toBe(fit.length);
   expect(await labelsOutside(page)).toEqual([]);
   expect(await labelOverlaps(page)).toBe(0);
   // Its figures are the readout's own kilometers: under the visible stage's center, the readout's easting begins with an
@@ -4222,6 +4262,25 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   expect(eastings.flatMap((f) => [f, (f + 99) % 100]), `the readout's ${km} among the eastings shown`).toContain(km);
   await page.keyboard.press('l');
   await expect(page.getByTestId('layers-panel')).toHaveCount(0);
+  // Just above the switch the lines and the figures are still the kilometer step's, together (Task 4 review m-2): three
+  // presses of Zoom in from the fit, a factor of 2 each, land about 1.93 m per px, between `GRID_FINE_MPP` and 2; three of
+  // Zoom out return to the fit for the steps below.
+  const zoomBy = async (name: 'Zoom in' | 'Zoom out') => {
+    const done = await page.evaluate(() => window.__skeinFlight.doneAt);
+    await page.getByRole('button', { name }).click();
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), FRAME_WAIT)
+      .toBe(true);
+  };
+  for (let i = 0; i < 3; i++) await zoomBy('Zoom in');
+  await framesSettled(page);
+  const above = await page.evaluate(() => window.__skeinView.mpp);
+  expect([above > GRID_FINE_MPP, above < 2], `${above} m per px`).toEqual([true, true]);
+  expect(await gridDrawn()).toBe(segmentsAt(1000));
+  const kilometers = await gridFigures(page);
+  expect(kilometers.length).toBeGreaterThan(0);
+  expect(kilometers.filter((f) => !/^\d{2}$/.test(f.text)), `${above} m per px`).toEqual([]);
+  for (let i = 0; i < 3; i++) await zoomBy('Zoom out');
   /** The pointer onto the ground station's symbol: waited for, since the marks are published with the frames drawn. */
   const station = async () => {
     const found = await page.waitForFunction((kind) => {
@@ -4268,8 +4327,21 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   const close = await gridFigures(page);
   expect(close.length, JSON.stringify(close)).toBeGreaterThan(0);
   expect(close.filter((f) => !/^\d{3}$/.test(f.text))).toEqual([]);
+  expect(await gridDrawn()).toBe(segmentsAt(100));
   expect(await labelsOutside(page)).toEqual([]);
   expect(await labelOverlaps(page)).toBe(0);
+  // The figures come in from the visible stage, not the canvas (Task 4 review m-2): with Layers docked over the canvas's
+  // left, the northings stand at the visible stage's left edge, and both axes keep their figures.
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toBeVisible();
+  await framesSettled(page);
+  const docked = await gridFigures(page);
+  const left = await page.evaluate(() => window.__skeinStage.left);
+  expect([...new Set(docked.map((f) => f.axis))].sort(), JSON.stringify(docked)).toEqual(['e', 'n']);
+  expect(docked.filter((f) => f.axis === 'n' && !(f.x >= left && f.x <= left + 60)), `the visible stage's left at ${left} px`).toEqual([]);
+  expect(await labelsOutside(page)).toEqual([]);
+  await page.keyboard.press('l');
+  await expect(page.getByTestId('layers-panel')).toHaveCount(0);
   // On the tactical map only (E7): 3D draws neither its lines nor its figures, and the map brings both back.
   await page.keyboard.press('p');
   await expect.poll(() => page.evaluate(() => window.__skeinView.mode === '3d' && !window.__skeinView.moving), FRAME_WAIT).toBe(true);
@@ -4345,11 +4417,11 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => (window.__skeinStore.getState().curr?.tick ?? 0) > 0);
-  const label = page.locator(`.label:not([hidden])[data-key^="${keyPrefix('boundary')}"]`);
+  const label = page.locator(`.label:not([hidden])[data-key="${KEY.boundary}"]`);
   await expect(label).toHaveText('EXERCISE AREA · 10.24 KM');
   await expect(label).toHaveAttribute('data-priority', String(PRIORITY.boundary));
   // Not an identifier, so in Sans, 12 px on a 16 px line, as every map label (design §4.2).
-  const selector = `.label:not([hidden])[data-key^="${keyPrefix('boundary')}"] .l1`;
+  const selector = `.label:not([hidden])[data-key="${KEY.boundary}"] .l1`;
   // Paused, so the label stands still: on CI's software-drawing runners the font list read empty on two runs of three,
   // with the drones moving (PR #6). Polled, and an empty read logs what the node held. A fallback font never passes.
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -4858,7 +4930,7 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   await expect
     .poll(() => page.evaluate((lost) => Array.from({ length: window.__skeinMarks.count }, (_, i) => i).some((i) => window.__skeinMarks.kind[i] === lost && window.__skeinMarks.a[i] === 999), MARK.lost), FRAME_WAIT)
     .toBe(true);
-  await expect(page.locator(`.label:not([hidden])[data-key^="${keyPrefix('lost')}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
+  await expect(page.locator(`.label:not([hidden])[data-key="${KEY.lost + 999}"]`)).toHaveText('T999LOST · LAST MEASURED ' + formatClock((await page.evaluate(() => window.__skeinStore.getState().curr!.tick)) - 1, 10), FRAME_WAIT);
   expect(await framesWhileStill(page, frame, STILL_WINDOW_MS), 'frames paused, the Alerts panel, a lost square and a toast up').toBe(0);
   // Imagery on (M1.5d Task 3; Review Focus 5), the red toast still held: the drape's arrival and the contours it turns off
   // draw their frames, then the canvas draws at most the labels' owed frame. No loop runs for the drape.
@@ -5210,9 +5282,8 @@ test("the cards: a track is named by its station number in its label, its card a
     [TRACK_STRIDE, { number: TRACK.number, origin: TRACK.origin, seq: TRACK.seq }] as const,
   );
   expect(first.numbers.length > 0 && first.numbers.every((n) => n > 0)).toBe(true);
-  const labels = page.locator(`.label[data-key^="${keyPrefix('track')}"]:not([hidden])`);
-  await expect.poll(() => labels.count(), poll).toBeGreaterThan(0);
-  for (const text of await labels.allTextContents()) expect(text).toMatch(/^T\d{3,}/);
+  await expect.poll(async () => (await labelKeys(page, 'track')).length, poll).toBeGreaterThan(0);
+  for (const key of await labelKeys(page, 'track')) await expect(page.locator(`.label:not([hidden])[data-key="${key}"]`)).toHaveText(/^T\d{3,}/);
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(page.getByTestId('panel').locator('h2')).toHaveText(`T${String(first.numbers[0]).padStart(3, '0')}`, poll);
   // The drone card: two custodians, handovers apart.

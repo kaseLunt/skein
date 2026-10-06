@@ -1,5 +1,6 @@
 import { type Locator, type Page, expect } from '@playwright/test';
 import { EXTENTS } from '../src/scene/symbolGeometry';
+import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
 import { FIGURE_MS } from '../src/ui/rates';
 
 /*
@@ -13,6 +14,23 @@ type FrameWin = {
   __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; x: Float32Array; y: Float32Array };
 };
+
+/**
+ * The keys of the shown labels of one kind (`KEY`), in the layer's order, each read as a number inside its kind's span
+ * (`KEY[kind] ≤ key < KEY[kind] + KEY_SPAN`, as `isKey` reads it), and, given `priority`, only those placed at it. Never by
+ * an attribute prefix selector on the key: a track's `1` also starts the MGRS grid's keys (`11…`) and M2a's (`10…`; Task 4
+ * review m-4; `readability.test.ts` forbids one). Select one by its exact key, `[data-key="${key}"]`.
+ */
+export async function labelKeys(page: Page, kind: keyof typeof KEY, priority?: number): Promise<number[]> {
+  return page.evaluate(
+    ({ start, span, priority }) =>
+      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+        .filter((el) => priority === null || el.dataset.priority === String(priority))
+        .map((el) => Number(el.dataset.key))
+        .filter((k) => k >= start && k < start + span),
+    { start: KEY[kind], span: KEY_SPAN, priority: priority ?? null },
+  );
+}
 
 /** Every shown label outside the visible stage or over the stage furniture (design §3.1): none should be. */
 export async function labelsOutside(page: Page): Promise<string[]> {
