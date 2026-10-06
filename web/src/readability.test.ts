@@ -3,18 +3,16 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
+import { CONTOUR_ON_LIT, FLOOR, LIT, TRACK_AGES as AGES, lensTagGrounds, linearMix, mapGrounds, trackInkAt } from './mapGrounds';
 import { areaStyle } from './scene/Areas';
 import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
 import { GRID_STYLE } from './scene/grid';
 import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
-import { LINK_STYLES } from './scene/Links';
 import { ROAD_STYLE } from './scene/Roads';
-import { TRACK_STYLES } from './scene/Tracks';
 import { LINE_PX } from './scene/lineWidths';
-import { COLORS, CONTEXT_LUMINANCE, CONTOUR_ALPHA, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, STALE_S, TRACK_FILL_ALPHA, dimInto, premixed, trackColorInto } from './scene/palette';
+import { COLORS, CONTEXT_LUMINANCE, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, TRACK_FILL_ALPHA, dimInto, premixed } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
-import { FRESH_S } from './scene/trackState';
 import { trailAlpha } from './scene/trailMath';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
@@ -57,14 +55,6 @@ const body = (path: string) => (path === STYLESHEET ? cssTokens().rest : read(pa
 
 const hex = (name: keyof typeof COLORS) => parseHex(COLORS[name]);
 
-/** `a` mixed toward `b` by `t` on linear channels, as the terrain shader mixes, back in sRGB. */
-function linearMix(a: Rgb, b: Rgb, t: number): Rgb {
-  const from = new THREE.Color().setRGB(a.r, a.g, a.b, THREE.SRGBColorSpace);
-  const to = new THREE.Color().setRGB(b.r, b.g, b.b, THREE.SRGBColorSpace);
-  const c = from.lerp(to, t).convertLinearToSRGB();
-  return { r: c.r, g: c.g, b: c.b };
-}
-
 /** Hue in degrees (HSL), NaN for a grey. */
 function hue({ r, g, b }: Rgb): number {
   const max = Math.max(r, g, b);
@@ -73,9 +63,6 @@ function hue({ r, g, b }: Rgb): number {
   const h = max === r ? (g - b) / d : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
   return (h * 60 + 360) % 360;
 }
-
-/** The terrain shader's shade of level ground, the valley floor: its normal (+Y) · the light. */
-const FLOOR_SHADE = (terrainMaterial().uniforms.uLight.value as THREE.Vector3).y;
 
 // ---------------------------------------------------------------------------------------------
 // Colour literals
@@ -496,9 +483,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   const { tokens } = cssTokens();
   const panel = parseHex(tokens.panel);
   const bg = hex('background');
-  const lit = hex('terrainLit');
-  const floor = linearMix(hex('terrainBase'), lit, FLOOR_SHADE);
-  const contourOnLit = linearMix(lit, hex('contour'), CONTOUR_ALPHA);
+  // The lit terrain, the valley floor and a contour on the lit terrain, as the grounds' inventory takes them (`mapGrounds.ts`).
+  const [lit, floor, contourOnLit] = [LIT, FLOOR, CONTOUR_ON_LIT];
   const pill = (() => {
     const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(tokens.pill);
     if (!m) throw new Error(`--pill is not rgba(): ${tokens.pill}`);
@@ -602,47 +588,8 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(users).toEqual(['.banner']);
   });
 
-  /** A track's ink at `age` s, in sRGB, as its symbol, ellipse and trail take it: fresh, or stale from `FRESH_S` (OD22). */
-  const trackInkAt = (age: number) => parseHex(`#${trackColorInto(new THREE.Color(), age).getHexString()}`);
-  /** A fresh track, one at the step, and one at the age the station drops it: the two inks. */
-  const AGES = [0, FRESH_S, STALE_S];
-
-  /**
-   * Every ground a label's pill can stand over (readability re-audit, D3b): the terrain, and each line
-   * the map draws, as it lands on the lit terrain (the brightest terrain, the hardest for light words
-   * on a dark pill): contours, mission-area outlines, roads, custody links (a dimmed one too), and a
-   * track's ellipse fill, outline and velocity leader in each of its two inks.
-   */
-  const mapGrounds = (): Record<string, Rgb> => {
-    const link = (opacity: number) => over(hex('friendly'), opacity, lit);
-    const grounds: Record<string, Rgb> = {
-      terrainBase: hex('terrainBase'),
-      floor,
-      lit,
-      contourOnLit,
-      areaWeight1: parseHex(areaStyle(1).color),
-      areaWeight2: parseHex(areaStyle(2).color),
-      roadAsDrawn: over(hex('road'), ROAD_STYLE.opacity, lit),
-      roadFull: hex('road'),
-      custodyLink: link(LINK_STYLES.custody.opacity),
-      custodyLinkDimmed: link(LINK_STYLES.custody.opacity * DIM),
-      handoverLink: link(LINK_STYLES.handover.opacity),
-      boundary: hex('boundary'),
-      // The MGRS grid's line (D3), drawn opaque in its premixed ink.
-      grid: parseHex(GRID_STYLE.color),
-      // The selected drone's footprint (F19): its cells' fill over the lit terrain, and its outline and ring, each drawn
-      // opaque in its premixed ink.
-      footprintFill: over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit),
-      footprintOutline: parseHex(FOOTPRINT_STYLES.outline.color),
-      footprintRing: parseHex(FOOTPRINT_STYLES.ring.color),
-    };
-    for (const age of AGES) {
-      grounds[`ellipseFill${age}`] = over(trackInkAt(age), TRACK_FILL_ALPHA, lit);
-      grounds[`ellipseOutline${age}`] = over(trackInkAt(age), TRACK_STYLES.outline.opacity, lit);
-      grounds[`leader${age}`] = over(trackInkAt(age), TRACK_STYLES.leader.opacity, lit);
-    }
-    return grounds;
-  };
+  // A track's inks by age (`trackInkAt`, `AGES`) and every ground a label's pill can stand over (`mapGrounds`): the grounds'
+  // inventory, `mapGrounds.ts`, shared with the readability suite's MIL-STD-1472H block (M1.5d Task 5 review I-1).
 
   test('label text reaches 4.5:1 on its pill over any ground the map draws, lines included', () => {
     const inks: Record<string, Rgb> = {
@@ -700,7 +647,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens; Truth\'s count beside it takes the truth ink', () => {
-    const grounds = [hex('terrainBase'), floor, lit, contourOnLit, hex('road')];
+    const grounds = Object.values(lensTagGrounds());
     // Picture, Truth and View as.
     const inks = [parseHex(tokens.muted), hex('truth'), hex('friendly')];
     for (const ground of grounds) {

@@ -137,10 +137,11 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   // has two workers); CI, one worker, runs a test that waits out frames drawn in software about 5.5× slower
   // (`smoke.spec.ts`): 28.3 s × 5.5 × 1.6 = 249 s. M1.5d Task 5's Imagery scene, the nineteenth, rides on the page the
   // scene before left, no load or seek of its own: 2.8 s at its slowest loaded run, taken before the QoS fix (the headless
-  // browser freed of Windows' efficiency-core throttling), so generous. So (28.3 + 2.8) s × 5.5 × 1.6 = 274 s, inside the
-  // 300 s kept here. Quiet, QoS fix on; for Task 11's re-time: the whole test 33.4–34.3 s in three runs, the Imagery scene
-  // 2.44–2.48 s of it.
-  test.setTimeout(300_000);
+  // browser freed of Windows' efficiency-core throttling), so (28.3 + 2.8) s × 5.5 × 1.6 = 274 s. The whole test loaded, the
+  // QoS fix on, while another worktree's full suites ran (34–97 % CPU): 58.7, 41.2 and 33.8 s, so 58.7 s × 5.5 × 1.6 = 517 s
+  // (M1.5d Task 5 fix round). Quiet, QoS fix on; for Task 11's re-time: the whole test 33.4–34.3 s in three runs, the
+  // Imagery scene 2.44–2.48 s of it.
+  test.setTimeout(517_000);
   await open(page);
   const panel = page.getByTestId('panel');
   let release = async () => {};

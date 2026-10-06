@@ -1,11 +1,26 @@
 import { expect, test } from 'vitest';
-import { REFERENCE_DISPLAYS, charHeightPx, luvDifference, pitchMm, visualAngleArcmin, yuvDifference } from './hfe';
+import { COLORS, HALO_ALPHA } from '../scene/palette';
+import { over, parseHex } from './contrast';
+import { REFERENCE_DISPLAYS, capHeightPx, charHeightPx, luvDifference, pitchMm, visualAngleArcmin, yuvDifference } from './hfe';
 
 test("12 px Plex measured as 1472H §3.2.28 measures a character (capitals' top to descenders' foot) at 70 cm on the three reference displays", () => {
   expect(charHeightPx(12)).toBeCloseTo(11.016, 3);
   expect(REFERENCE_DISPLAYS.map((d) => Number(pitchMm(d).toFixed(4)))).toEqual([0.2767, 0.2335, 0.2018]);
   expect(REFERENCE_DISPLAYS.map((d) => d.name)).toEqual(['24-inch 1080p', '27-inch 1440p', '14-inch 1080p at 125 %']);
   expect(REFERENCE_DISPLAYS.map((d) => Number(visualAngleArcmin(charHeightPx(12), pitchMm(d), 700).toFixed(2)))).toEqual([14.97, 12.63, 10.92]);
+});
+
+test('12 px Plex at its cap height, what an all-capital label subtends, at 70 cm on the three reference displays (M1.5d Task 5 review m-1)', () => {
+  expect(capHeightPx(12)).toBeCloseTo(8.376, 3);
+  expect(REFERENCE_DISPLAYS.map((d) => Number(visualAngleArcmin(capHeightPx(12), pitchMm(d), 700).toFixed(2)))).toEqual([11.38, 9.6, 8.3]);
+});
+
+test('the color differences take a composited ink as they take a hex one: the halo as drawn, its ink at HALO_ALPHA over lit terrain (M1.5d Task 5 review m-5)', () => {
+  expect(yuvDifference(parseHex('#4da3ff'), parseHex('#38424d'))).toBe(yuvDifference('#4da3ff', '#38424d'));
+  expect(luvDifference(parseHex('#a8c4e0'), '#8a939e')).toBe(luvDifference('#a8c4e0', '#8a939e'));
+  const halo = over(parseHex(COLORS.background), HALO_ALPHA, parseHex(COLORS.terrainLit));
+  // Friendly, and 2525D's light friend: 55.3 and 100.6 against the halo's ink at full strength, 54.9 and 100.0 as drawn.
+  expect([yuvDifference('#4da3ff', halo), yuvDifference('#80e0ff', halo)].map((d) => Number(d.toFixed(1)))).toEqual([54.9, 100.0]);
 });
 
 test("1472H §5.17.25.16.1's color difference from a symbol to its ground, ΔE(Yu′v′), on the committed inks", () => {

@@ -197,13 +197,19 @@ describe('the Plex faces draw every character their role shows (design §4.2)', 
     for (const f of withDigits) expect(tabular(woff2(f.file!)), f.file!).toBe(true);
   });
 
-  test("Plex Sans's OS/2 cap height and typo descender are hfe.ts's: 698 and −220 per 1000 em", () => {
-    // The Sans 400 face that draws the Latin words; OS/2 version 2 and later puts `sTypoDescender` at byte 70 and
-    // `sCapHeight` at 88. Per 1000 em: the head table's units per em.
-    const sans400 = woff2(faces.find((f) => f.family === 'IBM Plex Sans' && f.weight === 400 && claims(f, 0x41))!.file!);
-    const os2 = table(sans400, 'OS/2');
-    expect([table(sans400, 'head').getUint16(18), os2.getUint16(0) >= 2]).toEqual([1000, true]);
-    expect([os2.getInt16(88), os2.getInt16(70), CAP_HEIGHT, -DESCENDER]).toEqual([698, -220, 698, -220]);
+  test("Plex Sans's and Plex Mono's OS/2 cap height and typo descender are hfe.ts's: 698 and −220 per 1000 em", () => {
+    // The Sans 400 face that draws the Latin words, and each Mono face that draws the map's labels (M1.5d Task 5 review
+    // m-1: the labels' capitals are Mono's); OS/2 version 2 and later puts `sTypoDescender` at byte 70 and `sCapHeight` at
+    // 88. Per 1000 em: the head table's units per em.
+    const latin = faces.filter((f) => ((f.family === 'IBM Plex Sans' && f.weight === 400) || f.family === 'IBM Plex Mono') && claims(f, 0x41));
+    expect(latin.map((f) => `${f.family} ${f.weight}`).sort()).toEqual(['IBM Plex Mono 400', 'IBM Plex Mono 600', 'IBM Plex Sans 400']);
+    for (const f of latin) {
+      const file = woff2(f.file!);
+      const os2 = table(file, 'OS/2');
+      expect([table(file, 'head').getUint16(18), os2.getUint16(0) >= 2], f.file!).toEqual([1000, true]);
+      expect([os2.getInt16(88), os2.getInt16(70)], f.file!).toEqual([CAP_HEIGHT, -DESCENDER]);
+    }
+    expect([CAP_HEIGHT, -DESCENDER]).toEqual([698, -220]);
   });
 });
 
