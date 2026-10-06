@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { DIM } from '../scene/palette';
-import { chevronAt, overSymbols, sightPoint } from './furniture';
+import { chevronAt, overSymbols, sightPoint, zoomAvailable } from './furniture';
 
 describe('the off-screen chevron (design §4.4 F16)', () => {
   const inside = { left: 0, top: 0, right: 400, bottom: 300 };
@@ -65,4 +65,12 @@ test("a yielding instrument fades to palette.ts's DIM, the value app.css writes 
   const css = readFileSync(new URL('./app.css', import.meta.url), 'utf8');
   const fade = /\[data-yield\]\[data-over='1'\] \{ opacity: ([\d.]+); \}/.exec(css);
   expect(Number(fade?.[1])).toBe(DIM);
+});
+
+test("the zoom pair says when it can go no further: within the camera's float tolerance of a limit, that button is spent (M1.5b carry)", () => {
+  expect(zoomAvailable(13.8, 0.5, 24.95)).toEqual({ in: true, out: true });
+  expect(zoomAvailable(0.5, 0.5, 24.95)).toEqual({ in: false, out: true });
+  expect(zoomAvailable(0.5 + 1e-9, 0.5, 24.95)).toEqual({ in: false, out: true });
+  expect(zoomAvailable(24.95, 0.5, 24.95)).toEqual({ in: true, out: false });
+  expect(zoomAvailable(0.51, 0.5, 24.95)).toEqual({ in: true, out: true });
 });

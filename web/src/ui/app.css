@@ -114,7 +114,9 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .rail-button { width: 40px; height: 40px; }
 .icon-button { width: 28px; height: 28px; }
 .rail-button:hover, .icon-button:hover { background: var(--panel-raised); color: var(--text); }
-.rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+/* Pressed: the open panel's button shows it by a 3 px bar in the control accent along its rail edge, 3:1 against the panel
+ * and its own fill (WCAG 1.4.11; M1.5b carry), as a pressed toggle does; the fill alone, --line, reads 1.3:1. */
+.rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 3px 0 0 var(--control); }
 .rail-button:disabled { opacity: 0.5; cursor: default; }
 /* The Alerts button's badge (design §4.9; ruling 6): the worst unacknowledged level's mark and the count, at its top right, clear of the bell. */
 .rail-button { position: relative; }
@@ -410,15 +412,19 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .scalebar .bar { height: 6px; border: var(--line-rule) solid var(--muted); border-top: none; }
 .segmented { display: inline-flex; border-radius: 4px; overflow: hidden; background: var(--pill); }
 .segmented button { border: none; background: none; padding: 4px 8px; font-size: 12px; color: var(--muted); cursor: pointer; white-space: nowrap; }
-.segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); }
+/* Pressed: a 3 px bar in the control accent along its foot, 3:1 against the pill, the lit terrain under it, the panel and
+ * its own fill (WCAG 1.4.11; M1.5b carry), as a pressed toggle does; the fill alone, --line, reads 1.3:1. */
+.segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 0 -3px 0 var(--control); }
 .segmented button:focus-visible { outline-offset: -2px; }
 .mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
 /* The furniture (design §3.1): bottom right the zoom pair, the compass and scale; bottom centre a seek's status, the probe's pill above it. */
 .instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
-/* The zoom pair (F16): two 28 px quiet buttons, stacked on the pill. */
+/* The zoom pair (F16): two 28 px quiet buttons, stacked on the pill. At its limit a button is spent: `aria-disabled`, so it
+ * keeps the focus (R1), muted and faded as a disabled control is. */
 .zoom { display: flex; flex-direction: column; border-radius: 4px; overflow: hidden; background: var(--pill); }
 .zoom button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: none; background: none; color: var(--control); cursor: pointer; }
-.zoom button:hover { background: var(--panel-raised); color: var(--text); }
+.zoom button:hover:not([aria-disabled='true']) { background: var(--panel-raised); color: var(--text); }
+.zoom button[aria-disabled='true'] { color: var(--muted); opacity: 0.5; cursor: default; }
 /* A yielding instrument over a symbol draws at DIM (palette.ts), so the symbol shows through (CD2). */
 [data-yield][data-over='1'] { opacity: 0.4; }
 /* The off-screen chevron (F16): a 28 px round button, its icon turned toward the selection on the canvas's frames. */
@@ -516,13 +522,15 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .strip-marks button { position: absolute; width: 6px; left: calc(var(--thumb) / 2 + (100% - var(--thumb)) * var(--at) - 3px); padding: 0; border: none; border-radius: 2px; background: none; pointer-events: none; }
 .strip-marks button:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: 1px; }
 .strip-tip { position: absolute; top: calc(var(--lanes-h) + 2px + var(--thumb) + 2px); padding: 0 6px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; }
-/* Below 1500 px the rates fold into one menu (design §3.2). */
-.rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--line); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }
+/* Below 1500 px the rates fold into one menu (design §3.2), its edge in the muted ink, 6.9:1 on the panel (WCAG 1.4.11;
+ * M1.5a carry: --line read 1.34:1). */
+.rate-menu { padding: 2px 4px; border: var(--line-rule) solid var(--muted); border-radius: 4px; background: var(--bg); font-size: 12px; line-height: 16px; }
 /*
  * The cursor readout (F12): at the timeline's right, as wide as its longest words (latitude and longitude with a
- * four-figure elevation), so a click moves nothing. Not one of the band's square buttons (`.timeline > button`).
+ * four-figure elevation and its datum, `36.42998° N 114.52008° W · 1234 m MSL`: 37 Plex Mono characters at 12 px, 266.4 px,
+ * and its padding), so a click moves nothing. Not one of the band's square buttons (`.timeline > button`).
  */
-.timeline > .cursor-readout { flex: none; display: block; width: auto; min-width: 264px; height: auto; padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--text); font-size: 12px; line-height: 16px; text-align: right; white-space: nowrap; }
+.timeline > .cursor-readout { flex: none; display: block; width: auto; min-width: 280px; height: auto; padding: 2px 6px; border: none; border-radius: 4px; background: none; color: var(--text); font-size: 12px; line-height: 16px; text-align: right; white-space: nowrap; }
 .timeline > button.cursor-readout { cursor: pointer; }
 .timeline > button.cursor-readout:hover { background: var(--panel-raised); }
 /*

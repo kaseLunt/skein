@@ -29,15 +29,15 @@ const READOUT_LABELS = {
 
 /**
  * The cursor readout (design §4.3, F12; TR2): the ground under the pointer as MGRS to 10 m, or as latitude and longitude
- * after a click, with its elevation above sea level, `11S QA 2231 3450 · 612 m`: over the context ring too, from the ring's
- * heights, and past the context ring a dash. It checks each display frame whether the pointer or the view has moved
- * (`restamp`, a few comparisons, nothing allocated), and only then finds the ground under the pointer and writes the DOM,
- * when the words change (pre-flight L7). So it changes only as the operator moves the pointer or the camera: no figure
- * that jitters (spec §9 rule 7).
+ * after a click, with its elevation above mean sea level, the datum named as the card names it,
+ * `11S QA 2231 3450 · 612 m MSL`: over the context ring too, from the ring's heights, and past the context ring a dash. It
+ * checks each display frame whether the pointer or the view has moved (`restamp`, a few comparisons, nothing allocated),
+ * and only then finds the ground under the pointer and writes the DOM, when the words change (pre-flight L7). So it
+ * changes only as the operator moves the pointer or the camera: no figure that jitters (spec §9 rule 7).
  *
  * A tile with no UTM frame the view reads (`utmFrameOf`: a synthetic test world, pre-flight H4, or a southern zone's) reads
- * in its own metres east and north of its south-west corner, `E 1270 m N 645 m · 612 m`, and is no button, having no other
- * form to switch to. Its title claims nothing of the tile beyond that (Task 6 review M3).
+ * in its own metres east and north of its south-west corner, `E 1270 m N 645 m · 612 m MSL`, and is no button, having no
+ * other form to switch to. Its title claims nothing of the tile beyond that (Task 6 review M3).
  */
 export function CursorReadout({ session }: { session: SessionInfo }) {
   const format = useStore((s) => s.coordFormat);

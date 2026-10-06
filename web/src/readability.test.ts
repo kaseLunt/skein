@@ -4,16 +4,17 @@ import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { CONTOUR_ON_LIT, FLOOR, LIT, TRACK_AGES as AGES, lensTagGrounds, linearMix, mapGrounds, trackInkAt } from './mapGrounds';
-import { areaStyle } from './scene/Areas';
+import { areaStyle, showAreas } from './scene/Areas';
 import { FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA, FOOTPRINT_STYLES } from './scene/Footprint';
 import { GRID_STYLE } from './scene/grid';
 import { IMAGERY_GLSL, type ImageryTone, imageryTone } from './scene/imagery';
-import { ROAD_STYLE } from './scene/Roads';
+import { ROAD_STYLE, showRoads } from './scene/Roads';
 import { LINE_PX } from './scene/lineWidths';
 import { COLORS, CONTEXT_LUMINANCE, DIM, DIM_LABEL_TEXT, FLEET_SEARCH_ALPHA, FOOTPRINT_FILL_ALPHA, HALO_ALPHA, TRACK_FILL_ALPHA, dimInto, premixed } from './scene/palette';
 import { SYMBOLS, cellOf } from './scene/symbolGeometry';
 import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrainMaterial';
 import { trailAlpha } from './scene/trailMath';
+import { staticWideLines } from './scene/wideLines';
 import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 
@@ -698,32 +699,107 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(contrast(parseHex(COLORS.trackStale), lit)).toBeGreaterThanOrEqual(3);
   });
 
-  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter (F19, R15)', () => {
+  test('the footprint takes no hue and costs labels and symbols no contrast: the selection white, solid lines, the outline 3:1 against the terrain and the ring fainter, the ring 3:1 too (F19, R15; D11)', () => {
     const chroma = ({ r, g, b }: Rgb) => Math.max(r, g, b) - Math.min(r, g, b);
     const fill = over(hex('selection'), FOOTPRINT_FILL_ALPHA, lit);
     const [outline, ring] = [parseHex(FOOTPRINT_STYLES.outline.color), parseHex(FOOTPRINT_STYLES.ring.color)];
-    // The selection's white at 60 % and 40 % over the background, as `premixed` mixes it, and the fill at 8 %: named tokens.
+    // The selection's white at 60 % and 40 % over the lit terrain they are drawn on, as `premixed` mixes it (D11), and the
+    // fill at 8 %: named tokens.
     expect([FOOTPRINT_STYLES.outline.color, FOOTPRINT_STYLES.ring.color]).toEqual([
-      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'),
-      premixed('selection', FOOTPRINT_RING_ALPHA, 'background'),
+      premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'terrainLit'),
+      premixed('selection', FOOTPRINT_RING_ALPHA, 'terrainLit'),
     ]);
     expect([FOOTPRINT_FILL_ALPHA, FOOTPRINT_OUTLINE_ALPHA, FOOTPRINT_RING_ALPHA]).toEqual([0.08, 0.6, 0.4]);
-    // No hue of its own (design §4.6): the white has none, and what it is mixed over only greys it.
+    // No hue of its own (design §4.6): the white has none; mixed over the lit terrain, each line and the fill grey it.
     expect(chroma(hex('selection'))).toBe(0);
     expect(chroma(fill)).toBeLessThan(chroma(lit));
-    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(bg));
+    for (const line of [outline, ring]) expect(chroma(line)).toBeLessThan(chroma(lit));
     // Solid and opaque: a footprint line that is drawn is present (design §4.6).
     for (const style of [FOOTPRINT_STYLES.outline, FOOTPRINT_STYLES.ring]) expect([style.dash, style.opacity, style.widthPx]).toEqual([undefined, 1, LINE_PX.footprint]);
-    // The outline reads against the terrain (WCAG 1.4.11); the ring is told apart from it by its fainter ink (L15), its 40 %
-    // awaiting M1.5d's review (R15).
+    // The outline reads against the terrain (4.85:1); the ring at 3:1 too (3.09:1, WCAG 1.4.11), told apart from the
+    // outline by its fainter ink, 1.5:1 or more apart (L15; 1.57:1).
     for (const ground of [lit, floor]) expect(contrast(outline, ground)).toBeGreaterThanOrEqual(3);
+    expect(contrast(ring, lit)).toBeGreaterThanOrEqual(3);
     expect(contrast(ring, lit)).toBeLessThan(contrast(outline, lit));
     expect(contrast(outline, ring)).toBeGreaterThanOrEqual(1.5);
+    // The figures the comment above and `Footprint.tsx` cite, of the inks as written (`premixed` rounds each to a byte, as
+    // drawn): D11's 4.87, 3.07 and 1.58 are the unrounded mix's.
+    const round = (c: number) => Math.round(c * 100) / 100;
+    expect([contrast(outline, lit), contrast(ring, lit), contrast(outline, ring)].map(round)).toEqual([4.85, 3.09, 1.57]);
     // Every symbol keeps 3:1 against its halo over the fill. Labels over the fill, the outline and the ring: `mapGrounds`.
     const halo = over(bg, HALO_ALPHA, fill);
     for (const ink of [hex('friendly'), hex('truth'), hex('intent'), hex('alert'), hex('selection'), ...AGES.map(trackInkAt)]) {
       expect(contrast(ink, halo)).toBeGreaterThanOrEqual(3);
     }
+  });
+
+  test('every line that lies on the ground follows the camera: drawn in paint order on the map, so no draped piece dips under a ridge (CD7; M1.5a carry)', () => {
+    // Each layer's code, its comments aside: as many calls of `followView` as it builds line objects, at least one. The grid's
+    // lines are built in `MgrsGrid.tsx` and drawn by `grid.ts`'s `showGrid`, which follows.
+    for (const files of [['scene/Boundary.tsx'], ['scene/Roads.tsx'], ['scene/Areas.tsx'], ['scene/MgrsGrid.tsx', 'scene/grid.ts']]) {
+      const src = stripComments(files.map(read).join('\n'));
+      const built = (src.match(/staticWideLines\(|wideLines\(/g) ?? []).length;
+      expect([files[0], (src.match(/followView\(/g) ?? []).length >= Math.max(1, built)]).toEqual([files[0], true]);
+    }
+    // And each frame step on every line it draws, a pending area's dashed outline among them: on the map no depth test and no
+    // offset, in 3D both.
+    const segment = () => new Float32Array([0, 0, 0, 10, 0, 0]);
+    const roads = staticWideLines(segment(), ROAD_STYLE);
+    const areas = [staticWideLines(segment(), areaStyle(1)), staticWideLines(segment(), areaStyle(2, true))];
+    const lines = [roads, ...areas];
+    const flags = () => lines.map((w) => [w.material.depthTest, w.material.polygonOffset]);
+    const step = (camera: THREE.Camera) => {
+      showRoads(roads, true, camera, 800, 600);
+      showAreas(areas, camera, 800, 600, 10);
+    };
+    step(new THREE.OrthographicCamera());
+    expect(flags(), 'on the map').toEqual(lines.map(() => [false, false]));
+    step(new THREE.PerspectiveCamera());
+    expect(flags(), 'in 3D').toEqual(lines.map(() => [true, true]));
+    // The pending outline keeps its dashes their size on screen, and the roads their toggle.
+    expect([areas[1].material.dashed, areas[1].material.dashScale]).toEqual([true, 1 / 10]);
+    expect([showRoads(roads, false, new THREE.OrthographicCamera(), 800, 600), showRoads(roads, true, new THREE.OrthographicCamera(), 800, 600)]).toEqual([0, roads.capacity]);
+  });
+
+  /**
+   * The ink a pressed state shows itself by, resolved through `:root`, and the pressed fill it is drawn on: its inset bar's
+   * colour (`box-shadow: inset …`), else its border's, else its ground's, the first the selector's rules set (the
+   * `.btn.quiet` test's parsing, generalized). A bar or a border stands on the pressed fill as well as beside the ground.
+   */
+  const pressedIndicator = (css: string, selector: string): { ink: Rgb; fill: Rgb | null } => {
+    const declarations = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+      .filter(([, s]) => s.split(',').map((x) => x.trim()).includes(selector))
+      .map(([, , d]) => d)
+      .join(';');
+    const color = (m: RegExpExecArray | null) => (m && /^#/.test(tokens[m[1]] ?? '') ? parseHex(tokens[m[1]]) : null);
+    const fill = color(/background(?:-color)?:\s*var\(--([\w-]+)\)/.exec(declarations));
+    const drawn = color(/box-shadow:\s*inset\b[^;]*var\(--([\w-]+)\)/.exec(declarations)) ?? color(/border(?:-color)?:[^;]*var\(--([\w-]+)\)/.exec(declarations));
+    if (drawn) return { ink: drawn, fill };
+    if (fill) return { ink: fill, fill: null };
+    throw new Error(`no pressed indicator on ${selector}: ${declarations}`);
+  };
+
+  test('a pressed segment and a pressed rail button show their state by an indicator 3:1 against the ground each stands on (WCAG 1.4.11; M1.5b carry)', () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    // Each pressed state's indicator against the ground of each place it stands, and against the pressed fill it is drawn on:
+    // a segment on the stage's pill (`--pill` over the lit terrain: the View switch, and the lens bar, itself a pill), on the
+    // lit terrain bare (the hardest map ground), or on a pill over the panel (the timeline's rates, Layers' Basemap, the draw
+    // tool's priority); a rail button on the panel.
+    for (const [selector, grounds] of [
+      [".segmented button[aria-pressed='true']", [over(pill.c, pill.a, lit), lit, over(pill.c, pill.a, panel)]],
+      [".rail-button[aria-pressed='true']", [panel]],
+    ] as const) {
+      const { ink, fill } = pressedIndicator(css, selector);
+      [...grounds, ...(fill ? [fill] : [])].forEach((ground, i) => expect([selector, i, contrast(ink, ground) >= 3]).toEqual([selector, i, true]));
+    }
+  });
+
+  test("the laptop's rate menu has a border 3:1 against the panel (WCAG 1.4.11; M1.5a carry)", () => {
+    const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
+    const rule = /\.rate-menu\s*{([^}]*)}/.exec(css)?.[1] ?? '';
+    const border = /border:\s*var\(--line-rule\)\s+solid\s+var\(--([\w-]+)\)/.exec(rule);
+    if (!border) throw new Error(`no border on the rate menu: ${rule}`);
+    expect(contrast(parseHex(tokens[border[1]]), panel)).toBeGreaterThanOrEqual(3);
   });
 
   test("each truth ghost's stroke reaches 3:1 against its halo over the worst ground it sits on, a track ellipse's fill included (WCAG 1.4.11)", () => {

@@ -1,5 +1,6 @@
 import { useFrame, useThree } from '@react-three/fiber';
 import { useEffect, useMemo } from 'react';
+import type { Camera } from 'three';
 import { useShallow } from 'zustand/shallow';
 import { useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
@@ -9,7 +10,7 @@ import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
 import { premixed } from './palette';
-import { type WideLineStyle, type WideLines, disposeWideLines, scaleDashes, showWideLines, staticWideLines } from './wideLines';
+import { type WideLineStyle, type WideLines, disposeWideLines, followView, scaleDashes, showWideLines, staticWideLines } from './wideLines';
 
 /** Area outlines float this far above the terrain under them, m, as roads do. */
 const LIFT_M = 8;
@@ -77,6 +78,19 @@ function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
   return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n), pending: shown.state === 'pending' };
 }
 
+/**
+ * The areas' frame step: every outline drawn, a pending one among them, as `camera` needs it (`followView`, CD7): on the
+ * map in paint order, so a draped piece never dips under the ground; in 3D hidden by nearer ground. A pending outline keeps
+ * its dashes their size on screen at `mpp`. Every frame; allocates nothing.
+ */
+export function showAreas(lines: readonly WideLines[], camera: Camera, width: number, height: number, mpp: number): void {
+  for (let i = 0; i < lines.length; i++) {
+    followView(lines[i], camera);
+    showWideLines(lines[i], lines[i].capacity, width, height);
+    if (lines[i].material.dashed) scaleDashes(lines[i], mpp);
+  }
+}
+
 /** What makes the drawn areas differ: each one's state, name, priority and outline. */
 function signatureOf(list: ShownArea[]): string {
   return list.map(({ area, state }) => `${state}|${area.name}|${area.priority}|${area.polygon.map((p) => `${p.e},${p.n}`).join(' ')}`).join(';');
@@ -114,13 +128,7 @@ export function Areas({ session }: { session: SessionInfo }) {
       }
     };
   }, [drawn, invalidate]);
-  useFrame((state) => {
-    const lines = drawn.lines;
-    for (let i = 0; i < lines.length; i++) {
-      showWideLines(lines[i], lines[i].capacity, state.size.width, state.size.height);
-      if (lines[i].material.dashed) scaleDashes(lines[i], view.mpp);
-    }
-  });
+  useFrame((state) => showAreas(drawn.lines, state.camera, state.size.width, state.size.height, view.mpp));
   return (
     <>
       {drawn.lines.map((w, i) => (

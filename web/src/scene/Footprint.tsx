@@ -32,11 +32,14 @@ export const FOOTPRINT_RING_ALPHA = 0.4;
 /**
  * The outline and the ring: solid (no dash: a line that is drawn is present), opaque in their premixed inks, over the cells
  * (6) and the trails (5), under the stalks (8), the links (9) and the ellipses (L15). The outline is added after the ring,
- * so it draws over it where they cross.
+ * so it draws over it where they cross. Each ink is mixed over the lit terrain, the ground the lines are drawn on (D11), not
+ * the background: as written, the outline at 60 % reads 4.85:1 against it and the ring at 40 % 3.09:1 (WCAG 1.4.11's 3:1),
+ * 1.57:1 apart, so the ring stays the fainter of the two (L15; `readability.test.ts`). Over the background the ring read
+ * 2.03:1 on the terrain.
  */
 export const FOOTPRINT_STYLES: { outline: WideLineStyle; ring: WideLineStyle } = {
-  outline: { color: premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'background'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
-  ring: { color: premixed('selection', FOOTPRINT_RING_ALPHA, 'background'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
+  outline: { color: premixed('selection', FOOTPRINT_OUTLINE_ALPHA, 'terrainLit'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
+  ring: { color: premixed('selection', FOOTPRINT_RING_ALPHA, 'terrainLit'), widthPx: LINE_PX.footprint, opacity: 1, renderOrder: 7, depthTest: false },
 };
 const NO_CELLS: readonly number[] = [];
 

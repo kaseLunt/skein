@@ -349,7 +349,7 @@ test('@capture a-cursor-2x: the cursor readout over the ground station, at twice
   await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
   await station();
   const readout = page.getByTestId('cursor-readout');
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   const box = (await readout.boundingBox())!;
   const png = await page.screenshot({ clip: { x: box.x - 8, y: box.y - 8, width: box.width + 16, height: box.height + 16 } });
   mkdirSync(OUT, { recursive: true });

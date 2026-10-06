@@ -52,6 +52,11 @@ export const view = {
   moving: false,
   /** Metres per CSS pixel at the focus: exact on the map, at the orbit target in perspective. */
   mpp: 10,
+  /**
+   * The farthest zoom-out, m per px at the focus, for the stage drawn: the context ring across the canvas's longer side (R5),
+   * both cameras' limit. The closest is `MIN_MPP`. The zoom buttons read both (`zoomAvailable`).
+   */
+  maxMpp: Infinity,
   /** The view's azimuth (see `Pose.azimuth`): north on screen stands this many radians clockwise from up. */
   azimuth: 0,
   /** The camera drawing; null until the rig has framed the stage, and the other fields mean nothing until then. */
@@ -402,6 +407,7 @@ export function CameraRig({ session }: { session: SessionInfo }) {
       view.mpp = mppAtDistance(orbit.getDistance(), height);
       view.azimuth = orbit.getAzimuthalAngle();
     }
+    view.maxMpp = rig.maxMpp;
     view.camera = camera;
     view.width = width;
     view.height = height;

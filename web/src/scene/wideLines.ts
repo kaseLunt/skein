@@ -40,7 +40,10 @@ export interface WideLineStyle {
   /** Below 1 the line blends; at 1 it replaces what is under it, so overlapping segment caps cannot bead. */
   opacity: number;
   renderOrder: number;
-  /** Hidden behind terrain when true (roads, areas); drawn over everything when false. */
+  /**
+   * Hidden behind terrain when true; drawn over everything when false. A line lying on the ground (the boundary, roads,
+   * areas, the grid) is made true and then follows the camera every frame (`followView`): depth-tested in 3D only.
+   */
   depthTest: boolean;
   /** Colour each segment's ends from `colors`, multiplied by `color`. */
   vertexColors?: boolean;
@@ -190,9 +193,9 @@ export function showWideLines(w: WideLines, count: number, width: number, height
 }
 
 /**
- * A line lying on the ground (the exercise boundary; roads and areas may follow, M1.5d), drawn as `camera` needs it
- * (CD7). In the map, seen straight down, nothing stands between the camera and the line but the ground itself where a
- * draped piece dips under it, so a depth test could only take pixels away: the line draws in paint order over the
+ * A line lying on the ground (the exercise boundary, the roads, the area outlines and the MGRS grid), drawn as `camera`
+ * needs it (CD7). In the map, seen straight down, nothing stands between the camera and the line but the ground itself
+ * where a draped piece dips under it, so a depth test could only take pixels away: the line draws in paint order over the
  * terrain, its full width at any zoom (spec §9 rule 9). In 3D nearer ground hides it, as it would a line on the ground,
  * and `polygonOffset` pulls it off the mesh it lies on. Keyed on the camera that draws, not on the view's mode, so a
  * switch between them follows the camera. Every frame, and cheap: three reads both flags at every draw

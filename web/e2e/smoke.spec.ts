@@ -4335,13 +4335,22 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
   // About 1.7 s here at its slowest of three: a load, a few keys and reads, no seek; frames drawn in software run ~5.5×
-  // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(1_700 * 5.5 * 1.6))));
+  // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor. M1.5d Task 8 reads the menu's edge: 8.1, 9.2 and 9.8 s
+  // over three runs on one worker with the machine at about 93 % CPU from other sessions (7.9, 8.3 and 9.0 s without the
+  // read, so the load, not the read), so 9.8 s × 5.5 × 1.6 = 87 s.
+  test.setTimeout(onCi(ciTimeout(9_800)));
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await expect(page.getByRole('group', { name: 'Playback speed' })).toHaveCount(0);
   const menu = page.getByRole('combobox', { name: 'Playback speed' });
+  // Its edge reads on the panel (WCAG 1.4.11; M1.5a carry): 2 px or more in the muted ink, 6.9:1 there.
+  const edge = await menu.evaluate((el) => {
+    const s = getComputedStyle(el);
+    return { color: s.borderTopColor, width: parseFloat(s.borderTopWidth), muted: getComputedStyle(document.documentElement).getPropertyValue('--muted').trim() };
+  });
+  const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})`;
+  expect([edge.color, edge.width >= 2], JSON.stringify(edge)).toEqual([rgb(edge.muted), true]);
   await menu.selectOption({ label: '8×' });
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().rate)).toBe(80);
   // A pick leaves the focus on the menu, as a mouse pick does. The menu takes no type-ahead (`data-operator-keys`), so
@@ -4437,7 +4446,7 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // easting shown, or the one just west of it.
   const v = await page.evaluate(() => ({ ...window.__skeinStage }));
   await page.mouse.move(stage.x + (v.left + v.right) / 2, stage.y + (v.top + v.bottom) / 2);
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   const km = Number(/^11S QA (\d{2})/.exec((await readout.textContent())!)![1]);
   const eastings = fit.filter((f) => f.axis === 'e').map((f) => Number(f.text));
   expect(eastings.length).toBeGreaterThan(0);
@@ -4479,7 +4488,7 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
   await station();
   await expect(readout).toHaveAttribute('data-grid', 'utm');
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   // Its name says what it is and what a click does, whatever its text (Task 6 review M1).
   await expect(readout).toHaveAccessibleName('Coordinates as a grid reference (MGRS): switch to latitude and longitude');
   const [, e, n] = /^11S QA (\d{4}) (\d{4})/.exec((await readout.textContent())!)!;
@@ -4488,9 +4497,13 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // A coordinate, so set in Plex Mono, and drawn in it (design §4.2).
   await page.evaluate(() => document.fonts.ready);
   await expect.poll(() => platformFonts(page, '[data-testid="cursor-readout"] span'), { timeout: 20_000 }).toEqual([expect.stringMatching(/^IBM Plex Mono/)]);
+  // A click moves nothing: the readout keeps its box in either form, its longer one, with the datum, inside the width it
+  // holds (`app.css`; M1.5d Task 8).
+  const box = await readout.boundingBox();
   await readout.click();
   await station();
-  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m$/);
+  await expect(readout).toHaveText(/^36\.\d{5}° N 114\.\d{5}° W · \d+ m MSL$/);
+  expect(await readout.boundingBox()).toEqual(box);
   await expect(readout).toHaveAccessibleName('Coordinates as latitude and longitude: switch to the grid reference (MGRS)');
   // GDAL puts the station at 36.429986° N, 114.520083° W (web/src/ui/fixtures/utm-reference.json, its (5115, 5115)): the
   // pointer stands within a pixel of it, under 2 m, some 2e-5°.
@@ -4498,7 +4511,7 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   expect([Math.abs(Number(lat) - 36.429986) < 5e-5, Math.abs(Number(lon) - 114.520083) < 5e-5]).toEqual([true, true]);
   await readout.click();
   await station();
-  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   // Closer, once 100 m spans 64 px, the grid steps by 100 m: three figures each, still clear and apart (D3).
   const mpp = () => page.evaluate(() => window.__skeinView.mpp);
   for (let before = await mpp(); before > GRID_FINE_MPP; before = await mpp()) {
@@ -4566,7 +4579,7 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     return readout;
   };
   await flyBy('Enter');
-  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m$/);
+  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
   // The query, the lens and the selection stay as they were, and nothing is marked on the map; the search's title offers
   // the forms it reads with no station number under View as (the Lenses constraint).
   await expect(search).toHaveValue('2231 3450');
@@ -4586,12 +4599,12 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     return { mpp: window.__skeinView.mpp, want: (1.25 * 1000) / Math.min(w, h) };
   }, FIT_INSET);
   expect(Math.abs(framed.mpp / framed.want - 1), JSON.stringify(framed)).toBeLessThan(0.01);
-  await expect.poll(async () => (await atCentre()).textContent(), FRAME_WAIT).toMatch(/^11S QA 22(49|50) 34(49|50) · \d+ m$/);
+  await expect.poll(async () => (await atCentre()).textContent(), FRAME_WAIT).toMatch(/^11S QA 22(49|50) 34(49|50) · \d+ m MSL$/);
   // The exercise area is what Go to reads, all of it within the camera's reach (Task 6 review I-1): its north-east corner's
   // square is flown to and named at the centre; a square on the context ring beyond it is refused, read back.
   await search.fill('2742 3961');
   await flyBy('Enter');
-  await expect(await atCentre()).toHaveText(/^11S QA 2742 3961 · \d+ m$/);
+  await expect(await atCentre()).toHaveText(/^11S QA 2742 3961 · \d+ m MSL$/);
   await search.fill('3764 3450');
   await expect(goto).toHaveText('11S QA 3764 3450: outside the exercise area');
   await expect(goto).toHaveClass('grid-goto-refused');
@@ -4678,7 +4691,7 @@ test('on a test world with no place on the earth the readout gives the tile’s 
     // Polled with the page's errors, so a readout that throws each frame fails here with its error in view.
     await expect
       .poll(async () => ({ errors: [...errors], text: await readout.textContent() }))
-      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ m N \d+ m · \d+ m$/) });
+      .toEqual({ errors: [], text: expect.stringMatching(/^E \d+ m N \d+ m · \d+ m MSL$/) });
     const [, e, n] = /^E (\d+) m N (\d+) m/.exec((await readout.textContent())!)!;
     // On the map the fit frames, 2,540 m a side.
     expect([Number(e) >= 0 && Number(e) <= side, Number(n) >= 0 && Number(n) <= side]).toEqual([true, true]);
@@ -4806,7 +4819,7 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   // west of the tile, which spans the middle 517 px of the canvas here, in the visible stage beside the list.
   const left = await page.evaluate(() => window.__skeinStage.left);
   await page.mouse.move(stage.x + left + 120, stage.y + stage.height / 2 + 100);
-  await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m$/);
+  await expect(page.getByTestId('cursor-readout')).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
   // A larger window: the canvas widens (the rail stays 48 px), and the limit follows it.
   await page.setViewportSize({ width: 1920, height: 1080 });
   await expect.poll(() => page.evaluate(() => window.__skeinView.width)).toBe(1872);
@@ -5798,8 +5811,10 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // and replaced by a card at the laptop's size, and nine still windows of about 2 s each. Task 6 adds one check of the
   // drone card's summary under View as, which costs nothing measurable; Task 7's fix round 1 a View-as track card and its
   // return to the operator picture (76.0–77.1 s); the final review's m-2 step in the short window two seeks and a
-  // selection's scroll (79.0–81.2 s, three runs, one worker).
-  test.setTimeout(onCi(ciTimeout(81_200)));
+  // selection's scroll (79.0–81.2 s, three runs, one worker). M1.5d Task 8 zooms by the button to its limit, presses it
+  // once more and fits again (10.0–10.9 s of its own): 114.0, 109.1 and 116.4 s over three runs on one worker with the
+  // machine at 88–100 % CPU from other sessions, so 116.4 s × 5.5 × 1.6 = 1,025 s.
+  test.setTimeout(onCi(ciTimeout(116_400)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -5866,6 +5881,33 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('Escape');
   await page.keyboard.press('f');
   await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  // Zoomed in by the button, pressed from the keyboard, to the camera's closest: the button then says it is spent,
+  // `aria-disabled` (never `disabled`, which would drop the focus: R1), and keeps the focus; one more press flies nothing
+  // and leaves the scale (M1.5b carry). Zoom out stays available. F then fits again for what follows.
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const lastFly = () => page.evaluate(() => window.__skeinFlight.doneAt);
+  await zoomIn.focus();
+  for (let k = 0; k < 8 && (await mpp()) > MIN_MPP * (1 + 1e-6); k++) {
+    await expect(zoomIn, `step ${k}`).not.toHaveAttribute('aria-disabled', 'true');
+    const done = await lastFly();
+    await page.keyboard.press('Enter');
+    await expect.poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), poll).toBe(true);
+  }
+  expect(await mpp()).toBeCloseTo(MIN_MPP, 6);
+  await expect(zoomIn).toHaveAttribute('aria-disabled', 'true', poll);
+  await expect(zoomIn).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Zoom out' })).not.toHaveAttribute('aria-disabled', 'true');
+  await framesSettled(page);
+  const [spentAt, spentScale] = [await lastFly(), await page.getByTestId('scale-bar').getAttribute('data-mpp')];
+  await page.keyboard.press('Enter');
+  expect(await page.evaluate(() => [window.__skeinFlight.asked, window.__skeinFlight.goal]), 'a spent button asks no fly').toEqual([null, null]);
+  await framesSettled(page);
+  expect([await lastFly(), await page.getByTestId('scale-bar').getAttribute('data-mpp')]).toEqual([spentAt, spentScale]);
+  await expect(zoomIn).toBeFocused();
+  await zoomIn.blur();
+  await page.keyboard.press('f');
+  await expect.poll(mpp, poll).toBeCloseTo(fit, 3);
+  await expect(zoomIn).not.toHaveAttribute('aria-disabled', 'true', poll);
   // A wheel in the same task as F stops the fly before its first frame (the controls' `start`).
   const before = await page.evaluate(() => window.__skeinFlight.doneAt);
   await page.evaluate(() => {

@@ -2,6 +2,7 @@ import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { probeRequested } from '../probe/observe';
 import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
+import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
 import { SETTLE_AT, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
@@ -9,6 +10,7 @@ import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
 import { Toast } from './Overlays';
 import { useSettleStatus } from './clock';
+import { zoomAvailable } from './furniture';
 import { ZoomInIcon, ZoomOutIcon } from './icons';
 import { notInPictureText } from './labels';
 
@@ -20,6 +22,18 @@ const NORTH_RADIUS_PX = 6;
 
 function formatMeters(m: number): string {
   return m >= 1000 ? `${m / 1000} km` : `${m} m`;
+}
+
+/** Mark a zoom button spent (`aria-disabled`, so it keeps the focus: R1), or available again. */
+function spend(button: HTMLButtonElement, spent: boolean): void {
+  if (spent) button.setAttribute('aria-disabled', 'true');
+  else button.removeAttribute('aria-disabled');
+}
+
+/** A zoom button's press (F16): a step of `ZOOM_STEP`, flown; on a spent button, nothing (M1.5b carry). */
+function zoom(factor: number): void {
+  const can = zoomAvailable(view.mpp, MIN_MPP, view.maxMpp);
+  if (factor > 1 ? can.in : can.out) flyTo({ kind: 'zoom', factor });
 }
 
 /**
@@ -60,7 +74,8 @@ function SettleStatus() {
  *   (M1.5c). The two
  *   lenses that are not the operator picture frame the visible stage in their colour;
  * - top right, Map · 3D;
- * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown), then a compass that turns
+ * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown; at its limit a button is
+ *   spent, `aria-disabled` so the focus stays, and its press does nothing: `zoomAvailable`), then a compass that turns
  *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM by the camera's
  *   loop, never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
  *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
@@ -81,10 +96,12 @@ export function StageChrome() {
   const north = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLDivElement>(null);
   const barLabel = useRef<HTMLSpanElement>(null);
+  const zoomIn = useRef<HTMLButtonElement>(null);
+  const zoomOut = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     let frame = 0;
-    const shown = { azimuth: NaN, mpp: NaN, mode: '' };
+    const shown = { azimuth: NaN, mpp: NaN, mode: '', in: true, out: true, zoomMpp: NaN, maxMpp: NaN };
     const tick = () => {
       frame = requestAnimationFrame(tick);
       // Nothing to show until the camera rig has framed the stage.
@@ -103,6 +120,14 @@ export function StageChrome() {
         barLabel.current.textContent = view.mode === 'map' ? formatMeters(meters) : `${formatMeters(meters)} at focus`;
         shown.mpp = view.mpp;
         shown.mode = view.mode;
+      }
+      // Each zoom button says when it can go no further: read when the scale or its limit moves, written when that changes
+      // (the DOM, never React state).
+      if ((view.mpp !== shown.zoomMpp || view.maxMpp !== shown.maxMpp) && zoomIn.current && zoomOut.current) {
+        const can = zoomAvailable(view.mpp, MIN_MPP, view.maxMpp);
+        if (can.in !== shown.in) spend(zoomIn.current, !can.in);
+        if (can.out !== shown.out) spend(zoomOut.current, !can.out);
+        Object.assign(shown, { in: can.in, out: can.out, zoomMpp: view.mpp, maxMpp: view.maxMpp });
       }
     };
     tick();
@@ -142,10 +167,10 @@ export function StageChrome() {
       </div>
       <div className="instruments">
         <div className="zoom" role="group" aria-label="Zoom" data-chrome>
-          <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => flyTo({ kind: 'zoom', factor: ZOOM_STEP })}>
+          <button ref={zoomIn} type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom(ZOOM_STEP)}>
             <ZoomInIcon />
           </button>
-          <button type="button" aria-label="Zoom out" title="Zoom out" onClick={() => flyTo({ kind: 'zoom', factor: 1 / ZOOM_STEP })}>
+          <button ref={zoomOut} type="button" aria-label="Zoom out" title="Zoom out" onClick={() => zoom(1 / ZOOM_STEP)}>
             <ZoomOutIcon />
           </button>
         </div>
