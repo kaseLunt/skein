@@ -3,10 +3,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
+import { ringSquare } from './scene/contextRing';
 import { gridFigure } from './scene/grid';
 import { ACTIVITY_CODE } from './transport/frame';
 import type { TerrainHeader } from './transport/types';
 import { newLabelState } from './ui/LabelLayer';
+import { goRow } from './ui/ListPanel';
 import { dtg } from './ui/dtg';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
@@ -264,6 +266,10 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       gridText(5115, 5115, utmFrameOf(valley)!, 'mgrs'),
       gridText(5115, 5115, utmFrameOf(valley)!, 'latlon'),
       localText(10230, 10230),
+      // A grid reference typed into a list's search (M1.5d Task 6; E8): its Go to row's reference, read back to the meter,
+      // and a refused one's words as typed.
+      goRow('22310 34500', utmFrameOf(valley), ringSquare(valley))!.label.replace(/^Go to /, ''),
+      goRow('qa 2231 345', utmFrameOf(valley), ringSquare(valley))!.label,
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // Every month the DTG can name draws in Mono too.
@@ -271,7 +277,7 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
     expect(months.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     expect(new Set(months.map((t) => t.slice(-6, -3))).size).toBe(12);
     // The texts are the ones the view shows.
-    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T041', '22', '223', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m']);
+    expect(shown).toEqual(['T+05:10', 'T+05:10 / 20:00', 'T+999:59', 'T+07:40', '301405Z SEP 26', '301405Z', 'D12', 'T039', 'V12', 'GS', 'T041', '22', '223', 'T1204', 'D12·#26', 'GS·#5', '11S QA 2231 3450', '36.42999° N 114.52008° W', 'E 10230 m N 10230 m', '11S QA 22310 34500', 'qa 2231 345']);
     // The time chip's words are set in Sans, its head's time in Mono (above); every character it shows draws in either
     // face, so the Mono list covers all the chip and the clock beside it use.
     const chip = [{ kind: 'head' } as const, { kind: 'replay', head: 599_990 } as const, { kind: 'complete' } as const].map((s) => timeStateText(s, 10));
@@ -300,6 +306,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       'ui/Hud.tsx': 4,
       // The station's label, a label's first line, and the probe that measures it.
       'ui/LabelLayer.tsx': 3,
+      // The search's Go to row: a grid reference read back, and a refused one as typed (M1.5d Task 6), in the texts above.
+      'ui/ListPanel.tsx': 2,
       // The clock.
       'ui/Timeline.tsx': 1,
       // The Alerts button's badge count (digits; M1.5c Task 7), and the Orders button's count in progress (digits; M1.5c Task 9).

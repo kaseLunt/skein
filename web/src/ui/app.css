@@ -182,6 +182,16 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .list-search input::placeholder { color: var(--muted); }
 /* The search's focus ring is its box's border, in the focus ring's neutral: the input inside it draws none of its own. */
 .list-search:focus-within { border-color: var(--control); }
+/*
+ * A grid reference's Go to row, under the search (E8; Review Focus 6): a list row's 28 px, its words cut with an ellipsis
+ * and whole on its title. A reference refused is a muted note in its place, wrapped, so its why always shows whole.
+ */
+.grid-goto { flex: none; display: flex; gap: 8px; align-items: center; width: 100%; height: 28px; padding: 0 12px; border: none; background: none; color: var(--text); text-align: left; font-size: 13px; line-height: 18px; cursor: pointer; }
+.grid-goto > svg { flex: none; display: block; }
+.grid-goto-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.grid-goto:hover, .grid-goto:focus-visible { background: var(--panel-raised); }
+.grid-goto:focus-visible { outline: var(--line-rule) solid var(--control); outline-offset: calc(-1 * var(--line-rule)); }
+.grid-goto-refused { flex: none; margin: 0; padding: 4px 12px; font-size: 12px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
 .list-body { flex: 1; min-height: 0; overflow-y: auto; }
 .list-group h3 { position: sticky; top: 0; z-index: 1; display: flex; justify-content: space-between; height: 24px; margin: 0; padding: 4px 12px; background: var(--panel); font-size: 12px; line-height: 16px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 /* A row scrolled or focused into view stands clear of its group's sticky head. */

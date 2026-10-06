@@ -4194,7 +4194,7 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   await expect(menu).toHaveCount(0);
 });
 
-test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3)", async ({ page }) => {
+test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", async ({ page }) => {
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
@@ -4204,8 +4204,10 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // pins the lines to the figures' step at three scales, with three zooms in and three out between, docks Layers at the
   // 100 m step and reads the figures' aria-hidden: 33.9, 31.6 and 31.3 s over three runs on one worker at a median
   // 16 % CPU (paired in one session, this version 33.7 and 32.2 s, the one before it 21.7 and 21.3 s), so
-  // 33.9 s × 5.5 × 1.6 = 298 s.
-  test.setTimeout(onCi(ciTimeout(33_900)));
+  // 33.9 s × 5.5 × 1.6 = 298 s. M1.5d Task 6 adds Go to: View as a drone, a reference typed, two flies, the readout read,
+  // a refusal, and the row's fit at 1366 × 630 and 768: 43.3, 38.1 and 40.5 s over three runs on one worker, loaded (a
+  // second browser ran the lists-and-instruments test throughout; with none, 38.9 and 40.4 s), so 43.3 s × 5.5 × 1.6 = 381 s.
+  test.setTimeout(onCi(ciTimeout(43_300)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4353,6 +4355,86 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThan(0);
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
+  // A grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4). Go to keeps the zoom, here
+  // under 2 m per px, where the 10 m square it names spans five pixels or more: at the fit a pixel spans more than the
+  // square, and the readout at its centre could name a neighbor. The readout is read where a fly centers, the visible
+  // stage's inset centre (`insetCentreOf`: the lens bar's row off its top), and under View as, the lens a Go to keeps.
+  expect(Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThanOrEqual(2);
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await page.keyboard.press('3');
+  const tag = page.getByTestId('lens-tag');
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await page.keyboard.press('/');
+  const search = page.getByTestId('list-search');
+  await expect(search).toBeFocused();
+  await page.keyboard.type('2231 3450');
+  const goto = page.getByTestId('grid-goto');
+  await expect(goto).toHaveText('Go to 11S QA 2231 3450');
+  await expect(goto).toHaveAccessibleName('Go to 11S QA 2231 3450');
+  /** Press `key` and wait for the fly it asks for to end. */
+  const flyBy = async (key: string) => {
+    const flown = await page.evaluate(() => window.__skeinFlight.doneAt);
+    await page.keyboard.press(key);
+    await expect
+      .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, flown), FRAME_WAIT)
+      .toBe(true);
+  };
+  await flyBy('Enter');
+  const centre = await insetCentreOf(page);
+  await page.mouse.move(stage.x + centre.x, stage.y + centre.y);
+  await expect(readout).toHaveText(/^11S QA 2231 3450 · \d+ m$/);
+  // The query, the lens and the selection stay as they were, and nothing is marked on the map; the search's title offers
+  // the forms it reads with no station number under View as (the Lenses constraint).
+  await expect(search).toHaveValue('2231 3450');
+  await expect(search).toBeFocused();
+  expect(await page.evaluate(() => [window.__skeinStore.getState().lens, window.__skeinStore.getState().selection])).toEqual(['view', { kind: 'drone', id: 1 }]);
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await expect(search).toHaveAttribute('title', 'D12·#26 or a grid reference such as 11S QA 2231 3450');
+  expect(await search.getAttribute('title')).not.toMatch(/\bT\d{3}\b/);
+  // Tab reaches the row, which flies there too and keeps the lens; Esc there clears the search, the row leaves with the
+  // query, and the focus goes to the list (R1).
+  await page.keyboard.press('Tab');
+  await expect(goto).toBeFocused();
+  await flyBy('Enter');
+  await expect(tag).toHaveAttribute('data-lens', 'view');
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(goto).toHaveCount(0);
+  await expect(page.locator('#list-body')).toBeFocused();
+  // An unequal pair is refused, with why, in a muted line in the row's place that flies nowhere.
+  await page.keyboard.press('/');
+  await page.keyboard.type('2231 345');
+  await expect(goto).toHaveText('2231 345: a grid reference has as many easting digits as northing digits');
+  await expect(goto).toHaveClass('grid-goto-refused');
+  await expect(page.getByRole('button', { name: /^Go to / })).toHaveCount(0);
+  // On the laptop, with the list in the slot (no card: nothing selected), the longest Go to fits the 272 px slot whole on
+  // its 28 px row, and a refusal wraps inside it, the longest and one typed as a single run of digits (Review Focus 6): the
+  // row inside the slot, its words inside the row and none cut.
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  const fits = () =>
+    page.evaluate(() => {
+      const slot = document.querySelector('[data-testid="list-slot"]')!.getBoundingClientRect();
+      const row = document.querySelector<HTMLElement>('[data-testid="grid-goto"]')!;
+      // The Go to button's words, or the refusal's line itself.
+      const words = row.tagName === 'BUTTON' ? row.querySelector<HTMLElement>('.grid-goto-text')! : row;
+      const [r, w] = [row.getBoundingClientRect(), words.getBoundingClientRect()];
+      const within = (a: DOMRect, b: DOMRect) => a.left >= b.left && a.right <= b.right && a.top >= b.top && a.bottom <= b.bottom;
+      return { slot: slot.width, inside: within(r, slot) && within(w, r), height: r.height, cut: words.scrollWidth > words.clientWidth };
+    });
+  for (const height of [630, 768]) {
+    await page.setViewportSize({ width: 1366, height });
+    await search.fill('22310 34500');
+    await expect(goto).toHaveText('Go to 11S QA 22310 34500');
+    expect(await fits(), `the Go to row at 1366 × ${height}`).toEqual({ slot: 272, inside: true, height: 28, cut: false });
+    for (const [typed, why] of [
+      ['12S QA 22310 34500', 'zone 12S is off this map, which lies in 11S'],
+      ['223103450022310345002', 'a grid reference has as many easting digits as northing digits'],
+    ]) {
+      await search.fill(typed);
+      await expect(goto).toHaveText(`${typed}: ${why}`);
+      expect(await fits(), `the refusal of ${typed} at 1366 × ${height}`).toMatchObject({ slot: 272, inside: true, cut: false });
+    }
+  }
   expect(errors).toEqual([]);
 });
 

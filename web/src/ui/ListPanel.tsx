@@ -1,15 +1,19 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { flyTo } from '../scene/CameraRig';
+import { type Square, ringSquare } from '../scene/contextRing';
+import type { FlyGoal } from '../scene/flight';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
 import { sameSelection, selectionKey } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
-import { SearchIcon } from './icons';
+import { exampleRef, parseGridRef } from './gridRef';
+import { CenterOnIcon, SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
 import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
+import { type UtmFrame, utmFrameOf } from './mgrs';
 import { LIST_HZ } from './rates';
 import { filterGroups } from './search';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
@@ -32,6 +36,38 @@ export function railButtonOf(p: SlotPanel): string {
 export function placeholderOf(panel: ListPanel, lens: Lens): string {
   if (panel === 'tracks') return lens === 'view' ? 'D12·#26' : 'T039 or D12·#26';
   return panel === 'drones' ? 'D12' : 'Name';
+}
+/**
+ * The search's tooltip (E8): the forms it reads, as the placeholder offers them, and a grid reference such as `example`, the
+ * map's own (`exampleRef`); with no UTM frame (`example` null: a synthetic test world) it reads none and offers none. Under
+ * View as no station number, as the placeholder (the Lenses constraint). Pure.
+ */
+export function titleOf(panel: ListPanel, lens: Lens, example: string | null): string {
+  const forms = panel === 'tracks' ? (lens === 'view' ? ['D12·#26'] : ['T039', 'D12·#26']) : panel === 'drones' ? ['D12'] : ["An area's name"];
+  if (example !== null) forms.push(`a grid reference such as ${example}`);
+  return forms.length === 1 ? forms[0] : `${forms.slice(0, -1).join(', ')} or ${forms[forms.length - 1]}`;
+}
+
+/** The Go to row's words before the reference. */
+const GO_TO = 'Go to ';
+/** The search's Go to row (E8): the label, where it flies (null for a reference refused), and why it was refused. */
+export interface GoRow {
+  label: string;
+  go: Extract<FlyGoal, { kind: 'point' | 'box' }> | null;
+  refused: string | null;
+}
+
+/**
+ * What a grid reference typed into the search adds above the rows (E8; Review Focus 4): Go to the square it names, a point
+ * at a finer square's centre or a box framing a square of 1 km or more; for a reference this map has no square for, the
+ * reference read back and why; for anything else, or a tile with no UTM frame, nothing. Pure.
+ */
+export function goRow(query: string, frame: UtmFrame | null, ring: Square): GoRow | null {
+  const r = frame === null ? null : parseGridRef(query, frame, ring);
+  if (r === null) return null;
+  if ('refused' in r) return { label: r.text, go: null, refused: r.refused };
+  const go: GoRow['go'] = r.kind === 'point' ? { kind: 'point', e: r.e, n: r.n } : { kind: 'box', e0: r.e0, n0: r.n0, e1: r.e1, n1: r.n1 };
+  return { label: `${GO_TO}${r.text}`, go, refused: null };
 }
 /** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
 const LENS_WAIT_FRAMES = 60;
@@ -121,6 +157,15 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const query = useStore((s) => s.listQuery);
   const setQuery = useStore((s) => s.setListQuery);
   const body = useRef<HTMLDivElement>(null);
+  // A grid reference in the search (E8): its Go to row, read from the query alone, so it stands at once and in every lens.
+  const header = session.terrain.header;
+  const frame = useMemo(() => utmFrameOf(header), [header]);
+  const bounds = useMemo(() => ringSquare(header), [header]);
+  const example = useMemo(() => (frame ? exampleRef(frame, bounds) : null), [frame, bounds]);
+  const go = useMemo(() => goRow(query, frame, bounds), [query, frame, bounds]);
+  const goButton = useRef<HTMLButtonElement>(null);
+  // Whether the Go to button holds the focus: set by its focus, cleared when the focus or a press goes elsewhere.
+  const goFocused = useRef(false);
   const lensKey = `${lens}:${viewDrone}`;
   // The display frame is the old lens's until the scene draws for the new one (FrameDriver stamps it): the rows wait for it.
   const shown = useRef<Shown>({ lens: '', model: EMPTY });
@@ -193,6 +238,11 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
     rowsNow.current = rows;
     const f = focused.current;
     const fell = document.activeElement === null || document.activeElement === document.body;
+    // The Go to row gone from under the focus (Esc cleared the search): the focus goes to the list's body (R1).
+    if (goFocused.current && goButton.current === null) {
+      goFocused.current = false;
+      if (fell) body.current?.focus();
+    }
     if (f && !f.el.isConnected && fell) {
       const to = focusAfter(rows.map((r) => r.key), f.key, f.index);
       const el = to === null ? null : body.current?.querySelector<HTMLElement>(`.list-row[data-key="${to}"]`);
@@ -236,6 +286,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   // ring goes with it: `hover` is drawn, so its going asks the one frame that clears it (review N-1).
   useEffect(() => {
     const press = (e: PointerEvent) => {
+      if (!(e.target instanceof Node && goButton.current?.contains(e.target))) goFocused.current = false;
       if (focused.current !== null && !(e.target instanceof Node && body.current?.contains(e.target))) leave();
     };
     document.addEventListener('pointerdown', press, true);
@@ -260,6 +311,7 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
           aria-label={`Search ${title.toLowerCase()}`}
           aria-controls="list-body"
           placeholder={placeholderOf(panel, lens)}
+          title={titleOf(panel, lens, example)}
           autoComplete="off"
           spellCheck={false}
           value={query}
@@ -272,10 +324,45 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
             } else if (e.key === 'ArrowDown') {
               e.preventDefault();
               body.current?.querySelector<HTMLElement>('.list-row')?.focus();
+            } else if (e.key === 'Enter' && go?.go) {
+              // Go to, as the row's click: the query, the lens and the selection stay as they are (the Lenses constraint).
+              e.preventDefault();
+              flyTo(go.go);
             }
           }}
         />
       </label>
+      {/*
+       * Above the groups, outside the listbox (which owns options alone): Go to, with the navigation arrow, never a marker on
+       * the map (F7); or, muted, the reference read back and why it names no square here (Review Focus 4).
+       */}
+      {go?.go ? (
+        <button
+          ref={goButton}
+          type="button"
+          className="grid-goto"
+          data-testid="grid-goto"
+          aria-label={go.label}
+          title={go.label}
+          onClick={() => flyTo(go.go!)}
+          onFocus={() => (goFocused.current = true)}
+          onBlur={(e) => {
+            if (e.relatedTarget !== null) goFocused.current = false;
+          }}
+        >
+          <CenterOnIcon />
+          <span className="grid-goto-text">
+            {GO_TO}
+            <span className="mono">{go.label.slice(GO_TO.length)}</span>
+          </span>
+        </button>
+      ) : (
+        go && (
+          <p className="grid-goto-refused" data-testid="grid-goto">
+            <span className="mono">{go.label}</span>: {go.refused}
+          </p>
+        )
+      )}
       <div
         ref={body}
         id="list-body"
