@@ -386,6 +386,11 @@ async function repeat(n: number, once: () => Promise<number>): Promise<{ samples
 
 const key = (k: string) => document.body.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true }));
 const highPriority = () => document.querySelector<HTMLButtonElement>('[data-testid="high-priority"]');
+/** Whether the high-priority button can send: shown, and not `aria-disabled` while an order pends (it keeps the focus, R1). */
+const priorityReady = () => {
+  const b = highPriority();
+  return b !== null && b.getAttribute('aria-disabled') !== 'true';
+};
 
 /** Select, lens switch, scrub and command, five each (spec §8.2: visible within 100 ms, next paint within 200 ms). */
 async function interactions() {
@@ -446,12 +451,12 @@ async function interactions() {
   const command = await repeat(5, async () => {
     const l = store().curr!.links;
     store().select({ kind: 'track', origin: l[LINK.origin], seq: l[LINK.seq] });
-    await until(() => highPriority()?.disabled === false);
+    await until(priorityReady);
     const b = highPriority()!;
     const ms = await responseMs(b, () => b.textContent, () => key('h'));
     // The button waits while the input is pending: play until the station has applied it.
     store().play();
-    await until(() => highPriority()?.disabled === false);
+    await until(priorityReady);
     store().pause();
     return ms;
   });
