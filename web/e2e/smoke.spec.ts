@@ -4207,7 +4207,10 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // 33.9 s × 5.5 × 1.6 = 298 s. M1.5d Task 6 adds Go to: View as a drone, a reference typed, two flies, the readout read,
   // a refusal, and the row's fit at 1366 × 630 and 768: 43.3, 38.1 and 40.5 s over three runs on one worker, loaded (a
   // second browser ran the lists-and-instruments test throughout; with none, 38.9 and 40.4 s), so 43.3 s × 5.5 × 1.6 = 381 s.
-  test.setTimeout(onCi(ciTimeout(43_300)));
+  // Its fix round adds a 1 km square framed, the exercise area's corner flown to and a square past it refused, the row
+  // pressed and the map pressed: 45.3, 42.0 and 41.2 s over three runs on one worker, loaded (a second browser of this
+  // checkout ran the lists-and-instruments test throughout, beside another worktree's), so 45.3 s × 5.5 × 1.6 = 399 s.
+  test.setTimeout(onCi(ciTimeout(45_300)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -4371,18 +4374,22 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   const goto = page.getByTestId('grid-goto');
   await expect(goto).toHaveText('Go to 11S QA 2231 3450');
   await expect(goto).toHaveAccessibleName('Go to 11S QA 2231 3450');
-  /** Press `key` and wait for the fly it asks for to end. */
-  const flyBy = async (key: string) => {
+  /** Press `key` (or click the row) and wait for the fly it asks for to end. */
+  const flyBy = async (key: string | 'click') => {
     const flown = await page.evaluate(() => window.__skeinFlight.doneAt);
-    await page.keyboard.press(key);
+    await (key === 'click' ? goto.click() : page.keyboard.press(key));
     await expect
       .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, flown), FRAME_WAIT)
       .toBe(true);
   };
+  /** The readout with the pointer at the inset centre, where a fly ends. */
+  const atCentre = async () => {
+    const centre = await insetCentreOf(page);
+    await page.mouse.move(stage.x + centre.x, stage.y + centre.y);
+    return readout;
+  };
   await flyBy('Enter');
-  const centre = await insetCentreOf(page);
-  await page.mouse.move(stage.x + centre.x, stage.y + centre.y);
-  await expect(readout).toHaveText(/^11S QA 2231 3450 · \d+ m$/);
+  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m$/);
   // The query, the lens and the selection stay as they were, and nothing is marked on the map; the search's title offers
   // the forms it reads with no station number under View as (the Lenses constraint).
   await expect(search).toHaveValue('2231 3450');
@@ -4391,16 +4398,49 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await expect(tag).toHaveAttribute('data-lens', 'view');
   await expect(search).toHaveAttribute('title', 'D12·#26 or a grid reference such as 11S QA 2231 3450');
   expect(await search.getAttribute('title')).not.toMatch(/\bT\d{3}\b/);
-  // Tab reaches the row, which flies there too and keeps the lens; Esc there clears the search, the row leaves with the
-  // query, and the focus goes to the list (R1).
+  // A kilometer square is framed, its side and a margin across the inset's shorter side, and centred (E8; review m-4): its
+  // centre, 722,500 / 4,034,500, lies on 10 m lines, so a pixel either side reads one less.
+  await search.fill('22 34');
+  await expect(goto).toHaveText('Go to 11S QA 22 34');
+  await flyBy('Enter');
+  const framed = await page.evaluate((inset) => {
+    const v = window.__skeinStage;
+    const [w, h] = [v.right - inset.right - (v.left + inset.left), v.bottom - inset.bottom - (v.top + inset.top)];
+    return { mpp: window.__skeinView.mpp, want: (1.25 * 1000) / Math.min(w, h) };
+  }, FIT_INSET);
+  expect(Math.abs(framed.mpp / framed.want - 1), JSON.stringify(framed)).toBeLessThan(0.01);
+  await expect.poll(async () => (await atCentre()).textContent(), FRAME_WAIT).toMatch(/^11S QA 22(49|50) 34(49|50) · \d+ m$/);
+  // The exercise area is what Go to reads, all of it within the camera's reach (Task 6 review I-1): its north-east corner's
+  // square is flown to and named at the centre; a square on the context ring beyond it is refused, in the operator's words.
+  await search.fill('2742 3961');
+  await flyBy('Enter');
+  await expect(await atCentre()).toHaveText(/^11S QA 2742 3961 · \d+ m$/);
+  await search.fill('3764 3450');
+  await expect(goto).toHaveText('3764 3450: outside the exercise area');
+  await expect(goto).toHaveClass('grid-goto-refused');
+  // Tab reaches the row, which flies there too, keeps the lens and keeps the focus; Esc there clears the search, the row
+  // leaves with the query, and the focus goes to the list (R1; review m-5).
+  await search.fill('2231 3450');
   await page.keyboard.press('Tab');
   await expect(goto).toBeFocused();
   await flyBy('Enter');
   await expect(tag).toHaveAttribute('data-lens', 'view');
+  await expect(goto).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(search).toHaveValue('');
   await expect(goto).toHaveCount(0);
   await expect(page.locator('#list-body')).toBeFocused();
+  // A press on the map ends the row's hold on the focus: clicked, then the map pressed, Esc clears the search and leaves the
+  // focus where the press put it, never pulled into the list (review m-5).
+  await page.keyboard.press('/');
+  await page.keyboard.type('2231 3450');
+  await flyBy('click');
+  const ground = (await openGround(page))!;
+  await page.mouse.click(stage.x + ground.x, stage.y + ground.y);
+  await page.keyboard.press('Escape');
+  await expect(search).toHaveValue('');
+  await expect(goto).toHaveCount(0);
+  await expect(page.locator('#list-body')).not.toBeFocused();
   // An unequal pair is refused, with why, in a muted line in the row's place that flies nowhere.
   await page.keyboard.press('/');
   await page.keyboard.type('2231 345');

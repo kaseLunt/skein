@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { brotliDecompressSync } from 'node:zlib';
 import { describe, expect, test } from 'vitest';
-import { ringSquare } from './scene/contextRing';
 import { gridFigure } from './scene/grid';
 import { ACTIVITY_CODE } from './transport/frame';
 import type { TerrainHeader } from './transport/types';
 import { newLabelState } from './ui/LabelLayer';
 import { goRow } from './ui/ListPanel';
+import { exerciseArea } from './ui/gridRef';
 import { dtg } from './ui/dtg';
 import { formatClock, formatSpan } from './ui/format';
 import { type Face, faceChars, outsideFace } from './ui/glyphs';
@@ -268,8 +268,8 @@ describe('the words the view shows draw in Plex Sans (design §4.2)', () => {
       localText(10230, 10230),
       // A grid reference typed into a list's search (M1.5d Task 6; E8): its Go to row's reference, read back to the meter,
       // and a refused one's words as typed.
-      goRow('22310 34500', utmFrameOf(valley), ringSquare(valley))!.label.replace(/^Go to /, ''),
-      goRow('qa 2231 345', utmFrameOf(valley), ringSquare(valley))!.label,
+      goRow('22310 34500', utmFrameOf(valley), exerciseArea(valley))!.label.replace(/^Go to /, ''),
+      goRow('qa 2231 345', utmFrameOf(valley), exerciseArea(valley))!.label,
     ];
     expect(shown.flatMap((t) => outsideFace(t, 'mono'))).toEqual([]);
     // Every month the DTG can name draws in Mono too.

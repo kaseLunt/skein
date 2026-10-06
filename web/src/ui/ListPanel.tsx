@@ -1,7 +1,7 @@
 import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { flyTo } from '../scene/CameraRig';
-import { type Square, ringSquare } from '../scene/contextRing';
+import type { Square } from '../scene/contextRing';
 import type { FlyGoal } from '../scene/flight';
 import { type FrameCache, frameCache } from '../scene/frameCache';
 import { LINE_PX } from '../scene/lineWidths';
@@ -9,7 +9,7 @@ import { sameSelection, selectionKey } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
-import { exampleRef, parseGridRef } from './gridRef';
+import { exampleRef, exerciseArea, parseGridRef } from './gridRef';
 import { CenterOnIcon, SearchIcon } from './icons';
 import { areaSources, stageAreas } from './intent';
 import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
@@ -58,12 +58,13 @@ export interface GoRow {
 }
 
 /**
- * What a grid reference typed into the search adds above the rows (E8; Review Focus 4): Go to the square it names, a point
- * at a finer square's centre or a box framing a square of 1 km or more; for a reference this map has no square for, the
- * reference read back and why; for anything else, or a tile with no UTM frame, nothing. Pure.
+ * What a grid reference typed into the search adds above the rows (E8; Review Focus 4): Go to the square it names in `area`,
+ * the exercise area (`exerciseArea`), a point at a finer square's centre or a box framing a square of 1 km or more; for a
+ * reference with no square there, the operator's words and why; for anything else, or a tile with no UTM frame, nothing.
+ * Pure.
  */
-export function goRow(query: string, frame: UtmFrame | null, ring: Square): GoRow | null {
-  const r = frame === null ? null : parseGridRef(query, frame, ring);
+export function goRow(query: string, frame: UtmFrame | null, area: Square): GoRow | null {
+  const r = frame === null ? null : parseGridRef(query, frame, area);
   if (r === null) return null;
   if ('refused' in r) return { label: r.text, go: null, refused: r.refused };
   const go: GoRow['go'] = r.kind === 'point' ? { kind: 'point', e: r.e, n: r.n } : { kind: 'box', e0: r.e0, n0: r.n0, e1: r.e1, n1: r.n1 };
@@ -157,12 +158,13 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const query = useStore((s) => s.listQuery);
   const setQuery = useStore((s) => s.setListQuery);
   const body = useRef<HTMLDivElement>(null);
-  // A grid reference in the search (E8): its Go to row, read from the query alone, so it stands at once and in every lens.
+  // A grid reference in the search (E8): its Go to row, read from the query alone, so it stands at once and in every lens;
+  // read in the exercise area, which the camera can centre, never the context ring (Task 6 review I-1).
   const header = session.terrain.header;
   const frame = useMemo(() => utmFrameOf(header), [header]);
-  const bounds = useMemo(() => ringSquare(header), [header]);
-  const example = useMemo(() => (frame ? exampleRef(frame, bounds) : null), [frame, bounds]);
-  const go = useMemo(() => goRow(query, frame, bounds), [query, frame, bounds]);
+  const area = useMemo(() => exerciseArea(header), [header]);
+  const example = useMemo(() => (frame ? exampleRef(frame, area) : null), [frame, area]);
+  const go = useMemo(() => goRow(query, frame, area), [query, frame, area]);
   const goButton = useRef<HTMLButtonElement>(null);
   // Whether the Go to button holds the focus: set by its focus, cleared when the focus or a press goes elsewhere.
   const goFocused = useRef(false);

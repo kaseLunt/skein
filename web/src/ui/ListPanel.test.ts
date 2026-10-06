@@ -1,11 +1,14 @@
 import { describe, expect, test } from 'vitest';
+import { MIN_MPP } from '../scene/controls';
+import { flightScale } from '../scene/flight';
 import type { Frame } from '../transport/frame';
 import { countText, frameShows, goRow, placeholderOf, selectedKeyOf, titleOf } from './ListPanel';
 import type { ListRow } from './lists';
 
 const at = (tick: number) => ({ tick }) as Frame;
 const FRAME = { epsg: 32611, origin_easting: 717195, origin_northing: 4029385 };
-const RING = { e0: -10225, n0: -10225, e1: 20455, n1: 20455 };
+/** Valley of Fire's exercise area, the tile, ENU m (`exerciseArea`). */
+const AREA = { e0: 0, n0: 0, e1: 10230, n1: 10230 };
 
 test("the search's placeholder writes the forms the lens names things by: a station number never under View as (Task 13 review I-2; the Lenses constraint)", () => {
   expect([placeholderOf('tracks', 'picture'), placeholderOf('tracks', 'truth')]).toEqual(['T039 or D12·#26', 'T039 or D12·#26']);
@@ -33,12 +36,24 @@ test("the search's title names the forms it reads, a grid reference among them, 
 });
 
 test('a grid reference in the search offers Go to above the rows, a refused one says why, anything else adds nothing (E8)', () => {
-  expect(goRow('2231 3450', FRAME, RING)).toEqual({ label: 'Go to 11S QA 2231 3450', go: { kind: 'point', e: 5120, n: 5120 }, refused: null });
-  expect(goRow('QB 2231 3450', FRAME, RING)).toEqual({ label: '11S QB 2231 3450', go: null, refused: 'QB is off this map, which lies in 11S QA' });
-  expect([goRow('T039', FRAME, RING), goRow('', FRAME, RING), goRow('2231 3450', null, RING)]).toEqual([null, null, null]);
+  expect(goRow('2231 3450', FRAME, AREA)).toEqual({ label: 'Go to 11S QA 2231 3450', go: { kind: 'point', e: 5120, n: 5120 }, refused: null });
+  expect(goRow('QB 2231 3450', FRAME, AREA)).toEqual({ label: '11S QB 2231 3450', go: null, refused: 'QB is off this map, which lies in 11S QA' });
+  expect([goRow('T039', FRAME, AREA), goRow('', FRAME, AREA), goRow('2231 3450', null, AREA)]).toEqual([null, null, null]);
   // A kilometer square is framed; and digits that also find a track's number offer Go to too, its rows below (Review Focus 4).
-  expect(goRow('1230', FRAME, RING)).toEqual({ label: 'Go to 11S QA 12 30', go: { kind: 'box', e0: -5195, n0: 615, e1: -4195, n1: 1615 }, refused: null });
-  expect(goRow('2231 345', FRAME, RING)).toEqual({ label: '2231 345', go: null, refused: 'a grid reference has as many easting digits as northing digits' });
+  expect(goRow('2234', FRAME, AREA)).toEqual({ label: 'Go to 11S QA 22 34', go: { kind: 'box', e0: 4805, n0: 4615, e1: 5805, n1: 5615 }, refused: null });
+  expect(goRow('2231 345', FRAME, AREA)).toEqual({ label: '2231 345', go: null, refused: 'a grid reference has as many easting digits as northing digits' });
+  // Off the exercise area, on the context ring the camera cannot centre: refused, in the operator's words (Task 6 review I-1).
+  expect(goRow('3764 3450', FRAME, AREA)).toEqual({ label: '3764 3450', go: null, refused: 'outside the exercise area' });
+});
+
+test("Go to frames a 1 km or 10 km square with a margin and keeps the scale for a finer one: the fly's scale for each row's goal (E8; review m-4)", () => {
+  // A 1600 × 900 stage with the card open: the inset 984 px wide and 664 tall, so a square's side fits the height.
+  const stage = { mpp: 1.5, drone: true, insetW: 984, insetH: 664, fitMpp: 15.4, minMpp: MIN_MPP, maxMpp: 68.2 };
+  const scale = (q: string) => flightScale(goRow(q, FRAME, AREA)!.go!, stage);
+  expect(scale('22 34')).toBeCloseTo((1.25 * 1000) / 664, 9);
+  expect(scale('2 3')).toBeCloseTo((1.25 * 10_000) / 664, 9);
+  // A 100 m, 10 m or 1 m square: centred at the scale the operator chose.
+  for (const q of ['223 345', '2231 3450', '22310 34500']) expect(scale(q), q).toBe(1.5);
 });
 
 describe('the list after a seek or a jump (final review m-2)', () => {

@@ -128,7 +128,7 @@ interface Scene {
   structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
   // About 28.3 s here alone at its slowest of three (27.3–28.3 s, on a machine other sessions loaded) with its eighteen
   // scenes (M1.5b Task 4 added the Tracks list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the
   // final review's fix round the View-as drone card's; Task 6 opens the drone card's factors and checks its structure;
@@ -140,7 +140,9 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   // browser freed of Windows' efficiency-core throttling), so (28.3 + 2.8) s × 5.5 × 1.6 = 274 s. The whole test loaded, the
   // QoS fix on, while another worktree's full suites ran (34–97 % CPU): 58.7, 41.2 and 33.8 s, so 58.7 s × 5.5 × 1.6 = 517 s
   // (M1.5d Task 5 fix round). Quiet, QoS fix on; for Task 11's re-time: the whole test 33.4–34.3 s in three runs, the
-  // Imagery scene 2.44–2.48 s of it.
+  // Imagery scene 2.44–2.48 s of it. M1.5d Task 6's fix round adds a refused grid reference's scene, on the Tracks list's
+  // page: the whole test 51.4, 47.4 and 52.9 s over three runs loaded (a second browser of this checkout throughout, beside
+  // another worktree's), 52.9 s × 5.5 × 1.6 = 466 s, inside the 517 s kept.
   test.setTimeout(517_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -226,6 +228,23 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await page.getByTestId('list-search').press('Escape');
         await expect(page.getByTestId('list-search')).toHaveValue('');
         await page.mouse.move(800, 890);
+      },
+    },
+    {
+      // A grid reference refused under the search (M1.5d Task 6; E8; review m-6): its why in 12 px muted words, the slot's
+      // faintest text, on the list's ground; on the page the scene before left, no load of its own.
+      name: 'Tracks list: a grid reference refused',
+      // It checked 5 when added, the list's head and count and the refusal's words; `reads` makes sure the refusal is read.
+      floor: 4,
+      within: '.list-slot',
+      reads: 'grid-goto',
+      show: async () => {
+        await page.getByTestId('list-search').fill('2231 345');
+        await expect(page.getByTestId('grid-goto')).toHaveText('2231 345: a grid reference has as many easting digits as northing digits');
+      },
+      done: async () => {
+        await page.getByTestId('list-search').press('Escape');
+        await expect(page.getByTestId('list-search')).toHaveValue('');
       },
     },
     {
