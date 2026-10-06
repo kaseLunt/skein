@@ -469,7 +469,9 @@ test("@readability a jump's named drones at the far tier: their forced labels an
     // Simulated to T+05:10, so the handoff is in the log; then the far tier, where only the jump's naming labels a drone.
     await seek(page, 3100);
     const release = await holdNotices(page);
-    await page.getByRole('button', { name: 'Zoom out' }).click();
+    // A step out, or none at 1366 × 630, whose fit stands at the farthest zoom (D5): there the button is spent
+    // (`aria-disabled`, M1.5d Task 8), so the press is forced past Playwright's enabled check and, as a click does, flies nothing.
+    await page.getByRole('button', { name: 'Zoom out' }).click({ force: true });
     await expect.poll(() => mpp(page), { timeout: 20_000 }).toBeGreaterThan(16);
     // `]` from the marked tick before seed 1's handoff of T004 from D7 to D38 at 1,012 (the jumps smoke test's premise).
     await seek(page, 969);

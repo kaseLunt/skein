@@ -264,7 +264,7 @@ declare global {
     __skeinAreas: TestAreas;
     __skeinStage: { left: number; top: number; right: number; bottom: number; epoch: number };
     /** What the camera shows (`scene/CameraRig.tsx` `view`): the canvas's footprint on the map, at two levels. */
-    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number; mode: 'map' | '3d'; moving: boolean };
+    __skeinView: { footprint: Float64Array; width: number; azimuth: number; mpp: number; maxMpp: number; mode: 'map' | '3d'; moving: boolean };
     /** The camera's moves (`scene/CameraRig.tsx` `flight`, F35): the one asked for, the one running, and when the latest ended. */
     __skeinFlight: { asked: object | null; goal: object | null; doneAt: number };
     /** The frames the canvas has drawn, on demand, and how to ask it for one (`scene/demand.ts`, Task 8b). */
@@ -6248,17 +6248,33 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await framesWhileStill(page, frame), 'frames paused, the list gone and its ring cleared').toBe(0);
 });
 
-/** Press a zoom button until the scale stops changing: each press flies (F16) and ends, the last a no-op at the limit. */
+/**
+ * Press a zoom button until the view stands at its limit, `MIN_MPP` or the rig's farthest (`view.maxMpp`), each press a fly
+ * (F16) waited for to its end. There the button is spent (`aria-disabled`, M1.5d Task 8), and short of it never; a press
+ * that leaves the scale where it was short of the limit fails, as a limit the button would not name.
+ */
 async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<void> {
+  const button = page.getByRole('button', { name });
+  const atLimit = () =>
+    page.evaluate(([inward, min]) => {
+      const v = window.__skeinView;
+      return inward ? v.mpp <= min * (1 + 1e-6) : v.mpp >= v.maxMpp * (1 - 1e-6);
+    }, [name === 'Zoom in', MIN_MPP] as const);
   for (let press = 0; press < 12; press++) {
+    if (await atLimit()) {
+      await expect(button, `${name} spent at its limit`).toHaveAttribute('aria-disabled', 'true', { timeout: 20_000 });
+      return;
+    }
+    await expect(button, `${name} not spent short of its limit`).not.toHaveAttribute('aria-disabled', 'true');
     const [was, done] = await page.evaluate(() => [window.__skeinView.mpp, window.__skeinFlight.doneAt]);
-    await page.getByRole('button', { name }).click();
+    await button.click();
     await expect
       .poll(() => page.evaluate((d) => window.__skeinFlight.doneAt !== d && window.__skeinFlight.goal === null && window.__skeinFlight.asked === null, done), {
         timeout: 20_000,
       })
       .toBe(true);
-    if (Math.abs((await page.evaluate(() => window.__skeinView.mpp)) / was - 1) < 1e-6) return;
+    const now = await page.evaluate(() => window.__skeinView.mpp);
+    if (Math.abs(now / was - 1) < 1e-6 && !(await atLimit())) throw new Error(`${name} changed nothing at ${now} m per px, short of its limit`);
   }
   throw new Error(`${name} never reached its limit`);
 }
@@ -6267,13 +6283,15 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   // Tagged @heavy: on CI it runs on a runner of its own, with the lists-and-instruments test, the two heaviest (`ci.yml`).
   // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
   // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
-  test.setTimeout(onCi(ciTimeout(58_100)));
+  // M1.5d Task 8 zooms to each limit until its button is spent, with no press at the limit: 58.5, 60.4 and 59.6 s over
+  // three runs on one worker at about 16 % CPU, so 60.4 s × 5.5 × 1.6 = 532 s.
+  test.setTimeout(onCi(ciTimeout(60_400)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
   const stage = (await page.getByTestId('stage').boundingBox())!;
-  // C-1: at each limit a press is a no-op fly, and the controls' clamp there must ask no frame of its own: paused, the
-  // canvas draws nothing (render on demand). The 3D closest zoom once redrew every frame.
+  // C-1: at each limit the controls' clamp must ask no frame of its own: paused, the canvas draws nothing (render on
+  // demand). The 3D closest zoom once redrew every frame. There the button is spent (M1.5d Task 8), so a press flies nothing.
   await zoomToLimit(page, 'Zoom in');
   expect(await framesWhileStill(page, frame), "frames paused at the map's closest zoom").toBe(0);
   await zoomToLimit(page, 'Zoom out');
