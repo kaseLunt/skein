@@ -1,4 +1,4 @@
-import { type CSSProperties, type RefObject, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
 import { useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
@@ -28,9 +28,10 @@ import {
   unheldTracks,
 } from './hudMath';
 import { useAlertBadge } from './AlertsPanel';
-import { BellIcon, ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
+import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
 import { FIGURE_HZ, PULSE_MS } from './rates';
+import { EXERCISE_FLOOR_PX, type StripForms, stripLayout } from './stripLayout';
 import { openPanel } from './ToolRail';
 import { shallowEqual, useSampled } from './useSampled';
 
@@ -73,12 +74,15 @@ function readFigures(history: MessageHistory, jumps: number): HudFigures {
   };
 }
 
-/** The fleet bar and its counts; below 1500 px its tooltip carries the message rate too (`rate`, design §3.2). */
+/**
+ * The fleet bar and its counts, a part of the strip that never yields; where the message rate folds (always below 1500 px,
+ * design §3.2; R2) its tooltip carries the rate too (`rate`).
+ */
 function FleetBar({ counts, total, rate }: { counts: FleetCounts; total: number; rate?: string }) {
   const w = (n: number) => `${(BAR_PX * n) / Math.max(1, total)}px`;
   const { text, title } = fleetSummary(counts);
   return (
-    <span className="fleet" title={rate ? `${title} · ${rate}` : title}>
+    <span className="fleet" data-strip="fixed" title={rate ? `${title} · ${rate}` : title}>
       {/* Empty segments are left out, so no two gaps stand together. */}
       <span className="fleet-bar" aria-hidden="true">
         {counts.custody > 0 && <span className="custody" style={{ width: w(counts.custody) }} />}
@@ -168,7 +172,9 @@ function TimeChip() {
  * The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token and the count, the rail's badge's reading
  * (`useAlertBadge`); a click opens Alerts and never collapses it (`openPanel`; `N` toggles it). One pulse when the count
  * rises as the run plays (rule 8; C8), never across a seek that lands, which raises nothing (Review Focus 1), as the custody
- * figure never pulses across one (C7): CSS, so no canvas frame; none under reduced motion.
+ * figure never pulses across one (C7): CSS, so no canvas frame; none under reduced motion. While it counts, the worst level
+ * shows by shape as well as hue (TR5; M1.5d Task 7): the rows' own icon beside the bell, the square or the triangle, in the
+ * level's token, 16 px and a 4 px gap, at every width (R2). The bell never yields.
  */
 function Bell() {
   // The count and the landings counted are read together (`useAlertBadge`): a rise that came with a landing came by a seek.
@@ -189,14 +195,92 @@ function Bell() {
     pulseEnd.current = setTimeout(() => setPulse((p) => ({ ...p, on: false })), PULSE_MS);
   }, [v.count, v.seeks]);
   return (
-    <button type="button" className={`bell ${v.worst ?? 'none'}`} data-testid="bell" aria-label={label} title={`${label} (N)`} onClick={() => openPanel('alerts')} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
+    <button type="button" className={`bell ${v.worst ?? 'none'}`} data-testid="bell" data-strip="fixed" aria-label={label} title={`${label} (N)`} onClick={() => openPanel('alerts')} style={{ '--pulse': `${PULSE_MS}ms` } as CSSProperties}>
       {/* A new key restarts the pulse if one still runs. */}
       <span key={pulse.count} className={pulse.on ? 'onset' : undefined}>
         <BellIcon />
       </span>
+      {v.count > 0 && (
+        <span className="level" data-testid="bell-level" data-level={v.worst ?? undefined}>
+          {v.worst === 'alert' ? <AlertIcon /> : <AttentionIcon />}
+        </span>
+      )}
       {v.count > 0 && <span className="count mono">{v.count}</span>}
     </button>
   );
+}
+
+/**
+ * The strip's crowding rule, measured (R2; `stripLayout` decides). The strip alone is watched: its size, which is the
+ * viewport's and no form changes, and its words (the custody figure and breakdown, the chip, the bell's count, the message
+ * rate), which change its parts' widths but never its own; read again when the layout crosses 1500 px and when the fonts
+ * have come. Never a part: the exercise's width moves with the forms, so watching it would measure the strip's own answer
+ * again (a resize loop). Each reading takes the parts that never yield (`data-strip="fixed"`), the strip's two paddings and
+ * its gaps (one between each pair of the row's items, the spacer and the exercise counted; the message rate's own gap goes
+ * with it, while it may show), the exercise's natural width and the message rate's (its twin's, which never folds). The
+ * exercise's is its words' extent (a Range over them), never its clipped box: clipping leaves the words whole, and unlike
+ * `scrollWidth`, snapped to a whole pixel and up to one under, it keeps the fraction the cap needs to leave a name that fits
+ * uncut. State is set only when the forms change, so the strip settles in one pass; null until the first reading.
+ */
+function useStripForms(compact: boolean) {
+  const [forms, setForms] = useState<StripForms | null>(null);
+  const shown = useRef(forms);
+  // The layout the strip's words were drawn for, as the reading needs it between renders.
+  const compactDrawn = useRef(compact);
+  const element = useRef<HTMLElement | null>(null);
+  const twinRef = useRef<HTMLSpanElement>(null);
+  const measure = useCallback(() => {
+    const strip = element.current;
+    const twin = twinRef.current;
+    const exercise = strip?.querySelector<HTMLElement>(':scope > .exercise');
+    if (!strip || !twin || !exercise) return;
+    const style = getComputedStyle(strip);
+    const gap = parseFloat(style.columnGap) || 0;
+    const parts = strip.querySelectorAll<HTMLElement>(':scope > [data-strip="fixed"]');
+    // The row's items are the fixed parts, the exercise and the spacer: one gap fewer than items.
+    let fixed = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight) + gap * (parts.length + 1);
+    for (const part of parts) fixed += part.getBoundingClientRect().width;
+    const extent = document.createRange();
+    extent.selectNodeContents(exercise);
+    const natural = extent.getBoundingClientRect().width;
+    const messageRate = compactDrawn.current ? 0 : twin.getBoundingClientRect().width + gap;
+    const next = stripLayout(strip.clientWidth, { fixed, exercise: natural, messageRate, mesh: null });
+    const was = shown.current;
+    if (was !== null && shallowEqual(next, was)) return;
+    // A finding, never a layout (R2): the parts measured leave the exercise under its floor even with every other form taken.
+    if (import.meta.env.DEV && next.short && !was?.short) {
+      console.warn(`The status strip is short: the exercise has ${next.exercisePx.toFixed(1)} px, under its ${EXERCISE_FLOOR_PX} px floor (R2).`);
+    }
+    shown.current = next;
+    setForms(next);
+  }, []);
+  useLayoutEffect(() => {
+    compactDrawn.current = compact;
+    measure();
+  }, [compact, measure]);
+  const stripRef = useCallback(
+    (strip: HTMLElement | null) => {
+      element.current = strip;
+      if (!strip) return;
+      const sizes = new ResizeObserver(measure);
+      sizes.observe(strip);
+      const words = new MutationObserver(measure);
+      words.observe(strip, { subtree: true, childList: true, characterData: true });
+      let live = true;
+      void document.fonts.ready.then(() => {
+        if (live) measure();
+      });
+      measure();
+      return () => {
+        live = false;
+        sizes.disconnect();
+        words.disconnect();
+        element.current = null;
+      };
+    },
+    [measure],
+  );
+  return { stripRef, twinRef, forms };
 }
 
 /**
@@ -215,6 +299,8 @@ export function Hud() {
   const epochMs = useStore((s) => s.epochMs);
   const epochIgnored = useStore((s) => s.epochIgnored);
   const compact = useCompact();
+  // R2: what gives way when the strip lacks room, measured on the strip.
+  const { stripRef, twinRef, forms: crowding } = useStripForms(compact);
   // The one clock the timeline shows too (C1): where the timeline stands, a settling seek at its target.
   const tick = useClockTick();
   const history = useRef<MessageHistory>(newMessageHistory());
@@ -259,13 +345,17 @@ export function Hud() {
   const exercise = exerciseName(session.scenario.name, compact);
   const [rateText, rateTitle] = [messageRateText(f.perDrone), messageRateTitle(f.perDrone)];
   const toggleKeys = () => useStore.getState().setKeysOpen(!useStore.getState().keysOpen);
+  // Before the strip's first reading, the message rate as the layout has always placed it, and the exercise uncapped.
+  const folded = crowding ? crowding.messageRate === 'folded' : compact;
+  // The exercise gives way first, to its floor, its whole name on its tooltip.
+  const exerciseCap = crowding ? { maxWidth: crowding.exercisePx } : undefined;
   return (
-    <header className="status-strip">
-      <strong className="brand">SKEIN</strong>
-      <span className="exercise" title={exercise.title}>
+    <header className="status-strip" ref={stripRef}>
+      <strong className="brand" data-strip="fixed">SKEIN</strong>
+      <span className="exercise" title={exercise.title} style={exerciseCap}>
         {exercise.text}
       </span>
-      <span className="mission-time">
+      <span className="mission-time" data-strip="fixed">
         <span className="clock mono" data-testid="clock">
           {formatClock(tick, session.tickHz)}
         </span>
@@ -279,7 +369,7 @@ export function Hud() {
         <TimeChip />
       </span>
       <span className="spacer" />
-      <span className="custody-summary">
+      <span className="custody-summary" data-strip="fixed">
         <button
           type="button"
           className={`custody-figure ${figure.tone}`}
@@ -303,13 +393,19 @@ export function Hud() {
         )}
       </span>
       {/* M2a's `Mesh 46/50 · 1 group out` and M3's authority take their slots here (design §6). */}
-      <FleetBar counts={f} total={session.drones} rate={compact ? `${rateText}: ${rateTitle}` : undefined} />
-      {/* Below 1500 px the rate moves into the fleet bar's tooltip (design §3.2); it is still read out. */}
-      <span className={compact ? 'message-rate visually-hidden' : 'message-rate'} data-testid="message-rate" title={rateTitle}>
+      <FleetBar counts={f} total={session.drones} rate={folded ? `${rateText}: ${rateTitle}` : undefined} />
+      {/*
+       * Folded (always below 1500 px, design §3.2; then wherever R2 folds it), the rate leaves the row, no gap kept for it,
+       * into the fleet bar's tooltip; it is still read out. Its twin, never seen nor read out, keeps its width to measure.
+       */}
+      <span className={folded ? 'message-rate visually-hidden' : 'message-rate'} data-testid="message-rate" data-form={folded ? 'folded' : 'shown'} title={rateTitle}>
+        {rateText}
+      </span>
+      <span className="message-rate-twin" aria-hidden="true" ref={twinRef}>
         {rateText}
       </span>
       <Bell />
-      <button type="button" className="icon-button" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
+      <button type="button" className="icon-button" data-strip="fixed" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
         <KeysIcon />
       </button>
     </header>

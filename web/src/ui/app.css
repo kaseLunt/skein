@@ -90,6 +90,13 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .status-strip .clock { font-size: 15px; line-height: 20px; }
 .status-strip .spacer { flex: 1; }
 /*
+ * The crowding rule (R2; `stripLayout`): the parts that never yield stand at their own width, never squeezed, so the
+ * exercise alone gives way, to its floor (its cap set from Hud.tsx), before the message rate folds. The message rate's
+ * twin holds its natural width to measure, out of the row, never seen and never read out (`aria-hidden`).
+ */
+.status-strip > [data-strip='fixed'] { flex: none; }
+.status-strip .message-rate-twin { position: absolute; visibility: hidden; pointer-events: none; }
+/*
  * The mission clock (TR2), the Zulu date-time group (ruling 5), the play state and rate, and the time chip (F9): one group
  * on one baseline, each on the type ramp, 12 px apart. The DTG is the clock's instant in Mono at body size, muted, so `T+`
  * stays the primary clock. The chip is 12/16 type, 20 px tall with its padding: quiet at the head and at the end, in full
@@ -121,13 +128,15 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .severity.attention { color: var(--attention); }
 .severity.info { color: var(--muted); }
 /*
- * The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token on the bell, muted with none; the count
- * in Mono 12, tabular, in the text ink. One pulse when the count rises, the rows' keyframes, its duration (`--pulse`) set
- * from Hud.tsx; none under reduced motion.
+ * The strip's bell (design §4.3; ruling 6): the worst unacknowledged level's token on the bell, muted with none; while it
+ * counts, the level's own icon beside it, its shape and token as the rows' (TR5; M1.5d Task 7); the count in Mono 12,
+ * tabular, in the text ink. One pulse when the count rises, the rows' keyframes, its duration (`--pulse`) set from Hud.tsx;
+ * none under reduced motion.
  */
 .bell { display: inline-flex; gap: 4px; align-items: center; height: 28px; padding: 0 4px; border: none; border-radius: 4px; background: none; color: var(--text); cursor: pointer; }
 .bell:hover { background: var(--panel-raised); }
 .bell > span:first-child { display: grid; place-items: center; border-radius: 4px; }
+.bell .level { display: grid; place-items: center; }
 .bell.alert .icon { color: var(--alert); }
 .bell.attention .icon { color: var(--attention); }
 .bell.none .icon { color: var(--muted); }

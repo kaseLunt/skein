@@ -2757,8 +2757,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // the red toast played into at 4×, the map's square, the stacked notices and the View-as pass: 12.7–12.9 s in three runs
   // on a loaded machine, 15.9 s once on a cold build; 16 s × 5.5 × 1.6 = 141 s. M1.5d Task 2's figures at 1 Hz lengthen its
   // wait for a sample (`FIGURE_MS + 100`) and its alerts' readings: 18.2, 18.2 and 18.5 s in three runs, one worker, about
-  // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s.
-  test.setTimeout(onCi(ciTimeout(18_500)));
+  // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s. M1.5d Task 7 reads the bell's level icon: 19.1, 19.2 and 19.2 s in three runs
+  // beside a second browser, 18.5–19.5 s alone (the QoS fix on; the test waits more than it computes), so the slowest of
+  // the six: 19.5 s × 5.5 × 1.6 = 172 s.
+  test.setTimeout(onCi(ciTimeout(19_500)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -2839,6 +2841,18 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // brings is no news (Review Focus 1), as the custody figure never pulses across one (C7).
   await expect(page.getByTestId('bell')).toHaveClass(/\balert\b/, poll);
   expect(await seen()).toMatchObject({ pulses: [], notes: [], alarms: [] });
+  // The bell shows its level by shape as well as hue (TR5; M1.5d Task 7): the lost track's square beside it, filled, in the
+  // alert token, as the rows' icons are.
+  const bellLevel = page.getByTestId('bell').getByTestId('bell-level');
+  await expect(bellLevel).toHaveAttribute('data-level', 'alert');
+  expect(
+    await bellLevel.evaluate((l) => {
+      const hex = getComputedStyle(document.documentElement).getPropertyValue('--alert').trim();
+      const svg = l.querySelector('svg')!;
+      const drawn = svg.querySelector('rect, path, circle')!;
+      return { shape: drawn.tagName, fill: drawn.getAttribute('fill'), inked: getComputedStyle(svg).color === `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(', ')})` };
+    }),
+  ).toEqual({ shape: 'rect', fill: 'currentColor', inked: true });
   // The Tracks list, open at the start, holds the loss in Needs attention. Acknowledged (by its `ackKey`, the call the
   // panel's control makes), its row leaves at once, before the list's next read at 1 Hz (Task 6's carry: the list's
   // `acks.size` resample key). Then the acknowledgment is taken back, as a branch before it would, for the panel's turn.
@@ -3057,6 +3071,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
         bell: [...bell.classList].find((c) => c !== 'bell'),
         bellCount: Number(bell.querySelector('.count')?.textContent ?? 0),
         bellName: bell.getAttribute('aria-label'),
+        // The level's shape beside the bell (TR5; M1.5d Task 7): its level and what its icon draws.
+        bellLevel: bell.querySelector<HTMLElement>('[data-testid="bell-level"]')?.dataset.level ?? null,
+        bellShape: bell.querySelector('[data-testid="bell-level"] svg')?.firstElementChild?.tagName ?? null,
         rail: Number(rail.querySelector('[data-testid="rail-alerts"] .mono')?.textContent ?? 0),
         railMark: rail.querySelector('[data-testid="rail-alerts"] svg')?.classList[2] ?? null,
         railName: rail.getAttribute('aria-label'),
@@ -3068,6 +3085,8 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   const before = await badge();
   expect(before).toMatchObject({
     bell: 'alert',
+    bellLevel: 'alert',
+    bellShape: 'rect',
     worst: 'alert',
     railMark: 'alert',
     bellCount: before.panel,
@@ -3140,6 +3159,8 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   expect(after).toMatchObject({
     panel: before.panel - 1,
     bell: 'attention',
+    bellLevel: 'attention',
+    bellShape: 'path',
     bellCount: before.panel - 1,
     bellName: `Alerts: ${before.panel - 1} unacknowledged, the worst needing attention`,
     rail: before.panel - 1,
@@ -3220,6 +3241,17 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await page.getByTestId('bell').click();
   await expect(panel).toBeVisible(poll);
   expect(await page.evaluate(() => window.__skeinStore.getState().selection)).toBeNull();
+  // Below 1500 px the bell keeps its level's shape beside its count, whole, and the Keys button its 28 px (R2; TR5; M1.5d
+  // Task 7): the laptop strip's reference state counts nothing, so its level is read here.
+  await expect(page.getByTestId('bell-level')).toHaveAttribute('data-level', /^(alert|attention)$/, poll);
+  expect(
+    await page.getByTestId('bell').evaluate((b) => ({
+      levelPx: b.querySelector('[data-testid="bell-level"]')!.getBoundingClientRect().width,
+      counted: b.querySelector('.count') !== null,
+      whole: b.scrollWidth <= b.clientWidth + 0.5,
+      keysPx: document.querySelector('.status-strip button[aria-label="Keys"]')!.getBoundingClientRect().width,
+    })),
+  ).toEqual({ levelPx: 16, counted: true, whole: true, keysPx: 28 });
   // The closed rows at the laptop's width: the same chips, every message whole.
   const narrow = await closed();
   expect(narrow.rows, 'closed rows at the laptop').toBeGreaterThanOrEqual(1);
@@ -3236,6 +3268,7 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   await expect(page.getByTestId('bell')).toHaveClass(/\bnone\b/, poll);
   await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Alerts: nothing flagged');
   expect(await page.locator('[data-testid="bell"] .count').count()).toBe(0);
+  expect(await page.getByTestId('bell-level').count(), 'with nothing counted, no level beside the bell').toBe(0);
   expect(await page.getByTestId('rail-alerts').count()).toBe(0);
   expect(await panel.locator('[data-testid="alert-row"][data-state="acknowledged"]').count()).toBeGreaterThanOrEqual(2);
 });
@@ -3997,12 +4030,15 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7)", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, to its 80 px floor, and no other part shrinks, at 1366, 1499, 1500, 1550, 1580 and 1582 px", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
   // 10.0–10.8 s over three runs. Frames drawn in software run ~5.5× slower on CI, so 10.8 s × 5.5 × 1.6 = 96 s.
-  test.setTimeout(onCi(ciTimeout(10_800)));
+  // M1.5d Task 7 reads every width in R2's reference state, the seek first, and adds four widths, each read until the strip
+  // settles: 12.4–13.1 s alone; 19.8, 20.0 and 13.0 s in three runs beside a second browser (the QoS fix on), the loaded
+  // runs the budget takes (the Global Constraints' timeouts): 20 s × 5.5 × 1.6 = 176 s.
+  test.setTimeout(onCi(ciTimeout(20_000)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -4029,6 +4065,17 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveAttribute('title', /^\d{6}Z [A-Z]{3} \d\d: .*: epoch ignored; session start used\.$/);
   const began = /The session began (\d{6}Z [A-Z]{3} \d\d) \(UTC\)/.exec((await dtgShown.getAttribute('title'))!)![1];
   expect([dtg(loaded, 0, 1), dtg(Date.now(), 0, 1)]).toContain(began);
+  // R2's reference state (the Global Constraints' crowding rule), in which every width below is read: Valley Watch seed 1 at
+  // T+04:20, replayed from T+04:21 (R2 measured it from T+04:50: the chip's tabular digits are as wide), in replay and short
+  // of custody by the widest breakdown, the REPLAY chip. R2 read one entry counted there (M1.5c `3cae31b`); since custody's
+  // 10 s on-delay (`e8da7be`) the bell counts nothing, the track unheld for less than that (M1.5d Task 7).
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
    * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
@@ -4078,6 +4125,66 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
       };
     });
+  /**
+   * R2 at the strip's width (the Global Constraints' crowding rule; Review Focus 6), in one read: its problems, none once
+   * the strip has settled, and the exercise's width. The clock, the DTG, the bell and the custody figure each whole (a part
+   * squeezed overflows its own box); the Keys button 28 px; the bell's level icon, 16 px, wherever the bell counts (here it
+   * counts nothing, so the alerts test reads the icon at the laptop's width; R2's fixed width assumes the icon and a
+   * two-digit count, so none only adds room); every part but the exercise, the spacer and the message rate, which yield,
+   * marked fixed and neither growing nor shrinking; the exercise at least 80 px or whole, and when cut taking all the room
+   * left (read from its natural width, never its clipped one, it widens again with the strip); the message rate shown at
+   * 1500 px and over and folded below, out of the row with no gap left for it; nothing past the strip's edge.
+   */
+  const r2 = (width: number) =>
+    strip.evaluate((el, w) => {
+      const rect = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
+      const exercise = el.querySelector('.exercise')!;
+      const keys = rect('button[aria-label="Keys"]').width;
+      const level = el.querySelector<HTMLElement>('[data-testid="bell"] [data-testid="bell-level"]');
+      const counted = el.querySelector('[data-testid="bell"] .count') !== null;
+      const rateForm = el.querySelector<HTMLElement>('[data-testid="message-rate"]')!.dataset.form;
+      const exercisePx = rect('.exercise').width;
+      const cutPx = exercise.scrollWidth - exercise.clientWidth;
+      const spacer = rect('.spacer').width;
+      const gap = rect('[data-testid="bell"]').left - rect('.fleet').right;
+      const yielding = ['exercise', 'spacer', 'message-rate', 'message-rate-twin'];
+      const problems = [
+        el.scrollWidth > el.clientWidth ? `the strip overflows by ${el.scrollWidth - el.clientWidth} px` : '',
+        ...(
+          [
+            ['clock', '[data-testid="clock"]'],
+            ['dtg', '[data-testid="dtg"]'],
+            ['bell', '[data-testid="bell"]'],
+            ['custody', '[data-testid="custody"]'],
+          ] as const
+        ).map(([name, sel]) => {
+          const e = el.querySelector(sel)!;
+          return e.scrollWidth > e.clientWidth + 0.5 ? `${name} squeezed: ${e.scrollWidth} in ${e.clientWidth} px` : '';
+        }),
+        keys === 28 ? '' : `the Keys button ${keys} px`,
+        counted !== (level !== null) ? `bell-level ${level === null ? 'missing beside a count' : 'with nothing counted'}` : '',
+        level !== null && level.getBoundingClientRect().width !== 16 ? `bell-level ${level.getBoundingClientRect().width} px` : '',
+        ...[...el.children]
+          .filter((c) => !yielding.some((y) => c.classList.contains(y)))
+          .map((c) => {
+            const s = getComputedStyle(c);
+            return (c as HTMLElement).dataset.strip === 'fixed' && s.flexShrink === '0' && s.flexGrow === '0' ? '' : `${c.className || c.tagName} yields`;
+          }),
+        cutPx > 0 && exercisePx < 80 - 0.01 ? `the exercise cut to ${exercisePx} px` : '',
+        cutPx > 0 && spacer > 0.5 ? `the exercise cut by ${cutPx} px with ${spacer} px spare` : '',
+        rateForm === (w >= 1500 ? 'shown' : 'folded') ? '' : `the message rate ${rateForm} at ${w} px`,
+        rateForm === 'folded' && Math.abs(gap - 24) > 0.5 ? `the folded message rate leaves ${gap} px between the fleet and the bell` : '',
+      ].filter((p) => p !== '');
+      return { problems, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
+    }, width);
+  /** Settled at `width` with R2 holding (the forms follow the strip's size within a frame or two), its reading logged. */
+  const r2Read: string[] = [];
+  const settled = async (width: number) => {
+    await expect.poll(async () => (await r2(width)).problems, { timeout: 20_000 }).toEqual([]);
+    const at = await r2(width);
+    r2Read.push(`${width}: the exercise ${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}, ${at.spacer.toFixed(1)} px spare`);
+    return at;
+  };
   const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
   // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
@@ -4094,6 +4201,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   expect(await band()).toEqual({ timeline: 56, strip: 12, inside: true });
   const foldedDraws = Number(await lanesCanvas.getAttribute('data-draws'));
   await expect(dtgShown).toBeVisible();
+  const atShort = await settled(1366);
   const short = await fit();
   expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
   await page.getByRole('button', { name: 'Keys' }).click();
@@ -4109,9 +4217,10 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   expect(await lanesCanvas.evaluate((c) => (c as HTMLCanvasElement).height === Math.round(28 * (window.devicePixelRatio || 1)))).toBe(true);
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(dtgShown).toBeVisible();
+  await settled(1366);
   const tall = await fit();
   expect(tall).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
-  console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768`);
+  console.log(`the laptop's strip: ${short.slack} px to spare at 1366 × 630, ${tall.slack} px at 1366 × 768; the bell: ${atShort.bell}`);
   // At 1600 px: the scenario and its place, and the rate in the strip again.
   await page.setViewportSize({ width: 1600, height: 900 });
   await expect(exercise).toHaveText('Valley Watch · Valley of Fire, NV');
@@ -4121,6 +4230,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
+  await settled(1600);
   // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
   const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
@@ -4128,20 +4238,29 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
   // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
   // way, ruling 5's first drop, behind its ellipsis, its tooltip holding the whole (the slack and the cut are logged).
-  await page.evaluate(async () => {
-    const s = window.__skeinStore.getState();
-    await s.seek(2610);
-    await s.seek(2600);
-  });
-  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
-  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   await page.setViewportSize({ width: 1500, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
+  await settled(1500);
   const replay = await fit();
-  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: true, dtgCut: false });
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
+  // R2's widths up from 1500 px: the exercise widens with the strip (its natural width read, not its clipped one), whole
+  // again at 1582 px, the message rate shown throughout; then 1499 px, the compact layout's widest, the rate folded.
+  for (const width of [1550, 1580, 1582]) {
+    await page.setViewportSize({ width, height: 900 });
+    await settled(width);
+    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], dtgCut: false });
+  }
+  expect((await fit()).cut, 'the exercise whole at 1582 px').toBe(false);
+  await page.setViewportSize({ width: 1499, height: 900 });
+  await expect(dtgShown).toHaveText(/^\d{6}Z$/);
+  await expect(exercise).toHaveText('Valley Watch');
+  await settled(1499);
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
+  console.log(`the strip under R2 in its reference state: ${r2Read.join('; ')}`);
   // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
   // never below it on the slider (C10; Task 10 review R11).
   await page.setViewportSize({ width: 1366, height: 630 });
