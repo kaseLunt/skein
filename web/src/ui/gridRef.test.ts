@@ -50,11 +50,11 @@ test("a reference off this map, or malformed, is refused with why; a string that
   // A zone without its band is read with the map's band, so another zone is refused, never missed.
   expect(parseGridRef('12 QA 2231 3450', FRAME, AREA)).toEqual({ refused: 'zone 12S is off this map, which lies in 11S', text: '12 QA 2231 3450' });
   expect(parseGridRef('QA 2231 345', FRAME, AREA)).toEqual({ refused: 'a grid reference has as many easting digits as northing digits', text: 'QA 2231 345' });
-  expect(parseGridRef('QA 0000 0000', FRAME, AREA)).toEqual({ refused: 'outside the exercise area', text: 'QA 0000 0000' });
+  expect(parseGridRef('QA 0000 0000', FRAME, AREA)).toEqual({ refused: 'outside the exercise area', text: '11S QA 0000 0000' });
   for (const q of ['T039', 'D12 #26', '12.26', 'ridge watch', '039', '', 'QA']) expect(parseGridRef(q, FRAME, AREA), q).toBeNull();
   // Digits alone that are also a track's number: a reference too, read or refused, and the list shows its rows below (E8).
   expect(parseGridRef('2234', FRAME, AREA)).toMatchObject({ kind: 'box', e0: 4805, n0: 4615, precisionM: 1000, text: '11S QA 22 34' });
-  expect(parseGridRef('1230', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '1230' });
+  expect(parseGridRef('1230', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '11S QA 12 30' });
 });
 
 test('malformed digits are refused in the operator\'s own words before any square is named, so no reading of them is shown (review m-1)', () => {
@@ -89,12 +89,14 @@ test("only the exercise area is read, by a square's centre: its corner squares a
   // The tile's corners are its corner 10 m squares' centres: 11S QA 1719 2938 at ENU (0, 0), 2742 3961 at (10230, 10230).
   expect(parseGridRef('1719 2938', FRAME, AREA)).toMatchObject({ kind: 'point', e: 0, n: 0 });
   expect(parseGridRef('2742 3961', FRAME, AREA)).toMatchObject({ kind: 'point', e: 10230, n: 10230 });
-  for (const q of ['2743 3961', '2742 3962', '1718 2938', '1719 2937']) expect(parseGridRef(q, FRAME, AREA), q).toEqual({ refused: 'outside the exercise area', text: q });
+  for (const q of ['2743 3961', '2742 3962', '1718 2938', '1719 2937']) expect(parseGridRef(q, FRAME, AREA), q).toEqual({ refused: 'outside the exercise area', text: `11S QA ${q}` });
   // On the context ring, which the camera's focus cannot reach (`TARGET_REACH`): its east edge's last square, and its south-west corner's.
-  for (const q of ['3764 3450', '0697 1917']) expect(parseGridRef(q, FRAME, AREA), q).toEqual({ refused: 'outside the exercise area', text: q });
-  // A 1 km square is read when its centre is inside, refused with that why when it is not.
+  for (const q of ['3764 3450', '0697 1917']) expect(parseGridRef(q, FRAME, AREA), q).toEqual({ refused: 'outside the exercise area', text: `11S QA ${q}` });
+  // A 1 km square is read when its centre is inside, refused with that why when it is not. Each refusal prints the reference
+  // read back, so a short form shows the zone and square it was read in (the brief: only malformed digits keep the words).
   expect(parseGridRef('26 39', FRAME, AREA)).toMatchObject({ kind: 'box', e0: 8805, n0: 9615 });
-  expect(parseGridRef('27 39', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '27 39' });
+  expect(parseGridRef('27 39', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '11S QA 27 39' });
+  expect(parseGridRef('qa2739', FRAME, AREA)).toEqual({ refused: 'its centre is outside the exercise area', text: '11S QA 27 39' });
 });
 
 /** Every committed tile with a UTM frame, by its directory's name. */

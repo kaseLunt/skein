@@ -42,8 +42,8 @@ test('a grid reference in the search offers Go to above the rows, a refused one 
   // A kilometer square is framed; and digits that also find a track's number offer Go to too, its rows below (Review Focus 4).
   expect(goRow('2234', FRAME, AREA)).toEqual({ label: 'Go to 11S QA 22 34', go: { kind: 'box', e0: 4805, n0: 4615, e1: 5805, n1: 5615 }, refused: null });
   expect(goRow('2231 345', FRAME, AREA)).toEqual({ label: '2231 345', go: null, refused: 'a grid reference has as many easting digits as northing digits' });
-  // Off the exercise area, on the context ring the camera cannot centre: refused, in the operator's words (Task 6 review I-1).
-  expect(goRow('3764 3450', FRAME, AREA)).toEqual({ label: '3764 3450', go: null, refused: 'outside the exercise area' });
+  // Off the exercise area, on the context ring the camera cannot centre: refused, the reference read back (Task 6 review I-1).
+  expect(goRow('3764 3450', FRAME, AREA)).toEqual({ label: '11S QA 3764 3450', go: null, refused: 'outside the exercise area' });
 });
 
 test("Go to frames a 1 km or 10 km square with a margin and keeps the scale for a finer one: the fly's scale for each row's goal (E8; review m-4)", () => {

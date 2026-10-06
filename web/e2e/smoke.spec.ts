@@ -4411,12 +4411,12 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   expect(Math.abs(framed.mpp / framed.want - 1), JSON.stringify(framed)).toBeLessThan(0.01);
   await expect.poll(async () => (await atCentre()).textContent(), FRAME_WAIT).toMatch(/^11S QA 22(49|50) 34(49|50) · \d+ m$/);
   // The exercise area is what Go to reads, all of it within the camera's reach (Task 6 review I-1): its north-east corner's
-  // square is flown to and named at the centre; a square on the context ring beyond it is refused, in the operator's words.
+  // square is flown to and named at the centre; a square on the context ring beyond it is refused, read back.
   await search.fill('2742 3961');
   await flyBy('Enter');
   await expect(await atCentre()).toHaveText(/^11S QA 2742 3961 · \d+ m$/);
   await search.fill('3764 3450');
-  await expect(goto).toHaveText('3764 3450: outside the exercise area');
+  await expect(goto).toHaveText('11S QA 3764 3450: outside the exercise area');
   await expect(goto).toHaveClass('grid-goto-refused');
   // Tab reaches the row, which flies there too, keeps the lens and keeps the focus; Esc there clears the search, the row
   // leaves with the query, and the focus goes to the list (R1; review m-5).

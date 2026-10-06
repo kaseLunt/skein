@@ -34,8 +34,9 @@ export function exerciseArea(tile: Pick<TerrainHeader, 'cols' | 'rows' | 'cell_m
 
 /**
  * The square `query` names in `area` (the exercise area, `exerciseArea`), why it names none there, or null when `query` is
- * not shaped like a reference. A refusal keeps the operator's own words, but for a well-formed reference to another square,
- * which is read back whole: the map's zone where none was typed, and the digits as their pair.
+ * not shaped like a reference. A well-formed reference to another square, or off the exercise area, is read back whole: the
+ * map's zone and square where none were typed, and the digits as their pair. Malformed digits, a zone with no square and
+ * another zone keep the operator's own words.
  */
 export function parseGridRef(query: string, frame: UtmFrame, area: Square): GridRef | GridRefRefusal | null {
   const q = query.trim().replace(/\s+/g, ' ');
@@ -66,7 +67,7 @@ export function parseGridRef(query: string, frame: UtmFrame, area: Square): Grid
   const [ce, cn] = [e100 + Number(de) * precisionM - frame.origin_easting, n100 + Number(dn) * precisionM - frame.origin_northing];
   const box = precisionM >= 1000;
   const [me, mn] = [ce + precisionM / 2, cn + precisionM / 2];
-  if (!(me >= area.e0 && me <= area.e1 && mn >= area.n0 && mn <= area.n1)) return { refused: box ? 'its centre is outside the exercise area' : 'outside the exercise area', text: q };
+  if (!(me >= area.e0 && me <= area.e1 && mn >= area.n0 && mn <= area.n1)) return { refused: box ? 'its centre is outside the exercise area' : 'outside the exercise area', text };
   return box ? { kind: 'box', e0: ce, n0: cn, e1: ce + precisionM, n1: cn + precisionM, precisionM, text } : { kind: 'point', e: me, n: mn, precisionM, text };
 }
 
