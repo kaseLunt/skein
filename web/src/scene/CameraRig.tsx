@@ -36,16 +36,9 @@ import { MIN_MPP, MIN_TILE_PX, type Tile, mapControls, orbitControls, settleCont
 import { type Square, clampToRing, contextRange, ringMaxMpp, ringSlack, ringSquare } from './contextRing';
 import { heightAt, tileCenter } from './coords';
 import { requestFrame } from './demand';
-import { FLY_MS, type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, scaleAt, stageTarget } from './flight';
+import { type FlyGoal, aimAt, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, insetRect, jacobianAt, moveMs, scaleAt, stageTarget } from './flight';
 import { findFleet, frameCache } from './frameCache';
 import { findTrack } from './linkSegments';
-
-/**
- * Map → 3D is an arrival; 3D → map a soft return (design direction §8). Each an operator-requested camera move, so at most
- * main §9 rule 8's 400 ms (`flight.test.ts`; M1c's arrival took 500 ms, M1.5d Task 12a).
- */
-const TO_3D_MS = 400;
-const TO_MAP_MS = 350;
 
 /** What the camera shows, published every frame for the DOM overlays. Never React state. */
 export const view = {
@@ -137,7 +130,7 @@ function begin(move: Move, end: ViewMode, share: number): void {
   move.start = performance.now();
   move.end = end;
   move.ease = end === '3d' ? easeOutQuart : easeInOutCubic;
-  move.ms = reducedMotion() ? 0 : (end === '3d' ? TO_3D_MS : TO_MAP_MS) * share;
+  move.ms = reducedMotion() ? 0 : moveMs(end, share);
 }
 
 /** The rig's cameras, controls and moves, made once per mount: the frame loop reads everything from here. */
@@ -486,7 +479,7 @@ function fly(rig: Rig, camera: THREE.OrthographicCamera | THREE.PerspectiveCamer
       asked: null,
       goal,
       start: performance.now(),
-      ms: reducedMotion() ? 0 : FLY_MS,
+      ms: reducedMotion() ? 0 : moveMs('fly'),
       fromE: te,
       fromN: tn,
       fromU: target.y,

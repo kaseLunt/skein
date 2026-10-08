@@ -113,6 +113,15 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     expect(young.groups[0].rows[0].icon).toEqual({ cell: trackCell({ held: true, high: false, mark: false }), ink: 1 });
   });
 
+  test('more custodians than slots is held, never short or a count past the slots: in Held, every custodian named (M1.5d Task 12a review M2)', () => {
+    // T008 (27, 1) of one slot: D11 and D39, each holding its own track of the vehicle (Valley Watch seed 1, tick 4,000);
+    // T009 (27, 2) of one slot: three custodians; T011 (28, 0) of two: three custodians and a drone handing over.
+    const c = cache([track(27, 1, 8, 1), track(27, 2, 9, 1), track(28, 0, 11, 1, 2)], [[11, 27, 1, 0], [39, 27, 1, 0], [12, 27, 2, 0], [13, 27, 2, 0], [14, 27, 2, 0], [21, 28, 0, 0], [22, 28, 0, 0], [23, 28, 0, 0], [24, 28, 0, 1]]);
+    const m = trackModel(c, 1000, 10, index, 'picture', null, 3, alerts());
+    expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status}`)])).toEqual([['Held', ['T008 held · D11 D39', 'T009 held · D12 D13 D14', 'T011 held · D21 D22 D23']]]);
+    expect(m.groups[0].rows.map((r) => [r.icon, r.attention])).toEqual(Array(3).fill([{ cell: trackCell({ held: true, high: false, mark: false }), ink: 1 }, false]));
+  });
+
   test("the list's held and unheld tracks are the HUD's, on the same frame: one holder rule (review I-1)", () => {
     // The fixture's tracks, a sixth that only a handover reaches, and a link to a track not in the picture.
     const all = [...tracks, track(4, 0, 6, 2)];

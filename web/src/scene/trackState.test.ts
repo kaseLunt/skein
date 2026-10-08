@@ -18,7 +18,7 @@ import { COLORS } from './palette';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { trackCell } from './symbolGeometry';
 import { SymbolWriter } from './symbolWriter';
-import { FRESH_S, HALF_TICK_S, custodyClass, custodyClassOf, handoverOverlap, isStale, needsMark } from './trackState';
+import { FRESH_S, HALF_TICK_S, custodiansPastSlots, custodyClass, custodyClassOf, isStale, needsMark } from './trackState';
 import { viewLayers } from './viewLens';
 
 test('stale from 10 s in whole ticks: the f32 age of 99 ticks is fresh, of 100 stale (OD22; ruling 3; C3)', () => {
@@ -60,9 +60,10 @@ test("the engine's custody cases, one for one: `custody_class` and this rule ans
   expect([custodyClass({ custody: [4], handover: [7] }, 2), custodyClass({ custody: [], handover: [7] }, 1), custodyClass({ custody: [], handover: [] }, 2)]).toEqual(['short', 'met', 'unheld']);
 });
 
-test("a handover's overlap: more custodians than slots, met by the custody rule, and only then (M1.5d Task 12a)", () => {
-  expect([handoverOverlap(2, 1), handoverOverlap(3, 2), handoverOverlap(1, 1), handoverOverlap(2, 2), handoverOverlap(1, 2), handoverOverlap(0, 1)]).toEqual([true, true, false, false, false, false]);
-  expect([custodyClassOf(2, true, 1), custodyClassOf(3, true, 2)]).toEqual(['met', 'met']);
+test('custodians past the slots, by any number, and none at or under them; met by the custody rule (M1.5d Task 12a)', () => {
+  const cases: [number, number][] = [[2, 1], [3, 1], [3, 2], [11, 2], [1, 1], [2, 2], [1, 2], [0, 1]];
+  expect(cases.map(([custodians, slots]) => custodiansPastSlots(custodians, slots))).toEqual([1, 2, 1, 9, 0, 0, 0, 0]);
+  expect([custodyClassOf(2, true, 1), custodyClassOf(3, true, 1), custodyClassOf(11, true, 2)]).toEqual(['met', 'met', 'met']);
 });
 
 test('the attention mark: at once while unheld, while stale, while short with its entry open (F44)', () => {

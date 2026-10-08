@@ -3,8 +3,10 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FIT_INSET } from '../src/scene/cameraMath';
-import { MARK, TRACK_HELD } from '../src/scene/marks';
+import { MARK, TRACK_HELD, TRACK_HIGH, TRACK_MARK } from '../src/scene/marks';
+import { trackCell } from '../src/scene/symbolGeometry';
 import { LINK, LINK_STRIDE } from '../src/transport/frame';
+import { CHEVRON_PX } from '../src/ui/furniture';
 import { KEY, KEY_SPAN, TRACK_ORIGIN } from '../src/ui/labelKeys';
 import { FIGURE_MS } from '../src/ui/rates';
 import { holdNotices } from './notices';
@@ -55,7 +57,7 @@ type Win = {
   __skeinStore: Store;
   __skeinView: { mode: string; moving: boolean; mpp: number };
   __skeinRender: { frames: number };
-  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; b: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
+  __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; b: Float64Array; visible: Uint8Array; state: Uint8Array; cell: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
   __skeinSceneStats: { trailSegments: number; drSegments: number; footprintLoops: number; footprintClipped: number; imageryOn: number; gridSegments: number };
 };
@@ -667,6 +669,28 @@ test('@capture d-offscreen-chevron: at T+05:10, of the drones in the west half o
   );
   expect(sight.out, 'the selected drone out of sight').toBe(true);
   expect(Math.abs(sight.turned - sight.toward), 'the chevron points at it').toBeLessThan(0.01);
+  // At the edge: its button's box against the edge of the visible stage less its inset that the line from the inset's
+  // centre to the drone meets first, as `chevronAt` places it (its translate rounds to the pixel).
+  const edge = await page.evaluate(
+    ({ kind, drone, inset, size }) => {
+      const w = window as unknown as Win;
+      const [m, v] = [w.__skeinMarks, w.__skeinStage];
+      let i = 0;
+      while (i < m.count && !(m.kind[i] === kind && m.a[i] === drone)) i++;
+      const r = { left: v.left + inset.left, top: v.top + inset.top, right: v.right - inset.right, bottom: v.bottom - inset.bottom };
+      const [cx, cy, half] = [(r.left + r.right) / 2, (r.top + r.bottom) / 2, size / 2];
+      const [dx, dy] = [m.x[i] - cx, m.y[i] - cy];
+      const sx = dx === 0 ? Infinity : ((dx > 0 ? r.right - half : r.left + half) - cx) / dx;
+      const sy = dy === 0 ? Infinity : ((dy > 0 ? r.bottom - half : r.top + half) - cy) / dy;
+      const side = sx <= sy ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'bottom' : 'top';
+      const button = document.querySelector<HTMLElement>('[data-testid="offscreen-chevron"]')!;
+      const [b, stage] = [button.getBoundingClientRect(), button.closest('.stage')!.getBoundingClientRect()];
+      const box = { left: b.left - stage.left, top: b.top - stage.top, right: b.right - stage.left, bottom: b.bottom - stage.top };
+      return { side, gap: Math.abs(box[side] - r[side]) };
+    },
+    { kind: MARK.drone, drone, inset: FIT_INSET, size: CHEVRON_PX },
+  );
+  expect(edge.gap, `the chevron at the ${edge.side} edge`).toBeLessThanOrEqual(1);
   await shot(page, 'd-offscreen-chevron');
 });
 
@@ -702,6 +726,18 @@ test('@capture d-stale-tail: Valley Watch seed 1 at T+04:31 (tick 2,712), T010 h
   );
   await zoomAbout(page, (await at.jsonValue())!, 16);
   await expect(label).toHaveText('T010STALE 0:11');
+  // Its symbol carries the triangle (`needsMark`, stale): the flag the map wrote and the atlas cell it drew.
+  const drawn = await page.evaluate(
+    ({ kind, t }) => {
+      const m = (window as unknown as Win).__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === t.origin && m.b[i] === t.seq) return { state: m.state[i], cell: m.cell[i] };
+      return null;
+    },
+    { kind: MARK.track, t },
+  );
+  expect(drawn, 'T010 drawn').not.toBeNull();
+  expect(drawn!.state & TRACK_MARK, 'the attention mark').toBe(TRACK_MARK);
+  expect(drawn!.cell, 'the cell with the triangle').toBe(trackCell({ held: true, high: (drawn!.state & TRACK_HIGH) !== 0, mark: true }));
   // Its dotted tail drawn (the dead-reckoned segments, `sceneStats.ts`): seed 1's only stale track, so all of them are its.
   expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.drSegments)).toBeGreaterThan(0);
   await shot(page, 'd-stale-tail');

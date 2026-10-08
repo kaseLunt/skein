@@ -64,8 +64,8 @@ export async function openAt(page: Page, tick: number, width = 1600, height = 90
 type Clip = { x: number; y: number; width: number; height: number };
 
 /**
- * The box `selector`'s element draws, as a screenshot's clip: a crop of the strip or the timeline follows the layout, never
- * fixed figures, which the 20 px banners left cutting the strip through its words and the timeline in half (M1.5d Task 12a).
+ * The box `selector`'s element draws, as a screenshot's clip: a crop of the strip or the timeline follows the element's box
+ * wherever the layout puts it, under the banners or not, never fixed figures.
  */
 async function clipOf(page: Page, selector: string): Promise<Clip> {
   const box = await page.locator(selector).boundingBox();

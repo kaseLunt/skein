@@ -3,7 +3,7 @@ import { OrthographicCamera, PerspectiveCamera, Vector3 } from 'three';
 import { describe, expect, test } from 'vitest';
 import { FIT_INSET, FOV_DEG, MAP_HEIGHT_M, PERSP_NEAR_M, SWITCH_DISTANCE_M, TILT_3D, TOP_DOWN, distanceForMpp, moveShare } from './cameraMath';
 import { MIN_MPP } from './controls';
-import { LIMIT_MARGIN, MID_TIER_MPP, aimAt, boxOf, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, scaleAt, screenOffset, stageTarget } from './flight';
+import { FLY_MS, LIMIT_MARGIN, MID_TIER_MPP, aimAt, boxOf, flightScale, flyDistance, focusLevel, groundAtPixel, groundOffset, insetCentre, jacobianAt, moveMs, scaleAt, screenOffset, stageTarget } from './flight';
 
 describe('flying the camera (design §5 F35)', () => {
   test('the camera looks where the goal stands at the inset centre, on a north-up map and on a turned one', () => {
@@ -198,21 +198,26 @@ test("a polygon's box is the one goal an area's row, its order card and a jump t
 /** Main §9 rule 8: "an operator-requested camera move, or one that brings a new selection into sight, of at most 400 ms". */
 const RULE_8_MS = 400;
 
-test('every camera move the rig runs lasts at most 400 ms: the switch to 3D and back, the fly, and any other it gives a length (main §9 rule 8)', () => {
-  // Read from the rig's source, as `pace.test.ts` reads the store's: every place a move's length is set (`ms: …` where a
-  // move starts, `move.ms = …` where a switch starts), each constant it names, from the rig or `flight.ts`, and each figure
-  // it writes, so a move added with a length of its own is held to the rule too.
+test('every camera move the rig runs lasts at most 400 ms, by value: the fly, and the switch to 3D and back at any share of it (main §9 rule 8)', () => {
+  const moves = ['fly', '3d', 'map'] as const;
+  const at = (share: number) => moves.map((m) => moveMs(m, share));
+  // Each move at its whole length: a move, and within the rule.
+  for (const [i, ms] of at(1).entries()) expect(ms, moves[i]).toBeGreaterThan(0);
+  for (const share of [0, 0.5, 1, 2]) expect(at(share).filter((ms) => !(ms <= RULE_8_MS)), `share ${share}`).toEqual([]);
+  // A switch takes its share of its whole length and never more, from none to past the whole (`moveShare` gives at most 1);
+  // the fly, which no switch shares, its whole length.
+  expect(at(0)).toEqual([FLY_MS, 0, 0]);
+  expect(at(0.5)).toEqual([FLY_MS, at(1)[1] / 2, at(1)[2] / 2]);
+  expect(at(2)).toEqual(at(1));
+  // The rig sets no length but `moveMs`'s, untouched (read from its source, as `pace.test.ts` reads the store's): every
+  // `ms: …` and `move.ms = …` in it, but the `Move` record's type, is 0 where a record starts empty, or `moveMs`'s value
+  // cut to 0 under reduced motion. The two moves are the switch's and the fly's: not vacuous.
   const rig = readFileSync(new URL('./CameraRig.tsx', import.meta.url), 'utf8');
-  const sources = `${readFileSync(new URL('./flight.ts', import.meta.url), 'utf8')}\n${rig}`;
-  const sets = [...rig.matchAll(/\bms(?::| =) ([^,;\n]+)/g)].map((m) => m[1]);
-  const named = [...new Set(sets.flatMap((s) => s.match(/\b[A-Z][A-Z0-9_]*_MS\b/g) ?? []))].sort();
-  const value = (name: string) => Number(new RegExp(`\\bconst ${name} = ([\\d_]+);`).exec(sources)?.[1].replaceAll('_', '') ?? Number.NaN);
-  // The three moves, by name, each with a figure: not vacuous.
-  expect(named).toEqual(['FLY_MS', 'TO_3D_MS', 'TO_MAP_MS']);
-  expect(named.filter((n) => !(value(n) <= RULE_8_MS)).map((n) => `${n} = ${value(n)} ms`)).toEqual([]);
-  // No length written as a bare figure past the rule (0 is a cut, under reduced motion).
-  expect(sets.flatMap((s) => s.replace(/\b[A-Z][A-Z0-9_]*\b/g, '').match(/\b\d+(?:\.\d+)?\b/g) ?? []).filter((n) => Number(n) > RULE_8_MS)).toEqual([]);
-  // A switch takes its share of its whole length, never more: from farther out than the map's switch point, it is 1.
+  const sets = [...rig.matchAll(/\bms(?::| =) (.+?)[,;]?$/gm)].map((m) => m[1]).filter((s) => s !== 'number');
+  const timed = sets.filter((s) => s !== '0');
+  expect(timed.length).toBe(2);
+  for (const s of timed) expect(s).toMatch(/^reducedMotion\(\) \? 0 : moveMs\([^()]*\)$/);
+  // A switch from farther out than the map's switch point takes its whole length, a share of 1.
   const far = { target: [0, 0, 0] as [number, number, number], distance: 10 * SWITCH_DISTANCE_M, polar: TOP_DOWN, azimuth: 0 };
   expect(moveShare(far, { ...far, distance: 1000, polar: TILT_3D }, 1000)).toBe(1);
 });

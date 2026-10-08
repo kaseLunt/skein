@@ -1,6 +1,6 @@
 import { ellipseInto } from '../scene/ellipse';
 import { trackCell } from '../scene/symbolGeometry';
-import { custodyClass, handoverOverlap, isStale, needsMark } from '../scene/trackState';
+import { custodiansPastSlots, custodyClass, isStale, needsMark } from '../scene/trackState';
 import { usableView, viewAgeAt } from '../scene/viewLens';
 import type { SkeinState } from '../state/store';
 import type { DroneInfo, SessionInfo, TerrainHeader, TrackId, ViewTrack } from '../transport/types';
@@ -81,7 +81,8 @@ function absent(source: TrackCard['source'], name: string, fresh: string | null,
 /** What the Custodians fact's value means, where a figure alone would not say. */
 const CUSTODY_TITLE = 'Drones holding it in custody, against the slots the drones give it (two when high priority or in a priority-2 area)';
 const HANDING_TITLE = 'No custodian yet: the drone handing it over watches until the next custodian reports (make-before-break)';
-const OVERLAP_TITLE = 'Handing over: the new custodian holds before the one it relieves lets go (make-before-break), so for a moment more drones hold it than its slots';
+const OVERLAP_TITLE =
+  "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
 
 /**
  * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):
@@ -117,7 +118,7 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     { label: 'Speed', value: motionText(t.speed, t.heading) },
     // T4-HP: drones naming one vehicle differently can leave a high-priority track one custodian short; it shows. Warned
     // by the one custody rule: unheld or short, never a track only a handover reaches (`custodyClass`).
-    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : handoverOverlap(t.holding, t.slots) ? OVERLAP_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
+    { label: 'Custodians', value: custodyText(t), warn: cls !== 'met', title: handingOnly ? HANDING_TITLE : custodiansPastSlots(t.holding, t.slots) > 0 ? OVERLAP_TITLE : CUSTODY_TITLE, testId: 'custody-count' },
     { label: 'Uncertainty', value: u.text },
     { label: 'Last measured', value: agoFact(t.age) },
     { label: 'From GS', value: fromGsText(gs, t) },

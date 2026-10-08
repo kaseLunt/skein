@@ -80,15 +80,20 @@ describe('the track card reads the latest frame', () => {
     expect(custodyText(both)).toBe('2 of 2');
   });
 
-  test('more custodians than slots, a handover\'s overlap, never reads "2 of 1": the slots met, handing over, and every drone in it (M1.5d Task 12a)', () => {
-    // T008 at T+03:01 in `a-replay`, T012 live at T+05:32 (the design review; cold visitor #7): the new custodian holds
-    // before the one it relieves lets go, both by custody links (make-before-break, spec §7.2). The frame does not say
-    // which is new, so the fact names both, in link order, as the list and the summary do.
-    const t = trackSnapshot(frame([track(2, 2, 0, 5, false)], [27, 2, 2, 0, 9, 2, 2, 0]), 2, 2);
-    expect([t.holders, t.handing, t.holding, t.slots]).toEqual([[27, 9], [], 2, 1]);
-    expect(custodyText(t)).toBe('1 of 1 · handing over · D27 D9');
-    // Two slots, three custodians and a drone already handing over: still never more than its slots, every drone named.
+  test('more custodians than slots reads its slots met and how many more hold it, never "2 of 1", and names no cause (M1.5d Task 12a review I1)', () => {
+    // T008 (27, 1) in Valley Watch seed 1 at tick 4,000: D11 holds its own track 27:1 and D39 its own 39:60 of the same
+    // vehicle, which the station's picture joins into T008. Both are custodians and neither hands over (ticks 3,315–5,703).
+    const t008 = trackSnapshot(frame([track(27, 1, 0, 5, false)], [11, 27, 1, 0, 39, 27, 1, 0]), 27, 1);
+    expect([t008.holders, t008.handing, t008.holding, t008.slots]).toEqual([[11, 39], [], 2, 1]);
+    expect(custodyText(t008)).toBe('1 of 1 · +1 holding');
+    // Three custodians of one slot: the slot met and two more, never "3 of 1" or "2 of 1".
+    const three = trackSnapshot(frame([track(2, 2, 0, 5, false)], [27, 2, 2, 0, 9, 2, 2, 0, 31, 2, 2, 0]), 2, 2);
+    expect(custodyText(three)).toBe('1 of 1 · +2 holding');
+    // Eleven custodians of two slots (seed 1, ticks 313–324): both slots met and nine more.
+    const eleven = trackSnapshot(frame([track(4, 2, 0, 5, false, 0.5, 2)], Array.from({ length: 11 }, (_, i) => [i + 1, 4, 2, 0]).flat()), 4, 2);
+    expect(custodyText(eleven)).toBe('2 of 2 · +9 holding');
+    // Three custodians of two slots and a drone handing over: the custodians alone count, so one more, not two.
     const two = trackSnapshot(frame([track(4, 2, 0, 5, false, 0.5, 2)], [11, 4, 2, 0, 12, 4, 2, 0, 13, 4, 2, 0, 14, 4, 2, 1]), 4, 2);
-    expect(custodyText(two)).toBe('2 of 2 · handing over · D11 D12 D13 D14');
+    expect(custodyText(two)).toBe('2 of 2 · +1 holding');
   });
 });

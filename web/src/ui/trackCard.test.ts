@@ -171,14 +171,23 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(heldInto(new Uint8Array(5), f.tracks, 5, f.links)[3]).toBe(1);
   });
 
-  test('a handover\'s overlap, two custodians of one slot, reads met and handing over, naming both, never "2 of 1" (M1.5d Task 12a)', () => {
-    // T022 (2, 2) of one slot: D27 has taken it and D9 has not yet let go, both by custody links.
-    const s = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: { ...picture(), links: new Float32Array([27, 2, 2, 0, 9, 2, 2, 0]) }, events: log, coordFormat: 'mgrs' as const, info: null };
-    const c = trackCard({ origin: 2, seq: 2 }, s, session);
+  test('more custodians than slots reads met, its slots and how many more hold it, names no handover the log does not show, and the summary names every one (M1.5d Task 12a review I1)', () => {
+    // T008 (27, 1) of one slot, as Valley Watch seed 1 has it at tick 4,000: D11 and D39, each holding its own track of
+    // the vehicle, both by custody links, and no handoff into it in the log.
+    const s = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: { ...picture(), tracks: new Float32Array(track(27, 1, 8)), links: new Float32Array([11, 27, 1, 0, 39, 27, 1, 0]) }, events: [], coordFormat: 'mgrs' as const, info: null };
+    const c = trackCard({ origin: 27, seq: 1 }, s, session);
     expect(chips(c)).toEqual([]);
-    expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · handing over · D27 D9', false]);
-    expect(c.facts.find((f) => f.label === 'Custodians')!.title).toMatch(/^Handing over: the new custodian holds before the one it relieves lets go/);
-    expect(c.summary).toBe('Held by D27 and D9. Last measured 1.2 s ago, moving S at 2 m/s.');
+    expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · +1 holding', false]);
+    // Both causes the links cannot tell apart, and no duration: the custody can stay so for minutes (T008: 05:31 to 09:30).
+    expect(c.facts.find((f) => f.label === 'Custodians')!.title).toBe(
+      "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.",
+    );
+    expect(c.summary).toBe('Held by D11 and D39. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    expect(c.history).toEqual([]);
+    // Three of one slot: two more, and the summary names all three.
+    const three = trackCard({ origin: 27, seq: 1 }, { ...s, curr: { ...s.curr, links: new Float32Array([11, 27, 1, 0, 39, 27, 1, 0, 23, 27, 1, 0]) } }, session);
+    expect(facts(three).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · +2 holding', false]);
+    expect(three.summary).toBe('Held by D11, D39 and D23. Last measured 1.2 s ago, moving NE at 5 m/s.');
     // One custodian of one slot keeps the plain count and its own title.
     expect(card(2, 2).facts.find((f) => f.label === 'Custodians')!.title).toMatch(/^Drones holding it in custody/);
   });
