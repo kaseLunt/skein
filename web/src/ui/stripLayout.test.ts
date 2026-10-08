@@ -53,10 +53,10 @@ test("across 1500 px the Mesh may show fuller below than at 1500 px: compact at 
 
 test('the name leaves once even the last form would leave it under its floor, never a stub; a name narrower than the floor stands whole while it fits; short only when the parts left overrun the strip (R2; OD42 3)', () => {
   // Below 1,305.6 px the compact strip would leave Valley Watch under its floor (74.9 px, narrower than 80, is its own
-  // threshold; a name of 80 px or more goes under below 1,310.7 px): everything else has already given way, so it leaves,
-  // where R2 left it standing cut to 69.3 px and called the strip short.
+  // threshold; a name of 80 px or more goes under below 1,310.7 px): everything else has already given way, so it leaves
+  // rather than stand cut under its floor, and the strip is not short.
   expect(stripLayout(1300, compact)).toEqual({ exercisePx: 0, exercise: 'gone', messageRate: 'folded', mesh: null, short: false });
-  // With the Mesh, its icon-only form is the last before the name leaves (R2 left a 14.3 px stub).
+  // With the Mesh, its icon-only form is the last before the name leaves: no stub stands beside it.
   expect(stripLayout(1300, { ...compact, mesh })).toEqual({ exercisePx: 0, exercise: 'gone', messageRate: 'folded', mesh: 'icon', short: false });
   // The exercise never takes a negative width, however narrow the strip; once the parts left overrun it, a finding.
   expect(stripLayout(1000, compact)).toMatchObject({ exercisePx: 0, exercise: 'gone', short: true });

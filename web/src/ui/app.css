@@ -444,7 +444,7 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .zoom button[aria-disabled='true'] svg { opacity: 0.5; }
 /* A yielding instrument over a symbol (CD2): its ground and the scale bar's line fade to DIM (palette.ts), so the symbol shows
  * through; its words, the distance and the N, keep their ink, 4.5:1 over the faded pill on the lightest ground the stage
- * draws behind the furniture (main §9 rule 7; `furniture.test.ts`). Fading the whole instrument left them 3.32:1. */
+ * draws behind the furniture (main §9 rule 7; `furniture.test.ts`), so no rule here fades the instrument as a whole. */
 [data-yield][data-over='1']::before, [data-yield][data-over='1'] .bar { opacity: 0.4; }
 /* The off-screen chevron (F16): a 28 px round button, its icon turned toward the selection on the canvas's frames. */
 .offscreen-chevron { position: absolute; left: 0; top: 0; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: var(--line-rule) solid var(--selection); border-radius: 50%; background: var(--pill); color: var(--selection); cursor: pointer; }

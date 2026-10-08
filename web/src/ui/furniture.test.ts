@@ -83,7 +83,7 @@ describe('a yielding instrument while a symbol stands under it (CD2; main §9 ru
   });
   const fade = (part: string) => rules.filter((r) => r.part === part).reduce((a, r) => a * r.opacity, 1);
 
-  test("its words, the scale bar's distance and the compass's N, hold 4.5:1 over the faded pill on the lightest ground the stage draws behind the furniture, lit Relief and Imagery's brightest; fading the whole instrument to 0.4 left them 3.32:1", () => {
+  test("its words, the scale bar's distance and the compass's N, hold 4.5:1 over the faded pill on the lightest ground the stage draws behind the furniture, lit Relief and Imagery's brightest: the words never fade with their ground", () => {
     const [whole, ground] = [fade(''), fade('::before')];
     const m = /rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/.exec(tokens.pill)!;
     const pill = { c: { r: +m[1] / 255, g: +m[2] / 255, b: +m[3] / 255 }, a: +m[4] };
@@ -106,6 +106,25 @@ describe('a yielding instrument while a symbol stands under it (CD2; main §9 ru
   test("its line and its pill fade to palette.ts's DIM, the value a dimmed symbol takes, and nothing else does (review m-6's check, kept for the parts that fade)", () => {
     expect([fade(''), fade('::before'), fade('.bar')]).toEqual([1, DIM, DIM]);
     expect(rules.map((r) => r.part).sort()).toEqual(['.bar', '::before']);
+  });
+
+  test("its ground stands behind its words: each yielding instrument's ::before at a negative z-index, filling the instrument, which isolates, so the pill never covers the words nor sinks under the stage (Task 12b review M4)", () => {
+    // The yielding instruments, by class, as the stage chrome marks them.
+    const chrome = readFileSync(new URL('./StageChrome.tsx', import.meta.url), 'utf8');
+    const hosts = [...chrome.matchAll(/className="([\w-]+)"[^>]*\bdata-yield\b/g)].map(([, name]) => name);
+    expect(hosts).toEqual(['compass', 'scalebar']);
+    /** What app.css declares for exactly `selector`, every rule naming it merged: property → value. */
+    const declared = (selector: string): Record<string, string> =>
+      Object.fromEntries(
+        [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)]
+          .filter(([, selectors]) => selectors.split(',').some((s) => s.trim() === selector))
+          .flatMap(([, , body]) => [...body.matchAll(/([\w-]+)\s*:\s*([^;]+)/g)].map(([, p, v]) => [p, v.trim()])),
+      );
+    const read = hosts.map((h) => {
+      const [host, ground] = [declared(`.${h}`), declared(`.${h}::before`)];
+      return { h, isolation: host.isolation, behind: Number(ground['z-index']) < 0, position: ground.position, inset: ground.inset };
+    });
+    expect(read).toEqual(hosts.map((h) => ({ h, isolation: 'isolate', behind: true, position: 'absolute', inset: '0' })));
   });
 });
 
