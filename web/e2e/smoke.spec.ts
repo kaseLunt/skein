@@ -5617,6 +5617,74 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   expect(errors).toEqual([]);
 });
 
+test("a drape that takes longer than 100 ms says so: Loading imagery… in the stage's bottom-centre status slot, neutral, announced politely, with the Layers panel closed; gone on the fallback to Relief, the failure's toast as before, and gone once the drape draws (Q17; spec §7's 100 ms)", async ({ page }) => {
+  // 3.6, 3.3 and 4.1 s in three runs on one worker at about 60 % CPU (another worktree's suites alongside): a Valley Watch
+  // load, two drape loads, each held, and a test clock for the 100 ms. 4.1 s × 5.5 × 1.6 is under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(4_100)));
+  // The south-west tile held until the test lets it go: failed the first time, answered the second.
+  let [fail, asked] = [true, false];
+  let release = () => {};
+  await page.route('**/imagery-sw.jpg', async (route) => {
+    const held = new Promise<void>((resolve) => (release = resolve));
+    asked = true;
+    await held;
+    if (fail) await route.fulfill({ status: 404, body: '' });
+    else await route.continue();
+  });
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  expect(await page.getByTestId('layers-panel').count(), 'the Layers panel closed').toBe(0);
+  const cue = page.getByTestId('imagery-status');
+  const announce = page.getByTestId('imagery-announce');
+  // The polite region is on the page, empty, before anything loads: one that mounts with its words may never be read.
+  await expect(announce).toHaveText('');
+  expect([await announce.getAttribute('role'), await announce.getAttribute('aria-live')]).toEqual(['status', null]);
+  // The page's timers on a test clock from the press, so the 100 ms is read exactly whatever the machine's load (a busy
+  // main thread would let any shorter wait pass on the wall clock): none at 99 ms, the cue at 100.
+  await page.clock.install();
+  await page.clock.pauseAt(Date.now() + 1000);
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('loading');
+  await page.clock.runFor(99);
+  expect([await cue.count(), await announce.textContent()], 'nothing yet, 99 ms on').toEqual([0, '']);
+  await page.clock.runFor(1);
+  await expect(cue).toHaveText('Loading imagery…');
+  await expect(announce).toHaveText('Loading imagery…');
+  await page.clock.resume();
+  // The slot a long seek's status takes, bottom centre of the visible stage, in its neutral pill: the text ink, no hue.
+  expect(await page.locator('.stage-bottom [data-testid="imagery-status"]').count()).toBe(1);
+  const look = await cue.evaluate((el) => {
+    const s = getComputedStyle(el);
+    const root = getComputedStyle(document.documentElement);
+    const r = el.getBoundingClientRect();
+    const stage = document.querySelector('[data-testid="stage"]')!.getBoundingClientRect();
+    const v = (window as unknown as { __skeinStage: { left: number; right: number; bottom: number } }).__skeinStage;
+    const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.trim().slice(i, i + 2), 16)).join(', ')})`;
+    return { ink: s.color === rgb(root.getPropertyValue('--text')), centre: Math.abs((r.left + r.right) / 2 - (stage.left + (v.left + v.right) / 2)), bottom: Math.round(stage.top + v.bottom - r.bottom), hidden: el.getAttribute('aria-hidden') };
+  });
+  expect(look.ink, 'the text ink').toBe(true);
+  expect(look.centre, 'centred in the visible stage').toBeLessThanOrEqual(1);
+  expect(look.bottom, '16 px over its foot').toBe(16);
+  expect(look.hidden, 'the pill hidden from assistive technology, which hears the region').toBe('true');
+  // The drape fails: the map stays Relief, the failure's neutral toast says so as before, and the cue goes with the load.
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect(page.getByTestId('toast')).toHaveText('Imagery could not be loaded: the map stays on Relief', { timeout: 20_000 });
+  await expect(cue).toHaveCount(0);
+  await expect(announce).toHaveText('');
+  // Asked again and answered: the cue shows while the tile is held, and goes once the drape is drawn.
+  [fail, asked] = [false, false];
+  await page.keyboard.press('b');
+  await expect(cue).toBeVisible();
+  await expect.poll(() => asked).toBe(true);
+  release();
+  await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.imageryOn), { timeout: 20_000 }).toBe(1);
+  await expect(cue).toHaveCount(0);
+  await expect(announce).toHaveText('');
+});
+
 /** How many of the drape's files the page has fetched: its header and its four tiles (resource timing). */
 function drapeRequests(page: Page): Promise<number> {
   return page.evaluate(() => performance.getEntriesByType('resource').filter((e) => /\/imagery(-(sw|se|nw|ne)\.jpg|\.json)$/.test(new URL(e.name).pathname)).length);

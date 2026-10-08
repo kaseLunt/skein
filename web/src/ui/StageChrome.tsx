@@ -67,6 +67,46 @@ function SettleStatus() {
   );
 }
 
+/** A drape still loading after this long, ms, says so (spec §7: a visible response within 100 ms of an action). */
+const IMAGERY_CUE_MS = 100;
+/** The words of the drape's loading cue: neutral, as a long seek's status. */
+const LOADING_IMAGERY = 'Loading imagery…';
+
+/**
+ * The drape's loading cue (Q17): `Loading imagery…` in the long seek's status slot, bottom centre of the visible stage, in
+ * its neutral pill, while the Imagery load (`imageryState` `loading`) has taken longer than `IMAGERY_CUE_MS`; on a slow
+ * link `B` otherwise seems to do nothing, the map staying on Relief until the drape lands. Gone the moment the load ends:
+ * drawn, or failed (the failure keeps its neutral toast, top centre). Whatever panel the list slot shows. Heard politely,
+ * from a live region always on the page and empty but while the cue shows, as the seek's target is; the pill is hidden
+ * from assistive technology.
+ */
+function ImageryStatus() {
+  const loading = useStore((s) => s.imageryState === 'loading');
+  // Set by the timer alone, and read only while loading: a load that ends sooner never shows it.
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!loading) return;
+    const t = setTimeout(() => setLate(true), IMAGERY_CUE_MS);
+    return () => {
+      clearTimeout(t);
+      setLate(false);
+    };
+  }, [loading]);
+  const shown = loading && late;
+  return (
+    <>
+      <span className="visually-hidden" role="status" data-testid="imagery-announce">
+        {shown ? LOADING_IMAGERY : ''}
+      </span>
+      {shown && (
+        <div className="settle-status" data-testid="imagery-status" aria-hidden="true" data-chrome>
+          {LOADING_IMAGERY}
+        </div>
+      )}
+    </>
+  );
+}
+
 /**
  * The stage furniture (design §3.1, F11), in the visible stage, each piece `data-chrome` so labels keep clear of it:
  * - top left, the lens bar, the lens switch merged with the lens tag; in Truth, after the tag, the count of untracked
@@ -83,7 +123,8 @@ function SettleStatus() {
  *   one's ground (the pill, the compass's ring) and the bar's line fade to 40 % while a symbol stands under it (`data-over`,
  *   which the label layer writes), and its words, the N and the distance, keep their ink at 4.5:1 or better (main §9 rule
  *   7; OD42 2); the zoom buttons never fade;
- * - bottom centre, a long seek's status, with the probe's pill above it;
+ * - bottom centre, a long seek's status, with the probe's pill above it, and in the same slot and pill the drape's loading
+ *   cue (`ImageryStatus`, Q17);
  * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
  *   notice (`AlertToast`, design §4.9);
  * - on the inset's edge toward a selection out of sight, the off-screen chevron, which flies to it (`OffscreenChevron`,
@@ -200,6 +241,7 @@ export function StageChrome() {
           </Suspense>
         )}
         <SettleStatus />
+        <ImageryStatus />
       </div>
       <AlertToast />
       <Toast />
