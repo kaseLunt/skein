@@ -780,8 +780,9 @@ async function swarmAreas(page: Page): Promise<string[]> {
 }
 
 test('@capture d-five-seconds: Valley Watch seed 1 at T+01:00 and T+05:10, with the answers the screen gives and the areas it names (design §1 criterion 2; OD26); the same names at the 1280 × 720, 1366 × 768 and 1920 × 1080 fits, reported, Junction watch among them or not (OD42 1)', async ({ page }) => {
-  // (est.) Eight loads and seeks: the two scenes at 1600 × 900, then at three more fits.
-  test.setTimeout(600_000);
+  // Eight loads and seeks, the two scenes at 1600 × 900 and then at three more fits: 1.4, 2.0 and 1.1 min over three runs on
+  // one worker, the machine at about 65 % CPU from other sessions, so 120 s × 1.6 = 192 s.
+  test.setTimeout(192_000);
   mkdirSync(OUT, { recursive: true });
   const answers: Record<string, { custody: string; trouble: string; swarm: string[]; named: string[] }> = {};
   const TICKS = [
