@@ -9,7 +9,8 @@ import { drapedLoop } from './areaLines';
  * - `outlineLoops(cells, grid)`: the raw loops, ground metres, counter-clockwise round each inside and clockwise round a
  *   hole;
  * - `chaikin(loop, passes)`: one loop smoothed, still closed;
- * - `smoothOutline(cells, grid)`: both, with the footprint's `CHAIKIN_PASSES`;
+ * - `smoothOutline(cells, grid)`: both, with the footprint's `CHAIKIN_PASSES`, less the loops round fewer than
+ *   `MIN_LOOP_CELLS` cells, which the fill alone shows (Q3);
  * - `drapeLoopsInto(out, capacity, loops, liftM, height)`: the loops on the terrain as line segments, whole loops only;
  * - `outlineDue(m, cells, grid, terrain)`: whether a cell set differs from the one last outlined.
  * The first four allocate their results: they run when the cell set changes (`outlineDue`), never per frame.
@@ -17,6 +18,14 @@ import { drapedLoop } from './areaLines';
 
 /** Chaikin passes the footprint's outline takes: each doubles its points, and two round a single cell into a disc. */
 export const CHAIKIN_PASSES = 2;
+
+/**
+ * The least area, in cells, a loop of the drawn outline rings (Q3). Smaller loops, an island or a hole of one cell (its ring
+ * half a cell, its corners cut) or of two side by side (1.5), drew a few pixels across and read as point marks, one beside
+ * D48 at the end of its pairing line like a node (`b-footprint`): they stay in the fill alone, which draws every cell.
+ * Three cells in a row or bent ring 2.5, and keep their outline.
+ */
+export const MIN_LOOP_CELLS = 2;
 
 /** Boundary edges run east (0), north (1), west (2) or south (3), the inside on their left; a turn adds 1 (left) or 3 (right), modulo 4. */
 const LEFT_TURN = 1;
@@ -133,9 +142,27 @@ export function chaikin(loop: readonly Vec2[], passes: number): Vec2[] {
   return pts;
 }
 
-/** The smoothed outline of a set of search-grid cells, as the footprint draws it: `outlineLoops`, each loop `CHAIKIN_PASSES` of `chaikin`. */
+/** The area a raw loop rings, signed (positive counter-clockwise, round an inside; negative round a hole), m². */
+function loopArea(loop: readonly Vec2[]): number {
+  let twice = 0;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i];
+    const b = loop[i + 1 === loop.length ? 0 : i + 1];
+    twice += a.e * b.n - b.e * a.n;
+  }
+  return twice / 2;
+}
+
+/**
+ * The smoothed outline of a set of search-grid cells, as the footprint draws it: `outlineLoops`, each loop `CHAIKIN_PASSES`
+ * of `chaikin`, but those that ring less than `MIN_LOOP_CELLS` cells of area, an island or a hole, which stay in the fill
+ * alone (Q3).
+ */
 export function smoothOutline(cells: readonly number[], grid: SearchGrid): Vec2[][] {
-  return outlineLoops(cells, grid).map((l) => chaikin(l, CHAIKIN_PASSES));
+  const least = MIN_LOOP_CELLS * grid.cell_m * grid.cell_m;
+  return outlineLoops(cells, grid)
+    .filter((l) => Math.abs(loopArea(l)) >= least)
+    .map((l) => chaikin(l, CHAIKIN_PASSES));
 }
 
 /**

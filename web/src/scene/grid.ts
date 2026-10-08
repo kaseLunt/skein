@@ -100,97 +100,102 @@ export function gridSegments(tile: TerrainHeader, heights: Uint16Array, lines: {
   return out;
 }
 
-/**
- * The part of the segment `clip` kept last, as parameters along it, [from, to]: module scratch, so a clip allocates
- * nothing. Typed, not a pair of module `let`s: V8 boxes a double held in a module `let` on every write, which made the
- * figures' clips allocate at every sample (Task 4 review m-6; `grid.test.ts` pins it).
+/*
+ * Where the figures stand (Q18): one rule for both axes. Each figure is centred on its own line where that line comes into
+ * the visible stage, a little way in, as a map's margin prints its figures; and each axis keeps to one pair of the stage's
+ * edges, the pair its lines cross nearest to a right angle, so no edge carries both axes and a figure beside a line is
+ * never read as naming the square. Seen north up, the eastings stand along the top and the northings down the left.
  */
-const clipT = new Float64Array(2);
 
-/** One edge of Liang–Barsky's clip, as the terrain tool's `clip_segment`: narrows `clipT`; false once it is empty. */
-function edge(p: number, q: number): boolean {
-  if (p === 0) return q >= 0;
-  const t = q / p;
-  if (p < 0) {
-    if (t > clipT[0]) clipT[0] = t;
-  } else if (t < clipT[1]) clipT[1] = t;
-  return clipT[0] <= clipT[1];
-}
-
-/** Clip the segment (ax, ay)–(bx, by) to `r`: true with its visible part in `clipT`, or false when it misses. */
-function clip(ax: number, ay: number, bx: number, by: number, r: StageRect): boolean {
-  clipT[0] = 0;
-  clipT[1] = 1;
-  const dx = bx - ax;
-  const dy = by - ay;
-  return edge(-dx, ax - r.left) && edge(dx, r.right - ax) && edge(-dy, ay - r.top) && edge(dy, r.bottom - ay);
-}
+/** A pair of the stage's edges an axis's figures stand at: the top and the bottom, or the left and the right. */
+export type GridPair = 'tb' | 'lr';
+/** The edge a figure stands at. */
+export type GridEdge = 'top' | 'bottom' | 'left' | 'right';
 
 /**
- * Where a line's label stands, the line as drawn: `count` points on the screen, px, (x, y) each in `xy`, walked from its
- * end nearer the top (`from` `top`, an easting) or the left (a northing), to where it first comes into the visible stage
- * `r`, then `inset` px along it. Writes `out` and returns true; false when the line misses the stage, or no stretch of it
- * inside crosses two insets of it (it only grazes a corner). Allocates nothing.
+ * The axis whose figures take the top and the bottom (Q18), from an easting's direction on the screen, (ex, ey) px, and a
+ * northing's, (nx, ny): the one whose lines run nearer upright, so they cross the top and the bottom nearer a right angle
+ * than the other's do; the other takes the left and the right. A tie (both at 45°) gives the top and the bottom to the
+ * eastings, as a map seen north up does.
  */
-export function gridLineAnchor(xy: Float64Array, count: number, r: StageRect, inset: number, from: 'top' | 'left', out: { x: number; y: number }): boolean {
-  if (count < 2) return false;
-  const axis = from === 'top' ? 1 : 0;
-  const forward = xy[axis] <= xy[(count - 1) * 2 + axis];
-  // The visible length walked since the line last came into the stage, px; −1 while it is out of it.
-  let run = -1;
-  let placed = false;
-  for (let s = 0; s + 1 < count; s++) {
+export function gridUprightAxis(ex: number, ey: number, nx: number, ny: number): 'e' | 'n' {
+  return Math.abs(ey) / (Math.abs(ex) + Math.abs(ey)) >= Math.abs(ny) / (Math.abs(nx) + Math.abs(ny)) ? 'e' : 'n';
+}
+
+/** A point's depth into the visible stage `r` from `edge`, px: negative beyond that edge. */
+function depthFrom(edge: GridEdge, r: StageRect, x: number, y: number): number {
+  return edge === 'top' ? y - r.top : edge === 'bottom' ? r.bottom - y : edge === 'left' ? x - r.left : r.right - x;
+}
+
+/** Whether a point stands within `edge`'s span: between the other two edges. */
+function inSpan(edge: GridEdge, r: StageRect, x: number, y: number): boolean {
+  return edge === 'top' || edge === 'bottom' ? x >= r.left && x <= r.right : y >= r.top && y <= r.bottom;
+}
+
+/** Whether a point stands in the visible stage `r`, its edges included. */
+function inStage(r: StageRect, x: number, y: number): boolean {
+  return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+}
+
+/**
+ * `gridFigureAt` from one edge: the line walked from its end beyond `edge` (or the nearer it), to where it comes into the
+ * stage there, crossing the edge within its span or beginning inside the stage (the tile's edge in sight); then on along
+ * it to the point `depth` px further in from that edge, which must lie in the stage, the line not leaving by a side first.
+ */
+function figureFrom(xy: Float64Array, count: number, r: StageRect, edge: GridEdge, depth: number, out: { x: number; y: number; edge: GridEdge }): boolean {
+  const last = (count - 1) * 2;
+  const forward = depthFrom(edge, r, xy[0], xy[1]) <= depthFrom(edge, r, xy[last], xy[last + 1]);
+  // The depth from `edge` at which the figure's centre stands: NaN until the line has come in.
+  let goal = Number.NaN;
+  let px = 0;
+  let py = 0;
+  let pd = 0;
+  for (let s = 0; s < count; s++) {
     const i = (forward ? s : count - 1 - s) * 2;
-    const j = forward ? i + 2 : i - 2;
-    const ax = xy[i];
-    const ay = xy[i + 1];
-    const bx = xy[j];
-    const by = xy[j + 1];
-    if (!clip(ax, ay, bx, by, r)) {
-      run = -1;
-      continue;
+    const x = xy[i];
+    const y = xy[i + 1];
+    const d = depthFrom(edge, r, x, y);
+    if (Number.isNaN(goal) && d >= 0) {
+      if (s === 0) {
+        // The line begins past the edge: it comes in at its end, if that stands in the stage; else by another edge.
+        if (!inStage(r, x, y)) return false;
+        goal = d + depth;
+      } else {
+        // It crosses the edge's line between the last point and this one: into the stage only within the edge's span.
+        const t = -pd / (d - pd);
+        if (!inSpan(edge, r, px + t * (x - px), py + t * (y - py))) return false;
+        goal = depth;
+      }
     }
-    const clipFrom = clipT[0];
-    const clipTo = clipT[1];
-    // A piece that starts outside the stage starts a run: the line comes in here.
-    if (run < 0 || clipFrom > 0) {
-      run = 0;
-      placed = false;
+    if (!Number.isNaN(goal)) {
+      if (d >= goal) {
+        const t = (goal - pd) / (d - pd);
+        out.x = px + t * (x - px);
+        out.y = py + t * (y - py);
+        out.edge = edge;
+        return inStage(r, out.x, out.y);
+      }
+      // Out by a side before the figure's depth: no room for it here.
+      if (!inSpan(edge, r, x, y)) return false;
     }
-    const dx = bx - ax;
-    const dy = by - ay;
-    const span = Math.sqrt(dx * dx + dy * dy);
-    const len = (clipTo - clipFrom) * span;
-    if (!placed && len > 0 && run + len >= inset) {
-      const along = inset - run;
-      out.x = ax + clipFrom * dx + (dx / span) * along;
-      out.y = ay + clipFrom * dy + (dy / span) * along;
-      placed = true;
-    }
-    run += len;
-    if (placed && run > 0 && run >= 2 * inset) return true;
-    // A piece that ends before its segment does: the line leaves the stage, and its run ends.
-    if (clipTo < 1) run = -1;
+    px = x;
+    py = y;
+    pd = d;
   }
   return false;
 }
 
-/** Scratch for `gridLabelAnchor`'s two points. */
-const pair = new Float64Array(4);
-
 /**
- * Where a straight line's label stands: the line from (ax, ay) to (bx, by), px, clipped to the visible stage `r`, at its
- * end nearer the top (`from` `top`, an easting) or the left (a northing), moved `inset` px along it into the stage. The
- * label layer's way on a map seen straight down, where a line draped on any ground is drawn straight between its ends
- * (`gridLineAnchor`, two points). Writes `out` and returns true; false when the line misses the stage or crosses less than
- * two insets of it. Allocates nothing.
+ * Where a line's figure stands (Q18): its centre on the line as drawn, `count` points on the screen, px, (x, y) each in
+ * `xy`, `depth` px in from the edge where the line comes into the visible stage `r`, at an edge of the axis's `pair`: the
+ * top, else the bottom (`tb`); the left, else the right (`lr`). A line that comes in by neither edge of its pair, only
+ * grazes a corner or leaves by a side before that depth gets none. The label layer passes the depth that puts the figure's
+ * near side `GRID_LABEL_INSET_PX` and a slot's gap in. Writes `out` (the centre and the edge) and returns true; false for
+ * none. Allocates nothing.
  */
-export function gridLabelAnchor(ax: number, ay: number, bx: number, by: number, r: StageRect, inset: number, from: 'top' | 'left', out: { x: number; y: number }): boolean {
-  pair[0] = ax;
-  pair[1] = ay;
-  pair[2] = bx;
-  pair[3] = by;
-  return gridLineAnchor(pair, 2, r, inset, from, out);
+export function gridFigureAt(xy: Float64Array, count: number, r: StageRect, pair: GridPair, depth: number, out: { x: number; y: number; edge: GridEdge }): boolean {
+  if (count < 2) return false;
+  return figureFrom(xy, count, r, pair === 'tb' ? 'top' : 'left', depth, out) || figureFrom(xy, count, r, pair === 'tb' ? 'bottom' : 'right', depth, out);
 }
 
 /*
@@ -198,7 +203,7 @@ export function gridLabelAnchor(ax: number, ay: number, bx: number, by: number, 
  * of them took a frame in software rendering from 152 to 383 ms, though a view at that scale shows about a kilometre of
  * the 10 km tile. So each frame draws only the segments on the ground the canvas can show: every line is straight in the
  * map's frame and draped in whole pieces of `GRID_SAMPLE_M`, so the pieces in a box are index ranges, copied to the front
- * of the GPU buffer when the box moves. The figures are the label layer's, read from the lines' ends (`gridLabelAnchor`),
+ * of the GPU buffer when the box moves. The figures are the label layer's, read from the lines' samples (`gridFigureAt`),
  * and never depend on what is culled.
  */
 

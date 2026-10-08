@@ -21,9 +21,10 @@ import { MAX_MARKS } from '../scene/marks';
  *
  * A label may also offer other anchors (`altCount`; OD42 1: an area's points along its own outline), each a point with the
  * slots it allows (`altMask`). Its own anchor's eight slots are tried first, as ever, those its layer allows (`ownMask`:
- * every one but where an area's label would stand in a neighbour, Task 12b review I1); then each other anchor's near slots,
- * in order, then their far slots, each far slot with its leader to that point, under the same rules. The place it held last
- * frame, anchor and slot (`prev`, `anchor * SLOTS + slot`), is tried before all while its anchor's mask still allows it.
+ * every one, but where an area's label would stand in a neighbour, Task 12b review I1, or where a grid figure takes the one
+ * slot that centres it on its line, Q18); then each other anchor's near slots, in order, then their far slots, each far
+ * slot with its leader to that point, under the same rules. The place it held last frame, anchor and slot (`prev`,
+ * `anchor * SLOTS + slot`), is tried before all while its anchor's mask still allows it.
  *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
@@ -102,7 +103,10 @@ export interface LabelBuffers {
    * no other): tried first, so labels do not flip.
    */
   prev: Int16Array;
-  /** The slots each label's own anchor allows, bit `s` for slot `s`: every one (0xff) unless its layer refuses some. */
+  /**
+   * The slots each label's own anchor allows, bit `s` for slot `s`: every one (0xff), but where an area's label would stand
+   * in a neighbour (Task 12b review I1) or where a grid figure takes the one slot that centres it on its line (Q18).
+   */
   ownMask: Uint8Array;
   /**
    * Each label's other anchors: how many (0 for none), from which entry of `altX`, `altY` and `altMask`: a point, px, where

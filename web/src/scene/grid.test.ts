@@ -11,20 +11,21 @@ import {
   GRID_FINE_MPP,
   GRID_SAMPLE_M,
   GRID_STYLE,
+  type GridEdge,
   type GridLayers,
   cullGrid,
   disposeGrid,
   drawsGrid,
   gridBoxInto,
   gridFigure,
-  gridLabelAnchor,
+  gridFigureAt,
   gridLayout,
-  gridLineAnchor,
   gridLines,
   gridSamples,
   gridSegments,
   gridStep,
   gridStepLines,
+  gridUprightAxis,
   showGrid,
 } from './grid';
 import { LINE_PX } from './lineWidths';
@@ -69,63 +70,117 @@ test("a line's label is its MGRS figure within the square: two digits at 1 km, t
   expect([gridFigure(718000, 1000), gridFigure(4034000, 1000), gridFigure(4030000, 1000), gridFigure(722300, 100), gridFigure(4039600, 100), gridFigure(700000, 1000)]).toEqual(['18', '34', '30', '223', '396', '00']);
 });
 
-test("a label stands where its line enters the visible stage, from the top for an easting and from the left for a northing, inset along the line; none for a line that misses the stage (E7; Review Focus 3)", () => {
-  const out = { x: 0, y: 0 };
-  expect(gridLabelAnchor(600, 900, 600, -100, STAGE, 12, 'top', out)).toBe(true);
-  expect(out).toEqual({ x: 600, y: 12 });
-  expect(gridLabelAnchor(100, 400, 1500, 400, STAGE, 12, 'left', out)).toBe(true);
-  expect(out).toEqual({ x: 284, y: 400 });
-  // A turned map: the line runs diagonally; the end with the smaller y is where it enters from the top.
-  expect(gridLabelAnchor(272 + 744, 744, 272, 0, STAGE, 0, 'top', out)).toBe(true);
-  expect(out).toEqual({ x: 272, y: 0 });
-  expect(gridLabelAnchor(100, -50, 100, 900, STAGE, 12, 'top', out)).toBe(false);
-  // A line that only grazes a corner leaves no room for its label.
-  expect(gridLabelAnchor(1270, -10, 1290, 10, STAGE, 12, 'top', out)).toBe(false);
+/** How far (x, y) lies from the line through `count` points (x, y) of `xy`, px. */
+function offLine(xy: Float64Array, count: number, x: number, y: number): number {
+  let least = Infinity;
+  for (let s = 0; s + 1 < count; s++) {
+    const [ax, ay, bx, by] = [xy[s * 2], xy[s * 2 + 1], xy[s * 2 + 2], xy[s * 2 + 3]];
+    const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
+    least = Math.min(least, Math.hypot(x - (ax + t * (bx - ax)), y - (ay + t * (by - ay))));
+  }
+  return least;
+}
+
+/** A point's depth into `STAGE` from `edge`, px. */
+const depthIn = (edge: GridEdge, x: number, y: number) => ({ top: y - STAGE.top, bottom: STAGE.bottom - y, left: x - STAGE.left, right: STAGE.right - x })[edge];
+
+test("a figure stands centred on its own line where the line comes into the visible stage, at its axis's edge pair alone: the top, else the bottom; the left, else the right (Q18)", () => {
+  const out: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+  const line = (...p: number[]) => Float64Array.from(p);
+  // Seen north up: an easting at x 600 from the top, its centre 30 px in; a northing at y 400 from the left, 40 px in.
+  expect(gridFigureAt(line(600, 900, 600, -100), 2, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 30, edge: 'top' });
+  expect(gridFigureAt(line(100, 400, 1500, 400), 2, STAGE, 'lr', 40, out)).toBe(true);
+  expect(out).toEqual({ x: 312, y: 400, edge: 'left' });
+  // Written the other way round, the same.
+  expect(gridFigureAt(line(600, -100, 600, 900), 2, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 30, edge: 'top' });
+  // Under the list (x 100, left of the stage at 272) it misses the stage: none.
+  expect(gridFigureAt(line(100, -50, 100, 900), 2, STAGE, 'tb', 30, out)).toBe(false);
+  // In by the left edge near the top-left corner and out through the bottom: never at the left, which is the other axis's;
+  // at the bottom, 30 px up the line from where it leaves (441.5, 744).
+  expect(gridFigureAt(line(200, 100, 500, 900), 2, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 430.25, y: 714, edge: 'bottom' });
+  // Steep enough for the top and bottom, but in by the left edge 20 px below the corner (it meets the top's line at x 262,
+  // left of the stage): never at the top, where its figure would stand beside the corner it came round; at the bottom.
+  const corner = line(252, -10 * Math.sqrt(3), 752, 500 * Math.sqrt(3) - 10 * Math.sqrt(3));
+  expect(gridFigureAt(corner, 2, STAGE, 'tb', 30, out)).toBe(true);
+  expect([out.edge, out.y, Math.round(offLine(corner, 2, out.x, out.y) * 1e9)]).toEqual(['bottom', 714, 0]);
+  // In by the left and out by the right: by neither edge of its pair, so none.
+  expect(gridFigureAt(line(200, 100, 1400, 600), 2, STAGE, 'tb', 30, out)).toBe(false);
+  // The tile's edge in sight (the whole tile at the fit): a line that begins inside comes in at its end, the figure 30 px on.
+  expect(gridFigureAt(line(600, 50, 600, 700), 2, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 80, edge: 'top' });
+  // A corner it only grazes (in at the top at x 1270, out by the right edge 10 px down): no room for the figure.
+  expect(gridFigureAt(line(1265, -5, 1285, 15), 2, STAGE, 'tb', 30, out)).toBe(false);
 });
 
-test("on a tilted map a line bends with the ground it lies on: its label stands on the line as drawn, where that enters the stage, inset along it; a run too short for the label gives none (E7; Review Focus 3)", () => {
-  const out = { x: 0, y: 0 };
+test('each axis takes the edge pair its lines cross nearest to a right angle: north up and turned 30°, the eastings the top and the bottom; turned 60° or 90°, the northings; a tie at 45° the eastings (Q18)', () => {
+  // On the screen (y down), turned θ: north (an easting's way) at (sin θ, −cos θ), east (a northing's) at (cos θ, sin θ).
+  const at = (deg: number) => {
+    const r = (deg * Math.PI) / 180;
+    return gridUprightAxis(Math.sin(r), -Math.cos(r), Math.cos(r), Math.sin(r));
+  };
+  expect([0, 30, 45, 60, 90, 120, 150, 180, -30, -60].map(at)).toEqual(['e', 'e', 'e', 'n', 'n', 'n', 'e', 'e', 'e', 'n']);
+  // A tilt shortens the north on the screen and not the east: the axes no longer cross at a right angle, and each still
+  // goes by its own lines' slope.
+  expect(gridUprightAxis(0.2, -0.5, 1, 0.3)).toBe('e');
+  expect(gridUprightAxis(0.5, -0.2, 0.3, 1)).toBe('n');
+});
+
+test('on a map turned 30°, 45° and 60°, no edge carries both axes, and each figure centre lies on its own line at the depth from its edge (Q18)', () => {
+  const [cx, cy] = [(STAGE.left + STAGE.right) / 2, (STAGE.top + STAGE.bottom) / 2];
+  for (const deg of [0, 30, 45, 60]) {
+    const r = (deg * Math.PI) / 180;
+    const dir = { e: [Math.sin(r), -Math.cos(r)], n: [Math.cos(r), Math.sin(r)] };
+    const upright = gridUprightAxis(dir.e[0], dir.e[1], dir.n[0], dir.n[1]);
+    const edges = { e: new Set<GridEdge>(), n: new Set<GridEdge>() };
+    for (const axis of ['e', 'n'] as const) {
+      const [dx, dy] = dir[axis];
+      const pair = axis === upright ? 'tb' : 'lr';
+      const depth = pair === 'tb' ? 26 : 36;
+      // Lines 100 px apart across the stage, each 4,000 px long through its offset from the stage's centre.
+      for (let k = -9; k <= 9; k++) {
+        const [ox, oy] = [cx - dy * 100 * k, cy + dx * 100 * k];
+        const xy = Float64Array.from([ox - dx * 2000, oy - dy * 2000, ox + dx * 2000, oy + dy * 2000]);
+        const out: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+        if (!gridFigureAt(xy, 2, STAGE, pair, depth, out)) continue;
+        edges[axis].add(out.edge);
+        expect(offLine(xy, 2, out.x, out.y), `${deg}° ${axis} ${k}`).toBeLessThan(1e-9);
+        expect(depthIn(out.edge, out.x, out.y), `${deg}° ${axis} ${k}`).toBeCloseTo(depth, 9);
+        expect(out.edge === 'top' || out.edge === 'bottom').toBe(pair === 'tb');
+      }
+    }
+    expect([edges.e.size > 0, edges.n.size > 0], `${deg}°: figures on both axes`).toEqual([true, true]);
+    expect([...edges.e].filter((x) => edges.n.has(x)), `${deg}°: an edge carrying both axes`).toEqual([]);
+  }
+});
+
+test("on a tilted map a line bends with the ground it lies on: its figure's centre stands on the line as drawn, the depth in from where it comes in; a line that leaves by a side first gives none there (E7; Review Focus 3; Q18)", () => {
+  const out: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
   // An easting's samples on the screen, south (bottom) to north (top): it runs straight up at x 600, then jogs to x 640
-  // as a ridge carries it, from y 60 up past the stage's top. Its label stands 12 px down the jog's part inside the stage.
+  // as a ridge carries it, from y 60 up past the stage's top. Its figure stands 30 px down from the top, on the jog.
   const xy = Float64Array.from([600, 900, 600, 300, 600, 60, 640, -40]);
-  expect(gridLineAnchor(xy, 4, STAGE, 12, 'top', out)).toBe(true);
-  // Where the jog meets y 0: 40 px across over 100 px up, from (600, 60), at t = 0.6: (624, 0); then 12 px back along it.
-  const [ux, uy] = [-40 / Math.hypot(40, 100), 100 / Math.hypot(40, 100)];
-  expect([out.x, out.y].map((v) => Math.round(v * 1e6) / 1e6)).toEqual([624 + 12 * ux, 12 * uy].map((v) => Math.round(v * 1e6) / 1e6));
-  // The same samples written north to south: the walk starts from the end nearer the top either way.
-  const reversed = Float64Array.from([640, -40, 600, 60, 600, 300, 600, 900]);
-  const again = { x: 0, y: 0 };
-  expect(gridLineAnchor(reversed, 4, STAGE, 12, 'top', again)).toBe(true);
+  expect(gridFigureAt(xy, 4, STAGE, 'tb', 30, out)).toBe(true);
+  // The jog from (640, −40) to (600, 60) reaches y 30 at t = 0.7: x 612.
+  expect([Math.round(out.x * 1e9) / 1e9, out.y, out.edge]).toEqual([612, 30, 'top']);
+  expect(offLine(xy, 4, out.x, out.y)).toBeLessThan(1e-9);
+  // The same samples written north to south: the walk starts from the end beyond the edge either way.
+  const again: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+  expect(gridFigureAt(Float64Array.from([640, -40, 600, 60, 600, 300, 600, 900]), 4, STAGE, 'tb', 30, again)).toBe(true);
   expect(again).toEqual(out);
-  // A line that dips into the stage for less than two insets (a corner) and leaves: no label there; it comes back later
-  // and is labelled where it comes back.
-  const dips = Float64Array.from([1290, 2, 1275, 5, 1290, 8, 1290, 200, 1200, 260, 1200, 900]);
-  expect(gridLineAnchor(dips, 6, STAGE, 12, 'top', out)).toBe(true);
-  expect(out.y).toBeGreaterThan(200);
-  // Two points are the straight line `gridLabelAnchor` reads.
-  expect(gridLineAnchor(Float64Array.from([600, 900, 600, -100]), 2, STAGE, 12, 'top', out)).toBe(true);
-  expect(out).toEqual({ x: 600, y: 12 });
-  expect(gridLineAnchor(Float64Array.from([100, -50, 100, 900]), 2, STAGE, 12, 'top', out)).toBe(false);
+  // A piece shorter than the depth: measured across samples (in at (600, 0), the first piece holds 5 px of the 30).
+  expect(gridFigureAt(Float64Array.from([600, -5, 600, 5, 600, 100]), 3, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 30, edge: 'top' });
+  // In at the top near the right corner, out by the right edge before 30 px: none at the top; it comes back by the bottom.
+  const dips = Float64Array.from([1275, -5, 1275, 5, 1290, 20, 1290, 200, 1200, 260, 1200, 900]);
+  expect(gridFigureAt(dips, 6, STAGE, 'tb', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 1200, y: 714, edge: 'bottom' });
 });
 
-// The review's two tests (Task 4 review m-2; its U1 and U2): the anchor's two room rules.
-test('a line inside the stage for more than one inset but less than two gets no label: no room for its figure (U1)', () => {
-  const out = { x: 0, y: 0 };
-  // From (1265, −5) to (1285, 15): in through the top at (1270, 0), out through the right edge at (1280, 10), 14.1 px inside.
-  expect(gridLabelAnchor(1265, -5, 1285, 15, STAGE, 12, 'top', out)).toBe(false);
-});
-
-test('an entry piece shorter than the inset: the figure stands the inset from the entry, measured across samples (U2)', () => {
-  const out = { x: 0, y: 0 };
-  // In at (600, 0); the first piece holds 5 px of the 12, the next the other 7.
-  expect(gridLineAnchor(Float64Array.from([600, -5, 600, 5, 600, 100]), 3, STAGE, 12, 'top', out)).toBe(true);
-  expect(out).toEqual({ x: 600, y: 12 });
-});
-
-test("the anchor's clip keeps its scratch typed: no module-level `let`, which V8 boxes on every write (Task 4 review m-6)", () => {
+test("the figures' walk keeps no module-level `let`, which V8 boxes on every write (Task 4 review m-6)", () => {
   const code = readFileSync(new URL('./grid.ts', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ');
   expect(code.match(/^let /gm)).toBeNull();
-  expect(code).toMatch(/^const clipT = new Float64Array\(2\);$/m);
 });
 
 /** A small tile, 300 × 200 m in 100 m cells, its ground rising east and north. */

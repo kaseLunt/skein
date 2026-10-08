@@ -8,7 +8,7 @@ import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
-import { GRID_LABEL_INSET_PX, type GridLine, drawsGrid, gridFigure, gridLabelAnchor, gridLineAnchor, gridLines, gridSamples, gridStep } from '../scene/grid';
+import { GRID_LABEL_INSET_PX, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
@@ -20,7 +20,7 @@ import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
-import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
+import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, NEAR_GAP_PX, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -222,7 +222,7 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
  * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
  * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor, until its caller
- * says otherwise (`addAreaLabels`).
+ * says otherwise (`addAreaLabels`, `addGridLabels`).
  */
 function add(
   st: LabelState,
@@ -263,14 +263,24 @@ function add(
   b.ref[i * 4 + 1] = y0;
   b.ref[i * 4 + 2] = x1;
   b.ref[i * 4 + 3] = y1;
-  b.w[i] = Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
-  b.h[i] = (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
+  b.w[i] = labelWidth(st, text);
+  b.h[i] = labelHeight(text);
   b.priority[i] = placed;
   b.own[i] = own;
   b.prev[i] = st.memory.recall(key);
   b.ownMask[i] = EVERY_SLOT;
   b.altCount[i] = 0;
   return i;
+}
+
+/** A label's pill width, px: its wider line and the padding either side (`.label`). */
+function labelWidth(st: LabelState, text: LabelText): number {
+  return Math.max(st.measure(text.line1, text.mono === true), text.line2 ? st.measure(text.line2, false) : 0) + 2 * PAD_X;
+}
+
+/** A label's pill height, px: its lines and the padding above and below (`.label`). */
+function labelHeight(text: LabelText): number {
+  return (text.line2 ? 2 : 1) * LINE_H + 2 * PAD_Y;
 }
 
 /** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
@@ -713,8 +723,8 @@ interface GridLabelLine {
   /** `KEY.grid` and the line's UTM easting, or its northing plus `GRID_NORTHING`: its remembered slot follows the line. */
   key: number;
   text: LabelText;
-  /** The edge it comes in by (E7): an easting from the top, a northing from the left. */
-  from: 'top' | 'left';
+  /** Its axis: an easting (`e`, a line running north) or a northing (`n`): its figures keep to one edge pair (Q18). */
+  axis: 'e' | 'n';
   /** The line as the map draws it: its samples on the ground, three.js axes (`gridSamples`). */
   pts: Float32Array;
 }
@@ -736,7 +746,7 @@ export function gridLabels(tile: TerrainHeader, heights: Uint16Array, frame: Utm
     (l: GridLine): GridLabelLine => ({
       key: KEY.grid + (axis === 'n' ? GRID_NORTHING : 0) + l.utm,
       text: gridLabelText(gridFigure(l.utm, step)),
-      from: axis === 'e' ? 'top' : 'left',
+      axis,
       pts: gridSamples(tile, heights, axis, l.at),
     });
   const lines = [...e.map(line('e')), ...n.map(line('n'))];
@@ -753,8 +763,22 @@ export function gridLabels(tile: TerrainHeader, heights: Uint16Array, frame: Utm
 
 /** The camera's projection times its view, made once a frame for the grid's points (`addGridLabels`). */
 const gridMatrix = new THREE.Matrix4();
-/** Scratch: where a grid figure stands. */
-const gridAt = { x: 0, y: 0 };
+/** Scratch: where a grid figure's centre stands, and the edge it stands at (`gridFigureAt`). */
+const gridAt: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+/** Scratch: a point on the ground and the points a kilometre north and east of it, on the screen, px: each axis's direction. */
+const gridDir = new Float64Array(6);
+/** The near slots, as a mask: the four that stand a slot's gap off the anchor. */
+const NEAR_SLOTS = (1 << FAR_SLOT) - 1;
+/**
+ * The slot that centres a figure on its line, as a mask, by the edge it stands at: the near half of the side it stands on,
+ * below the anchor from the top, above it from the bottom, right of it from the left, left of it from the right.
+ */
+const INTO: Readonly<Record<GridEdge, number>> = {
+  top: SIDE_BELOW & NEAR_SLOTS,
+  bottom: SIDE_ABOVE & NEAR_SLOTS,
+  left: SIDE_RIGHT & NEAR_SLOTS,
+  right: SIDE_LEFT & NEAR_SLOTS,
+};
 
 /** Point (x, y, z), three.js axes, on a `width × height` stage through `m`, a camera's projection times its view, px, into `out` at `o`. */
 function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, width: number, height: number, out: Float64Array, o: number): void {
@@ -764,36 +788,52 @@ function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, widt
 }
 
 /**
- * Add the MGRS grid's figures (design §4.4 F16; D3; E7): each line of `grid` labelled where it comes into the visible stage
- * `inside` as `camera`, the map's, draws it, `GRID_LABEL_INSET_PX` along it, an easting from the top and a northing from
- * the left. Seen straight down, a line draped over any ground is drawn straight between its ends, and those two are all it
- * reads (`gridLabelAnchor`); tilted, a line rides over the ridges it crosses, so its samples are read and the figure stands
- * on the line as drawn (`gridLineAnchor`; Review Focus 3). At the grid's priority, the lowest: placed after every other
- * label, so it displaces none and hides first; never dimmed, being the map's structure, as the boundary's label is.
- * Allocates nothing.
+ * Add the MGRS grid's figures (design §4.4 F16; D3; E7; Q18): each line of `grid` labelled where it comes into the visible
+ * stage `inside` as `camera`, the map's, draws it, the figure centred on its line (`gridFigureAt`), its near side
+ * `GRID_LABEL_INSET_PX` and a slot's gap in. Each axis keeps to the edge pair its lines cross nearest to a right angle
+ * (`gridUprightAxis`), so no edge carries both axes: north up, the eastings along the top and the northings down the left;
+ * a line that comes in by neither edge of its pair has no figure. The figure takes the one slot that centres it there
+ * (`INTO`, `LabelBuffers.ownMask`), or hides. Seen straight down, a line draped over any ground is drawn straight between its
+ * ends, and those two are all it reads; tilted, a line rides over the ridges it crosses, so its samples are read and the
+ * figure stands on the line as drawn (Review Focus 3). At the grid's priority, the lowest: placed after every other label,
+ * so it displaces none and hides first; never dimmed, being the map's structure, as the boundary's label is. Allocates
+ * nothing.
  */
 export function addGridLabels(st: LabelState, grid: GridLabels, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
+  if (grid.lines.length === 0) return;
   const m = gridMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).elements;
   // How far a meter of height moves a point on the screen, px: nothing on a map seen straight down.
   const hx = (m[4] * width) / 2;
   const hy = (m[5] * height) / 2;
   const tilted = Math.sqrt(hx * hx + hy * hy) * grid.relief >= 0.5;
+  // Each axis's direction on the screen: an easting runs north (three.js −z), a northing east (+x).
+  const o = grid.lines[0].pts;
+  screenInto(m, o[0], o[1], o[2], width, height, gridDir, 0);
+  screenInto(m, o[0], o[1], o[2] - 1000, width, height, gridDir, 2);
+  screenInto(m, o[0] + 1000, o[1], o[2], width, height, gridDir, 4);
+  const upright = gridUprightAxis(gridDir[2] - gridDir[0], gridDir[3] - gridDir[1], gridDir[4] - gridDir[0], gridDir[5] - gridDir[1]);
   const xy = grid.xy;
   for (let k = 0; k < grid.lines.length; k++) {
     const line = grid.lines[k];
     const p = line.pts;
-    const count = p.length / 3;
-    let placed: boolean;
+    const tb = line.axis === upright;
+    // From the figure's centre back to the anchor its slot stands off: a slot's gap and half the figure, across the edge.
+    const back = NEAR_GAP_PX + (tb ? labelHeight(line.text) : labelWidth(st, line.text)) / 2;
+    let count = p.length / 3;
     if (tilted) {
       for (let s = 0; s < count; s++) screenInto(m, p[s * 3], p[s * 3 + 1], p[s * 3 + 2], width, height, xy, s * 2);
-      placed = gridLineAnchor(xy, count, inside, GRID_LABEL_INSET_PX, line.from, gridAt);
     } else {
       const last = (count - 1) * 3;
       screenInto(m, p[0], p[1], p[2], width, height, xy, 0);
       screenInto(m, p[last], p[last + 1], p[last + 2], width, height, xy, 2);
-      placed = gridLabelAnchor(xy[0], xy[1], xy[2], xy[3], inside, GRID_LABEL_INSET_PX, line.from, gridAt);
+      count = 2;
     }
-    if (placed) add(st, line.key, line.text, PRIORITY.grid, gridAt.x, gridAt.y, gridAt.x, gridAt.y, gridAt.x, gridAt.y, -1);
+    if (!gridFigureAt(xy, count, inside, tb ? 'tb' : 'lr', GRID_LABEL_INSET_PX + back, gridAt)) continue;
+    const e = gridAt.edge;
+    const ax = e === 'left' ? gridAt.x - back : e === 'right' ? gridAt.x + back : gridAt.x;
+    const ay = e === 'top' ? gridAt.y - back : e === 'bottom' ? gridAt.y + back : gridAt.y;
+    const i = add(st, line.key, line.text, PRIORITY.grid, ax, ay, ax, ay, ax, ay, -1);
+    if (i >= 0) st.b.ownMask[i] = INTO[e];
   }
 }
 

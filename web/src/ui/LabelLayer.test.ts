@@ -6,7 +6,7 @@ import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT,
 import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
-import { gridFigure, gridLabelAnchor, gridSamples } from '../scene/grid';
+import { GRID_LABEL_INSET_PX, type GridEdge, gridFigure, gridFigureAt, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, FLEET_STRIDE, droneState } from '../transport/frame';
 import type { TerrainHeader, Vec2 } from '../transport/types';
@@ -1459,11 +1459,14 @@ describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
   };
   const HEIGHTS = Uint16Array.from({ length: 101 * 101 }, (_, i) => Math.round(Math.max(0, 50 * (1 - Math.abs((i % 101) - 60) / 20))));
   const FRAME = { epsg: 32611, origin_easting: 717_050, origin_northing: 4_029_050 };
-  /** The map's camera over (500, 500), 1 m per px on an 800 × 600 stage: straight down, or tilted `tilt` toward the north. */
-  function mapCamera(tilt = 0): THREE.OrthographicCamera {
+  /**
+   * The map's camera over (500, 500), 1 m per px on an 800 × 600 stage: straight down, or tilted `tilt` toward the north; and
+   * turned `turn`, the screen's up that far east of north.
+   */
+  function mapCamera(tilt = 0, turn = 0): THREE.OrthographicCamera {
     const camera = new THREE.OrthographicCamera(-400, 400, 300, -300, 1, 20_000);
     camera.position.set(500, 5000 * Math.cos(tilt), -500 + 5000 * Math.sin(tilt));
-    camera.up.set(0, 0, -1);
+    camera.up.set(Math.sin(turn), 0, -Math.cos(turn));
     camera.lookAt(500, 0, -500);
     camera.updateMatrixWorld();
     return camera;
@@ -1535,19 +1538,57 @@ describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
     addGridLabels(st, gridLabels(TILE, HEIGHTS, FRAME, 100), camera, 800, 600, inside);
     const i = st.keys.indexOf(KEY.grid + GRID_NORTHING + 4_029_500);
     expect(i).toBeGreaterThanOrEqual(0);
-    const [x, y] = [st.b.ax[i], st.b.ay[i]];
+    // The figure's centre, from the anchor its one slot (right of it, from the left edge) stands off: a gap and half its width.
+    expect(st.b.ownMask[i]).toBe(1 << 0);
+    const [x, y] = [st.b.ax[i] + NEAR_GAP_PX + st.b.w[i] / 2, st.b.ay[i]];
     // On the line as drawn: within a hundredth of a pixel of one of its projected pieces.
     const off = (px: number, py: number, [ax, ay]: [number, number], [bx, by]: [number, number]) => {
       const t = Math.min(1, Math.max(0, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2)));
       return Math.hypot(px - (ax + t * (bx - ax)), py - (ay + t * (by - ay)));
     };
     expect(Math.min(...screen.slice(1).map((b, k) => off(x, y, screen[k], b)))).toBeLessThan(0.01);
-    // 12 px along it inside the stage's left edge, the line running almost straight across the screen.
-    expect(x - inside.left).toBeGreaterThan(11);
-    expect(x - inside.left).toBeLessThan(13);
+    // Its near side 12 px and a slot's gap inside the stage's left edge, the line running almost straight across the screen.
+    expect(x - st.b.w[i] / 2 - inside.left).toBeCloseTo(GRID_LABEL_INSET_PX + NEAR_GAP_PX, 6);
     // The straight line between the ends would have put it well off the line drawn: some 20 px below it.
-    const chord = { x: 0, y: 0 };
-    expect(gridLabelAnchor(screen[0][0], screen[0][1], screen.at(-1)![0], screen.at(-1)![1], inside, 12, 'left', chord)).toBe(true);
+    const chord: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+    expect(gridFigureAt(Float64Array.from([...screen[0], ...screen.at(-1)!]), 2, inside, 'lr', x - inside.left, chord)).toBe(true);
     expect(chord.y - y).toBeGreaterThan(15);
+  });
+
+  test("each figure is centred on its own line, its near side 12 px and a slot's gap in from the edge where the line comes into the stage, and no edge carries both axes: north up and turned 30°, 45° and 60° (Q18)", () => {
+    // The solver's slots by the edge a figure stands at: below its anchor from the top, above from the bottom, right of it
+    // from the left, left of it from the right.
+    const EDGE_OF = ['left', 'right', 'bottom', 'top'];
+    for (const deg of [0, 30, 45, 60]) {
+      const camera = mapCamera(0, (deg * Math.PI) / 180);
+      const st = newLabelState(measure);
+      collectLabels(st, scene([]), 'near', newFocus(), 0, 800, 600);
+      const labels = gridLabels(TILE, HEIGHTS, FRAME, 100);
+      addGridLabels(st, labels, camera, 800, 600, VIEWPORT);
+      placeLabels(st, 800, 600, VIEWPORT);
+      const edges = { e: new Set<string>(), n: new Set<string>() };
+      for (const i of grid(st)) {
+        if (st.b.slot[i] < 0) continue;
+        const line = labels.lines.find((l) => l.key === st.keys[i])!;
+        // The line on the screen: straight down, a line draped over any ground draws straight between its ends.
+        const [[ax, ay], [bx, by]] = [0, line.pts.length - 3].map((k) => {
+          const v = new THREE.Vector3(line.pts[k], line.pts[k + 1], line.pts[k + 2]).project(camera);
+          return [((v.x + 1) / 2) * 800, ((1 - v.y) / 2) * 600];
+        });
+        const [x0, y0, w, h] = [st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]];
+        const [cx, cy] = [x0 + w / 2, y0 + h / 2];
+        const what = `${deg}° ${line.axis} ${st.texts[i]!.line1}`;
+        // On its line, to the corner's rounding onto whole pixels (half a pixel each way).
+        expect(Math.abs((bx - ax) * (ay - cy) - (ax - cx) * (by - ay)) / Math.hypot(bx - ax, by - ay), what).toBeLessThanOrEqual(Math.SQRT1_2 + 1e-9);
+        const edge = EDGE_OF[st.b.slot[i]];
+        const gap = { top: y0 - VIEWPORT.top, bottom: VIEWPORT.bottom - (y0 + h), left: x0 - VIEWPORT.left, right: VIEWPORT.right - (x0 + w) }[edge]!;
+        expect(Math.abs(gap - (GRID_LABEL_INSET_PX + NEAR_GAP_PX)), what).toBeLessThanOrEqual(0.5);
+        edges[line.axis].add(edge);
+      }
+      expect([edges.e.size > 0, edges.n.size > 0], `${deg}°: figures on both axes`).toEqual([true, true]);
+      expect([...edges.e].filter((e) => edges.n.has(e)), `${deg}°: an edge carrying both axes`).toEqual([]);
+      // North up, the eastings along the top and the northings down the left, as a map's margin prints them.
+      if (deg === 0) expect([[...edges.e], [...edges.n]]).toEqual([['top'], ['left']]);
+    }
   });
 });
