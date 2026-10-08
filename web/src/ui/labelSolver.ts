@@ -19,6 +19,11 @@ import { MAX_MARKS } from '../scene/marks';
  * sixteen at most, over its two passes), so a label can hide while room remains elsewhere; the layer
  * reports hidden alerts.
  *
+ * A label may also offer other anchors (`altCount`; OD42 1: an area's points along its own outline), each a point with the
+ * slots it allows (`altMask`). Its own anchor's eight slots are tried first, as ever; then each other anchor's near slots,
+ * in order, then their far slots, each far slot with its leader to that point, under the same rules. The place it held last
+ * frame, anchor and slot (`prev`, `anchor * SLOTS + slot`), is tried before all.
+ *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
 
@@ -58,6 +63,9 @@ export const COVER_PRIORITY = 6;
 export const LABEL_GAP_PX = 2;
 /** The leader's stroke, px: a whole number, so aligned (`alignStroke`) it covers whole pixels. */
 const LEADER_PX = LINE_PX.labelLeader;
+/** Most other anchors stored per frame, over every label (`altX`); one label offers at most `MAX_LABEL_ALTS`. */
+export const MAX_ALTS = 1024;
+export const MAX_LABEL_ALTS = 255;
 /** Side of the screen buckets that speed up overlap tests, px, and most buckets along each side. */
 const BUCKET_PX = 64;
 const MAX_SIDE = 64;
@@ -86,8 +94,21 @@ export interface LabelBuffers {
   priority: Float32Array;
   /** The obstacle that is each label's own symbol, which it may touch (−1 for none). */
   own: Int16Array;
-  /** The slot each label held last frame (−1 for none): tried first, so labels do not flip. */
-  prev: Int8Array;
+  /**
+   * The place each label held last frame, `anchor * SLOTS + slot` (−1 for none; its own anchor's slot alone where it offers
+   * no other): tried first, so labels do not flip.
+   */
+  prev: Int16Array;
+  /**
+   * Each label's other anchors: how many (0 for none), from which entry of `altX`, `altY` and `altMask`: a point, px, where
+   * a NaN never places, and the slots it allows, bit `s` for slot `s`. Its own anchor is anchor 0; these are 1 on.
+   */
+  altCount: Uint8Array;
+  altStart: Uint16Array;
+  alts: number;
+  altX: Float32Array;
+  altY: Float32Array;
+  altMask: Uint8Array;
   /** Obstacles: symbols' boxes (x0, y0, x1, y1), which labels avoid. */
   obstacles: number;
   ob: Float32Array;
@@ -96,10 +117,14 @@ export interface LabelBuffers {
    * over the labels, so no label covers it, not even an alert (`COVER_PRIORITY`).
    */
   chrome: number;
-  /** Results: each label's top-left corner, on whole pixels, and slot (−1 when hidden). */
+  /**
+   * Results: each label's top-left corner, on whole pixels, slot (−1 when hidden), and the anchor it stands by (0 its own),
+   * where its leader runs (`leaderInto`); its own anchor and box stay as given.
+   */
   x: Float32Array;
   y: Float32Array;
   slot: Int8Array;
+  anchor: Uint8Array;
   /**
    * Scratch: the placing order, the stored boxes (the obstacles first, then each placed label and
    * its leader, if it has one) and their buckets.
@@ -128,13 +153,20 @@ export function labelBuffers(): LabelBuffers {
     h: new Float32Array(MAX_LABELS),
     priority: new Float32Array(MAX_LABELS),
     own: new Int16Array(MAX_LABELS).fill(-1),
-    prev: new Int8Array(MAX_LABELS).fill(-1),
+    prev: new Int16Array(MAX_LABELS).fill(-1),
+    altCount: new Uint8Array(MAX_LABELS),
+    altStart: new Uint16Array(MAX_LABELS),
+    alts: 0,
+    altX: new Float32Array(MAX_ALTS),
+    altY: new Float32Array(MAX_ALTS),
+    altMask: new Uint8Array(MAX_ALTS),
     obstacles: 0,
     ob: new Float32Array(MAX_OBSTACLES * 4),
     chrome: 0,
     x: new Float32Array(MAX_LABELS),
     y: new Float32Array(MAX_LABELS),
     slot: new Int8Array(MAX_LABELS).fill(-1),
+    anchor: new Uint8Array(MAX_LABELS),
     order: new Uint16Array(MAX_LABELS),
     boxes: new Float32Array(MAX_BOXES * 4),
     boxCount: 0,
@@ -287,33 +319,95 @@ function leaderClear(b: LabelBuffers, i: number, x0: number, y0: number, skip: n
 }
 
 /**
- * Try label `i`'s previous slot, then every slot in order; take the first that is free and, for a
- * far slot, whose leader's way is clear, of every stored box from `skip` on. Store the label's box,
- * and its leader's.
+ * Take slot `s` for label `i` about its anchor as it stands, if the box is free and, for a far slot, the leader's way is
+ * clear, of every stored box from `skip` on. Store the label's box, and its leader's.
+ */
+function take(b: LabelBuffers, i: number, s: number, skip: number): boolean {
+  corner(b, i, s, at);
+  const x1 = at[0] + b.w[i];
+  const y1 = at[1] + b.h[i];
+  if (!isFree(b, at[0], at[1], x1, y1, b.own[i], skip)) return false;
+  const far = s >= FAR_SLOT;
+  if (far && !leaderClear(b, i, at[0], at[1], skip)) return false;
+  b.x[i] = at[0];
+  b.y[i] = at[1];
+  b.slot[i] = s;
+  // Stored grown by the gap, so every label and leader placed later keeps `LABEL_GAP_PX` from it.
+  const g = LABEL_GAP_PX;
+  addBox(b, at[0] - g, at[1] - g, x1 + g, y1 + g);
+  // The leader is stored too (the box `leaderClear` just checked), so no label placed later
+  // lands on it or against it; it belongs to no symbol, so nothing is exempt from it.
+  if (far) addBox(b, lead[0] - g, lead[1] - g, lead[2] + g, lead[3] + g);
+  return true;
+}
+
+/** Label `i`'s own anchor and box while `place` tries its other anchors: (ax, ay, x0, y0, x1, y1). */
+const own = new Float64Array(6);
+
+/** Keep label `i`'s own anchor and box in `own`, for `anchorAt(b, i, 0)` to put back. */
+function saveOwn(b: LabelBuffers, i: number): void {
+  const o = i * 4;
+  own[0] = b.ax[i];
+  own[1] = b.ay[i];
+  own[2] = b.ref[o];
+  own[3] = b.ref[o + 1];
+  own[4] = b.ref[o + 2];
+  own[5] = b.ref[o + 3];
+}
+
+/** Stand label `i` by anchor `a`: 0 its own (as saved in `own`), else its other anchor `a`, whose box is the point itself. */
+function anchorAt(b: LabelBuffers, i: number, a: number): void {
+  const o = i * 4;
+  if (a === 0) {
+    b.ax[i] = own[0];
+    b.ay[i] = own[1];
+    b.ref[o] = own[2];
+    b.ref[o + 1] = own[3];
+    b.ref[o + 2] = own[4];
+    b.ref[o + 3] = own[5];
+    return;
+  }
+  const k = b.altStart[i] + a - 1;
+  b.ax[i] = b.ref[o] = b.ref[o + 2] = b.altX[k];
+  b.ay[i] = b.ref[o + 1] = b.ref[o + 3] = b.altY[k];
+}
+
+/**
+ * The `t`th place label `i` tries, as `anchor * SLOTS + slot`, of `SLOTS * (1 + alts)`: its own anchor's eight slots, then
+ * each other anchor's near slots in turn, then each one's far slots.
+ */
+function placeAt(t: number, alts: number): number {
+  if (t < SLOTS) return t;
+  const near = alts * FAR_SLOT;
+  const u = t - SLOTS;
+  return u < near ? (1 + (u >> 2)) * SLOTS + (u & 3) : (1 + ((u - near) >> 2)) * SLOTS + FAR_SLOT + ((u - near) & 3);
+}
+
+/**
+ * Try label `i`'s previous place, then every place in order (`placeAt`): the first a slot allows (its own anchor allows
+ * every slot; another, those in its mask) and `take` finds free; the anchor it stands by goes in `b.anchor`. Its own
+ * anchor and box stay as they were given, placed or not.
  */
 function place(b: LabelBuffers, i: number, skip: number): boolean {
-  const first = b.prev[i];
-  for (let t = first >= 0 ? -1 : 0; t < SLOTS; t++) {
-    const s = t < 0 ? first : t;
-    if (t >= 0 && s === first) continue;
-    corner(b, i, s, at);
-    const x1 = at[0] + b.w[i];
-    const y1 = at[1] + b.h[i];
-    if (!isFree(b, at[0], at[1], x1, y1, b.own[i], skip)) continue;
-    const far = s >= FAR_SLOT;
-    if (far && !leaderClear(b, i, at[0], at[1], skip)) continue;
-    b.x[i] = at[0];
-    b.y[i] = at[1];
-    b.slot[i] = s;
-    // Stored grown by the gap, so every label and leader placed later keeps `LABEL_GAP_PX` from it.
-    const g = LABEL_GAP_PX;
-    addBox(b, at[0] - g, at[1] - g, x1 + g, y1 + g);
-    // The leader is stored too (the box `leaderClear` just checked), so no label placed later
-    // lands on it or against it; it belongs to no symbol, so nothing is exempt from it.
-    if (far) addBox(b, lead[0] - g, lead[1] - g, lead[2] + g, lead[3] + g);
-    return true;
+  const alts = b.altCount[i];
+  const places = SLOTS * (1 + alts);
+  if (alts > 0) saveOwn(b, i);
+  const first = b.prev[i] < places ? b.prev[i] : -1;
+  let placed = false;
+  for (let t = first >= 0 ? -1 : 0; t < places && !placed; t++) {
+    const p = t < 0 ? first : placeAt(t, alts);
+    if (t >= 0 && p === first) continue;
+    const a = (p / SLOTS) | 0;
+    const s = p - a * SLOTS;
+    if (a > 0 && (b.altMask[b.altStart[i] + a - 1] & (1 << s)) === 0) continue;
+    if (alts > 0) anchorAt(b, i, a);
+    if (take(b, i, s, skip)) {
+      b.anchor[i] = a;
+      placed = true;
+    }
   }
-  return false;
+  if (alts > 0) anchorAt(b, i, 0);
+  return placed;
 }
 
 /**
@@ -358,32 +452,49 @@ export function solveLabels(b: LabelBuffers, width: number, height: number, cove
   for (let n = 0; n < count; n++) {
     const i = b.order[n];
     b.slot[i] = -1;
+    b.anchor[i] = 0;
     // The stored boxes are the symbols, the chrome, then the labels and leaders placed so far:
     // skipping the symbols, the second pass checks the chrome, the labels and the leaders alone.
     if (!place(b, i, 0) && cover && b.priority[i] >= COVER_PRIORITY) place(b, i, symbols);
-    b.prev[i] = b.slot[i];
+    b.prev[i] = placeOf(b, i);
   }
 }
 
-/** The leader line of placed label `i`, into `out` (x1, y1, x2, y2), exactly as the solver checked it (`leaderFrom`). */
-export function leaderInto(b: LabelBuffers, i: number, out: Float64Array): void {
-  leaderFrom(b, i, b.x[i], b.y[i], out);
+/** Where placed label `i` stands, `anchor * SLOTS + slot`, as `prev` and the slot memory keep it; −1 when hidden. */
+export function placeOf(b: LabelBuffers, i: number): number {
+  return b.slot[i] < 0 ? -1 : b.anchor[i] * SLOTS + b.slot[i];
 }
 
 /**
- * Each label's slot last frame, by key, so a label keeps its place while others come and go and
- * the labels' order in the buffers shifts. Two key-sorted arrays, swapped each frame; allocates
- * nothing after construction.
+ * The leader line of placed label `i`, into `out` (x1, y1, x2, y2), exactly as the solver checked it (`leaderFrom`): to the
+ * anchor it stands by (`b.anchor`), its own or another.
+ */
+export function leaderInto(b: LabelBuffers, i: number, out: Float64Array): void {
+  const a = b.anchor[i];
+  if (a === 0) {
+    leaderFrom(b, i, b.x[i], b.y[i], out);
+    return;
+  }
+  saveOwn(b, i);
+  anchorAt(b, i, a);
+  leaderFrom(b, i, b.x[i], b.y[i], out);
+  anchorAt(b, i, 0);
+}
+
+/**
+ * Each label's place last frame (`placeOf`: its anchor and slot), by key, so a label keeps its place while others come and
+ * go and the labels' order in the buffers shifts. Two key-sorted arrays, swapped each frame; allocates nothing after
+ * construction.
  */
 export class SlotMemory {
   private keys = new Float64Array(MAX_LABELS);
-  private slots = new Int8Array(MAX_LABELS);
+  private slots = new Int16Array(MAX_LABELS);
   private count = 0;
   private nextKeys = new Float64Array(MAX_LABELS);
-  private nextSlots = new Int8Array(MAX_LABELS);
+  private nextSlots = new Int16Array(MAX_LABELS);
   private nextCount = 0;
 
-  /** The slot `key` held last frame, or −1. */
+  /** The place `key` held last frame, or −1. */
   recall(key: number): number {
     let lo = 0;
     let hi = this.count - 1;
@@ -397,7 +508,7 @@ export class SlotMemory {
     return -1;
   }
 
-  /** Record the slot `key` holds this frame (keys arrive nearly sorted, so insertion is cheap). */
+  /** Record the place `key` holds this frame (keys arrive nearly sorted, so insertion is cheap). */
   remember(key: number, slot: number): void {
     if (this.nextCount >= MAX_LABELS) return;
     let j = this.nextCount++;

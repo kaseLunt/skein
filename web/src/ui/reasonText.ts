@@ -1,3 +1,4 @@
+import { FLEET, FLEET_STRIDE } from '../transport/frame';
 import type { Activity, Alternative, Claim, DecisionRecord, DroneInfo, MissionArea, Reason, SlotId, TrackId, Vec2 } from '../transport/types';
 import { ownName } from './trackNames';
 
@@ -101,12 +102,27 @@ export function speedText(info: Pick<DroneInfo, 'pos' | 'vel' | 'command'> & { r
 
 /** Whether `p` lies inside `polygon` (even–odd rule, as `MissionArea::contains`). */
 export function contains(polygon: Vec2[], p: Vec2): boolean {
+  return containsAt(polygon, p.e, p.n);
+}
+
+/** Whether (e, n) lies inside `polygon` (even–odd rule, as `MissionArea::contains`). Allocates nothing. */
+export function containsAt(polygon: Vec2[], e: number, n: number): boolean {
   let inside = false;
   for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
     const a = polygon[i];
     const b = polygon[j];
-    if (a.n > p.n !== b.n > p.n && p.e < a.e + ((p.n - a.n) * (b.e - a.e)) / (b.n - a.n)) inside = !inside;
+    if (a.n > n !== b.n > n && e < a.e + ((n - a.n) * (b.e - a.e)) / (b.n - a.n)) inside = !inside;
   }
+  return inside;
+}
+
+/**
+ * How many of the first `count` fleet entries (`FLEET_STRIDE` each) stand inside `polygon`: the Areas list's count
+ * (`areaModel`) and the rank of the areas' labels (`addAreaLabels`; OD42 1), one rule. Allocates nothing.
+ */
+export function dronesInside(polygon: Vec2[], fleet: Float32Array, count: number): number {
+  let inside = 0;
+  for (let k = 0; k < count; k++) if (containsAt(polygon, fleet[k * FLEET_STRIDE + FLEET.e], fleet[k * FLEET_STRIDE + FLEET.n])) inside++;
   return inside;
 }
 

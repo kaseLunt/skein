@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
-import type { AreaAnchor } from '../scene/Areas';
+import { type AreaAnchor, areaAnchor } from '../scene/Areas';
 import { newFocus, updateFocus } from '../scene/focus';
 import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, newMarks } from '../scene/marks';
 import { DIM } from '../scene/palette';
@@ -8,7 +8,7 @@ import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
 import { gridFigure, gridLabelAnchor, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
-import { ACTIVITY_CODE, droneState } from '../transport/frame';
+import { ACTIVITY_CODE, FLEET_STRIDE, droneState } from '../transport/frame';
 import type { TerrainHeader } from '../transport/types';
 import {
   type BoundaryAnchor,
@@ -18,6 +18,7 @@ import {
   addBoundaryLabel,
   addGridLabels,
   alertTarget,
+  areaPriority,
   clickTarget,
   collectLabels,
   countToWrite,
@@ -31,15 +32,34 @@ import {
   placeLabels,
   pooled,
   readsFurniture,
+  SIDE_ABOVE,
+  SIDE_BELOW,
+  SIDE_LEFT,
+  SIDE_RIGHT,
   writeLabels,
 } from './LabelLayer';
 import { GRID_NORTHING, KEY, KEY_SPAN, isKey } from './labelKeys';
-import { MAX_LABELS } from './labelSolver';
+import { MAX_LABELS, NEAR_GAP_PX } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier, gridLabelText } from './labels';
 import { FIGURE_MS, QUERY_MS } from './rates';
 
 /** 7 px per character: label widths without a browser. */
 const measure = (text: string) => 7 * text.length;
+
+/** An area's anchors as the stage publishes them (`areaAnchor`): a square `2 × half` m on a side about (e, n), on flat ground. */
+const area = (text: string, e: number, n: number, pending = false, weight = 1, half = 10): AreaAnchor =>
+  areaAnchor(
+    text,
+    [
+      { e: e - half, n: n - half },
+      { e: e + half, n: n - half },
+      { e: e + half, n: n + half },
+      { e: e - half, n: n + half },
+    ],
+    weight,
+    pending,
+    () => 0,
+  );
 
 /** A stand-in for a probe span, `px` wide per character, counting each read of its box (a forced layout in the DOM). */
 function probeSpan(reads: { n: number }, px: number): HTMLElement {
@@ -1080,9 +1100,9 @@ describe('mission area labels (spec §7.5)', () => {
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
-    const scenario = [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }];
+    const scenario = [area('Junction watch · P1', 500, 500)];
     expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
-    const drawn = [...scenario, { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true }];
+    const drawn = [...scenario, area('North arm · pending', 600, 600, true)];
     expect(areaFrame(drawn)).toEqual(['Junction watch · P1', 'North arm · pending']);
     // The same list again reuses its label texts: nothing is made per frame.
     const texts = labelsOf(st, 'area').map((l) => l.text);
@@ -1090,10 +1110,10 @@ describe('mission area labels (spec §7.5)', () => {
     expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
     expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
     // Applied: its priority in place of pending. After a seek back before it: gone.
-    expect(areaFrame([...scenario, { text: 'North arm · P2', e: 600, n: 600, u: 0, pending: false }])).toEqual(['Junction watch · P1', 'North arm · P2']);
+    expect(areaFrame([...scenario, area('North arm · P2', 600, 600)])).toEqual(['Junction watch · P1', 'North arm · P2']);
     expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
     // Off the stage: not labelled.
-    expect(areaFrame([{ text: 'Far · P1', e: 5000, n: 500, u: 0, pending: false }])).toEqual([]);
+    expect(areaFrame([area('Far · P1', 5000, 500)])).toEqual([]);
   });
 
   test("a pending area's label outranks the other area labels, and gives way to alerts (M7)", () => {
@@ -1102,8 +1122,8 @@ describe('mission area labels (spec §7.5)', () => {
     addAreaLabels(
       st,
       [
-        { text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false },
-        { text: 'North arm · pending', e: 600, n: 600, u: 0, pending: true },
+        area('Junction watch · P1', 500, 500),
+        area('North arm · pending', 600, 600, true),
       ],
       mapCamera(),
       800,
@@ -1113,6 +1133,82 @@ describe('mission area labels (spec §7.5)', () => {
     expect(applied).toBe(PRIORITY.area);
     expect(pending).toBeGreaterThan(PRIORITY.area);
     expect(pending).toBeLessThan(PRIORITY.alert);
+  });
+
+  /** The index of the label `key` this frame, −1 for none. */
+  const indexOf = (st: LabelState, key: number) => {
+    for (let i = 0; i < st.b.count; i++) if (st.keys[i] === key) return i;
+    return -1;
+  };
+  /** A display frame's fleet: one entry at each (e, n). */
+  const fleetOf = (at: [number, number][]) => {
+    const fleet = new Float32Array(at.length * FLEET_STRIDE);
+    at.forEach(([e, n], k) => fleet.set([k + 1, e, n, 0, 0], k * FLEET_STRIDE));
+    return { fleet, fleetCount: at.length };
+  };
+
+  test('rank by the drones inside, as the Areas list counts them, then P1 above P2, then the stage order: a step down from PRIORITY.area each, all above a searching drone, the emptiest last; a pending area keeps its own rank (OD42 1)', () => {
+    const st = newLabelState(measure);
+    // Three drones in B, one in A, none in C (P1) or D (P2).
+    const fleet = fleetOf([
+      [600, 600],
+      [601, 601],
+      [602, 599],
+      [500, 500],
+    ]);
+    const anchors = [area('A · P2', 500, 500), area('B · P2', 600, 600), area('C · P1', 400, 400, false, 2), area('D · P2', 300, 350), area('E · pending', 700, 700, true)];
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreaLabels(st, anchors, mapCamera(), 800, 600, fleet);
+    const placedAt = (k: number) => st.b.priority[indexOf(st, KEY.area + k)];
+    expect([0, 1, 2, 3, 4].map(placedAt)).toEqual([areaPriority(1, 5), areaPriority(0, 5), areaPriority(2, 5), areaPriority(3, 5), PRIORITY.areaPending]);
+    // Steps of 1/16 for five areas, each a float32 the solver holds exactly: 3, 2.9375 … 2.75.
+    expect([0, 1, 4].map((r) => areaPriority(r, 5))).toEqual([PRIORITY.area, 2.9375, 2.75]);
+    const ranked = [1, 0, 2, 3].map(placedAt);
+    expect(ranked.every((p, r) => r === 0 || p < ranked[r - 1])).toBe(true);
+    expect(Math.min(...ranked)).toBeGreaterThan(PRIORITY.search);
+    // No drone anywhere: P1 first, then the stage order.
+    collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
+    addAreaLabels(st, anchors, mapCamera(), 800, 600);
+    expect([0, 1, 2, 3].map(placedAt)).toEqual([areaPriority(1, 5), areaPriority(2, 5), areaPriority(0, 5), areaPriority(3, 5)]);
+  });
+
+  test('with no room at its vertex mean the label stands by its own outline, just inside or outside the middle of a side: above or below a level side, beside an upright one; it keeps that place while it stays free (OD42 1)', () => {
+    const st = newLabelState(measure);
+    // A 200 m square about (500, 500), its sides at x 300 and 500 px and y 200 and 400 px; the stage chrome over its middle.
+    st.chrome.set([330, 230, 470, 370]);
+    st.chromeCount = 1;
+    const square = [area('Junction watch · P1', 500, 500, false, 2, 100)];
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreaLabels(st, square, mapCamera(), 800, 600);
+    let i = indexOf(st, KEY.area);
+    // The points along the outline, the middles of the south, east, north and west sides, then each side's quarters: each
+    // first with the side of its edge inside the square (above the south side, left of the east one, below the north one,
+    // right of the west one), then all again with the side outside.
+    const masks = Array.from(st.b.altMask.slice(st.b.altStart[i], st.b.altStart[i] + st.b.altCount[i]));
+    const insides = [SIDE_ABOVE, SIDE_LEFT, SIDE_BELOW, SIDE_RIGHT];
+    const outsides = [SIDE_BELOW, SIDE_RIGHT, SIDE_ABOVE, SIDE_LEFT];
+    expect(masks).toEqual([...insides, ...insides, ...insides, ...outsides, ...outsides, ...outsides]);
+    placeLabels(st, 800, 600);
+    // Above the south side's middle, centred on it `NEAR_GAP_PX` off: just inside the square, clear of the chrome.
+    expect([st.b.anchor[i], st.b.slot[i], st.b.x[i], st.b.y[i] + st.b.h[i]]).toEqual([1, 2, Math.round(400 - st.b.w[i] / 2), 400 - NEAR_GAP_PX]);
+    // The chrome gone, the next frame tries its place first: it stays by the outline, no jump back to the middle.
+    st.chromeCount = 0;
+    collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
+    addAreaLabels(st, square, mapCamera(), 800, 600);
+    placeLabels(st, 800, 600);
+    i = indexOf(st, KEY.area);
+    expect([st.b.anchor[i], st.b.slot[i]]).toEqual([1, 2]);
+  });
+
+  test('an area whose vertex mean is off the stage is named by its outline where that is on it (OD42 1)', () => {
+    const st = newLabelState(measure);
+    // A 400 m square about (1000, 500): its middle 100 px past the stage's right edge, its west side at x 700 px.
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreaLabels(st, [area('East · P2', 1000, 500, false, 1, 200)], mapCamera(), 800, 600);
+    placeLabels(st, 800, 600);
+    const i = indexOf(st, KEY.area);
+    // Right of the west side's middle (the fourth point), inside the square and the stage.
+    expect([st.b.anchor[i], st.b.slot[i], st.b.x[i], st.b.x[i] + st.b.w[i] <= 800]).toEqual([4, 0, 700 + NEAR_GAP_PX, true]);
   });
 });
 
@@ -1153,14 +1249,14 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     for (const boundaryFirst of [true, false]) {
       const st = newLabelState(measure);
       collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-      const area = () => addAreaLabels(st, [{ text: 'Junction watch · P1', e: 150, n: 750, u: 0, pending: false }], mapCamera(), 800, 600);
+      const junction = () => addAreaLabels(st, [area('Junction watch · P1', 150, 750)], mapCamera(), 800, 600);
       const boundary = () => addBoundaryLabel(st, corner, mapCamera(), 800, 600);
       // Added first, the boundary label would take the place on a tie (the solver keeps the order of equal priorities).
       if (boundaryFirst) {
         boundary();
-        area();
+        junction();
       } else {
-        area();
+        junction();
         boundary();
       }
       // A strip 40 px high from the corner's column rightward: one label's row, and only right of the anchor.
@@ -1177,7 +1273,7 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
     const station: Mark = { kind: MARK.station, a: 0, x: 400, y: 200, cell: cellOf('ground-station') };
     collectLabels(st, scene([ghost(0, 200, 300), station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
-    addAreaLabels(st, [{ text: 'Junction watch · P1', e: 500, n: 500, u: 0, pending: false }], mapCamera(), 800, 600);
+    addAreaLabels(st, [area('Junction watch · P1', 500, 500)], mapCamera(), 800, 600);
     addBoundaryLabel(st, corner, mapCamera(), 800, 600);
     const i = at(st, KEY.boundary);
     expect(Array.from(st.dim.subarray(0, 3))).toEqual([0, 1, 1]);

@@ -19,7 +19,7 @@ import { droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
-import { FAR_SLOT, type LabelBuffers, MAX_CHROME, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, solveLabels } from './labelSolver';
+import { FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, placeOf, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -39,6 +39,7 @@ import {
 import { type StageRect, stageBounds, watchChrome } from './layout';
 import { type UtmFrame, utmFrameOf } from './mgrs';
 import { FIGURE_MS, QUERY_MS } from './rates';
+import { dronesInside } from './reasonText';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
 const LINE_H = 16;
@@ -129,7 +130,11 @@ export interface LabelState {
   station: LabelText;
   /** The area anchors the labels below were made from: made again only when the stage publishes new ones. */
   areaSource: AreaAnchor[] | null;
-  areas: { label: LabelText; x: number; y: number; z: number }[];
+  areas: AreaLabel[];
+  /** Scratch for an area's outline on screen (`addAreaLabels`): its corners, (x, y px, 1 in front of the camera) each. */
+  areaCorner: Float64Array;
+  /** Scratch: its points along the outline, (x, y px, NaN off the stage; the slots inside the outline; those outside) each. */
+  areaAlt: Float64Array;
   /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
   chrome: Float32Array;
   chromeCount: number;
@@ -172,6 +177,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
     areas: [],
+    areaCorner: new Float64Array(MAX_AREA_CORNERS * 3),
+    areaAlt: new Float64Array((MAX_LABEL_ALTS >> 1) * 4),
     chrome: new Float32Array(MAX_CHROME * 4),
     chromeCount: 0,
     shownTier: '',
@@ -203,6 +210,7 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
  * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
  * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
+ * Returns its index, −1 when left out; it offers no other anchor until its caller adds some (`addAreaLabels`).
  */
 function add(
   st: LabelState,
@@ -217,7 +225,7 @@ function add(
   y1: number,
   own: number,
   dim = false,
-): void {
+): number {
   const b = st.b;
   const placed = dim ? priority - DIMMED_PENALTY : priority;
   let i = b.count;
@@ -226,7 +234,7 @@ function add(
     for (let j = 1; j < MAX_LABELS; j++) if (b.priority[j] <= b.priority[low]) low = j;
     if (b.priority[low] >= placed) {
       if (countsHidden(priority)) st.dropped++;
-      return;
+      return -1;
     }
     if (countsHidden(st.base[low])) st.dropped++;
     i = low;
@@ -248,6 +256,8 @@ function add(
   b.priority[i] = placed;
   b.own[i] = own;
   b.prev[i] = st.memory.recall(key);
+  b.altCount[i] = 0;
+  return i;
 }
 
 /** Add the label of the symbol at (x, y) whose obstacle is `own`: it keeps clear of that box. */
@@ -311,6 +321,7 @@ export function collectLabels(
     st.cache.clear();
   }
   b.count = 0;
+  b.alts = 0;
   b.obstacles = 0;
   st.dropped = 0;
   st.untracked = 0;
@@ -452,12 +463,84 @@ export function collectLabels(
   }
 }
 
+/** An area's label as the layer keeps it between the stage's lists (`addAreaLabels`): its text, anchors and rank's inputs. */
+interface AreaLabel {
+  label: LabelText;
+  /** Its vertex mean on the ground, three.js axes. */
+  x: number;
+  y: number;
+  z: number;
+  pending: boolean;
+  weight: number;
+  polygon: AreaAnchor['polygon'];
+  corners: Float32Array;
+  along: Float32Array;
+  /** The drones inside it this frame. */
+  inside: number;
+}
+
+/** Most corners of one area's outline the layer reads on screen; an edge from a corner past it offers no point. */
+const MAX_AREA_CORNERS = 256;
 /**
- * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its
- * area's centre as `camera` sees it now. Their texts are made when the stage publishes a new list,
- * which it does only when the areas drawn change, so nothing is made per frame.
+ * The slots on each side of a point along an area's outline (OD42 1), the near slot and the far one behind it: above,
+ * below, right, left. Beside a level edge a point offers above and below, with an upright leader from a far place; beside
+ * an upright one, right and left, with a level leader. So the label stands just inside or just outside the outline, and a
+ * leader meets it across, never along it.
  */
-export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number): void {
+export const SIDE_ABOVE = (1 << 2) | (1 << 6);
+export const SIDE_BELOW = (1 << 3) | (1 << 7);
+export const SIDE_RIGHT = (1 << 0) | (1 << 4);
+export const SIDE_LEFT = (1 << 1) | (1 << 5);
+
+/** Whether (x, y), px, lies inside the first `count` corners of `xy` (x, y px, then a third value, each), by the even–odd rule. */
+function insideCorners(xy: Float64Array, count: number, x: number, y: number): boolean {
+  let inside = false;
+  for (let i = 0, j = count - 1; i < count; j = i++) {
+    const xi = xy[i * 3];
+    const yi = xy[i * 3 + 1];
+    const xj = xy[j * 3];
+    const yj = xy[j * 3 + 1];
+    if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
+  }
+  return inside;
+}
+
+/** Whether area `a`, the `j`th, ranks before area `b`, the `k`th: more drones inside, then P1 above P2, then the stage's order (OD42 1). */
+function areaBefore(a: AreaLabel, j: number, b: AreaLabel, k: number): boolean {
+  return a.inside !== b.inside ? a.inside > b.inside : a.weight !== b.weight ? a.weight > b.weight : j < k;
+}
+
+/**
+ * The priority an applied area's label is placed at, ranked `rank` (0 first) of `count` (OD42 1): `PRIORITY.area` for the
+ * first, then a step down for each, all above a searching drone's (`PRIORITY.search`), so the area with the fewest drones
+ * inside gives way first and none outranks a held track or drone; never near an alert's (`COVER_PRIORITY`), so none covers
+ * a symbol. A pending area keeps its own rank (`PRIORITY.areaPending`). The step is a power of two, at most half of 1 over
+ * the count, so every rank is a float32 the solver holds exactly and the last stays above `PRIORITY.area - 0.5`.
+ */
+export function areaPriority(rank: number, count: number): number {
+  return PRIORITY.area - rank / 2 ** Math.ceil(Math.log2(2 * Math.max(1, count)));
+}
+
+/** No fleet: the drones inside each area count none, and the areas keep the stage's order. */
+const NO_FLEET = { fleet: new Float32Array(0), fleetCount: 0 };
+
+/**
+ * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its area's vertex mean as
+ * `camera` sees it now, and, where that has no room, at the points along its own outline (`alongOutline`; OD42 1), just
+ * inside it where it can be and else just outside (`SIDE_ABOVE` to `SIDE_LEFT`), a leader across to the outline from a far
+ * place. Ranked among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each,
+ * then P1 above P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label.
+ * Their texts are made when the stage publishes a new list, which it does only when the areas drawn change, so nothing is
+ * made per frame; the rank and the points on screen are read each frame, allocating nothing.
+ */
+export function addAreaLabels(
+  st: LabelState,
+  anchors: AreaAnchor[],
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  fleet: { fleet: Float32Array; fleetCount: number } = NO_FLEET,
+): void {
   if (anchors !== st.areaSource) {
     st.areaSource = anchors;
     st.areas = anchors.map((a) => ({
@@ -465,15 +548,74 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
       x: a.e,
       y: a.u,
       z: -a.n,
+      pending: a.pending,
+      weight: a.weight,
+      polygon: a.polygon,
+      corners: a.corners,
+      along: a.along,
+      inside: 0,
     }));
   }
-  for (let k = 0; k < st.areas.length; k++) {
+  const count = st.areas.length;
+  for (let k = 0; k < count; k++) st.areas[k].inside = dronesInside(st.areas[k].polygon, fleet.fleet, fleet.fleetCount);
+  const b = st.b;
+  const corner = st.areaCorner;
+  const alt = st.areaAlt;
+  for (let k = 0; k < count; k++) {
     const area = st.areas[k];
+    let rank = 0;
+    for (let j = 0; j < count; j++) if (j !== k && areaBefore(st.areas[j], j, area, k)) rank++;
+    // Its vertex mean, NaN off the stage, where it never places.
     const v = st.v.set(area.x, area.y, area.z).project(camera);
-    if (Math.abs(v.x) > 1 || Math.abs(v.y) > 1 || Math.abs(v.z) > 1) continue;
-    const x = ((v.x + 1) / 2) * width;
-    const y = ((1 - v.y) / 2) * height;
-    add(st, KEY.area + k, area.label, area.label.priority, x, y, x, y, x, y, -1);
+    const shown = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1;
+    const x = shown ? ((v.x + 1) / 2) * width : NaN;
+    const y = shown ? ((1 - v.y) / 2) * height : NaN;
+    // Its outline's corners on the stage, px, and whether each is in front of the camera.
+    const corners = Math.min(area.corners.length / 3, MAX_AREA_CORNERS);
+    for (let q = 0; q < corners; q++) {
+      const c = st.v.set(area.corners[q * 3], area.corners[q * 3 + 1], area.corners[q * 3 + 2]).project(camera);
+      corner[q * 3] = ((c.x + 1) / 2) * width;
+      corner[q * 3 + 1] = ((1 - c.y) / 2) * height;
+      corner[q * 3 + 2] = Math.abs(c.z) <= 1 ? 1 : 0;
+    }
+    // The points along it, each on the stage or NaN, so each keeps its place in the list (the label's remembered anchor);
+    // each with the side of its edge that lies inside the outline and the side outside.
+    const points = Math.min(area.along.length / 4, MAX_LABEL_ALTS >> 1);
+    let usable = 0;
+    for (let t = 0; t < points; t++) {
+      const o = t * 4;
+      const edge = area.along[o + 3];
+      const from = edge * 3;
+      const to = ((edge + 1) % corners) * 3;
+      const p = st.v.set(area.along[o], area.along[o + 1], area.along[o + 2]).project(camera);
+      const ok = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1 && edge < corners && corner[from + 2] === 1 && corner[to + 2] === 1;
+      const px = ok ? ((p.x + 1) / 2) * width : NaN;
+      const py = ok ? ((1 - p.y) / 2) * height : NaN;
+      // Level when its edge runs more across the stage than up it: then above and below, else right and left; inside first.
+      const level = Math.abs(corner[to] - corner[from]) >= Math.abs(corner[to + 1] - corner[from + 1]);
+      const firstInside = level ? insideCorners(corner, corners, px, py - 1) : insideCorners(corner, corners, px + 1, py);
+      alt[t * 4] = px;
+      alt[t * 4 + 1] = py;
+      alt[t * 4 + 2] = level ? (firstInside ? SIDE_ABOVE : SIDE_BELOW) : firstInside ? SIDE_RIGHT : SIDE_LEFT;
+      alt[t * 4 + 3] = level ? (firstInside ? SIDE_BELOW : SIDE_ABOVE) : firstInside ? SIDE_LEFT : SIDE_RIGHT;
+      if (ok) usable++;
+    }
+    if (!shown && usable === 0) continue;
+    const i = add(st, KEY.area + k, area.label, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
+    if (i < 0) continue;
+    // Every point's inside, in order, then every point's outside: the solver tries each anchor's near slots in turn, then their
+    // far slots, so the label stands just inside its outline wherever it can, and just outside only where it cannot.
+    const offered = Math.min(points, (MAX_ALTS - b.alts) >> 1);
+    b.altStart[i] = b.alts;
+    b.altCount[i] = 2 * offered;
+    for (let side = 0; side < 2; side++) {
+      for (let t = 0; t < offered; t++) {
+        b.altX[b.alts] = alt[t * 4];
+        b.altY[b.alts] = alt[t * 4 + 1];
+        b.altMask[b.alts] = alt[t * 4 + 2 + side];
+        b.alts++;
+      }
+    }
   }
 }
 
@@ -602,7 +744,7 @@ export const labelSwitches = { cover: true };
 export function placeLabels(st: LabelState, width: number, height: number, inside?: StageRect): void {
   const b = st.b;
   solveLabels(b, width, height, labelSwitches.cover, inside);
-  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], b.slot[i]);
+  for (let i = 0; i < b.count; i++) if (b.slot[i] >= 0) st.memory.remember(st.keys[i], placeOf(b, i));
   st.memory.commit();
 }
 
@@ -1161,7 +1303,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         drawn = `${drawnLens}:${drawnDrone}`;
       }
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
-      addAreaLabels(st, areaLabels.anchors, camera, width, height);
+      addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache);
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
       if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);

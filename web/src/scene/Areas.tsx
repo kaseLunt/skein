@@ -3,9 +3,9 @@ import { useEffect, useMemo } from 'react';
 import type { Camera } from 'three';
 import { useShallow } from 'zustand/shallow';
 import { useStore } from '../state/store';
-import type { SessionInfo } from '../transport/types';
+import type { SessionInfo, Vec2 } from '../transport/types';
 import { type ShownArea, areaLabel, areaSources, stageAreas } from '../ui/intent';
-import { centroid, drapedLoop } from './areaLines';
+import { alongOutline, centroid, drapedLoop } from './areaLines';
 import { view } from './CameraRig';
 import { heightAt } from './coords';
 import { LINE_PX } from './lineWidths';
@@ -75,8 +75,10 @@ export function outlineStyle(shown: Pick<ShownArea, 'area' | 'state'>, hovered =
 }
 
 /**
- * A mission area's label: its text, where it stands (ENU m), on the ground at the polygon's vertex
- * mean, and whether the area is pending (its label then outranks the other areas').
+ * A mission area's label: its text; where it stands first (ENU m), on the ground at the polygon's vertex mean; whether the
+ * area is pending (its label then outranks the other areas'); and what OD42 1 adds: its weight and outline, by which the
+ * label layer ranks the areas (the drones inside, as the Areas list counts them, then P1 above P2), and the points along
+ * its outline the label may stand by instead (`alongOutline`).
  */
 export interface AreaAnchor {
   text: string;
@@ -84,6 +86,24 @@ export interface AreaAnchor {
   n: number;
   u: number;
   pending: boolean;
+  /** The area's priority weight: 2 is P1, 1 is P2 (`priority.ts`). */
+  weight: number;
+  polygon: Vec2[];
+  /** The outline's corners on the ground, three.js axes: (x, y, z) each. */
+  corners: Float32Array;
+  /** The points along the outline, three.js axes, on the ground, each with its edge (from corner `edge` to the next): (x, y, z, edge) each. */
+  along: Float32Array;
+}
+
+/** Area `polygon`'s label anchors (`AreaAnchor`), the ground under each point from `height(e, n)`. Pure. */
+export function areaAnchor(text: string, polygon: Vec2[], weight: number, pending: boolean, height: (e: number, n: number) => number): AreaAnchor {
+  const c = centroid(polygon);
+  const corners = new Float32Array(polygon.length * 3);
+  polygon.forEach((p, i) => corners.set([p.e, height(p.e, p.n), -p.n], i * 3));
+  const points = alongOutline(polygon);
+  const along = new Float32Array(points.length * 4);
+  points.forEach((p, i) => along.set([p.e, height(p.e, p.n), -p.n, p.edge], i * 4));
+  return { text, e: c.e, n: c.n, u: height(c.e, c.n), pending, weight, polygon, corners, along };
 }
 
 /**
@@ -101,8 +121,7 @@ function outline(shown: ShownArea, session: SessionInfo, hovered = false): WideL
 
 function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
   const { header, heights } = session.terrain;
-  const c = centroid(shown.area.polygon);
-  return { text: areaLabel(shown), e: c.e, n: c.n, u: heightAt(header, heights, c.e, c.n), pending: shown.state === 'pending' };
+  return areaAnchor(areaLabel(shown), shown.area.polygon, shown.area.priority, shown.state === 'pending', (e, n) => heightAt(header, heights, e, n));
 }
 
 /**

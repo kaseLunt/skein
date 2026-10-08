@@ -761,24 +761,60 @@ test('@capture d-grid-imagery: Imagery at T+05:10, the MGRS grid on, zoomed 2× 
   await shot(page, 'd-grid-imagery');
 });
 
-test('@capture d-five-seconds: Valley Watch seed 1 at T+01:00 and T+05:10, with the answers the screen gives (design §1 criterion 2; OD26)', async ({ page }) => {
-  test.setTimeout(240_000);
+/** The area labels on screen, their words (`Highway corridor · P2`), read as the scene shows them. */
+function areasNamed(page: Page): Promise<string[]> {
+  return page.evaluate(
+    ({ start, span }) =>
+      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span).map((el) => el.textContent ?? ''),
+    { start: KEY.area, span: KEY_SPAN },
+  );
+}
+
+/** Where the swarm works: the areas with three or more drones inside, as the Areas list counts them; the Tracks list back after. */
+async function swarmAreas(page: Page): Promise<string[]> {
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('areas'));
+  await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
+  const rows = await page.locator('.list-slot[data-panel="areas"] .list-row').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', inside: Number((el.querySelector('.aside')?.textContent ?? '0').split(' ')[0]) })));
+  await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('tracks'));
+  return rows.filter((r) => r.inside >= 3).map((r) => r.name);
+}
+
+test('@capture d-five-seconds: Valley Watch seed 1 at T+01:00 and T+05:10, with the answers the screen gives and the areas it names (design §1 criterion 2; OD26); the same names at the 1280 × 720, 1366 × 768 and 1920 × 1080 fits, reported, Junction watch among them or not (OD42 1)', async ({ page }) => {
+  // (est.) Eight loads and seeks: the two scenes at 1600 × 900, then at three more fits.
+  test.setTimeout(600_000);
   mkdirSync(OUT, { recursive: true });
-  const answers: Record<string, { custody: string; trouble: string; swarm: string[] }> = {};
-  for (const [name, tick] of [['0100', 600], ['0510', 3100]] as const) {
+  const answers: Record<string, { custody: string; trouble: string; swarm: string[]; named: string[] }> = {};
+  const TICKS = [
+    ['0100', 600],
+    ['0510', 3100],
+  ] as const;
+  for (const [name, tick] of TICKS) {
     await openAt(page, 1600, 900, tick);
     await still(page);
     await page.screenshot({ path: join(OUT, `d-five-seconds-${name}.png`) });
     const custody = [await page.getByTestId('custody').innerText(), await page.getByTestId('custody-breakdown').textContent({ timeout: 1000 }).catch(() => null)].filter(Boolean).join(' · ');
     const first = page.locator('.list-group[aria-labelledby="list-group-attention"] .list-row').first();
     const trouble = (await first.count()) > 0 ? (await first.innerText()).replace(/\s+/g, ' ') : 'nothing flagged';
-    // Where the swarm works: the areas with three or more drones inside, as the Areas list counts them.
-    await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('areas'));
-    await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
-    const rows = await page.locator('.list-slot[data-panel="areas"] .list-row').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', inside: Number((el.querySelector('.aside')?.textContent ?? '0').split(' ')[0]) })));
-    answers[name] = { custody, trouble, swarm: rows.filter((r) => r.inside >= 3).map((r) => r.name) };
-    await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('tracks'));
+    const named = await areasNamed(page);
+    answers[name] = { custody, trouble, swarm: await swarmAreas(page), named };
   }
-  writeFileSync(join(OUT, 'd-five-seconds.json'), `${JSON.stringify({ scenario: 'valley-watch', seed: 1, answers }, null, 2)}\n`);
-  console.log(JSON.stringify(answers));
+  // Reported, not gated (OD42 1): at the other fits, the swarm's areas left unnamed and whether Junction watch is named.
+  const fits: Record<string, Record<string, { named: string[]; unnamed: string[]; junctionWatch: boolean }>> = {};
+  for (const [width, height] of [
+    [1280, 720],
+    [1366, 768],
+    [1920, 1080],
+  ] as const) {
+    const fit: Record<string, { named: string[]; unnamed: string[]; junctionWatch: boolean }> = {};
+    for (const [name, tick] of TICKS) {
+      await openAt(page, width, height, tick);
+      await still(page);
+      const named = await areasNamed(page);
+      const swarm = await swarmAreas(page);
+      fit[name] = { named, unnamed: swarm.filter((a) => !named.some((t) => t.startsWith(`${a} · `))), junctionWatch: named.some((t) => t.startsWith('Junction watch · ')) };
+    }
+    fits[`${width}x${height}`] = fit;
+  }
+  writeFileSync(join(OUT, 'd-five-seconds.json'), `${JSON.stringify({ scenario: 'valley-watch', seed: 1, answers, fits }, null, 2)}\n`);
+  console.log(JSON.stringify({ answers, fits }));
 });

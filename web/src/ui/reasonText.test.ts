@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
 import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
 import { cellCenter } from '../scene/searchGrid';
-import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
+import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, contains, containsAt, dronesInside, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
 import { namesOf, ownName } from './trackNames';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
@@ -94,6 +94,11 @@ describe('alternatives: every row shows its factors (D12)', () => {
     expect(areaAt(areas, { e: 350, n: 350 })).toBe('Junction watch');
     expect(areaAt(areas, { e: 450, n: 350 })).toBe('Wide');
     expect(areaAt(areas, { e: 5000, n: 5000 })).toBeNull();
+    // The drones inside an area, by the same rule over a frame's fleet (id, e, n, u, age each): the Areas list's count and
+    // the area labels' rank (OD42 1). Only the first `count` entries are read.
+    const fleet = new Float32Array([1, 350, 350, 0, 0, 2, 450, 350, 0, 0, 3, 5000, 5000, 0, 0, 4, 300, 300, 0, 0]);
+    expect([dronesInside(areas[0].polygon, fleet, 4), dronesInside(areas[1].polygon, fleet, 4), dronesInside(areas[1].polygon, fleet, 3)]).toEqual([3, 2, 1]);
+    expect([containsAt(areas[1].polygon, 350, 350), containsAt(areas[1].polygon, 450, 350)]).toEqual([contains(areas[1].polygon, { e: 350, n: 350 }), false]);
     const where = (cell: number) => (cell === 33 ? 'Junction watch' : `cell ${cell}`);
     // A cell nobody has observed is as urgent as a cell can be: urgency 1.
     expect(alternativeText({ Search: { cell: 33, priority: 2, staleness_s: null, travel_cost: 1.5, penalty: 0.25, score: 1 / 3 } }, where)).toEqual({

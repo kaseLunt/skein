@@ -4669,6 +4669,41 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
+test("where the swarm works is named: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen (OD42 1; design §1 criterion 2)", async ({ page }) => {
+  // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
+  // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s.
+  test.setTimeout(onCi(ciTimeout(23_800)));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const missing: Record<string, string[]> = {};
+  for (const tick of [600, 3100]) {
+    await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
+    await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+    await framesSettled(page);
+    // The area labels shown, read as the visitor sees the scene, with the Tracks list open.
+    const named = await page.evaluate(
+      ({ start, span }) =>
+        [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+          .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+          .map((el) => el.textContent ?? ''),
+      { start: KEY.area, span: KEY_SPAN },
+    );
+    // Where the swarm works: the Areas list's count, as `d-five-seconds.json` reads it.
+    await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
+    const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
+    await expect(rows.first()).toBeVisible();
+    const swarm = await rows.evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', inside: Number((el.querySelector('.aside')?.textContent ?? '0').split(' ')[0]) })).filter((r) => r.inside >= 3).map((r) => r.name));
+    await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
+    expect(swarm.length, `areas with three or more drones inside at tick ${tick}`).toBeGreaterThan(0);
+    missing[tick] = swarm.filter((name) => !named.some((text) => text.startsWith(`${name} · `)));
+    console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; named ${named.join(', ')}`);
+    await framesSettled(page);
+  }
+  expect(missing).toEqual({ 600: [], 3100: [] });
+});
+
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
   // About 1.7 s here at its slowest of three: a load, a few keys and reads, no seek; frames drawn in software run ~5.5×
   // slower on CI, so 1.7 s × 5.5 × 1.6 = 15 s, under the 60 s floor. M1.5d Task 8 reads the menu's edge: 8.1, 9.2 and 9.8 s

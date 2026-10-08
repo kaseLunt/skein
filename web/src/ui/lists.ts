@@ -12,7 +12,7 @@ import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from 
 import type { ShownArea } from './intent';
 import { ageClock, altitudeText } from './labels';
 import { priorityLabel } from './priority';
-import { contains } from './reasonText';
+import { dronesInside } from './reasonText';
 import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
@@ -282,8 +282,8 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
 export function areaModel(shown: ShownArea[], c: FrameCache): ListModel {
   const rows = shown.map((a, i): ListRow => {
     const p = a.area.polygon;
-    let inside = 0;
-    for (let k = 0; k < c.fleetCount; k++) if (contains(p, { e: c.fleet[k * FLEET_STRIDE + FLEET.e], n: c.fleet[k * FLEET_STRIDE + FLEET.n] })) inside++;
+    // The area labels rank by the same count (`addAreaLabels`; OD42 1).
+    const inside = dronesInside(p, c.fleet, c.fleetCount);
     const go = boxOf(p);
     const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
     return { key: `area:${i}`, select: null, hover: { kind: 'area', i }, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
