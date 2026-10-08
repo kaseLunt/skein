@@ -259,7 +259,8 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
     const state = droneState(id >= 1 && id <= c.droneCount ? c.drones[(id - 1) * DRONE_STRIDE + DRONE.activity] : 0);
     const task = taskText(state, heldName(c.links, c.tracks, c.trackCount, id));
     const guard = guards.get(id);
-    const status = guard === undefined ? task : `guard ${Math.floor((tick - guard) / hz)} s ago · ${task}`;
+    // The guard's age in the lists' clock form, `guard 0:05 · holding T039`, as `unheld 0:12` and `stale 0:12` read (Q6).
+    const status = guard === undefined ? task : `guard ${ageClock((tick - guard) / hz)} · ${task}`;
     const icon = { cell: droneCell(state), ink: 'friendly' as const };
     const select = { kind: 'drone' as const, id };
     const row: ListRow = { key: `drone:${id}`, select, hover: select, go: { kind: 'selection' }, icon, name: `D${id}`, mono: true, status, attention: guard !== undefined, aside: altitudeText(c.fleetAgl[i]), truth: null, number: null, ids: [] };

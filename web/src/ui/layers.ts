@@ -33,14 +33,16 @@ export { LAYER_DEFAULTS, type LayerToggle } from './layerToggles';
 
 /**
  * A swatch drawn by the map's own code: a symbol cell in its ink (a number: a track's age), a line in its layer's style, the
- * context ring's ground in the color its shader gives the lit ground, or the View-as wash: the lit ground beside the same
- * ground washed as its shader washes the freshest cell.
+ * context ring's ground in the color its shader gives the lit ground, the View-as wash: the lit ground beside the same
+ * ground washed as its shader washes the freshest cell, or a group badge: words on a label's pill, as the label layer
+ * draws them (`.swatch.badge` takes `.label`'s pill and type).
  */
 export type Swatch =
   | { kind: 'glyph'; cell: number; ink: 'friendly' | 'truth' | 'alert' | number }
   | { kind: 'line'; color: string; widthPx: number; opacity: number; dash: { on: number; gap: number } | null }
   | { kind: 'ground'; color: string }
-  | { kind: 'wash'; ground: string; washed: string };
+  | { kind: 'wash'; ground: string; washed: string }
+  | { kind: 'badge'; text: string };
 
 export interface LayerRow {
   id: string;
@@ -127,9 +129,20 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
       rows: [
         { id: 'drone', label: 'Drone: friend air', caption: 'filled holding custody · hollow searching · a center dot idle', swatch: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' }, toggle: null },
         { id: 'handover', label: 'Handing over', caption: 'the north-west badge', swatch: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' }, toggle: null },
+        // What a group badge counts (cold visitor #3; Task 12a item 7): the drones the label layer gives no label, inside one
+        // `BADGE_BUCKET_PX` square of the screen, shown from `BADGE_MIN` (labels.ts). The words name the square and the least,
+        // never the constants' figures (`layers.test.ts` pins the least the words spell out).
+        {
+          id: 'badge',
+          label: 'Group badge: N SEARCHING',
+          caption: "the drones without their own label inside one square of the screen, shown from three: its figure regroups as the camera moves, and does not sum to the strip's search count",
+          swatch: { kind: 'badge', text: 'N' },
+          toggle: null,
+        },
         { id: 'track', label: 'Track: unknown ground vehicle', caption: `filled when held (custody); ${named}, as ${lensName(own)(EXAMPLE, 39)}`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 }, toggle: null },
         { id: 'stale', label: 'Stale track', caption: `not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S }, toggle: null },
-        { id: 'attention', label: 'Needs attention', caption: `unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
+        // The mark, by design §4's own term (Q16); the Tracks list's "Needs attention" group is the set, and keeps its name.
+        { id: 'attention', label: 'Attention mark', caption:`unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
         { id: 'high', label: 'High priority', caption: 'the outer frame', swatch: { kind: 'glyph', cell: trackCell({ held: true, high: true, mark: false }), ink: 0 }, toggle: null },
         { id: 'ellipse', label: 'Area of uncertainty (2σ)', swatch: line(TRACK_STYLES.outline, COLORS.trackFresh), toggle: null },
         { id: 'leader', label: `Speed leader (${LEADER_S} s)`, swatch: line(TRACK_STYLES.leader, COLORS.trackFresh), toggle: null },

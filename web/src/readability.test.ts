@@ -16,7 +16,7 @@ import { COVERAGE_WASH, contextMaterial, terrainMaterial } from './scene/terrain
 import { trailAlpha } from './scene/trailMath';
 import { staticWideLines } from './scene/wideLines';
 import type { TerrainHeader } from './transport/types';
-import { type Rgb, contrast, luminance, over, parseHex } from './ui/contrast';
+import { type Rgb, contrast, luminance, over, parseHex, toHex } from './ui/contrast';
 import { alignStroke } from './ui/labelSolver';
 import { readoutText, utmFrameOf } from './ui/mgrs';
 
@@ -613,6 +613,15 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(short).toEqual([]);
   });
 
+  test("the attention words on a label's pill reach 1472H's 6:1 over every ground the map draws, a fresh track's ellipse outline the hardest; the pill's opacity alone rose for it, no new token or hue (Q21 item 4; the readability suite's 1472H block gates the same pair)", () => {
+    const words = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('attention'), over(pill.c, pill.a, ground))] as const);
+    const [hardest, least] = words.reduce((m, p) => (p[1] < m[1] ? p : m));
+    expect(hardest).toBe('ellipseOutline0');
+    expect(least, `over ${hardest}`).toBeGreaterThanOrEqual(6);
+    // The pill is the background ink, more opaque: its hue unchanged.
+    expect(toHex(pill.c)).toBe(tokens.bg);
+  });
+
   test("a dimmed label's pill occludes the map as a full pill does: its dimmed words reach 4.5:1 over the worst line beneath (D3b)", () => {
     const css = cssTokens().rest.replace(/\/\*[\s\S]*?\*\//g, '');
     const rules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, selector, declarations]) => ({
@@ -641,12 +650,12 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     }
     expect(short).toEqual([]);
     // A ghost's words, undimmed in the truth ink on the full pill, reach 4.5:1 over every ground: D3's pinned 4.17:1 for a
-    // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.81:1 over the lit terrain, as before; the least,
-    // 4.62:1, over a fresh track's ellipse outline.
+    // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.83:1 over the lit terrain; the least, 4.74:1,
+    // over a fresh track's ellipse outline (5.81 and 4.62 on the pill at 0.85, before the attention words took it to 0.86).
     const ghostWords = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('truth'), over(pill.c, pill.a, ground))] as const);
     expect(ghostWords.filter(([, c]) => c < 4.5).map(([g, c]) => `ghost words over ${g}: ${c.toFixed(2)}`)).toEqual([]);
     const round = (c: number) => Math.round(c * 100) / 100;
-    expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.81, 4.62]);
+    expect([round(ghostWords.find(([g]) => g === 'lit')![1]), round(Math.min(...ghostWords.map(([, c]) => c)))]).toEqual([5.83, 4.74]);
   });
 
   test('the lens tag reaches 4.5:1 on its pill over any ground the map draws, in each lens; Truth\'s count beside it takes the truth ink', () => {

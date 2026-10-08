@@ -230,10 +230,13 @@ export function AlertsPanel() {
         <h2 ref={head} tabIndex={-1}>
           Alerts
         </h2>
-        {/* What the bell and the rail count, their one reading, named apart from the Active section's rows (Task 7 review m-11). */}
-        <span title="Unacknowledged">
-          <span data-testid="alerts-count">{bellReading.count}</span>
-          <span className="visually-hidden"> unacknowledged</span>
+        {/*
+          What the bell and the rail count, their one reading, named in sight apart from the Active section's rows (Task 7
+          review m-11; Q13): `4 unacknowledged`, and with none, `0 unacknowledged`. The bare figure read `ALERTS 4`, as the
+          section's `ACTIVE 8` below it reads.
+        */}
+        <span data-testid="alerts-head-count">
+          <span data-testid="alerts-count">{bellReading.count}</span> unacknowledged
         </span>
       </div>
       <div ref={body} className="list-body" onFocus={onFocus} onBlur={onBlur} onKeyDown={(e) => moveFocusIn(e.currentTarget, '.alert-time', e)}>

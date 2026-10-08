@@ -22,7 +22,7 @@ import { LOST_MARK_S, ON_DELAY_S } from './alerts';
 import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
-import { ghostLabel } from './labels';
+import { BADGE_BUCKET_PX, BADGE_MIN, badgeText, ghostLabel } from './labels';
 import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { coverageLegend } from './LensSwitch';
@@ -63,6 +63,8 @@ test("an honest legend: each swatch is the map's own cell or style, every row of
     boundary: line(BOUNDARY_STYLE),
     drone: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' },
     handover: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' },
+    // A group badge as the label layer draws one: its words on a label's pill, its count written `N` (cold visitor #3).
+    badge: { kind: 'badge', text: 'N' },
     track: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 },
     // Stale at its first age (`FRESH_S`): the stale ink, and the triangle, which a stale track carries.
     stale: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S },
@@ -163,7 +165,7 @@ test("Truth's group shows only in Truth, View as's only under View as; a toggle 
   // What has no checkbox of its own: every symbol, the attention and the loss, Truth's ghosts, the boundary, the areas and
   // the orders, which the operator always sees; and the dead-reckoned tail, part of the trail, which the trail's checkbox
   // hides with it (its row says so, Task 13 review m-1; C13 lists trails as safe to hide).
-  const fixed = ['drone', 'handover', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
+  const fixed = ['drone', 'handover', 'badge', 'track', 'stale', 'attention', 'high', 'ellipse', 'leader', 'deadReckoned', 'lost', 'station', 'ghost', 'untracked', 'boundary', 'areaP1', 'areaP2', 'orders'];
   expect(fixed.filter((id) => rows('truth').get(id)!.toggle !== null)).toEqual([]);
   expect(rows('view').get('coverage')!.toggle).toBeNull();
   // Every layer a toggle names has its row, shown at the start (a new session too: `store.test.ts`). The basemap is the
@@ -203,6 +205,20 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   // The ages the captions give are the rules' own.
   expect(named('stale')[1]).toBe(`not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`);
   expect(named('attention')[1]).toBe(`unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`);
+  // The row names the mark, design §4's own term, not the set: the Tracks list's "Needs attention" group keeps its name,
+  // which follows the queue's on-delay and the Alerts panel's note (Q16).
+  expect(named('attention')[0]).toBe('Attention mark');
+  // What a group badge counts (cold visitor #3; Task 12a item 7's finding): the drones with no label of their own in one of
+  // the label layer's screen squares (`BADGE_BUCKET_PX`), shown from `BADGE_MIN`, so a badge regroups as the camera moves.
+  // The words name the square and the least, never the constants' figures; the least is spelled out, so it is pinned here.
+  expect(named('badge')).toEqual([
+    'Group badge: N SEARCHING',
+    "the drones without their own label inside one square of the screen, shown from three: its figure regroups as the camera moves, and does not sum to the strip's search count",
+  ]);
+  expect([BADGE_MIN, badgeText(0, BADGE_MIN)]).toEqual([3, '3 SEARCHING']);
+  expect(BADGE_BUCKET_PX).toBeGreaterThan(0);
+  // In the Picture group with the drones it stands for, after their two rows.
+  expect(layerGroups({ lens: 'picture', viewDrone: null })[1].rows.slice(0, 3).map((x) => x.id)).toEqual(['drone', 'handover', 'badge']);
   // Nothing on the map is named as a weapon would name it (the content boundary).
   const words = [...rows('truth').values(), ...rows('view').values()].flatMap((x) => [x.label, x.caption ?? '']).join(' ');
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
@@ -292,6 +308,8 @@ test("a swatch drawn by the map's own shapes: a glyph is SymbolGlyph's cell in i
   // The context ground and the wash in the colors the shaders give them: one ground, and the lit ground beside it washed.
   expect(draw(r.get('context')!.swatch)).toBe(`<span class="swatch ground" style="background:${ringGround()}" aria-hidden="true"></span>`);
   expect(draw(rows('view').get('coverage')!.swatch)).toBe(`<span class="swatch wash" style="background:linear-gradient(90deg, ${COLORS.terrainLit} 50%, ${washedGround()} 50%)" aria-hidden="true"></span>`);
+  // A group badge: its count on a label's pill, styled as the map's labels are (`.swatch.badge`, app.css).
+  expect(draw(r.get('badge')!.swatch)).toBe('<span class="swatch badge" aria-hidden="true">N</span>');
 });
 
 test("each toggled layer reads its own toggle in its frame loop (C13): the terrain's contours, the roads, the context ring, the links, Truth's error lines, both trail layers and the MGRS grid", () => {

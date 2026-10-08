@@ -187,11 +187,13 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     setFleet(c, [[1, 100, 100, 400, 0.2], [2, 900, 900, 400, 0.2], [3, 50, 50, 300, 0.2]], [250, 180, 0], [ACTIVITY_CODE.Custody, ACTIVITY_CODE.Search, ACTIVITY_CODE.Idle]);
     const guard: SimEvent = { tick: 950, kind: { ClearanceGuard: { drone: 2 } } };
     const m = droneModel(c, [guard], 1000, 10);
+    // The guard's age in the lists' clock form, as `unheld 0:12` and `stale 0:12` read (Q6).
     expect(rowsOf(m)).toEqual([
-      ['Needs attention', ['D2 guard 5 s ago · searching 180 m AGL']],
+      ['Needs attention', ['D2 guard 0:05 · searching 180 m AGL']],
       ['Custody', ['D1 holding T003 250 m AGL']],
       ['Idle', ['D3 idle 0 m AGL']],
     ]);
+    expect(droneModel(c, [{ ...guard, tick: 409 }], 1000, 10).groups[0].rows[0].status).toBe('guard 0:59 · searching');
     expect(m.count).toBe(3);
     // A row selects its drone, whose card opens on its WHY, and flies to it; its mark is the map's, in the friendly token.
     const d1 = m.groups[1].rows[0];

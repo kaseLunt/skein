@@ -509,7 +509,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // The station's numbers, its fleet picture, its log's guards, its log's watch area and the operator's pending one.
     expect(text).toMatch(/\bT\d{3}/);
     expect(text).toMatch(/"name":"D3"/);
-    expect(text).toMatch(/"status":"guard 0 s ago · /);
+    expect(text).toMatch(/"status":"guard 0:00 · /);
     expect(text).toMatch(/777 station log/);
     expect(text).toMatch(/778 pending/);
     // The log's drop of 778.1 at tick 94, unacknowledged: a lost row in Needs attention, 6 ticks on (M1.5c Task 6).

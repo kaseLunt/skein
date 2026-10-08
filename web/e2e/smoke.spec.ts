@@ -3326,7 +3326,12 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     rail: before.panel,
     railName: `Alerts: ${before.panel} unacknowledged`,
   });
-  await expect(panel.locator('.list-head [title="Unacknowledged"]')).toHaveText(`${before.panel} unacknowledged`);
+  // The head says what it counts (Q13): `4 unacknowledged`, the bell's count with its word in sight, never the bare figure
+  // that read `ALERTS 4`, like the Active section's count below it.
+  const headCount = panel.getByTestId('alerts-head-count');
+  await expect(headCount).toHaveText(`${before.panel} unacknowledged`);
+  expect(await headCount.locator('.visually-hidden').count(), 'the word in sight').toBe(0);
+  expect((await headCount.boundingBox())!.width, 'the word in sight').toBeGreaterThan(60);
   /**
    * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
    * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink, of an acknowledged one muted
@@ -3508,6 +3513,8 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     await next.click();
   }
   await expect(page.getByTestId('alerts-count')).toHaveText('0', poll);
+  // With nothing unacknowledged the head says so in the same words: `0 unacknowledged` (Q13).
+  await expect(headCount).toHaveText('0 unacknowledged');
   await expect(page.getByTestId('bell')).toHaveClass(/\bnone\b/, poll);
   await expect(page.getByTestId('bell')).toHaveAttribute('aria-label', 'Alerts: nothing flagged');
   expect(await page.locator('[data-testid="bell"] .count').count()).toBe(0);

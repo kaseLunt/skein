@@ -43,9 +43,11 @@
   --control: #aab3bd;
   /*
    * The pill under text over the map: opaque enough that no line the map draws beneath it takes
-   * any ink below 4.5:1, the truth grey over a fresh ellipse outline the hardest (readability.test.ts).
+   * any ink below 4.5:1, the truth grey over a fresh ellipse outline the hardest (readability.test.ts),
+   * and that the attention words reach 1472H's 6:1 over every ground, 6.13:1 over that outline at
+   * 0.86 where 0.85 left 5.98:1 (Q21 item 4; the readability suite's 1472H block gates it).
    */
-  --pill: rgba(11, 15, 20, 0.85);
+  --pill: rgba(11, 15, 20, 0.86);
   /* A dimmed label's words' opacity (DIM_LABEL_TEXT, scene/palette.ts). */
   --label-dim-words: 0.65;
   --stage-bottom: #111821;
@@ -320,6 +322,8 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 .layer-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; gap: 8px; align-items: center; min-height: 28px; padding: 4px 12px; scroll-margin-top: 24px; }
 .layer-row > .glyph, .layer-row > .swatch { justify-self: center; }
 .swatch.ground, .swatch.wash { display: block; width: 28px; height: 16px; border-radius: 2px; }
+/* A group badge's swatch: its words on a label's pill, in a map label's type (`.label`). */
+.swatch.badge { padding: 1px 4px; border-radius: 2px; background: var(--pill); font-size: 12px; line-height: 16px; color: var(--text); white-space: nowrap; }
 .layer-text { display: flex; flex-direction: column; min-width: 0; }
 .layer-caption, .layer-foot { font-size: 12px; line-height: 16px; color: var(--muted); }
 .layer-foot { margin: 4px 12px 8px; }

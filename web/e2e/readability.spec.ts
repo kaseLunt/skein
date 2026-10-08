@@ -41,7 +41,8 @@ import { decodePng } from './png';
  * - The Imagery scenes (M1.5d Task 5; notes §9 item 7): three ticks × three viewports × three camera setups over the
  *   drape with the MGRS grid on, gated as the reference scenes are, and every isolated drone's edge read off the canvas
  *   (`symbolSides`, the untracked ghost's reader generalized).
- * - MIL-STD-1472H, measured (M1.5c's carry): a conformance table in results.json (`mil1472h`), reported, never gated.
+ * - MIL-STD-1472H, measured (M1.5c's carry): a conformance table in results.json (`mil1472h`), reported; one pair gated, the
+ *   attention words on a label's pill at 6:1 (Q21 item 4).
  * Screenshots, results.json and rates.json (rates-headed.json when run with --headed, at the
  * display's frame rate) go to web/captures/readability/, which git ignores.
  */
@@ -1226,7 +1227,8 @@ for (const vp of IMAGERY_VIEWPORTS) {
 
 /*
  * MIL-STD-1472H, measured (M1.5c's carry): a conformance table, reported in results.json (`mil1472h`) and the study note,
- * saying where Skein falls short. It gates nothing: each figure is a measure against the limit it cites.
+ * saying where Skein falls short. Each figure is a measure against the limit it cites, reported; one pair alone is gated, the
+ * attention words on a label's pill at §5.2.2.7's 6:1 (Q21 item 4; M1.5d Task 12c).
  */
 
 /** The individual-display reading distance the table assumes (1472H §5.2.2.11.2), mm. */
@@ -1317,7 +1319,7 @@ function heldAgainstHollow(held: number[], hollow: number[]) {
   };
 }
 
-test('@readability MIL-STD-1472H, measured (report only; M1.5c carry)', async ({ page }) => {
+test('@readability MIL-STD-1472H, measured (reported, the attention words on a pill gated at 6:1; M1.5c carry)', async ({ page }) => {
   // Two page loads at 1600 × 900, Relief then Imagery, each seeking to T+05:10 and to the one-unheld tick
   // (`MIL1472H_TIMEOUT_MS` gives its timing).
   test.setTimeout(MIL1472H_TIMEOUT_MS);
@@ -1536,9 +1538,10 @@ test('@readability MIL-STD-1472H, measured (report only; M1.5c carry)', async ({
       figureRates: 'mostChanges' in rates ? `${rates.mostChanges} of ${rates.mostAllowed}` : rates.missing,
     }),
   );
-  // Reported, never gated on a measured value: no figure here meets a limit. The block's structure is checked (Task 5 review
-  // m-2): every group and row recorded, every number finite, every figure present, so a regression that measures nothing (no
-  // anchor read clean, no axis read, no probe figure) fails here rather than printing nulls into the study note's table.
+  // Reported, never gated on a measured value but the one pair at the end: no other figure here must meet a limit. The
+  // block's structure is checked (Task 5 review m-2): every group and row recorded, every number finite, every figure
+  // present, so a regression that measures nothing (no anchor read clean, no axis read, no probe figure) fails here rather
+  // than printing nulls into the study note's table.
   expect(Object.keys(mil1472h), 'the groups recorded').toEqual(['measuredAt', 'visualAngle', 'textContrast', 'yuv', 'luv', 'heldHollow', 'redundantCues', 'tableV', 'figureRates']);
   expect(Object.keys(heldHollow), 'held against hollow on both basemaps').toEqual(['section', 'limit', 'relief', 'imagery']);
   expect(
@@ -1560,4 +1563,9 @@ test('@readability MIL-STD-1472H, measured (report only; M1.5c carry)', async ({
   // The drones' sides are read as the friendly ink, as the Imagery scenes' are: an axis read as another ink is of something else.
   for (const b of ['relief', 'imagery'] as const) if (heldHollow[b] && heldHollow[b].droneSides.offInk !== 0) unmeasured.push(`mil1472h.heldHollow.${b}.droneSides.offInk: ${heldHollow[b].droneSides.offInk}`);
   expect(unmeasured, 'figures the block did not measure').toEqual([]);
+  // One pair gated (Q21 item 4; M1.5d Task 12c), after the table is written: the attention words on a label's pill reach
+  // §5.2.2.7's 6:1 over every ground the block reads, the fresh track's ellipse outline the hardest (5.98:1 at the pill's
+  // 0.85). The dimmed label stays under it, governed by D3's 4.5:1; every other figure here stays reported.
+  const attentionOnPill = textContrast.pairs.find((p) => p.ink === '--attention' && p.ground === 'a label pill over lit terrain')!;
+  expect(attentionOnPill.least!.ratio, `the attention words on a label's pill over ${attentionOnPill.least!.over}`).toBeGreaterThanOrEqual(6);
 });

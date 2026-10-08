@@ -15,10 +15,17 @@ export function showName(label: string): string {
 /**
  * A swatch drawn by the map's own code: a symbol from the atlas's shapes in its ink (`SymbolGlyph`, a track's age in the
  * map's two age inks), a line in its layer's style, dashed as the map dashes it, a dash without its round caps as the map's
- * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash.
+ * dashes draw (`WideLineStyle.dash`), so the dead-reckoned tail reads dotted here as there; the context ground; the wash; a
+ * group badge's words on a label's pill.
  */
 export function SwatchView({ s }: { s: Swatch }) {
   if (s.kind === 'glyph') return <SymbolGlyph cell={s.cell} ink={typeof s.ink === 'number' ? trackInk(s.ink) : s.ink} />;
+  if (s.kind === 'badge')
+    return (
+      <span className="swatch badge" aria-hidden="true">
+        {s.text}
+      </span>
+    );
   if (s.kind === 'line')
     return (
       <svg className="swatch" width={28} height={16} viewBox="0 0 28 16" aria-hidden="true">
