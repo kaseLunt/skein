@@ -28,7 +28,7 @@ import {
   unheldTracks,
 } from './hudMath';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, KeysIcon, PauseIcon, PlayIcon } from './icons';
+import { AlertIcon, AttentionIcon, BellIcon, ChevronRightIcon, DotIcon, PauseIcon, PlayIcon } from './icons';
 import { useCompact } from './layout';
 import { usePulse } from './pulse';
 import { FIGURE_HZ, PULSE_MS } from './rates';
@@ -213,11 +213,13 @@ function Bell() {
  * rate), which change its parts' widths but never its own; read again when the layout crosses 1500 px and when a face
  * loads or all have come. Never a part: the exercise's width moves with the forms, so watching it would measure the strip's
  * own answer again (a resize loop). Each reading takes the parts that never yield (`data-strip="fixed"`), the strip's two paddings and
- * its gaps (one between each pair of the row's items, the spacer and the exercise counted; the message rate's own gap goes
- * with it, while it may show), the exercise's natural width and the message rate's (its twin's, which never folds). The
- * exercise's is its words' extent (a Range over them), never its clipped box: clipping leaves the words whole, and unlike
- * `scrollWidth`, snapped to a whole pixel and up to one under, it keeps the fraction the cap needs to leave a name that fits
- * uncut. State is set only when the forms change, so the strip settles in one pass; null until the first reading.
+ * its gaps (one between each pair of the row's items, the spacer and the exercise counted, the exercise's even once it has
+ * left the row, so its coming back is measured as it would stand; the message rate's own gap goes with it, while it may
+ * show), the exercise's natural width and the message rate's (its twin's, which never folds). The exercise's is its words'
+ * extent (a Range over them), never its clipped box: clipping leaves the words whole, so it is read the same once the name
+ * has left the row, visually hidden (OD42 3), and unlike `scrollWidth`, snapped to a whole pixel and up to one under, it
+ * keeps the fraction the cap needs to leave a name that fits uncut. State is set only when the forms change, so the strip
+ * settles in one pass; null until the first reading.
  */
 function useStripForms(compact: boolean) {
   const [forms, setForms] = useState<StripForms | null>(null);
@@ -244,9 +246,9 @@ function useStripForms(compact: boolean) {
     const next = stripLayout(strip.clientWidth, { fixed, exercise: natural, messageRate, mesh: null });
     const was = shown.current;
     if (was !== null && shallowEqual(next, was)) return;
-    // A finding, never a layout (R2): the parts measured leave the exercise under its floor even with every other form taken.
+    // A finding, never a layout (R2; OD42 3): even with every form taken and the exercise gone, the parts overrun the strip.
     if (import.meta.env.DEV && next.short && !was?.short) {
-      console.warn(`The status strip is short: the exercise has ${next.exercisePx.toFixed(1)} px, under its ${EXERCISE_FLOOR_PX} px floor (R2).`);
+      console.warn(`The status strip is short: with the exercise gone (its floor ${EXERCISE_FLOOR_PX} px) the parts left still overrun it (R2).`);
     }
     shown.current = next;
     setForms(next);
@@ -286,10 +288,14 @@ function useStripForms(compact: boolean) {
 
 /**
  * The status strip (design §4.3; main §7.6), left to right (S10): the wordmark and exercise, the mission clock with the Zulu
- * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate, the alerts bell
- * and the keys: the first half of the five-second test, how many vehicles are held. The custody figure is set in the
- * largest type (20 px); amber when short; in the Truth lens the evaluator's count, styled as the evaluator's and saying so.
- * When it falls short as the timeline plays, it pulses once in amber. A click selects the next unheld track, cycling.
+ * date-time group, its play state, rate and time chip, the custody summary, the fleet, the message rate and the alerts bell:
+ * the first half of the five-second test, how many vehicles are held. The Keys button stands at the tool rail's foot (OD42
+ * 3; design §3.1's sketch). The custody figure is set in the largest type (20 px); amber when short; in the Truth lens the
+ * evaluator's count, styled as the evaluator's and saying so. When it falls short as the timeline plays, it pulses once in
+ * amber. A click selects the next unheld track, cycling. Where the strip does not show the exercise's whole name (below
+ * 1500 px, the scenario alone; cut behind its ellipsis; or gone from the row under its floor, R2's last step), SKEIN's
+ * tooltip names it in full. The strip, the page's banner landmark, is named by the exercise's full name in every form, and
+ * the name's own words stay in the strip, visually hidden once gone, as the folded message rate is: still read out.
  */
 export function Hud() {
   const session = useStore((s) => s.session);
@@ -341,15 +347,21 @@ export function Hud() {
   const inert = truth || f.unheld === 0;
   const exercise = exerciseName(session.scenario.name, compact);
   const [rateText, rateTitle] = [messageRateText(f.perDrone), messageRateTitle(f.perDrone)];
-  const toggleKeys = () => useStore.getState().setKeysOpen(!useStore.getState().keysOpen);
   // Before the strip's first reading, the message rate as the layout has always placed it, and the exercise uncapped.
   const folded = crowding ? crowding.messageRate === 'folded' : compact;
-  // The exercise gives way first, to its floor, its whole name on its tooltip.
-  const exerciseCap = crowding ? { maxWidth: crowding.exercisePx } : undefined;
+  // The exercise gives way first, to its floor, its whole name on its tooltip; under its floor, last of all, it leaves the
+  // row (OD42 3), still read out.
+  const exerciseForm = crowding?.exercise ?? 'whole';
+  const gone = exerciseForm === 'gone';
+  const exerciseCap = crowding && !gone ? { maxWidth: crowding.exercisePx } : undefined;
+  // SKEIN names the exercise whenever the strip does not show its whole name.
+  const brandTitle = exerciseForm !== 'whole' || exercise.text !== exercise.title ? exercise.title : undefined;
   return (
-    <header className="status-strip" ref={stripRef}>
-      <strong className="brand" data-strip="fixed">SKEIN</strong>
-      <span className="exercise" title={exercise.title} style={exerciseCap}>
+    <header className="status-strip" ref={stripRef} aria-label={exercise.title}>
+      <strong className="brand" data-strip="fixed" title={brandTitle}>
+        SKEIN
+      </strong>
+      <span className={gone ? 'exercise visually-hidden' : 'exercise'} data-form={exerciseForm} title={exercise.title} style={exerciseCap}>
         {exercise.text}
       </span>
       <span className="mission-time" data-strip="fixed">
@@ -402,9 +414,6 @@ export function Hud() {
         {rateText}
       </span>
       <Bell />
-      <button type="button" className="icon-button" data-strip="fixed" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
-        <KeysIcon />
-      </button>
     </header>
   );
 }

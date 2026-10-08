@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import { runEnded, useStore } from '../state/store';
 import { useAlertBadge } from './AlertsPanel';
-import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
+import { AlertIcon, AreasIcon, AttentionIcon, BellIcon, DrawIcon, DronesIcon, KeysIcon, LayersIcon, OrdersIcon, TracksIcon } from './icons';
 import { cardInSlot, useCompact } from './layout';
 import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
@@ -43,13 +43,21 @@ export function togglePanel(p: SlotPanel): void {
   } else s.setListPanel(s.listPanel === p ? null : p);
 }
 
+/** The Keys button's press, as `?`: the list of keys opens, or closes. Outside React. */
+function toggleKeys(): void {
+  const s = useStore.getState();
+  s.setKeysOpen(!s.keysOpen);
+}
+
 /**
  * The tool rail (design §3.1): panel and tool icons, 20 px, each button carrying its name and key. The lists stand at the
  * top, Tracks first, then a rule, Alerts with its badge (the worst unacknowledged level's mark and the count, as the strip's
  * bell reads them) and Orders with its own (the orders in progress, as the panel's head counts them, in Mono 12), another
- * rule, and the tools: Draw (`W`), then Layers (`L`), the legend. A panel's button toggles it (`togglePanel`): it opens the
- * panel, or collapses the slot when it is open; at the laptop's size, where a card takes the slot (F3), it closes the card
- * and opens the panel. Each panel button carries `data-panel`, by which the card's back control finds it (`railButtonOf`).
+ * rule, and the tools: Draw (`W`), then Layers (`L`), the legend; at its foot, at every width, Keys (`?`), which opens the
+ * list of keys, as it did from the strip (OD42 3; design §3.1's sketch): its name, title and key as they were, no pressed
+ * state (the list is a modal dialog over it), and the focus back on it when the list closes (`KeysDialog`). A panel's
+ * button toggles it (`togglePanel`): it opens the panel, or collapses the slot when it is open; at the laptop's size, where
+ * a card takes the slot (F3), it closes the card and opens the panel. Each panel button carries `data-panel`, by which the card's back control finds it (`railButtonOf`).
  * ↑ ↓ Home End move the focus along the rail. At the run's last tick nothing drawn could be applied (`runEnded`): Draw is
  * off, and says why: `aria-disabled`, never `disabled`, so a focus on it stays as the run reaches its end and the arrows
  * still reach it (R1; Task 9 review I-1); a press, Enter or Space then goes to the store, which refuses it and says why
@@ -104,6 +112,9 @@ export function ToolRail() {
       </button>
       <button type="button" className="rail-button" data-panel="layers" aria-label="Layers" title="Layers (L)" aria-pressed={listPanel === 'layers' && !cardTakesSlot} onClick={() => togglePanel('layers')}>
         <LayersIcon size={20} />
+      </button>
+      <button type="button" className="rail-button rail-foot" aria-label="Keys" title="Keyboard shortcuts (?)" onClick={toggleKeys}>
+        <KeysIcon size={20} />
       </button>
     </nav>
   );

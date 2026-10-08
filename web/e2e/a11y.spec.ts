@@ -128,7 +128,7 @@ interface Scene {
   structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference and one to go to, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference and one to go to, Truth, the Keys button at the foot of the rail, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
   // About 28.3 s here alone at its slowest of three (27.3–28.3 s, on a machine other sessions loaded) with its eighteen
   // scenes (M1.5b Task 4 added the Tracks list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the
   // final review's fix round the View-as drone card's; Task 6 opens the drone card's factors and checks its structure;
@@ -315,6 +315,17 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
         await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setLens('truth'));
         await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'truth');
       },
+    },
+    {
+      // The Keys button at the tool rail's foot (OD42 3), focused: an icon, so the contrast rule reads no words of its own;
+      // axe's structure rules read it, its name among them.
+      name: "Keys at the rail's foot",
+      floor: 11,
+      show: async () => {
+        await page.locator('.tool-rail .rail-foot').focus();
+        await expect(page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name: 'Keys', exact: true })).toBeFocused();
+      },
+      structure: { within: '.tool-rail .rail-foot', rules: ['button-name', 'aria-allowed-attr'] },
     },
     {
       name: 'keys list',

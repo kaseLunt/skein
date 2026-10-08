@@ -3459,9 +3459,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   });
   await expect.poll(() => page.evaluate((k) => window.__skeinStore.getState().acks.has(k), `${key}@${lost!.tick}`), poll).toBe(false);
   /**
-   * The bell keeps its level's shape beside its count, whole, and the Keys button its 28 px, at 1500 px and below it (R2; TR5;
-   * M1.5d Task 7; its review m-5): the laptop strip's reference state counts nothing, so the level is read here, where
-   * entries count.
+   * The bell keeps its level's shape beside its count, whole, at 1500 px and below it, the strip's last part, the Keys button
+   * at the rail's foot (R2; TR5; M1.5d Task 7; its review m-5; OD42 3): the laptop strip's reference state counts nothing, so
+   * the level is read here, where entries count.
    */
   const bellWhole = async () => {
     await expect(page.getByTestId('bell-level')).toHaveAttribute('data-level', /^(alert|attention)$/, poll);
@@ -3470,9 +3470,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
         levelPx: b.querySelector('[data-testid="bell-level"]')!.getBoundingClientRect().width,
         counted: b.querySelector('.count') !== null,
         whole: b.scrollWidth <= b.clientWidth + 0.5,
-        keysPx: document.querySelector('.status-strip button[aria-label="Keys"]')!.getBoundingClientRect().width,
+        last: b.parentElement!.lastElementChild === b,
+        keysInRail: document.querySelector('.tool-rail button[aria-label="Keys"]') !== null,
       })),
-    ).toEqual({ levelPx: 16, counted: true, whole: true, keysPx: 28 });
+    ).toEqual({ levelPx: 16, counted: true, whole: true, last: true, keysInRail: true });
   };
   await page.setViewportSize({ width: 1500, height: 900 });
   await bellWhole();
@@ -4271,7 +4272,7 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip, the bell and the keys fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, the exercise alone gives way to the bell; a refused ?epoch= says so; the keys button opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, to its 80 px floor, and no other part shrinks, at 1366, 1499 and 1500 px, as the words change at 1500 px, and either side of where the exercise is first cut; its cap is what it shows (M1.5d Task 7 review m-1, m-4, m-5)", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves; its cap is what it shows (M1.5d Task 7 review m-1, m-4, m-5)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
@@ -4321,8 +4322,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
   /**
    * The strip at the laptop's width (Review Focus 5): its parts in S10's order, left to right, those shown (below 1500 px
-   * the message rate is read out but not shown); `T+`, the DTG, the time chip and the keys button inside its box and
-   * shown, not hidden by `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7); no part ending
+   * the message rate is read out but not shown); `T+`, the DTG and the time chip inside its box and shown, not hidden by
+   * `visibility` or `opacity` (Task 5 review m-3), and the alerts bell (M1.5c Task 7), the strip's last part since the keys
+   * button went to the rail's foot (OD42 3); no part ending
    * past its content edge; whether the exercise is cut, and by how much, so no squeeze hides behind its ellipsis; the DTG
    * whole; and the DTG's type, Plex Mono 13 px in the muted ink `--muted` names (the Global Constraints' DTG; Task 5 review
    * m-4). One read: each costs a round trip.
@@ -4342,13 +4344,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         ['fleet', '.fleet'],
         ['message rate', '[data-testid="message-rate"]'],
         ['bell', '[data-testid="bell"]'],
-        ['keys', 'button[aria-label="Keys"]'],
       ];
       const at = named
         .map(([name, sel]) => ({ name, e: el.querySelector(sel)! }))
         .filter(({ e }) => !e.classList.contains('visually-hidden'))
         .map(({ name, e }) => ({ name, e, r: e.getBoundingClientRect() }));
-      const required = ['clock', 'dtg', 'chip', 'bell', 'keys'];
+      const required = ['clock', 'dtg', 'chip', 'bell'];
       const inside = (r: DOMRect) => r.width > 0 && r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom;
       const parts = [...el.children, ...el.querySelector('.mission-time')!.children].filter((c) => !c.classList.contains('visually-hidden'));
       const exercise = el.querySelector('.exercise')!;
@@ -4362,7 +4363,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
         outside: at.filter((p) => required.includes(p.name) && !inside(p.r)).map((p) => p.name),
         hidden: at.filter((p) => required.includes(p.name) && !p.e.checkVisibility({ visibilityProperty: true, opacityProperty: true })).map((p) => p.name),
         past: parts.filter((c) => c.getBoundingClientRect().right > edge + 0.5).map((c) => c.className || c.tagName),
-        cut: exercise.scrollWidth > exercise.clientWidth,
+        // Gone from the row (OD42 3): visually hidden, its 1 px box no cut.
+        gone: exercise.classList.contains('visually-hidden'),
+        cut: !exercise.classList.contains('visually-hidden') && exercise.scrollWidth > exercise.clientWidth,
         cutPx: exercise.scrollWidth - exercise.clientWidth,
         dtgCut: dtgShown.scrollWidth > dtgShown.clientWidth,
         slack: Math.round(el.querySelector('.spacer')!.getBoundingClientRect().width),
@@ -4371,23 +4374,29 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   /**
    * R2 at the strip's width (the Global Constraints' crowding rule; Review Focus 6), in one read: its problems, none once
    * the strip has settled, and the exercise's width. The clock, the DTG, the bell and the custody figure each whole (a part
-   * squeezed overflows its own box); the Keys button 28 px; the bell's level icon, 16 px, wherever the bell counts (here it
+   * squeezed overflows its own box); no Keys button, now at the rail's foot (OD42 3); the bell's level icon, 16 px, wherever the bell counts (here it
    * counts nothing, so the alerts test reads the icon at the laptop's width; R2's fixed width assumes the icon and a
    * two-digit count, so none only adds room); every part but the exercise, the spacer and the message rate, which yield,
    * marked fixed and neither growing nor shrinking; the exercise at least 80 px or whole, and when cut taking all the room
    * left (read from its natural width, never its clipped one, it widens again with the strip) and exactly as wide as its cap,
    * which is set: a reading too small or stale leaves the cap wide and flex squeezes the exercise under it, which the strip
-   * alone would never show (Task 7 review m-1); the message rate shown at 1500 px and over and folded below, out of the row
-   * with no gap left for it; its measuring twin never shown, and as wide as the rate where the rate shows (m-4); nothing
-   * past the strip's edge.
+   * alone would never show (Task 7 review m-1); gone from the row (OD42 3) only where the room left, its own gap with it,
+   * is less than its width, and then visually hidden; the message rate shown at 1500 px and over and folded below, out of
+   * the row with no gap left for it; its measuring twin never shown, and as wide as the rate where the rate shows (m-4);
+   * nothing past the strip's edge.
    */
   const r2 = (width: number) =>
     strip.evaluate((el, w) => {
       const rect = (sel: string) => el.querySelector(sel)!.getBoundingClientRect();
       const exercise = el.querySelector<HTMLElement>('.exercise')!;
+      const form = exercise.dataset.form;
+      const gone = form === 'gone';
+      const extent = document.createRange();
+      extent.selectNodeContents(exercise);
+      const natural = extent.getBoundingClientRect().width;
       const cap = exercise.style.maxWidth;
       const twin = el.querySelector('.message-rate-twin')!;
-      const keys = rect('button[aria-label="Keys"]').width;
+      const keys = el.querySelector('button[aria-label="Keys"]') !== null;
       const level = el.querySelector<HTMLElement>('[data-testid="bell"] [data-testid="bell-level"]');
       const counted = el.querySelector('[data-testid="bell"] .count') !== null;
       const rateForm = el.querySelector<HTMLElement>('[data-testid="message-rate"]')!.dataset.form;
@@ -4409,7 +4418,7 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
           const e = el.querySelector(sel)!;
           return e.scrollWidth > e.clientWidth + 0.5 ? `${name} squeezed: ${e.scrollWidth} in ${e.clientWidth} px` : '';
         }),
-        keys === 28 ? '' : `the Keys button ${keys} px`,
+        keys ? 'a Keys button in the strip' : '',
         counted !== (level !== null) ? `bell-level ${level === null ? 'missing beside a count' : 'with nothing counted'}` : '',
         level !== null && level.getBoundingClientRect().width !== 16 ? `bell-level ${level.getBoundingClientRect().width} px` : '',
         ...[...el.children]
@@ -4418,10 +4427,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
             const s = getComputedStyle(c);
             return (c as HTMLElement).dataset.strip === 'fixed' && s.flexShrink === '0' && s.flexGrow === '0' ? '' : `${c.className || c.tagName} yields`;
           }),
-        cutPx > 0 && exercisePx < 80 - 0.01 ? `the exercise cut to ${exercisePx} px` : '',
-        cutPx > 0 && spacer > 0.5 ? `the exercise cut by ${cutPx} px with ${spacer} px spare` : '',
-        cutPx > 0 && cap === '' ? 'the exercise cut with no cap' : '',
-        cutPx > 0 && cap !== '' && Math.abs(exercisePx - parseFloat(cap)) > 0.5 ? `the exercise ${exercisePx} px under its cap of ${cap}` : '',
+        !gone && cutPx > 0 && exercisePx < 80 - 0.01 ? `the exercise cut to ${exercisePx} px` : '',
+        !gone && cutPx > 0 && spacer > 0.5 ? `the exercise cut by ${cutPx} px with ${spacer} px spare` : '',
+        !gone && cutPx > 0 && cap === '' ? 'the exercise cut with no cap' : '',
+        !gone && cutPx > 0 && cap !== '' && Math.abs(exercisePx - parseFloat(cap)) > 0.5 ? `the exercise ${exercisePx} px under its cap of ${cap}` : '',
+        gone && spacer >= Math.min(80, natural) + 24 - 0.5 ? `the exercise gone with ${spacer} px spare for its ${natural} px and gap` : '',
+        gone !== exercise.classList.contains('visually-hidden') ? `the exercise ${form} but ${gone ? 'shown' : 'hidden'}` : '',
         rateForm === (w >= 1500 ? 'shown' : 'folded') ? '' : `the message rate ${rateForm} at ${w} px`,
         rateForm === 'folded' && Math.abs(gap - 24) > 0.5 ? `the folded message rate leaves ${gap} px between the fleet and the bell` : '',
         twin.checkVisibility({ visibilityProperty: true }) ? 'the message rate twin shown' : '',
@@ -4429,17 +4440,17 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
           ? `the message rate twin ${twin.getBoundingClientRect().width} px against the rate's ${rect('[data-testid="message-rate"]').width} px`
           : '',
       ].filter((p) => p !== '');
-      return { problems, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
+      return { problems, form, exercisePx, cutPx, spacer, bell: el.querySelector('[data-testid="bell"]')!.getAttribute('aria-label') };
     }, width);
   /** Settled at `width` with R2 holding (the forms follow the strip's size within a frame or two), its reading logged. */
   const r2Read: string[] = [];
   const settled = async (width: number) => {
     await expect.poll(async () => (await r2(width)).problems, { timeout: 20_000 }).toEqual([]);
     const at = await r2(width);
-    r2Read.push(`${width}: the exercise ${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}, ${at.spacer.toFixed(1)} px spare`);
+    r2Read.push(`${width}: the exercise ${at.form === 'gone' ? 'gone' : `${at.exercisePx.toFixed(1)} px, ${at.cutPx > 0 ? `cut by ${at.cutPx} px` : 'whole'}`}, ${at.spacer.toFixed(1)} px spare`);
     return at;
   };
-  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell', 'keys'];
+  const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
   // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
   // slider and the notice line in it, still fits its 56 px.
@@ -4484,57 +4495,64 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   const [full, title] = await dtgShown.evaluate((el) => [el.textContent!, el.getAttribute('title')!]);
   expect(title.startsWith(`${full}: the Zulu date-time group of the playhead. The session began `)).toBe(true);
-  // Whole here, the exercise is first cut where the strip loses what is spare: R2's 1,581 px with its bell (a level icon
-  // and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5).
+  // Whole here; the full layout would first cut the exercise where the strip loses what is spare: R2's 1,581 px with its
+  // bell (a level icon and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5), and 52 px
+  // lower again since the keys button went to the rail's foot (OD42 3): under 1500 px, where the compact layout takes over,
+  // so in this state the full layout never cuts it.
   const firstCut = 1600 - (await settled(1600)).spacer;
-  // S10's tail, the message rate shown again between the fleet and the bell, the keys last (Task 5 review m-5; Task 7).
-  const WIDE = [...S10.slice(0, -2), 'message rate', 'bell', 'keys'];
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
-  expect(firstCut, 'the exercise first cut within the full layout').toBeGreaterThan(1503);
-  expect(firstCut).toBeLessThan(1597);
+  // S10's tail, the message rate shown again between the fleet and the bell, the bell last (Task 5 review m-5; Task 7; the
+  // keys at the rail's foot since OD42 3).
+  const WIDE = [...S10.slice(0, -1), 'message rate', 'bell'];
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  expect(firstCut, "the exercise's first cut, under the full layout's narrowest").toBeLessThan(1500);
+  expect(firstCut).toBeGreaterThan(1440);
   // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
-  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review). The bell, T+, the DTG, the chip
-  // and the keys still fit and show whole, in S10's order, and nothing passes the strip's edge: the exercise alone gives
-  // way, ruling 5's first drop, behind its ellipsis, its tooltip holding the whole (the slack and the cut are logged).
+  // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review) with the keys button in the
+  // strip. The bell, T+, the DTG and the chip still fit and show whole, in S10's order, and nothing passes the strip's edge;
+  // the keys button's 52 px leave the exercise whole too (the slack is logged).
   await page.setViewportSize({ width: 1500, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z [A-Z]{3} \d\d$/);
   await settled(1500);
   const replay = await fit();
-  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut: true, dtgCut: false });
+  expect(replay).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   await expect(exercise).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   const bell = await page.getByTestId('bell').evaluate((el) => `${Math.round(el.getBoundingClientRect().width)} px, ${el.getAttribute('aria-label')}`);
   console.log(`the strip at 1500 × 900 in replay: ${replay.slack} px to spare; the exercise ${replay.cut ? `cut by ${replay.cutPx} px` : 'whole'}; the bell ${bell}`);
-  // The words change at this width, with no resize (Task 7 review m-1): at T+04:19 the breakdown is `1 untracked`, so the
-  // strip's words are narrower and the exercise stands whole; back at T+04:20 it is cut again. The chip keeps its words.
-  // Each settles to a reading of its own words, never the last one's: a change in the words alone is read.
-  for (const [tick, words, cut] of [
-    [2590, '1 untracked', false],
-    [2600, '1 unheld · 1 untracked', true],
+  // Below 1500 px the scenario's own name, Valley Watch at 74.9 px, under the 80 px floor, is its own threshold: it stands
+  // whole, or leaves the strip (OD42 3), never cut. It leaves where the compact strip runs out of what was spare at 1366 px.
+  const firstGone = 1366 - atShort.spacer;
+  // The words change with no resize, 2 px under that width (Task 7 review m-1): at T+04:20 the name is gone; at T+04:19 the
+  // breakdown is `1 untracked`, so the strip's words are narrower and the name comes back whole; back at T+04:20 it leaves
+  // again. The chip keeps its words. Each settles to a reading of its own words, never the last one's.
+  const under = Math.floor(firstGone) - 2;
+  await page.setViewportSize({ width: under, height: 900 });
+  for (const [tick, words, form] of [
+    [2600, '1 unheld · 1 untracked', 'gone'],
+    [2590, '1 untracked', 'whole'],
+    [2600, '1 unheld · 1 untracked', 'gone'],
   ] as const) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
     await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
     await expect(page.getByTestId('custody-breakdown')).toHaveText(words);
     await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
-    expect((await settled(1500)).cutPx > 0, `the exercise ${cut ? 'cut' : 'whole'} at 1500 px at tick ${tick}`).toBe(cut);
+    expect((await settled(under)).form, `the exercise at ${under} px at tick ${tick}`).toBe(form);
   }
-  // Either side of where the exercise is first cut: cut 2 px under it, whole 1 px over it; the exercise widening with the
-  // strip (its natural width read, not its clipped one), the message rate shown throughout. Then 1499 px, the compact
-  // layout's widest, the rate folded.
-  for (const [width, cut] of [
-    [Math.floor(firstCut) - 2, true],
-    [Math.ceil(firstCut) + 1, false],
-  ] as const) {
-    await page.setViewportSize({ width, height: 900 });
-    await settled(width);
-    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], cut, dtgCut: false });
-  }
+  // Gone, the strip reads its name still, and SKEIN's tooltip names it; the parts left keep S10's order.
+  await expect(strip).toHaveAttribute('aria-label', 'Valley Watch · Valley of Fire, NV');
+  await expect(strip.locator('.brand')).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10.filter((p) => p !== 'exercise'), outside: [], hidden: [], past: [], gone: true, cut: false, dtgCut: false });
+  // Either side of where it leaves: gone 2 px under (above), whole 1 px over, read from its natural width. Then 1499 px, the
+  // compact layout's widest, the rate folded.
+  await page.setViewportSize({ width: Math.ceil(firstGone) + 1, height: 900 });
+  expect((await settled(Math.ceil(firstGone) + 1)).form).toBe('whole');
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   await page.setViewportSize({ width: 1499, height: 900 });
   await expect(dtgShown).toHaveText(/^\d{6}Z$/);
   await expect(exercise).toHaveText('Valley Watch');
   await settled(1499);
-  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
   await expect(strip.locator('.fleet')).toHaveAttribute('title', / · (—|\d+\.\d) msg\/s·drone: /);
-  console.log(`the strip under R2 in its reference state, the exercise first cut below ${firstCut.toFixed(1)} px: ${r2Read.join('; ')}`);
+  console.log(`the strip under R2 in its reference state, the full layout's first cut below ${firstCut.toFixed(1)} px, the name gone below ${firstGone.toFixed(1)} px: ${r2Read.join('; ')}`);
   // Folded again with the log to T+04:21, every mark's button stands in the one 12 px lane, its focus ring on the strip,
   // never below it on the slider (C10; Task 10 review R11).
   await page.setViewportSize({ width: 1366, height: 630 });
@@ -4547,6 +4565,108 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   const foldedBox = (tick: number) => laneBox(markOf(folded.find((e) => e.tick === tick && markOf(e) !== null)!)!, 1, 12);
   expect(new Set(foldedButtons.map((b) => LANE_OF[markOf(folded.find((e) => e.tick === b.tick && markOf(e) !== null)!)!])), 'premise: Tracks and Custody marks').toEqual(new Set(['tracks', 'custody']));
   expect(foldedButtons.map((b) => [b.tick, b.top, b.height])).toEqual(foldedButtons.map((b) => [b.tick, foldedBox(b.tick).top, foldedBox(b.tick).height]));
+});
+
+test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1)", async ({ page }) => {
+  // A load, a seek, three widths and the keys list opened three times: 11.4, 11.5 and 11.4 s over three runs on one worker,
+  // the machine at about 50 % CPU from other sessions, so 11.5 s × 5.5 × 1.6 = 101 s.
+  test.setTimeout(onCi(ciTimeout(11_500)));
+  const poll = { timeout: 20_000 };
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(3100);
+  });
+  const strip = page.locator('.status-strip');
+  const full = 'Valley Watch · Valley of Fire, NV';
+  /**
+   * The strip in one read: the exercise whole, cut (and how wide) or gone from the row (visually hidden, still read out);
+   * SKEIN's tooltip; the strip's accessible name; every part shown that reaches into the strip's padding; any Keys button
+   * left in it.
+   */
+  const read = () =>
+    strip.evaluate((el) => {
+      const ex = el.querySelector<HTMLElement>('.exercise')!;
+      const [box, cs] = [el.getBoundingClientRect(), getComputedStyle(el)];
+      const [left, right] = [box.left + parseFloat(cs.paddingLeft), box.right - parseFloat(cs.paddingRight)];
+      const gone = ex.classList.contains('visually-hidden');
+      return {
+        exercise: gone ? 'gone' : ex.scrollWidth > ex.clientWidth ? 'cut' : 'whole',
+        exercisePx: Math.round(ex.getBoundingClientRect().width * 10) / 10,
+        brandTitle: el.querySelector('.brand')!.getAttribute('title'),
+        name: el.getAttribute('aria-label'),
+        padding: [...el.children]
+          .filter((c) => !c.classList.contains('visually-hidden') && !c.classList.contains('message-rate-twin'))
+          .filter((c) => {
+            const r = c.getBoundingClientRect();
+            return r.width > 0 && (r.left < left - 0.5 || r.right > right + 0.5);
+          })
+          .map((c) => c.className || c.tagName),
+        keysInStrip: el.querySelector('[aria-label="Keys"]') !== null,
+      };
+    });
+  // Settled: the strip's forms follow its size within a frame or two, and its words the sample after the landing.
+  await framesSettled(page);
+  const at1280 = await read();
+  expect(at1280).toMatchObject({ brandTitle: full, name: full, padding: [], keysInStrip: false });
+  // No stub: whole, cut no narrower than its 80 px floor, or gone.
+  expect(at1280.exercise === 'cut' ? at1280.exercisePx >= 80 : true, `the exercise ${at1280.exercise} at ${at1280.exercisePx} px`).toBe(true);
+  console.log(`the strip at 1280 × 720: the exercise ${at1280.exercise}, ${at1280.exercisePx} px`);
+  const rail = page.getByRole('navigation', { name: 'Tools' });
+  const keys = rail.getByRole('button', { name: 'Keys', exact: true });
+  const dialog = page.getByRole('dialog', { name: 'Keyboard shortcuts' });
+  /** The rail's buttons in order, the last one's gap to the rail's foot, and those not inside the rail or not hit at their centre. */
+  const railRead = () =>
+    page.locator('.tool-rail').evaluate((nav) => {
+      const box = nav.getBoundingClientRect();
+      const buttons = [...nav.querySelectorAll<HTMLElement>('button')];
+      const last = buttons[buttons.length - 1].getBoundingClientRect();
+      return {
+        last: buttons[buttons.length - 1].getAttribute('aria-label'),
+        foot: Math.round(box.bottom - parseFloat(getComputedStyle(nav).paddingBottom) - last.bottom),
+        unreachable: buttons
+          .filter((b) => {
+            const r = b.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+            return r.top < box.top || r.bottom > box.bottom || hit === null || !b.contains(hit);
+          })
+          .map((b) => b.getAttribute('aria-label')),
+      };
+    });
+  expect(await railRead()).toEqual({ last: 'Keys', foot: 0, unreachable: [] });
+  await expect(keys).toHaveAttribute('title', 'Keyboard shortcuts (?)');
+  // The rail's arrows reach it: End from the first button.
+  await rail.getByRole('button').first().focus();
+  await page.keyboard.press('End');
+  await expect(keys).toBeFocused();
+  // Enter opens the list; Esc closes it and the focus comes back to the button.
+  await page.keyboard.press('Enter');
+  await expect(dialog).toBeFocused(poll);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(keys).toBeFocused();
+  // A click opens it; `?` closes it, the focus back on the button as well.
+  await keys.click();
+  await expect(dialog).toBeVisible(poll);
+  await page.keyboard.press('?');
+  await expect(dialog).toHaveCount(0);
+  await expect(keys).toBeFocused();
+  // At every width: the 1600 desktop and the 1366 × 630 laptop, where the rail is shortest.
+  for (const [width, height] of [
+    [1600, 900],
+    [1366, 630],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    await expect.poll(railRead, poll).toEqual({ last: 'Keys', foot: 0, unreachable: [] });
+    expect((await read()).keysInStrip).toBe(false);
+  }
+  // `?` opens it from the page as before.
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press('?');
+  await expect(dialog).toBeVisible(poll);
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {
