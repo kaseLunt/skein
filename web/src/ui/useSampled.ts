@@ -10,6 +10,16 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 export const panelCost = { times: new Float32Array(4096), updates: 0 };
 
 /**
+ * Begin a run of panel updates (the probe's 16× playback): the counts reset now, so the run's figures hold its own updates
+ * only, none from before it nor from another run, and the buffer's room is the run's. The reader returned gives the run's
+ * timed updates, ms, and how many there were.
+ */
+export function panelRun(): () => { times: number[]; updates: number } {
+  panelCost.updates = 0;
+  return () => ({ times: Array.from(panelCost.times.subarray(0, Math.min(panelCost.updates, panelCost.times.length))), updates: panelCost.updates });
+}
+
+/**
  * A value read at most `hz` times a second (the rates are in `rates.ts`), re-rendering only when it
  * changes (compared with `same`): changing figures update at a limited rate so they do not jitter
  * (spec §9 rule 7), and the frame loop never touches React state. A change of `resampleOn` (a state

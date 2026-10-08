@@ -278,10 +278,11 @@ function input(msg: Extract<ToWorker, { type: 'input' }>): void {
 
 /**
  * The worker's own fetches, as its resource timing lists them (the `resources` query, the §8.2 probe's cold load: E15):
- * each one's URL, the bytes transferred for it, and its start on the clock the page shares, as `postFrame`'s `at` is.
+ * each one's URL, the bytes transferred for it and its body's encoded bytes (so a warm cache shows), and its start on the
+ * clock the page shares, as `postFrame`'s `at` is.
  */
 function resources(): WorkerResource[] {
-  return performance.getEntriesByType('resource').map((e) => ({ name: e.name, transferSize: (e as PerformanceResourceTiming).transferSize, startTime: performance.timeOrigin + e.startTime }));
+  return (performance.getEntriesByType('resource') as PerformanceResourceTiming[]).map((e) => ({ name: e.name, transferSize: e.transferSize, encodedBodySize: e.encodedBodySize, startTime: performance.timeOrigin + e.startTime }));
 }
 
 function query(msg: Extract<ToWorker, { type: 'query' }>): void {

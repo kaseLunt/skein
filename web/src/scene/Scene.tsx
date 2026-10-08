@@ -10,7 +10,7 @@ import { Boundary } from './Boundary';
 import { CameraRig } from './CameraRig';
 import { ClickTracker } from './clicks';
 import { ContextTerrain } from './ContextTerrain';
-import { loadContext } from './contextRing';
+import { loadContextTracked } from './contextRing';
 import { Footprint } from './Footprint';
 import { FrameDriver } from './frameCache';
 import { Links } from './Links';
@@ -74,7 +74,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
   const [clicks] = useState(() => new ClickTracker());
   // The context ring, fetched once the first frame is drawn (design §4.4 TR6: after the first frame), beside the tile the
   // worker read (its header's URL as the worker resolved it: Task 8 review M3). The store is watched only until then
-  // (pre-flight L8).
+  // (pre-flight L8). Where the load stands is recorded for the §8.2 probe's cold load (`contextLoad`).
   useEffect(() => {
     let live = true;
     let off = () => {};
@@ -82,7 +82,7 @@ export const Scene = memo(function Scene({ session }: { session: SessionInfo }) 
       off();
       requestAnimationFrame(() =>
         setTimeout(() =>
-          loadContext(session.terrain.url, session.terrain.header)
+          loadContextTracked(session.terrain.url, session.terrain.header)
             .then((c) => live && useStore.getState().setContext(c))
             .catch((e: unknown) => console.warn(`context terrain not loaded: ${e instanceof Error ? e.message : String(e)}`)),
         ),

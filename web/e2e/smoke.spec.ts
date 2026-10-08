@@ -4420,7 +4420,9 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   // M1.5d Task 8a adds the Go to in 3D, read at the inset centre, and back to the map: 43.7, 47.2 and 46.9 s over three
   // runs on one worker, the machine at about 60 % CPU from other sessions, so 47.2 s × 5.5 × 1.6 = 415 s. Task 8's fix
   // round adds the pressed bars and the tooltips read, and Go to the tile's highest post with a click there (review m-4,
-  // m-5, m-6): 48.4, 47.6 and 47.6 s over three runs on one worker at about 13 % CPU, so 48.4 s × 5.5 × 1.6 = 426 s.
+  // m-5, m-6): 48.4, 47.6 and 47.6 s over three runs on one worker at about 13 % CPU, so 48.4 s × 5.5 × 1.6 = 426 s. M1.5d
+  // Task 10's fix round adds the readout under a still pointer after the wheel and the Go to, and the dash over the zoom
+  // pair after a settle (review I-1, m-1): 44.8, 46.0 and 45.3 s over three runs on one worker, inside the 48.4 s kept.
   test.setTimeout(onCi(ciTimeout(48_400)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -4523,11 +4525,22 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     }, MARK.station);
     const at = (await found.jsonValue())!;
     await page.mouse.move(stage.x + at.x, stage.y + at.y);
+    return { x: stage.x + at.x, y: stage.y + at.y };
   };
   // Zoom about the ground station until a pixel is under 2 m: polled, since the scale bar follows a frame later.
-  await station();
+  const resting = await station();
   for (let i = 0; i < 8; i++) await page.mouse.wheel(0, -600);
   await expect.poll(async () => Number(await page.getByTestId('scale-bar').getAttribute('data-mpp'))).toBeLessThan(2);
+  // The wheel moved the camera under a still pointer: the readout followed the frames it drew, so it already reads what a
+  // move of the pointer to the same spot reads (Task 10 review I-1: the readout steps after every canvas frame).
+  await framesSettled(page);
+  const [afterWheel, moved] = await page.evaluate(([x, y]) => {
+    const el = document.querySelector('[data-testid="cursor-readout"]')!;
+    const before = el.textContent ?? '';
+    document.querySelector('[data-testid="stage"] canvas')!.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: x, clientY: y, pointerId: 1, isPrimary: true }));
+    return [before, el.textContent ?? ''];
+  }, [resting.x, resting.y]);
+  expect([afterWheel, /^11S QA \d{4} \d{4} · \d+ m MSL$/.test(afterWheel)]).toEqual([moved, true]);
   await station();
   await expect(readout).toHaveAttribute('data-grid', 'utm');
   await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
@@ -4596,6 +4609,16 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
   await expect.poll(async () => (await gridFigures(page)).length, FRAME_WAIT).toBeGreaterThan(0);
   await page.mouse.move(24, stage.y + 200); // over the tool rail: off the map
   await expect(readout).toHaveText('—');
+  // Onto the map, then onto the stage's own furniture, the pointer still inside the stage: a dash there too, since the move
+  // itself steps the readout, whatever it lands on (Task 10 review m-1).
+  const mapAt = await insetCentreOf(page);
+  await page.mouse.move(stage.x + mapAt.x, stage.y + mapAt.y);
+  await expect(readout).toHaveText(/^11S QA \d{4} \d{4} · \d+ m MSL$/);
+  // The canvas still, so no frame steps the readout but the move itself.
+  await framesSettled(page);
+  const zoomInBox = (await page.getByRole('button', { name: 'Zoom in' }).boundingBox())!;
+  await page.mouse.move(zoomInBox.x + zoomInBox.width / 2, zoomInBox.y + zoomInBox.height / 2);
+  await expect(readout).toHaveText('—');
   // A grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4). Go to keeps the zoom, here
   // under 2 m per px, where the 10 m square it names spans five pixels or more: at the fit a pixel spans more than the
   // square, and the readout at its centre could name a neighbor. The readout is read where a fly centers, the visible
@@ -4626,8 +4649,13 @@ test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a cl
     await page.mouse.move(stage.x + centre.x, stage.y + centre.y);
     return readout;
   };
+  // The pointer rests at the inset centre before the fly and stays there: the camera moving under a still pointer steps the
+  // readout with the frames it draws, so it names the square flown to with no move of the mouse (Task 10 review I-1). The
+  // search keeps the focus through the mouse's move.
+  await atCentre();
+  await expect(search).toBeFocused();
   await flyBy('Enter');
-  await expect(await atCentre()).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
+  await expect(readout).toHaveText(/^11S QA 2231 3450 · \d+ m MSL$/);
   // The query, the lens and the selection stay as they were, and nothing is marked on the map; the search's title offers
   // the forms it reads with no station number under View as (the Lenses constraint).
   await expect(search).toHaveValue('2231 3450');

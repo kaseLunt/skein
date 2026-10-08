@@ -7,16 +7,19 @@ import { buildTerrainGeometry } from './Terrain';
 import { LIFT_M, boundarySegments } from './boundaryLines';
 import { MAP_HEIGHT_M, MAP_MAX_TILT, TOP_DOWN, fitPose, frameStage, newPose, placeMap, stageCameras } from './cameraMath';
 import {
+  type ContextLoadState,
   type ContextTerrain,
   MAX_RING_VERTICES,
   SKIRT_M,
   boundaryGround,
   clampToRing,
+  contextLoad,
   contextNormals,
   contextProblem,
   footprintInto,
   groundHeight,
   loadContext,
+  loadContextTracked,
   ringClamp,
   ringGeometry,
   ringLattice,
@@ -417,5 +420,37 @@ describe('loading the ring (design §4.4 TR6: beside the tile, which never names
     expect(warn).not.toHaveBeenCalled();
     expect(await loadContext('http://x/tiles/valley/tile.json', TILE, server({ 'context.json': { ...header, cell_m: 30 }, 'context.u16': bytes }))).toBeNull();
     expect(warn).toHaveBeenCalledWith(expect.stringMatching(/^context terrain refused: cells of 30 m/));
+  });
+
+  test("where the load stands, for the probe's cold load: under way from the call until its last fetch lands, then landed, none or failed; a later load owns the record, so a stale one's end never writes it (Task 10 review m-4)", async () => {
+    const at = { state: 'idle' as ContextLoadState, seq: 0 };
+    // The heights held back until released: the load is under way, though resource timing would list nothing yet.
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const slow = server({ 'context.json': header, 'context.u16': bytes });
+    const pending = loadContextTracked('http://x/tiles/valley/tile.json', TILE, async (url) => (url.endsWith('.u16') ? (await held, slow(url)) : slow(url)), at);
+    expect(at.state).toBe('loading');
+    await Promise.resolve();
+    expect(at.state).toBe('loading');
+    release();
+    expect((await pending)?.heights.length).toBe(768 * 768);
+    expect(at.state).toBe('loaded');
+    // A tile with none, and a fetch that throws.
+    expect(await loadContextTracked('http://x/tiles/ridges/tile.json', TILE, server({}), at)).toBeNull();
+    expect(at.state).toBe('none');
+    await expect(loadContextTracked('http://x/tiles/valley/tile.json', TILE, async () => Promise.reject(new Error('offline')), at)).rejects.toThrow('offline');
+    expect(at.state).toBe('failed');
+    // A new session's load begun while an old one is under way: the old one's end leaves the new one's record alone.
+    let releaseOld = () => {};
+    const oldHeld = new Promise<void>((resolve) => (releaseOld = resolve));
+    const old = loadContextTracked('http://x/tiles/valley/tile.json', TILE, async (url) => (await oldHeld, slow(url)), at);
+    const fresh = loadContextTracked('http://x/tiles/ridges/tile.json', TILE, server({}), at);
+    expect(await fresh).toBeNull();
+    expect(at.state).toBe('none');
+    releaseOld();
+    await old;
+    expect(at.state).toBe('none');
+    // The app's own record starts idle, before any load.
+    expect(contextLoad.state).toBe('idle');
   });
 });

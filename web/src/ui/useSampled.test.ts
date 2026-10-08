@@ -1,7 +1,7 @@
 import { type ReconcilerRoot, createRoot } from '@react-three/fiber';
 import { act, createElement as h } from 'react';
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from 'vitest';
-import { panelCost, useSampled } from './useSampled';
+import { panelCost, panelRun, useSampled } from './useSampled';
 
 /*
  * What a rate-limited panel update costs, for the §8.2 probe (`panelCost`, design §7's "panel updates ≤ 2 ms"): from the
@@ -79,6 +79,18 @@ test("the wait between the sample and React's render, behind other work (a canva
   });
   expect([source.renders, panelCost.updates]).toEqual([2, 1]);
   expect([panelCost.times[0] >= RENDER_MS, panelCost.times[0] < OTHER_MS]).toEqual([true, true]);
+});
+
+test("a run's panel updates are its own: those before it are not counted, nor timed (Task 10 review m-3)", async () => {
+  source.value = 1;
+  await act(async () => void vi.advanceTimersByTime(100));
+  expect(panelCost.updates).toBe(1);
+  // The probe's playback begins: then one update.
+  const run = panelRun();
+  source.value = 2;
+  await act(async () => void vi.advanceTimersByTime(100));
+  const got = run();
+  expect([got.updates, got.times.length, got.times[0] >= RENDER_MS]).toEqual([1, 1, true]);
 });
 
 test('updates past the buffer are counted, not timed: the probe gives it room for a run (the labelCost pattern)', async () => {

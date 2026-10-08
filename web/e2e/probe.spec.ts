@@ -48,6 +48,10 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect([bytes.resources.page > 0, bytes.resources.worker >= 3]).toEqual([true, true]);
   expect([bytes.byKind.wasm > 0, bytes.byKind.scenario > 0, bytes.byKind.tile > 0, bytes.byKind.script > 0, bytes.imagery]).toEqual([true, true, true, true, 0]);
   expect(bytes.total).toBe(Object.values(bytes.byKind as Record<string, number>).reduce((a, b) => a + b, 0));
+  // The page itself counted; a cold cache, nothing from it; the probe's own chunk left out, and named; Test Ridges's ring
+  // load settled as none, so nothing waited for one (Task 10 review m-3 to m-5).
+  expect([bytes.byKind.document > 0, bytes.fromCache, bytes.ring]).toEqual([true, 0, 'none']);
+  expect(bytes.leftOut).toEqual([expect.stringMatching(/^ProbePanel-[\w-]+\.js$/)]);
   expect(r.definitions.transferredBytes).toBeTruthy();
   // 16× playback with design §7's view: the Tracks list open and a track's card, in Relief, drawn without the drape.
   expect(r.playback.card).toMatch(/^track:/);
@@ -57,7 +61,7 @@ test('the §8.2 probe runs in the page and shows its result, ready to copy', asy
   expect(r.playback.costs.longAnimationFrames.over).toBeGreaterThanOrEqual(0);
   expect(r.playback.costs.panelUpdateMs.n).toBeGreaterThan(0);
   expect(r.playback.costs.panelUpdates).toBeGreaterThanOrEqual(r.playback.costs.panelUpdateMs.n);
-  for (const d of ['card', 'longAnimationFrames', 'panelUpdateMs', 'playbackImagery', 'imageryAbsent', 'basemapFirst']) expect(r.definitions[d], d).toBeTruthy();
+  for (const d of ['card', 'longAnimationFrames', 'panelUpdateMs', 'playbackImagery', 'imageryAbsent', 'basemapFirst', 'interaction']) expect(r.definitions[d], d).toBeTruthy();
   // Test Ridges has no imagery: the Imagery figures are null, with the store's own words, and nothing waited for a drape.
   expect([r.playbackImagery, r.interaction.basemapFirst, r.imageryAbsent]).toEqual([null, null, 'This terrain has no imagery: the map stays on Relief']);
   // The light run takes no interactions: the basemap's five switches are the full run's.

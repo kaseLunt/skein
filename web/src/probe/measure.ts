@@ -2,8 +2,11 @@
  * The arithmetic of the §8.2 probe (spec §8.2), kept pure so it is tested without a browser: sample
  * summaries, layout shift by Core Web Vitals' session windows, a time to interactive from long
  * tasks, the dropped-frame share, the throttle check that tells a measured run from one the
- * browser slowed down, and the options a result records.
+ * browser slowed down, the options a result records, and the cold load's accounting: its entries on
+ * one clock, the ring and the network's rest it waits for, its bytes by kind and what came from the
+ * cache.
  */
+import type { ContextLoadState } from '../scene/contextRing';
 import { type WorkerOptions, workerOptions } from '../transport/workerOptions';
 
 /** How long the probe waits, each time, for the look-ahead to reach the run's end, ms, unless `?coverWait=<s>` says. */
@@ -318,33 +321,19 @@ export function coverWait(
   return null;
 }
 
-/** A long animation frame, ms: design §7's budget reads "none over 50 ms during 16× playback". */
-export const LONG_FRAME_MS = 50;
-
-/** One `long-animation-frame` entry, ms on the page's clock. */
-export interface Loaf {
-  startTime: number;
-  duration: number;
-}
+/*
+ * The long animation frames' window (`loafsDuring`, `LONG_FRAME_MS`) is defined beside the observer that gathers them
+ * (`observe.ts`, in the page's entry chunk from its first moments), and read from here as the rest of the arithmetic is:
+ * defined here, `observe.ts` would carry this whole file into the entry chunk.
+ */
+export { LONG_FRAME_MS, type Loaf, loafsDuring } from './observe';
 
 /**
- * The long animation frames of a window: of `entries`, those that began in [`from`, `to`), ms on the page's clock (one that
- * began before it is the window's start, not its own), how many lasted over `overMs` (50 ms itself is not over), and the
- * longest of them all; null with none.
+ * What a fetched resource is, by its file (`transferred`): the page itself (`document`, its navigation entry), scripts and
+ * stylesheets, the WASM, the tile's files, fonts, a scenario, anything else; `imagery` is kept apart from the cold load's
+ * kinds.
  */
-export function loafsDuring(entries: readonly Loaf[], from: number, to: number, overMs = LONG_FRAME_MS): { over: number; worstMs: number | null } {
-  let over = 0;
-  let worstMs: number | null = null;
-  for (const e of entries) {
-    if (!(e.startTime >= from && e.startTime < to)) continue;
-    if (e.duration > overMs) over++;
-    if (worstMs === null || e.duration > worstMs) worstMs = e.duration;
-  }
-  return { over, worstMs };
-}
-
-/** What a fetched resource is, by its file (`transferred`): `imagery` is kept apart from the cold load's kinds. */
-export type ResourceKind = 'script' | 'wasm' | 'tile' | 'font' | 'scenario' | 'other';
+export type ResourceKind = 'document' | 'script' | 'wasm' | 'tile' | 'font' | 'scenario' | 'other';
 
 /** The tile's own files besides its heights (`.u16`): its header, its roads and the context ring's header. */
 const TILE_FILES = new Set(['tile.json', 'roads.json', 'context.json']);
@@ -353,6 +342,8 @@ const TILE_FILES = new Set(['tile.json', 'roads.json', 'context.json']);
 function kindOf(url: string): ResourceKind | 'imagery' {
   const path = url.replace(/[?#].*$/, '');
   const file = path.slice(path.lastIndexOf('/') + 1);
+  // The page's own address, its directory or its HTML file.
+  if (file === '' || file.endsWith('.html')) return 'document';
   if (file.startsWith('imagery')) return 'imagery';
   if (/\.(js|css)$/.test(file)) return 'script';
   if (file.endsWith('.wasm')) return 'wasm';
@@ -378,6 +369,65 @@ export function transferred(entries: readonly { name: string; transferSize: numb
     else byKind[kind] = (byKind[kind] ?? 0) + e.transferSize;
   }
   return { total, byKind, imagery };
+}
+
+/**
+ * How many of `entries` came from the cache: a transfer of 0 for a body that has bytes. The cold load is measured from a
+ * cold cache (`perf.spec.ts`'s fresh page); a visit with any of these is a warm one, and its bytes are not the cold load's.
+ */
+export function fromCache(entries: readonly { transferSize: number; encodedBodySize: number }[]): number {
+  return entries.filter((e) => e.transferSize === 0 && e.encodedBodySize > 0).length;
+}
+
+/** One fetched resource as the cold load counts it: its URL, the bytes moved and the body's encoded bytes, and its start, ms on the epoch clock the page and the worker share. */
+export interface Fetched {
+  name: string;
+  transferSize: number;
+  encodedBodySize: number;
+  startTime: number;
+}
+
+/** The probe's own chunk, which a visit without `?probe` never fetches. */
+export const PROBE_CHUNK = /\/ProbePanel-[^/?#]*\.js(?:[?#]|$)/;
+
+/**
+ * The page's entries for the cold load: its navigation entry and its resource entries, as the page's resource timing gives
+ * them (start, ms on the page's clock), each moved onto the epoch clock (`timeOrigin` plus its start), as the worker's are;
+ * the probe's own chunk left out, and its file named in `leftOut`.
+ */
+export function pageFetches(entries: readonly Fetched[], timeOrigin: number): { kept: Fetched[]; leftOut: string[] } {
+  const kept: Fetched[] = [];
+  const leftOut: string[] = [];
+  for (const e of entries) {
+    const path = e.name.replace(/[?#].*$/, '');
+    if (PROBE_CHUNK.test(e.name)) leftOut.push(path.slice(path.lastIndexOf('/') + 1));
+    else kept.push({ name: e.name, transferSize: e.transferSize, encodedBodySize: e.encodedBodySize, startTime: timeOrigin + e.startTime });
+  }
+  return { kept, leftOut };
+}
+
+/**
+ * Whether the context ring still holds the cold load open (`contextLoad.state`, `scene/contextRing.ts`): its load not begun
+ * or under way (its fetches are invisible to resource timing until they complete), or landed (`loaded`) and not yet
+ * `built`; settled once built, or none, or failed.
+ */
+export function ringPending(state: ContextLoadState, built: boolean): boolean {
+  return state === 'idle' || state === 'loading' || (state === 'loaded' && !built);
+}
+
+/** The network rests once neither the page nor the worker has started a resource for this long, ms. */
+export const NETWORK_REST_MS = 2000;
+
+/**
+ * Whether the network has rested for the cold load (E15) at `nowEpoch`: the ring settled (`ringPending` false), and neither
+ * the `page` nor the `worker` has started a resource for `restMs`, every start on the epoch clock.
+ */
+export function networkRested(page: readonly { startTime: number }[], worker: readonly { startTime: number }[], ringPending: boolean, nowEpoch: number, restMs = NETWORK_REST_MS): boolean {
+  if (ringPending) return false;
+  let latest = Number.NEGATIVE_INFINITY;
+  for (const e of page) latest = Math.max(latest, e.startTime);
+  for (const e of worker) latest = Math.max(latest, e.startTime);
+  return nowEpoch - latest >= restMs;
 }
 
 /** A run is throttled when the page's frame interval at rest after it exceeds its own before it by more than this. */

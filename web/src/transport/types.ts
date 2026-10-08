@@ -328,11 +328,13 @@ export interface WorkerMemory {
 
 /**
  * One resource the worker fetched (the `resources` query): its URL, the bytes the visit transferred for it (0 from the
- * cache), and when it began, ms on the clock the page and the worker share (`performance.timeOrigin` plus its start).
+ * cache), its body's encoded bytes (more than 0 for one from the cache), and when it began, ms on the clock the page and the
+ * worker share (`performance.timeOrigin` plus its start).
  */
 export interface WorkerResource {
   name: string;
   transferSize: number;
+  encodedBodySize: number;
   startTime: number;
 }
 

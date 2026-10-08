@@ -4,6 +4,7 @@ import { expect, test } from 'vitest';
 import type { TerrainHeader } from '../transport/types';
 import { contrast, parseHex } from '../ui/contrast';
 import { LIFT_M } from './boundaryLines';
+import { MAP_HEIGHT_M, MAP_MAX_TILT, placeMap } from './cameraMath';
 import { heightAt } from './coords';
 import {
   GRID_CULL_MARGIN_M,
@@ -276,6 +277,85 @@ test('at the 100 m step a frame draws the segments in view, well under the step\
   // Moved a kilometre east: culled again and sent.
   showGrid(layers, 100, true, mapCamera(6115, 5115, 1.5), 800, 600);
   expect(data.version).toBeGreaterThan(version);
+  // Then a kilometre north alone, the box's east and west edges unchanged: culled again and sent, the new ground's segments
+  // drawn (Task 10 review m-2).
+  const east = data.version;
+  const north = mapCamera(6115, 6115, 1.5);
+  const n2 = showGrid(layers, 100, true, north, 800, 600);
+  const want2 = new Float32Array(fine.all.length);
+  expect([data.version > east, n2, cullGrid(fine.all, fine.layout, gridBoxInto(north, fine.low, fine.high, new Float64Array(4)), want2)]).toEqual([true, n2, n2]);
+  expect(Array.from(fine.lines.positions.subarray(0, n2 * 6)).every((v, i) => v === want2[i])).toBe(true);
+});
+
+/** A small deterministic generator for the views and the relief below. */
+function lcg(seed: number): () => number {
+  let s = seed;
+  return () => {
+    s = (s * 1103515245 + 12345) & 0x7fffffff;
+    return s / 0x7fffffff;
+  };
+}
+
+/** Whether the screen segment (ax, ay)–(bx, by), px, meets [−pad, w + pad] × [−pad, h + pad] (Liang–Barsky). */
+function meetsCanvas(ax: number, ay: number, bx: number, by: number, w: number, h: number, pad: number): boolean {
+  let [t0, t1] = [0, 1];
+  const clipEdge = (p: number, q: number) => {
+    if (p === 0) return q >= 0;
+    const t = q / p;
+    if (p < 0) {
+      if (t > t1) return false;
+      if (t > t0) t0 = t;
+    } else {
+      if (t < t0) return false;
+      if (t < t1) t1 = t;
+    }
+    return true;
+  };
+  const [dx, dy] = [bx - ax, by - ay];
+  return clipEdge(-dx, ax + pad) && clipEdge(dx, w + pad - ax) && clipEdge(-dy, ay + pad) && clipEdge(dy, h + pad - ay);
+}
+
+test("a step's levels are its lines' lowest and highest points over the ground, so a tilted, turned map over relief draws every segment it shows, at the tile's edges and corners too (Task 10 review m-2)", () => {
+  // 2.55 km of ridges several hundred metres high, as Valley of Fire's.
+  const N = 256;
+  const tile: TerrainHeader = { format: 'skein-terrain-v1', name: 'relief', cols: N, rows: N, cell_m: 10, height_scale_m: 0.25, height_offset_m: 400, heights: '' };
+  const rnd = lcg(12345);
+  const heights = Uint16Array.from({ length: N * N }, (_, i) => Math.round(1200 + 900 * Math.sin((i % N) / 17) * Math.cos(Math.floor(i / N) / 23) + 600 * Math.sin((i % N) + Math.floor(i / N)) / 3 + 200 * rnd()));
+  const lines = gridLines(tile, { epsg: 32611, origin_easting: 717_000, origin_northing: 4_029_000 }, 100);
+  const s = gridStepLines(tile, heights, lines);
+  // The levels: every draped point's, the ground's lowest and highest along the lines, each LIFT_M above it.
+  const all = gridSegments(tile, heights, lines);
+  const ys = Array.from({ length: all.length / 3 }, (_, k) => all[k * 3 + 1]);
+  expect([s.low, s.high]).toEqual([Math.min(...ys), Math.max(...ys)]);
+  expect(s.high - s.low).toBeGreaterThan(300);
+  // Random map views, tilted up to the map's limit and turned any way, over the tile, its edges and corners, and past them:
+  // every segment whose projection meets the canvas (padded by half the line and a pixel) is among those drawn.
+  const layers: GridLayers = { km: null, fine: s };
+  const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 100, 2 * MAP_HEIGHT_M);
+  const [p, q] = [new THREE.Vector3(), new THREE.Vector3()];
+  const misses: string[] = [];
+  let visible = 0;
+  for (let k = 0; k < 80; k++) {
+    const [w, h] = [Math.round(400 + rnd() * 1200), Math.round(300 + rnd() * 600)];
+    Object.assign(camera, { left: -w / 2, right: w / 2, top: h / 2, bottom: -h / 2 });
+    const mpp = 0.3 + rnd() * 1.2;
+    const pick = () => (rnd() < 0.4 ? (rnd() < 0.5 ? 0 : 2550) + (rnd() - 0.5) * 400 : rnd() * 2550);
+    const [e, n] = [pick(), pick()];
+    const polar = rnd() < 0.5 ? MAP_MAX_TILT : rnd() * MAP_MAX_TILT;
+    placeMap(camera, { target: [e, 400 + rnd() * 600, -n], distance: MAP_HEIGHT_M, polar, azimuth: rnd() * 2 * Math.PI }, mpp);
+    const drawn = showGrid(layers, 100, true, camera, w, h);
+    const kept = new Set<string>();
+    for (let i = 0; i < drawn; i++) kept.add(s.lines.positions.subarray(i * 6, i * 6 + 6).join(','));
+    for (let i = 0; i < all.length / 6; i++) {
+      p.set(all[i * 6], all[i * 6 + 1], all[i * 6 + 2]).project(camera);
+      q.set(all[i * 6 + 3], all[i * 6 + 4], all[i * 6 + 5]).project(camera);
+      if (!meetsCanvas(((p.x + 1) / 2) * w, ((1 - p.y) / 2) * h, ((q.x + 1) / 2) * w, ((1 - q.y) / 2) * h, w, h, 0.75 + 1)) continue;
+      visible++;
+      if (!kept.has(all.subarray(i * 6, i * 6 + 6).join(','))) misses.push(`view ${k} segment ${i}`);
+    }
+  }
+  expect(misses.slice(0, 5)).toEqual([]);
+  expect(visible).toBeGreaterThan(5000);
 });
 
 test("a new session lets the grid go: both steps out of the scene, their buffers and materials freed, built again for the new tile (Task 4 review m-3)", () => {

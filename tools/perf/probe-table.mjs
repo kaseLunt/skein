@@ -40,6 +40,14 @@ const pace = (p) =>
 const imagery = (r, figure, cell) => (figure === undefined ? '—' : figure === null ? `none: ${r.imageryAbsent ?? 'the drape did not land'}` : cell(figure));
 /** Long animation frames over 50 ms, and the longest; "not supported" where the browser reports none. */
 const loafs = (r, l) => (l === undefined ? '—' : l === null || !has(r, 'long-animation-frame') ? 'not supported' : `${l.over} over 50 ms; worst ${ms(l.worstMs)}`);
+/**
+ * A 16× playback's frame interval (p95 / worst), with what judges design §7's frame budget (p95 ≤ 16.7 ms) there: in a run
+ * not held to the display (`heldToDisplay` false: vsync and the frame-rate limit off), the interval is the frame's own
+ * cost, which the budget judges; held to the display it never falls below the refresh (16.8 ms at 60 Hz with nothing
+ * dropped), so the dropped-frame share judges it at 60 Hz, and the uncapped run at a faster refresh, never this interval.
+ */
+const frameCell = (r, p) =>
+  `${ms(p.frames.p95)} / ${ms(p.frames.max)} ${r.heldToDisplay === false ? "(the frame's own cost: design §7's p95 ≤ 16.7 ms judges it)" : '(held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise)'}`;
 /** Bytes as MB (10^6), truncated to two places, with the exact count. */
 const mb = (b) => (b === null || b === undefined ? '—' : `${t(b / 1e6)} MB (${b} B)`);
 
@@ -54,13 +62,10 @@ const rows = [
   ['Throttled (hidden, or slower at rest afterwards)', (r) => (r.throttle.throttled ? `yes: ${r.throttle.reasons.join('; ')}` : 'no')],
   ['16× playback from tick; the card open', (r) => `${get(r, 'playback.fromTick') ?? 3000}; ${get(r, 'playback.card') ?? '—'}`],
   ['Engine tick, WASM, 16× playback (mean / p95)', (r) => `${ms(get(r, 'playback.stepMs.mean'))} / ${ms(get(r, 'playback.stepMs.p95'))}`],
-  ['Frame interval, 16× playback, Relief (p95 / worst; design §7: p95 ≤ 16.7 ms)', (r) => `${ms(get(r, 'playback.frames.p95'))} / ${ms(get(r, 'playback.frames.max'))}`],
+  ['Frame interval, 16× playback, Relief (p95 / worst)', (r) => (r.playback ? frameCell(r, r.playback) : '—')],
+  ['Frame interval, 16× playback, Imagery (p95 / worst)', (r) => imagery(r, r.playbackImagery, (p) => frameCell(r, p))],
   [
-    'Frame interval, 16× playback, Imagery (p95 / worst; design §7: p95 ≤ 16.7 ms)',
-    (r) => imagery(r, r.playbackImagery, (p) => `${ms(p.frames.p95)} / ${ms(p.frames.max)}`),
-  ],
-  [
-    'Dropped frames, 16× playback, Relief; Imagery (share over 1.5 × at rest)',
+    "Dropped frames, 16× playback, Relief; Imagery (share over 1.5 × at rest; at 60 Hz, none dropped is every frame within design §7's 16.7 ms)",
     (r) =>
       r.heldToDisplay === false
         ? '— (not held to the display)'
@@ -113,7 +118,9 @@ const rows = [
       const b = get(r, 'load.transferredBytes');
       if (!b) return '—';
       const kinds = Object.entries(b.byKind).map(([k, v]) => `${k} ${v}`).join(', ');
-      return `${mb(b.total)}${b.rested ? '' : ' (the network had not rested)'}; ${kinds || 'none'}; imagery ${b.imagery}`;
+      // A warm cache is no cold load: said first, loudly (Task 10 review m-5).
+      const warm = b.fromCache > 0 ? `WARM CACHE, NOT THE COLD LOAD: ${b.fromCache} resources from the cache; ` : '';
+      return `${warm}${mb(b.total)}${b.rested ? '' : ' (the network had not rested)'}; ${kinds || 'none'}; imagery ${b.imagery}${b.leftOut?.length ? `; left out ${b.leftOut.join(', ')}` : ''}`;
     },
   ],
   [
