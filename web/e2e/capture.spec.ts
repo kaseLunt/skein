@@ -61,6 +61,24 @@ export async function openAt(page: Page, tick: number, width = 1600, height = 90
   await page.waitForTimeout(800);
 }
 
+type Clip = { x: number; y: number; width: number; height: number };
+
+/**
+ * The box `selector`'s element draws, as a screenshot's clip: a crop of the strip or the timeline follows the layout, never
+ * fixed figures, which the 20 px banners left cutting the strip through its words and the timeline in half (M1.5d Task 12a).
+ */
+async function clipOf(page: Page, selector: string): Promise<Clip> {
+  const box = await page.locator(selector).boundingBox();
+  expect(box, `${selector} on the page`).not.toBeNull();
+  return box!;
+}
+
+/** The smallest clip holding both. */
+function union(a: Clip, b: Clip): Clip {
+  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
+  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+}
+
 test('@capture the operator view', async ({ page }) => {
   test.setTimeout(180_000);
   mkdirSync(OUT, { recursive: true });
@@ -190,10 +208,11 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
 
   await openAt(page, 3100);
   await page.waitForTimeout(600);
-  const hud = { x: 0, y: 0, width: 1600, height: 44 };
+  // The status strip, below the top banner, and the timeline band, above the bottom one: each its own box.
+  const hud = await clipOf(page, '.status-strip');
   await page.screenshot({ path: join(OUT, 'valley-watch-3100-hud.png'), clip: hud });
   console.log(`3100: "${await page.getByTestId('custody').innerText()}", "${await page.getByTestId('fleet').innerText()}"`);
-  await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline.png'), clip: { x: 0, y: 844, width: 1600, height: 56 } });
+  await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline.png'), clip: await clipOf(page, '.timeline') });
   // Hover the last handoff before 3,100: its tooltip.
   const strip = (await page.getByTestId('event-strip').boundingBox())!;
   const handoff = await page.evaluate(() => {
@@ -206,7 +225,9 @@ test('@capture the HUD, the timeline and its marks, the keys, a notice and the l
     const at = strip.x + 8 + (handoff.tick / handoff.duration) * (strip.width - 16);
     await page.mouse.move(at, strip.y + strip.height / 2);
     await page.waitForTimeout(300);
-    await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline-tip.png'), clip: { x: 0, y: 800, width: 1600, height: 100 } });
+    // The timeline and the mark's tooltip, wherever it opens.
+    await expect(page.locator('.strip-tip')).toBeVisible();
+    await page.screenshot({ path: join(OUT, 'valley-watch-3100-timeline-tip.png'), clip: union(await clipOf(page, '.timeline'), await clipOf(page, '.strip-tip')) });
     // A click on the mark seeks to it: the thumb stands under the mark, magnified 3×.
     await page.mouse.click(at, strip.y + strip.height / 2);
     await page.mouse.move(800, 400);

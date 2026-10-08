@@ -128,7 +128,7 @@ interface Scene {
   structure?: { within: string; rules: string[] };
 }
 
-test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
+test('text contrast meets WCAG AA on the running app: the map, a jump notice, a selected drone and track, the Tracks, Drones and Areas lists, a refused grid reference and one to go to, Truth, the keys list, the replay chip, the laptop layout, the View-as drone and track cards, the Layers panel in Truth, Imagery with the grid on and the Layers panel open, the Orders panel, the red toast, the Alerts panel and the laptop card in its slot; muted text at 1472H’s 6:1 on its ground in each (ruling 7)', async ({ page }) => {
   // About 28.3 s here alone at its slowest of three (27.3–28.3 s, on a machine other sessions loaded) with its eighteen
   // scenes (M1.5b Task 4 added the Tracks list's, Task 5 the Drones and Areas lists', Task 12 the View-as track card's, the
   // final review's fix round the View-as drone card's; Task 6 opens the drone card's factors and checks its structure;
@@ -142,7 +142,9 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   // (M1.5d Task 5 fix round). Quiet, QoS fix on; for Task 11's re-time: the whole test 33.4–34.3 s in three runs, the
   // Imagery scene 2.44–2.48 s of it. M1.5d Task 6's fix round adds a refused grid reference's scene, on the Tracks list's
   // page: the whole test 51.4, 47.4 and 52.9 s over three runs loaded (a second browser of this checkout throughout, beside
-  // another worktree's), 52.9 s × 5.5 × 1.6 = 466 s, inside the 517 s kept.
+  // another worktree's), 52.9 s × 5.5 × 1.6 = 466 s, inside the 517 s kept. M1.5d Task 12a adds the live Go to row's scene
+  // on the same page, a fill and a hover: the whole test 34.9 s here with it (quiet, the QoS fix on; 35.1 s without it), inside
+  // the 517 s kept.
   test.setTimeout(517_000);
   await open(page);
   const panel = page.getByTestId('panel');
@@ -245,6 +247,27 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
       done: async () => {
         await page.getByTestId('list-search').press('Escape');
         await expect(page.getByTestId('list-search')).toHaveValue('');
+      },
+    },
+    {
+      // The live Go to row (M1.5d Task 12a; the readability audit's D7): a whole grid reference typed, the row a button, its
+      // words in the text ink, hovered, so on the raised ground a pointer gives it; on the list's page, no load of its own.
+      name: 'Tracks list: a grid reference to go to, hovered',
+      // It checked 5 when added, the list's head and count and the row's words: the floor is one under, as the refused row's
+      // is, and `mustRead` makes sure the button itself is read.
+      floor: 4,
+      within: '.list-slot',
+      reads: 'grid-goto',
+      show: async () => {
+        await page.getByTestId('list-search').fill('2231 3450');
+        const go = page.locator('button.grid-goto');
+        await expect(go).toHaveText('Go to 11S QA 2231 3450');
+        await go.hover();
+      },
+      done: async () => {
+        await page.getByTestId('list-search').press('Escape');
+        await expect(page.getByTestId('list-search')).toHaveValue('');
+        await page.mouse.move(800, 890);
       },
     },
     {
@@ -567,6 +590,12 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   ];
   const failures: string[] = [];
   let mutedChecked = 0;
+  /**
+   * Elements some scene must read, which no scene's `reads` names by a test id alone: the live Go to row shares `grid-goto`
+   * with the refused words (M1.5d Task 12a; the readability audit's D7, where no state read the button).
+   */
+  const mustRead = ['button.grid-goto'];
+  const readOnce = new Set<string>();
   for (const { name, show, floor, within, reads, done, structure } of scenes) {
     await show();
     // Then the paint that shows it: axe reads the page on screen.
@@ -574,16 +603,12 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
     const axe = new AxeBuilder({ page }).withRules(['color-contrast']);
     const r = await (within ? axe.include(within) : axe).analyze();
     const checked = r.passes.reduce((n, p) => n + p.nodes.length, 0);
-    if (reads) {
-      // Axe reports the element that holds the text: the region itself, or the words' own element in it (the notice
-      // line keys each notice's words, so the same words again are read again).
-      const targets = r.passes.flatMap((p) => p.nodes.map((n) => String(n.target[0])));
-      const read = await page.evaluate(
-        ({ targets, reads }) => targets.some((t) => (document.querySelector(t)?.closest(`[data-testid="${reads}"]`) ?? null) !== null),
-        { targets, reads },
-      );
-      expect(read, `${name}: ${reads} checked`).toBe(true);
-    }
+    // Axe reports the element that holds the text: the region itself, or the words' own element in it (the notice line keys
+    // each notice's words, so the same words again are read again).
+    const targets = r.passes.flatMap((p) => p.nodes.map((n) => String(n.target[0])));
+    const reached = (selector: string) => page.evaluate(({ targets, selector }) => targets.some((t) => (document.querySelector(t)?.closest(selector) ?? null) !== null), { targets, selector });
+    if (reads) expect(await reached(`[data-testid="${reads}"]`), `${name}: ${reads} checked`).toBe(true);
+    for (const selector of mustRead) if (await reached(selector)) readOnce.add(selector);
     const unread = r.incomplete.reduce((n, p) => n + p.nodes.length, 0);
     const muted = await mutedText(page, within);
     mutedChecked += muted.checked;
@@ -603,5 +628,6 @@ test('text contrast meets WCAG AA on the running app: the map, a jump notice, a 
   }
   // The muted check read words in the scenes (the strip's exercise, DTG, rate and chip are muted in every page scene).
   expect(mutedChecked).toBeGreaterThan(scenes.length);
+  expect(mustRead.filter((s) => !readOnce.has(s)), 'read in some scene').toEqual([]);
   expect(failures).toEqual([]);
 });

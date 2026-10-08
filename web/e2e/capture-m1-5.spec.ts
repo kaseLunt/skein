@@ -2,9 +2,10 @@ import { type Page, expect, test } from '@playwright/test';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FIT_INSET } from '../src/scene/cameraMath';
 import { MARK, TRACK_HELD } from '../src/scene/marks';
-import { LINK } from '../src/transport/frame';
-import { KEY, KEY_SPAN } from '../src/ui/labelKeys';
+import { LINK, LINK_STRIDE } from '../src/transport/frame';
+import { KEY, KEY_SPAN, TRACK_ORIGIN } from '../src/ui/labelKeys';
 import { FIGURE_MS } from '../src/ui/rates';
 import { holdNotices } from './notices';
 import { magnify } from './png';
@@ -23,6 +24,8 @@ interface Store {
   getState(): {
     session: object | null;
     curr: { tick: number; links: Float32Array } | null;
+    /** The log so far: here only a track going stale is read (`TrackStale`). */
+    events: { tick: number; kind: { TrackStale?: { track: { origin: number; seq: number }; number: number } } }[];
     seekTo: number | null;
     /** The display-only context ring, once loaded (design §4.4 TR6). */
     context: object | null;
@@ -54,7 +57,7 @@ type Win = {
   __skeinRender: { frames: number };
   __skeinMarks: { count: number; kind: Uint8Array; a: Float64Array; b: Float64Array; visible: Uint8Array; state: Uint8Array; x: Float32Array; y: Float32Array };
   __skeinStage: { left: number; top: number; right: number; bottom: number };
-  __skeinSceneStats: { trailSegments: number; footprintLoops: number; footprintClipped: number; imageryOn: number; gridSegments: number };
+  __skeinSceneStats: { trailSegments: number; drSegments: number; footprintLoops: number; footprintClipped: number; imageryOn: number; gridSegments: number };
 };
 
 /**
@@ -267,9 +270,11 @@ test('@capture b-trails-4x: Valley Watch played at 4× from T+04:50 to T+05:10, 
   await shot(page, 'b-trails-4x');
 });
 
-test('@capture b-footprint: the first custodian selected at T+05:10, zoomed 2× about it: its footprint outlined in the white over its faint fill, the ring fainter, no hue, at 1600 × 900', async ({ page }) => {
-  test.setTimeout(120_000);
-  await openAt(page, 1600, 900, 3100);
+/**
+ * The first custodian selected, centered in the visible stage (the card's Center on, F35), then zoomed 2× about it: its
+ * footprint outlined, nothing left out of the outline's buffer (L15: the release note records it at the captures), still.
+ */
+async function footprintClose(page: Page): Promise<void> {
   await selectCustodian(page);
   // Centered in the visible stage (the card's Center on, F35), the fly landed; then its symbol on the map, about which the
   // wheel zooms.
@@ -301,6 +306,12 @@ test('@capture b-footprint: the first custodian selected at T+05:10, zoomed 2× 
   const stats = await page.evaluate(() => (window as unknown as Win).__skeinSceneStats);
   expect(stats.footprintLoops).toBeGreaterThan(0);
   expect(stats.footprintClipped).toBe(0);
+}
+
+test('@capture b-footprint: the first custodian selected at T+05:10, zoomed 2× about it: its footprint outlined in the white over its faint fill, the ring fainter, no hue, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await footprintClose(page);
   await shot(page, 'b-footprint');
 });
 
@@ -576,9 +587,8 @@ test('@capture d-imagery-selected: Imagery at T+05:10, zoomed 3× about the firs
   await shot(page, 'd-imagery-selected');
 });
 
-test('@capture d-grid: Relief at T+05:10, the MGRS grid on, zoomed 2× about the visible stage centre: kilometer lines and their figures, at 1600 × 900', async ({ page }) => {
-  test.setTimeout(120_000);
-  await openAt(page, 1600, 900, 3100);
+/** The MGRS grid on, zoomed 2× about the visible stage centre: its kilometer lines drawn and their figures shown, still. */
+async function gridClose(page: Page): Promise<void> {
   await page.evaluate(() => {
     const s = (window as unknown as Win).__skeinStore.getState();
     if (!s.layers.grid) s.toggleLayer('grid');
@@ -593,7 +603,126 @@ test('@capture d-grid: Relief at T+05:10, the MGRS grid on, zoomed 2× about the
   );
   expect(figures.length).toBeGreaterThan(0);
   for (const f of figures) expect(f).toMatch(/^\d\d$/);
+}
+
+test('@capture d-grid: Relief at T+05:10, the MGRS grid on, zoomed 2× about the visible stage centre: kilometer lines and their figures, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await gridClose(page);
   await shot(page, 'd-grid');
+});
+
+// M1.5d Task 12a: the states M1.5d's design review found in no capture ("things the captures do not show"): the off-screen
+// chevron (design §4.4; L13), a stale track's dotted tail (L7, Q4), a footprint over Imagery (Q3) and the grid over it (Q9).
+// Each keeps the file's 120 s: the slowest of three runs beside a second browser (the QoS fix on), × 1.6, is 58.2, 75.7,
+// 62.2 and 53.1 s, in the order below.
+
+test('@capture d-offscreen-chevron: at T+05:10, of the drones in the west half of the visible stage the one farthest from the ground station selected, then the map zoomed 3× about the station: the drone out of sight, the off-screen chevron at the edge pointing at it, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  // In the stage's left half, so its card, at the right, leaves it in sight (a new selection out of sight is flown to once:
+  // R10); the farthest from the station, so a zoom about the station carries it off while the busy middle stays on screen.
+  const pick = await page.evaluate(
+    ({ drone, station, inset }) => {
+      const w = window as unknown as Win;
+      const [m, v] = [w.__skeinMarks, w.__skeinStage];
+      let s = 0;
+      while (s < m.count && m.kind[s] !== station) s++;
+      const mid = (v.left + v.right) / 2;
+      let best: { id: number; d: number } | null = null;
+      for (let i = 0; i < m.count; i++) {
+        if (m.kind[i] !== drone || !m.visible[i] || m.x[i] < v.left + inset.left || m.x[i] > mid || m.y[i] < v.top + inset.top || m.y[i] > v.bottom - inset.bottom) continue;
+        const d = Math.hypot(m.x[i] - m.x[s], m.y[i] - m.y[s]);
+        if (!best || d > best.d) best = { id: m.a[i], d };
+      }
+      return { id: best?.id ?? -1, station: { x: m.x[s], y: m.y[s] } };
+    },
+    { drone: MARK.drone, station: MARK.station, inset: FIT_INSET },
+  );
+  expect(pick.id, 'a drone in sight west of the middle').toBeGreaterThan(0);
+  const drone = pick.id;
+  await page.evaluate((id) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'drone', id }), drone);
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `drone:${drone}`);
+  await expect(page.getByTestId('reason')).toBeVisible();
+  await still(page);
+  await zoomAbout(page, pick.station, 3);
+  await expect(page.getByTestId('offscreen-chevron')).toBeVisible({ timeout: 20_000 });
+  // Out of sight, its mark outside the visible stage less its inset; the chevron's icon turned along the line from the
+  // inset's centre to it (`chevronAt`), so it points at the drone.
+  const sight = await page.evaluate(
+    ({ kind, drone, inset }) => {
+      const w = window as unknown as Win;
+      const [m, v] = [w.__skeinMarks, w.__skeinStage];
+      let i = 0;
+      while (i < m.count && !(m.kind[i] === kind && m.a[i] === drone)) i++;
+      const r = { left: v.left + inset.left, top: v.top + inset.top, right: v.right - inset.right, bottom: v.bottom - inset.bottom };
+      const icon = document.querySelector<SVGElement>('[data-testid="offscreen-chevron"] svg')?.style.transform ?? '';
+      return {
+        out: i < m.count && (m.x[i] < r.left || m.x[i] > r.right || m.y[i] < r.top || m.y[i] > r.bottom),
+        toward: Math.atan2(m.y[i] - (r.top + r.bottom) / 2, m.x[i] - (r.left + r.right) / 2),
+        turned: Number(/rotate\((-?[\d.]+)rad\)/.exec(icon)?.[1] ?? Number.NaN),
+      };
+    },
+    { kind: MARK.drone, drone, inset: FIT_INSET },
+  );
+  expect(sight.out, 'the selected drone out of sight').toBe(true);
+  expect(Math.abs(sight.turned - sight.toward), 'the chevron points at it').toBeLessThan(0.01);
+  await shot(page, 'd-offscreen-chevron');
+});
+
+test('@capture d-stale-tail: Valley Watch seed 1 at T+04:31 (tick 2,712), T010 held and stale since 2,701, zoomed 16× about it: STALE 0:11, the triangle, and its trail since its last measurement dotted, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 2712);
+  // The latest track to go stale by then, T010 at 2,701: the second of seed 1's two stale spells, both T010's, and the one
+  // a custodian holds through (custodians keep their tracks fresh). A custody link reaches it; its label names the state.
+  const t = await page.evaluate(
+    ({ link, stride }) => {
+      const s = (window as unknown as Win).__skeinStore.getState();
+      const stale = s.events.filter((e) => e.kind.TrackStale !== undefined).pop()!;
+      const { track, number } = stale.kind.TrackStale!;
+      const l = s.curr!.links;
+      let held = 0;
+      for (let i = 0; i + stride <= l.length; i += stride) if (l[i + link.origin] === track.origin && l[i + link.seq] === track.seq) held++;
+      return { ...track, number, tick: stale.tick, held };
+    },
+    { link: LINK, stride: LINK_STRIDE },
+  );
+  expect([t.number, t.tick, t.held > 0]).toEqual([10, 2701, true]);
+  const label = page.locator(`.label:not([hidden])[data-key="${KEY.track + t.origin * TRACK_ORIGIN + t.seq}"]`);
+  await expect(label).toHaveText('T010STALE 0:11');
+  // Zoomed close, so its 11 s since the measurement reach past its label.
+  const at = await page.waitForFunction(
+    ({ kind, t }) => {
+      const m = (window as unknown as Win).__skeinMarks;
+      for (let i = 0; i < m.count; i++) if (m.kind[i] === kind && m.a[i] === t.origin && m.b[i] === t.seq && m.visible[i]) return { x: m.x[i], y: m.y[i] };
+      return null;
+    },
+    { kind: MARK.track, t },
+    { timeout: 20_000 },
+  );
+  await zoomAbout(page, (await at.jsonValue())!, 16);
+  await expect(label).toHaveText('T010STALE 0:11');
+  // Its dotted tail drawn (the dead-reckoned segments, `sceneStats.ts`): seed 1's only stale track, so all of them are its.
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.drSegments)).toBeGreaterThan(0);
+  await shot(page, 'd-stale-tail');
+});
+
+test('@capture d-footprint-imagery: Imagery at T+05:10, the first custodian selected and zoomed 2× about it: its footprint over the drape, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await imagery(page);
+  await footprintClose(page);
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.imageryOn)).toBe(1);
+  await shot(page, 'd-footprint-imagery');
+});
+
+test('@capture d-grid-imagery: Imagery at T+05:10, the MGRS grid on, zoomed 2× about the visible stage centre: its lines and figures over the drape, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await imagery(page);
+  await gridClose(page);
+  expect(await page.evaluate(() => (window as unknown as Win).__skeinSceneStats.imageryOn)).toBe(1);
+  await shot(page, 'd-grid-imagery');
 });
 
 test('@capture d-five-seconds: Valley Watch seed 1 at T+01:00 and T+05:10, with the answers the screen gives (design §1 criterion 2; OD26)', async ({ page }) => {
