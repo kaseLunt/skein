@@ -4,13 +4,15 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { FIT_INSET } from '../src/scene/cameraMath';
 import { MARK, TRACK_HELD, TRACK_HIGH, TRACK_MARK } from '../src/scene/marks';
+import { COLORS } from '../src/scene/palette';
 import { trackCell } from '../src/scene/symbolGeometry';
 import { LINK, LINK_STRIDE } from '../src/transport/frame';
 import { CHEVRON_PX } from '../src/ui/furniture';
 import { KEY, KEY_SPAN, TRACK_ORIGIN } from '../src/ui/labelKeys';
 import { FIGURE_MS } from '../src/ui/rates';
+import { LANES, LANE_OF, THUMB_PX, laneBox, stripHeightPx, stripX } from '../src/ui/timelineMath';
 import { holdNotices } from './notices';
-import { magnify } from './png';
+import { decodePng, magnify } from './png';
 
 /*
  * M1.5a's, M1.5b's and M1.5c's screenshots (design §8), for the controller, the reviewers and M1.5d's design review
@@ -460,6 +462,31 @@ test('@capture c-alerts: the Alerts panel 30 s after a loss: the loss active, th
   await shot(page, 'c-alerts');
 });
 
+/**
+ * The Alerts panel in a custody world (Q13), beside `c-alerts`' patrol world: Cut Off seed 3 at tick 2200 (T+03:40), T005
+ * unheld since 1966, its entry open since its on-delay ran out at 2066 and active until T005 is held again at 2414. Of Cut
+ * Off seeds 1 to 6 (M1.5d Task 12c's scan of the log to each run's end) seeds 2, 3 and 4 open custody entries, each a
+ * track unheld; this one stays active longest, 35 s, where seed 2's two stay under 2 s each and seed 4's 5 s.
+ */
+const CUSTODY_ALERTS_SCENE = { query: 'scenario=/cut-off.json&seed=3', tick: 2200, key: 'custody:5:1966', track: 'T005' };
+
+test('@capture c-alerts-custody: the Alerts panel in a custody world, Cut Off seed 3 at tick 2200 (T+03:40): T005 unheld, its entry active and counted, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, CUSTODY_ALERTS_SCENE.tick, CUSTODY_ALERTS_SCENE.query);
+  await page.keyboard.press('n');
+  const panel = page.getByTestId('alerts-panel');
+  const row = panel.locator(`[data-testid="alert-row"][data-key="${CUSTODY_ALERTS_SCENE.key}"]`);
+  // The custody entry, active (holding, unacknowledged) at the attention level, under Active, and counted by the head.
+  await expect(row).toHaveAttribute('data-state', 'active', { timeout: 20_000 });
+  await expect(row).toHaveAttribute('data-level', 'attention');
+  await expect(panel.locator('[role="group"][aria-labelledby="alerts-active"]').locator(`[data-key="${CUSTODY_ALERTS_SCENE.key}"]`)).toHaveCount(1);
+  await expect(row).toContainText(CUSTODY_ALERTS_SCENE.track);
+  await expect(panel.getByTestId('alerts-count')).not.toHaveText('0');
+  await page.mouse.move(800, 450);
+  await still(page);
+  await shot(page, 'c-alerts-custody');
+});
+
 test('@capture c-lost-track: the same tick, zoomed 2× about the lost square and its label, at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, ALERTS_SCENE.tick, ALERTS_SCENE.query);
@@ -468,10 +495,11 @@ test('@capture c-lost-track: the same tick, zoomed 2× about the lost square and
   await shot(page, 'c-lost-track');
 });
 
-test('@capture c-orders: Valley Watch at T+05:10, a watch area and a high priority each at the station, the Orders panel open, at 1600 × 900', async ({ page }) => {
-  test.setTimeout(120_000);
-  await openAt(page, 1600, 900, 3100);
-  // Sent paused at T+05:10, then played until neither pends; landed again at T+05:10, a few ticks on, both applied.
+/**
+ * A watch area and a high priority sent paused at the tick shown, then played until neither pends, then paused: `c-orders`'
+ * two orders, and the marks `c-lanes` shows in its Orders lane.
+ */
+async function sendOrders(page: Page): Promise<void> {
   await page.evaluate(async () => {
     const s = (window as unknown as Win).__skeinStore.getState();
     const l = s.curr!.links;
@@ -486,6 +514,13 @@ test('@capture c-orders: Valley Watch at T+05:10, a watch area and a high priori
     s.play();
   });
   await expect.poll(() => page.evaluate(() => (window as unknown as Win).__skeinStore.getState().pending.length), { timeout: 20_000 }).toBe(0);
+}
+
+test('@capture c-orders: Valley Watch at T+05:10, a watch area and a high priority each at the station, the Orders panel open, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  // Sent paused at T+05:10, then played until neither pends; landed again at T+05:10, a few ticks on, both applied.
+  await sendOrders(page);
   await page.evaluate(async () => {
     const s = (window as unknown as Win).__skeinStore.getState();
     s.pause();
@@ -512,6 +547,33 @@ test('@capture c-layers: Valley Watch at T+05:10 in Truth, the Layers panel open
   await shot(page, 'c-layers');
 });
 
+test('@capture c-layers-truth: Valley Watch at T+05:10 in Truth, the Layers panel scrolled to its Truth group: the vehicles held and not in the picture, and the error lines, at 1600 × 900', async ({ page }) => {
+  test.setTimeout(120_000);
+  await openAt(page, 1600, 900, 3100);
+  await page.keyboard.press('2');
+  await page.keyboard.press('l');
+  const layers = page.getByTestId('layers-panel');
+  await expect(layers).toHaveAttribute('data-lens', 'truth');
+  // `c-layers` opens on the Basemap group, and the Truth group stands below the panel's fold (Q14): scrolled to it.
+  const truth = layers.locator('[data-group="truth"]');
+  const inSight = () =>
+    truth.evaluate((group) => {
+      const body = group.closest('.list-body')!.getBoundingClientRect();
+      return [...group.querySelectorAll('h3, .layer-row, .layer-foot')].map((el) => {
+        const r = el.getBoundingClientRect();
+        return r.top >= body.top - 0.5 && r.bottom <= body.bottom + 0.5;
+      });
+    });
+  expect(await inSight(), 'below the fold as the panel opens').toContain(false);
+  await truth.evaluate((group) => group.scrollIntoView({ block: 'start' }));
+  // Its head, its three rows and its foot all in the panel's body.
+  await expect(truth.locator('.layer-row')).toHaveCount(3);
+  expect(await inSight()).toEqual([true, true, true, true, true]);
+  await page.mouse.move(800, 450);
+  await still(page);
+  await shot(page, 'c-layers-truth');
+});
+
 test('@capture c-handover-4x: Valley Watch seed 3 at tick 3879, zoomed 4× about D11 handing T010 over (the NW badge), at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   // The handover-only state, rare under keep-station: seed 3 holds it at 3879 and 3883–3884 (M1.5b's honest limit).
@@ -532,10 +594,43 @@ test('@capture c-truth-ghosts: Valley Watch at T+05:10 in Truth, the untracked v
   await shot(page, 'c-truth-ghosts');
 });
 
-test('@capture c-lanes: Valley Watch at T+10:00, the timeline magnified 2×: the Tracks, Custody and Orders lanes', async ({ page }) => {
+test('@capture c-lanes: Valley Watch at T+10:00, a watch area and a high priority sent at T+05:10, the timeline magnified 2×: a mark in each of the Tracks, Custody and Orders lanes', async ({ page }) => {
   test.setTimeout(120_000);
-  await openAt(page, 1600, 900, 6000);
-  await expect(page.getByTestId('event-strip')).toHaveAttribute('data-lanes', '3');
+  // The orders first, as `c-orders` sends them (Q15), at T+05:10: their marks stand about halfway to the thumb and the head
+  // at T+10:00, under neither; then on to T+10:00.
+  await openAt(page, 1600, 900, 3100);
+  await sendOrders(page);
+  await page.evaluate(async () => {
+    const s = (window as unknown as Win).__skeinStore.getState();
+    s.pause();
+    await s.seek(6000);
+  });
+  await page.waitForFunction(() => (window as unknown as Win).__skeinStore.getState().landed === 6000, undefined, { timeout: 20_000 });
+  await still(page);
+  const strip = page.getByTestId('event-strip');
+  await expect(strip).toHaveAttribute('data-lanes', '3');
+  // A mark in each lane, read off the screen: its ink in the lane's band of the strip, and a column of it clear of the
+  // thumb's (`THUMB_PX` either side of T+10:00).
+  const at = (await strip.boundingBox())!;
+  const img = decodePng(await page.screenshot({ clip: at }));
+  const width = Math.round(at.width);
+  const thumbX = stripX(6000, 12_000, width, THUMB_PX);
+  const marked = Object.fromEntries(
+    ([['detection', COLORS.trackFresh], ['handoff', COLORS.friendly], ['input', COLORS.intent]] as const).map(([mark, ink]) => {
+      const band = laneBox(mark, 3, stripHeightPx(3));
+      const [r, g, b] = [1, 3, 5].map((i) => parseInt(ink.slice(i, i + 2), 16));
+      const columns = new Set<number>();
+      for (let y = Math.ceil(band.top); y < Math.floor(band.top + band.height); y++) {
+        for (let x = 0; x < img.width; x++) {
+          const o = (y * img.width + x) * 4;
+          if (Math.abs(img.data[o] - r) <= 2 && Math.abs(img.data[o + 1] - g) <= 2 && Math.abs(img.data[o + 2] - b) <= 2 && Math.abs(x - thumbX) > THUMB_PX) columns.add(x);
+        }
+      }
+      return [LANE_OF[mark], columns.size];
+    }),
+  );
+  expect(Object.keys(marked)).toEqual([...LANES]);
+  for (const lane of LANES) expect(marked[lane], `a visible mark in the ${lane} lane`).toBeGreaterThan(0);
   const box = (await page.locator('.timeline').boundingBox())!;
   const png = await page.screenshot({ clip: { x: box.x, y: box.y, width: box.width, height: box.height } });
   mkdirSync(OUT, { recursive: true });
