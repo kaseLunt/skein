@@ -3,6 +3,7 @@ import { LINE_PX } from '../scene/lineWidths';
 import { MAX_MARKS } from '../scene/marks';
 import {
   COVER_PRIORITY,
+  EVERY_SLOT,
   FAR_GAP_PX,
   FAR_SLOT,
   LABEL_GAP_PX,
@@ -461,6 +462,14 @@ describe('SlotMemory', () => {
     m.commit();
     expect([m.recall(1e10 + 5), m.recall(2e10 + 7)]).toEqual([-1, 1]);
   });
+
+  test("holds every place a label can take: Highway corridor offers 48 other anchors, so its places run to 8 × 49 − 1 = 391, past a byte's 127 (Task 12b review M3)", () => {
+    const m = new SlotMemory();
+    m.remember(9e10, 391);
+    m.remember(9e10 + 1, 128);
+    m.commit();
+    expect([m.recall(9e10), m.recall(9e10 + 1)]).toEqual([391, 128]);
+  });
 });
 
 test('labels stay inside the visible stage: one with no room there hides, one with room takes it (design §3.1)', () => {
@@ -553,5 +562,59 @@ describe("a label's other anchors (OD42 1: an area's points along its outline)",
     b.prev[i] = -1;
     solveLabels(b, 20, 20);
     expect([b.slot[i], b.anchor[i], b.ax[i], b.ay[i], ...b.ref.slice(i * 4, i * 4 + 4), placeOf(b, i)]).toEqual([-1, 0, 200, 200, 191, 191, 209, 209, -1]);
+  });
+
+  test("the place it held last frame is taken only while its anchor's mask still allows it: an edge turned upright no longer offers the far place above its point, whose leader would run along it; nor its own anchor a slot it refuses (Task 12b review M2)", () => {
+    const b = labelBuffers();
+    const i = label(b, 200, 200, 3);
+    others(b, i, [[400, 300, LEVEL]]);
+    // Its own anchor walled in: last frame it stood in the far place above the point.
+    for (const [x, y] of [
+      [240, 200],
+      [160, 200],
+      [200, 160],
+      [200, 240],
+      [270, 200],
+      [130, 200],
+      [200, 130],
+      [200, 270],
+    ]) {
+      obstacle(b, x, y, 12);
+    }
+    const above = SLOTS + FAR_SLOT + 2;
+    b.prev[i] = above;
+    solveLabels(b, 800, 600);
+    expect(placeOf(b, i)).toBe(above);
+    // The map turned past 45°: the point's edge runs upright now, and it allows right and left alone.
+    b.altMask[b.altStart[i]] = UPRIGHT;
+    b.prev[i] = above;
+    solveLabels(b, 800, 600);
+    expect([b.anchor[i], b.slot[i]]).toEqual([1, 0]);
+    // Its own anchor's slot, remembered, then refused by its layer (`ownMask`): not taken.
+    const free = labelBuffers();
+    const j = label(free, 200, 200, 3);
+    free.prev[j] = 3;
+    solveLabels(free, 800, 600);
+    expect(placeOf(free, j)).toBe(3);
+    free.ownMask[j] = EVERY_SLOT ^ (1 << 3);
+    free.prev[j] = 3;
+    solveLabels(free, 800, 600);
+    expect(placeOf(free, j)).toBe(0);
+  });
+
+  test("a place past a byte's reach is kept from frame to frame: by the 48th other anchor, place 391 (Task 12b review M3)", () => {
+    const b = labelBuffers();
+    const i = label(b, NaN, NaN, 3);
+    // 47 points off the stage, then one with only its far place below allowed.
+    others(b, i, [...Array.from({ length: 47 }, (): [number, number, number] => [NaN, NaN, LEVEL]), [400, 300, 1 << (FAR_SLOT + 3)]]);
+    solveLabels(b, 800, 600);
+    expect([placeOf(b, i), b.prev[i]]).toEqual([48 * SLOTS + FAR_SLOT + 3, 391]);
+    // Remembered, it is tried first next frame and kept.
+    const memory = new SlotMemory();
+    memory.remember(5, placeOf(b, i));
+    memory.commit();
+    b.prev[i] = memory.recall(5);
+    solveLabels(b, 800, 600);
+    expect([b.anchor[i], b.slot[i], b.prev[i]]).toEqual([48, FAR_SLOT + 3, 391]);
   });
 });

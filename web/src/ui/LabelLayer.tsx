@@ -19,7 +19,8 @@ import { droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
-import { FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, SlotMemory, labelBuffers, leaderInto, placeOf, solveLabels } from './labelSolver';
+import { boxInside, evenOdd, standsIn } from './areaPlaces';
+import { EVERY_SLOT, FAR_SLOT, type LabelBuffers, MAX_ALTS, MAX_CHROME, MAX_LABEL_ALTS, MAX_LABELS, MAX_OBSTACLES, SLOTS, SlotMemory, labelBuffers, leaderInto, placeOf, slotCorner, solveLabels } from './labelSolver';
 import {
   BADGE_BUCKET_PX,
   BADGE_MIN,
@@ -131,9 +132,16 @@ export interface LabelState {
   /** The area anchors the labels below were made from: made again only when the stage publishes new ones. */
   areaSource: AreaAnchor[] | null;
   areas: AreaLabel[];
-  /** Scratch for an area's outline on screen (`addAreaLabels`): its corners, (x, y px, 1 in front of the camera) each. */
-  areaCorner: Float64Array;
-  /** Scratch: its points along the outline, (x, y px, NaN off the stage; the slots inside the outline; those outside) each. */
+  /**
+   * Every area's outline on screen this frame (`addAreaLabels`): its corners, (x, y px, 1 in front of the camera) each, area
+   * `k`'s from corner `outlineStart[k]` to `outlineStart[k + 1]`; whether all of them stand in front (`outlineShown`), and
+   * their bounding box (x0, y0, x1, y1). Sized when the stage publishes new areas.
+   */
+  outline: Float64Array;
+  outlineStart: Int32Array;
+  outlineShown: Uint8Array;
+  outlineBox: Float64Array;
+  /** Scratch: an area's points along its outline, (x, y px, NaN off the stage; its edge's side inside the outline; the side outside) each. */
   areaAlt: Float64Array;
   /** The stage chrome's boxes, px from the stage's top-left, (x0, y0, x1, y1) each. */
   chrome: Float32Array;
@@ -177,7 +185,10 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
     areas: [],
-    areaCorner: new Float64Array(MAX_AREA_CORNERS * 3),
+    outline: new Float64Array(0),
+    outlineStart: new Int32Array(1),
+    outlineShown: new Uint8Array(0),
+    outlineBox: new Float64Array(0),
     areaAlt: new Float64Array((MAX_LABEL_ALTS >> 1) * 4),
     chrome: new Float32Array(MAX_CHROME * 4),
     chromeCount: 0,
@@ -210,7 +221,8 @@ function addObstacle(b: LabelBuffers, x: number, y: number, cell: number, select
  * its own symbol obstacle `own`; a `dim` label (the selection does not relate to it) places at
  * `DIMMED_PENALTY` less. With the buffers full it takes the place of the lowest-priority label if it
  * outranks it; a label left out that counts as a hidden alert (`countsHidden`), dimmed or not, is counted in `dropped`.
- * Returns its index, −1 when left out; it offers no other anchor until its caller adds some (`addAreaLabels`).
+ * Returns its index, −1 when left out; its own anchor allows every slot, and it offers no other anchor, until its caller
+ * says otherwise (`addAreaLabels`).
  */
 function add(
   st: LabelState,
@@ -256,6 +268,7 @@ function add(
   b.priority[i] = placed;
   b.own[i] = own;
   b.prev[i] = st.memory.recall(key);
+  b.ownMask[i] = EVERY_SLOT;
   b.altCount[i] = 0;
   return i;
 }
@@ -492,19 +505,6 @@ export const SIDE_BELOW = (1 << 3) | (1 << 7);
 export const SIDE_RIGHT = (1 << 0) | (1 << 4);
 export const SIDE_LEFT = (1 << 1) | (1 << 5);
 
-/** Whether (x, y), px, lies inside the first `count` corners of `xy` (x, y px, then a third value, each), by the even–odd rule. */
-function insideCorners(xy: Float64Array, count: number, x: number, y: number): boolean {
-  let inside = false;
-  for (let i = 0, j = count - 1; i < count; j = i++) {
-    const xi = xy[i * 3];
-    const yi = xy[i * 3 + 1];
-    const xj = xy[j * 3];
-    const yj = xy[j * 3 + 1];
-    if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) inside = !inside;
-  }
-  return inside;
-}
-
 /** Whether area `a`, the `j`th, ranks before area `b`, the `k`th: more drones inside, then P1 above P2, then the stage's order (OD42 1). */
 function areaBefore(a: AreaLabel, j: number, b: AreaLabel, k: number): boolean {
   return a.inside !== b.inside ? a.inside > b.inside : a.weight !== b.weight ? a.weight > b.weight : j < k;
@@ -521,26 +521,60 @@ export function areaPriority(rank: number, count: number): number {
   return PRIORITY.area - rank / 2 ** Math.ceil(Math.log2(2 * Math.max(1, count)));
 }
 
-/** No fleet: the drones inside each area count none, and the areas keep the stage's order. */
-const NO_FLEET = { fleet: new Float32Array(0), fleetCount: 0 };
+/** Scratch: a slot's top-left corner (`slotCorner`). */
+const slotAt = new Float64Array(2);
+
+/**
+ * Whether the box (x0, y0)–(x1, y1) of area `k`'s label, standing by its point (px, py), stands in a neighbour (`standsIn`):
+ * another area's outline, wholly in front of the camera, holds the box's centre or a corner but not the point.
+ */
+function inNeighbour(st: LabelState, k: number, x0: number, y0: number, x1: number, y1: number, px: number, py: number): boolean {
+  const box = st.outlineBox;
+  for (let j = 0; j < st.areas.length; j++) {
+    const o = j * 4;
+    if (j === k || st.outlineShown[j] === 0 || x1 <= box[o] || x0 >= box[o + 2] || y1 <= box[o + 1] || y0 >= box[o + 3]) continue;
+    const from = st.outlineStart[j];
+    if (standsIn(st.outline, from, st.outlineStart[j + 1] - from, x0, y0, x1, y1, px, py)) return true;
+  }
+  return false;
+}
+
+/**
+ * Of the slots in `mask` about the point (px, py), those label `i` of area `k` may take (Task 12b review I1): none whose box
+ * stands in a neighbour (`inNeighbour`), and with `inside`, none whose box does not lie wholly inside its own outline
+ * (`boxInside`), which then must stand wholly in front of the camera. 0 for a NaN point. Allocates nothing.
+ */
+function allowedSlots(st: LabelState, k: number, i: number, px: number, py: number, mask: number, inside: boolean): number {
+  if (Number.isNaN(px) || Number.isNaN(py)) return 0;
+  const w = st.b.w[i];
+  const h = st.b.h[i];
+  const from = st.outlineStart[k];
+  const count = st.outlineStart[k + 1] - from;
+  let allowed = 0;
+  for (let s = 0; s < SLOTS; s++) {
+    if ((mask & (1 << s)) === 0) continue;
+    slotCorner(px, py, px, py, px, py, w, h, s, slotAt);
+    const x0 = slotAt[0];
+    const y0 = slotAt[1];
+    if (inside && (st.outlineShown[k] === 0 || !boxInside(st.outline, from, count, x0, y0, x0 + w, y0 + h))) continue;
+    if (inNeighbour(st, k, x0, y0, x0 + w, y0 + h, px, py)) continue;
+    allowed |= 1 << s;
+  }
+  return allowed;
+}
 
 /**
  * Add the labels of the mission areas the stage draws (`anchors`, published by `Areas`), each at its area's vertex mean as
  * `camera` sees it now, and, where that has no room, at the points along its own outline (`alongOutline`; OD42 1), just
- * inside it where it can be and else just outside (`SIDE_ABOVE` to `SIDE_LEFT`), a leader across to the outline from a far
- * place. Ranked among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each,
- * then P1 above P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label.
- * Their texts are made when the stage publishes a new list, which it does only when the areas drawn change, so nothing is
- * made per frame; the rank and the points on screen are read each frame, allocating nothing.
+ * inside it where its whole box fits inside and else just outside (`SIDE_ABOVE` to `SIDE_LEFT`), a leader across to the
+ * outline from a far place. No place, the vertex mean's included, stands in a neighbour: a box whose centre or corner lies
+ * inside another area that does not also hold the label's own point is refused (`allowedSlots`; Task 12b review I1). Ranked
+ * among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each, then P1 above
+ * P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label. Their texts are
+ * made when the stage publishes a new list, which it does only when the areas drawn change, so nothing is made per frame;
+ * the rank, the outlines and the points on screen are read each frame, allocating nothing.
  */
-export function addAreaLabels(
-  st: LabelState,
-  anchors: AreaAnchor[],
-  camera: THREE.Camera,
-  width: number,
-  height: number,
-  fleet: { fleet: Float32Array; fleetCount: number } = NO_FLEET,
-): void {
+export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number, fleet: { fleet: Float32Array; fleetCount: number }): void {
   if (anchors !== st.areaSource) {
     st.areaSource = anchors;
     st.areas = anchors.map((a) => ({
@@ -555,11 +589,44 @@ export function addAreaLabels(
       along: a.along,
       inside: 0,
     }));
+    st.outlineStart = new Int32Array(anchors.length + 1);
+    for (let k = 0; k < anchors.length; k++) st.outlineStart[k + 1] = st.outlineStart[k] + Math.min(anchors[k].corners.length / 3, MAX_AREA_CORNERS);
+    st.outline = new Float64Array(st.outlineStart[anchors.length] * 3);
+    st.outlineShown = new Uint8Array(anchors.length);
+    st.outlineBox = new Float64Array(anchors.length * 4);
   }
   const count = st.areas.length;
   for (let k = 0; k < count; k++) st.areas[k].inside = dronesInside(st.areas[k].polygon, fleet.fleet, fleet.fleetCount);
+  // Every outline's corners on the stage, px, each with whether it stands in front of the camera, and the box round them.
+  const corner = st.outline;
+  for (let k = 0; k < count; k++) {
+    const area = st.areas[k];
+    const from = st.outlineStart[k];
+    const corners = st.outlineStart[k + 1] - from;
+    let front = corners >= 3;
+    let x0 = Infinity;
+    let y0 = Infinity;
+    let x1 = -Infinity;
+    let y1 = -Infinity;
+    for (let q = 0; q < corners; q++) {
+      const c = st.v.set(area.corners[q * 3], area.corners[q * 3 + 1], area.corners[q * 3 + 2]).project(camera);
+      const o = (from + q) * 3;
+      corner[o] = ((c.x + 1) / 2) * width;
+      corner[o + 1] = ((1 - c.y) / 2) * height;
+      corner[o + 2] = Math.abs(c.z) <= 1 ? 1 : 0;
+      front &&= corner[o + 2] === 1;
+      x0 = Math.min(x0, corner[o]);
+      y0 = Math.min(y0, corner[o + 1]);
+      x1 = Math.max(x1, corner[o]);
+      y1 = Math.max(y1, corner[o + 1]);
+    }
+    st.outlineShown[k] = front ? 1 : 0;
+    st.outlineBox[k * 4] = x0;
+    st.outlineBox[k * 4 + 1] = y0;
+    st.outlineBox[k * 4 + 2] = x1;
+    st.outlineBox[k * 4 + 3] = y1;
+  }
   const b = st.b;
-  const corner = st.areaCorner;
   const alt = st.areaAlt;
   for (let k = 0; k < count; k++) {
     const area = st.areas[k];
@@ -570,14 +637,8 @@ export function addAreaLabels(
     const shown = Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 && Math.abs(v.z) <= 1;
     const x = shown ? ((v.x + 1) / 2) * width : NaN;
     const y = shown ? ((1 - v.y) / 2) * height : NaN;
-    // Its outline's corners on the stage, px, and whether each is in front of the camera.
-    const corners = Math.min(area.corners.length / 3, MAX_AREA_CORNERS);
-    for (let q = 0; q < corners; q++) {
-      const c = st.v.set(area.corners[q * 3], area.corners[q * 3 + 1], area.corners[q * 3 + 2]).project(camera);
-      corner[q * 3] = ((c.x + 1) / 2) * width;
-      corner[q * 3 + 1] = ((1 - c.y) / 2) * height;
-      corner[q * 3 + 2] = Math.abs(c.z) <= 1 ? 1 : 0;
-    }
+    const first = st.outlineStart[k];
+    const corners = st.outlineStart[k + 1] - first;
     // The points along it, each on the stage or NaN, so each keeps its place in the list (the label's remembered anchor);
     // each with the side of its edge that lies inside the outline and the side outside.
     const points = Math.min(area.along.length / 4, MAX_LABEL_ALTS >> 1);
@@ -585,34 +646,40 @@ export function addAreaLabels(
     for (let t = 0; t < points; t++) {
       const o = t * 4;
       const edge = area.along[o + 3];
-      const from = edge * 3;
-      const to = ((edge + 1) % corners) * 3;
+      const from = (first + edge) * 3;
+      const to = (first + ((edge + 1) % corners)) * 3;
       const p = st.v.set(area.along[o], area.along[o + 1], area.along[o + 2]).project(camera);
       const ok = Math.abs(p.x) <= 1 && Math.abs(p.y) <= 1 && Math.abs(p.z) <= 1 && edge < corners && corner[from + 2] === 1 && corner[to + 2] === 1;
       const px = ok ? ((p.x + 1) / 2) * width : NaN;
       const py = ok ? ((1 - p.y) / 2) * height : NaN;
-      // Level when its edge runs more across the stage than up it: then above and below, else right and left; inside first.
+      // Level when its edge runs more across the stage than up it: then above and below, else right and left. Which side
+      // of the edge is inside, read a pixel off it there; whether a place there counts as inside is the box's (below).
       const level = Math.abs(corner[to] - corner[from]) >= Math.abs(corner[to + 1] - corner[from + 1]);
-      const firstInside = level ? insideCorners(corner, corners, px, py - 1) : insideCorners(corner, corners, px + 1, py);
-      alt[t * 4] = px;
-      alt[t * 4 + 1] = py;
-      alt[t * 4 + 2] = level ? (firstInside ? SIDE_ABOVE : SIDE_BELOW) : firstInside ? SIDE_RIGHT : SIDE_LEFT;
-      alt[t * 4 + 3] = level ? (firstInside ? SIDE_BELOW : SIDE_ABOVE) : firstInside ? SIDE_LEFT : SIDE_RIGHT;
+      const firstInside = level ? evenOdd(corner, first, corners, px, py - 1) : evenOdd(corner, first, corners, px + 1, py);
+      alt[o] = px;
+      alt[o + 1] = py;
+      alt[o + 2] = level ? (firstInside ? SIDE_ABOVE : SIDE_BELOW) : firstInside ? SIDE_RIGHT : SIDE_LEFT;
+      alt[o + 3] = level ? (firstInside ? SIDE_BELOW : SIDE_ABOVE) : firstInside ? SIDE_LEFT : SIDE_RIGHT;
       if (ok) usable++;
     }
     if (!shown && usable === 0) continue;
     const i = add(st, KEY.area + k, area.label, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
     if (i < 0) continue;
+    // The vertex mean's slots, none in a neighbour.
+    b.ownMask[i] = allowedSlots(st, k, i, x, y, EVERY_SLOT, false);
     // Every point's inside, in order, then every point's outside: the solver tries each anchor's near slots in turn, then their
-    // far slots, so the label stands just inside its outline wherever it can, and just outside only where it cannot.
+    // far slots, so the label stands wholly inside its outline wherever it can, and just outside only where it cannot. A
+    // place whose box would straddle the outline counts as neither, and none stands in a neighbour.
     const offered = Math.min(points, (MAX_ALTS - b.alts) >> 1);
     b.altStart[i] = b.alts;
     b.altCount[i] = 2 * offered;
     for (let side = 0; side < 2; side++) {
       for (let t = 0; t < offered; t++) {
-        b.altX[b.alts] = alt[t * 4];
-        b.altY[b.alts] = alt[t * 4 + 1];
-        b.altMask[b.alts] = alt[t * 4 + 2 + side];
+        const px = alt[t * 4];
+        const py = alt[t * 4 + 1];
+        b.altX[b.alts] = px;
+        b.altY[b.alts] = py;
+        b.altMask[b.alts] = allowedSlots(st, k, i, px, py, alt[t * 4 + 2 + side], side === 0);
         b.alts++;
       }
     }

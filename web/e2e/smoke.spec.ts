@@ -13,8 +13,9 @@ import type { SimEvent, TerrainHeader } from '../src/transport/types';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
+import { STRICT_PX } from '../src/ui/areaPlaces';
 import { GRID_NORTHING, KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
-import { LABEL_GAP_PX } from '../src/ui/labelSolver';
+import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { gridText, utmFrameOf } from '../src/ui/mgrs';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
@@ -4702,6 +4703,127 @@ test("where the swarm works is named: at Valley Watch seed 1's T+01:00 and T+05:
     await framesSettled(page);
   }
   expect(missing).toEqual({ 600: [], 3100: [] });
+});
+
+test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
+  // Eight loads and seeks: 60 s on one worker, then 134.6 and 98.2 s with the machine at about 93 % CPU from other
+  // sessions and this checkout's unit tests, so 134.7 s × 5.5 × 1.6 = 1,186 s. Tagged @heavy: the untagged shards have
+  // no room for eight Valley Watch loads.
+  test.setTimeout(onCi(ciTimeout(134_700)));
+  const found: Record<string, string[]> = {};
+  for (const [width, height] of [
+    [1280, 720],
+    [1366, 768],
+    [1600, 900],
+    [1920, 1080],
+  ] as const) {
+    for (const tick of [600, 3100]) {
+      // A fresh load and one seek: the slot memory carries no place from another scene.
+      await page.setViewportSize({ width, height });
+      await page.goto('/?seed=1&lookahead=0');
+      await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+      await page.evaluate(async (t) => {
+        const s = window.__skeinStore.getState();
+        s.pause();
+        await s.seek(t);
+      }, tick);
+      await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
+      await framesSettled(page);
+      // The label boxes as shown and the area outlines as the camera projects them, both px from the canvas's top-left. A
+      // label stands by the point (the vertex mean, or a point along the outline) it lies `NEAR_GAP_PX` or `FAR_GAP_PX` off,
+      // centred across; inside means inside by the even–odd rule and more than `STRICT_PX` from every side.
+      const read = await page.evaluate(
+        ({ start, span, gaps, strict }) => {
+          type Areas = { anchors: { text: string; e: number; n: number; u: number; corners: Float32Array; along: Float32Array }[] };
+          type Cam = { projectionMatrix: { elements: number[] }; matrixWorldInverse: { elements: number[] } };
+          const anchors = (window as unknown as { __skeinAreas: Areas }).__skeinAreas.anchors;
+          const camera = (window as unknown as { __skeinView: { camera: Cam } }).__skeinView.camera;
+          const canvas = document.querySelector('[data-testid="stage"] canvas')!.getBoundingClientRect();
+          const host = document.querySelector('[data-testid="labels"]')!.getBoundingClientRect();
+          const [p, v] = [camera.projectionMatrix.elements, camera.matrixWorldInverse.elements];
+          /** (x, y, z), three.js axes, on the canvas, px; null behind the camera or past its far plane. */
+          const project = (x: number, y: number, z: number): [number, number] | null => {
+            const q = [0, 1, 2, 3].map((r) => v[r] * x + v[4 + r] * y + v[8 + r] * z + v[12 + r]);
+            const c = [0, 1, 2, 3].map((r) => p[r] * q[0] + p[4 + r] * q[1] + p[8 + r] * q[2] + p[12 + r] * q[3]);
+            if (c[3] <= 0 || Math.abs(c[2] / c[3]) > 1) return null;
+            return [((c[0] / c[3] + 1) / 2) * canvas.width, ((1 - c[1] / c[3]) / 2) * canvas.height];
+          };
+          const outlines = anchors.map((a) => {
+            const pts: [number, number][] = [];
+            for (let q = 0; q < a.corners.length; q += 3) {
+              const s = project(a.corners[q], a.corners[q + 1], a.corners[q + 2]);
+              if (s) pts.push(s);
+            }
+            return pts.length === a.corners.length / 3 ? pts : null;
+          });
+          const within = (poly: [number, number][], x: number, y: number) => {
+            let odd = false;
+            for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+              const [xi, yi] = poly[i];
+              const [xj, yj] = poly[j];
+              if (yi > y !== yj > y && x < xi + ((y - yi) * (xj - xi)) / (yj - yi)) odd = !odd;
+              const [dx, dy] = [xj - xi, yj - yi];
+              const t = Math.max(0, Math.min(1, ((x - xi) * dx + (y - yi) * dy) / (dx * dx + dy * dy || 1)));
+              if (Math.hypot(x - xi - t * dx, y - yi - t * dy) <= strict) return false;
+            }
+            return odd;
+          };
+          const problems: string[] = [];
+          const seen: string[] = [];
+          for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+            const k = Number(el.dataset.key) - start;
+            if (k < 0 || k >= span) continue;
+            const a = anchors[k];
+            const r = el.getBoundingClientRect();
+            const [x0, y0, x1, y1] = [r.left - canvas.left, r.top - canvas.top, r.right - canvas.left, r.bottom - canvas.top];
+            const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
+            const at = `"${el.textContent}" at (${Math.round(x0)}, ${Math.round(y0)})–(${Math.round(x1)}, ${Math.round(y1)})`;
+            seen.push(at);
+            if (a?.text !== el.textContent) {
+              problems.push(`${at}: not area ${k}'s label ("${a?.text}")`);
+              continue;
+            }
+            // Its points: the vertex mean, then every point along the outline.
+            const points: [number, number][] = [];
+            const mean = project(a.e, a.u, -a.n);
+            if (mean) points.push(mean);
+            for (let t = 0; t < a.along.length; t += 4) {
+              const s = project(a.along[t], a.along[t + 1], a.along[t + 2]);
+              if (s) points.push(s);
+            }
+            const near = (u: number, w: number) => Math.abs(u - w) <= 1;
+            const own = points.filter(([px, py]) =>
+              gaps.some((g) => (near(cy, py) && (near(x0, px + g) || near(x1, px - g))) || (near(cx, px) && (near(y1, py - g) || near(y0, py + g)))),
+            );
+            if (own.length === 0) {
+              problems.push(`${at}: by no point of its own`);
+              continue;
+            }
+            const probes: [string, number, number][] = [
+              ['centre', cx, cy],
+              ['top-left', x0, y0],
+              ['top-right', x1, y0],
+              ['bottom-left', x0, y1],
+              ['bottom-right', x1, y1],
+            ];
+            outlines.forEach((poly, j) => {
+              if (j === k || poly === null) return;
+              const into = probes.filter(([, x, y]) => within(poly, x, y)).map(([name]) => name);
+              if (into.length > 0 && !own.some(([px, py]) => within(poly, px, py))) {
+                problems.push(`${at}: its ${into.join(', ')} inside ${anchors[j].text}, which does not hold its point (${own.map(([px, py]) => `${Math.round(px)}, ${Math.round(py)}`).join(' or ')})`);
+              }
+            });
+          }
+          return { problems, seen, aligned: Math.abs(host.left - canvas.left) < 0.5 && Math.abs(host.top - canvas.top) < 0.5 };
+        },
+        { start: KEY.area, span: KEY_SPAN, gaps: [NEAR_GAP_PX, FAR_GAP_PX], strict: STRICT_PX },
+      );
+      expect(read.aligned, 'premise: the labels stand on the canvas').toBe(true);
+      found[`${width}x${height} T${tick}`] = read.problems;
+      console.log(`${width} × ${height}, tick ${tick}: ${read.seen.join('; ')}`);
+    }
+  }
+  expect(found).toEqual(Object.fromEntries(Object.keys(found).map((k) => [k, []])));
 });
 
 test('below 1500 px the rates fold into one menu, which , and . still step, and the timeline fits (design §3.2)', async ({ page }) => {

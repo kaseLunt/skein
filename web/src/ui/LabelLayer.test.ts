@@ -9,7 +9,7 @@ import { isStale, needsMark } from '../scene/trackState';
 import { gridFigure, gridLabelAnchor, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
 import { ACTIVITY_CODE, FLEET_STRIDE, droneState } from '../transport/frame';
-import type { TerrainHeader } from '../transport/types';
+import type { TerrainHeader, Vec2 } from '../transport/types';
 import {
   type BoundaryAnchor,
   type LabelState,
@@ -39,7 +39,7 @@ import {
   writeLabels,
 } from './LabelLayer';
 import { GRID_NORTHING, KEY, KEY_SPAN, isKey } from './labelKeys';
-import { MAX_LABELS, NEAR_GAP_PX } from './labelSolver';
+import { EVERY_SLOT, FAR_SLOT, MAX_LABELS, NEAR_GAP_PX } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier, gridLabelText } from './labels';
 import { FIGURE_MS, QUERY_MS } from './rates';
 
@@ -134,6 +134,8 @@ function labelsOf(st: LabelState, kind: keyof typeof KEY): { key: number; text: 
 }
 
 const NO_LINKS = new Float32Array(0);
+/** A display frame with no drone: every area counts none inside. */
+const NO_FLEET = { fleet: new Float32Array(0), fleetCount: 0 };
 
 /** One display frame of labels: what the selection relates to comes from `links`, as each frame's focus does. */
 function frame(
@@ -1096,7 +1098,7 @@ describe('mission area labels (spec §7.5)', () => {
     const camera = mapCamera();
     const areaFrame = (anchors: AreaAnchor[]) => {
       collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-      addAreaLabels(st, anchors, camera, 800, 600);
+      addAreaLabels(st, anchors, camera, 800, 600, NO_FLEET);
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
@@ -1128,6 +1130,7 @@ describe('mission area labels (spec §7.5)', () => {
       mapCamera(),
       800,
       600,
+      NO_FLEET,
     );
     const [applied, pending] = labelsOf(st, 'area').map((l) => l.text.priority);
     expect(applied).toBe(PRIORITY.area);
@@ -1168,7 +1171,7 @@ describe('mission area labels (spec §7.5)', () => {
     expect(Math.min(...ranked)).toBeGreaterThan(PRIORITY.search);
     // No drone anywhere: P1 first, then the stage order.
     collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
-    addAreaLabels(st, anchors, mapCamera(), 800, 600);
+    addAreaLabels(st, anchors, mapCamera(), 800, 600, NO_FLEET);
     expect([0, 1, 2, 3].map(placedAt)).toEqual([areaPriority(1, 5), areaPriority(2, 5), areaPriority(0, 5), areaPriority(3, 5)]);
   });
 
@@ -1179,22 +1182,24 @@ describe('mission area labels (spec §7.5)', () => {
     st.chromeCount = 1;
     const square = [area('Junction watch · P1', 500, 500, false, 2, 100)];
     collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-    addAreaLabels(st, square, mapCamera(), 800, 600);
+    addAreaLabels(st, square, mapCamera(), 800, 600, NO_FLEET);
     let i = indexOf(st, KEY.area);
     // The points along the outline, the middles of the south, east, north and west sides, then each side's quarters: each
     // first with the side of its edge inside the square (above the south side, left of the east one, below the north one,
-    // right of the west one), then all again with the side outside.
+    // right of the west one) where the whole box fits inside (Task 12b review I1: by a level side's quarter the 141 px label
+    // would cross an upright side, so it counts as neither), then all again with the side outside.
     const masks = Array.from(st.b.altMask.slice(st.b.altStart[i], st.b.altStart[i] + st.b.altCount[i]));
     const insides = [SIDE_ABOVE, SIDE_LEFT, SIDE_BELOW, SIDE_RIGHT];
+    const quarters = [0, SIDE_LEFT, 0, SIDE_RIGHT];
     const outsides = [SIDE_BELOW, SIDE_RIGHT, SIDE_ABOVE, SIDE_LEFT];
-    expect(masks).toEqual([...insides, ...insides, ...insides, ...outsides, ...outsides, ...outsides]);
+    expect(masks).toEqual([...insides, ...quarters, ...quarters, ...outsides, ...outsides, ...outsides]);
     placeLabels(st, 800, 600);
     // Above the south side's middle, centred on it `NEAR_GAP_PX` off: just inside the square, clear of the chrome.
     expect([st.b.anchor[i], st.b.slot[i], st.b.x[i], st.b.y[i] + st.b.h[i]]).toEqual([1, 2, Math.round(400 - st.b.w[i] / 2), 400 - NEAR_GAP_PX]);
     // The chrome gone, the next frame tries its place first: it stays by the outline, no jump back to the middle.
     st.chromeCount = 0;
     collectLabels(st, scene([]), 'mid', newFocus(), 1000, 800, 600);
-    addAreaLabels(st, square, mapCamera(), 800, 600);
+    addAreaLabels(st, square, mapCamera(), 800, 600, NO_FLEET);
     placeLabels(st, 800, 600);
     i = indexOf(st, KEY.area);
     expect([st.b.anchor[i], st.b.slot[i]]).toEqual([1, 2]);
@@ -1204,11 +1209,157 @@ describe('mission area labels (spec §7.5)', () => {
     const st = newLabelState(measure);
     // A 400 m square about (1000, 500): its middle 100 px past the stage's right edge, its west side at x 700 px.
     collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-    addAreaLabels(st, [area('East · P2', 1000, 500, false, 1, 200)], mapCamera(), 800, 600);
+    addAreaLabels(st, [area('East · P2', 1000, 500, false, 1, 200)], mapCamera(), 800, 600, NO_FLEET);
     placeLabels(st, 800, 600);
     const i = indexOf(st, KEY.area);
     // Right of the west side's middle (the fourth point), inside the square and the stage.
     expect([st.b.anchor[i], st.b.slot[i], st.b.x[i], st.b.x[i] + st.b.w[i] <= 800]).toEqual([4, 0, 700 + NEAR_GAP_PX, true]);
+  });
+
+  test("a label that takes an area label's index the next frame starts afresh: no other anchor, every slot of its own allowed (Task 12b review M3)", () => {
+    const st = newLabelState(measure);
+    // Two 80 m squares side by side: the west one's label, the first added, offers its outline, and its own anchor refuses
+    // the places right of it, in the east square.
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
+    addAreaLabels(st, [area('West · P2', 500, 500, false, 1, 40), area('East · P2', 580, 500, false, 1, 40)], mapCamera(), 800, 600, NO_FLEET);
+    const i = indexOf(st, KEY.area);
+    expect([i, st.b.altCount[i] > 0, st.b.ownMask[i] & SIDE_RIGHT]).toEqual([0, true, 0]);
+    placeLabels(st, 800, 600);
+    // The next frame a drone's label is the first added, at that index, by its symbol at the stage's middle.
+    collectLabels(st, scene([drone(5, 400, 300, ACTIVITY_CODE.Search)]), 'near', newFocus(), 1000, 800, 600);
+    expect([labelsOf(st, 'drone').length, st.keys[0] === KEY.drone + 5, st.b.altCount[0], st.b.ownMask[0]]).toEqual([1, true, 0, EVERY_SLOT]);
+    placeLabels(st, 800, 600);
+    expect([st.b.anchor[0], st.b.slot[0]]).toEqual([0, 0]);
+  });
+
+  /** Valley Watch's five areas (`scenarios/valley-watch.json`), in the stage's order, each with its weight (2 is P1). */
+  const VALLEY_WATCH: [string, number, Vec2[]][] = [
+    [
+      'Highway corridor · P2',
+      1,
+      [
+        { e: 0, n: 1900 },
+        { e: 6200, n: 1900 },
+        { e: 10230, n: 3700 },
+        { e: 10230, n: 5600 },
+        { e: 6200, n: 5500 },
+        { e: 3700, n: 5600 },
+        { e: 1300, n: 4600 },
+        { e: 0, n: 3200 },
+      ],
+    ],
+    [
+      'North road · P2',
+      1,
+      [
+        { e: 3900, n: 5500 },
+        { e: 6100, n: 5500 },
+        { e: 6100, n: 8300 },
+        { e: 5100, n: 10230 },
+        { e: 3900, n: 10230 },
+      ],
+    ],
+    [
+      'Northwest spur · P2',
+      1,
+      [
+        { e: 2700, n: 5500 },
+        { e: 3700, n: 5500 },
+        { e: 3700, n: 7800 },
+        { e: 2700, n: 7800 },
+      ],
+    ],
+    [
+      'Northeast basin · P2',
+      1,
+      [
+        { e: 8200, n: 8400 },
+        { e: 10230, n: 8400 },
+        { e: 10230, n: 10230 },
+        { e: 8200, n: 10230 },
+      ],
+    ],
+    [
+      'Junction watch · P1',
+      2,
+      [
+        { e: 2700, n: 4400 },
+        { e: 3800, n: 4400 },
+        { e: 3800, n: 5500 },
+        { e: 2700, n: 5500 },
+      ],
+    ],
+  ];
+  /**
+   * The 1600 × 900 fit's scale, m per px (Northwest spur's 1000 m are 65 px there), and each label's words as wide as the
+   * browser sets them at that fit (the boxes, 8 px wider, read 124, 90, 116, 118 and 114 px).
+   */
+  const FIT_MPP = 15.4;
+  const FIT_WORDS: Record<string, number> = { 'Highway corridor · P2': 116, 'North road · P2': 82, 'Northwest spur · P2': 108, 'Northeast basin · P2': 110, 'Junction watch · P1': 106 };
+  /** The map at that scale, straight down over the tile's middle, on a 1600 × 900 stage. */
+  function fitCamera(): THREE.OrthographicCamera {
+    const [halfW, halfH] = [(1600 * FIT_MPP) / 2, (900 * FIT_MPP) / 2];
+    const camera = new THREE.OrthographicCamera(-halfW, halfW, halfH, -halfH, 1, 100_000);
+    camera.position.set(5115, 20_000, -5115);
+    camera.up.set(0, 0, -1);
+    camera.lookAt(5115, 0, -5115);
+    camera.updateMatrixWorld();
+    return camera;
+  }
+  /** Valley Watch's area labels at the fit, no drone inside any. */
+  function valleyWatchAtFit(): { st: LabelState; camera: THREE.OrthographicCamera } {
+    const st = newLabelState((text) => FIT_WORDS[text] ?? measure(text));
+    const camera = fitCamera();
+    const anchors = VALLEY_WATCH.map(([text, weight, polygon]) => areaAnchor(text, polygon, weight, false, () => 0));
+    collectLabels(st, scene([]), 'mid', newFocus(), 0, 1600, 900);
+    addAreaLabels(st, anchors, camera, 1600, 900, NO_FLEET);
+    return { st, camera };
+  }
+  /**
+   * The slots area `k` allows by the point (e, n) along its outline: those of its inside block (tried first) and of its
+   * outside block; −1 for a point it does not offer.
+   */
+  function placesAt(st: LabelState, camera: THREE.Camera, k: number, e: number, n: number): { inside: number; outside: number } {
+    const i = indexOf(st, KEY.area + k);
+    const p = new THREE.Vector3(e, 0, -n).project(camera);
+    const [px, py] = [((p.x + 1) / 2) * 1600, ((1 - p.y) / 2) * 900];
+    const [start, half] = [st.b.altStart[i], st.b.altCount[i] / 2];
+    for (let t = 0; t < half; t++) {
+      if (Math.abs(st.b.altX[start + t] - px) < 0.01 && Math.abs(st.b.altY[start + t] - py) < 0.01) return { inside: st.b.altMask[start + t], outside: st.b.altMask[start + half + t] };
+    }
+    return { inside: -1, outside: -1 };
+  }
+
+  test("an area's label never stands in a neighbour: at Valley Watch's 1600 × 900 fit, a place whose box's centre or a corner lies inside another area that does not hold the label's own point is refused, the own anchor's slots too; a place counts as inside only when its whole box lies inside its own outline (Task 12b review I1)", () => {
+    const { st, camera } = valleyWatchAtFit();
+    const [spur, junction] = [2, 4];
+    // Northwest spur, 65 px wide, its label 116 px: east of its east side the box lies in North road, 13 px away, which does
+    // not hold the side, so every place there is refused; west of its west side it stands on open ground, near and far.
+    for (const n of [6650, 6075, 7225]) {
+      expect(placesAt(st, camera, spur, 3700, n).outside, `east of the east side at n ${n}`).toBe(0);
+      expect(placesAt(st, camera, spur, 2700, n).outside, `west of the west side at n ${n}`).toBe(SIDE_LEFT);
+    }
+    // North of its north side: by its west quarter the box ends 4 px short of North road, allowed; by the middle and the east
+    // quarter it reaches into North road, refused.
+    expect(placesAt(st, camera, spur, 2950, 7800).outside).toBe(SIDE_ABOVE);
+    expect([placesAt(st, camera, spur, 3200, 7800).outside, placesAt(st, camera, spur, 3450, 7800).outside]).toEqual([0, 0]);
+    // South of its south side it would stand in Junction watch: the shared side is not strictly inside Junction watch, so it
+    // does not hold the label's point.
+    expect(placesAt(st, camera, spur, 3200, 5500).outside).toBe(0);
+    // The review's case: right of its west side the box crosses its east side, and on into North road. Not inside.
+    expect(placesAt(st, camera, spur, 2700, 6650).inside).toBe(0);
+    // Its own anchor, the vertex mean: right of it, above and below, the box reaches North road; left of it, open ground.
+    expect(st.b.ownMask[indexOf(st, KEY.area + spur)]).toBe(SIDE_LEFT);
+    // Junction watch, inside Highway corridor but for its north-west corner: east of its east side the box lies in the
+    // corridor, which holds that side too, so it may stand there; north of its north side it would stand in Northwest spur.
+    expect(placesAt(st, camera, junction, 3800, 4950).outside).toBe(SIDE_RIGHT);
+    expect(placesAt(st, camera, junction, 3250, 5500).outside).toBe(0);
+    // Its own anchor's slots stand in the corridor, which holds the vertex mean, all but the far place above: its top-right
+    // corner reaches North road.
+    expect(st.b.ownMask[indexOf(st, KEY.area + junction)]).toBe(EVERY_SLOT ^ (1 << (FAR_SLOT + 2)));
+    // 71 px wide for a 114 px label: no place by its outline lies wholly inside it.
+    const i = indexOf(st, KEY.area + junction);
+    expect(Array.from(st.b.altMask.slice(st.b.altStart[i], st.b.altStart[i] + st.b.altCount[i] / 2))).toEqual(new Array(st.b.altCount[i] / 2).fill(0));
   });
 });
 
@@ -1249,7 +1400,7 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     for (const boundaryFirst of [true, false]) {
       const st = newLabelState(measure);
       collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-      const junction = () => addAreaLabels(st, [area('Junction watch · P1', 150, 750)], mapCamera(), 800, 600);
+      const junction = () => addAreaLabels(st, [area('Junction watch · P1', 150, 750)], mapCamera(), 800, 600, NO_FLEET);
       const boundary = () => addBoundaryLabel(st, corner, mapCamera(), 800, 600);
       // Added first, the boundary label would take the place on a tie (the solver keeps the order of equal priorities).
       if (boundaryFirst) {
@@ -1273,7 +1424,7 @@ describe("the exercise boundary's label (design §4.4 F15)", () => {
     updateFocus(f, { kind: 'track', origin: 99, seq: 1 }, NO_LINKS);
     const station: Mark = { kind: MARK.station, a: 0, x: 400, y: 200, cell: cellOf('ground-station') };
     collectLabels(st, scene([ghost(0, 200, 300), station, drone(3, 600, 300, ACTIVITY_CODE.Search)]), 'near', f, 0, 800, 600);
-    addAreaLabels(st, [area('Junction watch · P1', 500, 500)], mapCamera(), 800, 600);
+    addAreaLabels(st, [area('Junction watch · P1', 500, 500)], mapCamera(), 800, 600, NO_FLEET);
     addBoundaryLabel(st, corner, mapCamera(), 800, 600);
     const i = at(st, KEY.boundary);
     expect(Array.from(st.dim.subarray(0, 3))).toEqual([0, 1, 1]);

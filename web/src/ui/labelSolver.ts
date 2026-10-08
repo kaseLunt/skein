@@ -20,9 +20,10 @@ import { MAX_MARKS } from '../scene/marks';
  * reports hidden alerts.
  *
  * A label may also offer other anchors (`altCount`; OD42 1: an area's points along its own outline), each a point with the
- * slots it allows (`altMask`). Its own anchor's eight slots are tried first, as ever; then each other anchor's near slots,
+ * slots it allows (`altMask`). Its own anchor's eight slots are tried first, as ever, those its layer allows (`ownMask`:
+ * every one but where an area's label would stand in a neighbour, Task 12b review I1); then each other anchor's near slots,
  * in order, then their far slots, each far slot with its leader to that point, under the same rules. The place it held last
- * frame, anchor and slot (`prev`, `anchor * SLOTS + slot`), is tried before all.
+ * frame, anchor and slot (`prev`, `anchor * SLOTS + slot`), is tried before all while its anchor's mask still allows it.
  *
  * Pure and allocation-free: every buffer is preallocated in `LabelBuffers`.
  */
@@ -44,6 +45,8 @@ export const FAR_GAP_PX = 24;
 export const SLOTS = 8;
 /** The first far slot: from here on a label takes a leader line back to what it names. */
 export const FAR_SLOT = 4;
+/** A slot mask that allows every slot. */
+export const EVERY_SLOT = (1 << SLOTS) - 1;
 /**
  * A label of at least this priority (an alert, `PRIORITY.alert`) that finds no free slot tries
  * them again over symbols: still clear of every label, leader and the stage chrome, its leader
@@ -99,6 +102,8 @@ export interface LabelBuffers {
    * no other): tried first, so labels do not flip.
    */
   prev: Int16Array;
+  /** The slots each label's own anchor allows, bit `s` for slot `s`: every one (0xff) unless its layer refuses some. */
+  ownMask: Uint8Array;
   /**
    * Each label's other anchors: how many (0 for none), from which entry of `altX`, `altY` and `altMask`: a point, px, where
    * a NaN never places, and the slots it allows, bit `s` for slot `s`. Its own anchor is anchor 0; these are 1 on.
@@ -154,6 +159,7 @@ export function labelBuffers(): LabelBuffers {
     priority: new Float32Array(MAX_LABELS),
     own: new Int16Array(MAX_LABELS).fill(-1),
     prev: new Int16Array(MAX_LABELS).fill(-1),
+    ownMask: new Uint8Array(MAX_LABELS).fill(EVERY_SLOT),
     altCount: new Uint8Array(MAX_LABELS),
     altStart: new Uint16Array(MAX_LABELS),
     alts: 0,
@@ -195,17 +201,24 @@ export function alignStroke(v: number, widthPx: number): number {
   return Math.round(v - offset) + offset;
 }
 
-/** The top-left corner of label `i` in slot `s`, on whole pixels, into `out[0..1]`. */
-function corner(b: LabelBuffers, i: number, s: number, out: Float64Array): void {
+/**
+ * The top-left corner of a `w × h` label in slot `s` about anchor (ax, ay), which keeps clear of the box (x0, y0)–(x1, y1),
+ * on whole pixels, into `out[0..1]`: the one rule for where a slot stands, which the solver places by and a layer that
+ * refuses places (`ownMask`, `altMask`) reads.
+ */
+export function slotCorner(ax: number, ay: number, x0: number, y0: number, x1: number, y1: number, w: number, h: number, s: number, out: Float64Array): void {
   const gap = s < FAR_SLOT ? NEAR_GAP_PX : FAR_GAP_PX;
-  const o = i * 4;
-  const w = b.w[i];
-  const h = b.h[i];
   const side = s & 3;
-  const x = side === 0 ? b.ref[o + 2] + gap : side === 1 ? b.ref[o] - gap - w : b.ax[i] - w / 2;
-  const y = side === 2 ? b.ref[o + 1] - gap - h : side === 3 ? b.ref[o + 3] + gap : b.ay[i] - h / 2;
+  const x = side === 0 ? x1 + gap : side === 1 ? x0 - gap - w : ax - w / 2;
+  const y = side === 2 ? y0 - gap - h : side === 3 ? y1 + gap : ay - h / 2;
   out[0] = Math.round(x);
   out[1] = Math.round(y);
+}
+
+/** The top-left corner of label `i` in slot `s`, on whole pixels, into `out[0..1]`. */
+function corner(b: LabelBuffers, i: number, s: number, out: Float64Array): void {
+  const o = i * 4;
+  slotCorner(b.ax[i], b.ay[i], b.ref[o], b.ref[o + 1], b.ref[o + 2], b.ref[o + 3], b.w[i], b.h[i], s, out);
 }
 
 /**
@@ -384,9 +397,9 @@ function placeAt(t: number, alts: number): number {
 }
 
 /**
- * Try label `i`'s previous place, then every place in order (`placeAt`): the first a slot allows (its own anchor allows
- * every slot; another, those in its mask) and `take` finds free; the anchor it stands by goes in `b.anchor`. Its own
- * anchor and box stay as they were given, placed or not.
+ * Try label `i`'s previous place, then every place in order (`placeAt`): the first its anchor's mask allows (`ownMask` for
+ * its own, `altMask` for another), the previous place too, and `take` finds free; the anchor it stands by goes in
+ * `b.anchor`. Its own anchor and box stay as they were given, placed or not.
  */
 function place(b: LabelBuffers, i: number, skip: number): boolean {
   const alts = b.altCount[i];
@@ -399,7 +412,7 @@ function place(b: LabelBuffers, i: number, skip: number): boolean {
     if (t >= 0 && p === first) continue;
     const a = (p / SLOTS) | 0;
     const s = p - a * SLOTS;
-    if (a > 0 && (b.altMask[b.altStart[i] + a - 1] & (1 << s)) === 0) continue;
+    if (((a > 0 ? b.altMask[b.altStart[i] + a - 1] : b.ownMask[i]) & (1 << s)) === 0) continue;
     if (alts > 0) anchorAt(b, i, a);
     if (take(b, i, s, skip)) {
       b.anchor[i] = a;
