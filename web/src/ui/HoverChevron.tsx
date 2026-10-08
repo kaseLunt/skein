@@ -1,23 +1,28 @@
 import { useEffect, useRef } from 'react';
 import { insetRect } from '../scene/flight';
-import { MARK, marks } from '../scene/marks';
+import { MARK, type Marks, marks } from '../scene/marks';
 import { sameHover } from '../state/selection';
-import { type Hover, useStore } from '../state/store';
+import { type Hover, type Selection, useStore } from '../state/store';
 import { CHEVRON_PX, chevronAt, hoverOutOfSight, sightPoint } from './furniture';
 import { ChevronRightIcon } from './icons';
 import { type StageRect, stageBounds } from './layout';
 import { piecesBeside } from './OffscreenChevron';
 import { QUERY_MS } from './rates';
 
-/** The mark drawing what hover `h` rings this frame, or −1: a drone's, a track's or a ghost's; an area has none. */
-function markOfHover(h: Hover): number {
-  if (h.kind === 'area') return -1;
-  for (let i = 0; i < marks.count; i++) {
-    const k = marks.kind[i];
+/**
+ * The mark the hover chevron points from (E9; Task 9 review m-3): the one in `m` drawing what hover `h` rings, a drone's, a
+ * track's or a ghost's (a vehicle not in the picture, in Truth); −1 for no hover, an area (no symbol: its outline brightens
+ * instead), the selection (the off-screen chevron already points at it), or an entity `m` holds no mark for (a ghost
+ * outside Truth). Pure; allocates nothing.
+ */
+export function hoverMark(h: Hover | null, selection: Selection | null, m: Pick<Marks, 'count' | 'kind' | 'a' | 'b'>): number {
+  if (h === null || h.kind === 'area' || (selection !== null && sameHover(h, selection))) return -1;
+  for (let i = 0; i < m.count; i++) {
+    const k = m.kind[i];
     const hit =
-      h.kind === 'drone' ? k === MARK.drone && marks.a[i] === h.id
-      : h.kind === 'track' ? k === MARK.track && marks.a[i] === h.origin && marks.b[i] === h.seq
-      : k === MARK.ghost && marks.a[i] === h.v;
+      h.kind === 'drone' ? k === MARK.drone && m.a[i] === h.id
+      : h.kind === 'track' ? k === MARK.track && m.a[i] === h.origin && m.b[i] === h.seq
+      : k === MARK.ghost && m.a[i] === h.v;
     if (hit) return i;
   }
   return -1;
@@ -47,8 +52,7 @@ export function HoverChevron() {
       const d = el.current;
       if (!d) return;
       const s = useStore.getState();
-      const h = s.hover;
-      const m = h === null || (s.selection !== null && sameHover(h, s.selection)) ? -1 : markOfHover(h);
+      const m = hoverMark(s.hover, s.selection, marks);
       const inside = insetRect(stageBounds);
       const q = m < 0 ? null : sightPoint(inside, marks.x[m], marks.y[m], marks.behind[m] === 1);
       let at: ReturnType<typeof chevronAt> = null;

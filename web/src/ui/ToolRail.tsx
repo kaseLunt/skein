@@ -51,7 +51,9 @@ export function togglePanel(p: SlotPanel): void {
  * panel, or collapses the slot when it is open; at the laptop's size, where a card takes the slot (F3), it closes the card
  * and opens the panel. Each panel button carries `data-panel`, by which the card's back control finds it (`railButtonOf`).
  * ↑ ↓ Home End move the focus along the rail. At the run's last tick nothing drawn could be applied (`runEnded`): Draw is
- * off, and says why.
+ * off, and says why: `aria-disabled`, never `disabled`, so a focus on it stays as the run reaches its end and the arrows
+ * still reach it (R1; Task 9 review I-1); a press, Enter or Space then goes to the store, which refuses it and says why
+ * (`setDrawing`).
  */
 export function ToolRail() {
   const drawing = useStore((s) => s.drawing);
@@ -94,7 +96,7 @@ export function ToolRail() {
         className="rail-button"
         aria-label="Watch area"
         aria-pressed={drawing}
-        disabled={ended && !drawing}
+        aria-disabled={(ended && !drawing) || undefined}
         onClick={() => setDrawing(!drawing)}
         title={ended && !drawing ? 'The run has ended: nothing more can be applied' : 'Draw a priority watch area (W)'}
       >

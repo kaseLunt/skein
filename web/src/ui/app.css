@@ -117,7 +117,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
 /* Pressed: the open panel's button shows it by a 3 px bar in the control accent along its rail edge, 3:1 against the panel
  * and its own fill (WCAG 1.4.11; M1.5b carry), as a pressed toggle does; the fill alone, --line, reads 1.3:1. */
 .rail-button[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 3px 0 0 var(--control); }
-.rail-button:disabled { opacity: 0.5; cursor: default; }
+/* Unavailable (Watch area at the run's end): `aria-disabled`, so it keeps the focus and the arrows still reach it (R1; Task 9
+ * review I-1); its icon muted and faded as the zoom pair's spent one is, never the button, so its focus ring stays whole. */
+.rail-button[aria-disabled='true'], .rail-button[aria-disabled='true']:hover { background: none; color: var(--muted); cursor: default; }
+.rail-button[aria-disabled='true'] svg { opacity: 0.5; }
 /* The Alerts button's badge (design §4.9; ruling 6): the worst unacknowledged level's mark and the count, at its top right, clear of the bell. */
 .rail-button { position: relative; }
 .rail-badge { position: absolute; top: 1px; right: 1px; display: inline-flex; gap: 1px; align-items: center; padding: 0 2px; border-radius: 2px; background: var(--panel); color: var(--text); font-size: 12px; line-height: 12px; }
@@ -417,6 +420,10 @@ button, input, select { font: inherit; color: inherit; accent-color: var(--contr
  * its own fill (WCAG 1.4.11; M1.5b carry), as a pressed toggle does; the fill alone, --line, reads 1.3:1. */
 .segmented button[aria-pressed='true'] { background: var(--line); color: var(--text); box-shadow: inset 0 -3px 0 var(--control); }
 .segmented button:focus-visible { outline-offset: -2px; }
+/* View as while unavailable (no drone selected, or a drawing): `aria-disabled`, so it keeps the focus (R1; Task 9 review
+ * I-1); its words muted and faded, never the button, so its focus ring stays whole, as the zoom pair's spent icon. */
+.segmented button[aria-disabled='true'] { color: var(--muted); cursor: default; }
+.segmented button[aria-disabled='true'] > span { opacity: 0.5; }
 .mode-switch { position: absolute; top: 16px; right: 16px; line-height: 16px; }
 /* The furniture (design §3.1): bottom right the zoom pair, the compass and scale; bottom centre a seek's status, the probe's pill above it. */
 .instruments { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }

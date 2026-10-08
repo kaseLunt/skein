@@ -1,6 +1,13 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { type PulseState, pulseClock } from './pulse';
 import { PULSE_MS } from './rates';
+
+test("the strip's two pulses, the bell's and the custody figure's, each take their clock from usePulse, and the strip times nothing itself (Task 9 review m-2)", () => {
+  // The code alone, comments taken out: a pulse timed from its ask again would need a timer of its own here.
+  const code = readFileSync(new URL('./Hud.tsx', import.meta.url), 'utf8').replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+  expect([code.match(/\busePulse\(\)/g)?.length ?? 0, /\bsetTimeout\(/.test(code)]).toEqual([2, false]);
+});
 
 /** A pulse's state as React would hold it: `set` applies an update at once; `commit` is the render that draws it. */
 function harness() {

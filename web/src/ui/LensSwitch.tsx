@@ -41,7 +41,9 @@ export function lensTag(lens: Lens, drone: number | null): string {
 /**
  * The three lenses (spec §7.3): the operator picture (what the ground station has), truth (the
  * evaluator's view added) and View as Dnn (one drone's own knowledge alone). Keys 1, 2 and 3; View
- * as takes the selected drone, and is disabled without one or while a watch area is drawn.
+ * as takes the selected drone, and is unavailable without one or while a watch area is drawn: `aria-disabled`, never
+ * `disabled`, so a focus on it stays when it becomes unavailable (R1; Task 9 review I-1), and a press, Enter or Space then
+ * goes to the store, which refuses it and says why (`setLens`).
  */
 export function LensSwitch() {
   const lens = useStore((s) => s.lens);
@@ -62,12 +64,14 @@ export function LensSwitch() {
       </button>
       <button
         type="button"
+        data-testid="lens-view-as"
         aria-pressed={lens === 'view'}
-        disabled={drone === null || drawing}
+        aria-disabled={drone === null || drawing || undefined}
         onClick={() => setLens('view')}
         title={drawing ? 'View as is off while drawing a watch area (Esc cancels it)' : 'View as the selected drone (3)'}
       >
-        View as {drone === null ? '—' : `D${drone}`}
+        {/* Its words fade while it is unavailable, never the button, whose focus ring stays whole (the zoom pair's look). */}
+        <span>View as {drone === null ? '—' : `D${drone}`}</span>
       </button>
     </div>
   );

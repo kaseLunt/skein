@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { contrast, parseHex } from '../ui/contrast';
-import { areaHoverStyle, areaStyle } from './Areas';
+import { areaHoverStyle, areaStyle, outlineStyle } from './Areas';
 import { centroid, drapedLoop } from './areaLines';
 import { COLORS } from './palette';
 
@@ -131,6 +131,14 @@ describe('areaStyle', () => {
     expect(hover.renderOrder).toBeLessThan(4);
     const ground = parseHex(COLORS.terrainLit);
     for (const weight of [1, 2]) expect(contrast(parseHex(hover.color), ground)).toBeGreaterThan(contrast(parseHex(areaStyle(weight).color), ground));
+  });
+
+  test("the style an area draws in follows its state: hovered, a pending area's line is dashed, so a hover never makes it look applied, and an applied or scenario area's solid; unhovered, its own outline (E9; Task 9 review m-1)", () => {
+    const shown = (state: 'pending' | 'applied' | 'scenario', priority = 2) => ({ area: { name: 'A', priority, polygon: [] }, state });
+    expect(outlineStyle(shown('pending'), true)).toEqual(areaHoverStyle(true));
+    expect(outlineStyle(shown('pending'), true).dash).toEqual(areaStyle(2, true).dash);
+    for (const state of ['applied', 'scenario'] as const) expect([state, outlineStyle(shown(state), true)]).toEqual([state, areaHoverStyle()]);
+    for (const state of ['pending', 'applied', 'scenario'] as const) for (const priority of [1, 2]) expect(outlineStyle(shown(state, priority))).toEqual(areaStyle(priority, state === 'pending'));
   });
 });
 

@@ -66,6 +66,15 @@ export function areaHoverStyle(pending = false): WideLineStyle {
 }
 
 /**
+ * The style area `shown` draws in (Task 9 review m-1): its outline (`areaStyle`), or, `hovered`, the hover line drawn over it
+ * (`areaHoverStyle`, E9); either dashed while `shown` is pending, so a hover never makes a pending area look applied. Pure.
+ */
+export function outlineStyle(shown: Pick<ShownArea, 'area' | 'state'>, hovered = false): WideLineStyle {
+  const pending = shown.state === 'pending';
+  return hovered ? areaHoverStyle(pending) : areaStyle(shown.area.priority, pending);
+}
+
+/**
  * A mission area's label: its text, where it stands (ENU m), on the ground at the polygon's vertex
  * mean, and whether the area is pending (its label then outranks the other areas').
  */
@@ -84,10 +93,10 @@ export interface AreaAnchor {
  */
 export const areaLabels: { anchors: AreaAnchor[]; dashed: number } = { anchors: [], dashed: 0 };
 
-function outline(shown: ShownArea, session: SessionInfo, style: WideLineStyle = areaStyle(shown.area.priority, shown.state === 'pending')): WideLines {
+function outline(shown: ShownArea, session: SessionInfo, hovered = false): WideLines {
   const { header, heights } = session.terrain;
   const segs = drapedLoop(shown.area.polygon, STEP_M, LIFT_M, (e, n) => heightAt(header, heights, e, n));
-  return staticWideLines(segs, style);
+  return staticWideLines(segs, outlineStyle(shown, hovered));
 }
 
 function anchor(shown: ShownArea, session: SessionInfo): AreaAnchor {
@@ -151,7 +160,7 @@ export function Areas({ session }: { session: SessionInfo }) {
   const hovered = useStore((s) => (s.hover?.kind === 'area' ? s.hover.i : -1));
   const hoverLine = useMemo(() => {
     const a = hovered >= 0 && hovered < list.length ? list[hovered] : null;
-    return a === null ? null : outline(a, session, areaHoverStyle(a.state === 'pending'));
+    return a === null ? null : outline(a, session, true);
     // Rebuilt for another hovered area or another set drawn (the signature), as the outlines are.
   }, [hovered, signature, session]);
   useEffect(

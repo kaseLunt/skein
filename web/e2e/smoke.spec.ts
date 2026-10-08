@@ -93,6 +93,8 @@ interface TestStore {
     setDroneInfo(info: { id: number; tick: number } | null): void;
     select(selection: { kind: 'drone'; id: number } | { kind: 'track'; origin: number; seq: number } | null): void;
     playing: boolean;
+    /** Whether a watch area is being drawn (`W`; the rail's Watch area). */
+    drawing: boolean;
     horizon: number;
     /** Start and seek landings (`receiveFrame`). */
     seeks: number;
@@ -1790,8 +1792,9 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
 }) => {
   // About 1.8 s here in one run on one worker (M1.5c Task 9's fix round, with another lane's browser suite on the machine;
   // 1.0 to 1.2 s on a quiet one before the fix round's focus checks, 0.9 s before the Orders checks): the load, the drawing
-  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor.
-  test.setTimeout(onCi(ciTimeout(1_800)));
+  // refused, the inputs refused, their order cards, two branches and the panel keys' focus. Under the 60 s floor. M1.5d Task
+  // 9's fix round keeps the focus on Watch area through the run's end: 1.3 to 2.1 s in six runs on a loaded machine.
+  test.setTimeout(onCi(ciTimeout(2_200)));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -1842,6 +1845,8 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   // it, rather than it pending for ever (I2). From here each notice is held (`holdNotices`) past the
   // checks between it and its own, which CI's pace can make longer than its 4 s.
   await holdNotices(page);
+  // Watch area holds the focus as the run reaches its end (Task 9 review I-1).
+  await page.getByRole('button', { name: 'Watch area', exact: true }).focus();
   const end = await page.evaluate(async (input) => {
     const s = window.__skeinStore.getState();
     await s.seek(s.session!.durationTicks);
@@ -1855,11 +1860,22 @@ test("a degenerate outline cannot be placed, and an input the engine refuses sho
   await expect(cards.first().getByTestId('order-chip')).toHaveText('REFUSED');
   await expect(cards.first().locator('.detail')).toHaveText('the run has ended, so nothing more can be applied');
   // There the view refuses a watch area at once, before anything is drawn, and its button is off (by its exact name: an
-  // order card's Go to names a watch area too).
-  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toBeDisabled();
+  // order card's Go to names a watch area too): `aria-disabled`, so the focus it held before the run reached its end stays
+  // on it (R1; Task 9 review I-1).
+  const watchArea = page.getByRole('button', { name: 'Watch area', exact: true });
+  await expect(watchArea).toBeFocused();
+  await expect(watchArea).toBeDisabled();
+  await expect(watchArea).toHaveAttribute('aria-disabled', 'true');
+  // Its icon fades, as the zoom pair's spent one does, never the button, so its focus ring stays whole.
+  expect(await watchArea.evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el.querySelector('svg')!).opacity])).toEqual(['1', '0.5']);
   await page.keyboard.press('w');
   await expect(page.getByTestId('draw-tool')).toHaveCount(0);
   await expect(page.getByTestId('toast')).toHaveText('Watch area refused: the run has ended, so nothing more can be applied');
+  // Enter on the focused button goes to the same refusal: nothing drawn, and the focus stays.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('draw-tool')).toHaveCount(0);
+  expect(await page.evaluate(() => window.__skeinStore.getState().drawing)).toBe(false);
+  await expect(watchArea).toBeFocused();
   await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
   // Back in the run, high priority on a track the operator picture does not hold (renamed or dropped
   // since the frame shown): the engine refuses it, through the worker's check, and nothing pends.
@@ -2760,8 +2776,9 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
   // 40 % CPU; 18.5 s × 5.5 × 1.6 = 163 s. M1.5d Task 7 reads the bell's level icon: 19.1, 19.2 and 19.2 s in three runs
   // beside a second browser, 18.5–19.5 s alone (the QoS fix on; the test waits more than it computes), so the slowest of
   // the six: 19.5 s × 5.5 × 1.6 = 172 s. Its review's fix round reads the level's fill and ink and the bell at 1500 px: 19.3,
-  // 19.2 and 19.6 s in three runs beside another task's readability sweep: 19.6 s × 5.5 × 1.6 = 173 s.
-  test.setTimeout(onCi(ciTimeout(19_600)));
+  // 19.2 and 19.6 s in three runs beside another task's readability sweep: 19.6 s × 5.5 × 1.6 = 173 s. M1.5d Task 9 reads
+  // the bell's pulse too: 19.7, 19.6 and 19.6 s in three runs on a loaded machine (58–100 % CPU): 19.7 s × 5.5 × 1.6 = 173 s.
+  test.setTimeout(onCi(ciTimeout(19_700)));
   const poll = { timeout: 20_000 };
   // 1600 px: a selected drone's card docks at the right and leaves the Alerts panel in the slot (Task 8's View-as pass).
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -5941,9 +5958,10 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // once more and fits again (10.0–10.9 s of its own): 114.0, 109.1 and 116.4 s over three runs on one worker with the
   // machine at 88–100 % CPU from other sessions, so 116.4 s × 5.5 × 1.6 = 1,025 s. M1.5d Task 9 rings a ghost in Truth
   // (6.2 s), hovers an area row (6.5 s) and, back on the map at the laptop's size, shows and hides the hover chevron (16.7 s:
-  // a switch from 3D and up to six drags): 136.5, 137.8 and 135.1 s over three runs on one worker at 28–45 % CPU, so
-  // 137.8 s × 5.5 × 1.6 = 1,213 s.
-  test.setTimeout(onCi(ciTimeout(137_800)));
+  // a switch from 3D and up to six drags): 136.5, 137.8 and 135.1 s over three runs on one worker at 28–45 % CPU; its fix
+  // round, three more on a loaded machine (58–100 % CPU, another worktree's suites running): 169.8, 147.1 and 143.7 s, so
+  // 169.8 s × 5.5 × 1.6 = 1,495 s.
+  test.setTimeout(onCi(ciTimeout(169_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const frame = await frameMs(page);
@@ -6500,8 +6518,10 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
 test("the focus never falls to the page when what holds it changes: content that leaves hands it to its container's heading; a control that becomes unavailable keeps it; a jump keeps it on the mark pressed (WCAG 2.4.3; R1; E12; Review Focus 2)", { tag: '@heavy' }, async ({ page }) => {
   // Tagged @heavy with the lists-and-instruments test, its neighbor in the plan (Task 11 places it by CI's measured times).
   // About 14.8 s here at its slowest of three (13.7, 14.8 and 13.8 s, one worker, CPU at about 40 %): the load, four seeks
-  // and a jump in a paused scene, and two inputs held pending; 14.8 s × 5.5 × 1.6 = 130 s.
-  test.setTimeout(onCi(ciTimeout(14_800)));
+  // and a jump in a paused scene, and two inputs held pending. Task 9's fix round adds View as made unavailable twice under
+  // the focus: 20.2, 27.0 and 30.3 s in three runs on a loaded machine (58–99 % CPU, another worktree's suites running;
+  // once 73.0 s at 100 % in an earlier run, inside this budget too), so 30.3 s × 5.5 × 1.6 = 267 s.
+  test.setTimeout(onCi(ciTimeout(30_300)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
   // Cut Off seed 1 loses T006 at tick 3,299 (last measured 2,999): the alert path needs a loss.
@@ -6524,6 +6544,47 @@ test("the focus never falls to the page when what holds it changes: content that
   await page.keyboard.press('1');
   await expect.poll(landing, poll).toBe('h2:Layers');
   audit.layersTruthGroup = await landing();
+
+  // 1b. The lens switch's View as becoming unavailable under the focus (Task 9 review I-1): a drone selected and View as
+  //     focused, Esc closes the card, so no drone is selected; again, then W starts a drawing, during which View as is off.
+  //     Each time it is aria-disabled and keeps the focus, and Enter on it goes to the store, which says why and changes no
+  //     lens.
+  const viewAs = page.getByTestId('lens-view-as');
+  const selectDrone = () =>
+    page.evaluate(() => {
+      const s = window.__skeinStore.getState();
+      s.select({ kind: 'drone', id: s.curr!.fleet[0] });
+    });
+  await selectDrone();
+  await expect(viewAs).not.toHaveAttribute('aria-disabled', 'true', poll);
+  await viewAs.focus(poll);
+  const twoFrames = () => page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().selection), poll).toBeNull();
+  await twoFrames();
+  expect(await landing()).toBe('lens-view-as');
+  await expect(viewAs).toHaveAttribute('aria-disabled', 'true');
+  // Its words fade, never the button, so its focus ring stays whole (the zoom pair's spent look).
+  expect(await viewAs.evaluate((el) => [getComputedStyle(el).opacity, getComputedStyle(el.querySelector('span')!).opacity])).toEqual(['1', '0.5']);
+  audit.viewAsNoDrone = await landing();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('View as needs a selected drone: select one first', poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  await selectDrone();
+  await expect(viewAs).not.toHaveAttribute('aria-disabled', 'true', poll);
+  await viewAs.focus(poll);
+  await page.keyboard.press('w');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().drawing), poll).toBe(true);
+  await twoFrames();
+  expect(await landing()).toBe('lens-view-as');
+  await expect(viewAs).toHaveAttribute('aria-disabled', 'true');
+  audit.viewAsDrawing = await landing();
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('View as is off while drawing a watch area: place it or press Esc first', poll);
+  expect(await page.evaluate(() => window.__skeinStore.getState().lens)).toBe('picture');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().drawing), poll).toBe(false);
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
 
   // 4. Alerts: the loss's Acknowledge focused at 3,400, then a seek to 3,000, before the loss: the row leaves; the heading.
   //    Before paths 2 and 3, whose inputs branch the timeline: the loss is the run's as the scenario plays it, untouched.
