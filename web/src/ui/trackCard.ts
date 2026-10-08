@@ -82,7 +82,7 @@ function absent(source: TrackCard['source'], name: string, fresh: string | null,
 const CUSTODY_TITLE = 'Drones holding it in custody, against the slots the drones give it (two when high priority or in a priority-2 area)';
 const HANDING_TITLE = 'No custodian yet: the drone handing it over watches until the next custodian reports (make-before-break)';
 const OVERLAP_TITLE =
-  "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
+  "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.";
 
 /**
  * Track `id`'s card (design §4.7, F20) as the lens allows (design §5):

@@ -180,7 +180,7 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · +1 holding', false]);
     // Both causes the links cannot tell apart, and no duration: the custody can stay so for minutes (T008: 05:31 to 09:30).
     expect(c.facts.find((f) => f.label === 'Custodians')!.title).toBe(
-      "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.",
+      "More drones hold it than it has slots: a handover under way, the new custodian holding before the old one lets go (make-before-break); drones that claimed it in the same round, until each hears the other; or drones each holding their own track of the vehicle, which the ground station's picture joins into one. The summary above names the drones.",
     );
     expect(c.summary).toBe('Held by D11 and D39. Last measured 1.2 s ago, moving NE at 5 m/s.');
     expect(c.history).toEqual([]);
