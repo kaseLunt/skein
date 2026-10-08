@@ -36,6 +36,8 @@ interface Store {
     landed: number | null;
     pending: unknown[];
     listPanel: string | null;
+    /** The panel in the list slot: Tracks, Drones or Areas (M1.5b), or the others the rail opens there. */
+    setListPanel(panel: string | null): void;
     setLens(lens: 'picture' | 'truth' | 'view'): void;
     sendInput(input: unknown): Promise<void>;
     /** The basemap asked for (design §4.4 F14): Imagery loads the drape on the first switch. */
@@ -592,4 +594,26 @@ test('@capture d-grid: Relief at T+05:10, the MGRS grid on, zoomed 2× about the
   expect(figures.length).toBeGreaterThan(0);
   for (const f of figures) expect(f).toMatch(/^\d\d$/);
   await shot(page, 'd-grid');
+});
+
+test('@capture d-five-seconds: Valley Watch seed 1 at T+01:00 and T+05:10, with the answers the screen gives (design §1 criterion 2; OD26)', async ({ page }) => {
+  test.setTimeout(240_000);
+  mkdirSync(OUT, { recursive: true });
+  const answers: Record<string, { custody: string; trouble: string; swarm: string[] }> = {};
+  for (const [name, tick] of [['0100', 600], ['0510', 3100]] as const) {
+    await openAt(page, 1600, 900, tick);
+    await still(page);
+    await page.screenshot({ path: join(OUT, `d-five-seconds-${name}.png`) });
+    const custody = [await page.getByTestId('custody').innerText(), await page.getByTestId('custody-breakdown').textContent({ timeout: 1000 }).catch(() => null)].filter(Boolean).join(' · ');
+    const first = page.locator('.list-group[aria-labelledby="list-group-attention"] .list-row').first();
+    const trouble = (await first.count()) > 0 ? (await first.innerText()).replace(/\s+/g, ' ') : 'nothing flagged';
+    // Where the swarm works: the areas with three or more drones inside, as the Areas list counts them.
+    await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('areas'));
+    await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
+    const rows = await page.locator('.list-slot[data-panel="areas"] .list-row').evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', inside: Number((el.querySelector('.aside')?.textContent ?? '0').split(' ')[0]) })));
+    answers[name] = { custody, trouble, swarm: rows.filter((r) => r.inside >= 3).map((r) => r.name) };
+    await page.evaluate(() => (window as unknown as Win).__skeinStore.getState().setListPanel('tracks'));
+  }
+  writeFileSync(join(OUT, 'd-five-seconds.json'), `${JSON.stringify({ scenario: 'valley-watch', seed: 1, answers }, null, 2)}\n`);
+  console.log(JSON.stringify(answers));
 });

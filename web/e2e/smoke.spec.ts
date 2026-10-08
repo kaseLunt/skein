@@ -1231,10 +1231,10 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // (it was 169 s from Task 11's minor round's 19.1 s). M1.5d Task 2 adds Truth's count at 16× (a fit, a seek to 2,600, the
   // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
   // so 40.3 s × 5.5 × 1.6 = 355 s. Its fix round reads the count's accounting twice, each after the frames settle (about
-  // 3 s more): 46 s (est.), the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8 and
-  // 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
+  // 3 s more): 46 s estimated, the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8
+  // and 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
   // Task 3 adds the Basemap control's pass (a load of the drape, two switches): 46.7, 48.2 and 48.3 s with it before that
-  // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s (est.), 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
+  // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s estimated, 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
   // the fix round (163.5–175.6 s) came while a paused seek to 3,100 took 93–138 s on its base build too, and are no basis.
   // Task 3's own fix round adds one press of the pressed button (m-1), well under a second; its runs at about 90 % CPU from
   // other processes (65.4, 71.1 and 113.1 s) are no basis either. M1.5d Task 4 adds the MGRS grid's checkbox, on and off:
@@ -1243,8 +1243,12 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // so 52.9 s × 5.5 × 1.6 = 466 s. Task 4's fix round shows the grid under View as and turns it off again, a frame
   // or two each: paired in one session, this version took 2.3 and 2.3 min and the one before it 2.4 and 2.4 min, so
   // nothing measurable. That session ran every seek-heavy test at 2–4× its basis, on either version, so its runs are no
-  // basis and the budget stays.
-  test.setTimeout(onCi(ciTimeout(52_900)));
+  // basis and the budget stays. M1.5d Task 11 timed it, so the estimates above are replaced, with the QoS watcher on (the
+  // headless browser freed of Windows' efficiency-core throttling; `docs/perf/m1-5/d-measurements.md`): 57.2, 51.9 and
+  // 59.999 s over three runs on one worker while a second browser ran the smoke suite throughout, the processor near
+  // 100 %; 47.6, 47.9 and 46.9 s on a quiet machine. So the loaded 59.999 s, taken as 60 s: 60 s × 5.5 × 1.6 = 528 s,
+  // which `onCi` doubles on CI.
+  test.setTimeout(onCi(ciTimeout(60_000)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => {
@@ -2107,6 +2111,197 @@ test('a click on a label selects what it names, and a press on one still pans th
       return Math.max(Math.abs(to.x - from.x - 80), Math.abs(to.y - from.y - 40));
     })
     .toBeLessThanOrEqual(3);
+});
+
+test('a wheel draws until the map settles, then nothing; all the way out, turned and tilted, the ring clamp settles inside the ring (Task 8b; Task 8 review M2)', async ({ page }) => {
+  // Placed here, in shard 2's span of the untagged tests, by M1.5d Task 11's balance of CI's shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, thirteen wheel steps, a
+  // right-drag and three still windows. Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
+  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
+  const stage = (await page.getByTestId('stage').boundingBox())!;
+  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
+  await page.mouse.move(cx, cy);
+  const mpp = () => page.getByTestId('scale-bar').getAttribute('data-mpp');
+  const [was, before] = [await mpp(), await framesDrawn(page)];
+  await page.mouse.wheel(0, -400);
+  // The wheel draws: the map zooms in, and the scale bar follows the frame drawn.
+  await expect.poll(async () => (await framesDrawn(page)) - before, FRAME_WAIT).toBeGreaterThan(0);
+  await expect.poll(mpp, FRAME_WAIT).not.toBe(was);
+  expect(await framesWhileStill(page, frame), 'frames once the wheel stops').toBeLessThanOrEqual(2);
+  // All the way out, then turned and tilted by a right-drag: the clamp fits the canvas inside the ring in the frames the
+  // moves draw, leaving nothing for a frame that would never come, and then the canvas draws nothing.
+  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
+  await page.mouse.down({ button: 'right' });
+  await page.mouse.move(cx + 160, cy - 120, { steps: 8 });
+  await page.mouse.up({ button: 'right' });
+  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth)), FRAME_WAIT).toBeGreaterThan(0.1);
+  expect(await framesWhileStill(page, frame), 'frames once the clamp settles').toBeLessThanOrEqual(2);
+  // The ring's outermost samples, ENU m (`ringSquare` of the Valley of Fire tile), against the footprint at both levels.
+  const outside = await page.evaluate(() => {
+    const f = window.__skeinView.footprint;
+    return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
+  });
+  expect(outside).toEqual([]);
+});
+
+test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
+  // Placed here, in shard 2's span of the untagged tests, by M1.5d Task 11's balance of CI's shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
+  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
+  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
+  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
+  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
+  // reopened entry's scene first: 27.1–28.2 s in three runs.
+  test.setTimeout(onCi(ciTimeout(28_200)));
+  const poll = { timeout: 20_000 };
+  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
+  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
+  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
+  // cleared at 2,288 (`not measured for 0:25`).
+  await page.setViewportSize({ width: 1366, height: 768 });
+  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2500);
+  });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
+  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
+  await page.keyboard.press('n');
+  for (const [width, height] of [
+    [1366, 768],
+    [1600, 900],
+  ]) {
+    await page.setViewportSize({ width, height });
+    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
+    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
+    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
+    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
+  }
+  await atFiveTen(page, 1366, 768);
+  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
+  await page.keyboard.press('n');
+  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
+  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  const rows = page.getByTestId('list-slot').locator('button.list-row');
+  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
+  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
+  expect(first).not.toBe(second);
+  await rows.nth(0).click();
+  const panel = page.getByTestId('panel');
+  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
+  await expect(panel.getByTestId('back')).toHaveText('Tracks');
+  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
+  const frame = await frameMs(page);
+  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
+  await expect.poll(focusedRow, poll).toBe(second);
+  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
+  // Enter on the row opens its card again; the back control hands the focus back to the row too.
+  await page.keyboard.press('Enter');
+  await expect(panel).toHaveAttribute('data-selected', second!, poll);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(second);
+  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
+  // (review I-1); Esc goes back to that control (the controller's focus ruling).
+  const selectKey = (sel: string) =>
+    page.evaluate((k) => {
+      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
+      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
+    }, sel);
+  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect(panel).toHaveAttribute('data-selected', first!, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await panel.getByTestId('back').click();
+  await expect.poll(focusedRow, poll).toBe(first);
+  await zoomIn.focus();
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Escape');
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await expect.poll(focusedLabel, poll).toBe('Zoom in');
+  // A drone's card steps through the Drones list, never into the tracks (review m-5).
+  const drone = await page.evaluate(() => {
+    const l = window.__skeinStore.getState().curr!.links;
+    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
+    return l[0];
+  });
+  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.keyboard.press('Home');
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
+  const top = await panel.getAttribute('data-selected');
+  await page.keyboard.press('ArrowDown');
+  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
+  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
+  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
+  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
+  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+  await selectKey(first!);
+  await expect.poll(inPanel, poll).toBe(true);
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
+  await twoFrames();
+  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
+  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
+  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
+  const rename = await page.evaluate(async () => {
+    const st = () => window.__skeinStore.getState();
+    const from = st().curr!.tick;
+    const tracks = st().curr!.tracks;
+    const held = (o: number, q: number) => {
+      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
+      return false;
+    };
+    await st().seek(from + 300);
+    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
+    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
+    await st().seek(from);
+    if (!found) return null;
+    const r = found.kind.TrackRenamed as Renamed;
+    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
+  });
+  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  await zoomIn.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await expect(panel).not.toHaveAttribute('data-selected', 'none');
+  await twoFrames();
+  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
+  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
+  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
+  await selectKey(rename!.old);
+  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
+  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
+  const heading = panel.locator('.card-head h2');
+  await heading.focus();
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
+  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
+  await twoFrames();
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
 });
 
 test('a frame at a tick reached by playing is the frame a seek to that tick shows', async ({ page }) => {
@@ -4401,7 +4596,9 @@ test('below 1500 px the rates fold into one menu, which , and . still step, and 
   await expect(menu).toHaveCount(0);
 });
 
-test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", async ({ page }) => {
+test("the cursor readout: MGRS to 10 m and the elevation under the pointer; a click switches to latitude and longitude; off the map, a dash (F12); the MGRS grid: off by default, on from Layers, its figures the readout's own kilometers, 100 m lines when close, none in 3D (D3); a grid reference typed into the search flies there and keeps the lens (E8; Review Focus 4)", { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 13.7 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load, eight wheel steps and a few pointer moves on a paused Valley Watch. The larger
   // canvas and the context ring make every Valley Watch frame costlier, and frames drawn in software run ~5.5× slower
@@ -4870,7 +5067,9 @@ test('the exercise boundary is labelled at the lowest priority: EXERCISE AREA ·
   expect(await page.locator(selector).evaluate((el) => [getComputedStyle(el).fontSize, getComputedStyle(el).lineHeight])).toEqual(['12px', '16px']);
 });
 
-test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, as does a stalled one once it times out, and the next B loads it (design §4.4 F14; Review Focus 1)', async ({ page }) => {
+test('the context ring loads once, after the first frame; at the farthest zoom-out it covers the canvas, and still does in a larger window, turned and tilted (TR6, R5); Imagery: nothing fetched at load, B fetches the header and four tiles once and draws them, contours off; a failed tile keeps Relief and says so, as does a stalled one once it times out, and the next B loads it (design §4.4 F14; Review Focus 1)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 16.9 s here at its slowest, over two or more runs on one worker with the machine quiet (Task 8's suite
   // timing, pre-flight M4): a load until the ring, a zoom all the way out, a resize and a turn, each polled on frames
   // drawn in software. The larger canvas and the context ring make every Valley Watch frame costlier, and frames drawn
@@ -5461,42 +5660,6 @@ test('paused and still, the canvas draws nothing, a drone selected, in Truth, th
   await expect.poll(async () => (await framesDrawn(page)) - paused, { timeout: 30_000 }).toBeGreaterThanOrEqual(4);
 });
 
-test('a wheel draws until the map settles, then nothing; all the way out, turned and tilted, the ring clamp settles inside the ring (Task 8b; Task 8 review M2)', async ({ page }) => {
-  // About 12.7 s here at its slowest of four, on one worker: a Valley Watch load until the ring, thirteen wheel steps, a
-  // right-drag and three still windows. Frames drawn in software run ~5.5× slower on CI: 12.7 s × 5.5 × 1.6 = 112 s.
-  test.setTimeout(onCi(Math.max(60_000, Math.ceil(12_700 * 5.5 * 1.6))));
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await page.goto('/?seed=1&lookahead=0');
-  await page.waitForFunction(() => window.__skeinStore.getState().context !== null && (window.__skeinStore.getState().curr?.tick ?? 0) > 30);
-  await page.evaluate(() => window.__skeinStore.getState().pause());
-  const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused and still').toBeLessThanOrEqual(2);
-  const stage = (await page.getByTestId('stage').boundingBox())!;
-  const [cx, cy] = [stage.x + stage.width / 2, stage.y + stage.height / 2];
-  await page.mouse.move(cx, cy);
-  const mpp = () => page.getByTestId('scale-bar').getAttribute('data-mpp');
-  const [was, before] = [await mpp(), await framesDrawn(page)];
-  await page.mouse.wheel(0, -400);
-  // The wheel draws: the map zooms in, and the scale bar follows the frame drawn.
-  await expect.poll(async () => (await framesDrawn(page)) - before, FRAME_WAIT).toBeGreaterThan(0);
-  await expect.poll(mpp, FRAME_WAIT).not.toBe(was);
-  expect(await framesWhileStill(page, frame), 'frames once the wheel stops').toBeLessThanOrEqual(2);
-  // All the way out, then turned and tilted by a right-drag: the clamp fits the canvas inside the ring in the frames the
-  // moves draw, leaving nothing for a frame that would never come, and then the canvas draws nothing.
-  for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 800);
-  await page.mouse.down({ button: 'right' });
-  await page.mouse.move(cx + 160, cy - 120, { steps: 8 });
-  await page.mouse.up({ button: 'right' });
-  await expect.poll(() => page.evaluate(() => Math.abs(window.__skeinView.azimuth)), FRAME_WAIT).toBeGreaterThan(0.1);
-  expect(await framesWhileStill(page, frame), 'frames once the clamp settles').toBeLessThanOrEqual(2);
-  // The ring's outermost samples, ENU m (`ringSquare` of the Valley of Fire tile), against the footprint at both levels.
-  const outside = await page.evaluate(() => {
-    const f = window.__skeinView.footprint;
-    return [0, 2, 4, 6, 8, 10, 12, 14].filter((k) => f[k] < -10225.5 || f[k] > 20455.5 || f[k + 1] < -10225.5 || f[k + 1] > 20455.5).map((k) => [f[k], f[k + 1]]);
-  });
-  expect(outside).toEqual([]);
-});
-
 test('after a paused seek lands, the labels show its figures within FIGURE_MS and a frame or two (Task 8b)', async ({ page }) => {
   // About 5.9 s here at its slowest of three (5.9 s each, one worker, about 40 % CPU; 2.4 s while the figures' read was
   // 500 ms: its waits and its quiet tick follow `FIGURE_MS`); frames drawn in software run ~5.5× slower on CI, so
@@ -5591,7 +5754,9 @@ test('after a paused seek lands, the labels show its figures within FIGURE_MS an
 // layer owed a frame to each by turns, and a paused canvas drew about 4 frames a second for as long as it stayed. With two
 // rates (D4) the furniture is read with every figure refresh and every `QUERY_MS` besides: at most two owed frames, then
 // none, which `framesWhileStill` waits out.
-test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', async ({ page }) => {
+test('play, click a drone (the card opens), pause: the canvas settles and draws at most 2 frames a second; so does Esc just after a paused selection (Task 8b review C1)', { tag: '@heavy' }, async ({ page }) => {
+  // Tagged @heavy by M1.5d Task 11: with it, shard 3 of the untagged tests projected past about 15 min on CI, so it
+  // runs on the @heavy runner (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 15.1 s here at its slowest of three (14.8–15.1 s, one worker, about 40 % CPU; 13.9 s while the figures' read was
   // 500 ms): a Valley Watch load until the ring and two still windows, each waited for 0.5 s longer now (`FIGURE_MS`).
   // Frames drawn in software run ~5.5× slower on CI: 15.1 s × 5.5 × 1.6 = 133 s.
@@ -5773,9 +5938,12 @@ test("the cards: a track is named by its station number in its label, its card a
   // M1.5d Task 2 adds the answers watched as they land (no wait of their own), the drone card's 5 s window at 16× and its
   // still windows' 0.5 s longer waits: 30.1, 28.8 and 30.0 s in three runs, one worker, about 40 % CPU; 30.1 s × 5.5 × 1.6 =
   // 265 s. Its fix round adds a held track's card with its custodian's answer and an unheld track's paused seek (about
-  // 2.5 s): 38.1 s (est.), the reviewer's single run under load, so 38.1 s × 5.5 × 1.6 = 336 s. Its own runs, 49.7, 52.3 and
-  // 52.7 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run.
-  test.setTimeout(onCi(ciTimeout(38_100)));
+  // 2.5 s): 38.1 s estimated, the reviewer's single run under load, so 38.1 s × 5.5 × 1.6 = 336 s. Its own runs, 49.7, 52.3
+  // and 52.7 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
+  // Task 11 timed it with the QoS watcher on (`docs/perf/m1-5/d-measurements.md`): 39.488, 34.5 and 37.4 s over three runs
+  // on one worker while a second browser ran the smoke suite throughout, the processor near 100 %; 31.5, 31.2 and 30.8 s on
+  // a quiet machine. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI.
+  test.setTimeout(onCi(ciTimeout(39_500)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -6007,7 +6175,8 @@ async function dragMap(page: Page, dx: number, dy = 0): Promise<void> {
 }
 
 test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a fly; a covered selection is flown into sight; the chevron points and flies; the compass yields (F35, F16, CD2); the Tracks list: grouped 28 px rows, hover selects nothing, a click selects and centres, / finds by number or identity (design §4.8); the Drones and Areas lists; Truth's column and View as's own tracks (F23, F37)", { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the camera-limits test, the two heaviest (`ci.yml`).
+  // Tagged @heavy: on CI it runs on a runner of its own, with the focus audit, the cursor readout, the context ring and
+  // play-click-pause (`ci.yml`; `docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 76.5 s here at its slowest of three (75.2–76.5 s, one worker, CPU at 33–54 %, M1.5b Task 6; 75.7–76.0 s at Task 5;
   // about 1.5 min once at 85–100 %):
   // the load and one seek, then flies and drags in a paused scene, each drag settled, the Tracks list (about 11 s: a
@@ -6580,7 +6749,8 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
 });
 
 test("the focus never falls to the page when what holds it changes: content that leaves hands it to its container's heading; a control that becomes unavailable keeps it; a jump keeps it on the mark pressed (WCAG 2.4.3; R1; E12; Review Focus 2)", { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy with the lists-and-instruments test, its neighbor in the plan (Task 11 places it by CI's measured times).
+  // Tagged @heavy with the lists-and-instruments test, where Task 11's balance by CI's measured times keeps it
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 14.8 s here at its slowest of three (13.7, 14.8 and 13.8 s, one worker, CPU at about 40 %): the load, four seeks
   // and a jump in a paused scene, and two inputs held pending. Task 9's fix round adds View as made unavailable twice under
   // the focus: 20.2, 27.0 and 30.3 s in three runs on a loaded machine (58–99 % CPU, another worktree's suites running;
@@ -6745,8 +6915,9 @@ async function zoomToLimit(page: Page, name: 'Zoom in' | 'Zoom out'): Promise<vo
   throw new Error(`${name} never reached its limit`);
 }
 
-test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', { tag: '@heavy' }, async ({ page }) => {
-  // Tagged @heavy: on CI it runs on a runner of its own, with the lists-and-instruments test, the two heaviest (`ci.yml`).
+test('the camera at its limits: paused, every zoom limit on the map and in 3D draws no frame; a drone above the 3D camera is flown to the inset centre; a new selection mid-fly restarts the fly where the camera stands (Task 3 review C-1, R-1, m-2)', async ({ page }) => {
+  // No longer @heavy (M1.5d Task 11): it runs in shard 3 of the untagged tests, which balances the shards by time
+  // (`docs/perf/m1-5/d-measurements.md`, Step 5).
   // About 58.1 s here at its slowest of three (57.4–58.1 s, one worker, CPU at about 80 %; 58.4 s once at 24 %): the load
   // and one seek, about twenty zoom presses, a fly in 3D and two on the map, and six still windows of about 2 s each.
   // M1.5d Task 8 zooms to each limit until its button is spent, with no press at the limit: 58.5, 60.4 and 59.6 s over
@@ -6855,155 +7026,4 @@ test('the camera at its limits: paused, every zoom limit on the map and in 3D dr
   expect(run.after, `the frame after the selection moves the camera no farther than the one before (steps, m: ${run.steps.map((s) => s.toFixed(0)).join(' ')})`).toBeLessThanOrEqual(run.before + 1);
   await expect.poll(() => offCentre(east), poll).toBeLessThan(2);
   expect(await framesWhileStill(page, frame), 'frames paused, once the restarted fly has flown').toBe(0);
-});
-
-test("the laptop: the card takes the list's slot with a back control; ↓ steps through the card's own list; back returns the focus to its row, Esc to where the card came from; a rename moves no focus; a reopened, cleared alert's message shows whole beside its chips at both widths (F3; review I-1, I-2, m-2, m-5; M1.5c Task 7 review D1)", async ({ page }) => {
-  // About 27.6 s here at its slowest of three (26.3–27.6 s, one worker; Task 7's fix round 1 added the focus checks and the
-  // rename, about 4 s, and the desktop's rename about 1.5 s more; M1.5c Task 7's fix round the Alerts panel's closed rows at
-  // both widths, about 1 s): the load, one seek, keys and clicks in a paused scene at 1366 × 768 with two still windows, then
-  // three short seeks to a rename of the selected track, and two more at 1600 × 900. M1.5c Task 14's fix round loads the
-  // reopened entry's scene first: 27.1–28.2 s in three runs.
-  test.setTimeout(onCi(ciTimeout(28_200)));
-  const poll = { timeout: 20_000 };
-  // A reopened, cleared entry: its message whole beside both chips, ×2 and CLEARED, at the laptop and at 1600 px
-  // (closedRows; M1.5c Task 7 review D1). Since staleness took custody's on-delay, no entry reopens in Valley Watch's 20
-  // seeds; Valley Watch (M0) seed 12 holds one at 2,500, T006's staleness from 1,918, open at 2,018, reopened at 2,135 and
-  // cleared at 2,288 (`not measured for 0:25`).
-  await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto('/?scenario=/valley-watch-m0.json&seed=12&lookahead=0');
-  await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  await page.evaluate(async () => {
-    const s = window.__skeinStore.getState();
-    s.pause();
-    await s.seek(2500);
-  });
-  await page.waitForFunction(() => window.__skeinStore.getState().landed === 2500, undefined, poll);
-  const reopened = page.locator('[data-testid="alert-row"][data-key="stale:6:1918"]');
-  await page.keyboard.press('n');
-  for (const [width, height] of [
-    [1366, 768],
-    [1600, 900],
-  ]) {
-    await page.setViewportSize({ width, height });
-    await expect(reopened).toHaveAttribute('data-state', 'cleared', poll);
-    await expect(reopened.locator('.line2 .chip').first()).toHaveText('×2');
-    await expect(reopened.locator('.line2 .message')).toHaveText('not measured for 0:25');
-    expect(await closedRows(page), `at ${width} px`).toMatchObject({ problems: [] });
-  }
-  await atFiveTen(page, 1366, 768);
-  // From the Alerts panel, as the operator came to the Tracks list before (the list opens at the start).
-  await page.keyboard.press('n');
-  await expect(page.getByTestId('alerts-panel')).toBeVisible(poll);
-  await page.getByRole('button', { name: 'Tracks', exact: true }).click();
-  const rows = page.getByTestId('list-slot').locator('button.list-row');
-  await expect.poll(() => rows.count(), poll).toBeGreaterThan(1);
-  const [first, second] = [await rows.nth(0).getAttribute('data-sel'), await rows.nth(1).getAttribute('data-sel')];
-  expect(first).not.toBe(second);
-  await rows.nth(0).click();
-  const panel = page.getByTestId('panel');
-  await expect(panel).toHaveAttribute('data-slot', 'slot', poll);
-  await expect(panel.getByTestId('back')).toHaveText('Tracks');
-  const inPanel = () => page.evaluate(() => document.activeElement?.closest('[data-testid="panel"]') !== null);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('ArrowDown');
-  await expect(panel).toHaveAttribute('data-selected', second!, poll);
-  // Stepped and flown to, the paused canvas then draws nothing (render on demand).
-  const frame = await frameMs(page);
-  expect(await framesWhileStill(page, frame), 'frames paused, the slot card stepped').toBe(0);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  const focusedRow = () => page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.sel);
-  await expect.poll(focusedRow, poll).toBe(second);
-  expect(await framesWhileStill(page, frame), 'frames paused, the card closed and its row focused').toBe(0);
-  // Enter on the row opens its card again; the back control hands the focus back to the row too.
-  await page.keyboard.press('Enter');
-  await expect(panel).toHaveAttribute('data-selected', second!, poll);
-  await panel.getByTestId('back').click();
-  await expect.poll(focusedRow, poll).toBe(second);
-  // A card opened while another control holds the focus (as the HUD's unheld cycle opens one): back goes to the list's row
-  // (review I-1); Esc goes back to that control (the controller's focus ruling).
-  const selectKey = (sel: string) =>
-    page.evaluate((k) => {
-      const [origin, seq] = k.slice('track:'.length).split('.').map(Number);
-      window.__skeinStore.getState().select({ kind: 'track', origin, seq });
-    }, sel);
-  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
-  const focusedLabel = () => page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-  await zoomIn.focus();
-  await selectKey(first!);
-  await expect(panel).toHaveAttribute('data-selected', first!, poll);
-  await expect.poll(inPanel, poll).toBe(true);
-  await panel.getByTestId('back').click();
-  await expect.poll(focusedRow, poll).toBe(first);
-  await zoomIn.focus();
-  await selectKey(first!);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('Escape');
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  await expect.poll(focusedLabel, poll).toBe('Zoom in');
-  // A drone's card steps through the Drones list, never into the tracks (review m-5).
-  const drone = await page.evaluate(() => {
-    const l = window.__skeinStore.getState().curr!.links;
-    window.__skeinStore.getState().select({ kind: 'drone', id: l[0] });
-    return l[0];
-  });
-  await expect(panel).toHaveAttribute('data-selected', `drone:${drone}`, poll);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.keyboard.press('Home');
-  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/, poll);
-  const top = await panel.getAttribute('data-selected');
-  await page.keyboard.press('ArrowDown');
-  await expect(panel).not.toHaveAttribute('data-selected', top!, poll);
-  await expect(panel).toHaveAttribute('data-selected', /^drone:\d+$/);
-  // A plain deselect moves no focus (M11): with the focus on the page and a card open, `select(null)` leaves it on the page,
-  // where closing the card would hand it to a row or the rail. Read two frames on, once the list's return has been drawn.
-  const twoFrames = () => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
-  await selectKey(first!);
-  await expect.poll(inPanel, poll).toBe(true);
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
-  await page.evaluate(() => window.__skeinStore.getState().select(null));
-  await expect(page.getByTestId('list-slot')).toBeVisible(poll);
-  await twoFrames();
-  expect(await page.evaluate(() => document.activeElement === document.body), 'the focus stays on the page after a plain deselect').toBe(true);
-  // A rename of the selected track (a merge the store follows) moves no focus into its card (review I-2). Find one in the
-  // next 300 ticks of a track the picture holds now, select it, put the focus on Zoom in, and seek past the rename.
-  const rename = await page.evaluate(async () => {
-    const st = () => window.__skeinStore.getState();
-    const from = st().curr!.tick;
-    const tracks = st().curr!.tracks;
-    const held = (o: number, q: number) => {
-      for (let i = 0; i + 14 <= tracks.length; i += 14) if (tracks[i] === o && tracks[i + 1] === q) return true;
-      return false;
-    };
-    await st().seek(from + 300);
-    type Renamed = { old: { origin: number; seq: number }; new: { origin: number; seq: number } };
-    const found = st().events.find((e) => e.tick > from && 'TrackRenamed' in e.kind && held((e.kind.TrackRenamed as Renamed).old.origin, (e.kind.TrackRenamed as Renamed).old.seq));
-    await st().seek(from);
-    if (!found) return null;
-    const r = found.kind.TrackRenamed as Renamed;
-    return { tick: found.tick, old: `track:${r.old.origin}.${r.old.seq}` };
-  });
-  expect(rename, 'a rename of a held track within 300 ticks of T+05:10').not.toBeNull();
-  await selectKey(rename!.old);
-  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
-  await zoomIn.focus();
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
-  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
-  await expect(panel).not.toHaveAttribute('data-selected', 'none');
-  await twoFrames();
-  expect(await focusedLabel(), 'the focus stays on Zoom in through the rename').toBe('Zoom in');
-  // At the desktop too, a focus in the card that the rename removes goes to the new card's heading, never to the page
-  // (re-review n-1); the heading says whose knowledge it shows (its caption, `aria-describedby`).
-  await page.setViewportSize({ width: 1600, height: 900 });
-  await page.evaluate(() => window.__skeinStore.getState().seek(3100));
-  await selectKey(rename!.old);
-  await expect(panel).toHaveAttribute('data-slot', 'right', poll);
-  await expect(panel).toHaveAttribute('data-selected', rename!.old, poll);
-  const heading = panel.locator('.card-head h2');
-  await heading.focus();
-  await page.evaluate((t) => window.__skeinStore.getState().seek(t), rename!.tick + 5);
-  await expect(panel).not.toHaveAttribute('data-selected', rename!.old, poll);
-  await twoFrames();
-  await expect(heading).toBeFocused();
-  await expect(heading).toHaveAccessibleDescription(/^operator picture$/i);
 });

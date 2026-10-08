@@ -1,0 +1,752 @@
+# M1.5d measurements: the close's recorded output
+
+The output of the M1.5d close's commands (the M1.5d plan's Task 11), recorded on the desktop as they ran and copied
+here line for line. M1.5d's release note cites this file for every figure that is not a test's. It follows
+[M1.5c's record](c-measurements.md) in form, and adds two sections M1.5c's lacked: the headless browser's slowdown
+under Windows' execution-speed throttling, and the CI-to-local ratio measured from matched tests.
+
+- **Measured commit:** `92b6f99`, the head of `m1-5d-imagery` (Task 10's fix round `0a5855a`, then the readability
+  auditor's prompt). `web/dist` was built from it at 00:04:55 with the tracked tree clean, so both probe results
+  record `buildCommit` `92b6f99`, with no `-dirty`. Every browser run below used that one build.
+- **When:** 2026-10-07 23:49 to 2026-10-08 02:16, PDT (UTC−07:00).
+- **The machine:** the desktop of the M1 release note's "How it was measured": Intel(R) Core(TM) Ultra 7 265KF (20
+  cores: 8 performance, 12 efficiency), NVIDIA GeForce RTX 5070, Windows 11 Home 10.0.26200. **The display ran at
+  60 Hz** for this close: the probe's frame interval at rest is 16.7 ms (M1.5a to M1.5c measured 359 Hz, 2.79 ms).
+- **A quiet machine**, by the guard below: no other agent ran, and no `cargo`, `rustc`, `skein`, `clippy-driver` or
+  `wasm-pack` process ran in any timed window. The background was about 1.3 cores of the 20.
+
+**Timings vary between runs.** The times recorded here are the evidence for the times the note quotes. Every other
+figure is deterministic, and the same command prints it again exactly: counts, digests, fractions, bytes.
+
+**How the output was run and shown.**
+- Git Bash at the repository root unless a command says `cd web`, one command at a time.
+- Cargo built into the main checkout's own `target/`, so `summaries.sh` found `./target/release/skein` without a copy.
+- Headless browser runs used a scratch Playwright config, not committed: the repository's config with port 5297 in
+  place of 5190 (`npm run smoke` alone used the repository's config, on 5190, as the brief asks). The headed probe
+  used the same scratch config.
+- Long outputs are trimmed to the lines the note uses, and each trim says so.
+- Figures are quoted as measured, or truncated, never rounded up.
+- **Which tree each run used.**
+  - Every gate, the smoke and readability suites, axe, the probe and every timed run, quiet or loaded, 23:49–01:44:
+    `92b6f99` with the tracked tree clean.
+  - Then this task's test edits: the five-second capture (Step 1, 01:46) and the captures (Step 6, 01:47) ran on the
+    edited `capture-m1-5.spec.ts`. The moved tests' runs (Step 5, 02:04–02:10) ran on the committed `smoke.spec.ts`,
+    but for one stray comment line removed after them; the final `--list` check (02:16) on the committed file.
+  - No app code changed, so every browser run used the one `dist` built at 00:04:55.
+
+## The interference guard (the timed runs)
+
+A PowerShell loop (a script in the session's scratch directory, not committed) logged the machine about every 2 s
+from 23:49 to the last run:
+- the processor total, one 1-second `\Processor(_Total)\% Processor Time` sample;
+- each busy program's cores over the interval, this run's own marked `[own]` (Playwright's browsers, the Node
+  processes running Playwright, Vite or the timed script, the loop itself and the QoS watcher);
+- "other", the total less this run's own cores;
+- any `cargo`, `rustc`, `skein`, `clippy-driver` or `wasm-pack` process (interfering).
+
+**No interfering process appeared in any timed window.** The programs not this run's, named in the samples, held
+about 1.3 cores on average in every window, and 2.9 at most: a language server of the controller's session (about
+one core throughout), Docker's backend (up to one core), Explorer, a mouse jiggler and the owner's browser. One
+sample read 3.9 (01:01:24), but its short interval overstated every process: it read this run's browser at 20.8
+cores of 20.
+
+| Window | Run | Samples | "other": mean; most | Named programs not this run's: mean; most |
+|---|---|---|---|---|
+| 00:01:58–00:03:01 | the WASM tick, three runs | 59 | 9.5 %; 16 % | 1.26; 2.36 cores |
+| 00:05:39–00:21:10 | the smoke suite | 845 | 10.3 %; 32 % | 1.25; 2.73 cores |
+| 00:21:40–00:43:07 | the readability sweep | 1,184 | 10.8 %; 32 % | 1.32; 2.86 cores |
+| 00:43:16–00:43:55 | axe | 34 | 14.4 %; 47 % | 1.33; 2.35 cores |
+| 00:44:06–00:47:21 | the headed probe | 177 | 9.4 %; 19 % | 1.27; 2.75 cores |
+| 00:48:32–00:59:33 | M1.5c's smoke suite (Step 5's ratio) | 599 | 10.7 %; 69 % | 1.26; 2.69 cores |
+| 00:59:50–01:03:51 | the two `(est.)` tests, quiet | 217 | 11.4 %; 64 % | 1.28; 3.94 cores |
+
+**"Other" overstates the background while this run's headless browser is busy.** With its SwiftShader pool on 9 to
+15 cores, the processor counter and the processes' own times part by up to about 20 points, and a browser process
+that starts and ends between two samples is in neither. The highest readings are those samples: at 00:58:43, 69 %
+"other" beside 1.5 named cores, as the `after` project's browser started. The named programs are the reading to
+judge by. M1.5b kept a run only with "other" never over 15 %. The headed probe, whose browser draws on the GPU, passed
+that line in 8 of its 177 samples, at most 19 %: the language server and Docker's backend at about a core each, and
+the owner's browser at 0.62 core at the uncapped run's start (00:46:54).
+
+### "Loaded", as the timeouts constraint uses it
+
+The constraint (plan, "Timeouts under load") sets every opt-in timeout from a loaded run, the slowest of three, × 1.6,
+and the smoke budgets from the slowest of three local runs. With the QoS watcher (next section), **a loaded run is
+one taken while a second browser runs at the same time**. Here the second browser was M1.5d's whole smoke suite,
+looped on port 5298 (one worker) by a scratch script. Its headless browser and the measured one each drew on 7 to 12
+cores, and the processor stood near 100 % throughout (the guard, 01:10–01:44). On this machine that load stretched the
+two re-timed smoke tests by about 1.2× (below). Two browsers each seeking Valley Watch to tick 3,100 at once
+measured 2.3× (M1.5d, 2026-10-06), the heaviest case. Without the watcher, the same load collapsed the headless
+browser to 10× and more, so a loaded run before the fix measured the throttling, not the load.
+
+## The headless browser and Windows' execution-speed throttling
+
+**The effect, measured** (M1.5d, 2026-10-06). Headless Chromium drew Valley Watch about ten times slower than it had.
+A paused seek to tick 3,100 took 56–86 s, against about 6 s, and the laptop's strip test passed 95 s, against 11–13 s.
+The cause has three parts:
+1. **Headless Chromium draws in software.** It uses SwiftShader with software compositing (`gpu_compositing:
+   disabled_software` on 5 launches of 5), so every frame ends in a pixel read-back. A trace put 37.9 of 38.1 s in
+   `GLES2::ReadPixels`, over 154 calls.
+2. **A seek is paced by frames:** about 345 animation frames for 3,100 ticks, on either renderer.
+3. **Windows confines the windowless browser to the efficiency cores.** It classes the browser as background work
+   and lowers its quality of service. SwiftShader's 17 worker threads busy-wait, and on the 12 efficiency cores they
+   collapsed to about 250 ms a Valley Watch frame. A per-core sample showed cores 2–5 and 10–17 busy and the
+   performance cores (0, 1, 6–9, 18, 19) idle.
+
+**The proof.** The browser's processes were opted out of execution-speed throttling mid-seek: `SetProcessInformation`
+with `ProcessPowerThrottling`, the execution-speed bit controlled and off. The seek to 3,100 then ended in 5.98 s,
+against 56–86 s, with the load spread over all 20 cores.
+
+**Ruled out, each with evidence:**
+- processor throttling: 136–139 % processor performance;
+- the power plan: High performance, with the Best performance overlay;
+- Windows updates: none at the restart;
+- drivers: unchanged since September;
+- a remote session: the console session;
+- Vulkan layers: none loaded;
+- M1.5d's code, by an A/B on the same machine: M1.5c's `5d7f969` 83.8 s, M1.5d's `ee4477e` 82.8 s;
+- SwiftShader's own throughput: a heavy full-screen shader drew at 23 ms a frame.
+
+**The watcher.** A PowerShell script in the session's scratch directory, not committed, opts the current user's
+`chrome-headless-shell` and `chrome` processes out of the throttling. It checks for new ones every 500 ms and changes
+no system setting. With it:
+- the laptop's strip test took 10.9, 10.2 and 10.7 s;
+- the seek to 3,100 took 5.97 s alone, and 13.3 and 14.4 s with two browsers seeking at once.
+
+The watcher (PID 13776) ran through every run below. The lasting fix needs an administrator, so it is the owner's
+to apply: `powercfg /powerthrottling disable /path <chrome-headless-shell.exe>`, reversed with `powercfg
+/powerthrottling reset /path <…>`.
+
+**Node is throttled the same way.** Run as the brief gives it, from a console in the background, the WASM tick read
+1.7531, 1.7569 and 1.7576 ms. With the Node process opted out at its start (the watcher's call, made by a scratch
+wrapper) it read 1.3893, 1.3863 and 1.3847 ms, about M1.5c's 1.3719 ms (below). The engine is untouched since M1.5c,
+so the 0.37 ms between the medians is the throttling's. Either way the tick is inside its 3 ms.
+
+**Headed runs are not affected.** The §8.2 probe runs headed. Its browser has a window in front, and it draws on the
+GPU (ANGLE on Direct3D 11, the probe's `gpu`), so there is no busy-waiting software pool to confine. M1.5c's headed
+probe ran on 2026-10-04, before the watcher existed, and held the 16× frame at the display's own interval, p95 2.9 ms
+at 359 Hz ([`c-desktop.json`](c-desktop.json)). This close's headed probe ran with the watcher on, which opts the
+headed browser out as well. Its frame figures are again the display's own interval, now at 60 Hz, with none
+dropped (Step 4).
+
+## Step 3: the standing gates
+
+### The Rust and tool gates, 23:49–00:01
+Each with its exit status.
+
+| Command | At | Result |
+|---|---|---|
+| `git diff --quiet 5d7f969..HEAD -- crates && echo "engine untouched"` | 23:49:19 | `engine untouched` |
+| `cargo fmt --all --check` | 23:49:25 | exit 0 |
+| `cargo clippy --workspace --all-targets -- -D warnings` | 23:49:26 | exit 0 |
+| `cargo test --workspace` | 23:49:32 | exit 0: the `test result` lines sum to 436 passed, 0 failed, 2 ignored (M1.5c's counts) |
+| `python tools/check_boundary.py` | 23:51:46 | `information boundary ok` |
+| `bash tools/parity/parity.sh` | 23:52:00 | exit 0, 7 min 13 s; the eight lines below |
+| `bash tools/metrics/summaries.sh --check`, then `git status --short docs/metrics` | 23:59:13 | exit 0; `git status` printed nothing |
+| `node tools/fixtures/alert-logs.mjs --check` | 00:00:22 | `up to date (14 + 19 + 27 + 5 + 7 events)`, 39 s |
+| `cargo build --release -p skein-cli && ./target/release/skein check-custody --scenario scenarios/valley-watch.json --seeds 20 --min 0.80` | 00:01:01 | exit 0: `"mean": 0.8329614583333333`, `"threshold": 0.8`, `"passed": true` (M1.5c's mean) |
+| `cd tools/terrain && python -m unittest test_build_tile` | 00:01:33 | `Ran 38 tests in 2.898s`, `OK` |
+
+`parity.sh`'s result lines, identical to M1.5c's record:
+```
+parity ok: Test Ridges, 6000 ticks, final 8c74c8a38686876fc0243f9701ffef6f78e92df5bed2832a8b843d2be789c76b
+parity ok: Straight Road, 6000 ticks, final 2ba41dbf0c6f1763cca8b816733b69a3c913d0997eb84b29119e910ead2be20a
+parity ok: Valley Watch (M0) — Valley of Fire, NV, 12000 ticks, final 6d2180f55f63b78903a73f8ebefc800950f10e445ccdd7ceb71643bbbeb81f08
+parity ok: Ridge Handoff, 4000 ticks, final 8c28703f3f038cbb2f263208b9cc011fddb1074bc1fdecd140f480b604cc4cd1
+parity ok: Crossing, 6000 ticks, final 577721734cba6ed6b61b7df1da28c739f37a93348184e21ef54a58ba08ad7cb9
+parity ok: Valley Watch — Valley of Fire, NV, 12000 ticks, final 4a21740ac922831e6cb84267dd092e73bcf8a8fc51665f054347bf6e9e90da3c
+parity ok: Valley Watch (radio) — Valley of Fire, NV, 12000 ticks, final 61781a3ed846443dd8612820c0b795454dc00b25c0095e054e2e9319179feb33
+parity ok: Cut Off — Valley of Fire, NV, 7200 ticks, final 756892962bb718166b3919d3d4676bbbb5f21dd6279887c9155eeb1d0b332896
+```
+
+### The WASM tick: `node tools/perf/wasm-tick.mjs scenarios/valley-watch.json`
+Three runs back to back, 00:01:58–00:03:01, from the Node package `parity.sh` built:
+```
+{"scenario":"Valley Watch — Valley of Fire, NV","ticks":12000,"meanTickMs":1.7531054583333319,"worstWindowMs":1.9964350000000002,"snapshotBytes":254022,"snapshotMs":1.023909999999887,"loadSnapshotMs":0.8400400000002264,"peakTracks":13,"trailBytes":5808}
+{"scenario":"Valley Watch — Valley of Fire, NV","ticks":12000,"meanTickMs":1.7569817083333343,"worstWindowMs":1.9867959999999993,"snapshotBytes":254022,"snapshotMs":1.0949400000001333,"loadSnapshotMs":0.8312700000002223,"peakTracks":13,"trailBytes":5808}
+{"scenario":"Valley Watch — Valley of Fire, NV","ticks":12000,"meanTickMs":1.7576225666666665,"worstWindowMs":1.9953500000000008,"snapshotBytes":254022,"snapshotMs":1.0728800000000773,"loadSnapshotMs":0.8844300000000658,"peakTracks":13,"trailBytes":5808}
+```
+Then three runs with the Node process opted out of execution-speed throttling, 00:03:29–00:04:29 (trimmed to the
+figure):
+```
+"meanTickMs":1.3893050833333325   "meanTickMs":1.3863013000000002   "meanTickMs":1.3847318416666667
+```
+The medians, 1.7569 ms as run and 1.3863 ms opted out, are both within the 3 ms budget; the second is M1.5c's
+1.3719 ms within 1.1 %. The snapshot, 254,022 B, and the trail layer, 5,808 B, are M1.5c's to the byte.
+
+### The web gates at `92b6f99`, 00:04–00:05
+```
+cd web && npm run wasm        → exit 0 (the package's `skein_wasm_bg.wasm` byte-identical to the one it replaced)
+cd web && npm run lint        → exit 0
+cd web && npm run typecheck   → exit 0
+cd web && npm test            → Test Files  103 passed (103); Tests  1079 passed | 9 skipped (1088)
+cd web && npm run build       → exit 0 (both build checks, `one-start-chunk` and `no-whole-three`, pass)
+```
+`budgets.test.ts`'s logs (`npx vitest run src/budgets.test.ts --silent=false`):
+```
+fonts: 111888 B
+context: 1179648 B
+imagery: 1473124 B
+```
+
+### The smoke suite on one worker, 00:05:39–00:21:10
+`cd web && PLAYWRIGHT_JSON_OUTPUT_NAME=… npm run smoke -- --workers=1 --reporter=list,json`, both projects, on port
+5190 (checked free first; Playwright started and stopped the preview server):
+```
+Running 66 tests using 1 worker
+…
+  66 passed (15.5m)
+```
+The JSON reporter: the 64 `chromium` tests sum to 865.0 s, the `after` project to 61.4 s (axe 35.4 s, the probe spec
+25.9 s). M1.5c's 63 `chromium` tests and its `after` project summed to 643.9 s on a loaded machine
+(`c-measurements.md`); run here quietly tonight at `5d7f969`, its 63 `chromium` tests summed to 606.7 s and its
+`after` project to 49.2 s (Step 5). The axe log in this run read 20 scenes in 18 named states, each with 0
+violations. The focus audit's log:
+```
+{"focusAudit":{"layersTruthGroup":"h2:Layers","viewAsNoDrone":"lens-view-as","viewAsDrawing":"lens-view-as","alertVoided":"h2:Alerts","priorityPending":"high-priority","orderBranched":"h2:Orders","laneJump":"Track confirmed T001, T+00:00"}}
+```
+Task 9's log, plus Task 9's fix round's two paths (View as kept its focus with no drone selected, and while drawing).
+
+### The readability suite: `READABILITY=1 npx playwright test --grep @readability --workers=1`, 00:21:40–00:43:07
+Through the scratch config (port 5297):
+```
+Running 11 tests using 1 worker
+  ✓   1 … the reference scenes (6.6m)
+  ✓   2 … a jump's named drones at the far tier: … (55.5s)
+  ✓   3 … hidden alerts over the whole run, with the cover fallback and without (10.0m)
+  ✓   4 … changing figures update at a limited rate (26.2s)
+  ✓   5 … the banner at both edges, never covered, and every text drawn in IBM Plex (OD10; design §4.2) (20.2s)
+  ✓   6 … a card holds at least three facts per 100 px of its facts grid; … (27.3s)
+  ✓   7 … the slot maps as drawn: … (782ms)
+  ✓   8 … Imagery and the grid at 1366 × 630: … (43.3s)
+  ✓   9 … Imagery and the grid at 1366 × 768: … (43.9s)
+  ✓  10 … Imagery and the grid at 1600 × 900: … (45.6s)
+  ✓  11 … MIL-STD-1472H, measured (report only; M1.5c carry) (22.8s)
+  11 passed (21.4m)
+```
+From `results.json`:
+- **the 75 reference scenes:** `overlaps` 0, `outside` 0, `underChrome` 0, `closePairs` 0, `hiddenHigh` 0, `minGapPx`
+  2, `smallestFontPx` 12, **`fewestFriendlyPx` 56** (floor 40), M1.5c's figures;
+- **the 27 Imagery scenes**, nine at each of 1366 × 630, 1366 × 768 and 1600 × 900: `overlaps`, `closePairs`,
+  `hiddenHigh` and `outsideOrUnder` 0 at each; `fewestFriendlyPx` 76, 78 and 56; `sidesOffInk` 0; the least drone
+  edge 6.02, 5.74 and 5.74:1 (gated at 3:1) over 105, 120 and 119 axes; grid figures 78, 84 and 84, none outranking
+  another label;
+- the one-unheld scene, tick 2,600: `10/12 held`, `1 unheld · 1 untracked`, 27 labels, 0 overlapping (26 at M1.5c);
+- the whole-run sweeps, 120 ticks each: hidden alerts 0 with the cover fallback, 1 without (at 7,200); in Truth 0
+  hidden, `unaccounted` empty, at most 11 untracked, 2 counted, the lens bar's count box one width, 409.17 px; the
+  untracked ghost's outer side 5.38–6.00:1 over 157 axes, its inner band 2.05–2.59:1 (M1.5c's);
+- a jump's named drones at the far tier: 9, 9, 10, 10 and 10 labels at 1280 × 720, 1366 × 768, 1366 × 630,
+  1600 × 900 and 1920 × 1080, 0 overlapping, the least gaps 3, 6, 9, 16 and 26 px (M1.5c's);
+- the banner and IBM Plex: no fault; 106, 160 and 213 text nodes at 1600 × 900 (map, card, keys list), 84, 102 and
+  155 at 1366 × 630; fonts fetched 88,992 B;
+- a card's facts per 100 px: 5.08 (the drone card) and 3.96 (the track card) at both widths; no symbol under an
+  opaque instrument or a control;
+- the slot maps: seven live conditions, each sprite inside its slot, 0 px outside.
+
+**The MIL-STD-1472H block** (reported, never gated), from its log: a JSON line, set out here one key a line, with
+`heldHollow` trimmed to the ratios and verdicts:
+```
+visualAngle: 12 px: 14.97′ (cap 11.38′) / 12.63′ (cap 9.6′) / 10.92′ (cap 8.3′); 13 px: 16.22′ (cap 12.33′) / 13.68′ (cap 10.4′) / 11.83′ (cap 8.99′); 15 px: 18.71′ (cap 14.23′) / 15.79′ (cap 12.01′) / 13.65′ (cap 10.38′)
+textShort: --truth on --panel 5.68:1; --banner-ink on --banner (the classification marking) 5.48:1; --truth on a label pill over lit terrain 5.81:1; --truth on the lens tag pill over lit terrain 5.81:1
+textShortOverAGround: --attention on a label pill over lit terrain: least 5.98:1 over ellipseOutline0; --truth on a label pill over lit terrain: least 4.62:1 over ellipseOutline0; --text at --label-dim-words on a label pill over lit terrain (a dimmed label): least 5.39:1 over ellipseOutline0; --truth on the lens tag pill over lit terrain: least 5.36:1 over roadFull
+yuv: friendly 48.5/54.9; trackFresh 84.1/91; trackStale 41.3/47.6; attention 66/71.9; alert 76.3/80.4; truth 36.6/43.5; intent 74.3/81.2; selection 147/153.9; 2525D's light friend (M7's lighter-friendly decision) 93.2/100
+luvLeast: truth · intent 25.9
+heldHollow: relief: drones 3.22:1, tracks 4.61:1, conforms; imagery: drones 3.24:1, tracks 4.61:1, conforms
+figureRates: 3 of 6
+```
+Task 5's fix round's figures, unchanged. The block reads its Table V from the probe's desktop file: in this run M1.5c's
+`c-desktop.json` (key response 7.2 ms of 100, pointing 7.8 of 200, local update 22.7 of 500, host update 207 of
+2,000), since `d-desktop.json` was written after it. The loaded run read `d-desktop.json` (the budgets section below).
+
+### Axe: `cd web && npx playwright test e2e/a11y.spec.ts --no-deps`, 00:43:16–00:43:55
+Through the scratch config, alone:
+```
+  ✓  1 [after] › e2e\a11y.spec.ts:131:1 › text contrast meets WCAG AA on the running app: … (35.4s)
+  1 passed (37.1s)
+```
+Every state read 0 violations, as in the smoke run's `after` project above. The timeout, 517 s, holds: 35.4 s here.
+
+## Step 4: the budgets on the desktop (design §7)
+
+### The build and the bundle, 00:04:55
+`cd web && npm run build` at `92b6f99` with the tracked tree clean; the build's output, trimmed:
+```
+dist/assets/sim.worker-DvBpVH4Z.js                         27.74 kB
+dist/assets/skein_wasm_bg-YpiWRp9P.wasm                   725.12 kB │ gzip: 282.84 kB
+dist/assets/index-Be8tUe1u.css                             34.92 kB │ gzip:   7.06 kB
+dist/assets/slotSprites-B875Q0Es.js                         4.65 kB │ gzip:   1.77 kB
+dist/assets/ProbePanel-BReJ3cMU.js                         32.44 kB │ gzip:  12.68 kB
+dist/assets/index-9dtJbPWN.js                           1,222.14 kB │ gzip: 358.62 kB
+```
+The loop counts every file `index.html` loads at start; with the `one-start-chunk` check that is the whole start load:
+```
+$ for f in $(grep -oE 'assets/[^"]+\.(js|css)' dist/index.html | sort -u); do printf '%s ' "$f"; gzip -c "dist/$f" | wc -c; done
+assets/index-9dtJbPWN.js 354486
+assets/index-Be8tUe1u.css 7031
+$ gzip -c src/wasm/pkg/skein_wasm_bg.wasm | wc -c
+278044
+$ ls -l src/wasm/pkg/skein_wasm_bg.wasm
+725123
+$ gzip -c dist/assets/sim.worker-*.js | wc -c
+9073
+```
+JS and CSS: 354,486 + 7,031 = **361,517 B**, against 404,732: **43,215 B under**, and 9,313 B over M1.5c's close
+(352,204 B), within the plan's projection of about 360–364 KB. `grep -l 92b6f99 dist/assets/*.js` finds the commit in
+the probe's chunk, and `-dirty` appears in no file. The WASM, gzipped, is 278,044 B (M1.5c's engine; later rebuilds of
+it read 278,037 to 278,119 B), raw 725,123 B: within the 1.5 MB budget.
+
+**The bundle task by task** (JS + CSS gzipped, each from its task's report and the ledger; each change against its base
+built alike, so a change can differ by a few bytes from the difference of the totals):
+
+| After | Bytes | Change |
+|---|---|---|
+| M1.5c's close (`94882e6`) | 352,204 | — |
+| Task 1, the imagery assets (`49643cd`, `a47118f`) | 352,284 | 0 (no bundle code; its base `f4b423e` built alike) |
+| Task 2, two update rates (`9ac2c70`) and its fix round (`ea7d395`) | 352,423; 352,431 | +137; +8 |
+| Task 3, the Imagery drape (`b1be622`) and its fix round (`49fe373`) | 354,592; 354,721 | +2,162; +130 |
+| Task 4, the MGRS grid (`8a2c462`) and its fix round (`8a4f483`) | 356,566; 356,624 | +1,844; +58 |
+| Task 5, readability over imagery (`e38c832`, `3a68a79`) | 356,627 | 0 (tests only) |
+| Task 6, MGRS Go to (`b2095ef`) and its fix round (`edd8837`) | 357,811; 357,870 | +1,183; +59 |
+| Task 7, the strip's crowding rule (`ce4addd`) and its fix round (`13ac74f`) | 358,596; 358,616 | +725; +23 |
+| Task 8, the small carries (`2c0195e`) | 358,913 | +295 |
+| Task 8a, the ground pick (`e96e132`) | 359,365 | +452 |
+| Task 8's fix round (`280a93a`) | 359,490 | +125 |
+| Task 8a's fix round (`70af5fc`) | 359,523 | +33 |
+| Task 9, the hover and the focus audit (`2b0ce75`) and its fix round (`9745afa`) | 360,287; 360,352 | +762; +65 |
+| Task 10, frame hygiene and the probe (`9b89583`) and its fix round (`0a5855a`) | 361,226; 361,517 | +876; +291 |
+| Task 11, the close (`92b6f99`, this record) | 361,517 | 0 |
+
+### The imagery (Task 1)
+Four gray 2048 × 2048 px JPEGs at 2.5 m, JPEG quality **73**, the highest from 95 down whose four total ≤ 1,500,000 B
+(`imagery.json`, 3,276 B, records it): `imagery-sw.jpg` 353,403 B, `imagery-se.jpg` 335,422 B, `imagery-nw.jpg`
+367,478 B, `imagery-ne.jpg` 416,821 B, **1,473,124 B** in all (≤ 1.6 MB; `budgets.test.ts` above checks each
+checksum and the gray frame). The tone `{ lo: 106, hi: 186, gamma: 1.5 }`.
+
+### `cd web && PERF=1 npx playwright test e2e/perf.spec.ts --grep @perf --headed`, 00:44:06–00:47:21
+Against the `dist` built at `92b6f99`, through the scratch config. Exit 0:
+```
+Running 2 tests using 1 worker
+  ✓  1 [chromium] › e2e\perf.spec.ts:35:1 › @perf the §8.2 probe on Valley Watch (2.5m)
+  ✓  2 [chromium] › e2e\perf.spec.ts:44:1 › @perf frame cost on Valley Watch, frames not held to the display (40.9s)
+  2 passed (3.2m)
+```
+Its two results are committed unedited as [`d-desktop.json`](d-desktop.json) (`measuredAt`
+`2026-10-08T07:44:14.889Z`, held to the display) and [`d-desktop-uncapped.json`](d-desktop-uncapped.json) (`light`,
+not held). Both have `throttle.throttled: false`, `buildCommit` `92b6f99` and probe `m1-5d-1`. **The cold load is a
+cold load:** `load.transferredBytes.fromCache` is 0 in both (each run opens a fresh browser profile). Its load: the
+guard row above, no interfering process.
+
+**Design §7's budgets, each against this run:**
+
+| Budget | Target | Measured | Verdict |
+|---|---|---|---|
+| Frame at 16×, the Tracks list open, a track selected (`track:15.0`), trails on, in Relief and in Imagery | ≤ 16.7 ms | At 60 Hz the held run dropped no frame in either (`droppedFrames` 0; 0), so every frame came within 16.7 ms; its interval p95 16.8 ms / worst 17 ms in both is the display's own (at rest 16.7 ms). The uncapped run, the frame's own cost: p95 0.89 ms / worst 5.29 ms in Relief, 0.9 / 5.7 ms in Imagery | Met |
+| Long animation frames during 16× playback | none over 50 ms, in both | 0 over 50 ms in Relief and in Imagery, in both runs | Met |
+| Label and panel updates, p95 | ≤ 1 ms; ≤ 2 ms | Labels 0.19 ms (Relief and Imagery; 601 and 602 of as many timed); panel 0.4 ms in Relief, 0.5 ms in Imagery (30 of 30 each) | Met |
+| Interaction visible | ≤ 100 ms | Median / worst of 5: select 17 / 19.29 ms; lens 16.5 / 17.19 ms; scrub to its first frame 16.09 / 16.19 ms; command 14.9 / 15.8 ms; list hover 1 / 1.09 ms; card open 6.3 / 6.5 ms; a jump's notice 2.89 / 3.09 ms; `F`, its first frame moved, 12.19 / 14.4 ms | Met |
+| INP | ≤ 200 ms | The probe has no Event Timing reading; each interaction above is timed from the input to the paint that shows it, worst 19.29 ms | Met (on the probe's interactions) |
+| Fly-to | within 400 ms | `F`'s move lasts `FLY_MS`, 400 ms: its last frame landed 411.4 / 413.69 ms after the key, the 400 ms move plus its first frame's start (12.19 / 14.4 ms) | Met (as M1.5b and M1.5c judged it) |
+| A basemap switch after the first; the first Imagery load | ≤ 100 ms; reported | 0.9 / 1.19 ms (median / worst of 5); the first switch, the drape fetched, decoded and drawn, 105.29 ms (107.69 ms in the light run) | Met; reported |
+| TTI · LCP · layout shift | ≤ 3 s · ≤ 2.5 s · ≤ 0.1 | 565.29 ms · 188 ms (`div.banner`) · 0.0006 while loading (0.0722 over the visit) | Met |
+| Fonts · context · imagery | ≤ 250 KB · ≤ 1.2 MB · ≤ 1.6 MB, the imagery only on a switch | 111,888 B · 1,179,648 B · 1,473,124 B; `load.transferredBytes.imagery` 0 | Met |
+| Default cold load | ≤ 5 MB, the worker's fetches included | **3,689,342 B** (3.68 MB): document 1,180, font 61,688, script 372,465, other 300, tile 2,527,491, wasm 725,423, scenario 795; imagery 0; from cache 0; the probe's chunk left out | Met |
+| Main bundle, gzipped | ≤ 404,732 B | 361,517 B | Met |
+| WASM · engine tick · seek | ≤ 1.5 MB gz · ≤ 3 ms · ≤ 500 ms | 278,044 B · 1.7569 ms as run (1.3863 ms opted out) · seeks within the simulated run 44.09, 82.8, 17.19, 16.39 ms; a scrub landed 149.4 / 183.8 ms; a jump landed 148 / 166.9 ms | Met |
+| Laptop · phone | reported only if the owner runs the probe (D8) · best-effort | not run | — |
+
+**No gated budget is missed.** The "other" 300 B in the cold load is the headed browser's own `/favicon.ico` request,
+a 404, since the page names no icon (Task 10's note); headless Chromium never makes it. `vite preview` serves the WASM
+uncompressed (725,423 B), so a compressing server would send about 0.44 MB less.
+
+**The start-up, re-measured on a quiet machine** (M1.5c's probe ran loaded, and its release note left this to M1.5d):
+first frame on screen 248.19 ms, time to interactive 565.29 ms, largest contentful paint 188 ms (the light run: 244 ms,
+641.2 ms, 164 ms), against M1.5c's loaded 242.5 ms, 651.09 ms and 380 ms. The context ring arrived at 508.89 ms, built
+in 40.6 ms, in a 61 ms long task, with none in the second after. The scene canvas's own start-up figures are M1.5c's
+Task 7a's (first frame on screen 182, 189 and 209 ms; the first canvas frame 298, 298 and 334 ms), not re-run.
+
+**Not comparable with M1.5c's** (Task 10's fix round): the load seek and `pace.fromLoad` read about 2 s later (the
+seek waits for the cold load's rest), and the full run's interactions start from the card view, not the fit. At 60 Hz
+an interaction that waits for the next frame reads up to 16.7 ms; at M1.5c's 359 Hz, up to 2.8 ms. So select, lens
+and command read 13–19 ms here against 1–8 ms then, most likely the display rather than the code; the scrub's first
+frame read 16.09 ms against M1.5c's 21.3 ms.
+
+The probe's table, as `node tools/perf/probe-table.mjs docs/perf/m1-5/a-desktop.json docs/perf/m1-5/b-desktop.json
+docs/perf/m1-5/c-desktop.json docs/perf/m1-5/d-desktop.json` prints it:
+
+| Measure | a-desktop | b-desktop | c-desktop | d-desktop |
+|---|---|---|---|---|
+| Build commit; probe | 984e54e; m1-5a-1 1 | 048b519; m1-5b-1 1 | 94882e6; m1-5b-1 1 | 92b6f99; m1-5d-1 1 |
+| Browser; system; model | Chromium 153.0.8010.12; Windows 10; — | Chromium 153.0.8010.12; Windows 10; — | Chromium 153.0.8010.12; Windows 10; — | Chromium 153.0.8010.12; Windows 10; — |
+| GPU; CPU cores; device pixel ratio; viewport | ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11); 20; 1; 1600 × 900 | ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11); 20; 1; 1600 × 900 | ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11); 20; 1; 1600 × 900 | ANGLE (NVIDIA, NVIDIA GeForce RTX 5070 (0x00002F04) Direct3D11 vs_5_0 ps_5_0, D3D11); 20; 1; 1600 × 900 |
+| Frame interval at rest, before; after | 2.79 ms; 2.8 ms | 2.79 ms; 2.8 ms | 2.79 ms; 2.8 ms | 16.7 ms; 16.69 ms |
+| Throttled (hidden, or slower at rest afterwards) | no | no | no | no |
+| 16× playback from tick; the card open | 3000; — | 3000; — | 3000; — | 3000; track:15.0 |
+| Engine tick, WASM, 16× playback (mean / p95) | 1.98 ms / 2.26 ms | 1.73 ms / 2.03 ms | 1.86 ms / 2.25 ms | 1.78 ms / 2.06 ms |
+| Frame interval, 16× playback, Relief (p95 / worst) | 2.9 ms / 3 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) | 2.9 ms / 5.5 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) | 2.9 ms / 3.09 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) | 16.8 ms / 17 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) |
+| Frame interval, 16× playback, Imagery (p95 / worst) | — | — | — | 16.8 ms / 17 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) |
+| Dropped frames, 16× playback, Relief; Imagery (share over 1.5 × at rest; at 60 Hz, none dropped is every frame within design §7's 16.7 ms) | 0; — | 0; — | 0; — | 0; 0 |
+| Main-thread frame work, 16× playback, Relief (p95 / worst) | 0.3 ms / 0.59 ms | 0.3 ms / 0.6 ms | 0.4 ms / 0.69 ms | 0.5 ms / 0.9 ms |
+| Main-thread frame work, 16× playback, Imagery (p95 / worst) | — | — | — | 0.5 ms / 0.8 ms |
+| Long animation frames, 16× playback, Relief; Imagery (design §7: none over 50 ms) | —; — | —; — | —; — | 0 over 50 ms; worst —; 0 over 50 ms; worst — |
+| Select (median / worst of 5) | 3.59 ms / 4.5 ms | 4.5 ms / 6.6 ms | 5.89 ms / 7.8 ms | 17 ms / 19.29 ms |
+| Lens switch (median / worst of 5) | 2.5 ms / 8.29 ms | 4.5 ms / 7.39 ms | 3.6 ms / 7.19 ms | 16.5 ms / 17.19 ms |
+| Scrub, first frame shown (median / worst of 5) | 21.9 ms / 22.79 ms | 21.2 ms / 22.29 ms | 21.3 ms / 22.69 ms | 16.09 ms / 16.19 ms |
+| Scrub, landed on the tick (median / worst of 5) | 145.5 ms / 219.4 ms | 149.6 ms / 188.9 ms | 152.89 ms / 207 ms | 149.4 ms / 183.8 ms |
+| Command (median / worst of 5) | 2.29 ms / 3.7 ms | 2.09 ms / 3.4 ms | 2.39 ms / 3.7 ms | 14.9 ms / 15.8 ms |
+| List row hovered, its ring drawn on the map (median / worst of 5) | — | 1.6 ms / 3.19 ms | 1.3 ms / 2.4 ms | 1 ms / 1.09 ms |
+| List row clicked, its card shown (median / worst of 5) | — | 6 ms / 7.4 ms | 7.1 ms / 12.19 ms | 6.3 ms / 6.5 ms |
+| Jump to the next event, notice shown; landed on its tick (median / worst of 5) | —; — | 3.79 ms / 4.7 ms; 59.89 ms / 78 ms | 3.9 ms / 4.39 ms; 59.3 ms / 76.5 ms | 2.89 ms / 3.09 ms; 148 ms / 166.9 ms |
+| Fly to the selection (F), first frame moved; ended (median / worst of 5) | —; — | 4.89 ms / 6.6 ms; 402.8 ms / 405.89 ms | 5.9 ms / 6.6 ms; 404.19 ms / 405.89 ms | 12.19 ms / 14.4 ms; 411.4 ms / 413.69 ms |
+| First switch to Imagery: the drape fetched, decoded and drawn (reported apart) | — | — | — | 105.29 ms |
+| Basemap switch, the next frame drawn (median / worst of 5; spec §8.2: visible ≤ 100 ms) | — | — | — | 0.9 ms / 1.19 ms |
+| Engine state to screen, 1×, first paint after the frame arrives (p50 / p95; least) | 1.79 ms / 3.39 ms; 0.5 ms | 2.1 ms / 3.5 ms; 0.69 ms | 2 ms / 3.59 ms; 0.79 ms | 10.59 ms / 17 ms; 1.19 ms |
+| Engine state to screen, 1×, shown whole (p50 / p95) | 91.09 ms / 107.89 ms | 91.59 ms / 108.29 ms | 91.99 ms / 110.09 ms | 100 ms / 121.69 ms |
+| First frame on screen; time to interactive | 209 ms; 466.59 ms | 210.5 ms; 471.29 ms | 242.5 ms; 651.09 ms | 248.19 ms; 565.29 ms |
+| Context ring at load: arrived; built; the long task that held it; long tasks in the second after; time to interactive at or after it | 278 ms; 39.69 ms; 144 ms; 65 ms; yes | 283.79 ms; 42.2 ms; 144 ms; 68 ms; yes | 591.79 ms; 42.5 ms; 60 ms; none; yes | 508.89 ms; 40.6 ms; 61 ms; none; yes |
+| Default cold load, transferred, the worker's fetches included (total; by kind; design §7: ≤ 5 MB) | — | — | — | 3.68 MB (3689342 B); document 1180, font 61688, script 372465, other 300, tile 2527491, wasm 725423, scenario 795; imagery 0; left out ProbePanel-BReJ3cMU.js |
+| Largest contentful paint (element) | 164 ms (div.banner) | 140 ms (div.banner) | 380 ms (div.banner) | 188 ms (div.banner) |
+| Cumulative layout shift, loading; whole visit | 0.0003; 0.052 | 0.0004; 0.0678 | 0.0004; 0.0734 | 0.0006; 0.0722 |
+| Seek ahead in the load window (sent after the first frame) | 212 → 10920: 4 ms shown, 17285.4 ms landed (beyond the simulated ticks) (at 5310.8 ms) | 212 → 10920: 4.7 ms shown, 15716.5 ms landed (beyond the simulated ticks) (at 5310.19 ms) | 224 → 10920: 5.4 ms shown, 16605.7 ms landed (beyond the simulated ticks) (at 5571.69 ms) | 215 → 10920: 31.19 ms shown, 15425.5 ms landed (beyond the simulated ticks) (at 5378.59 ms) |
+| Run simulated to its end from the first frame, the probe's seeks included (full probe) | 25665.19 ms | 23823.1 ms | 25121.19 ms | 23662.09 ms |
+| Look-ahead covers the run from the first frame, measured with no seek past its reach (light probe) | — | — | — | — |
+| Look-ahead pace from the first frame; ESTIMATED cover from there | 311.8 ticks/s over 19 intervals (4871.59 ms); ESTIMATED cover 37965.76 ms from tick 162 | 337.32 ticks/s over 19 intervals (4829.2 ms); ESTIMATED cover 35085.07 ms from tick 165 | 325.82 ticks/s over 20 intervals (5100.9 ms); ESTIMATED cover 36252.6 ms from tick 188 | 347.72 ticks/s over 19 intervals (4955.09 ms); ESTIMATED cover 33960.98 ms from tick 191 |
+| Seek ahead right after an input | 1429 → 4440: 10.4 ms shown, 5721.59 ms landed (beyond the simulated ticks) | 1430 → 4440: 12.29 ms shown, 5122.69 ms landed (beyond the simulated ticks) | 1430 → 4440: 13.69 ms shown, 5744.3 ms landed (beyond the simulated ticks) | 1425 → 4440: 26.2 ms shown, 5115 ms landed (beyond the simulated ticks) |
+| Run simulated to its end from the last input, the probe's seek after it included (full probe) | 25499.4 ms | 22639.7 ms | 24568.9 ms | 23981.39 ms |
+| Look-ahead pace once the input's seek landed; ESTIMATED cover from there | 385.7 ticks/s over 74 intervals (19113.09 ms); ESTIMATED cover 19600.52 ms from tick 4440 | 437.57 ticks/s over 66 intervals (16961.6 ms); ESTIMATED cover 17114.71 ms from tick 4511 | 407.67 ticks/s over 72 intervals (18308.5 ms); ESTIMATED cover 18418.88 ms from tick 4491 | 405.88 ticks/s over 70 intervals (18288.3 ms); ESTIMATED cover 18448.44 ms from tick 4512 |
+| Seeks once the look-ahead has reached the end | 4440 → 10920: 4.9 ms shown, 45.9 ms landed; 10920 → 55: 21.59 ms shown, 78 ms landed; 55 → 12000: 19.5 ms shown, 19.5 ms landed; 12000 → 6000: 16.09 ms shown, 16.09 ms landed | 4440 → 10920: 4.9 ms shown, 39.2 ms landed; 10920 → 55: 20.79 ms shown, 69.29 ms landed; 55 → 12000: 21.5 ms shown, 21.5 ms landed; 12000 → 6000: 17.5 ms shown, 17.5 ms landed | 4440 → 10920: 5.69 ms shown, 38.5 ms landed; 10920 → 55: 21.5 ms shown, 71.7 ms landed; 55 → 12000: 20.5 ms shown, 21.29 ms landed; 12000 → 6000: 14.59 ms shown, 14.59 ms landed | 4440 → 10920: 11.19 ms shown, 44.09 ms landed; 10920 → 55: 32.5 ms shown, 82.8 ms landed; 55 → 12000: 16.59 ms shown, 17.19 ms landed; 12000 → 6000: 15.79 ms shown, 16.39 ms landed |
+| Worker snapshots at the end (count; bytes of budget) | 121; 27244926 of 67108864 | 121; 28438568 of 67108864 | 121; 28438568 of 67108864 | 121; 28509632 of 67108864 |
+| Worker WebAssembly memory, both engines, bytes | 27787264 | 27852800 | 27918336 | 27918336 |
+| Store taking a frame, 16× (p95 / worst) | 0.1 ms / 0.3 ms | 0.19 ms / 0.29 ms | 0.19 ms / 0.2 ms | 0.2 ms / 0.2 ms |
+| Label layer each frame, 16× (p95 / worst; updates timed of all) | 0.1 ms / 0.4 ms; 3601 of 3601 | 0.1 ms / 0.3 ms; 3600 of 3600 | 0.1 ms / 0.4 ms; 3602 of 3602 | 0.19 ms / 0.4 ms; 601 of 601 |
+| Label texts measured in the DOM, 16× (count; total) | 7; 0.89 ms | 7; 1.09 ms | 9; 1.19 ms | 7; 0.99 ms |
+| Panel updates, 16× (p95 / worst; updates timed of all; design §7: p95 ≤ 2 ms) | — / —; — of — | — / —; — of — | — / —; — of — | 0.4 ms / 0.4 ms; 30 of 30 |
+
+The uncapped run beside the held one (`node tools/perf/probe-table.mjs docs/perf/m1-5/d-desktop.json
+docs/perf/m1-5/d-desktop-uncapped.json`), trimmed to the rows that differ in kind:
+
+| Measure | d-desktop | d-desktop-uncapped |
+|---|---|---|
+| Build commit; probe | 92b6f99; m1-5d-1 1 | 92b6f99; m1-5d-1 light |
+| Frame interval at rest, before; after | 16.7 ms; 16.69 ms | 17.09 ms; 17 ms |
+| Engine tick, WASM, 16× playback (mean / p95) | 1.78 ms / 2.06 ms | 1.81 ms / 2.16 ms |
+| Frame interval, 16× playback, Relief (p95 / worst) | 16.8 ms / 17 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) | 0.89 ms / 5.29 ms (the frame's own cost: design §7's p95 ≤ 16.7 ms judges it) |
+| Frame interval, 16× playback, Imagery (p95 / worst) | 16.8 ms / 17 ms (held to the display, so never below its refresh: design §7 judged by the dropped frames below at 60 Hz, by the uncapped run otherwise) | 0.9 ms / 5.7 ms (the frame's own cost: design §7's p95 ≤ 16.7 ms judges it) |
+| Dropped frames, 16× playback, Relief; Imagery (share over 1.5 × at rest; at 60 Hz, none dropped is every frame within design §7's 16.7 ms) | 0; 0 | — (not held to the display) |
+| Main-thread frame work, 16× playback, Relief (p95 / worst) | 0.5 ms / 0.9 ms | 0.3 ms / 4.39 ms |
+| Main-thread frame work, 16× playback, Imagery (p95 / worst) | 0.5 ms / 0.8 ms | 0.3 ms / 0.69 ms |
+| Long animation frames, 16× playback, Relief; Imagery (design §7: none over 50 ms) | 0 over 50 ms; worst —; 0 over 50 ms; worst — | 0 over 50 ms; worst —; 0 over 50 ms; worst — |
+| First switch to Imagery: the drape fetched, decoded and drawn (reported apart) | 105.29 ms | 107.69 ms |
+| First frame on screen; time to interactive | 248.19 ms; 565.29 ms | 244 ms; 641.2 ms |
+| Context ring at load: arrived; built; the long task that held it; long tasks in the second after; time to interactive at or after it | 508.89 ms; 40.6 ms; 61 ms; none; yes | 588 ms; 36.9 ms; 57 ms; none; yes |
+| Default cold load, transferred, the worker's fetches included (total; by kind; design §7: ≤ 5 MB) | 3.68 MB (3689342 B); document 1180, font 61688, script 372465, other 300, tile 2527491, wasm 725423, scenario 795; imagery 0; left out ProbePanel-BReJ3cMU.js | 3.68 MB (3689342 B); document 1180, font 61688, script 372465, other 300, tile 2527491, wasm 725423, scenario 795; imagery 0; left out ProbePanel-BReJ3cMU.js |
+| Largest contentful paint (element) | 188 ms (div.banner) | 164 ms (div.banner) |
+| Cumulative layout shift, loading; whole visit | 0.0006; 0.0722 | 0.0006; 0.0169 |
+| Label layer each frame, 16× (p95 / worst; updates timed of all) | 0.19 ms / 0.4 ms; 601 of 601 | 0.09 ms / 0.6 ms; 22305 of 22305 |
+| Panel updates, 16× (p95 / worst; updates timed of all; design §7: p95 ≤ 2 ms) | 0.4 ms / 0.4 ms; 30 of 30 | 0.4 ms / 0.6 ms; 90 of 90 |
+
+### A still page asks for no animation frame (Task 10)
+A scratch script (not committed) opened Valley Watch seed 1 at 1600 × 900 headless on the `92b6f99` build, paused at
+T+05:10, waited for the canvas to be still, and counted `requestAnimationFrame` calls (an init script wraps it) and the
+canvas's own frames over 10 s, 01:04:05–01:04:37:
+```
+{"state":"paused at T+05:10, the pointer resting on the map","windowMs":10000,"rafCalls":0,"canvasFrames":0}
+{"state":"paused at T+05:10, the pointer on the banner, off the map","windowMs":10000,"rafCalls":0,"canvasFrames":0}
+```
+**0 animation frames asked for in 10 s, either way** (Task 10's base asked for 300 in 2.5 s, two 60 Hz loops; the smoke
+test `paused and still` gates `rafs` ≤ 4 in its window).
+
+### The strip's widths under R2 (Task 7)
+The smoke run's log (above, 00:05:39), Valley Watch seed 1 at tick 2,600 replayed from 2,900:
+```
+the laptop's strip: 99 px to spare at 1366 × 630, 99 px at 1366 × 768; the bell: Alerts: nothing flagged
+the strip at 1500 × 900 in replay: 0 px to spare; the exercise cut by 42 px; the bell 24 px, Alerts: nothing flagged
+the strip under R2 in its reference state, the exercise first cut below 1542.1 px: 1366: the exercise 74.9 px, whole, 98.7 px spare; 1366: the exercise 74.9 px, whole, 98.7 px spare; 1600: the exercise 183.7 px, whole, 57.9 px spare; 1500: the exercise 141.6 px, cut by 42 px, 0.0 px spare; 1500: the exercise 183.7 px, whole, 19.5 px spare; 1500: the exercise 141.6 px, cut by 42 px, 0.0 px spare; 1540: the exercise 181.6 px, cut by 2 px, 0.0 px spare; 1544: the exercise 183.7 px, whole, 1.9 px spare; 1499: the exercise 74.9 px, whole, 231.7 px spare
+```
+Task 7's measured parts (its report, Chromium, the reference state): brand 51.1, the mission-time group 354.9 (compact
+DTG) or 409.5, the custody summary 271.6, the fleet 262.7, the bell 24.0 (it counts nothing there: custody's 10 s
+on-delay), Keys 28.0, padding 32 and seven gaps of 24, so the parts that never yield take 1,192.4 px below 1500 px and
+1,247.0 px at 1500 and over. The message rate is 87.5 px plus its 24 px gap; the exercise 183.7 px in full, 74.9 px as
+`Valley Watch`. The exercise first truncates below 1,542.1 px live (R2's 1,581 px assumed a counting bell 38.4 px
+wider). The compact strip is short of the exercise's 80 px floor below 1,267.3 px as measured, 1,305.6 px with R2's
+bell (a design question for Task 12, at 1280 px).
+
+## The budgets re-timed (the carry to Task 11)
+
+### The two `(est.)` smoke budgets
+`smoke.spec.ts` still marked two budgets as estimates, both taken from a reviewer's single run under load: the three
+lenses' (`ciTimeout(52_900)`) and the cards' (`ciTimeout(38_100)`). No other smoke budget was marked. Each test ran
+three times on one worker, with the watcher, through the scratch config:
+- **quiet**, 00:59:50–01:03:51, `-g "the three lenses: picture|the cards: a track is named" --repeat-each=3`; the
+  guard row above;
+- **loaded**, 01:10:22–01:15:09, the same command, with the second browser running M1.5d's smoke suite on port 5298
+  throughout. The processor averaged 86.2 % and reached 100 %; no interfering process.
+
+| Test (`smoke.spec.ts`) | Quiet | In the full suite, quiet | Loaded | The budget, before → after |
+|---|---|---|---|---|
+| the three lenses (`:1225`) | 47.6, 47.9, 46.9 s | 46.3 s | 57.2, 51.9, **59.9 s** (59,999 ms) | `ciTimeout(52_900)`, 466 s → `ciTimeout(60_000)`, 528 s |
+| the cards (`:5930`) | 31.5, 31.2, 30.8 s | 32.4 s | **39.4 s** (39,488 ms), 34.5, 37.4 s | `ciTimeout(38_100)`, 336 s → `ciTimeout(39_500)`, 347.6 s |
+
+Each budget is now the slowest loaded run, taken up to 60 s and 39.5 s, × 5.5 × 1.6 (`ciTimeout`); each test's comment
+records both sets of runs, and no `(est.)` is left in `smoke.spec.ts`. The load stretched these two tests by about
+1.2× (59.9 against 47.9 s, 39.4 against 32.4 s). The second browser's own passes of the whole smoke suite, both
+green, took 17.0 and 16.9 min against 15.5 min quiet.
+
+**`onCi` doubles every smoke budget on CI** (`smoke.spec.ts`, `const onCi = (ms) => (process.env.CI ? 2 * ms : ms)`),
+for the runners' run-to-run variation (PR #6). So on CI the three lenses get 1,056 s, not 528 s, and the cards
+695.2 s. With the CI ratio measured at 3.21 (4.19 and 3.65 for these two tests), `ciTimeout`'s 5.5 already holds a
+margin, and `onCi` doubles it: on CI these two budgets are 4.1× and 4.8× each test's projected CI time from its slowest
+loaded run at its own ratio (2.0× and 2.4× before the doubling). A pre-M1.5d convention, left as it is here.
+
+### The readability sweep, quiet and loaded (opt-in budgets: the slowest loaded run × 1.6)
+The loaded sweep, 01:15:33–01:44:13, `READABILITY=1 npx playwright test --grep @readability --workers=1` through the
+scratch config, with the second browser running throughout. The processor averaged 81.3 % and reached 100 %; no
+interfering process:
+```
+  11 passed (28.6m)
+```
+against `11 passed (21.4m)` quiet. Its `results.json` repeats the quiet run's figures in every scene: the 75 reference
+scenes and the 27 Imagery scenes the same counts, the same least drone edges, and the same 1472H block. Only the
+rates' most changes in a window read 4 of the 6 allowed, against 3 quiet. One loaded run was taken, so the budgets are
+checked against it, not set from it:
+
+| Test (`readability.spec.ts`) | Quiet | Loaded | Loaded × 1.6 | Its budget |
+|---|---|---|---|---|
+| the reference scenes (`:335`) | 398.3 s | 588.5 s | 941.7 s | 2,000 s |
+| a jump's named drones at the far tier (`:463`) | 55.5 s | 72.3 s | 115.7 s | 600 s |
+| hidden alerts over the whole run (`:665`) | 600.0 s | 709.8 s | 1,135.8 s | 1,900 s |
+| figures at a limited rate (`:845`) | 26.2 s | 31.4 s | 50.3 s | 180 s |
+| the banner and IBM Plex (`:931`) | 20.2 s | 41.1 s | 65.8 s | 300 s |
+| a card's facts per 100 px (`:1007`, its comment's 30 s an estimate) | 27.2 s | 30.8 s | 49.3 s | 300 s |
+| the slot maps (`:1056`) | 0.7 s | 0.8 s | 1.2 s | 120 s |
+| Imagery and the grid at 1366 × 630 (`:1173`) | 43.2 s | 52.9 s | 84.6 s | 143 s |
+| Imagery and the grid at 1366 × 768 | 43.9 s | 71.2 s | 113.9 s | 143 s |
+| Imagery and the grid at 1600 × 900 | 45.6 s | 87.4 s | **139.9 s** | 143 s |
+| MIL-STD-1472H (`:1320`) | 22.7 s | 28.4 s | 45.5 s | 106 s |
+
+Every budget holds. The Imagery tests' 143 s is the closest, 3.0 s over 87.4 s × 1.6: Task 5's fix round set it from
+88.9 s, a loaded run of the same kind. Axe's 517 s (`a11y.spec.ts`, a CI cap from a loaded run before the watcher)
+compares with 35.4 s quiet here; the plan's rule for it is the smoke suite's, `× 5.5 × 1.6` on its loaded time, which
+these runs did not re-take.
+
+**The 1472H block's Table V, from this close's probe:** the loaded run read `d-desktop.json`, written by then, so its
+Table V is M1.5d's (`docs/perf/m1-5/d-desktop.json (probe at 92b6f99; the desktop)`):
+```
+key response 17.2 ms of 100; pointing 19.3 ms of 200; local update 16.2 ms of 500; host update 183.8 ms of 2000; error feedback null ms of 200
+```
+Each row conforms. The worst figures behind them: the lens key 17.2 ms, select 19.3 ms, the scrub's first frame 16.2 ms
+and a scrub landed 183.8 ms. Error feedback is still not timed by the probe.
+
+## Step 5: CI's shards
+
+### The baseline: M1.5c's PR, measured
+GitHub Actions run 37270956185, M1.5c's PR (#9) at `2165e46` (merged as `5d7f969`), with the matrix still in force:
+four web runners, `--grep-invert @heavy --fully-parallel --shard=1/3` to `3/3`, and `--grep @heavy`. Each shard's
+list reporter logged each test's time; above 60 s it prints tenths of a minute (`1.5m`), so those read to ±3 s.
+
+| Job | Its tests, summed on CI | The job, start to end |
+|---|---|---|
+| web, shard 1 of 4 | 21 tests, 644.1 s | 12.5 min |
+| web, shard 2 of 4 | 20 tests, 317.3 s; the unit checks; the `after` project (axe `1.2m`, the probe spec 35.9 s) | 9.4 min |
+| web, shard 3 of 4 | 20 tests, 716.8 s | 13.7 min |
+| web, shard 4 of 4 | `@heavy`: lists and instruments `2.7m`, the camera at its limits `1.8m`: 270.0 s | 5.9 min |
+
+Each runner's setup, the job less its tests, so: 105.9, 105.2 and 84.0 s on shards 1, 3 and 4, and 138.8 s on shard
+2 with the unit checks (its `after` project's 107.9 s apart). The PR's earlier run, 37265109517 at `ef5af08` (before one
+fix to the alerts test), took 12.9, 7.9, 13.9 and 7.3 min (`c-measurements.md`). The `@heavy` shard, its two tests the
+same in both runs, took 7.3 and 5.9 min: a runner's own variation of 1.4 min.
+
+### The CI-to-local ratio, from matched tests
+**The same tests, timed here:** M1.5c's suite, checked out at `5d7f969` in a scratch worktree. Its `node_modules` and
+WASM package were the main checkout's: the package files are unchanged since `5d7f969`, and so is the engine. It ran
+quietly on one worker, with the watcher, on port 5297, 00:48:32–00:59:33:
+```
+Running 65 tests using 1 worker
+…
+  65 passed (11.0m)
+```
+
+| Shard (the PR's) | On CI | Here | CI ÷ here |
+|---|---|---|---|
+| 1 | 644.1 s | 165.7 s | 3.88 |
+| 2 | 317.3 s | 128.7 s | 2.46 |
+| 3 | 716.8 s | 171.1 s | 4.18 |
+| 4 (`@heavy`) | 270.0 s | 141.0 s | 1.91 |
+| **All 63** | **1,948.2 s** | **606.7 s** | **3.21** |
+| `after`: axe; the probe spec | 72 s; 35.9 s | 28.5 s; 20.6 s | 2.52; 1.73 |
+
+Test by test, the ratio's median is 3.41 (3.76 over the 19 tests taking 10 s or more here), from 0.96 to 7.14. **It is
+neither the 5.5 of the earlier projections nor the 2 read off the `@heavy` pair.** The 5.5 came from loaded local runs
+in the throttling's era, so it counted the load and the throttling again. The 2 came from lists and instruments alone
+(162 s on CI, against 77.2 s on this desktop at M1.5c's close and 82.7 s tonight), whose pair has the lowest ratio of
+all. The ratio belongs to the test, not the runner:
+- tests that mostly wait on frames drawn in software run 4–7× slower on CI: the lens bar 6.22, a neutral notice 6.59,
+  the rates' fold 7.14, the wheel 6.76;
+- tests that mostly wait on the wall clock run 1.3–2× slower: the red toast 1.82, alerts 1.57, trails after seeks 1.39;
+- shard 3 read 13.7 and 13.9 min in the PR's two runs, so its high ratio is its tests', not one slow runner's.
+
+### M1.5d's shards, projected
+Two readings. The first takes each M1.5d test's time here (the smoke run above, quiet) × its own ratio on the PR (the
+same test at `5d7f969`), and the focus audit, new, × 3.21. The second takes every test × 3.21. Each runner's setup is
+added as on the PR, and on shard 2 the `after` project at its two ratios (axe 35.4 s → 89.4 s, the probe spec 25.9 s →
+45.0 s). **Projected, not measured.** The line numbers in this table are `92b6f99`'s, the file the smoke run measured.
+
+| Shard (the matrix and `smoke.spec.ts` at `92b6f99`) | Its tests | Here | Each test at its own ratio | All at 3.21 |
+|---|---|---|---|---|
+| 1 | 21 tests, `smoke.spec.ts:292` to `:2112` | 201.5 s | 14.9 min | 12.5 min |
+| 2 | 20 tests, `:2149` to `:3681`; the unit checks; the `after` project | 154.2 s + 61.4 s | 10.6 min | 12.8 min |
+| 3 | 20 tests, `:3750` to `:6860` | 298.0 s | **22.9 min** | **17.7 min** |
+| 4 | `@heavy`: lists and instruments 136.0 s, the focus audit 15.7 s, the camera at its limits 59.4 s | 211.2 s | 8.5 min | 12.7 min |
+
+**Shard 3 passes about 15 min on both readings.** M1.5d's lengthened tests sit in its span:
+- the cursor readout, 5.3 → 43.2 s here, +181 s on CI at its 4.76;
+- the context ring, 6.8 → 27.6 s, +115 s at 5.53;
+- paused and still, 28.8 → 58.5 s, +86 s at 2.91;
+- the wheel, 13.3 → 20.3 s, +47 s at 6.76;
+- and the cards, the laptop, the laptop's strip and the rates' fold.
+
+The `@heavy` shard reads 8.5 min at its tests' own ratios, the controller's estimate of 9–10 min. Its 12.7 min at
+3.21 is the reading that does not fit its tests.
+
+### The rebalance within four runners
+By the first reading the suite needs 2,856.5 s of tests on CI (2,777.7 s by the second). Setup, the unit checks and
+the `after` project add 568.3 s. That is 57.0 min (55.7) for four runners that hold 60 at 15 min each: about 14.2 min
+a runner, were the split perfect.
+
+A search (scratch scripts) covered every plan of up to six edits of the kinds the brief allows: tag a test `@heavy`,
+untag one, or move up to two tests' blocks to a shard boundary in `smoke.spec.ts`. Each plan was projected both ways.
+**The fewest edits that bring every shard under 15 min on both readings are six**, and the best such plan leaves its
+worst shard at 14.8 min. It is applied (`smoke.spec.ts`; `ci.yml`'s matrix is unchanged, since the tags and the
+file's order make the parts):
+- **tagged `@heavy`:** the cursor readout, the context ring's load, and play-click-pause;
+- **untagged:** the camera at its limits;
+- **moved to just before the frame-at-a-tick test** (shard 2's span): the wheel test and the laptop.
+
+Each of the six carries a comment saying why. No test's code changed.
+
+| Shard (as committed) | Its tests | Each test at its own ratio | All at 3.21 |
+|---|---|---|---|
+| 1 | 20 tests, `smoke.spec.ts:292` to `:2033` | 14.8 min | 12.3 min |
+| 2 | 20 tests, `:2116` (the wheel), `:2154` (the laptop), then `:2307` to `:3745`; the unit checks; the `after` project | 13.6 min | 14.4 min |
+| 3 | 19 tests, `:3779` to `:5930`, and the camera at its limits (`:6918`) | 14.6 min | 14.7 min |
+| 4 | `@heavy`: the cursor readout (`:4599`), the context ring (`:5070`), play-click-pause (`:5757`), lists and instruments (`:6177`), the focus audit (`:6751`) | 13.9 min | 14.1 min |
+
+**Its margin on the worst shard is 0.2 min.** The same `@heavy` shard took 7.3 and 5.9 min in M1.5c's PR's two runs,
+so a real shard can pass 15 min on some runs. **Flagged for the owner at M1.5d's PR**, where the shards are measured
+(the owner's ruling of 2026-10-04).
+
+**For the owner, a fifth web runner** (`--shard=i/4` of the untagged tests, beside `@heavy`) needs a rebalance too.
+Split as `92b6f99`'s file stood, the fourth of four held the file's heavy end: 21.0 min (16.5 at 3.21). A five-edit
+plan from that file does fit:
+- tag the cursor readout and the wheel test `@heavy`;
+- untag the camera at its limits;
+- move the context ring's load before the watch-area-and-priority test, and paused-and-still before the
+  look-ahead-while-hidden test.
+
+Its five shards project to 11.0, 12.6, 10.2, 12.5 and 12.4 min at each test's own ratio, and 9.4, 11.6, 11.3, 12.2
+and 12.9 min at 3.21: each at least 2 min under 15.
+
+### Every test in exactly one shard, and the moved tests run
+On the committed `smoke.spec.ts`, 02:16:19:
+```
+$ L() { npx playwright test --list "$@" | grep '›' | sed 's/^ *//'; }
+$ L > list-all.txt
+$ L --project=chromium --grep-invert @heavy --fully-parallel --shard=1/3 --workers=1 > list-s1.txt
+$ L --project=chromium --grep-invert @heavy --fully-parallel --shard=2/3 --workers=1 > list-s2.txt
+$ L --project=after --no-deps --workers=1 > list-s2-after.txt
+$ L --project=chromium --grep-invert @heavy --fully-parallel --shard=3/3 --workers=1 > list-s3.txt
+$ L --project=chromium --grep @heavy --workers=1 > list-s4.txt
+$ wc -l list-*.txt
+   66 list-all.txt
+   20 list-s1.txt
+    2 list-s2-after.txt
+   20 list-s2.txt
+   19 list-s3.txt
+    5 list-s4.txt
+duplicates across shards: 0
+in the full list but in no shard: 0
+in a shard but not in the full list: 0
+```
+The shards hold the plan's parts, test for test. CI's shard 4 command, then the three tests moved out of `@heavy` or
+across the span, each once (quiet, the scratch config):
+```
+$ npx playwright test --project=chromium --grep @heavy --workers=1        # 02:04:35–02:08:37
+  5 passed (4.0m)
+$ npx playwright test --project=chromium --workers=1 -g "a wheel draws until the map settles|the laptop: the card takes|the camera at its limits"
+  3 passed (1.9m)
+```
+
+## Step 1: the five-second answers, read before the visit (design §1 criterion 2; OD26)
+
+`capture-m1-5.spec.ts` gains `@capture d-five-seconds`: Valley Watch seed 1 at 1600 × 900, at T+01:00 (tick 600) and
+T+05:10 (tick 3,100), each opened through `openAt` (paused, `?epoch=2026-09-30T13:59:50Z`) and still before its shot.
+From each screen it reads three things. Custody is the strip's figure and its breakdown. The trouble is the first row
+of the Tracks list's Needs attention group, or "nothing flagged". Where the swarm works is the areas the Areas list
+counts three or more drones inside. The test is the brief's, plus two lines: it makes the output folder, and it waits
+for the Areas list's first row before reading the rows. `CAPTURE=1 npx playwright test e2e/capture-m1-5.spec.ts --grep
+d-five-seconds --workers=1`, through the scratch config, 01:46:27–01:46:46:
+```
+{"0100":{"custody":"5/12 held · 7 untracked","trouble":"nothing flagged","swarm":["Highway corridor","North road"]},"0510":{"custody":"11/12 held · 1 untracked","trouble":"nothing flagged","swarm":["Highway corridor","North road","Northwest spur"]}}
+  ✓  1 [chromium] › e2e\capture-m1-5.spec.ts:599:1 › @capture d-five-seconds: … (15.7s)
+  1 passed (18.3s)
+```
+The JSON is committed as [`d-five-seconds.json`](d-five-seconds.json), a copy of `web/captures/m1-5/d-five-seconds.json`:
+
+| | T+01:00 | T+05:10 |
+|---|---|---|
+| Custody | `5/12 held · 7 untracked` | `11/12 held · 1 untracked` |
+| Which one is in trouble | nothing flagged | nothing flagged |
+| Where the swarm works (three or more drones inside) | Highway corridor, North road | Highway corridor, North road, Northwest spur |
+
+Against OD26's expected answers: custody `5/12 held` at T+01:00 and `11/12 held` at T+05:10, each with its breakdown,
+as `a-five-seconds-1600` showed at M1.5c (`11/12 held · 1 untracked`).
+
+**The T+05:10 cross-check.** `c-alerts.json`'s `queueAt0510` reads
+`{"world":"valley-watch","seed":1,"tick":3100,"clock":"T+05:10","counted":0,"worst":null,"nothingFlagged":true,"active":[]}`:
+counted 0, no entry. The screen says "nothing flagged". **They agree.** The one landed way they could differ, a track
+stale by its age in Needs attention before its queue entry opens, does not arise: the Tracks list holds Held 11 alone,
+with no Needs attention group. At T+01:00 the queue is not in `c-alerts.json`, and the screen reads Held 5 alone.
+
+**The second reading is the controller's** (the brief: a second reader confirms each answer against its screenshot
+before the file is committed): `web/captures/m1-5/d-five-seconds-0100.png` and `d-five-seconds-0510.png`, with the JSON
+above.
+
+## Step 6: the captures
+
+### `CAPTURE=1 npx playwright test --grep @capture --workers=1`, 01:47:15–02:00:28
+Through the scratch config, against the `dist` built at `92b6f99`. The brief's `npm run build` was not repeated: the
+specs changed since that build, the app did not, and a rebuild would only have stamped `92b6f99-dirty`:
+```
+Running 45 tests using 1 worker
+…
+  45 passed (13.2m)
+```
+- **M1.5d's five** (`capture-m1-5.spec.ts`), each Valley Watch seed 1 at T+05:10, 1600 × 900 unless named, at the fixed
+  session start, still before its shot: `d-imagery-1600` (12.5 s), `d-imagery-1366` (12.6 s), `d-imagery-selected`
+  (35.8 s), `d-grid` (22.6 s) and `d-five-seconds` (16.0 s; its JSON identical to Step 1's).
+- **M1.5c's seven, M1.5a's and M1.5b's fourteen, M1d's twelve and M1c's seven** passed as they stand. No capture
+  needed a fix for M1.5d's chrome, so no capture spec changed beyond Step 1's test.
+
+M1.5c's run took 40 captures in 10.7 min; this one took 45 in 13.2 min.
+
+### Looked at
+The four `d-*` captures, the two five-second shots and the retaken `a-five-seconds-*` were opened and looked at:
+- **`d-imagery-1600`:** the gray drape under every symbol, with roads and washes, and no hue in the ground. Contours
+  are off (Imagery's default). The friendly arches are blue and the held quatrefoils yellow, each on its halo. The
+  labels are on their pills, the areas and the boundary drawn, and the strip reads `11/12 held · 1 untracked`.
+- **`d-imagery-1366`:** the same drape at 1366 × 768, in the compact strip: `Valley Watch`, `301405Z` and the rates
+  folded into one `4×` menu. The far tier's group labels read `2 CUSTODY · 5 SEARCHING`, and the 2 km scale bar.
+- **`d-imagery-selected`:** T001 selected, zoomed 3× (the 500 m scale bar). Its white selection ring, its trail behind
+  it and its custody link to D1 show over the drape. Its card reads `Held by D1 since T+00:01`, at `11S QA 2654 3417`.
+- **`d-grid`:** Relief with the MGRS grid at 1 km, its lines across the contours. Its two-digit figures run `20`–`26`
+  along the top and `32`–`37` down the left, clear of the symbols' labels. The P1 area `Junction watch` is labeled
+  there; at the fit its label gives way.
+- **`d-five-seconds-0100`:** `5/12 held · 7 untracked`. The Tracks list shows Held 5 and no Needs attention, with the
+  note `At least 7 declared vehicles have no track`. The fleet is gathered where the Highway corridor meets the North
+  road, and the bell counts nothing.
+- **`d-five-seconds-0510`:** `11/12 held · 1 untracked`. Held 11, no Needs attention, the bell counting nothing. Group
+  labels (`4 SEARCHING`, `9 SEARCHING`) over the spread fleet.
+- **`a-five-seconds-1600`:** as M1.5c's, `11/12 held · 1 untracked` with Held 11 and the note; the strip's DTG
+  `301405Z SEP 26`.
+- **`a-five-seconds-1366` and `-1366x630`:** D1's card in the list slot, with `Tracks` to go back. Its footprint ring
+  is drawn, the rest is dimmed, and the compact strip is shown. At 630 px the Zoom out button is faded, spent at the
+  fit (Task 8).
