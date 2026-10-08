@@ -294,8 +294,9 @@ function useStripForms(compact: boolean) {
  * evaluator's count, styled as the evaluator's and saying so. When it falls short as the timeline plays, it pulses once in
  * amber. A click selects the next unheld track, cycling. Where the strip does not show the exercise's whole name (below
  * 1500 px, the scenario alone; cut behind its ellipsis; or gone from the row under its floor, R2's last step), SKEIN's
- * tooltip names it in full. The strip, the page's banner landmark, is named by the exercise's full name in every form, and
- * the name's own words stay in the strip, visually hidden once gone, as the folded message rate is: still read out.
+ * tooltip names it in full. A screen reader meets the full name once in every form: in the name's own words, which stay in
+ * the strip, visually hidden once gone as the folded message rate is; or, where the compact layout shortens them to the
+ * scenario's name, as the strip's own name (the page's banner landmark), the short words then not read again.
  */
 export function Hud() {
   const session = useStore((s) => s.session);
@@ -356,12 +357,16 @@ export function Hud() {
   const exerciseCap = crowding && !gone ? { maxWidth: crowding.exercisePx } : undefined;
   // SKEIN names the exercise whenever the strip does not show its whole name.
   const brandTitle = exerciseForm !== 'whole' || exercise.text !== exercise.title ? exercise.title : undefined;
+  // A screen reader meets the full name once (Task 12b review M9). Where the strip's words hold it, whole, cut behind the
+  // ellipsis or visually hidden once gone, they are its one source; where the compact layout shortens them to the scenario's
+  // name, the strip's own name carries it in full and the short words are not read again.
+  const shortened = exercise.text !== exercise.title;
   return (
-    <header className="status-strip" ref={stripRef} aria-label={exercise.title}>
+    <header className="status-strip" ref={stripRef} aria-label={shortened ? exercise.title : undefined}>
       <strong className="brand" data-strip="fixed" title={brandTitle}>
         SKEIN
       </strong>
-      <span className={gone ? 'exercise visually-hidden' : 'exercise'} data-form={exerciseForm} title={exercise.title} style={exerciseCap}>
+      <span className={gone ? 'exercise visually-hidden' : 'exercise'} data-form={exerciseForm} title={exercise.title} style={exerciseCap} aria-hidden={shortened || undefined}>
         {exercise.text}
       </span>
       <span className="mission-time" data-strip="fixed">

@@ -4273,7 +4273,7 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
 });
 
-test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves; its cap is what it shows (M1.5d Task 7 review m-1, m-4, m-5)", async ({ page }) => {
+test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9)", async ({ page }) => {
   // About 10.3 s here at its slowest of three (9.5–10.3 s; M1.5c Task 7 added the 1500 px replay case, whose seek to
   // T+04:21 on Valley Watch is about 7 s of it): a Valley Watch load, paused at once, three resizes and two seeks.
   // Re-timed with the event strip's fold, its three lanes again and its fix round's folded buttons (M1.5c Task 10):
@@ -4281,9 +4281,12 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // M1.5d Task 7 reads every width in R2's reference state, the seek first, and adds four widths, each read until the strip
   // settles: 12.4–13.1 s alone; 19.8, 20.0 and 13.0 s in three runs beside a second browser (the QoS fix on), the loaded
   // runs the budget takes (the Global Constraints' timeouts): 20 s × 5.5 × 1.6 = 176 s. Its review's fix round adds a change
-  // of words at 1500 px (two short seeks) and reads either side of the first cut: 20.0, 18.7 and 19.2 s in three runs beside
-  // another task's readability sweep, so the budget stands.
-  test.setTimeout(onCi(ciTimeout(20_000)));
+  // of words with no resize and reads either side of where the exercise changes form: three short seeks at about 1213 px,
+  // where the name leaves since OD42 3. Task 12b's fix round reads the cut where it happens, on Valley Watch (radio) in the
+  // same replay (a second load, its seek to T+04:21 and four widths), and the name as a screen reader meets it at five
+  // states: 51.5, 57.3 and 59.8 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so
+  // 59.8 s × 5.5 × 1.6 = 527 s.
+  test.setTimeout(onCi(ciTimeout(59_800)));
   await page.setViewportSize({ width: 1366, height: 630 });
   // An epoch without its zone, the likeliest slip in a hand-written link: refused, so the session starts when it starts,
   // and the tooltip says so (Task 5 review m-1). Read as local time it would be 30 September, not today.
@@ -4453,6 +4456,16 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   };
   const S10 = ['brand', 'exercise', 'clock', 'dtg', 'rate', 'chip', 'custody', 'fleet', 'bell'];
   const DTG_TYPE = { family: '"IBM Plex Mono"', size: '13px', ink: '--muted' };
+  const FULL = 'Valley Watch · Valley of Fire, NV';
+  /**
+   * The exercise name as a screen reader meets the strip (Task 12b review M9), from its ARIA snapshot (the strip's name and
+   * the words in it): how often the full name is heard, and how often the scenario's own name, which the full name holds.
+   * Once each: the full name once, and the scenario's name nowhere else.
+   */
+  const heard = async (full: string) => {
+    const snap = await strip.ariaSnapshot();
+    return { full: snap.split(full).length - 1, scenario: snap.split(full.split(' · ')[0]).length - 1 };
+  };
   // Below 720 px tall the event strip folds its three lanes into one 12 px strip (C10), and the timeline, the strip, the
   // slider and the notice line in it, still fits its 56 px.
   const lanesCanvas = page.getByTestId('event-strip');
@@ -4470,6 +4483,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   const atShort = await settled(1366);
   const short = await fit();
   expect(short).toMatchObject({ type: DTG_TYPE, order: S10, outside: [], hidden: [], past: [], cut: false, dtgCut: false });
+  // Compact, the strip shows the scenario's name alone: the strip's own name carries the full name, the short words are not
+  // read again.
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   await page.getByRole('button', { name: 'Keys' }).click();
   await expect(page.getByTestId('keys')).toBeVisible();
   await page.keyboard.press('Escape');
@@ -4499,14 +4515,16 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   // Whole here; the full layout would first cut the exercise where the strip loses what is spare: R2's 1,581 px with its
   // bell (a level icon and a two-digit count), lower with this state's, which counts nothing (Task 7 review m-5), and 52 px
   // lower again since the keys button went to the rail's foot (OD42 3): under 1500 px, where the compact layout takes over,
-  // so in this state the full layout never cuts it.
+  // so in this state the full layout never cuts it, and the cut is read on Valley Watch (radio) below.
   const firstCut = 1600 - (await settled(1600)).spacer;
   // S10's tail, the message rate shown again between the fleet and the bell, the bell last (Task 5 review m-5; Task 7; the
   // keys at the rail's foot since OD42 3).
   const WIDE = [...S10.slice(0, -1), 'message rate', 'bell'];
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
-  expect(firstCut, "the exercise's first cut, under the full layout's narrowest").toBeLessThan(1500);
+  expect(firstCut, "premise: Valley Watch's first cut under the full layout's narrowest").toBeLessThan(1500);
   expect(firstCut).toBeGreaterThan(1440);
+  // The full name in the strip's words, read there once.
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   // At 1500 px, the narrowest width with the full DTG and the message rate, in replay and short of custody, the widest
   // breakdown (`1 unheld · 1 untracked`): 6 px were spare before the bell (Task 5 review) with the keys button in the
   // strip. The bell, T+, the DTG and the chip still fit and show whole, in S10's order, and nothing passes the strip's edge;
@@ -4538,8 +4556,9 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
     await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
     expect((await settled(under)).form, `the exercise at ${under} px at tick ${tick}`).toBe(form);
   }
-  // Gone, the strip reads its name still, and SKEIN's tooltip names it; the parts left keep S10's order.
+  // Gone, the strip reads its name still, once, and SKEIN's tooltip names it; the parts left keep S10's order.
   await expect(strip).toHaveAttribute('aria-label', 'Valley Watch · Valley of Fire, NV');
+  expect(await heard(FULL)).toEqual({ full: 1, scenario: 1 });
   await expect(strip.locator('.brand')).toHaveAttribute('title', 'Valley Watch · Valley of Fire, NV');
   expect(await fit()).toMatchObject({ type: DTG_TYPE, order: S10.filter((p) => p !== 'exercise'), outside: [], hidden: [], past: [], gone: true, cut: false, dtgCut: false });
   // Either side of where it leaves: gone 2 px under (above), whole 1 px over, read from its natural width. Then 1499 px, the
@@ -4566,12 +4585,53 @@ test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its
   const foldedBox = (tick: number) => laneBox(markOf(folded.find((e) => e.tick === tick && markOf(e) !== null)!)!, 1, 12);
   expect(new Set(foldedButtons.map((b) => LANE_OF[markOf(folded.find((e) => e.tick === b.tick && markOf(e) !== null)!)!])), 'premise: Tracks and Custody marks').toEqual(new Set(['tracks', 'custody']));
   expect(foldedButtons.map((b) => [b.tick, b.top, b.height])).toEqual(foldedButtons.map((b) => [b.tick, foldedBox(b.tick).top, foldedBox(b.tick).height]));
+  // Where the name is cut (Task 12b review I2): Valley Watch (radio), whose full name is 41.5 px longer, in the same replay,
+  // T+04:20 replayed from T+04:21, short of custody by the widest breakdown. Its full layout first cuts it within the full
+  // layout, so at 1500 px it stands cut behind its ellipsis, and every cut check of R2's reading (`r2`) reads it: at least its
+  // floor, no width spare while cut, its cap set and exactly the width it shows (Task 7 review m-1). SKEIN's tooltip names
+  // it: the strip's words hold the full name here, so only the cut says it is not shown whole.
+  const RADIO = 'Valley Watch (radio) · Valley of Fire, NV';
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await page.goto('/?scenario=/valley-watch-radio.json&seed=1&lookahead=0');
+  await page.waitForFunction(() => window.__skeinStore.getState().curr !== null);
+  await page.evaluate(async () => {
+    const s = window.__skeinStore.getState();
+    s.pause();
+    await s.seek(2610);
+    await s.seek(2600);
+  });
+  await expect(page.getByTestId('time-chip')).toHaveText(/^REPLAY · head T\+04:21$/);
+  await expect(page.getByTestId('custody-breakdown')).toHaveText('1 unheld · 1 untracked');
+  await expect(exercise).toHaveText(RADIO);
+  const radioCut = 1600 - (await settled(1600)).spacer;
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: false, dtgCut: false });
+  expect(radioCut, 'the exercise first cut within the full layout').toBeGreaterThan(1503);
+  expect(radioCut).toBeLessThan(1597);
+  await page.setViewportSize({ width: 1500, height: 900 });
+  const cutAt = await settled(1500);
+  expect([cutAt.form, cutAt.cutPx > 0], 'premise: the name cut at 1500 px').toEqual(['cut', true]);
+  expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut: true, dtgCut: false });
+  await expect(strip.locator('.brand')).toHaveAttribute('title', RADIO);
+  await expect(exercise).toHaveAttribute('title', RADIO);
+  expect(await heard(RADIO)).toEqual({ full: 1, scenario: 1 });
+  // Either side of where it is first cut: cut 2 px under it, whole 1 px over it, the name widening with the strip (its
+  // natural width read, not its clipped one), the message rate shown throughout.
+  for (const [width, cut] of [
+    [Math.floor(radioCut) - 2, true],
+    [Math.ceil(radioCut) + 1, false],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    expect((await settled(width)).form, `the name at ${width} px`).toBe(cut ? 'cut' : 'whole');
+    expect(await fit()).toMatchObject({ type: DTG_TYPE, order: WIDE, outside: [], hidden: [], past: [], gone: false, cut, dtgCut: false });
+  }
+  console.log(`Valley Watch (radio) in the same replay: cut to ${cutAt.exercisePx.toFixed(1)} px at 1500 px, first cut below ${radioCut.toFixed(1)} px`);
 });
 
-test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1)", async ({ page }) => {
+test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stub under its floor, SKEIN's tooltip naming the exercise, the strip named by it, the name read once (Task 12b review M9), nothing in its padding; the Keys button at the rail's foot at every width, its name, title and ? key as before, the rail's arrows reaching it, opening the keys list and taking the focus back; at 1366 × 630 every rail button inside the rail and hit at its centre (OD42 3; design §3.1)", async ({ page }) => {
   // A load, a seek, three widths and the keys list opened three times: 11.4, 11.5 and 11.4 s over three runs on one worker,
-  // the machine at about 50 % CPU from other sessions, so 11.5 s × 5.5 × 1.6 = 101 s.
-  test.setTimeout(onCi(ciTimeout(11_500)));
+  // the machine at about 50 % CPU from other sessions. Task 12b's fix round reads the strip's ARIA snapshot once: 18.5, 22.5
+  // and 35.9 s over three runs on one worker, the machine at 81–93 % CPU from other sessions, so 35.9 s × 5.5 × 1.6 = 316 s.
+  test.setTimeout(onCi(ciTimeout(35_900)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1280, height: 720 });
   await page.goto('/?seed=1&lookahead=0');
@@ -4613,6 +4673,9 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await framesSettled(page);
   const at1280 = await read();
   expect(at1280).toMatchObject({ brandTitle: full, name: full, padding: [], keysInStrip: false });
+  // A screen reader meets the name once, in full: the strip's name, the short words not read again (Task 12b review M9).
+  const snap = await strip.ariaSnapshot();
+  expect([snap.split(full).length - 1, snap.split('Valley Watch').length - 1]).toEqual([1, 1]);
   // No stub: whole, cut no narrower than its 80 px floor, or gone.
   expect(at1280.exercise === 'cut' ? at1280.exercisePx >= 80 : true, `the exercise ${at1280.exercise} at ${at1280.exercisePx} px`).toBe(true);
   console.log(`the strip at 1280 × 720: the exercise ${at1280.exercise}, ${at1280.exercisePx} px`);
