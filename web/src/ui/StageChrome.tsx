@@ -79,8 +79,10 @@ function SettleStatus() {
  * - bottom right, the zoom buttons (F16: a step of `ZOOM_STEP` about the inset centre, flown; at its limit a button is
  *   spent, `aria-disabled` so the focus stays, and its press does nothing: `zoomAvailable`), then a compass that turns
  *   with the view and a scale bar (exact on the map, at the focus in perspective), written to the DOM after each frame the
- *   canvas draws (`chromeFrame`), never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each fades
- *   to 40 % while a symbol stands under it (`data-over`, which the label layer writes), and the zoom buttons never fade;
+ *   canvas draws (`chromeFrame`), never through React. The compass and the scale bar yield (`data-yield`, CD2, the owner's decision): each
+ *   one's ground (the pill, the compass's ring) and the bar's line fade to 40 % while a symbol stands under it (`data-over`,
+ *   which the label layer writes), and its words, the N and the distance, keep their ink at 4.5:1 or better (main §9 rule
+ *   7; OD42 2); the zoom buttons never fade;
  * - bottom centre, a long seek's status, with the probe's pill above it;
  * - top centre, a neutral notice (`Toast`, F45), under a drawing's banner, and a lost track's red toast above the neutral
  *   notice (`AlertToast`, design §4.9);
