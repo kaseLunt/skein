@@ -171,6 +171,18 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(heldInto(new Uint8Array(5), f.tracks, 5, f.links)[3]).toBe(1);
   });
 
+  test('a handover\'s overlap, two custodians of one slot, reads met and handing over, naming both, never "2 of 1" (M1.5d Task 12a)', () => {
+    // T022 (2, 2) of one slot: D27 has taken it and D9 has not yet let go, both by custody links.
+    const s = { lens: 'picture' as const, viewDrone: null, viewResult: null, curr: { ...picture(), links: new Float32Array([27, 2, 2, 0, 9, 2, 2, 0]) }, events: log, coordFormat: 'mgrs' as const, info: null };
+    const c = trackCard({ origin: 2, seq: 2 }, s, session);
+    expect(chips(c)).toEqual([]);
+    expect(facts(c).find(([l]) => l === 'Custodians')).toEqual(['Custodians', '1 of 1 · handing over · D27 D9', false]);
+    expect(c.facts.find((f) => f.label === 'Custodians')!.title).toMatch(/^Handing over: the new custodian holds before the one it relieves lets go/);
+    expect(c.summary).toBe('Held by D27 and D9. Last measured 1.2 s ago, moving S at 2 m/s.');
+    // One custodian of one slot keeps the plain count and its own title.
+    expect(card(2, 2).facts.find((f) => f.label === 'Custodians')!.title).toMatch(/^Drones holding it in custody/);
+  });
+
   test('in Truth alone, the evaluator fact: the vehicle it holds, or none', () => {
     expect(card(2, 1).facts.some((f) => f.label === 'Evaluator')).toBe(false);
     const truth = card(2, 1, { lens: 'truth' });

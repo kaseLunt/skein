@@ -79,4 +79,16 @@ describe('the track card reads the latest frame', () => {
     const both = trackSnapshot(frame([track(4, 2, 0, 5, false, 0.5, 2)], [11, 4, 2, 0, 12, 4, 2, 0]), 4, 2);
     expect(custodyText(both)).toBe('2 of 2');
   });
+
+  test('more custodians than slots, a handover\'s overlap, never reads "2 of 1": the slots met, handing over, and every drone in it (M1.5d Task 12a)', () => {
+    // T008 at T+03:01 in `a-replay`, T012 live at T+05:32 (the design review; cold visitor #7): the new custodian holds
+    // before the one it relieves lets go, both by custody links (make-before-break, spec §7.2). The frame does not say
+    // which is new, so the fact names both, in link order, as the list and the summary do.
+    const t = trackSnapshot(frame([track(2, 2, 0, 5, false)], [27, 2, 2, 0, 9, 2, 2, 0]), 2, 2);
+    expect([t.holders, t.handing, t.holding, t.slots]).toEqual([[27, 9], [], 2, 1]);
+    expect(custodyText(t)).toBe('1 of 1 · handing over · D27 D9');
+    // Two slots, three custodians and a drone already handing over: still never more than its slots, every drone named.
+    const two = trackSnapshot(frame([track(4, 2, 0, 5, false, 0.5, 2)], [11, 4, 2, 0, 12, 4, 2, 0, 13, 4, 2, 0, 14, 4, 2, 1]), 4, 2);
+    expect(custodyText(two)).toBe('2 of 2 · handing over · D11 D12 D13 D14');
+  });
 });

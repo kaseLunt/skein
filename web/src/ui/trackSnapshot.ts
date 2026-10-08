@@ -1,4 +1,5 @@
 import { holdersOf } from '../scene/holders';
+import { handoverOverlap } from '../scene/trackState';
 import { type Frame, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../transport/frame';
 
 /** The selected track as the track card shows it, read from the latest engine frame. */
@@ -84,10 +85,17 @@ export function trackHigh(frame: Frame | null, origin: number, seq: number): boo
 
 /**
  * The card's Custodians fact: how many custodians hold the track against its slots, `1 of 2`. A track only a handover
- * reaches is held by the drone handing over, as the list says it (`handing over · D40`), never `0 of 1` (Task 4 review n-2).
+ * reaches is held by the drone handing over, as the list says it (`handing over · D40`), never `0 of 1` (Task 4 review n-2);
+ * a track more custodians hold than it has slots is a handover's overlap, `1 of 1 · handing over · D27 D9`, never `2 of 1`.
  */
-export function custodyText(t: Pick<TrackSnapshot, 'holding' | 'slots' | 'handing'>): string {
-  return t.holding === 0 && t.handing.length > 0 ? `handing over · ${t.handing.map((d) => `D${d}`).join(' ')}` : `${t.holding} of ${t.slots}`;
+export function custodyText(t: Pick<TrackSnapshot, 'holders' | 'holding' | 'slots' | 'handing'>): string {
+  const named = (drones: number[]) => drones.map((d) => `D${d}`).join(' ');
+  if (t.holding === 0 && t.handing.length > 0) return `handing over · ${named(t.handing)}`;
+  // More custodians than slots: a handover's overlap, the new custodian holding before the one it relieves lets go
+  // (make-before-break, spec §7.2). The slots are met, never more; the frame's links say who holds, not who came first, so
+  // every drone in the overlap is named, in link order (M1.5d Task 12a).
+  if (handoverOverlap(t.holding, t.slots)) return `${t.slots} of ${t.slots} · handing over · ${named([...t.holders, ...t.handing])}`;
+  return `${t.holding} of ${t.slots}`;
 }
 
 /** The vehicle the evaluator counts track (origin, seq) as holding in `vehicles` (Truth's layer), `V4`, or null. */

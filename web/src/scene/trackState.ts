@@ -46,6 +46,15 @@ export function custodyClass(h: Holders, slots: number): CustodyClass {
 }
 
 /**
+ * Whether more custodians hold a track than its `slots`: a handover's overlap, the new custodian holding before the one it
+ * relieves lets go (make-before-break, spec §7.2). Its custody is met (`custodyClassOf`); the card names the overlap rather
+ * than count more custodians than slots, `2 of 1` (M1.5d Task 12a).
+ */
+export function handoverOverlap(custodians: number, slots: number): boolean {
+  return custodians > slots;
+}
+
+/**
  * Whether a track's symbol carries the attention mark (design §4.5, F44): at once while unheld, as in M1; while stale; and
  * while its custody entry is open (`shortOpen`: short of its slots for 10 s, the alert derivation's on-delay).
  */
