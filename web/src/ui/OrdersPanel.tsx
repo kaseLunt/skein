@@ -151,10 +151,13 @@ export function OrdersPanel() {
         <h2 ref={head} tabIndex={-1}>
           {TITLES.orders}
         </h2>
-        {/* What the rail's badge counts: the orders sent and not yet at the station. */}
-        <span title="In progress">
-          <span data-testid="orders-count">{count}</span>
-          <span className="visually-hidden"> in progress</span>
+        {/*
+          What the rail's badge counts, the orders sent and not yet at the station, named in sight as the Alerts panel's head
+          names its count (Q13): `1 in progress`, and with none, `0 in progress`. A bare figure read as the count of the cards
+          below it, `0` beside an order AT STATION (Task 12e; the third cold visitor).
+        */}
+        <span data-testid="orders-head-count">
+          <span data-testid="orders-count">{count}</span> in progress
         </span>
       </div>
       <div ref={body} className="list-body" onFocus={onFocus} onBlur={onBlur} onKeyDown={(e) => moveFocusIn(e.currentTarget, GO_TO, e)}>

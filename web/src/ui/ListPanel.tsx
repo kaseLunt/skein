@@ -459,7 +459,9 @@ function Row({
         {row.status}
       </span>
       {row.truth !== null && <span className="evaluator">{row.truth}</span>}
-      <span className="aside">{row.aside}</span>
+      <span className="aside" title={row.asideTitle}>
+        {row.aside}
+      </span>
     </button>
   );
 }

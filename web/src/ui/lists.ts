@@ -49,6 +49,8 @@ export interface ListRow {
   status: string;
   attention: boolean;
   aside: string;
+  /** What the aside's figure measures, its tooltip, where the figure alone does not say: a track's age (Task 12e); none else. */
+  asideTitle?: string;
   /** The Truth lens's evaluator column, `V4` or `—`; null in the other lenses. */
   truth: string | null;
   /** What a search matches besides the name (`rowMatches`): a track's number and every identity it held. */
@@ -115,6 +117,12 @@ function evaluatorOf(c: FrameCache, origin: number, seq: number): string {
   return '—';
 }
 
+/**
+ * A track row's age figure (`12 s`) on its tooltip, in the track card's words (`Last measured`): the third cold visitor read
+ * `0 s` on every row and never learned what it measured (Task 12e).
+ */
+export const TRACK_AGE_TITLE = 'Time since last measured';
+
 /** Every identity station number `number` has held (`index`), the one it holds now (origin, seq) among them. */
 function identitiesOf(index: Pick<NumberIndex, 'identities'>, number: number, origin: number, seq: number): TrackId[] {
   const held = index.identities.get(number) ?? [];
@@ -148,7 +156,7 @@ export function trackModel(
     const holders = holdersOf(c.links, origin, seq);
     const high = c.tracks[o + TRACK.high] === 1;
     const select = { kind: 'track' as const, origin, seq };
-    const base = { select, hover: select, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s` };
+    const base = { select, hover: select, go: { kind: 'selection' as const }, mono: true, aside: `${Math.floor(age)} s`, asideTitle: TRACK_AGE_TITLE };
     // Stale by the one predicate the map, the label and the card read (`trackState.ts`).
     const stale = isStale(age);
     if (lens === 'view') {
@@ -278,16 +286,17 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
  * The Areas list (design §4.8): the operator's (newest first, a pending one dashed) and the scenario's, as the lens draws
  * them (`stageAreas`); each one's rank, the drones of the display frame inside it (`counts`, in `shown`'s order: under View as
  * the drone alone, since it knows no teammate's place), and the box a click frames. The list reads both from the area
- * figures' one owner (`areaFigures`), as the area labels do, so a row and its label show one figure (Task 12d fix I1).
+ * figures' one owner (`areaFigures`), as the area labels do, so a row and its label show one figure (Task 12d fix I1); with none
+ * yet (null, Task 12e), no figure, as the label shows none.
  */
-export function areaModel(shown: readonly ShownArea[], counts: readonly number[]): ListModel {
+export function areaModel(shown: readonly ShownArea[], counts: readonly (number | null)[]): ListModel {
   const rows = shown.map((a, i): ListRow => {
     const p = a.area.polygon;
     // Its area's label shows this figure (`addAreaLabels`; OD43), and ranks by the same count read on each frame (OD42 1).
     const inside = counts[i];
     const go = boxOf(p);
     const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
-    return { key: `area:${i}`, select: null, hover: { kind: 'area', i }, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };
+    return { key: `area:${i}`, select: null, hover: { kind: 'area', i }, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: inside === null ? '' : `${inside} inside`, truth: null, number: null, ids: [] };
   });
   const operator = rows.filter((_, i) => shown[i].state !== 'scenario').reverse();
   const scenario = rows.filter((_, i) => shown[i].state === 'scenario');

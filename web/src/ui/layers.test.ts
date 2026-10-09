@@ -25,6 +25,7 @@ import { formatClock } from './format';
 import { BADGE_BUCKET_PX, BADGE_MIN, areaLabelText, badgeText, ghostLabel } from './labels';
 import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
+import { areaModel } from './lists';
 import { coverageLegend } from './LensSwitch';
 import { mgrs } from './mgrs';
 import { NIS_95 } from './nis';
@@ -232,7 +233,8 @@ test("the first area row says what an area label's figure counts, the drones ins
   expect(AREA_LABEL_CAPTION).not.toMatch(/\d/);
   // The label's figure and the list's words for it are one count: `… · 44` on the map, `44 inside` in the list (`areaModel`).
   expect(areaLabelText('Highway corridor · P2', 44, false).line1.endsWith(' · 44')).toBe(true);
-  expect(readFileSync(new URL('./lists.ts', import.meta.url), 'utf8')).toContain('aside: `${inside} inside`');
+  const polygon = [{ e: 0, n: 0 }, { e: 10, n: 0 }, { e: 10, n: 10 }];
+  expect(areaModel([{ area: { name: 'Highway corridor', priority: 1, polygon }, state: 'scenario' }], [44]).groups[0].rows[0].aside).toBe('44 inside');
 });
 
 test("the group badge's row covers every form a badge takes: each task word `badgeText` writes is in its words, and its figures are tied to no one count (Task 12c review I2)", () => {

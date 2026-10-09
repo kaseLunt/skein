@@ -7,7 +7,7 @@ import type { SimEvent, SimEventKind } from '../transport/types';
 import { alertLog } from './alerts';
 import { insideCounts } from './areaFigures';
 import { heldTracks, unheldTracks } from './hudMath';
-import { type ListModel, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
+import { type ListModel, TRACK_AGE_TITLE, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
 
 /** A display frame of `tracks` (each a frame row), custody `links` and truth `vehicles`. */
 function cache(tracks: number[][], links: number[][] = [], vehicles: number[][] = []): FrameCache {
@@ -58,6 +58,17 @@ describe('the Tracks list (design §4.8, F23; R7)', () => {
     ]);
     expect(m.note).toBe('At least 2 declared vehicles have no track');
     expect(m.groups[0].rows[0].select).toEqual({ kind: 'track', origin: 2, seq: 0 });
+  });
+
+  // The third cold visitor never learned what the `0 s` ending every row measures (Task 12e): nothing on the row said so.
+  test("each track row's age says what it measures on its tooltip, in the card's words: the time since the track was last measured; no other row's aside has one (Task 12e)", () => {
+    const vehicles = [[30, 40, 0, 0, -1, -1]];
+    const truth = trackModel(cache(tracks, links, vehicles), 1000, 10, index, 'truth', null, 7, alerts(fixtureLog)).groups.flatMap((g) => g.rows);
+    const view = trackModel(cache([track(12, 28, 0, 2)], [[30, 12, 28, 0]]), 1000, 10, index, 'view', 12, 7, alerts()).groups.flatMap((g) => g.rows);
+    expect(TRACK_AGE_TITLE).toBe('Time since last measured');
+    expect([...truth, ...view].filter((r) => r.select !== null).map((r) => r.asideTitle)).toEqual([...truth, ...view].filter((r) => r.select !== null).map(() => TRACK_AGE_TITLE));
+    // A vehicle not in the picture shows no age, and says nothing of one.
+    expect(truth.filter((r) => r.select === null).map((r) => [r.aside, r.asideTitle])).toEqual([['', undefined]]);
   });
 
   test("Truth adds the evaluator's column and the vehicles not in the picture, which fly to the ghost (F37)", () => {
@@ -233,6 +244,12 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     const [wash, valley] = [m.groups[0].rows[0], m.groups[1].rows[0]];
     expect([valley.select, valley.go, valley.icon, valley.mono]).toEqual([null, { kind: 'box', e0: 0, n0: 0, e1: 300, n1: 300 }, { weight: 1, pending: false }, false]);
     expect(wash.icon).toEqual({ weight: 2, pending: true });
+    // None yet (Task 12e: under View as, before the frame holds the viewed drone's answer): each row's name and rank, and no
+    // figure beside them, as its label shows none.
+    expect(rowsOf(areaModel(shown, [null, null, null]))).toEqual([
+      ['Operator', ['Wash pending ', 'Ridge watch P1 ']],
+      ['Scenario', ['Valley P2 ']],
+    ]);
   });
 });
 

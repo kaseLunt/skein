@@ -15,9 +15,9 @@ import { DIM } from '../scene/palette';
 import { EXTENTS, cellOf } from '../scene/symbolGeometry';
 import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
-import { droneState } from '../transport/frame';
+import { type Frame, droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
-import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFigures } from './areaFigures';
+import { type AreaFigures, areaFigures, figuresReady, landingShown, publishAreaFigures, stepAreaFigures } from './areaFigures';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
@@ -43,6 +43,7 @@ import { type StageRect, stageBounds, watchChrome } from './layout';
 import { type UtmFrame, utmFrameOf } from './mgrs';
 import { FIGURE_MS, QUERY_MS } from './rates';
 import { dronesInside } from './reasonText';
+import { trackName } from './trackNames';
 
 /** A label line is 16 px high (12 px type); the pill pads it 1 px above and below, 4 px either side (`.label`). */
 const LINE_H = 16;
@@ -106,6 +107,13 @@ export interface LabelState {
    * which View as never shows, so a switch drops them (M4).
    */
   drawn: string;
+  /**
+   * The landing whose track names were read (`collectLabels`' `landing`, `landingShown`'s frame), so each landing names them
+   * once (Task 12e); null before the first.
+   */
+  landing: object | null;
+  /** The station number each cached track text names, by its text key: a landing makes again the names it no longer holds. */
+  numbers: Map<number, number>;
   /** A text's width in label type, whole px: in Plex Mono for an identifier (`LabelText.mono`), in Sans otherwise. */
   measure: (text: string, mono: boolean) => number;
   memory: SlotMemory;
@@ -173,6 +181,8 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     cache: new Map(),
     refreshedAt: -Infinity,
     drawn: '',
+    landing: null,
+    numbers: new Map(),
     measure,
     memory: new SlotMemory(),
     dropped: 0,
@@ -326,7 +336,10 @@ const NO_DRONES: readonly number[] = [];
  * track under View as (M4). Symbols under a docked panel, outside `inside`, are out of sight:
  * neither obstacles nor labelled. The drones the last jump named (`named`, F34, R13) are labeled as the selected drone
  * is, with their altitude at every tier, at `PRIORITY.high` and never dimmed; only a drone the marks hold, so under View
- * as the viewed drone alone. Allocates nothing but the texts it makes on a tick or for a new label.
+ * as the viewed drone alone. A landing is a new scene (Task 12e): on the first frame that shows one (`landing`, as
+ * `landingShown` reads it, each landing once), a track whose cached text names a station number it no longer holds is named
+ * again by the landed one, its figures kept to their tick; a seek's preview and a played frame are no landing. Allocates
+ * nothing but the texts it makes on a tick, for a new label or for a name a landing changed.
  */
 export function collectLabels(
   st: LabelState,
@@ -339,6 +352,7 @@ export function collectLabels(
   inside: StageRect = EVERYWHERE,
   drawn = '',
   named: readonly number[] = NO_DRONES,
+  landing: object | null = null,
 ): void {
   const b = st.b;
   const selection = f.selection;
@@ -346,11 +360,15 @@ export function collectLabels(
   if (drawn !== st.drawn) {
     st.drawn = drawn;
     st.cache.clear();
+    st.numbers.clear();
   }
   if (now - st.refreshedAt >= FIGURE_MS) {
     st.refreshedAt = now;
     st.cache.clear();
+    st.numbers.clear();
   }
+  const newLanding = landing !== null && landing !== st.landing;
+  if (newLanding) st.landing = landing;
   b.count = 0;
   b.alts = 0;
   b.obstacles = 0;
@@ -392,10 +410,17 @@ export function collectLabels(
       const flags = m.state[k];
       const state = (flags & (TRACK_HELD | TRACK_HIGH | TRACK_SHORT)) | (isStale(m.value[k]) ? TEXT_STALE : 0);
       const textKey = key + state * TEXT_TRACK_STATE;
+      const num = m.num[k];
       let text = st.cache.get(textKey);
       if (!text) {
-        text = trackLabel(m.num[k], a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0, (flags & TRACK_SHORT) !== 0);
+        text = trackLabel(num, a, seq, m.value[k], (flags & TRACK_HELD) !== 0, (flags & TRACK_HIGH) !== 0, (flags & TRACK_SHORT) !== 0);
         st.cache.set(textKey, text);
+        st.numbers.set(textKey, num);
+      } else if (newLanding && st.numbers.get(textKey) !== num) {
+        // The landed tick's name for it (Task 12e): a number from another moment never labels it; line 2's figure waits.
+        text = { ...text, line1: trackName({ origin: a, seq }, num) };
+        st.cache.set(textKey, text);
+        st.numbers.set(textKey, num);
       }
       // At the far tier only the tracks that need the operator keep a label.
       if (tier === 'far' && text.priority < PRIORITY.alert && !selected) continue;
@@ -702,7 +727,8 @@ export function addAreaLabels(
     }
     if (!shown && usable === 0) continue;
     // Its words with the drones inside (OD43), the figure the Areas list shows for it (`figures`, Task 12d fix I1): made when the
-    // figures have a new version, at the owner's tick or at once for a new list, lens or landing, never from this frame's count,
+    // figures have a new version, at the owner's tick or at once for a new list, lens, landing or View-as answer (none yet before
+    // it, its name alone: Task 12e), never from this frame's count,
     // so the label and its row change on the same frame (D4). Its key is its label's, so its remembered place holds.
     const key = KEY.area + k;
     let text = st.cache.get(key);
@@ -1473,9 +1499,11 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     };
     // The area figures' one owner (`stepAreaFigures`; Task 12d fix I1): read at this layer's figure tick (`tick`), and at once
     // for a new list of areas, the first frame drawn for a lens and the first that shows a landing (`landingShown`), whether
-    // or not a label stands, so the Areas list follows them with no label drawn; a new version is published to the list.
-    const readFigures = (tick: boolean) => {
-      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landingShown(frameCache, useStore.getState()), frameCache.fleet, frameCache.fleetCount)) publishAreaFigures();
+    // or not a label stands, so the Areas list follows them with no label drawn; a new version is published to the list. None
+    // yet while the frame cannot give them (`figuresReady`: under View as, before the viewed drone's answer), then at once from
+    // the first that can (Task 12e).
+    const readFigures = (tick: boolean, landing: Frame | null) => {
+      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landing, frameCache.fleet, frameCache.fleetCount, figuresReady(frameCache))) publishAreaFigures();
     };
     driver.update = (width, height) => {
       const now = performance.now();
@@ -1487,8 +1515,10 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       }
       // A start or seek frame gets no refresh of its own: its figures show at the next text tick
       // (`FIGURE_MS`), like any change, so however fast the timeline is dragged they change at most
-      // once a second (spec §9 rule 7). The area figures alone read a landing at once, as the Areas
-      // list does, since the list shows them (`readFigures`).
+      // once a second (spec §9 rule 7). What a landing changes at once, on the first frame that shows it (`landingShown`):
+      // the area figures, as the Areas list does, since the list shows them (`readFigures`), and the tracks' names, so no
+      // label names a track by a number the landed tick does not give it (Task 12e; `collectLabels`).
+      const landing = landingShown(frameCache, useStore.getState());
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage; the area figures are read for the list all the same.
         st.b.count = 0;
@@ -1496,7 +1526,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         st.untracked = 0;
         writeLabels(st, pool, host, tier);
         writeCount(now);
-        readFigures(false);
+        readFigures(false, landing);
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -1504,8 +1534,8 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
-      readFigures(st.refreshedAt === now);
+      collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing);
+      readFigures(st.refreshedAt === now, landing);
       addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.

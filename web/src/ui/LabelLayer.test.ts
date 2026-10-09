@@ -8,7 +8,7 @@ import { EXTENTS, cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { isStale, needsMark } from '../scene/trackState';
 import { GRID_LABEL_INSET_PX, type GridEdge, gridFigure, gridFigureAt, gridSamples } from '../scene/grid';
 import type { Selection } from '../state/store';
-import { ACTIVITY_CODE, FLEET_STRIDE, droneState } from '../transport/frame';
+import { ACTIVITY_CODE, FLEET_STRIDE, type Frame, droneState } from '../transport/frame';
 import type { TerrainHeader, Vec2 } from '../transport/types';
 import {
   type BoundaryAnchor,
@@ -38,6 +38,7 @@ import {
   SIDE_RIGHT,
   writeLabels,
 } from './LabelLayer';
+import { landingShown } from './areaFigures';
 import { GRID_NORTHING, KEY, KEY_SPAN, isKey } from './labelKeys';
 import { EVERY_SLOT, FAR_SLOT, MAX_LABELS, NEAR_GAP_PX } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier, gridLabelText } from './labels';
@@ -161,6 +162,19 @@ function frame(
   updateFocus(f, selection, links);
   collectLabels(st, m, tier, f, now, w, h);
   placeLabels(st, w, h);
+}
+
+/** A store frame at `tick`: a start or seek frame (no tick stepped) unless `stepped`; a seek's preview when `preview`. */
+const storeFrame = (tick: number, stepped = 0, preview = false) => ({ tick, stats: { ticksStepped: stepped, preview } }) as unknown as Frame;
+
+/**
+ * One display frame of labels as the layer's driver runs it (Task 12e): the landing it shows passed as `landingShown` reads
+ * it for store frame `f`, drawn in the Picture (null for none, as while playing).
+ */
+function landed(st: LabelState, m: Marks, now: number, f: Frame | null, tier: Tier = 'mid'): void {
+  const landing = f && landingShown({ lens: 'picture', viewDrone: null, tick: f.tick }, { lens: 'picture', viewDrone: null, curr: f });
+  collectLabels(st, m, tier, newFocus(), now, 800, 600, undefined, 'picture:null', undefined, landing);
+  placeLabels(st, 800, 600);
 }
 
 describe("a lost track's mark and label (ruling 4; C7)", () => {
@@ -398,25 +412,27 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
   });
 
   // A seek frame gets no refresh of its own: the regular tick is the only one, so a dragged timeline
-  // changes the figures at most once a second, and a seek's new figures show at the next tick.
-  test('while the timeline is dragged, no two refreshes are closer than FIGURE_MS, and figures change only on one', () => {
+  // changes the figures at most once a second, and a seek's new figures show at the next tick. A drag's seeks land (a
+  // slider drag of 120 steps here landed 119 of them, Task 12e): each landing names its tracks again, and nothing more.
+  test('while the timeline is dragged, no two refreshes are closer than FIGURE_MS, and figures change only on one; each landing names the tracks by its numbers (Task 12e)', () => {
     const st = newLabelState(measure);
     const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
-    // Each seek lands on a scene whose badge count differs from the last one's.
-    const scenes = [scene(six), scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search)])];
+    // Each seek lands on a scene whose badge count differs from the last one's, and whose number for (21, 64) does too.
+    const scenes = [scene([...six, numbered(12, track(21, 64, 400, 300, true))]), scene([...six, drone(7, 110, 130, ACTIVITY_CODE.Search), numbered(15, track(21, 64, 400, 300, true))])];
     const refreshes: number[] = [];
     const changes: number[] = [];
     let shown = '';
     // A seek on every input event, 30 ms apart, for three seconds; each lands a frame.
     for (let k = 0, t = 0; t <= 3000; k++, t += 30) {
       const before = st.refreshedAt;
-      frame(st, scenes[k % 2], 'mid', t);
+      landed(st, scenes[k % 2], t, storeFrame(1000 + k));
       if (st.refreshedAt !== before) refreshes.push(t);
       const text = labelsOf(st, 'badge')[0].text.line1;
       if (text !== shown) {
         changes.push(t);
         shown = text;
       }
+      expect(labelsOf(st, 'track')[0].text.line1, `the landing at ${t} ms`).toBe(k % 2 === 0 ? 'T012' : 'T015');
     }
     expect(refreshes.length).toBeGreaterThanOrEqual(3);
     for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(FIGURE_MS);
@@ -637,6 +653,52 @@ describe('tiers', () => {
     expect(labelsOf(st, 'track')[0].text.line1).toBe('T039');
     collectLabels(st, m, 'mid', newFocus(), 200, 800, 600, undefined, 'truth:null');
     expect(labelsOf(st, 'track')[0].text.line1).toBe('T040');
+  });
+
+  const trackTexts = (st: LabelState) => labelsOf(st, 'track').map((l) => [l.key - KEY.track, l.text.line1]);
+
+  // The third cold visitor (Task 12e): jumped back from the head, the map named a track T030, a number the landed tick does not
+  // hold, and T004's position T003, for up to a second: the texts were the later moment's until the figures' next tick.
+  test("the first frame that shows a landing names every track by the landed tick's number; a preview frame and a plain frame wait for the figures' tick (Task 12e)", () => {
+    const st = newLabelState(measure);
+    // At the head: (13, 4) is T030 and (5, 216) T003.
+    const head = scene([numbered(30, track(13, 4, 400, 300, true)), numbered(3, track(5, 216, 200, 300, true))]);
+    landed(st, head, 0, storeFrame(12000));
+    expect(trackTexts(st)).toEqual([[13_000_004, 'T030'], [5_000_216, 'T003']]);
+    // Back at T+16:48 (13, 4) is T003 and (5, 216) T004. A seek's preview shows the snapshot it starts from: no landing, so
+    // the words wait, as they do on a frame that stepped a tick.
+    const back = scene([numbered(3, track(13, 4, 400, 300, true)), numbered(4, track(5, 216, 200, 300, true))]);
+    landed(st, back, 100, storeFrame(10000, 0, true));
+    expect(trackTexts(st)).toEqual([[13_000_004, 'T030'], [5_000_216, 'T003']]);
+    landed(st, back, 200, storeFrame(10001, 1));
+    expect(trackTexts(st)).toEqual([[13_000_004, 'T030'], [5_000_216, 'T003']]);
+    // The landing's first frame: every track by the number it holds now, within the figures' tick.
+    const landing = storeFrame(10080);
+    landed(st, back, 300, landing);
+    expect(st.refreshedAt).toBe(0);
+    expect(trackTexts(st)).toEqual([[13_000_004, 'T003'], [5_000_216, 'T004']]);
+    // One change per landing: a later frame of the same landing waits for the tick like any change.
+    const renumbered = scene([numbered(40, track(13, 4, 400, 300, true)), numbered(4, track(5, 216, 200, 300, true))]);
+    landed(st, renumbered, 400, landing);
+    expect(trackTexts(st)[0]).toEqual([13_000_004, 'T003']);
+    landed(st, renumbered, FIGURE_MS, landing);
+    expect(trackTexts(st)[0]).toEqual([13_000_004, 'T040']);
+  });
+
+  test("a landing makes only the tracks' names again: the figures keep their tick, a badge's count and a stale track's age among them (Task 12e)", () => {
+    const st = newLabelState(measure);
+    const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
+    const shown = (num: number, age: number, extra: Mark[] = []) => scene([...six, ...extra, numbered(num, track(21, 64, 400, 300, true, false, age))]);
+    landed(st, shown(12, 10), 0, storeFrame(5800));
+    const figures = () => [labelsOf(st, 'badge')[0].text.line1, labelsOf(st, 'track')[0].text.line2];
+    expect(figures()).toEqual(['6 SEARCHING', 'STALE 0:10']);
+    // A landing 300 ms on: (21, 64) is T015 there, a seventh drone has joined the cluster and the track's age has moved.
+    const there = shown(15, 31, [drone(7, 110, 130, ACTIVITY_CODE.Search)]);
+    landed(st, there, 300, storeFrame(5690));
+    expect(labelsOf(st, 'track')[0].text.line1).toBe('T015');
+    expect(figures()).toEqual(['6 SEARCHING', 'STALE 0:10']);
+    landed(st, there, FIGURE_MS, null);
+    expect(figures()).toEqual(['7 SEARCHING', 'STALE 0:31']);
   });
 
   test("a track's line 2 changes on the frame its state does, between the figures' refreshes; its age figure keeps their 1 Hz (Review Focus 2)", () => {

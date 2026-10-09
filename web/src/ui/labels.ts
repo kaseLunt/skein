@@ -65,10 +65,13 @@ export interface LabelText {
  * A mission area's map label (OD43): its name and priority as the stage gives them (`areaLabel`: `Highway corridor · P2`,
  * `Junction west · pending`), then the drones inside it, `inside`, the figure the Areas list shows as `44 inside`, from the
  * same count (`dronesInside`): `Highway corridor · P2 · 44`, `Junction watch · P1 · 0`. A pending area reads the same, its
- * figure as its pending row in the Areas list shows it, at its own rank. Heard in words: `44 drones inside`.
+ * figure as its pending row in the Areas list shows it, at its own rank. Heard in words: `44 drones inside`. With none yet
+ * (null: under View as, before the frame holds the viewed drone's answer, Task 12e), its name and priority alone.
  */
-export function areaLabelText(text: string, inside: number, pending: boolean): LabelText {
-  return { line1: `${text} · ${inside}`, line2: '', tone: 'plain', priority: pending ? PRIORITY.areaPending : PRIORITY.area, heard: inside === 1 ? ' drone inside' : ' drones inside' };
+export function areaLabelText(text: string, inside: number | null, pending: boolean): LabelText {
+  const priority = pending ? PRIORITY.areaPending : PRIORITY.area;
+  if (inside === null) return { line1: text, line2: '', tone: 'plain', priority };
+  return { line1: `${text} · ${inside}`, line2: '', tone: 'plain', priority, heard: inside === 1 ? ' drone inside' : ' drones inside' };
 }
 
 /** A time since, `0:12` or `12:05`: whole seconds, minutes unbounded, so it changes at most once a second (rule 7). */

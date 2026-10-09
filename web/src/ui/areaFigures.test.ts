@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { FLEET_STRIDE, type Frame } from '../transport/frame';
-import { type AreaFigures, figuresDue, frameShows, insideCounts, landingShown, newAreaFigures, publishAreaFigures, stepAreaFigures, subscribeAreaFigures } from './areaFigures';
+import { type AreaFigures, figuresDue, figuresReady, frameShows, insideCounts, landingShown, newAreaFigures, publishAreaFigures, stepAreaFigures, subscribeAreaFigures } from './areaFigures';
 import type { ShownArea } from './intent';
 
 /** A square area `2 × half` m on a side about (e, n), in state `state`. */
@@ -69,6 +69,32 @@ describe('one owner for the area figures, the map label and the Areas list both 
     expect(figuresDue(f, false, applied, 'view:7', frame(1800, 0))).toBe(true);
     // No landing (playing, or not shown yet): nothing.
     expect(figuresDue(f, false, applied, 'view:7', null)).toBe(false);
+  });
+
+  // The third cold visitor (Task 12e): under View as D39, paused, Highway corridor's figure went 0 → 1, label and row together.
+  // The first frame drawn for View as holds no answer yet (the frame's fleet is the viewed drone alone, from its query), so it
+  // read 0, and the answer that landed a few hundred ms later waited for the figures' tick.
+  test("under View as the figures read none yet, never a 0, until the display frame holds the viewed drone's answer; the frame that holds it reads them at once, between ticks (Task 12e)", () => {
+    const f = newAreaFigures();
+    step(f, true, areas, 'picture:null', two);
+    const empty = fleetOf([]);
+    const viewed = fleetOf([[700, 700]]);
+    // Outside View as the frame always holds them: the station's fleet picture, empty or not. Under View as, its answer.
+    expect([figuresReady({ lens: 'picture', fleetCount: 0 }), figuresReady({ lens: 'truth', fleetCount: 0 })]).toEqual([true, true]);
+    expect([figuresReady({ lens: 'view', fleetCount: 0 }), figuresReady({ lens: 'view', fleetCount: 1 })]).toEqual([false, true]);
+    // The first frame drawn for View as, its query not answered yet: read at once for the lens, as none yet.
+    expect(stepAreaFigures(f, false, areas, 'view:7', null, empty.fleet, empty.count, false)).toBe(true);
+    expect([f.lens, f.counts, f.ready]).toEqual(['view:7', [null, null, null], false]);
+    expect(stepAreaFigures(f, false, areas, 'view:7', null, empty.fleet, empty.count, false)).toBe(false);
+    // The frame that holds the answer, between ticks: at once.
+    expect(stepAreaFigures(f, false, areas, 'view:7', null, viewed.fleet, viewed.count, true)).toBe(true);
+    expect([f.counts, f.ready, f.version]).toEqual([[0, 0, 1], true, 3]);
+    // A landing under View as: the store drops the answer with the old tick, so none yet, then the next answer at once.
+    const landed = frame(1800, 0);
+    expect(stepAreaFigures(f, false, areas, 'view:7', landed, empty.fleet, empty.count, false)).toBe(true);
+    expect(f.counts).toEqual([null, null, null]);
+    expect(stepAreaFigures(f, false, areas, 'view:7', landed, viewed.fleet, viewed.count, true)).toBe(true);
+    expect(f.counts).toEqual([0, 0, 1]);
   });
 
   test("counts each area in the list's order from the display frame's fleet, as the list's rows and the labels show them", () => {

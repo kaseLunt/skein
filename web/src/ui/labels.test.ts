@@ -126,6 +126,10 @@ test("an area's label: its name, its priority and the drones inside, the Areas l
   // What a screen reader hears: the words, then the unseen ones after them.
   const heard = (t: { line1: string; heard?: string }) => `${t.line1}${t.heard ?? ''}`;
   expect([heard(areaLabelText('Highway corridor · P2', 44, false)), heard(areaLabelText('North road · P2', 1, false))]).toEqual(['Highway corridor · P2 · 44 drones inside', 'North road · P2 · 1 drone inside']);
+  // None yet (Task 12e: under View as, before the frame holds the viewed drone's answer): its name and priority alone, heard
+  // as they read, never a 0 the frame does not hold.
+  expect(areaLabelText('Highway corridor · P2', null, false)).toEqual({ line1: 'Highway corridor · P2', line2: '', tone: 'plain', priority: PRIORITY.area });
+  expect(areaLabelText('Junction west · pending', null, true)).toEqual({ line1: 'Junction west · pending', line2: '', tone: 'plain', priority: PRIORITY.areaPending });
 });
 
 test("the lens bar's count of untracked vehicles out of sight: `2 not in picture`, and nothing at none (design §4.5)", () => {
