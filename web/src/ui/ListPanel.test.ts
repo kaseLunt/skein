@@ -4,7 +4,7 @@ import { flightScale } from '../scene/flight';
 import { newFrameCache } from '../scene/frameCache';
 import { FLEET_STRIDE, type Frame } from '../transport/frame';
 import { frameShows, newAreaFigures, stepAreaFigures } from './areaFigures';
-import { countText, goRow, modelOf, placeholderOf, selectedKeyOf, titleOf } from './ListPanel';
+import { countText, frameGivesLanding, frameGivesRows, goRow, modelOf, placeholderOf, selectedKeyOf, titleOf } from './ListPanel';
 import type { ListRow } from './lists';
 
 const at = (tick: number) => ({ tick }) as Frame;
@@ -82,6 +82,30 @@ describe('the list after a seek or a jump (final review m-2)', () => {
   });
 });
 
+// Task 12e saw `Known to D39` stand empty after the switch to View as until the list's next 1 Hz read: the first frame drawn
+// for the lens holds no answer yet (its tracks and fleet are the viewed drone's, from its query), and the list read it.
+test("under View as the lists read their rows from the first frame that holds the viewed drone's answer, after a switch or a landing, never from one drawn before it: an empty frame there is none yet, not a drone that knows nothing (as the area figures, `figuresReady`; Task 12f)", () => {
+  const view = { lens: 'view' as const, viewDrone: 39 };
+  // The frame still the old lens's; drawn for View as with no answer yet (its fleet empty); then holding the answer.
+  expect(frameGivesRows({ lens: 'picture', viewDrone: null, fleetCount: 50 }, view)).toBe(false);
+  expect(frameGivesRows({ lens: 'view', viewDrone: 39, fleetCount: 0 }, view)).toBe(false);
+  expect(frameGivesRows({ lens: 'view', viewDrone: 39, fleetCount: 1 }, view)).toBe(true);
+  // Another viewed drone's frame.
+  expect(frameGivesRows({ lens: 'view', viewDrone: 21, fleetCount: 1 }, view)).toBe(false);
+  // Outside View as the frame drawn for the lens gives them, its fleet empty or not; another lens's never.
+  const picture = { lens: 'picture' as const, viewDrone: null };
+  expect(frameGivesRows({ lens: 'picture', viewDrone: null, fleetCount: 0 }, picture)).toBe(true);
+  expect(frameGivesRows({ lens: 'truth', viewDrone: null, fleetCount: 50 }, picture)).toBe(false);
+  // A landing under View as: the frame drawn for the landed tick before the answer for it (the store dropped the old one with
+  // the old tick) gives no rows; the one that holds it does; a frame of the old tick never.
+  const landed = { ...view, curr: at(1800) };
+  expect(frameGivesLanding({ lens: 'view', viewDrone: 39, tick: 1800, fleetCount: 0 }, landed)).toBe(false);
+  expect(frameGivesLanding({ lens: 'view', viewDrone: 39, tick: 1800, fleetCount: 1 }, landed)).toBe(true);
+  expect(frameGivesLanding({ lens: 'view', viewDrone: 39, tick: 3100, fleetCount: 1 }, landed)).toBe(false);
+  // Outside View as, the frame that shows the landed tick, as before (the final review's m-2).
+  expect(frameGivesLanding({ lens: 'picture', viewDrone: null, tick: 1800, fleetCount: 0 }, { ...picture, curr: at(1800) })).toBe(true);
+});
+
 test("the Areas rows are the figures the label layer published (`areaFigures`): each row's area, status and count from them, never from the stage's areas or the frame read now, so a row and its area's label show one figure and one status (Task 12d fix I1)", () => {
   const square = (name: string, e: number, priority: number) => ({ name, priority, polygon: [{ e: e - 10, n: -10 }, { e: e + 10, n: -10 }, { e: e + 10, n: 10 }, { e: e - 10, n: 10 }] });
   const shown = [{ area: square('Valley', 0, 1), state: 'scenario' as const }, { area: square('Wash', 600, 2), state: 'pending' as const }];
@@ -89,7 +113,7 @@ test("the Areas rows are the figures the label layer published (`areaFigures`): 
   fleet.set([1, 0, 0, 0, 0], 0);
   fleet.set([2, 1, 1, 0, 0], FLEET_STRIDE);
   const figures = newAreaFigures();
-  stepAreaFigures(figures, true, shown, 'picture:null', null, fleet, 2);
+  stepAreaFigures(figures, true, shown, 'picture:null', null, 0, fleet, 2);
   // The session names no area and the frame read now holds no drone: the rows are the published figures' all the same.
   const s = { lens: 'picture' as const, viewDrone: null, events: [], pending: [], viewResult: null, curr: null, acks: new Map<string, number>() };
   const m = modelOf('areas', s, { tickHz: 10, vehicles: 0, scenario: { areas: [] } }, newFrameCache(), figures);

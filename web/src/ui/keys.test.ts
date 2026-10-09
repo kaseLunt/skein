@@ -301,16 +301,19 @@ describe('every key means one thing (design §5, F36)', () => {
     expect([typing(menu), typing(new Select()), typing(new Input()), typing(range), typing(null)]).toEqual([false, true, true, false, false]);
   });
 
-  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
-    // No DOM here: an element stood in for, which matches a selector list by its own selector.
-    class El extends EventTarget {
-      constructor(readonly self: string) {
-        super();
-      }
-      matches(selector: string): boolean {
-        return selector.split(/,\s*/).includes(this.self);
-      }
+  /** No DOM here: an element stood in for, which matches a selector list by any of its own selectors. */
+  class El extends EventTarget {
+    readonly selves: string[];
+    constructor(...selves: string[]) {
+      super();
+      this.selves = selves;
     }
+    matches(selector: string): boolean {
+      return selector.split(/,\s*/).some((s) => this.selves.includes(s));
+    }
+  }
+
+  test('Space presses a button, a summary or a checkbox the keyboard brought the focus to, and plays nothing; elsewhere it plays and pauses (Task 6 review m-2)', () => {
     vi.stubGlobal('HTMLElement', El);
     onTestFinished(() => {
       vi.unstubAllGlobals();
@@ -320,5 +323,20 @@ describe('every key means one thing (design §5, F36)', () => {
     // A button the mouse clicked, the slider, the page: Space plays and pauses.
     expect([pressesSpace(new El('button'), false), pressesSpace(new El('input[type="range"]'), true), pressesSpace(new El('body'), true), pressesSpace(null, true)]).toEqual([false, false, false, false]);
     expect(shortcutFor(' ', false)?.label).toBe('Play or pause');
+  });
+
+  // Two of three cold visitors pressed Space with a list row focused, and the row took it (it selected itself) while the run
+  // played on. The owner's ruling (2026-10-09): outside text fields Space plays and pauses everywhere, list rows included.
+  test("Space plays and pauses on a roving control, however the focus came there: a list's row (an option of its listbox) and a mark of the event strip (a toolbar's button), each still pressed by Enter or a click (the owner's ruling, 2026-10-09)", () => {
+    vi.stubGlobal('HTMLElement', El);
+    onTestFinished(() => {
+      vi.unstubAllGlobals();
+    });
+    // A row is a button with the option role; a strip mark, a button in the Events toolbar. Reached by the arrows or a click.
+    const row = new El('button', '[role="option"]');
+    const mark = new El('button', '[role="toolbar"] button');
+    expect([pressesSpace(row, true), pressesSpace(row, false), pressesSpace(mark, true), pressesSpace(mark, false)]).toEqual([false, false, false, false]);
+    // A button of its own, the keyboard's: Space still presses it (kept as before the ruling).
+    expect(pressesSpace(new El('button'), true)).toBe(true);
   });
 });

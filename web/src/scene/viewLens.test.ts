@@ -488,7 +488,7 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     // The Areas rows come from the area figures' one owner (Task 12d fix I1): the areas the stage draws in the lens, from the
     // store's sources as `Areas` publishes them, with the drones of this display frame inside each.
     const figures = newAreaFigures();
-    stepAreaFigures(figures, true, stageAreas(listSession.scenario.areas, areaSources(s)), `${c.lens}:${c.viewDrone}`, null, c.fleet, c.fleetCount);
+    stepAreaFigures(figures, true, stageAreas(listSession.scenario.areas, areaSources(s)), `${c.lens}:${c.viewDrone}`, null, 0, c.fleet, c.fleetCount);
     return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c, figures));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);

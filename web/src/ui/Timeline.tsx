@@ -90,7 +90,8 @@ interface Sampled {
  * reads a seek's target at once, so the thumb, this clock and the HUD's follow the pointer together and hold the target
  * until the seek lands. The slider reads out as that time (C15). A jump keeps the focus on the button pressed (F34): what
  * it lands on, a loss's entry or an area's order card included, is shown and marked, never focused, so the next Enter
- * presses the same button and Space still plays (the controller's ruling on Task 10 review I-2). An event button with no
+ * presses the same button, and Space plays after a click (reached by the keyboard, the button takes Space as its own
+ * press: `pressesSpace`) (the controller's ruling on Task 10 review I-2). An event button with no
  * event to go to is `aria-disabled`, not disabled, so a jump to the last event never drops the focus to the page. Pressed
  * so, it does nothing, leaving the last jump's notice and names (review m2); its title says why.
  */

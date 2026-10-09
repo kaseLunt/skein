@@ -3,7 +3,7 @@ import { describe, expect, test } from 'vitest';
 import { decodeDroneInfo, decodeReason } from '../transport/decode';
 import type { Alternative, DecisionRecord, DroneInfo, MissionArea, SlotId } from '../transport/types';
 import { cellCenter } from '../scene/searchGrid';
-import { AT_GOAL_M, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, contains, containsAt, dronesInside, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
+import { AT_GOAL_M, CLAIMED_CAPTION, type WhyRow, agoText, alternativeText, areaAt, bearingText, choiceOf, claimedByText, contains, containsAt, dronesInside, reasonText, searchUrgency, slotName, speedText, whyRows } from './reasonText';
 import { namesOf, ownName } from './trackNames';
 
 const slot: SlotId = { track: { origin: 12, seq: 3 }, index: 0 };
@@ -215,7 +215,7 @@ describe('the WHY list: the choice first, options another drone holds set apart,
   const place = { where: () => 'Junction watch', center: (cell: number) => cellCenter(cell, grid), from: { e: 2620.5, n: 4682.5 } };
   const rows = (r: DecisionRecord, me: number, name = ownName) => {
     const { options, held } = whyRows(r, me, choiceOf(r, name), place, name);
-    const line = (w: WhyRow) => `${w.chosen ? '▸ ' : ''}${w.what}${w.heldBy === null ? '' : ` · held by D${w.heldBy}`} ${w.score.toFixed(2)}`;
+    const line = (w: WhyRow) => `${w.chosen ? '▸ ' : ''}${w.what}${w.heldBy === null ? '' : ` · ${claimedByText(w.heldBy)}`} ${w.score.toFixed(2)}`;
     return { options: options.map(line), held: held.map(line) };
   };
 
@@ -229,7 +229,7 @@ describe('the WHY list: the choice first, options another drone holds set apart,
     });
     expect(rows(r, 37)).toEqual({
       options: ['▸ hold D15·#0 0.66', 'search · Junction watch 0.65'],
-      held: ['hold D30·#4 · held by D1 0.89'],
+      held: ['hold D30·#4 · claimed by D1 0.89'],
     });
   });
 
@@ -242,8 +242,8 @@ describe('the WHY list: the choice first, options another drone holds set apart,
       claims: [claim(1, t(30, 4)), claim(37, t(15, 0))],
     });
     const station = namesOf({ numbers: [{ track: { origin: 15, seq: 0 }, number: 39 }, { track: { origin: 30, seq: 4 }, number: 41 }] });
-    expect(rows(r, 37, station)).toEqual({ options: ['▸ hold T039 0.66'], held: ['hold T041 · held by D1 0.89'] });
-    expect(rows(r, 37, ownName)).toEqual({ options: ['▸ hold D15·#0 0.66'], held: ['hold D30·#4 · held by D1 0.89'] });
+    expect(rows(r, 37, station)).toEqual({ options: ['▸ hold T039 0.66'], held: ['hold T041 · claimed by D1 0.89'] });
+    expect(rows(r, 37, ownName)).toEqual({ options: ['▸ hold D15·#0 0.66'], held: ['hold D30·#4 · claimed by D1 0.89'] });
   });
 
   test('D31 at 10:54: two search rows in one area name their place and staleness; the slot D7 holds stands apart', () => {
@@ -256,7 +256,7 @@ describe('the WHY list: the choice first, options another drone holds set apart,
     });
     expect(rows(r, 31)).toEqual({
       options: ['▸ search · Junction watch · 680 m N, 157 s stale 0.10', 'search · Junction watch · 610 m N, 147 s stale 0.10'],
-      held: ['hold D12·#28 slot 1 · held by D7 1.27'],
+      held: ['hold D12·#28 slot 1 · claimed by D7 1.27'],
     });
   });
 
@@ -268,9 +268,27 @@ describe('the WHY list: the choice first, options another drone holds set apart,
       chosen: 1,
       claims: [claim(8, t(12, 3))],
     });
-    expect(rows(r, 5)).toEqual({ options: ['▸ hold D12·#3 · held by D8 0.50', 'search · Junction watch 0.90', 'hold D4·#4 0.70'], held: [] });
+    expect(rows(r, 5)).toEqual({ options: ['▸ hold D12·#3 · claimed by D8 0.50', 'search · Junction watch 0.90', 'hold D4·#4 0.70'], held: [] });
     // Nothing chosen this round: best first.
     expect(rows({ ...r, chosen: null }, 5).options[0]).toBe('search · Junction watch 0.90');
+  });
+
+  // The third cold visitor's D39 at T+06:23 (Task 12e item 2): its own (27, 1) is the station's T012 vehicle, D11's (27, 1)
+  // the T008 one. "held by D11" read as the station's fact; it is D39's knowledge of a claim, so the card says so.
+  test("an option another drone claims names that drone as a claim the drone knows, never as who holds the track: `hold T012 · claimed by D11`, under the caption that says so (Task 12f)", () => {
+    expect([claimedByText(11), CLAIMED_CAPTION]).toEqual(['claimed by D11', 'Claimed by another drone, as it knows: taken only by outbidding it']);
+    const r = record({
+      activity: 'Custody',
+      slot: t(39, 60),
+      alternatives: [hold(t(39, 60), 0.9), hold(t(27, 1), 1.02)],
+      chosen: 0,
+      claims: [claim(39, t(39, 60)), claim(11, t(27, 1))],
+    });
+    const station = namesOf({ numbers: [{ track: { origin: 27, seq: 1 }, number: 12 }, { track: { origin: 39, seq: 60 }, number: 8 }] });
+    expect(rows(r, 39, station)).toEqual({ options: ['▸ hold T008 0.90'], held: ['hold T012 · claimed by D11 1.02'] });
+    // The card renders these words, and no other: no "held by" from the drone's claims, no caption of its own.
+    const card = readFileSync(new URL('./DronePanel.tsx', import.meta.url), 'utf8');
+    expect([card.includes('claimedByText(row.heldBy)'), card.includes('{CLAIMED_CAPTION}'), /held by D|Held by another/.test(card)]).toEqual([true, true, false]);
   });
 
   test('a place is its distance and compass point from the drone', () => {

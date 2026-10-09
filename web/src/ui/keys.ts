@@ -109,15 +109,23 @@ const PRESSED_BY_SPACE =
   'button, [role="button"], summary, a[href], input[type="checkbox"], input[type="radio"], input[type="button"], input[type="submit"], input[type="reset"], input[type="file"], input[type="color"], input[type="image"]';
 
 /**
+ * The roving controls, one tab stop each whose arrows move along them: a list's rows (the options of its listbox) and the
+ * event strip's marks (the buttons of its toolbar). Space is never theirs (the owner's ruling, 2026-10-09).
+ */
+const ROVING = '[role="option"], [role="toolbar"] button';
+
+/**
  * Whether Space belongs to the focused control rather than to play and pause (Task 6 review m-2): a button, a summary, a
- * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions and the rail's
- * buttons. A control the mouse clicked keeps the focus, and there Space still plays and pauses, as on the map and the
- * page. (Chromium's `:focus-visible` cannot tell the two apart here: a key pressed on a clicked button makes it match.) A
- * list row handles its own Space (it selects, Task 4 review m-1) and stops it before this. The timeline's slider and the
- * laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
+ * link or a checkbox the keyboard brought the focus to (`byKey`), as the card's Show factors, its actions, the rail's
+ * buttons and the Layers panel's checkboxes, whose one key it is. A control the mouse clicked keeps the focus, and there
+ * Space still plays and pauses, as on the map and the page. (Chromium's `:focus-visible` cannot tell the two apart here: a
+ * key pressed on a clicked button makes it match.) Outside text fields Space plays and pauses everywhere else, the roving
+ * controls included however the focus came there (`ROVING`; the owner's ruling, 2026-10-09: two of three cold visitors
+ * pressed it with a row focused, and the row took it): a row selects, and a mark jumps, by Enter or a click. The timeline's
+ * slider and the laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
  */
 export function pressesSpace(target: EventTarget | null, byKey: boolean): boolean {
-  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE);
+  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE) && !target.matches(ROVING);
 }
 
 /** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */

@@ -2,6 +2,7 @@ import type { FrameCache } from '../scene/frameCache';
 import type { SkeinState } from '../state/store';
 import type { Frame } from '../transport/frame';
 import type { ShownArea } from './intent';
+import { FIGURE_MS } from './rates';
 import { dronesInside } from './reasonText';
 
 /*
@@ -27,12 +28,17 @@ export interface AreaFigures {
   lens: string;
   /** The frame of the latest landing they were read at (`landingShown`), so each landing reads them once. */
   landing: Frame | null;
+  /**
+   * When they were last read (`performance.now()`, ms), whatever made the reading due: a landing reads them at once only a
+   * quiet `FIGURE_MS` after it (Task 12f).
+   */
+  readAt: number;
   /** Counts each reading that changed what they show: a reader follows the version, never the frame. */
   version: number;
 }
 
 export function newAreaFigures(): AreaFigures {
-  return { shown: [], counts: [], ready: true, lens: '', landing: null, version: 0 };
+  return { shown: [], counts: [], ready: true, lens: '', landing: null, readAt: -Infinity, version: 0 };
 }
 
 /** The figures the label layer published last: replaced field by field, never a new object (`areaLabels`' pattern). */
@@ -57,10 +63,10 @@ export function landingShown(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>,
 }
 
 /**
- * Whether display frame `c` can give the area figures (Task 12e): outside View as always, the station's fleet picture, empty
- * or not; under View as once it holds the viewed drone's answer, since its fleet is that drone alone, from its query
- * (`advanceView`), and empty until the answer lands, after a switch or a landing alike: an empty fleet there means none yet,
- * not no drone inside. Pure.
+ * Whether display frame `c` can give the area figures (Task 12e), and the lists their rows (`frameGivesRows`, Task 12f):
+ * outside View as always, the station's fleet picture, empty or not; under View as once it holds the viewed drone's answer,
+ * since its fleet is that drone alone, from its query (`advanceView`), and empty until the answer lands, after a switch or a
+ * landing alike: an empty fleet there means none yet, not no drone inside. Pure.
  */
 export function figuresReady(c: Pick<FrameCache, 'lens' | 'fleetCount'>): boolean {
   return c.lens !== 'view' || c.fleetCount > 0;
@@ -72,23 +78,27 @@ export function insideCounts(shown: readonly ShownArea[], fleet: Float32Array, c
 }
 
 /**
- * Whether figures `f` are read again: at the figure tick (`tick`, the label layer's `FIGURE_MS` refresh: once a second at
- * most, D4, main §9 rule 7), and at once for a new list of areas, the first frame drawn for another lens or viewed drone, the
- * first frame that shows a landing, and the first that can give them (`ready`, `figuresReady`) or no longer can. Pure.
+ * Whether figures `f` are read again at `now` (ms): at the figure tick (`tick`, the label layer's `FIGURE_MS` refresh: once a
+ * second at most, D4, main §9 rule 7), and at once for a new list of areas, the first frame drawn for another lens or viewed
+ * drone, and the first that can give them (`ready`, `figuresReady`) or no longer can. The first frame that shows a landing
+ * reads them at once only when they were last read `FIGURE_MS` or more before (`readAt`); else the figure tick reads it,
+ * which the layer owes itself (`labelFrameDue`): a slider drag lands its seeks, and its figures still change at most once a
+ * second (Task 12f). Pure.
  */
-export function figuresDue(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, ready = true): boolean {
-  return tick || shown !== f.shown || lens !== f.lens || ready !== f.ready || (landing !== null && landing !== f.landing);
+export function figuresDue(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, now: number, ready = true): boolean {
+  return tick || shown !== f.shown || lens !== f.lens || ready !== f.ready || (landing !== null && landing !== f.landing && now - f.readAt >= FIGURE_MS);
 }
 
 /**
- * One frame of the owner: figures `f` read again when due (`figuresDue`) from fleet entries `fleet` of the display frame, for
- * areas `shown` and the lens `lens` it was drawn for; none yet (null each) while the frame cannot give them (`ready`,
- * `figuresReady`). Whether what they show changed, which counts a new version: a reading that finds the same figures for the
- * same areas and lens tells no reader. Allocates only when due.
+ * One frame of the owner, drawn at `now` (ms): figures `f` read again when due (`figuresDue`) from fleet entries `fleet` of
+ * the display frame, for areas `shown` and the lens `lens` it was drawn for; none yet (null each) while the frame cannot give
+ * them (`ready`, `figuresReady`). Whether what they show changed, which counts a new version: a reading that finds the same
+ * figures for the same areas and lens tells no reader, though it counts as a reading (`readAt`). Allocates only when due.
  */
-export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, fleet: Float32Array, count: number, ready = true): boolean {
-  if (!figuresDue(f, tick, shown, lens, landing, ready)) return false;
+export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, now: number, fleet: Float32Array, count: number, ready = true): boolean {
+  if (!figuresDue(f, tick, shown, lens, landing, now, ready)) return false;
   if (landing !== null) f.landing = landing;
+  f.readAt = now;
   const counts = ready ? insideCounts(shown, fleet, count) : shown.map(() => null);
   const changed = shown !== f.shown || lens !== f.lens || ready !== f.ready || counts.length !== f.counts.length || counts.some((n, k) => n !== f.counts[k]);
   if (!changed) return false;

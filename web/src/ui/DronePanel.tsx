@@ -15,7 +15,7 @@ import { heldName, taskText } from './lists';
 import { gridText, localText, utmFrameOf } from './mgrs';
 import { NIS_95, nisBoundText, nisTitle } from './nis';
 import { FIGURE_HZ } from './rates';
-import { type WhyRow, agoText, areaAt, choiceOf, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
+import { CLAIMED_CAPTION, type WhyRow, agoText, areaAt, choiceOf, claimedByText, reasonText, scoreOf, slotName, speedText, whyRows } from './reasonText';
 import { Sparkline } from './Sparkline';
 import { SymbolGlyph } from './SymbolGlyph';
 import { droneCardNames, ownName } from './trackNames';
@@ -57,7 +57,7 @@ export interface DroneCard {
   /** WHY: the reason for its last change, and how long ago. */
   reason: string;
   since: string;
-  /** WHY's options (`whyRows`): its choice first, then the rest best first; those another drone holds apart. */
+  /** WHY's options (`whyRows`): its choice first, then the rest best first; those another drone claims, as it knows, apart. */
   options: WhyRow[];
   held: WhyRow[];
   /** Whether the chosen row is the round's that chose what the drone does now (`choiceOf`). */
@@ -144,7 +144,7 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
         {/* The mark in words, for assistive technology: the icon is hidden from it. */}
         {row.chosen && <span className="visually-hidden">{current ? 'Chosen: ' : 'Chosen that round: '}</span>}
         {row.what}
-        {row.heldBy !== null && <span className="muted"> · held by D{row.heldBy}</span>}
+        {row.heldBy !== null && <span className="muted"> · {claimedByText(row.heldBy)}</span>}
       </span>
       <span className="score">{row.score.toFixed(2)}</span>
       <span className="bar" style={{ width: `${Math.max(2, Math.round((BAR_PX * row.score) / best))}px` }} />
@@ -157,8 +157,9 @@ function OptionRow({ row, current, best, factors }: { row: WhyRow; current: bool
  * A drone's card (design §4.7, F20; spec §6.7, §7.4): its header (the map's symbol, `D12`, its activity, how fresh its
  * report is), a summary that says plainly what it does and why, six facts, then WHY (F21): the reason for its last change,
  * and the options it weighed at its latest allocation round, its choice first and marked, the rest best first, those another
- * drone holds apart (`whyRows`, cold visitor #3); each option's math under Show factors, which stays open for the next
- * drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Center on, Footprint.
+ * drone claims, as it knows, apart (`whyRows`, cold visitor #3); each option's math under Show factors, which stays open for
+ * the next drone (R14). Then the claims it knows, its filter's NIS since the selection, and its actions: View as, Center on,
+ * Footprint.
  * Its words and facts come from `droneCard`, as the lens allows; its figures change once a second (`FIGURE_HZ`, D4), those
  * its drone's query answers (position, altitude, speed, From GS, the options, the NIS figure) among them, though the query
  * lands twice a second: the footprint and the NIS trace, graphics, follow every answer, while words wait for their tick.
@@ -232,7 +233,7 @@ export function DronePanel({ id }: { id: number }) {
           {card.held.length > 0 && (
             <>
               <p className="muted small held-caption" data-testid="held-options">
-                Held by another drone: taken only by outbidding it
+                {CLAIMED_CAPTION}
               </p>
               <ol className="alternatives held">{rows(card.held)}</ol>
             </>

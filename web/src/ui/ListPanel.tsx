@@ -9,7 +9,7 @@ import { sameSelection, selectionKey } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
-import { type AreaFigures, areaFigures, areaFiguresVersion, frameShows, subscribeAreaFigures } from './areaFigures';
+import { type AreaFigures, areaFigures, areaFiguresVersion, figuresReady, frameShows, subscribeAreaFigures } from './areaFigures';
 import { exampleRef, exerciseArea, parseGridRef } from './gridRef';
 import { CenterOnIcon, SearchIcon } from './icons';
 import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
@@ -106,6 +106,26 @@ export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c:
 }
 
 /**
+ * Whether display frame `c` gives the lists their rows for the store's lens `s` (M3; Task 12f): drawn for the lens and the
+ * drone it views, and under View as holding that drone's answer (`figuresReady`), since its tracks and its fleet are that
+ * drone's alone, from its query, and empty until the answer lands, after a switch or a landing alike. Until then a list keeps
+ * what it showed: no row and no count after a switch (Task 12e saw `Known to D39` stand empty, a read of none yet, until the
+ * next 1 Hz read), and the rows it read before a landing. The Areas rows wait for the area figures instead. Pure.
+ */
+export function frameGivesRows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'fleetCount'>, s: Pick<SkeinState, 'lens' | 'viewDrone'>): boolean {
+  return c.lens === s.lens && c.viewDrone === s.viewDrone && figuresReady(c);
+}
+
+/**
+ * Whether display frame `c` gives the rows of the tick a seek or a jump landed on (the final review's m-2): it shows what the
+ * store shows (`frameShows`), and gives the lists their rows (`frameGivesRows`): under View as, once it holds the viewed
+ * drone's answer for that tick, which the store dropped with the old one (Task 12f). Pure.
+ */
+export function frameGivesLanding(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick' | 'fleetCount'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
+  return frameShows(c, s) && frameGivesRows(c, s);
+}
+
+/**
  * The header's count (design §4.8): the panel's entities, `count`, and under a search how many of them its rows hold. Truth's
  * ghosts ("Not in the picture") are no tracks (review m-6), nor is a lost row, a track the station dropped (Task 6 review
  * m-8), so the count found never passes the tracks. Pure.
@@ -166,14 +186,14 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   // Whether the Go to button holds the focus: set by its focus, cleared when the focus or a press goes elsewhere.
   const goFocused = useRef(false);
   const lensKey = `${lens}:${viewDrone}`;
-  // The display frame is the old lens's until the scene draws for the new one (FrameDriver stamps it): the rows wait for it.
-  // The Areas rows are the area figures' (`areaFigures`, the label layer's one owner): they wait for figures read in the lens.
+  // The display frame is the old lens's until the scene draws for the new one (FrameDriver stamps it), and under View as it
+  // holds no row until the viewed drone's answer lands: the rows wait for both (`frameGivesRows`; Task 12f). The Areas rows
+  // are the area figures' (`areaFigures`, the label layer's one owner): they wait for figures read in the lens.
   const shown = useRef<Shown>({ lens: '', model: EMPTY });
   const read = (): Shown => {
     const s = useStore.getState();
-    const drawnFor = panel === 'areas' ? areaFigures.lens : `${frameCache.lens}:${frameCache.viewDrone}`;
-    if (drawnFor !== `${s.lens}:${s.viewDrone}`) return shown.current;
-    shown.current = { lens: drawnFor, model: modelOf(panel, s, session) };
+    if (panel === 'areas' ? areaFigures.lens !== `${s.lens}:${s.viewDrone}` : !frameGivesRows(frameCache, s)) return shown.current;
+    shown.current = { lens: `${s.lens}:${s.viewDrone}`, model: modelOf(panel, s, session) };
     return shown.current;
   };
   const [drawnKey, setDrawnKey] = useState('');
@@ -188,10 +208,11 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const figuresVersion = useSyncExternalStore(panel === 'areas' ? subscribeAreaFigures : noFollow, panel === 'areas' ? areaFiguresVersion : noVersion);
   const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}|${acks.size}|${figuresVersion}`);
   useEffect(() => {
-    // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
+    // Read again on the frame the scene draws for the new lens, under View as the first that holds the viewed drone's answer
+    // (`frameGivesRows`), at most a second of frames on: the 1 Hz read covers the rest.
     let [raf, frames] = [0, 0];
     const check = () => {
-      if (frameCache.lens === lens && frameCache.viewDrone === viewDrone) setDrawnKey(lensKey);
+      if (frameGivesRows(frameCache, { lens, viewDrone })) setDrawnKey(lensKey);
       else if (++frames < LENS_WAIT_FRAMES) raf = requestAnimationFrame(check);
     };
     check();
@@ -199,10 +220,11 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   }, [lens, viewDrone, lensKey]);
   useEffect(() => {
     // Read again on the frame the scene draws for the tick a seek landed on, so far and no farther: during play the rows
-    // still change once a second (`LIST_HZ`), and re-sort no faster.
+    // still change once a second (`LIST_HZ`), and re-sort no faster. Under View as, the first such frame that holds the
+    // viewed drone's answer for the tick, which the store dropped with the old one (`frameGivesLanding`; Task 12f).
     let [raf, frames] = [0, 0];
     const check = () => {
-      if (frameShows(frameCache, useStore.getState())) setLandedKey(seeks);
+      if (frameGivesLanding(frameCache, useStore.getState())) setLandedKey(seeks);
       else if (++frames < LENS_WAIT_FRAMES) raf = requestAnimationFrame(check);
     };
     check();
@@ -409,7 +431,8 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
 
 /**
  * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
- * a click, Enter or Space selects it and flies to it. Space stops here, so it does not also play or pause (review m-1).
+ * a click or Enter selects it and flies to it. Space plays and pauses here, as everywhere outside a text field, and selects
+ * nothing: the play key prevents the button's own press (`useShortcuts`, `pressesSpace`; the owner's ruling, 2026-10-09).
  */
 function Row({
   row,
@@ -439,10 +462,6 @@ function Row({
       onClick={() => {
         if (row.select) select(row.select);
         flyTo(row.select ? { kind: 'selection' } : row.go);
-      }}
-      onKeyDown={(e) => {
-        // The listbox's own key (ARIA): the button's Space activates it, a click; play and pause stay with the page.
-        if (e.key === ' ') e.stopPropagation();
       }}
       onPointerEnter={() => onPointer(true)}
       onPointerLeave={() => onPointer(false)}

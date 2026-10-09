@@ -1498,12 +1498,13 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       countEl.textContent = notInPictureText(write);
     };
     // The area figures' one owner (`stepAreaFigures`; Task 12d fix I1): read at this layer's figure tick (`tick`), and at once
-    // for a new list of areas, the first frame drawn for a lens and the first that shows a landing (`landingShown`), whether
-    // or not a label stands, so the Areas list follows them with no label drawn; a new version is published to the list. None
-    // yet while the frame cannot give them (`figuresReady`: under View as, before the viewed drone's answer), then at once from
-    // the first that can (Task 12e).
-    const readFigures = (tick: boolean, landing: Frame | null) => {
-      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landing, frameCache.fleet, frameCache.fleetCount, figuresReady(frameCache))) publishAreaFigures();
+    // for a new list of areas and the first frame drawn for a lens, whether or not a label stands, so the Areas list follows
+    // them with no label drawn; a new version is published to the list. The first frame that shows a landing (`landingShown`)
+    // reads them at once only a quiet `FIGURE_MS` after their last reading, else the figure tick this layer owes itself does,
+    // so a drag's landings change them at most once a second (Task 12f). None yet while the frame cannot give them
+    // (`figuresReady`: under View as, before the viewed drone's answer), then at once from the first that can (Task 12e).
+    const readFigures = (tick: boolean, landing: Frame | null, now: number) => {
+      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landing, now, frameCache.fleet, frameCache.fleetCount, figuresReady(frameCache))) publishAreaFigures();
     };
     driver.update = (width, height) => {
       const now = performance.now();
@@ -1516,8 +1517,9 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       // A start or seek frame gets no refresh of its own: its figures show at the next text tick
       // (`FIGURE_MS`), like any change, so however fast the timeline is dragged they change at most
       // once a second (spec §9 rule 7). What a landing changes at once, on the first frame that shows it (`landingShown`):
-      // the area figures, as the Areas list does, since the list shows them (`readFigures`), and the tracks' names, so no
-      // label names a track by a number the landed tick does not give it (Task 12e; `collectLabels`).
+      // the tracks' names, so no label names a track by a number the landed tick does not give it (Task 12e;
+      // `collectLabels`), and the area figures, the label and its Areas row together, but only a quiet second after their last
+      // reading (`readFigures`; Task 12f).
       const landing = landingShown(frameCache, useStore.getState());
       if (!camera) {
         // Nothing is placed until the camera rig has framed the stage; the area figures are read for the list all the same.
@@ -1526,7 +1528,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         st.untracked = 0;
         writeLabels(st, pool, host, tier);
         writeCount(now);
-        readFigures(false, landing);
+        readFigures(false, landing, now);
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -1535,7 +1537,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         readChrome(st, stage, host);
       }
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES, landing);
-      readFigures(st.refreshedAt === now, landing);
+      readFigures(st.refreshedAt === now, landing, now);
       addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
