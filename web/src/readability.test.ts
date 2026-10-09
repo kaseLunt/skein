@@ -1191,11 +1191,11 @@ describe('figure cadence (spec §9 rule 7)', () => {
 
   test("the cards read the drone query's answer with their figures at FIGURE_HZ, never live, and again at once when their answers change (D4; Task 2 review m4)", () => {
     // Each card's key, exactly: the drone card counts its own drone's answer alone, the track card its custodian's, any drone.
-    // The answer goes through the one rule (`usableInfo`), or the track card's stricter paused form of it (`cardInfo`: while
-    // playback stands still, only the answer for the tick shown; Task 12d B4).
+    // The drone card's answer goes through the one rule (`usableInfo`), the track card's through its stricter form (`cardInfo`:
+    // while playback stands still, only the answer for the tick shown; Task 12d B4).
     const cards = {
-      'ui/DronePanel.tsx': { key: 'const answers = useStore((s) => answersKey(s, id));', resampledOn: 'answers' },
-      'ui/TrackPanel.tsx': { key: 'const answers = useStore((s) => answersKey(s));', resampledOn: '`${liveHigh}:${answers}`' },
+      'ui/DronePanel.tsx': { key: 'const answers = useStore((s) => answersKey(s, id));', resampledOn: 'answers', answer: /usableInfo\(s\.droneInfo, s\.curr\)/ },
+      'ui/TrackPanel.tsx': { key: 'const answers = useStore((s) => answersKey(s));', resampledOn: '`${liveHigh}:${answers}`', answer: /cardInfo\(s\.droneInfo, s\.curr, standsStill\(s\)\)/ },
     };
     for (const [path, want] of Object.entries(cards)) {
       const text = code(path);
@@ -1207,7 +1207,7 @@ describe('figure cadence (spec §9 rule 7)', () => {
       expect({
         path,
         live,
-        sampledAnswer: /usableInfo\(s\.droneInfo, s\.curr\)|cardInfo\(s\.droneInfo, s\.curr, standsStill\(s\)\)/.test(sampled?.[0] ?? ''),
+        sampledAnswer: want.answer.test(sampled?.[0] ?? ''),
         rate: sampled?.[1],
         resampledOn: sampled?.[3],
         answersKey: text.includes(want.key),
