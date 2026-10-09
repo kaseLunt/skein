@@ -3621,8 +3621,10 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
 test("the red toast: a lost row's facts whole in MGRS and in latitude and longitude at 1600 and 1366; the toast closes 8 s after each raise, an acknowledgment leaving an entry keeps its time; its region says each raise once; whatever closes it hands the focus back where it came from, else to the bell (C7; design §4.9, §10.1; Task 8 review I-2, m-2, m-3)", async ({ page }) => {
   // Cut Off's load and a seek to its real loss, four readings of its row, then two timed toasts (8 and 13 s) and four quick
   // closes: 35.3–37.1 s in three runs on a loaded machine. M1.5c Task 10's fix round adds two jumps onto the loss, a played
-  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s.
-  test.setTimeout(onCi(ciTimeout(43_200)));
+  // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s. M1.5d Task 12f
+  // adds Space on the loss's mark, a moment played: 46.5, 46.6 and 45.0 s over three runs on one worker, so 46.6 s × 5.5 ×
+  // 1.6 = 410 s.
+  test.setTimeout(onCi(ciTimeout(46_600)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
@@ -3693,6 +3695,13 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await expect.poll(asked, poll).toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().alertFocus), poll).toBeNull();
   await expect(lossMark).toBeFocused();
+  // Space there plays and pauses, as everywhere outside a text field (the owner's ruling, 2026-10-09): it jumps nowhere, and
+  // the focus stays on the mark. Enter or a click jumps.
+  await page.keyboard.press(' ');
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await expect(lossMark).toBeFocused();
+  expect(await asked(), 'Space on the mark jumps nowhere').toEqual(['lost:6:3299|shows', 'lost:6:3299|shows']);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(async () => Number((await focusedIn()).split('|')[0]), poll).toBeLessThan(3299);
   // A deliberate move into the panel still takes the focus: a click on the lost square, framed by the row's Go to, focuses
@@ -4903,8 +4912,10 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
   // label and the list sampled on every animation frame over four windows (Task 12d fix I1): 33.8, 31.8 and 33.6 s over
   // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s. With the View-as window sampled until its answer lands (Task
-  // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s.
-  test.setTimeout(onCi(ciTimeout(34_800)));
+  // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s. With a
+  // drag's landings and figure changes timed (Task 12f): 37.9, 37.8 and 37.7 s over three runs on one worker, so 37.9 s ×
+  // 5.5 × 1.6 = 334 s.
+  test.setTimeout(onCi(ciTimeout(37_900)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -5028,6 +5039,51 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await page.evaluate(() => window.__skeinStore.getState().pause());
   await framesSettled(page);
   const seek = judged(await sampled(1500, { kind: 'seek', tick: 300 }));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  // A drag of the timeline lands its seeks (Task 12e measured 119 of 120), yet the area figures change at most once a second
+  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet second after their last reading. Paused, seeks
+  // 30 s apart from T+01:00, each sent once the one before has landed, for 3 s; each change of an area label's figure timed
+  // as it is written (a mutation of the labels), never by a sampled frame, whose lag on a slow runner can be a frame.
+  const drag = await page.evaluate(
+    ({ start, span, ms }) =>
+      new Promise<{ landed: number[]; changes: number[] }>((resolve) => {
+        const figures = () => {
+          const out = new Map<string, string>();
+          for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+            if (Number(el.dataset.key) < start || Number(el.dataset.key) >= start + span) continue;
+            const m = /^(.+) · (?:P1|P2|pending)(?: · (\d+))?$/.exec(el.querySelector('.l1')?.firstChild?.textContent ?? '');
+            if (m) out.set(m[1], m[2] ?? '');
+          }
+          return out;
+        };
+        const t0 = performance.now();
+        const [landed, changes] = [[] as number[], [] as number[]];
+        let last = figures();
+        const observer = new MutationObserver(() => {
+          const now = figures();
+          if ([...now].some(([name, figure]) => last.has(name) && last.get(name) !== figure)) changes.push(performance.now() - t0);
+          last = now;
+        });
+        observer.observe(document.querySelector('[data-testid="labels"]')!, { subtree: true, childList: true, characterData: true });
+        void (async () => {
+          for (let t = 600; performance.now() - t0 < ms; t += 300) {
+            void window.__skeinStore.getState().seek(t);
+            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < ms + 20_000) await new Promise((r) => setTimeout(r, 4));
+            landed.push(performance.now() - t0);
+          }
+          observer.disconnect();
+          resolve({ landed, changes });
+        })();
+      }),
+    { start: KEY.area, span: KEY_SPAN, ms: 3000 },
+  );
+  const gaps = (at: number[]) => at.slice(1).map((t, k) => Math.round(t - at[k]));
+  console.log(`a drag's landings and area figure changes, ms: ${JSON.stringify({ landed: drag.landed.map(Math.round), changes: drag.changes.map(Math.round) })}`);
+  // The premise: landings closer than a second apart, and figures that change during the drag.
+  expect(Math.min(...gaps(drag.landed)), `gaps between landings: ${gaps(drag.landed)}`).toBeLessThan(FIGURE_MS);
+  expect(drag.changes.length, 'area figure changes while dragging').toBeGreaterThanOrEqual(2);
+  expect(Math.min(...gaps(drag.changes)), `gaps between area figure changes: ${gaps(drag.changes)}`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+  await page.evaluate(() => window.__skeinStore.getState().seek(300));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await framesSettled(page);
@@ -6921,7 +6977,9 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // (6.2 s), hovers an area row (6.5 s) and, back on the map at the laptop's size, shows and hides the hover chevron (16.7 s:
   // a switch from 3D and up to six drags): 136.5, 137.8 and 135.1 s over three runs on one worker at 28–45 % CPU; its fix
   // round, three more on a loaded machine (58–100 % CPU, another worktree's suites running): 169.8, 147.1 and 143.7 s, so
-  // 169.8 s × 5.5 × 1.6 = 1,495 s.
+  // 169.8 s × 5.5 × 1.6 = 1,495 s. M1.5d Task 12f adds Space and Enter on a row, Space in the search and two switches to
+  // View as sampled to their rows (about 2 s): 2.3, 2.2 and 2.2 min over three runs on one worker, within the budget, which
+  // stands.
   test.setTimeout(onCi(ciTimeout(169_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -7135,6 +7193,10 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(page.getByTestId('list-search')).toBeFocused();
   await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq}`);
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
+  // Space in the search types a space and plays nothing: a text field keeps it (the owner's ruling, 2026-10-09).
+  await page.keyboard.press(' ');
+  await expect(page.getByTestId('list-search')).toHaveValue(`${sel.origin}.${sel.seq} `);
+  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
   await page.getByTestId('list-search').fill(key.replace('track:', ''));
   await expect(slot.locator(`[data-key="${key}"]`)).toBeVisible(poll);
   await page.keyboard.press('Escape');
@@ -7178,13 +7240,24 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   });
   await expect.poll(groupOf, poll).toBe(startGroup);
   expect(await kept()).toEqual({ focus: moved, hover: own });
-  // Space on a focused row selects it, as an option of a listbox does, and plays nothing; elsewhere it plays and pauses
-  // (review m-1).
+  // Space on a focused row plays and pauses, as everywhere outside a text field (the owner's ruling, 2026-10-09: two of three
+  // cold visitors pressed it with a row focused and the run played on): the focus stays on the row and nothing is selected
+  // (R1). Enter on the row still selects it. Elsewhere Space plays and pauses too.
   await page.keyboard.press('Escape');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none', poll);
+  const spaceRow = slot.locator(`.list-row[data-key="${moved}"]`);
+  await expect(spaceRow).toBeFocused();
+  const playingNow = () => page.evaluate(() => window.__skeinStore.getState().playing);
   await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(false);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection), 'Space on the row selects nothing').toBeNull();
+  await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none');
+  await expect(spaceRow).toBeFocused();
+  await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${own.origin}.${own.seq}`, poll);
-  expect(await page.evaluate(() => window.__skeinStore.getState().playing)).toBe(false);
+  expect(await playingNow()).toBe(false);
   await page.evaluate(() => (document.activeElement as HTMLElement).blur());
   await page.keyboard.press(' ');
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().playing), poll).toBe(true);
@@ -7269,10 +7342,45 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await page.keyboard.press('1');
   await page.getByRole('button', { name: 'Drones', exact: true }).click();
   await slot.locator('button.list-row', { hasText: /holding T/ }).first().click();
-  await page.keyboard.press('3');
+  // The switch to View as (`3`), sampled on each animation frame until the list shows a row with the drone's answer in the
+  // store, 20 s at most (Task 12f): the list reads its rows from the first frame that holds the answer, a frame or two after
+  // it lands, never from a frame drawn before it (Task 12e saw `Known to D39` stand empty, a read of none yet, until the next
+  // 1 Hz read). Until then it shows no count and no row. The Drones list here; the Tracks list's switch below.
+  const toView = () =>
+    page.evaluate(
+      () =>
+        new Promise<{ answered: boolean; count: string; rows: number }[]>((resolve) => {
+          const out: { answered: boolean; count: string; rows: number }[] = [];
+          window.__skeinStore.getState().setLens('view');
+          const t0 = performance.now();
+          const step = () => {
+            const s = { answered: window.__skeinStore.getState().viewResult !== null, count: document.querySelector('[data-testid="list-count"]')?.textContent ?? '', rows: document.querySelectorAll('[data-testid="list-slot"] .list-row').length };
+            out.push(s);
+            if ((s.answered && s.rows > 0) || performance.now() - t0 > 20_000) resolve(out);
+            else requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }),
+    );
+  const viewRead = (samples: Awaited<ReturnType<typeof toView>>) => {
+    const answered = samples.findIndex((s) => s.answered);
+    const shown = samples.findIndex((s) => s.answered && s.rows > 0);
+    return { frames: samples.length, answerToRows: answered < 0 || shown < 0 ? null : shown - answered, read: [...new Set(samples.map((s) => `${s.count}|${s.rows}`))] };
+  };
+  const dronesView = viewRead(await toView());
   await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(1);
   await expect(slot.locator('.list-row .status')).toHaveText(/^holding (D\d+|GS)·#\d+$/, poll);
+  // The Tracks list's switch: back to the operator picture with the Tracks list open, the drone still selected, then View as.
   await page.getByRole('button', { name: 'Tracks', exact: true }).click();
+  await page.keyboard.press('1');
+  await expect(slot.locator('.list-group h3').first()).not.toHaveText(/^Known to/, poll);
+  const tracksView = viewRead(await toView());
+  console.log(`the lists under View as, from the switch: ${JSON.stringify({ drones: dronesView, tracks: tracksView })}`);
+  // No empty read (a count of 0, or a count with no row), and the rows within a few frames of the answer, as a landing's.
+  for (const [list, v] of [['Drones', dronesView], ['Tracks', tracksView]] as const) {
+    expect(v.read.filter((r) => r !== '|0' && !/^[1-9]\d*\|[1-9]/.test(r)), `${list}: what the list showed before its rows`).toEqual([]);
+    expect(v.answerToRows !== null && v.answerToRows < 8, `${list}: frames from the answer to the rows, ${v.answerToRows}`).toBe(true);
+  }
   await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
   expect(await overflow()).toBe(0);
