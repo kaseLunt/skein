@@ -79,9 +79,10 @@ export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone
 export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
 /**
  * What an area label says, its figure last (OD43): the drones inside the area now, the count the Areas list shows in the same
- * lens, in its words (`44 inside`); the first area row's caption.
+ * lens; the first area row's caption. It names no figure, which under the P1 row would read as a claim about the P1 area
+ * (Task 12d fix m5).
  */
-export const AREA_LABEL_CAPTION = "each area's label: its name, its priority and the drones inside it now, the Areas list's count (44 inside)";
+export const AREA_LABEL_CAPTION = "each area's label: its name, its priority and the drones inside it now, as the Areas list counts them";
 
 /** A color as three.js holds it (linear light, as the shaders mix) shown as the screen shows it: `#rrggbb` in sRGB. */
 const shown = (c: THREE.Color) => `#${c.getHexString()}`;

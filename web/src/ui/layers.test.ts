@@ -227,7 +227,9 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
 
 test("the first area row says what an area label's figure counts, the drones inside, in the Areas list's own words, in every lens (OD43)", () => {
   for (const lens of ['picture', 'truth', 'view'] as const) expect([rows(lens).get('areaP1')!.caption, rows(lens).get('areaP2')!.caption]).toEqual([AREA_LABEL_CAPTION, undefined]);
-  expect(AREA_LABEL_CAPTION).toBe("each area's label: its name, its priority and the drones inside it now, the Areas list's count (44 inside)");
+  // Under the P1 row, no figure that could read as a claim about the P1 area (Task 12d fix m5): the count in the list's words.
+  expect(AREA_LABEL_CAPTION).toBe("each area's label: its name, its priority and the drones inside it now, as the Areas list counts them");
+  expect(AREA_LABEL_CAPTION).not.toMatch(/\d/);
   // The label's figure and the list's words for it are one count: `… · 44` on the map, `44 inside` in the list (`areaModel`).
   expect(areaLabelText('Highway corridor · P2', 44, false).line1.endsWith(' · 44')).toBe(true);
   expect(readFileSync(new URL('./lists.ts', import.meta.url), 'utf8')).toContain('aside: `${inside} inside`');
