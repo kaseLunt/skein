@@ -213,7 +213,7 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   // moves. The words name the square and the least, never the constants' figures; the least is spelled out, so it is pinned
   // here. The head is a badge as the map writes one (`badgeText`), here with two tasks, as the fit draws them.
   expect(named('badge')).toEqual([
-    'Group badge: 2 CUSTODY · 4 SEARCHING',
+    'Group badge: 2 CUSTODY · 4 SEARCHING',
     "the drones without a label of their own inside one square of the screen, counted by task, CUSTODY, SEARCHING or IDLE, and shown from three: its figures regroup as the camera moves, and do not sum to the strip's counts",
   ]);
   expect([BADGE_MIN, badgeText(0, BADGE_MIN)]).toEqual([3, '3 SEARCHING']);

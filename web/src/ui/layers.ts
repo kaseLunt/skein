@@ -137,7 +137,8 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         // pins the least the words spell out).
         {
           id: 'badge',
-          label: `Group badge: ${badgeText(2, 4)}`,
+          // No-break spaces hold the badge on one line, as the map draws it, so the head wraps after its colon.
+          label: `Group badge: ${badgeText(2, 4).replaceAll(' ', ' ')}`,
           caption: "the drones without a label of their own inside one square of the screen, counted by task, CUSTODY, SEARCHING or IDLE, and shown from three: its figures regroup as the camera moves, and do not sum to the strip's counts",
           swatch: { kind: 'badge', text: 'N' },
           toggle: null,
