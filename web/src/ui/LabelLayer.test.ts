@@ -1592,6 +1592,14 @@ describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
     }
   });
 
+  test('a grid with no line in it adds no figure and reads no line, so the frame goes on (Task 12c review M4)', () => {
+    const st = newLabelState(measure);
+    collectLabels(st, scene([]), 'near', newFocus(), 0, 800, 600);
+    const before = st.b.count;
+    expect(() => addGridLabels(st, { lines: [], relief: 0, xy: new Float64Array(0) }, mapCamera(), 800, 600, VIEWPORT)).not.toThrow();
+    expect([st.b.count - before, labelsOf(st, 'grid')]).toEqual([0, []]);
+  });
+
   test("a figure whose place at its pair's first edge is taken stands at the pair's other edge, centred on its line, never at an edge of the other axis (Task 12c review I1)", () => {
     // The solver's slots by the edge a figure stands at, as above.
     const EDGE_OF = ['left', 'right', 'bottom', 'top'];

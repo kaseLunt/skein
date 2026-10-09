@@ -3326,12 +3326,14 @@ test('alerts: a seek to a lost track shows its entry and the bell, and no toast;
     rail: before.panel,
     railName: `Alerts: ${before.panel} unacknowledged`,
   });
-  // The head says what it counts (Q13): `4 unacknowledged`, the bell's count with its word in sight, never the bare figure
-  // that read `ALERTS 4`, like the Active section's count below it.
+  // The head says what it counts (Q13): `4 unacknowledged`, the bell's count with its word in sight, never a bare figure,
+  // which would read as the Active section's count below it.
   const headCount = panel.getByTestId('alerts-head-count');
   await expect(headCount).toHaveText(`${before.panel} unacknowledged`);
   expect(await headCount.locator('.visually-hidden').count(), 'the word in sight').toBe(0);
   expect((await headCount.boundingBox())!.width, 'the word in sight').toBeGreaterThan(60);
+  // And a screen reader hears the same words after the panel's heading (Task 12c review M3).
+  expect(await panel.locator('.list-head').ariaSnapshot(), 'what a screen reader hears from the head').toBe(`- heading "Alerts" [level=2]\n- text: ${before.panel} unacknowledged`);
   /**
    * Each row's icon (ruling 6): its level by shape and token together (a square in `--alert`, a triangle in `--attention`, a
    * ring in `--muted`), filled until acknowledged; the words of an active row in the text ink, of an acknowledged one muted
@@ -5617,17 +5619,17 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   expect(errors).toEqual([]);
 });
 
-test("a drape that takes longer than 100 ms says so: Loading imagery… in the stage's bottom-centre status slot, neutral, announced politely, with the Layers panel closed; gone on the fallback to Relief, the failure's toast as before, and gone once the drape draws (Q17; spec §7's 100 ms)", async ({ page }) => {
-  // 3.6, 3.3 and 4.1 s in three runs on one worker at about 60 % CPU (another worktree's suites alongside): a Valley Watch
-  // load, two drape loads, each held, and a test clock for the 100 ms. 4.1 s × 5.5 × 1.6 is under the 60 s floor.
-  test.setTimeout(onCi(ciTimeout(4_100)));
-  // The south-west tile held until the test lets it go: failed the first time, answered the second.
-  let [fail, asked] = [true, false];
+test("a drape that takes longer than 100 ms says so: Loading imagery… in the stage's bottom-centre status slot, neutral, announced politely, with the Layers panel closed; gone on the fallback to Relief, the failure's toast as before, none for a load that ends within its 100 ms, each later load waiting its own 100 ms, and gone once the drape draws (Q17; spec §7's 100 ms; Task 12c review M2)", async ({ page }) => {
+  // 4.5, 4.6 and 4.6 s in three runs on one worker at about 64 % CPU (other sessions alongside): a Valley Watch load, three
+  // drape loads, two of them held, and a test clock for the 100 ms. 4.6 s × 5.5 × 1.6 is under the 60 s floor.
+  test.setTimeout(onCi(ciTimeout(4_600)));
+  // The south-west tile, held until the test lets it go or answered at once: failed the first two times, answered the third.
+  let [fail, hold, asked] = [true, true, false];
   let release = () => {};
   await page.route('**/imagery-sw.jpg', async (route) => {
     const held = new Promise<void>((resolve) => (release = resolve));
     asked = true;
-    await held;
+    if (hold) await held;
     if (fail) await route.fulfill({ status: 404, body: '' });
     else await route.continue();
   });
@@ -5674,10 +5676,26 @@ test("a drape that takes longer than 100 ms says so: Loading imagery… in the s
   await expect(page.getByTestId('toast')).toHaveText('Imagery could not be loaded: the map stays on Relief', { timeout: 20_000 });
   await expect(cue).toHaveCount(0);
   await expect(announce).toHaveText('');
-  // Asked again and answered: the cue shows while the tile is held, and goes once the drape is drawn.
-  [fail, asked] = [false, false];
+  // Asked again and failed at once, the page's clock still: a load that ends within its 100 ms shows nothing, and its timer
+  // goes with it, so nothing shows once the 100 ms is past either.
+  [fail, hold, asked] = [true, false, false];
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1000);
   await page.keyboard.press('b');
-  await expect(cue).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('failed');
+  expect([await cue.count(), await announce.textContent()], 'a load ended within its 100 ms').toEqual([0, '']);
+  await page.clock.runFor(200);
+  expect([await cue.count(), await announce.textContent()], 'its timer gone with it').toEqual([0, '']);
+  // Asked a third time and held: a later load waits its own 100 ms, whatever the loads before it left; then answered, the
+  // cue goes once the drape is drawn.
+  [fail, hold, asked] = [false, true, false];
+  await page.keyboard.press('b');
+  expect(await page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('loading');
+  await page.clock.runFor(99);
+  expect([await cue.count(), await announce.textContent()], 'a later load: nothing yet, 99 ms on').toEqual([0, '']);
+  await page.clock.runFor(1);
+  await expect(cue).toHaveText('Loading imagery…');
+  await expect(announce).toHaveText('Loading imagery…');
+  await page.clock.resume();
   await expect.poll(() => asked).toBe(true);
   release();
   await expect.poll(() => page.evaluate(() => window.__skeinSceneStats.imageryOn), { timeout: 20_000 }).toBe(1);

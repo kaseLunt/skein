@@ -152,6 +152,8 @@ test('each axis takes the edge pair its lines cross nearest to a right angle: no
   // goes by its own lines' slope.
   expect(gridUprightAxis(0.2, -0.5, 1, 0.3)).toBe('e');
   expect(gridUprightAxis(0.5, -0.2, 0.3, 1)).toBe('n');
+  // An exact tie, both axes at 45° on the screen to the last bit: the eastings (Task 12c review M4).
+  expect([gridUprightAxis(1, -1, 1, 1), gridUprightAxis(-3, -3, 3, -3)]).toEqual(['e', 'e']);
 });
 
 test('on a map turned 30°, 45° and 60°, no edge carries both axes, and each figure centre lies on its own line at the depth from its edge (Q18)', () => {
@@ -202,6 +204,11 @@ test("on a tilted map a line bends with the ground it lies on: its figure's cent
   const dips = Float64Array.from([1275, -5, 1275, 5, 1290, 20, 1290, 200, 1200, 260, 1200, 900]);
   expect(gridFigureAt(dips, 6, STAGE, 'tb', 30, out)).toBe(true);
   expect(out).toEqual({ x: 1200, y: 714, edge: 'bottom' });
+  // In at the top near the right corner, out by the right edge at 10 px and back in at 20, short of the 30: still none at
+  // the top, though the point 30 px down lies in the stage, since the figure would stand beside where the line left
+  // (Task 12c review M4).
+  const back = Float64Array.from([1275, -5, 1275, 5, 1290, 10, 1270, 20, 1270, 100]);
+  expect(gridFigureFrom(back, 5, STAGE, 'top', 30, out)).toBe(false);
 });
 
 test("the figures' walk keeps no module-level `let`, which V8 boxes on every write (Task 4 review m-6)", () => {
