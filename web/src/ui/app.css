@@ -44,8 +44,9 @@
   /*
    * The pill under text over the map: opaque enough that no line the map draws beneath it takes
    * any ink below 4.5:1, the truth grey over a fresh ellipse outline the hardest (readability.test.ts),
-   * and that the attention words reach 1472H's 6:1 over every ground, 6.13:1 over that outline at
-   * 0.86 where 0.85 left 5.98:1 (Q21 item 4; the readability suite's 1472H block gates it).
+   * and that the attention words reach 1472H's 6:1 over every ground, that outline the hardest:
+   * 6.13:1 at 0.86, under 6:1 at 0.85 (Q21 item 4; the readability suite's 1472H block and
+   * readability.test.ts gate it).
    */
   --pill: rgba(11, 15, 20, 0.86);
   /* A dimmed label's words' opacity (DIM_LABEL_TEXT, scene/palette.ts). */

@@ -145,7 +145,7 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'track', label: 'Track: unknown ground vehicle', caption: `filled when held (custody); ${named}, as ${lensName(own)(EXAMPLE, 39)}`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: false }), ink: 0 }, toggle: null },
         { id: 'stale', label: 'Stale track', caption: `not measured for ${FRESH_S} s: darker, the triangle, STALE 0:12`, swatch: { kind: 'glyph', cell: trackCell({ held: true, high: false, mark: true }), ink: FRESH_S }, toggle: null },
         // The mark, by design §4's own term (Q16); the Tracks list's "Needs attention" group is the set, and keeps its name.
-        { id: 'attention', label: 'Attention mark', caption:`unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
+        { id: 'attention', label: 'Attention mark', caption: `unheld at once, short of its slots for ${ON_DELAY_S} s, or stale`, swatch: { kind: 'glyph', cell: trackCell({ held: false, high: false, mark: true }), ink: 0 }, toggle: null },
         { id: 'high', label: 'High priority', caption: 'the outer frame', swatch: { kind: 'glyph', cell: trackCell({ held: true, high: true, mark: false }), ink: 0 }, toggle: null },
         { id: 'ellipse', label: 'Area of uncertainty (2σ)', swatch: line(TRACK_STYLES.outline, COLORS.trackFresh), toggle: null },
         { id: 'leader', label: `Speed leader (${LEADER_S} s)`, swatch: line(TRACK_STYLES.leader, COLORS.trackFresh), toggle: null },

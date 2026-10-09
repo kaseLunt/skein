@@ -6,6 +6,7 @@ import { PRIORITY } from '../src/ui/labels';
 import { laneBox, stripHeightPx } from '../src/ui/timelineMath';
 import { labelKeys } from './frame';
 import { holdNotices } from './notices';
+import { clipOf, union } from './png';
 
 /*
  * Screenshots of what M1d changes on screen, for the controller and reviewers (opt-in):
@@ -45,24 +46,6 @@ async function openAt(page: Page, tick: number): Promise<void> {
 async function shot(page: Page, name: string): Promise<void> {
   mkdirSync(OUT, { recursive: true });
   await page.screenshot({ path: join(OUT, `${name}.png`) });
-}
-
-type Clip = { x: number; y: number; width: number; height: number };
-
-/**
- * The box `selector`'s element draws, as a screenshot's clip: a crop of the timeline follows the element's box wherever the
- * layout puts it, under the banners or not, never fixed figures (Task 12a's finding, as `capture.spec.ts` clips).
- */
-async function clipOf(page: Page, selector: string): Promise<Clip> {
-  const box = await page.locator(selector).boundingBox();
-  expect(box, `${selector} on the page`).not.toBeNull();
-  return box!;
-}
-
-/** The smallest clip holding both. */
-function union(a: Clip, b: Clip): Clip {
-  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
-  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 }
 
 test('@capture a seek back lands on its tick; the header and the timeline agree', async ({ page }) => {
@@ -117,7 +100,7 @@ test('@capture first impressions: a label clicked, a jump said, the marks explai
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to T\+\d\d:\d\d · /);
   await page.waitForTimeout(400);
   await shot(page, 'jump-notice');
-  // The timeline band's own box: the fixed `y 800, height 100` took the bottom banner and 8 px of the stage with it.
+  // The timeline band's own box, wherever the layout puts it: fixed figures would take in the banner or the stage.
   await page.screenshot({ path: join(OUT, 'jump-notice-timeline.png'), clip: union(await clipOf(page, '.timeline'), await clipOf(page, '[data-testid="jump-notice"]')) });
   await release();
   await page.keyboard.press('?');
@@ -243,8 +226,8 @@ test('@capture close-out: the jump notice and the hover tip take turns in their 
   await holdNotices(page);
   await page.keyboard.press('[');
   await expect(page.getByTestId('jump-notice')).toHaveText(/^Jumped to /);
-  // The timeline band's own box, holding the notice's line (Task 12a's finding: the fixed `y 800, height 100` took the
-  // bottom banner and 8 px of the stage with it).
+  // The timeline band's own box, holding the notice's line, wherever the layout puts it: fixed figures would take in the
+  // banner or the stage (Task 12a's finding).
   const line = union(await clipOf(page, '.timeline'), await clipOf(page, '[data-testid="jump-notice"]'));
   await page.screenshot({ path: join(OUT, 'close-out-jump-notice.png'), clip: line });
   // Along the strip under the notice's words until a mark's tip shows: in the Tracks lane, where confirmations draw (M1.5c

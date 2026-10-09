@@ -206,8 +206,8 @@ describe("chaikin: corner cutting on a closed loop (R15)", () => {
 describe("smoothOutline: a loop that would read as a point mark stays in the fill alone (Q3)", () => {
   test('a loop round less than two cells is left out of the drawn outline, its cells still filled: a one-cell island, two cells side by side, a one-cell hole; three cells and more keep theirs', () => {
     const cells = (l: Vec2[][]) => l.map((x) => Math.abs(area(x)) / grid.cell_m ** 2);
-    // A one-cell island: marching squares rings it (half a cell's area, its corners cut), and the drawn outline leaves it to
-    // the fill. In `b-footprint` such rings drew about 7 px across and read as point marks, one beside D48 like a node.
+    // A one-cell island: marching squares rings it (half a cell's area, its corners cut), a ring a few pixels across that
+    // would read as a point mark, so the drawn outline leaves it to the fill.
     expect(cells(outlineLoops([55], grid))).toEqual([0.5]);
     expect(smoothOutline([55], grid)).toEqual([]);
     // Beside a larger area, the area keeps its outline and the island has none.
@@ -216,7 +216,8 @@ describe("smoothOutline: a loop that would read as a point mark stays in the fil
     expect(smoothOutline(beside, grid)).toEqual([chaikin(outlineLoops(beside, grid)[0], CHAIKIN_PASSES)]);
     // Two cells side by side ring 1.5 cells: under two, left out. Three in a row, or bent, ring 2.5: kept.
     expect([smoothOutline([55, 56], grid), smoothOutline([55, 56, 57], grid).length, smoothOutline([55, 56, 66], grid).length]).toEqual([[], 1, 1]);
-    // A one-cell hole (a 3 × 3 block's centre missing): its ring, clockwise, is left out too; the block keeps its outline.
+    // A one-cell hole (a 3 × 3 block's centre missing), as most such small rings inside a footprint are: its ring, clockwise,
+    // is left out too, so the unseen cell shows only as a gap in the fill; the block keeps its outline.
     const ring = [44, 45, 46, 54, 56, 64, 65, 66];
     expect(cells(outlineLoops(ring, grid)).sort((a, b) => b - a)).toEqual([8.5, 0.5]);
     expect(smoothOutline(ring, grid).map((l) => l.length)).toEqual([48]);

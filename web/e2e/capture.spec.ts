@@ -7,7 +7,7 @@ import { LINK, LINK_STRIDE, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from 
 import { trackPriorityInput } from '../src/transport/inputs';
 import type { OperatorInput } from '../src/transport/types';
 import { holdNotices } from './notices';
-import { magnify } from './png';
+import { clipOf, magnify, union } from './png';
 
 /*
  * Screenshots of the operator view for the controller and reviewers, one set per task (opt-in):
@@ -59,24 +59,6 @@ export async function openAt(page: Page, tick: number, width = 1600, height = 90
   }, tick);
   // Let a few display frames render after the seek.
   await page.waitForTimeout(800);
-}
-
-type Clip = { x: number; y: number; width: number; height: number };
-
-/**
- * The box `selector`'s element draws, as a screenshot's clip: a crop of the strip or the timeline follows the element's box
- * wherever the layout puts it, under the banners or not, never fixed figures.
- */
-async function clipOf(page: Page, selector: string): Promise<Clip> {
-  const box = await page.locator(selector).boundingBox();
-  expect(box, `${selector} on the page`).not.toBeNull();
-  return box!;
-}
-
-/** The smallest clip holding both. */
-function union(a: Clip, b: Clip): Clip {
-  const [x, y] = [Math.min(a.x, b.x), Math.min(a.y, b.y)];
-  return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
 }
 
 test('@capture the operator view', async ({ page }) => {

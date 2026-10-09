@@ -1579,8 +1579,8 @@ test('@readability MIL-STD-1472H, measured (reported, the attention words on a p
   for (const b of ['relief', 'imagery'] as const) if (heldHollow[b] && heldHollow[b].droneSides.offInk !== 0) unmeasured.push(`mil1472h.heldHollow.${b}.droneSides.offInk: ${heldHollow[b].droneSides.offInk}`);
   expect(unmeasured, 'figures the block did not measure').toEqual([]);
   // One pair gated (Q21 item 4; M1.5d Task 12c), after the table is written: the attention words on a label's pill reach
-  // §5.2.2.7's 6:1 over every ground the block reads, the fresh track's ellipse outline the hardest (5.98:1 at the pill's
-  // 0.85). The dimmed label stays under it, governed by D3's 4.5:1; every other figure here stays reported.
+  // §5.2.2.7's 6:1 over every ground the block reads, the fresh track's ellipse outline the hardest, under 6:1 on a pill
+  // of 0.85. The dimmed label stays under it, governed by D3's 4.5:1; every other figure here stays reported.
   const attentionOnPill = textContrast.pairs.find((p) => p.ink === '--attention' && p.ground === 'a label pill over lit terrain')!;
   expect(attentionOnPill.least!.ratio, `the attention words on a label's pill over ${attentionOnPill.least!.over}`).toBeGreaterThanOrEqual(6);
 });

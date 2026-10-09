@@ -651,7 +651,7 @@ describe('contrast (spec §9 rule 7, WCAG 2.x AA)', () => {
     expect(short).toEqual([]);
     // A ghost's words, undimmed in the truth ink on the full pill, reach 4.5:1 over every ground: D3's pinned 4.17:1 for a
     // dimmed ghost's name is closed (design §4.5; build notes §9 item 5). 5.83:1 over the lit terrain; the least, 4.74:1,
-    // over a fresh track's ellipse outline (5.81 and 4.62 on the pill at 0.85, before the attention words took it to 0.86).
+    // over a fresh track's ellipse outline, at the pill the attention words set (`--pill`).
     const ghostWords = Object.entries(mapGrounds()).map(([g, ground]) => [g, contrast(hex('truth'), over(pill.c, pill.a, ground))] as const);
     expect(ghostWords.filter(([, c]) => c < 4.5).map(([g, c]) => `ghost words over ${g}: ${c.toFixed(2)}`)).toEqual([]);
     const round = (c: number) => Math.round(c * 100) / 100;

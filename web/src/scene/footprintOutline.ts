@@ -20,10 +20,11 @@ import { drapedLoop } from './areaLines';
 export const CHAIKIN_PASSES = 2;
 
 /**
- * The least area, in cells, a loop of the drawn outline rings (Q3). Smaller loops, an island or a hole of one cell (its ring
- * half a cell, its corners cut) or of two side by side (1.5), drew a few pixels across and read as point marks, one beside
- * D48 at the end of its pairing line like a node (`b-footprint`): they stay in the fill alone, which draws every cell.
- * Three cells in a row or bent ring 2.5, and keep their outline.
+ * The least area, in cells, a loop of the drawn outline rings (Q3). A smaller loop, an island or a hole of one cell (its ring
+ * half a cell, its corners cut) or of two side by side (1.5), would draw a few pixels across and read as a point mark, so
+ * it stays in the fill alone, which draws every seen cell: an island as its filled cells, a hole as a gap in the fill.
+ * Three cells in a row or bent ring 2.5, and keep their outline. The rule counts cells, not pixels, so it drops the same
+ * loops at every zoom.
  */
 export const MIN_LOOP_CELLS = 2;
 

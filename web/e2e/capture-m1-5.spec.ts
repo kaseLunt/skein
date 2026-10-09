@@ -537,7 +537,7 @@ test('@capture c-orders: Valley Watch at T+05:10, a watch area and a high priori
   await shot(page, 'c-orders');
 });
 
-test('@capture c-layers: Valley Watch at T+05:10 in Truth, the Layers panel open: the legend, its Truth group and the glossary, at 1600 × 900', async ({ page }) => {
+test('@capture c-layers: Valley Watch at T+05:10 in Truth, the Layers panel open at its head: the Basemap group, then the Picture group from the drones and the group badge down (its Truth group and the glossary below the fold, in `c-layers-truth`), at 1600 × 900', async ({ page }) => {
   test.setTimeout(120_000);
   await openAt(page, 1600, 900, 3100);
   await page.keyboard.press('2');

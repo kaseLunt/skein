@@ -232,8 +232,8 @@ export function AlertsPanel() {
         </h2>
         {/*
           What the bell and the rail count, their one reading, named in sight apart from the Active section's rows (Task 7
-          review m-11; Q13): `4 unacknowledged`, and with none, `0 unacknowledged`. The bare figure read `ALERTS 4`, as the
-          section's `ACTIVE 8` below it reads.
+          review m-11; Q13): `4 unacknowledged`, and with none, `0 unacknowledged`. The word stays beside the figure: a bare
+          figure would read as a count of the same kind as the section's `ACTIVE 8` below it.
         */}
         <span data-testid="alerts-head-count">
           <span data-testid="alerts-count">{bellReading.count}</span> unacknowledged
