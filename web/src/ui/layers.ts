@@ -17,6 +17,7 @@ import { LEADER_S, TRACK_STYLES } from '../scene/Tracks';
 import { ERROR_LINE_STYLE } from '../scene/TruthLens';
 import type { Lens } from '../state/store';
 import { LOST_MARK_S, ON_DELAY_S } from './alerts';
+import { badgeText } from './labels';
 import type { LayerToggle } from './layerToggles';
 import { coverageLegend } from './LensSwitch';
 import { NIS_95 } from './nis';
@@ -130,12 +131,14 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'drone', label: 'Drone: friend air', caption: 'filled holding custody · hollow searching · a center dot idle', swatch: { kind: 'glyph', cell: droneCell('custody'), ink: 'friendly' }, toggle: null },
         { id: 'handover', label: 'Handing over', caption: 'the north-west badge', swatch: { kind: 'glyph', cell: droneCell('handover'), ink: 'friendly' }, toggle: null },
         // What a group badge counts (cold visitor #3; Task 12a item 7): the drones the label layer gives no label, inside one
-        // `BADGE_BUCKET_PX` square of the screen, shown from `BADGE_MIN` (labels.ts). The words name the square and the least,
-        // never the constants' figures (`layers.test.ts` pins the least the words spell out).
+        // `BADGE_BUCKET_PX` square of the screen, by task as `badgeText` writes them, shown from `BADGE_MIN` (labels.ts). The
+        // head is a badge in the map's own words and the caption names every task word, so each form a badge takes reads
+        // here (Task 12c review I2). The words name the square and the least, never the constants' figures (`layers.test.ts`
+        // pins the least the words spell out).
         {
           id: 'badge',
-          label: 'Group badge: N SEARCHING',
-          caption: "the drones without their own label inside one square of the screen, shown from three: its figure regroups as the camera moves, and does not sum to the strip's search count",
+          label: `Group badge: ${badgeText(2, 4)}`,
+          caption: "the drones without a label of their own inside one square of the screen, counted by task, CUSTODY, SEARCHING or IDLE, and shown from three: its figures regroup as the camera moves, and do not sum to the strip's counts",
           swatch: { kind: 'badge', text: 'N' },
           toggle: null,
         },

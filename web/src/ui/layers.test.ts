@@ -209,11 +209,12 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   // which follows the queue's on-delay and the Alerts panel's note (Q16).
   expect(named('attention')[0]).toBe('Attention mark');
   // What a group badge counts (cold visitor #3; Task 12a item 7's finding): the drones with no label of their own in one of
-  // the label layer's screen squares (`BADGE_BUCKET_PX`), shown from `BADGE_MIN`, so a badge regroups as the camera moves.
-  // The words name the square and the least, never the constants' figures; the least is spelled out, so it is pinned here.
+  // the label layer's screen squares (`BADGE_BUCKET_PX`), by task, shown from `BADGE_MIN`, so a badge regroups as the camera
+  // moves. The words name the square and the least, never the constants' figures; the least is spelled out, so it is pinned
+  // here. The head is a badge as the map writes one (`badgeText`), here with two tasks, as the fit draws them.
   expect(named('badge')).toEqual([
-    'Group badge: N SEARCHING',
-    "the drones without their own label inside one square of the screen, shown from three: its figure regroups as the camera moves, and does not sum to the strip's search count",
+    'Group badge: 2 CUSTODY · 4 SEARCHING',
+    "the drones without a label of their own inside one square of the screen, counted by task, CUSTODY, SEARCHING or IDLE, and shown from three: its figures regroup as the camera moves, and do not sum to the strip's counts",
   ]);
   expect([BADGE_MIN, badgeText(0, BADGE_MIN)]).toEqual([3, '3 SEARCHING']);
   expect(BADGE_BUCKET_PX).toBeGreaterThan(0);
@@ -222,6 +223,17 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   // Nothing on the map is named as a weapon would name it (the content boundary).
   const words = [...rows('truth').values(), ...rows('view').values()].flatMap((x) => [x.label, x.caption ?? '']).join(' ');
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
+});
+
+test("the group badge's row covers every form a badge takes: each task word `badgeText` writes is in its words, and its figures are tied to no one count (Task 12c review I2)", () => {
+  const badge = rows('picture').get('badge')!;
+  const words = `${badge.label} ${badge.caption ?? ''}`;
+  // Every task word a badge can carry, as the map writes it: one drone of each task.
+  const tasks = badgeText(1, 1, 1).match(/[A-Z]{2,}/g);
+  expect(tasks).toEqual(['CUSTODY', 'SEARCHING', 'IDLE']);
+  expect(tasks!.filter((t) => !words.includes(t)), 'task words the row does not name').toEqual([]);
+  // Its figures regroup, so they stand beside none of the strip's counts, the search count no more than another.
+  expect(words).not.toMatch(/search count/);
 });
 
 test('the Picture group ends with the simulation note, the Basemap group with the sources; View as repeats its coverage legend; no internal decision number on screen (Task 13 review m-4)', () => {
