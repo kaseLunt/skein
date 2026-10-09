@@ -17,6 +17,7 @@ import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
+import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFigures } from './areaFigures';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
@@ -132,6 +133,11 @@ export interface LabelState {
   station: LabelText;
   /** The area anchors the labels below were made from: made again only when the stage publishes new ones. */
   areaSource: AreaAnchor[] | null;
+  /**
+   * The version of the area figures (`AreaFigures`) the cached area texts were made from: a new one drops them, so an area's
+   * words change on the frame its figure does, and only then (Task 12d fix I1); −1 before the first.
+   */
+  areaVersion: number;
   areas: AreaLabel[];
   /**
    * Every area's outline on screen this frame (`addAreaLabels`): its corners, (x, y px, 1 in front of the camera) each, area
@@ -185,6 +191,7 @@ export function newLabelState(measure: (text: string, mono: boolean) => number):
     by1: new Float32Array(cells),
     station: { line1: 'GS', mono: true, line2: '', tone: 'plain', priority: PRIORITY.station },
     areaSource: null,
+    areaVersion: -1,
     areas: [],
     outline: new Float64Array(0),
     outlineStart: new Int32Array(1),
@@ -583,13 +590,22 @@ function allowedSlots(st: LabelState, k: number, i: number, px: number, py: numb
  * inside another area that does not also hold the label's own point is refused (`allowedSlots`; Task 12b review I1). Ranked
  * among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each, then P1 above
  * P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label. Each label reads
- * its name, its priority and that same count, the Areas list's figure (`areaLabelText`, OD43: `Highway corridor · P2 · 44`),
- * its text made at the figures' tick and at once for a new list or lens, never per frame; the rank, the outlines and the
- * points on screen are read each frame, allocating nothing. A figure that changes keeps the label's remembered place while
- * the place stays free and allowed; one more digit widens the box by one figure's width, away from the point it stands by
- * (centred across for a place above or below), and the place is tried again at that width.
+ * its name, its priority and its figure in `figures` (`areaLabelText`, OD43: `Highway corridor · P2 · 44`): the drones inside
+ * as the one owner read them for the label and the Areas list both (`stepAreaFigures`, in `anchors`' order; Task 12d fix I1),
+ * its text made again only when they have a new version, or the list is new, never per frame and never from the frame read
+ * now; the rank, the outlines and the points on screen are read each frame, allocating nothing. A figure that changes keeps
+ * the label's remembered place while the place stays free and allowed; one more digit widens the box by one figure's width,
+ * away from the point it stands by (centred across for a place above or below), and the place is tried again at that width.
  */
-export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number, fleet: { fleet: Float32Array; fleetCount: number }): void {
+export function addAreaLabels(
+  st: LabelState,
+  anchors: AreaAnchor[],
+  camera: THREE.Camera,
+  width: number,
+  height: number,
+  fleet: { fleet: Float32Array; fleetCount: number },
+  figures: Pick<AreaFigures, 'counts' | 'version'>,
+): void {
   if (anchors !== st.areaSource) {
     // Each area's words are cached under its place in the list: a new list makes them all again at once, never another's.
     for (let k = Math.max(st.areas.length, anchors.length) - 1; k >= 0; k--) st.cache.delete(KEY.area + k);
@@ -613,6 +629,11 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
     st.outlineBox = new Float64Array(anchors.length * 4);
   }
   const count = st.areas.length;
+  // New figures: every area's words made again from them (`figures`), on this frame and no other.
+  if (figures.version !== st.areaVersion) {
+    for (let k = count - 1; k >= 0; k--) st.cache.delete(KEY.area + k);
+    st.areaVersion = figures.version;
+  }
   for (let k = 0; k < count; k++) st.areas[k].inside = dronesInside(st.areas[k].polygon, fleet.fleet, fleet.fleetCount);
   // Every outline's corners on the stage, px, each with whether it stands in front of the camera, and the box round them.
   const corner = st.outline;
@@ -680,13 +701,13 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
       if (ok) usable++;
     }
     if (!shown && usable === 0) continue;
-    // Its words with the drones inside (OD43), made at the figures' tick (`FIGURE_MS`, when `collectLabels` drops the cache)
-    // from the count it ranks by this frame, and at once for a new list or lens; between ticks the same text, so a count that
-    // changes waits for the next tick, as every label figure does (D4). Its key is its label's, so its remembered place holds.
+    // Its words with the drones inside (OD43), the figure the Areas list shows for it (`figures`, Task 12d fix I1): made when the
+    // figures have a new version, at the owner's tick or at once for a new list, lens or landing, never from this frame's count,
+    // so the label and its row change on the same frame (D4). Its key is its label's, so its remembered place holds.
     const key = KEY.area + k;
     let text = st.cache.get(key);
     if (!text) {
-      text = areaLabelText(area.text, area.inside, area.pending);
+      text = areaLabelText(area.text, figures.counts[k], area.pending);
       st.cache.set(key, text);
     }
     const i = add(st, key, text, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
@@ -1450,20 +1471,32 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       st.shownUntracked = write;
       countEl.textContent = notInPictureText(write);
     };
+    // The area figures' one owner (`stepAreaFigures`; Task 12d fix I1): read at this layer's figure tick (`tick`), and at once
+    // for a new list of areas, the first frame drawn for a lens and the first that shows a landing (`landingShown`), whether
+    // or not a label stands, so the Areas list follows them with no label drawn; a new version is published to the list.
+    const readFigures = (tick: boolean) => {
+      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landingShown(frameCache, useStore.getState()), frameCache.fleet, frameCache.fleetCount)) publishAreaFigures();
+    };
     driver.update = (width, height) => {
       const now = performance.now();
       const tier = tierOf(view.mpp);
       const camera = view.camera;
+      if (frameCache.lens !== drawnLens || frameCache.viewDrone !== drawnDrone) {
+        [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
+        drawn = `${drawnLens}:${drawnDrone}`;
+      }
       // A start or seek frame gets no refresh of its own: its figures show at the next text tick
       // (`FIGURE_MS`), like any change, so however fast the timeline is dragged they change at most
-      // once a second (spec §9 rule 7).
+      // once a second (spec §9 rule 7). The area figures alone read a landing at once, as the Areas
+      // list does, since the list shows them (`readFigures`).
       if (!camera) {
-        // Nothing is placed until the camera rig has framed the stage.
+        // Nothing is placed until the camera rig has framed the stage; the area figures are read for the list all the same.
         st.b.count = 0;
         st.dropped = 0;
         st.untracked = 0;
         writeLabels(st, pool, host, tier);
         writeCount(now);
+        readFigures(false);
         return;
       }
       if (stage && readsFurniture(st.refreshedAt, chromeAt, now, chromeEpoch !== stageBounds.epoch)) {
@@ -1471,12 +1504,9 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
         chromeEpoch = stageBounds.epoch;
         readChrome(st, stage, host);
       }
-      if (frameCache.lens !== drawnLens || frameCache.viewDrone !== drawnDrone) {
-        [drawnLens, drawnDrone] = [frameCache.lens, frameCache.viewDrone];
-        drawn = `${drawnLens}:${drawnDrone}`;
-      }
       collectLabels(st, marks, tier, focus, now, width, height, stageBounds, drawn, useStore.getState().named?.drones ?? NO_DRONES);
-      addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache);
+      readFigures(st.refreshedAt === now);
+      addAreaLabels(st, areaLabels.anchors, camera, width, height, frameCache, areaFigures);
       addBoundaryLabel(st, boundary, camera, width, height);
       // The grid's figures on the map while the grid is on, the step the scale asks for (`gridStep`), as `MgrsGrid` draws it.
       if (gridFrame && drawsGrid(useStore.getState().layers.grid, camera)) addGridLabels(st, gridFor(gridStep(view.mpp), gridFrame), camera, width, height, stageBounds);

@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import { MIN_MPP } from '../scene/controls';
 import { flightScale } from '../scene/flight';
-import type { Frame } from '../transport/frame';
-import { countText, frameShows, goRow, placeholderOf, selectedKeyOf, titleOf } from './ListPanel';
+import { newFrameCache } from '../scene/frameCache';
+import { FLEET_STRIDE, type Frame } from '../transport/frame';
+import { frameShows, newAreaFigures, stepAreaFigures } from './areaFigures';
+import { countText, goRow, modelOf, placeholderOf, selectedKeyOf, titleOf } from './ListPanel';
 import type { ListRow } from './lists';
 
 const at = (tick: number) => ({ tick }) as Frame;
@@ -78,6 +80,23 @@ describe('the list after a seek or a jump (final review m-2)', () => {
     expect(selectedKeyOf([{ key: 'vehicle:1', select: null } as ListRow], selected)).toBeNull();
     expect(selectedKeyOf([row('track:39', 12, 26)], null)).toBeNull();
   });
+});
+
+test("the Areas rows are the figures the label layer published (`areaFigures`): each row's area, status and count from them, never from the stage's areas or the frame read now, so a row and its area's label show one figure and one status (Task 12d fix I1)", () => {
+  const square = (name: string, e: number, priority: number) => ({ name, priority, polygon: [{ e: e - 10, n: -10 }, { e: e + 10, n: -10 }, { e: e + 10, n: 10 }, { e: e - 10, n: 10 }] });
+  const shown = [{ area: square('Valley', 0, 1), state: 'scenario' as const }, { area: square('Wash', 600, 2), state: 'pending' as const }];
+  const fleet = new Float32Array(2 * FLEET_STRIDE);
+  fleet.set([1, 0, 0, 0, 0], 0);
+  fleet.set([2, 1, 1, 0, 0], FLEET_STRIDE);
+  const figures = newAreaFigures();
+  stepAreaFigures(figures, true, shown, 'picture:null', null, fleet, 2);
+  // The session names no area and the frame read now holds no drone: the rows are the published figures' all the same.
+  const s = { lens: 'picture' as const, viewDrone: null, events: [], pending: [], viewResult: null, curr: null, acks: new Map<string, number>() };
+  const m = modelOf('areas', s, { tickHz: 10, vehicles: 0, scenario: { areas: [] } }, newFrameCache(), figures);
+  expect(m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)])).toEqual([
+    ['Operator', ['Wash pending 0 inside']],
+    ['Scenario', ['Valley P2 2 inside']],
+  ]);
 });
 
 describe("the list's header count (design §4.8)", () => {

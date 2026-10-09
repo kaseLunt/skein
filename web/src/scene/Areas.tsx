@@ -108,10 +108,12 @@ export function areaAnchor(text: string, polygon: Vec2[], weight: number, pendin
 
 /**
  * The labels of the areas drawn now, published for the label layer (`LabelLayer` reads it every
- * frame), and how many outlines are drawn dashed (pending), for the browser tests. The list is
- * replaced, never changed in place, when the areas drawn change.
+ * frame), the areas they belong to in the same order (`shown`, which the area figures' owner reads
+ * for the Areas list: one publication, so a label's words and its row's status change together;
+ * Task 12d fix I1), and how many outlines are drawn dashed (pending), for the browser tests. The
+ * lists are replaced together, never changed in place, when the areas drawn change.
  */
-export const areaLabels: { anchors: AreaAnchor[]; dashed: number } = { anchors: [], dashed: 0 };
+export const areaLabels: { anchors: AreaAnchor[]; shown: ShownArea[]; dashed: number } = { anchors: [], shown: [], dashed: 0 };
 
 function outline(shown: ShownArea, session: SessionInfo, hovered = false): WideLines {
   const { header, heights } = session.terrain;
@@ -160,11 +162,12 @@ export function Areas({ session }: { session: SessionInfo }) {
   // Rebuilt when what is drawn changes (the signature), not whenever the list is recomputed.
   const signature = signatureOf(list);
   const drawn = useMemo(
-    () => ({ lines: list.map((a) => outline(a, session)), anchors: list.map((a) => anchor(a, session)) }),
+    () => ({ lines: list.map((a) => outline(a, session)), anchors: list.map((a) => anchor(a, session)), shown: list }),
     [signature, session],
   );
   useEffect(() => {
     areaLabels.anchors = drawn.anchors;
+    areaLabels.shown = drawn.shown;
     areaLabels.dashed = drawn.lines.filter((w) => w.material.dashed).length;
     // The labels read the anchors in a frame: the canvas renders on demand (Task 8b).
     invalidate();
@@ -172,6 +175,7 @@ export function Areas({ session }: { session: SessionInfo }) {
       drawn.lines.forEach(disposeWideLines);
       if (areaLabels.anchors === drawn.anchors) {
         areaLabels.anchors = [];
+        areaLabels.shown = [];
         areaLabels.dashed = 0;
       }
     };

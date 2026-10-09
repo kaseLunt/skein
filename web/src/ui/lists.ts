@@ -12,7 +12,6 @@ import { type AlertLog, custodyAt, custodyOpenAt, custodySince, lostRows } from 
 import type { ShownArea } from './intent';
 import { ageClock, altitudeText } from './labels';
 import { priorityLabel } from './priority';
-import { dronesInside } from './reasonText';
 import { type NumberIndex, numberName, ownName, trackName } from './trackNames';
 
 /** The list slot's panels (design §4.8). */
@@ -277,14 +276,15 @@ export function droneModel(c: FrameCache, events: SimEvent[], tick: number, hz: 
 
 /**
  * The Areas list (design §4.8): the operator's (newest first, a pending one dashed) and the scenario's, as the lens draws
- * them (`stageAreas`); each one's rank, the drones of the display frame inside it now (under View as the drone alone: it
- * knows no teammate's place), and the box a click frames.
+ * them (`stageAreas`); each one's rank, the drones of the display frame inside it (`counts`, in `shown`'s order: under View as
+ * the drone alone, since it knows no teammate's place), and the box a click frames. The list reads both from the area
+ * figures' one owner (`areaFigures`), as the area labels do, so a row and its label show one figure (Task 12d fix I1).
  */
-export function areaModel(shown: ShownArea[], c: FrameCache): ListModel {
+export function areaModel(shown: readonly ShownArea[], counts: readonly number[]): ListModel {
   const rows = shown.map((a, i): ListRow => {
     const p = a.area.polygon;
-    // The area labels rank by the same count (`addAreaLabels`; OD42 1).
-    const inside = dronesInside(p, c.fleet, c.fleetCount);
+    // Its area's label shows this figure (`addAreaLabels`; OD43), and ranks by the same count read on each frame (OD42 1).
+    const inside = counts[i];
     const go = boxOf(p);
     const status = a.state === 'pending' ? 'pending' : priorityLabel(a.area.priority);
     return { key: `area:${i}`, select: null, hover: { kind: 'area', i }, go, icon: { weight: a.area.priority, pending: a.state === 'pending' }, name: a.area.name, mono: false, status, attention: false, aside: `${inside} inside`, truth: null, number: null, ids: [] };

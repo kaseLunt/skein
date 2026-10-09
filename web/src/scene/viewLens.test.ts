@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, test } from 'vitest';
 import { type Lens, type Selection, noticeTrackName } from '../state/store';
 import { alertLog } from '../ui/alerts';
+import { newAreaFigures, stepAreaFigures } from '../ui/areaFigures';
 import { MARK, marks } from './marks';
 import { SYMBOL_CAPACITY, newSymbolScratch, writeSymbols } from './Symbols';
 import { SymbolWriter } from './symbolWriter';
@@ -484,7 +485,11 @@ describe('the lists show only what the lens knows (F37; build notes §7, M2 §10
     const viewDrone = lens === 'view' ? 2 : null;
     const { c } = show(lens, viewResult, viewDrone === null ? null : { kind: 'drone', id: viewDrone }, undefined, edit);
     const s = { lens: readAs, viewDrone, events: log, pending, viewResult, curr: storeFrame(), acks: new Map<string, number>() };
-    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c));
+    // The Areas rows come from the area figures' one owner (Task 12d fix I1): the areas the stage draws in the lens, from the
+    // store's sources as `Areas` publishes them, with the drones of this display frame inside each.
+    const figures = newAreaFigures();
+    stepAreaFigures(figures, true, stageAreas(listSession.scenario.areas, areaSources(s)), `${c.lens}:${c.viewDrone}`, null, c.fleet, c.fleetCount);
+    return (['tracks', 'drones', 'areas'] as const).map((panel) => modelOf(panel, s, listSession, c, figures));
   }
   const rowsOf = (m: ListModel) => m.groups.map((g) => [g.title, g.rows.map((r) => `${r.name} ${r.status} ${r.aside}`)]);
 

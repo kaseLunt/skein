@@ -1,4 +1,4 @@
-import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { type FocusEvent, type KeyboardEvent, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { PENDING_DASH_PX } from '../scene/Areas';
 import { flyTo } from '../scene/CameraRig';
 import type { Square } from '../scene/contextRing';
@@ -9,9 +9,9 @@ import { sameSelection, selectionKey } from '../state/selection';
 import { type Lens, type Selection, type SkeinState, useStore } from '../state/store';
 import type { SessionInfo } from '../transport/types';
 import { alertLog } from './alerts';
+import { type AreaFigures, areaFigures, areaFiguresVersion, frameShows, subscribeAreaFigures } from './areaFigures';
 import { exampleRef, exerciseArea, parseGridRef } from './gridRef';
 import { CenterOnIcon, SearchIcon } from './icons';
-import { areaSources, stageAreas } from './intent';
 import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
 import { type UtmFrame, utmFrameOf } from './mgrs';
 import { LIST_HZ } from './rates';
@@ -78,6 +78,9 @@ export const MOVE_KEYS = new Set(['ArrowDown', 'ArrowUp', 'Home', 'End']);
 
 const EMPTY: ListModel = { count: 0, groups: [], note: null };
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** Every list but the Areas follows no area figures (`useSyncExternalStore`'s subscribe and snapshot for those). */
+const noFollow = () => () => {};
+const noVersion = () => 0;
 
 /** What the lists read from the store: these alone, so no row can take a card's answer (`droneInfo`, M16). */
 export type ListStore = Pick<SkeinState, 'curr' | 'events' | 'lens' | 'viewDrone' | 'pending' | 'viewResult' | 'acks'>;
@@ -90,24 +93,16 @@ export type ListSession = Pick<SessionInfo, 'tickHz' | 'vehicles'> & { scenario:
  * group them, with the unacknowledged losses (under View as `trackModel` reads neither); its clearance guards mark the
  * drones in Picture and Truth, and none under View as: the engine logs a guard from the world's kinematics, and the
  * drone's query holds none (review I-1; a drone-side source waits for M2a's heartbeat). The areas are those the lens draws
- * (`stageAreas`: under View as the drone's own copy of the intent). The store's part is typed to what it reads, so no list
- * can show `DroneInfo.numbers`, the station's knowledge (M16); `viewLens.test.ts` poisons the rest, through this function,
- * in every lens.
+ * (`stageAreas`: under View as the drone's own copy of the intent), with the drones inside each, both as the area figures'
+ * one owner last read them for the area labels (`figures`; Task 12d fix I1), so a row and its label never disagree. The
+ * store's part is typed to what it reads, so no list can show `DroneInfo.numbers`, the station's knowledge (M16);
+ * `viewLens.test.ts` poisons the rest, through this function, in every lens.
  */
-export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache): ListModel {
+export function modelOf(panel: ListPanel, s: ListStore, session: ListSession, c: FrameCache = frameCache, figures: Pick<AreaFigures, 'shown' | 'counts'> = areaFigures): ListModel {
   const tick = s.curr?.tick ?? 0;
   if (panel === 'tracks') return trackModel(c, tick, session.tickHz, numberIndex(s.events), s.lens, s.viewDrone, session.vehicles, { log: alertLog(s.events, session.tickHz), acks: s.acks });
   if (panel === 'drones') return droneModel(c, s.lens === 'view' ? [] : s.events, tick, session.tickHz);
-  return areaModel(stageAreas(session.scenario.areas ?? [], areaSources(s)), c);
-}
-
-/**
- * Whether display frame `c` shows what the store shows now: filled for its lens and the drone it views (M3), from its latest
- * frame. Once it does after a seek or a jump lands, the list reads its rows again at once, so they show the tick the map
- * shows rather than the last read's for up to a second (the final review's m-2). Pure.
- */
-export function frameShows(c: Pick<FrameCache, 'lens' | 'viewDrone' | 'tick'>, s: Pick<SkeinState, 'lens' | 'viewDrone' | 'curr'>): boolean {
-  return c.lens === s.lens && c.viewDrone === s.viewDrone && s.curr !== null && c.tick === s.curr.tick;
+  return areaModel(figures.shown, figures.counts);
 }
 
 /**
@@ -172,11 +167,13 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   const goFocused = useRef(false);
   const lensKey = `${lens}:${viewDrone}`;
   // The display frame is the old lens's until the scene draws for the new one (FrameDriver stamps it): the rows wait for it.
+  // The Areas rows are the area figures' (`areaFigures`, the label layer's one owner): they wait for figures read in the lens.
   const shown = useRef<Shown>({ lens: '', model: EMPTY });
   const read = (): Shown => {
     const s = useStore.getState();
-    if (frameCache.lens !== s.lens || frameCache.viewDrone !== s.viewDrone) return shown.current;
-    shown.current = { lens: `${s.lens}:${s.viewDrone}`, model: modelOf(panel, s, session) };
+    const drawnFor = panel === 'areas' ? areaFigures.lens : `${frameCache.lens}:${frameCache.viewDrone}`;
+    if (drawnFor !== `${s.lens}:${s.viewDrone}`) return shown.current;
+    shown.current = { lens: drawnFor, model: modelOf(panel, s, session) };
     return shown.current;
   };
   const [drawnKey, setDrawnKey] = useState('');
@@ -186,7 +183,10 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
   // An acknowledged loss leaves its row at once, not at the next 1 Hz read: the acknowledgments only grow between branches,
   // and a branch replaces the log, which the landed tick follows.
   const acks = useStore((s) => s.acks);
-  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}|${acks.size}`);
+  // The Areas rows read again on each new version of the area figures, before the frame that published it is painted (the
+  // update commits in that frame's microtask): a row's count and status change on the frame its label's do (Task 12d fix I1).
+  const figuresVersion = useSyncExternalStore(panel === 'areas' ? subscribeAreaFigures : noFollow, panel === 'areas' ? areaFiguresVersion : noVersion);
+  const current = useSampled(read, LIST_HZ, sameJson, `${drawnKey}|${landedKey}|${acks.size}|${figuresVersion}`);
   useEffect(() => {
     // Read again on the frame the scene draws for the new lens, at most a second of frames on: the 1 Hz read covers the rest.
     let [raf, frames] = [0, 0];

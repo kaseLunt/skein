@@ -5,6 +5,7 @@ import { cellOf, droneCell, trackCell } from '../scene/symbolGeometry';
 import { ACTIVITY_CODE, DRONE, DRONE_STRIDE, FLEET_STRIDE, TRACK, TRACK_STRIDE, VEHICLE_STRIDE } from '../transport/frame';
 import type { SimEvent, SimEventKind } from '../transport/types';
 import { alertLog } from './alerts';
+import { insideCounts } from './areaFigures';
 import { heldTracks, unheldTracks } from './hudMath';
 import { type ListModel, areaModel, droneModel, focusAfter, stepRows, trackModel } from './lists';
 
@@ -220,7 +221,9 @@ describe('the Drones and Areas lists (design §4.8, F23)', () => {
     const c = cache([]);
     setFleet(c, [[1, 150, 150, 400, 0], [2, 900, 900, 400, 0]], [0, 0], [0, 0]);
     const square = (name: string, priority: number, x: number) => ({ name, priority, polygon: [{ e: x, n: 0 }, { e: x + 300, n: 0 }, { e: x + 300, n: 300 }, { e: x, n: 300 }] });
-    const m = areaModel([{ area: square('Valley', 1, 0), state: 'scenario' }, { area: square('Ridge watch', 2, 0), state: 'applied' }, { area: square('Wash', 2, 600), state: 'pending' }], c);
+    const shown = [{ area: square('Valley', 1, 0), state: 'scenario' as const }, { area: square('Ridge watch', 2, 0), state: 'applied' as const }, { area: square('Wash', 2, 600), state: 'pending' as const }];
+    // The drones inside each as the area figures' owner reads them from the display frame (Task 12d fix I1).
+    const m = areaModel(shown, insideCounts(shown, c.fleet, c.fleetCount));
     expect(rowsOf(m)).toEqual([
       ['Operator', ['Wash pending 0 inside', 'Ridge watch P1 1 inside']],
       ['Scenario', ['Valley P2 1 inside']],
@@ -241,7 +244,7 @@ test('each row says what its hover rings: an entity its selection, a vehicle not
   expect([ghost.select, ghost.hover]).toEqual([null, { kind: 'vehicle', v: Number(ghost.key.split(':')[1]) }]);
   expect(ghost.hover).toEqual({ kind: 'vehicle', v: 1 });
   const square = (name: string, priority: number, x: number) => ({ name, priority, polygon: [{ e: x, n: 0 }, { e: x + 300, n: 0 }, { e: x + 300, n: 300 }, { e: x, n: 300 }] });
-  const areas = areaModel([{ area: square('Valley', 1, 0), state: 'scenario' }, { area: square('Ridge watch', 2, 0), state: 'applied' }], cache([]));
+  const areas = areaModel([{ area: square('Valley', 1, 0), state: 'scenario' }, { area: square('Ridge watch', 2, 0), state: 'applied' }], [0, 0]);
   const area = areas.groups[0].rows[0];
   expect(area.hover).toEqual({ kind: 'area', i: Number(area.key.split(':')[1]) });
   // Each area its own index among the areas drawn, which the map's outlines share (`stageAreas`): the newest operator's first.
