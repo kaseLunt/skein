@@ -4335,6 +4335,7 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await control.focus();
   await page.keyboard.press('Enter');
   await expect(control).toBeFocused();
+  expect(await playing()).toBe(was);
   await page.locator('body').click({ position: { x: 5, y: 5 } });
   await page.keyboard.press(' ');
   expect(await playing()).toBe(was);
