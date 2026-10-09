@@ -1,5 +1,6 @@
 import { custodyClass } from '../scene/trackState';
 import type { DecisionRecord, SimEvent, TrackId, Vec2 } from '../transport/types';
+import { ON_DELAY_S } from './alerts';
 import { formatClock } from './format';
 import { reasonText } from './reasonText';
 
@@ -68,6 +69,14 @@ export function trackSummary(t: { holders: number[]; handover?: number[]; slots:
   return `${held}${short}${over}. ${measured}`;
 }
 
+/** What the summary's time means and what restarts it, by the alarms' on-delay (`heldSince`; Task 12d fix I2). */
+export const HELD_SINCE_TITLE = `Held since: the track's unbroken custody; a gap under ${ON_DELAY_S} s, which raises no alert, does not restart it`;
+
+/** The track card summary's tooltip: while it says since when the track has been held (`trackSummary`), what that means. */
+export function trackSummaryTitle(holders: readonly number[], since: number | null): string | null {
+  return since !== null && holders.length > 0 ? HELD_SINCE_TITLE : null;
+}
+
 /** A record's last measurement and motion: `Last measured 0.4 s ago, moving NE at 8 m/s.`, or `…, stationary.` */
 export function measuredText(age: number, speed: number, heading: number): string {
   const moving = speed < MIN_HEADING_SPEED ? 'stationary' : `moving ${POINTS[Math.round(heading / 45) % 8]} at ${Math.round(speed)} m/s`;
@@ -75,25 +84,36 @@ export function measuredText(age: number, speed: number, heading: number): strin
 }
 
 /**
- * Since when track number `number` has been held without a break, as of `upTo` (Task 12d B1): the tick its custody last
- * came back from none held, by the engine's custody transitions for the number (`CustodyShort` with none held, then
- * `CustodyShort` or `CustodyMet`: unheld by the one holder rule, a drone handing over holding it), else the tick it was
- * confirmed; null while it is unheld, or when the log never confirmed the number. The track's custody, never a holder's: a
- * drone that joins later, or one a handoff brought back with no win logged for the number, does not move it.
+ * Since when track number `number` has been held without a break, as of `upTo` (Task 12d B1), at `hz` ticks a second: the
+ * tick its custody last came back from none held after a gap that raised the alarm, by the engine's custody transitions for
+ * the number (`CustodyShort` with none held, then `CustodyShort` or `CustodyMet`: unheld by the one holder rule, a drone
+ * handing over holding it), else the tick it was confirmed; null while it is unheld, or when the log never confirmed the
+ * number. A break is the alarms' one rule (F25's on-delay, `ON_DELAY_S`; Task 12d fix I2): a gap that ends before the alarm's
+ * onset raises no alert and does not restart the time. The track's custody, never a holder's: a drone that joins later, or
+ * one a handoff brought back with no win logged for the number, does not move it.
  */
-export function heldSince(events: SimEvent[], number: number, upTo: number): number | null {
+export function heldSince(events: SimEvent[], number: number, upTo: number, hz: number): number | null {
+  // The alarms' on-delay in ticks, as `arise` counts it from the tick the condition began.
+  const onDelay = Math.round(ON_DELAY_S * hz);
   let since: number | null = null;
-  let unheld = false;
+  // The tick its custody last broke (none held), −1 while held.
+  let broke = -1;
   for (const e of events) {
     if (e.tick > upTo) break;
     const k = e.kind;
-    if ('TrackConfirmed' in k && k.TrackConfirmed.number === number) [since, unheld] = [e.tick, false];
+    if ('TrackConfirmed' in k && k.TrackConfirmed.number === number) [since, broke] = [e.tick, -1];
     // None held: its custody broke (a track that enters the picture unheld says so in its first tick too).
-    else if ('CustodyShort' in k && k.CustodyShort.number === number && k.CustodyShort.held === 0) [since, unheld] = [null, true];
-    // Held again, short of its slots or met: its custody came back.
-    else if (unheld && (('CustodyShort' in k && k.CustodyShort.number === number) || ('CustodyMet' in k && k.CustodyMet.number === number))) [since, unheld] = [e.tick, false];
+    else if ('CustodyShort' in k && k.CustodyShort.number === number && k.CustodyShort.held === 0) broke = broke < 0 ? e.tick : broke;
+    // Held again, short of its slots or met: its custody came back. Unheld still on the alarm's onset tick, `ON_DELAY_S` on
+    // (an alarm's span is half-open, so one back on that tick never held there: `clear`), the gap raised the alert, and the
+    // time restarts here; a shorter gap, which raises none, does not break it. Nor does custody that never was: a track that
+    // entered the picture unheld is held from here.
+    else if (broke >= 0 && (('CustodyShort' in k && k.CustodyShort.number === number) || ('CustodyMet' in k && k.CustodyMet.number === number))) {
+      if (e.tick - broke > onDelay || broke === since) since = e.tick;
+      broke = -1;
+    }
   }
-  return since;
+  return broke >= 0 ? null : since;
 }
 
 /** Distance and grid bearing from the ground station: `570 m · 045° grid`, `4.2 km · 270° grid`. */

@@ -183,7 +183,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   return (
     <>
       {head}
-      <p className="card-summary" data-testid="summary">
+      <p className="card-summary" data-testid="summary" title={card.summaryTitle ?? undefined}>
         {card.summary}
       </p>
       <Facts facts={card.facts} />
