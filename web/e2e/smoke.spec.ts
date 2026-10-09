@@ -10,6 +10,7 @@ import { EXTENTS } from '../src/scene/symbolGeometry';
 import { LINK, TRACK, TRACK_STRIDE, VEHICLE, VEHICLE_STRIDE } from '../src/transport/frame';
 import { trackPriorityInput, watchAreaInput } from '../src/transport/inputs';
 import type { SimEvent, TerrainHeader } from '../src/transport/types';
+import { HELD_SINCE_TITLE } from '../src/ui/cardText';
 import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
@@ -4232,7 +4233,8 @@ test('opening or closing the card or the list, or a resize, renders the scene no
 test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the head marked, a click back there; RUN COMPLETE at the end (F9)', async ({ page }) => {
   // About 3.5 s here at its slowest of three (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI,
   // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor. Task 12d B3 plays its last two seconds and reads the controls at
-  // the end: 1.9, 1.9 and 1.8 s over three runs on one worker, within it.
+  // the end: 1.9, 1.9 and 1.8 s over three runs on one worker, within it. Its fix round reads the two glyphs paused, playing
+  // and at the end (m2): 2.0, 2.3 and 1.7 s.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(3_500 * 5.5 * 1.6))));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -4308,10 +4310,19 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await expect(priority).toHaveText(/^(Set|Clear) high priority$/);
   await expect(priority).not.toHaveAttribute('aria-disabled', 'true');
   await expect(control).toHaveAccessibleName('Play');
+  // What each shows, paused: the control the Play glyph, the strip's rate chip the Pause glyph (Task 12d fix m2).
+  const glyph = (of: Locator) => of.locator('svg').evaluate((el) => el.outerHTML);
+  const rateChip = page.getByTestId('rate-chip');
+  const [playGlyph, pauseGlyph] = [await glyph(control), await glyph(rateChip)];
+  expect(playGlyph).not.toBe(pauseGlyph);
   await priority.focus();
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(control).toHaveAccessibleName('Pause');
+  // Playing, each shows the other glyph.
+  await expect.poll(async () => [await glyph(control), await glyph(rateChip)], { timeout: 20_000 }).toEqual([pauseGlyph, playGlyph]);
   await expect(chip).toHaveText('RUN COMPLETE', { timeout: 20_000 });
+  // At the end each shows what it shows paused, not only its name and title: the control Play, the rate chip Pause.
+  await expect.poll(async () => [await glyph(control), await glyph(rateChip)], { timeout: 20_000 }).toEqual([playGlyph, pauseGlyph]);
   // The play control shows the run ended: Play, off as an event button with nothing to go to is, and why; a press does
   // nothing, nor Space.
   await expect(control).toHaveAccessibleName('Play');
@@ -4805,15 +4816,18 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
 test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
-  // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it.
-  test.setTimeout(onCi(ciTimeout(23_800)));
+  // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
+  // label and the list sampled on every animation frame over four windows (Task 12d fix I1): 33.8, 31.8 and 33.6 s over
+  // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s.
+  test.setTimeout(onCi(ciTimeout(33_800)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const missing: Record<string, string[]> = {};
   const wrong: Record<string, string[]> = {};
-  for (const tick of [600, 3100]) {
+  // T+05:10 first, so the sampling below starts from T+01:00 where this leaves the run.
+  for (const tick of [3100, 600]) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
     await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
     await framesSettled(page);
@@ -4856,6 +4870,92 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
     await framesSettled(page);
   }
   expect({ missing, wrong }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] } });
+  // One figure, one clock (Task 12d fix I1): with the Areas list open, every area label and its row read the same figure and
+  // the same status on every painted frame, sampled on each animation frame: playing at 4× from T+01:00, after a paused seek,
+  // after a switch to View as with a drone selected, and after a watch area is sent while paused (its `· pending ·` label and
+  // its row's `pending` together).
+  await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
+  await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
+  await framesSettled(page);
+  type Act = { kind: 'play' } | { kind: 'seek'; tick: number } | { kind: 'view' } | { kind: 'send'; input: WatchInput };
+  /** Each animation frame for `ms` from `act`: the area labels shown (name, status, figure) and the Areas list's rows. */
+  const sampled = (ms: number, act: Act) =>
+    page.evaluate(
+      ({ ms, act, start, span }) =>
+        new Promise<{ tick: number; lens: string; labels: string[][]; rows: string[][] }[]>((resolve) => {
+          const out: { tick: number; lens: string; labels: string[][]; rows: string[][] }[] = [];
+          const s = window.__skeinStore.getState();
+          if (act.kind === 'play') {
+            s.setRate(40);
+            s.play();
+          } else if (act.kind === 'seek') void s.seek(act.tick);
+          else if (act.kind === 'view') s.setLens('view');
+          else void s.sendInput(act.input);
+          const t0 = performance.now();
+          const step = () => {
+            const labels = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+              .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+              .map((el) => {
+                const shown = el.querySelector('.l1')?.firstChild?.textContent ?? '';
+                return /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown)?.slice(1) ?? [shown, '?', '?'];
+              });
+            const rows = [...document.querySelectorAll<HTMLElement>('.list-slot[data-panel="areas"] .list-row')].map((el) => [
+              el.querySelector('.name')?.textContent ?? '',
+              el.querySelector('.status')?.textContent ?? '',
+              /^(\d+) inside$/.exec(el.querySelector('.aside')?.textContent ?? '')?.[1] ?? '?',
+            ]);
+            const st = window.__skeinStore.getState();
+            out.push({ tick: st.curr?.tick ?? -1, lens: `${st.lens}:${st.selection?.id ?? ''}`, labels, rows });
+            if (performance.now() - t0 < ms) requestAnimationFrame(step);
+            else resolve(out);
+          };
+          requestAnimationFrame(step);
+        }),
+      { ms, act, start: KEY.area, span: KEY_SPAN },
+    );
+  /**
+   * What a run of samples shows: each label read on a frame that disagrees with the list (a figure or a status unlike its
+   * row's, or no row for it while the list shows rows), how many labels were compared, and the figures each label showed.
+   */
+  const judged = (samples: Awaited<ReturnType<typeof sampled>>) => {
+    const differ: string[] = [];
+    let compared = 0;
+    const figures = new Map<string, Set<string>>();
+    for (const { tick, lens, labels, rows } of samples) {
+      if (rows.length === 0) continue;
+      const row = new Map(rows.map(([name, status, count]) => [name, `${status} · ${count}`]));
+      for (const [name, status, figure] of labels) {
+        compared++;
+        figures.set(name, (figures.get(name) ?? new Set()).add(figure));
+        if (row.get(name) !== `${status} · ${figure}`) differ.push(`tick ${tick} ${lens}: label ${name} · ${status} · ${figure}, row ${row.get(name) ?? 'none'}`);
+      }
+    }
+    return { frames: samples.length, compared, differ: differ.slice(0, 6), differing: differ.length, figures: Object.fromEntries([...figures].map(([k, v]) => [k, [...v]])) };
+  };
+  const playing = judged(await sampled(3000, { kind: 'play' }));
+  await page.evaluate(() => window.__skeinStore.getState().pause());
+  await framesSettled(page);
+  const seek = judged(await sampled(1500, { kind: 'seek', tick: 300 }));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
+  await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
+  await framesSettled(page);
+  const view = judged(await sampled(1500, { kind: 'view' }));
+  await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select(null);
+    s.setLens('picture');
+  });
+  await framesSettled(page);
+  const wash = watchAreaInput('South wash', [{ e: 7000, n: 600 }, { e: 7800, n: 600 }, { e: 7800, n: 1400 }, { e: 7000, n: 1400 }], 1) as WatchInput;
+  const sent = await sampled(1500, { kind: 'send', input: wash });
+  const send = judged(sent);
+  console.log(`one figure, one clock: ${JSON.stringify({ playing, seek, view, send })}`);
+  // Never apart, and each window non-vacuous: labels compared; playing, a figure that changed; under View as, its rows; sent,
+  // the pending area's label beside its pending row.
+  expect([playing.differ, seek.differ, view.differ, send.differ]).toEqual([[], [], [], []]);
+  expect([playing.compared, seek.compared, view.compared, send.compared].every((n) => n > 0)).toBe(true);
+  expect(Object.values(playing.figures).some((v) => v.length > 1), 'a figure changed while playing').toBe(true);
+  expect(sent.some((f) => f.labels.some(([name, status]) => name === 'South wash' && status === 'pending') && f.rows.some(([name, status]) => name === 'South wash' && status === 'pending'))).toBe(true);
 });
 
 test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
@@ -6561,6 +6661,10 @@ test("the cards: a track is named by its station number in its label, its card a
   // The track card: its summary names its holders; eight facts; the filled action.
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
   await expect(card.getByTestId('summary')).toHaveText(/^(Held (since T\+\d\d:\d\d, now )?by D\d+|Unheld)/, poll);
+  // The first track of the picture at T+05:10, held since its confirmation: the summary's tooltip says what that time means
+  // and what restarts it, by the alarms' on-delay (Task 12d fix I2).
+  await expect(card.getByTestId('summary')).toHaveText(/^Held since T\+\d\d:\d\d, now by D\d+/, poll);
+  await expect(card.getByTestId('summary')).toHaveAttribute('title', HELD_SINCE_TITLE);
   await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
   await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);
