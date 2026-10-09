@@ -15,9 +15,10 @@ import { dtg, dtgTitle } from '../src/ui/dtg';
 import { formatClock } from '../src/ui/format';
 import { NAME_PROBLEM } from '../src/ui/glyphs';
 import { STRICT_PX } from '../src/ui/areaPlaces';
-import { GRID_NORTHING, KEY, KEY_SPAN, trackOfKey } from '../src/ui/labelKeys';
+import { GRID_NORTHING, KEY, KEY_SPAN, TRACK_ORIGIN, trackOfKey } from '../src/ui/labelKeys';
 import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
+import { TRACK_AGE_TITLE } from '../src/ui/lists';
 import { gridText, utmFrameOf } from '../src/ui/mgrs';
 import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
 import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
@@ -1678,6 +1679,12 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(newest.locator('.past')).toHaveText('applies on play');
   await expect(page.getByTestId('orders-count')).toHaveText('1');
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
+  // The head says what it counts, its word in sight, as the Alerts panel's head does (Q13): a bare figure read as the count
+  // of the cards listed, `0` beside an order AT STATION (Task 12e; the third cold visitor).
+  const ordersHead = page.getByTestId('orders-head-count');
+  await expect(ordersHead).toHaveText('1 in progress');
+  expect(await ordersHead.locator('.visually-hidden').count(), 'the word in sight').toBe(0);
+  expect((await ordersHead.boundingBox())!.width, 'the word in sight').toBeGreaterThan(60);
   // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
   // knowledge: no dashed outline, no pending label, no Smoke watch at all.
   await page.evaluate(() => {
@@ -1706,6 +1713,7 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect.poll(() => newest.getByTestId('order-chip').textContent(), { timeout: 20_000 }).toBe('AT STATION');
   await expect(newest.locator('.past')).toHaveText('sent T+05:10');
   await expect(page.getByTestId('orders-count')).toHaveText('0');
+  await expect(ordersHead).toHaveText('0 in progress');
   await expect(page.getByTestId('rail-orders')).toHaveCount(0);
   await expect
     .poll(async () => (await page.evaluate(() => window.__skeinStore.getState().transport!.query('view', 1)))?.view.intent.areas.map((a) => a.name))
@@ -2461,8 +2469,10 @@ test("trails survive seeks: the trail layer a seek lands on is the one playing s
 
 test('] to a handoff pauses, selects the track it names, and labels and pulses both drones at the far tier; the strip jumps from the keyboard (F34, cold visitor #7)', async ({ page }) => {
   // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
-  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. Budgeted at 20 s.
-  test.setTimeout(onCi(ciTimeout(20_000)));
+  // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. With a seek on to T+09:40
+  // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
+  // machine shared with another worktree's sweep, so 38.2 s × 5.5 × 1.6 = 337 s.
+  test.setTimeout(onCi(ciTimeout(38_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -2588,6 +2598,80 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   expect(names.length).toBeGreaterThan(0);
   expect(names.filter((n) => /T\d{3}/.test(n))).toEqual([]);
   await held();
+  // A jump back from a later tick (Task 12e; the third cold visitor saw T030 and T003 where the landed tick holds neither):
+  // from the landing's first drawn frame on, every track label names its track by the number the landed tick gives it, the
+  // Tracks list's name for it, never a later moment's. Seed 1's (21, 64) is T015 from its confirmation at T+09:29 until T015
+  // merges into T012 a second later, so at T+09:40 its label reads T012, which another track holds at T+09:29.
+  await page.keyboard.press('1');
+  await expect(page.getByTestId('lens-tag')).toHaveAttribute('data-lens', 'picture');
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await page.keyboard.press('f');
+  await page.evaluate(() => window.__skeinStore.getState().seek(5800));
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 5800, null, poll);
+  await framesSettled(page);
+  const renumbered = KEY.track + 21 * TRACK_ORIGIN + 64;
+  await expect(page.locator(`.label:not([hidden])[data-key="${renumbered}"]`), 'premise: (21, 64) is T012 at T+09:40').toHaveText('T012');
+  await strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true }).focus();
+  const back = await page.evaluate(
+    async ({ start, span, ms }) => {
+      const store = window.__skeinStore;
+      const render = window.__skeinRender;
+      const sleep = (n: number) => new Promise((resolve) => setTimeout(resolve, n));
+      // The labels read on the later tick just before the jump, as a pointer crossing the strip draws a frame: the first
+      // frame after a still second reads the figures, so the landing comes within their tick.
+      const f0 = render.frames;
+      render.request();
+      while (render.frames === f0) await sleep(2);
+      const read = performance.now();
+      let landing: { frames: number; at: number } | null = null;
+      const off = store.subscribe((next, prev) => {
+        const c = next.curr;
+        if (landing === null && c !== null && c !== prev.curr && !c.stats.preview && c.stats.ticksStepped === 0) landing = { frames: render.frames, at: performance.now() };
+      });
+      (document.activeElement as HTMLElement).click();
+      // Each animation frame from the landing's first drawn frame: the track labels shown, by key.
+      const samples: [number, string][][] = [];
+      await new Promise<void>((resolve) => {
+        const step = () => {
+          if (landing !== null && render.frames > landing.frames) {
+            samples.push(
+              [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+                .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+                .map((el): [number, string] => [Number(el.dataset.key), el.querySelector('.l1')?.firstChild?.textContent ?? '']),
+            );
+          }
+          if (landing === null || performance.now() - landing.at < ms) requestAnimationFrame(step);
+          else resolve();
+        };
+        requestAnimationFrame(step);
+      });
+      off();
+      return { gap: landing!.at - read, samples };
+    },
+    { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000 },
+  );
+  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(5690);
+  // The Tracks list at the landed tick: each track's name by its identity.
+  await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
+  await framesSettled(page);
+  const listed = Object.fromEntries(
+    await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"]').evaluateAll((els) => els.map((el) => [(el as HTMLElement).dataset.sel!, el.querySelector('.name')!.textContent!])),
+  );
+  expect(listed['track:21.64'], 'premise: (21, 64) is T015 at T+09:29').toBe('T015');
+  // Each row's age figure says what it measures on its tooltip (Task 12e: `0 s` on every row went unexplained).
+  const ages = await page.locator('.list-slot[data-panel="tracks"] .list-row[data-sel^="track:"] .aside').evaluateAll((els) => els.map((el) => el.getAttribute('title')));
+  expect(new Set(ages)).toEqual(new Set([TRACK_AGE_TITLE]));
+  const misnamed = back.samples.flatMap((labels, i) =>
+    labels.flatMap(([key, text]) => {
+      const { origin, seq } = trackOfKey(key);
+      return listed[`track:${origin}.${seq}`] === text ? [] : [`frame ${i}: ${origin}.${seq} labelled ${text}, listed ${listed[`track:${origin}.${seq}`] ?? 'nowhere'}`];
+    }),
+  );
+  expect(misnamed).toEqual([]);
+  expect(back.samples.length, 'frames read from the landing on').toBeGreaterThan(0);
+  expect(back.samples.some((labels) => labels.some(([key]) => key === renumbered)), "T015's label read on them").toBe(true);
+  // A runner whose landing came a whole figures' tick after the labels' read would make every text again on its own; noted.
+  test.info().annotations.push({ type: 'timing', description: `the landing came ${Math.round(back.gap)} ms after the labels' read on the later tick (FIGURE_MS ${FIGURE_MS})` });
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -4818,8 +4902,9 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
   // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it. With the
   // label and the list sampled on every animation frame over four windows (Task 12d fix I1): 33.8, 31.8 and 33.6 s over
-  // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s.
-  test.setTimeout(onCi(ciTimeout(33_800)));
+  // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s. With the View-as window sampled until its answer lands (Task
+  // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s.
+  test.setTimeout(onCi(ciTimeout(34_800)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -4878,13 +4963,18 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
   await framesSettled(page);
   type Act = { kind: 'play' } | { kind: 'seek'; tick: number } | { kind: 'view' } | { kind: 'send'; input: WatchInput };
-  /** Each animation frame for `ms` from `act`: the area labels shown (name, status, figure) and the Areas list's rows. */
+  /**
+   * Each animation frame for `ms` from `act`: the area labels shown (name, status, figure: '' for none yet) and the Areas list's
+   * rows, and whether the canvas has drawn since `act`. A switch to View as is sampled on until a figure of 1 or more shows
+   * (the viewed drone inside an area), 20 s at most, so its answer lands within the window on any runner (Task 12e).
+   */
   const sampled = (ms: number, act: Act) =>
     page.evaluate(
       ({ ms, act, start, span }) =>
-        new Promise<{ tick: number; lens: string; labels: string[][]; rows: string[][] }[]>((resolve) => {
-          const out: { tick: number; lens: string; labels: string[][]; rows: string[][] }[] = [];
+        new Promise<{ tick: number; lens: string; drawn: boolean; labels: string[][]; rows: string[][] }[]>((resolve) => {
+          const out: { tick: number; lens: string; drawn: boolean; labels: string[][]; rows: string[][] }[] = [];
           const s = window.__skeinStore.getState();
+          const f0 = window.__skeinRender.frames;
           if (act.kind === 'play') {
             s.setRate(40);
             s.play();
@@ -4897,16 +4987,18 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
               .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
               .map((el) => {
                 const shown = el.querySelector('.l1')?.firstChild?.textContent ?? '';
-                return /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown)?.slice(1) ?? [shown, '?', '?'];
+                const m = /^(.+) · (P1|P2|pending)(?: · (\d+))?$/.exec(shown);
+                return m ? [m[1], m[2], m[3] ?? ''] : [shown, '?', '?'];
               });
-            const rows = [...document.querySelectorAll<HTMLElement>('.list-slot[data-panel="areas"] .list-row')].map((el) => [
-              el.querySelector('.name')?.textContent ?? '',
-              el.querySelector('.status')?.textContent ?? '',
-              /^(\d+) inside$/.exec(el.querySelector('.aside')?.textContent ?? '')?.[1] ?? '?',
-            ]);
+            const rows = [...document.querySelectorAll<HTMLElement>('.list-slot[data-panel="areas"] .list-row')].map((el) => {
+              const aside = el.querySelector('.aside')?.textContent ?? '';
+              return [el.querySelector('.name')?.textContent ?? '', el.querySelector('.status')?.textContent ?? '', aside === '' ? '' : (/^(\d+) inside$/.exec(aside)?.[1] ?? '?')];
+            });
             const st = window.__skeinStore.getState();
-            out.push({ tick: st.curr?.tick ?? -1, lens: `${st.lens}:${st.selection?.id ?? ''}`, labels, rows });
-            if (performance.now() - t0 < ms) requestAnimationFrame(step);
+            out.push({ tick: st.curr?.tick ?? -1, lens: `${st.lens}:${st.selection?.id ?? ''}`, drawn: window.__skeinRender.frames > f0, labels, rows });
+            const elapsed = performance.now() - t0;
+            const waiting = act.kind === 'view' && !labels.some(([, , figure]) => /^[1-9]/.test(figure)) && elapsed < 20_000;
+            if (elapsed < ms || waiting) requestAnimationFrame(step);
             else resolve(out);
           };
           requestAnimationFrame(step);
@@ -4939,7 +5031,21 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await framesSettled(page);
-  const view = judged(await sampled(1500, { kind: 'view' }));
+  const viewed = await sampled(1500, { kind: 'view' });
+  const view = judged(viewed);
+  // Under View as, paused, each area's figure shows once (Task 12e; the third cold visitor saw Highway corridor's go 0 → 1):
+  // none yet until the display frame holds the viewed drone's answer, then the one figure it gives, never a 0 it does not hold
+  // first. Read on the frames drawn since the switch, each label's figures in the order shown.
+  const runs = new Map<string, string[]>();
+  for (const { drawn, labels } of viewed) {
+    if (!drawn) continue;
+    for (const [name, , figure] of labels) {
+      const run = runs.get(name) ?? [];
+      if (run[run.length - 1] !== figure) run.push(figure);
+      runs.set(name, run);
+    }
+  }
+  const shifted = [...runs].filter(([, run]) => run.filter((x) => x !== '').length > 1 || (run.length > 1 && run[0] !== '')).map(([name, run]) => `${name}: ${run.join(' → ')}`);
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     s.select(null);
@@ -4956,6 +5062,9 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   expect([playing.compared, seek.compared, view.compared, send.compared].every((n) => n > 0)).toBe(true);
   expect(Object.values(playing.figures).some((v) => v.length > 1), 'a figure changed while playing').toBe(true);
   expect(sent.some((f) => f.labels.some(([name, status]) => name === 'South wash' && status === 'pending') && f.rows.some(([name, status]) => name === 'South wash' && status === 'pending'))).toBe(true);
+  // Under View as each figure showed once, and the window is not vacuous: D1 stands inside an area there, counted 1.
+  expect(shifted).toEqual([]);
+  expect([...runs.values()].some((run) => run.includes('1')), 'the viewed drone counted inside its area').toBe(true);
 });
 
 test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
