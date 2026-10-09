@@ -2471,7 +2471,9 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   // About 19.8 s here at its slowest of four on one worker, the machine quiet (18.4–19.8 s; Task 10's fix round 1): the
   // load to T+05:10, a zoom, three seeks and four jumps, a still window and a switch to View as. With a seek on to T+09:40
   // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
-  // machine shared with another worktree's sweep, so 38.2 s × 5.5 × 1.6 = 337 s.
+  // machine shared with another worktree's sweep, so 38.2 s × 5.5 × 1.6 = 337 s. With the jump back's premise asserted, the
+  // jump made again at most twice (Task 12e+12f fix round): 37.0, 36.9 and 36.8 s over three runs on one worker, each meeting
+  // it at the first jump, within the budget, which stands.
   test.setTimeout(onCi(ciTimeout(38_200)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -2611,45 +2613,75 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   await framesSettled(page);
   const renumbered = KEY.track + 21 * TRACK_ORIGIN + 64;
   await expect(page.locator(`.label:not([hidden])[data-key="${renumbered}"]`), 'premise: (21, 64) is T012 at T+09:40').toHaveText('T012');
-  await strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true }).focus();
-  const back = await page.evaluate(
-    async ({ start, span, ms }) => {
-      const store = window.__skeinStore;
-      const render = window.__skeinRender;
-      const sleep = (n: number) => new Promise((resolve) => setTimeout(resolve, n));
-      // The labels read on the later tick just before the jump, as a pointer crossing the strip draws a frame: the first
-      // frame after a still second reads the figures, so the landing comes within their tick.
-      const f0 = render.frames;
-      render.request();
-      while (render.frames === f0) await sleep(2);
-      const read = performance.now();
-      let landing: { frames: number; at: number } | null = null;
-      const off = store.subscribe((next, prev) => {
-        const c = next.curr;
-        if (landing === null && c !== null && c !== prev.curr && !c.stats.preview && c.stats.ticksStepped === 0) landing = { frames: render.frames, at: performance.now() };
-      });
-      (document.activeElement as HTMLElement).click();
-      // Each animation frame from the landing's first drawn frame: the track labels shown, by key.
-      const samples: [number, string][][] = [];
-      await new Promise<void>((resolve) => {
-        const step = () => {
-          if (landing !== null && render.frames > landing.frames) {
-            samples.push(
-              [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
-                .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
-                .map((el): [number, string] => [Number(el.dataset.key), el.querySelector('.l1')?.firstChild?.textContent ?? '']),
-            );
+  const confirmedMark = strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true });
+  await confirmedMark.focus();
+  /**
+   * The jump back from T+09:40, the scene still: its first frame, asked with the click, reads the figures (the first frame after
+   * a still second is a figure tick), and every animation frame from the landing's first drawn frame on gives the track
+   * labels shown, by key. `gap` is the time from that first frame to the landing's, each read in the frame that drew it (a
+   * callback asked after the canvas asked its own runs after it in the same frame); `before`, whether that first frame came
+   * before the landing reached the store, so the landing's own frame is not it.
+   */
+  const jumpBack = () =>
+    page.evaluate(
+      async ({ start, span, ms }) => {
+        const store = window.__skeinStore;
+        const render = window.__skeinRender;
+        const frameAt = (drawn: () => boolean) =>
+          new Promise<number>((resolve) => {
+            const step = (ts: number) => (drawn() ? resolve(ts) : requestAnimationFrame(step));
+            requestAnimationFrame(step);
+          });
+        let landing: { frames: number; at: number; drawnAt: Promise<number> } | null = null;
+        const off = store.subscribe((next, prev) => {
+          const c = next.curr;
+          if (landing === null && c !== null && c !== prev.curr && !c.stats.preview && c.stats.ticksStepped === 0) {
+            const frames = render.frames;
+            landing = { frames, at: performance.now(), drawnAt: frameAt(() => render.frames > frames) };
           }
-          if (landing === null || performance.now() - landing.at < ms) requestAnimationFrame(step);
-          else resolve();
-        };
-        requestAnimationFrame(step);
-      });
-      off();
-      return { gap: landing!.at - read, samples };
-    },
-    { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000 },
-  );
+        });
+        const f0 = render.frames;
+        (document.activeElement as HTMLElement).click();
+        render.request();
+        const read = await frameAt(() => render.frames > f0);
+        const samples: [number, string][][] = [];
+        await new Promise<void>((resolve) => {
+          const step = () => {
+            if (landing !== null && render.frames > landing.frames) {
+              samples.push(
+                [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+                  .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+                  .map((el): [number, string] => [Number(el.dataset.key), el.querySelector('.l1')?.firstChild?.textContent ?? '']),
+              );
+            }
+            if (landing === null || performance.now() - landing.at < ms) requestAnimationFrame(step);
+            else resolve();
+          };
+          requestAnimationFrame(step);
+        });
+        off();
+        const l = landing as unknown as { frames: number; drawnAt: Promise<number> };
+        return { gap: (await l.drawnAt) - read, before: l.frames > f0, samples };
+      },
+      { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000 },
+    );
+  // The premise (Task 12e+12f review m6): the landing's first frame is no figure tick, which would make every text again
+  // whatever the landing renames: it comes after the jump's first frame and within FIGURE_MS of it. A jump that misses it is
+  // made again from T+09:40, the scene still, three times at most; one that never meets it fails here, never passing for
+  // nothing.
+  const gapsSeen: number[] = [];
+  let back = await jumpBack();
+  gapsSeen.push(Math.round(back.gap));
+  while (!(back.before && back.gap < FIGURE_MS) && gapsSeen.length < 3) {
+    await page.evaluate(() => window.__skeinStore.getState().seek(5800));
+    await page.waitForFunction(() => window.__skeinStore.getState().landed === 5800, null, poll);
+    await framesSettled(page);
+    await confirmedMark.focus();
+    back = await jumpBack();
+    gapsSeen.push(Math.round(back.gap));
+  }
+  test.info().annotations.push({ type: 'timing', description: `the landing's first frame came ${gapsSeen.join(', ')} ms after the jump's first frame (FIGURE_MS ${FIGURE_MS})` });
+  expect(back.before && back.gap < FIGURE_MS, `premise: the landing drawn after the jump's first frame and within FIGURE_MS of it; ${gapsSeen.length} jumps, ${gapsSeen.join(', ')} ms`).toBe(true);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(5690);
   // The Tracks list at the landed tick: each track's name by its identity.
   await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
@@ -2670,8 +2702,6 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   expect(misnamed).toEqual([]);
   expect(back.samples.length, 'frames read from the landing on').toBeGreaterThan(0);
   expect(back.samples.some((labels) => labels.some(([key]) => key === renumbered)), "T015's label read on them").toBe(true);
-  // A runner whose landing came a whole figures' tick after the labels' read would make every text again on its own; noted.
-  test.info().annotations.push({ type: 'timing', description: `the landing came ${Math.round(back.gap)} ms after the labels' read on the later tick (FIGURE_MS ${FIGURE_MS})` });
 });
 
 test('seeking lands exactly on the requested tick and past the end clamps', async ({ page }) => {
@@ -4914,8 +4944,9 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   // three runs on one worker, so 33.8 s × 5.5 × 1.6 = 297 s. With the View-as window sampled until its answer lands (Task
   // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s. With a
   // drag's landings and figure changes timed (Task 12f): 37.9, 37.8 and 37.7 s over three runs on one worker, so 37.9 s ×
-  // 5.5 × 1.6 = 334 s.
-  test.setTimeout(onCi(ciTimeout(37_900)));
+  // 5.5 × 1.6 = 334 s. With a paused seek and a drag under View as (Task 12e+12f fix round): 46.0, 47.1, 46.3 and 46.5 s over
+  // four runs on one worker, so 47.1 s × 5.5 × 1.6 = 414 s.
+  test.setTimeout(onCi(ciTimeout(47_100)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -4973,11 +5004,13 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
   await expect(page.locator('.list-slot[data-panel="areas"] .list-row').first()).toBeVisible();
   await framesSettled(page);
-  type Act = { kind: 'play' } | { kind: 'seek'; tick: number } | { kind: 'view' } | { kind: 'send'; input: WatchInput };
+  type Act = { kind: 'play' } | { kind: 'seek'; tick: number; answer?: true } | { kind: 'view' } | { kind: 'send'; input: WatchInput };
   /**
    * Each animation frame for `ms` from `act`: the area labels shown (name, status, figure: '' for none yet) and the Areas list's
    * rows, and whether the canvas has drawn since `act`. A switch to View as is sampled on until a figure of 1 or more shows
-   * (the viewed drone inside an area), 20 s at most, so its answer lands within the window on any runner (Task 12e).
+   * (the viewed drone inside an area), 20 s at most, so its answer lands within the window on any runner (Task 12e); a seek
+   * under View as (`answer`), for `ms` from the frame the viewed drone's answer for its tick is in the store, 20 s at most
+   * before it (Task 12e+12f review I1).
    */
   const sampled = (ms: number, act: Act) =>
     page.evaluate(
@@ -4993,6 +5026,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
           else if (act.kind === 'view') s.setLens('view');
           else void s.sendInput(act.input);
           const t0 = performance.now();
+          let answeredAt = -1;
           const step = () => {
             const labels = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
               .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
@@ -5008,8 +5042,10 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
             const st = window.__skeinStore.getState();
             out.push({ tick: st.curr?.tick ?? -1, lens: `${st.lens}:${st.selection?.id ?? ''}`, drawn: window.__skeinRender.frames > f0, labels, rows });
             const elapsed = performance.now() - t0;
+            if (act.kind === 'seek' && act.answer && answeredAt < 0 && st.landed === act.tick && st.viewResult?.view.tick === act.tick) answeredAt = elapsed;
             const waiting = act.kind === 'view' && !labels.some(([, , figure]) => /^[1-9]/.test(figure)) && elapsed < 20_000;
-            if (elapsed < ms || waiting) requestAnimationFrame(step);
+            const more = act.kind === 'seek' && act.answer ? (answeredAt < 0 ? elapsed < 20_000 : elapsed - answeredAt < ms) : elapsed < ms || waiting;
+            if (more) requestAnimationFrame(step);
             else resolve(out);
           };
           requestAnimationFrame(step);
@@ -5041,86 +5077,151 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   const seek = judged(await sampled(1500, { kind: 'seek', tick: 300 }));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   // A drag of the timeline lands its seeks (Task 12e measured 119 of 120), yet the area figures change at most once a second
-  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet second after their last reading. Paused, seeks
-  // 30 s apart from T+01:00, each sent once the one before has landed, for 3 s; each change of an area label's figure timed
-  // as it is written (a mutation of the labels), never by a sampled frame, whose lag on a slow runner can be a frame.
-  const drag = await page.evaluate(
-    ({ start, span, ms }) =>
-      new Promise<{ landed: number[]; changes: number[] }>((resolve) => {
-        const figures = () => {
-          const out = new Map<string, string>();
-          for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
-            if (Number(el.dataset.key) < start || Number(el.dataset.key) >= start + span) continue;
-            const m = /^(.+) · (?:P1|P2|pending)(?: · (\d+))?$/.exec(el.querySelector('.l1')?.firstChild?.textContent ?? '');
-            if (m) out.set(m[1], m[2] ?? '');
-          }
-          return out;
-        };
-        const t0 = performance.now();
-        const [landed, changes] = [[] as number[], [] as number[]];
-        let last = figures();
-        const observer = new MutationObserver(() => {
-          const now = figures();
-          if ([...now].some(([name, figure]) => last.has(name) && last.get(name) !== figure)) changes.push(performance.now() - t0);
-          last = now;
-        });
-        observer.observe(document.querySelector('[data-testid="labels"]')!, { subtree: true, childList: true, characterData: true });
-        void (async () => {
-          for (let t = 600; performance.now() - t0 < ms; t += 300) {
+  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet second after their last reading. Paused, from tick
+  // `from`, seeks sent each once the one before has landed, for `ms`; each change of an area label's figure timed as it is
+  // written (a mutation of the labels), never by a sampled frame, whose lag on a slow runner can be a frame. On (`on`): 30 s
+  // apart. Back and forth (`flip`, under View as D3; Task 12e+12f review I1), where each seek frame drops the viewed drone's
+  // answer, so the figures are read only once one stands at a figure tick: two landings on the other side of Highway corridor
+  // from the one its label counts (T+00:30 and T+00:40, where D3 is inside it; T+01:10 and T+01:20, where it is outside), then,
+  // unless a figure changed since the pair began, a hold until one does, 1.5 s at most, so each pass has a figure to read;
+  // past `ms` it goes on until three figures have changed, three times `ms` at most.
+  const dragged = (mode: 'on' | 'flip', from: number, ms: number) =>
+    page.evaluate(
+      ({ start, span, mode, from, ms }) =>
+        new Promise<{ landed: number[]; changes: number[] }>((resolve) => {
+          const figures = () => {
+            const out = new Map<string, string>();
+            for (const el of document.querySelectorAll<HTMLElement>('.label:not([hidden])')) {
+              if (Number(el.dataset.key) < start || Number(el.dataset.key) >= start + span) continue;
+              const m = /^(.+) · (?:P1|P2|pending)(?: · (\d+))?$/.exec(el.querySelector('.l1')?.firstChild?.textContent ?? '');
+              if (m) out.set(m[1], m[2] ?? '');
+            }
+            return out;
+          };
+          const t0 = performance.now();
+          const [landed, changes] = [[] as number[], [] as number[]];
+          let last = figures();
+          const observer = new MutationObserver(() => {
+            const now = figures();
+            if ([...now].some(([name, figure]) => last.has(name) && last.get(name) !== figure)) changes.push(performance.now() - t0);
+            last = now;
+          });
+          observer.observe(document.querySelector('[data-testid="labels"]')!, { subtree: true, childList: true, characterData: true });
+          const sleep = (n: number) => new Promise((r) => setTimeout(r, n));
+          const land = async (t: number) => {
             void window.__skeinStore.getState().seek(t);
-            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < ms + 20_000) await new Promise((r) => setTimeout(r, 4));
+            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < ms + 20_000) await sleep(4);
             landed.push(performance.now() - t0);
-          }
-          observer.disconnect();
-          resolve({ landed, changes });
-        })();
-      }),
-    { start: KEY.area, span: KEY_SPAN, ms: 3000 },
-  );
+          };
+          void (async () => {
+            if (mode === 'on') for (let t = from + 300; performance.now() - t0 < ms; t += 300) await land(t);
+            else {
+              for (let t = from; (performance.now() - t0 < ms || changes.length < 3) && performance.now() - t0 < 3 * ms; ) {
+                // The side its label does not count it on (the side of `t` while it shows none yet), never `t` first.
+                const inside = figures().get('Highway corridor');
+                const side = inside === '1' || (inside !== '0' && t >= 700) ? [700, 800] : [300, 400];
+                const seen = changes.length;
+                for (const s of side[0] === t ? [side[1], side[0]] : side) await land((t = s));
+                const held = performance.now();
+                while (changes.length === seen && performance.now() - held < 1500) await sleep(4);
+              }
+            }
+            observer.disconnect();
+            resolve({ landed, changes });
+          })();
+        }),
+      { start: KEY.area, span: KEY_SPAN, mode, from, ms },
+    );
   const gaps = (at: number[]) => at.slice(1).map((t, k) => Math.round(t - at[k]));
-  console.log(`a drag's landings and area figure changes, ms: ${JSON.stringify({ landed: drag.landed.map(Math.round), changes: drag.changes.map(Math.round) })}`);
-  // The premise: landings closer than a second apart, and figures that change during the drag.
-  expect(Math.min(...gaps(drag.landed)), `gaps between landings: ${gaps(drag.landed)}`).toBeLessThan(FIGURE_MS);
-  expect(drag.changes.length, 'area figure changes while dragging').toBeGreaterThanOrEqual(2);
-  expect(Math.min(...gaps(drag.changes)), `gaps between area figure changes: ${gaps(drag.changes)}`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+  /** A drag's premise, landings closer than a second apart and figures that change during it; and its rule. */
+  const paced = (name: string, d: Awaited<ReturnType<typeof dragged>>) => {
+    console.log(`${name}: a drag's landings and area figure changes, ms: ${JSON.stringify({ landed: d.landed.map(Math.round), changes: d.changes.map(Math.round) })}`);
+    expect(Math.min(...gaps(d.landed)), `${name}: gaps between landings: ${gaps(d.landed)}`).toBeLessThan(FIGURE_MS);
+    expect(d.changes.length, `${name}: area figure changes while dragging`).toBeGreaterThanOrEqual(2);
+    expect(Math.min(...gaps(d.changes)), `${name}: gaps between area figure changes: ${gaps(d.changes)}`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+  };
+  paced('picture', await dragged('on', 300, 3000));
   await page.evaluate(() => window.__skeinStore.getState().seek(300));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
   await framesSettled(page);
   const viewed = await sampled(1500, { kind: 'view' });
   const view = judged(viewed);
+  /** Each label's figures in the order shown, on the frames drawn since the act. */
+  const runsOf = (samples: Awaited<ReturnType<typeof sampled>>) => {
+    const runs = new Map<string, string[]>();
+    for (const { drawn, labels } of samples) {
+      if (!drawn) continue;
+      for (const [name, , figure] of labels) {
+        const run = runs.get(name) ?? [];
+        if (run[run.length - 1] !== figure) run.push(figure);
+        runs.set(name, run);
+      }
+    }
+    return runs;
+  };
   // Under View as, paused, each area's figure shows once (Task 12e; the third cold visitor saw Highway corridor's go 0 → 1):
   // none yet until the display frame holds the viewed drone's answer, then the one figure it gives, never a 0 it does not hold
-  // first. Read on the frames drawn since the switch, each label's figures in the order shown.
-  const runs = new Map<string, string[]>();
-  for (const { drawn, labels } of viewed) {
-    if (!drawn) continue;
-    for (const [name, , figure] of labels) {
-      const run = runs.get(name) ?? [];
-      if (run[run.length - 1] !== figure) run.push(figure);
-      runs.set(name, run);
-    }
-  }
+  // first.
+  const runs = runsOf(viewed);
   const shifted = [...runs].filter(([, run]) => run.filter((x) => x !== '').length > 1 || (run.length > 1 && run[0] !== '')).map(([name, run]) => `${name}: ${run.join(' → ')}`);
+  // A paused seek under View as (Task 12e+12f review I1: Highway corridor's label went `· 1`, none yet, `· 1` within half a
+  // second, its row with it): the landing drops the viewed drone's answer, yet each label keeps the figure last read, never
+  // none yet nor a 0, and changes once at most, label and row together, from the seek until FIGURE_MS after the answer for
+  // the tick landed is in the store.
+  await framesSettled(page);
+  const viewSought = await sampled(FIGURE_MS + 300, { kind: 'seek', tick: 400, answer: true });
+  const viewSeek = judged(viewSought);
+  const seekRuns = runsOf(viewSought);
+  const blinked = [...seekRuns].filter(([, run]) => run.includes('') || run.length > 2).map(([name, run]) => `${name}: ${run.join(' → ')}`);
+  // A drag under View as, D3 viewed (a switch, whose figures show once its answer is read), back and forth across Highway
+  // corridor: its landings drop the answer each time, yet the figures change at most once a second. It starts once D3's own
+  // answer is in the store and a frame drawn since the switch has its corridor label read it: D1, viewed before, stands
+  // inside the corridor too, and a frame held back can leave D1's label standing beside D3's answer.
+  const switched = await page.evaluate(() => {
+    const s = window.__skeinStore.getState();
+    s.select({ kind: 'drone', id: 3 });
+    s.setLens('view');
+    return window.__skeinRender.frames;
+  });
+  const corridor = () =>
+    page.evaluate(
+      ({ start, span, switched }) => {
+        const viewed = (window.__skeinStore.getState().viewResult as { view: { id: number } } | null)?.view.id ?? null;
+        const label = [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+          .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+          .map((el) => el.querySelector('.l1')?.firstChild?.textContent ?? '')
+          .find((t) => t.startsWith('Highway corridor · '));
+        return `D${viewed}: ${label ?? 'none'}${window.__skeinRender.frames > switched ? '' : ', no frame drawn since the switch'}`;
+      },
+      { start: KEY.area, span: KEY_SPAN, switched },
+    );
+  await expect.poll(corridor, { timeout: 20_000 }).toBe('D3: Highway corridor · P2 · 1');
+  paced('under View as D3', await dragged('flip', 400, 3000));
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     s.select(null);
     s.setLens('picture');
+    void s.seek(300);
   });
+  await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   await framesSettled(page);
   const wash = watchAreaInput('South wash', [{ e: 7000, n: 600 }, { e: 7800, n: 600 }, { e: 7800, n: 1400 }, { e: 7000, n: 1400 }], 1) as WatchInput;
   const sent = await sampled(1500, { kind: 'send', input: wash });
   const send = judged(sent);
-  console.log(`one figure, one clock: ${JSON.stringify({ playing, seek, view, send })}`);
+  console.log(`one figure, one clock: ${JSON.stringify({ playing, seek, view, viewSeek, send, seekRuns: Object.fromEntries(seekRuns) })}`);
   // Never apart, and each window non-vacuous: labels compared; playing, a figure that changed; under View as, its rows; sent,
   // the pending area's label beside its pending row.
-  expect([playing.differ, seek.differ, view.differ, send.differ]).toEqual([[], [], [], []]);
-  expect([playing.compared, seek.compared, view.compared, send.compared].every((n) => n > 0)).toBe(true);
+  expect([playing.differ, seek.differ, view.differ, viewSeek.differ, send.differ]).toEqual([[], [], [], [], []]);
+  expect([playing.compared, seek.compared, view.compared, viewSeek.compared, send.compared].every((n) => n > 0)).toBe(true);
   expect(Object.values(playing.figures).some((v) => v.length > 1), 'a figure changed while playing').toBe(true);
   expect(sent.some((f) => f.labels.some(([name, status]) => name === 'South wash' && status === 'pending') && f.rows.some(([name, status]) => name === 'South wash' && status === 'pending'))).toBe(true);
   // Under View as each figure showed once, and the window is not vacuous: D1 stands inside an area there, counted 1.
   expect(shifted).toEqual([]);
   expect([...runs.values()].some((run) => run.includes('1')), 'the viewed drone counted inside its area').toBe(true);
+  // The seek under View as: no label blinked, and D1 still counted inside its area on the frames read.
+  expect(blinked).toEqual([]);
+  expect([...seekRuns.values()].some((run) => run.includes('1')), 'the viewed drone counted inside its area after the seek').toBe(true);
 });
 
 test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
@@ -6979,7 +7080,9 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // round, three more on a loaded machine (58–100 % CPU, another worktree's suites running): 169.8, 147.1 and 143.7 s, so
   // 169.8 s × 5.5 × 1.6 = 1,495 s. M1.5d Task 12f adds Space and Enter on a row, Space in the search and two switches to
   // View as sampled to their rows (about 2 s): 2.3, 2.2 and 2.2 min over three runs on one worker, within the budget, which
-  // stands.
+  // stands. The Task 12e+12f fix round adds Ctrl+Space, a held Space and a keyup on a row, its description, and four seeks
+  // under View as, each from a still scene (about 13 s): 150.5, 151.0 and 150.2 s over three runs on one worker, within the
+  // budget, which stands.
   test.setTimeout(onCi(ciTimeout(169_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -7255,6 +7358,40 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   expect(await page.evaluate(() => window.__skeinStore.getState().selection), 'Space on the row selects nothing').toBeNull();
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', 'none');
   await expect(spaceRow).toBeFocused();
+  // Its age says what it measures to the keyboard and a screen reader too, as the row's description (Task 12e+12f review m7).
+  await expect(spaceRow).toHaveAccessibleDescription(TRACK_AGE_TITLE);
+  // Ctrl+Space presses nothing either: nothing selected, nothing played (m2: Chromium pressed the row, which selected itself).
+  await page.keyboard.press('Control+ ');
+  expect(await page.evaluate(() => [window.__skeinStore.getState().selection, window.__skeinStore.getState().playing]), 'Ctrl+Space on the row').toEqual([null, false]);
+  // A held Space toggles once (m3: each auto-repeat toggled it): pressed, five repeats, released, then one press to pause.
+  await page.evaluate(() => {
+    const w = window as unknown as { __toggles: number; __togglesOff: () => void };
+    let was = window.__skeinStore.getState().playing;
+    w.__toggles = 0;
+    w.__togglesOff = window.__skeinStore.subscribe(() => {
+      const now = window.__skeinStore.getState().playing;
+      if (now !== was) w.__toggles++;
+      was = now;
+    });
+  });
+  await page.keyboard.down(' ');
+  for (let i = 0; i < 5; i++) await page.keyboard.down(' ');
+  await page.keyboard.up(' ');
+  await expect.poll(playingNow, poll).toBe(true);
+  await page.keyboard.press(' ');
+  await expect.poll(playingNow, poll).toBe(false);
+  const toggles = await page.evaluate(() => {
+    const w = window as unknown as { __toggles: number; __togglesOff: () => void };
+    w.__togglesOff();
+    return w.__toggles;
+  });
+  expect(toggles, 'play toggled by a held Space, then by one press').toBe(2);
+  expect(await page.evaluate(() => window.__skeinStore.getState().selection), 'Space held on the row selects nothing').toBeNull();
+  await expect(spaceRow).toBeFocused();
+  // The keyup guard (m1): Space's keyup on a row has its default prevented, so an engine that presses a button from the keyup
+  // alone presses nothing. Chromium presses none once the keydown is prevented, so here only the guard itself shows: a Space
+  // keyup dispatched to the row is cancelled.
+  expect(await spaceRow.evaluate((el) => !el.dispatchEvent(new KeyboardEvent('keyup', { key: ' ', bubbles: true, cancelable: true }))), "Space's keyup on the row, cancelled").toBe(true);
   await page.keyboard.press('Enter');
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${own.origin}.${own.seq}`, poll);
   expect(await playingNow()).toBe(false);
@@ -7345,16 +7482,25 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   // The switch to View as (`3`), sampled on each animation frame until the list shows a row with the drone's answer in the
   // store, 20 s at most (Task 12f): the list reads its rows from the first frame that holds the answer, a frame or two after
   // it lands, never from a frame drawn before it (Task 12e saw `Known to D39` stand empty, a read of none yet, until the next
-  // 1 Hz read). Until then it shows no count and no row. The Drones list here; the Tracks list's switch below.
+  // 1 Hz read). Until then it shows no count and no row, nor the operator picture's (Task 12e+12f review m4: with the pending
+  // state taken out, the Drones list showed the station's 50 under View as, the Tracks list its 11 by station number). The
+  // Drones list here; the Tracks list's switch below.
+  type ViewSample = { answered: boolean; count: string; rows: number; numbered: number };
   const toView = () =>
     page.evaluate(
       () =>
-        new Promise<{ answered: boolean; count: string; rows: number }[]>((resolve) => {
-          const out: { answered: boolean; count: string; rows: number }[] = [];
+        new Promise<ViewSample[]>((resolve) => {
+          const out: ViewSample[] = [];
           window.__skeinStore.getState().setLens('view');
           const t0 = performance.now();
           const step = () => {
-            const s = { answered: window.__skeinStore.getState().viewResult !== null, count: document.querySelector('[data-testid="list-count"]')?.textContent ?? '', rows: document.querySelectorAll('[data-testid="list-slot"] .list-row').length };
+            const names = [...document.querySelectorAll('[data-testid="list-slot"] .list-row .name')].map((el) => el.textContent ?? '');
+            const s = {
+              answered: window.__skeinStore.getState().viewResult !== null,
+              count: document.querySelector('[data-testid="list-count"]')?.textContent ?? '',
+              rows: document.querySelectorAll('[data-testid="list-slot"] .list-row').length,
+              numbered: names.filter((n) => /^T\d{3}/.test(n)).length,
+            };
             out.push(s);
             if ((s.answered && s.rows > 0) || performance.now() - t0 > 20_000) resolve(out);
             else requestAnimationFrame(step);
@@ -7362,10 +7508,17 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
           requestAnimationFrame(step);
         }),
     );
-  const viewRead = (samples: Awaited<ReturnType<typeof toView>>) => {
+  const viewRead = (samples: ViewSample[]) => {
     const answered = samples.findIndex((s) => s.answered);
     const shown = samples.findIndex((s) => s.answered && s.rows > 0);
-    return { frames: samples.length, answerToRows: answered < 0 || shown < 0 ? null : shown - answered, read: [...new Set(samples.map((s) => `${s.count}|${s.rows}`))] };
+    return {
+      frames: samples.length,
+      answerToRows: answered < 0 || shown < 0 ? null : shown - answered,
+      read: [...new Set(samples.map((s) => `${s.count}|${s.rows}`))],
+      early: [...new Set(samples.filter((s) => !s.answered).map((s) => `${s.count}|${s.rows}`))].filter((r) => r !== '|0'),
+      most: Math.max(...samples.map((s) => s.rows)),
+      numbered: Math.max(...samples.map((s) => s.numbered)),
+    };
   };
   const dronesView = viewRead(await toView());
   await expect.poll(() => slot.locator('button.list-row').count(), poll).toBe(1);
@@ -7376,14 +7529,61 @@ test("lists and instruments: F centres or fits, zoom steps by 2, a hand stops a 
   await expect(slot.locator('.list-group h3').first()).not.toHaveText(/^Known to/, poll);
   const tracksView = viewRead(await toView());
   console.log(`the lists under View as, from the switch: ${JSON.stringify({ drones: dronesView, tracks: tracksView })}`);
-  // No empty read (a count of 0, or a count with no row), and the rows within a few frames of the answer, as a landing's.
+  // No empty read (a count of 0, or a count with no row), nothing at all before the answer, and the rows within a few frames of
+  // the answer, as a landing's; the Drones list never more than the viewed drone's row, the Tracks list no station number.
   for (const [list, v] of [['Drones', dronesView], ['Tracks', tracksView]] as const) {
     expect(v.read.filter((r) => r !== '|0' && !/^[1-9]\d*\|[1-9]/.test(r)), `${list}: what the list showed before its rows`).toEqual([]);
+    expect(v.early, `${list}: what the list showed before the answer`).toEqual([]);
     expect(v.answerToRows !== null && v.answerToRows < 8, `${list}: frames from the answer to the rows, ${v.answerToRows}`).toBe(true);
   }
+  expect([dronesView.most, tracksView.numbered], 'the Drones list: rows at most; the Tracks list: rows named by a station number').toEqual([1, 0]);
   await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   for (const name of await slot.locator('.list-row .name').allTextContents()) expect(name).toMatch(/^(D\d+|GS)·#\d+$/);
   expect(await overflow()).toBe(0);
+  // A seek under View as, the Tracks list open (Task 12e+12f review m4): the landing drops the drone's answer with the old tick,
+  // and the rows of the tick landed read within a few frames of the answer for it, as at a switch, never at the list's next
+  // 1 Hz read (with the landing read on the first frame that shows the tick, before the answer, the review saw 4 to 10 frames
+  // and this test up to 12). To T+01:00 and back, twice, each from a still scene, read on every animation frame from the seek,
+  // 20 s at most; each seek sent `offset` ms after the scene settled, so the four fall at four places in that 1 Hz read's
+  // second (one that falls just after the answer cannot tell the two apart).
+  const viewLanding = (to: number, offset: number) =>
+    page.evaluate(
+      ({ to, offset }) =>
+        new Promise<{ answerToRows: number | null; before: string; after: string }>((resolve) => {
+          const keys = () => [...document.querySelectorAll('[data-testid="list-slot"] .list-row')].map((el) => el.getAttribute('data-key')).join(' ');
+          const before = keys();
+          let [frames, answered, changed, t0] = [0, -1, -1, 0];
+          const step = () => {
+            frames++;
+            const s = window.__skeinStore.getState();
+            if (answered < 0 && s.landed === to && s.viewResult?.view.tick === to) answered = frames;
+            if (changed < 0 && keys() !== before) changed = frames;
+            if ((answered >= 0 && changed >= 0) || performance.now() - t0 > 20_000) resolve({ answerToRows: answered < 0 || changed < 0 ? null : changed - answered, before, after: keys() });
+            else requestAnimationFrame(step);
+          };
+          setTimeout(() => {
+            t0 = performance.now();
+            void window.__skeinStore.getState().seek(to);
+            requestAnimationFrame(step);
+          }, offset);
+        }),
+      { to, offset },
+    );
+  const landings: { to: number; answerToRows: number | null; moved: boolean }[] = [];
+  for (const [to, offset] of [
+    [600, 0],
+    [3100, 400],
+    [600, 200],
+    [3100, 600],
+  ]) {
+    await framesSettled(page);
+    const r = await viewLanding(to, offset);
+    landings.push({ to, answerToRows: r.answerToRows, moved: r.before !== r.after });
+  }
+  console.log(`seeks under View as, frames from the answer to the rows: ${JSON.stringify(landings)}`);
+  expect(landings.every((l) => l.moved), 'premise: the rows differ between T+01:00 and T+05:10').toBe(true);
+  expect(landings.filter((l) => l.answerToRows === null || l.answerToRows < 0 || l.answerToRows >= 5), 'frames from the answer to the rows, under 5').toEqual([]);
+  await expect(slot.locator('.list-group h3').first()).toHaveText(/^Known to D\d+ \d+$/, poll);
   // The drone card names its track as the drone knows it, never by a station number (M16).
   await expect(page.getByTestId('summary')).toHaveText(/^Holding (D\d+|GS)·#\d+ since/, poll);
   // A track of its own opens the drone's own record of it, whose action returns to the operator picture, where an order is
