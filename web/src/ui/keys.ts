@@ -3,7 +3,7 @@ import { flyTo } from '../scene/CameraRig';
 import { useStore } from '../state/store';
 import { cardInSlot } from './layout';
 import { isListPanel } from './lists';
-import { stepEvent, stepRate } from './Timeline';
+import { stepEvent, stepRate, togglePlay } from './Timeline';
 import { togglePanel } from './ToolRail';
 import { toggleHighPriority } from './TrackPanel';
 
@@ -38,7 +38,7 @@ export function shortcuts(): Shortcut[] {
     { key: '1', label: 'Operator picture', run: () => s.setLens('picture') },
     { key: '2', label: 'Truth', run: () => s.setLens('truth') },
     { key: '3', label: 'View as the selected drone', run: () => s.setLens('view') },
-    { key: ' ', label: 'Play or pause', run: () => (s.playing ? s.pause() : s.play()) },
+    { key: ' ', label: 'Play or pause', run: () => togglePlay() },
     { key: '[', label: 'Previous event', run: () => stepEvent(-1) },
     { key: ']', label: 'Next event', run: () => stepEvent(1) },
     { key: ',', label: 'Slower', run: () => stepRate(-1) },

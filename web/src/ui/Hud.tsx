@@ -1,6 +1,6 @@
 import { type CSSProperties, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FLEET_SEARCH_ALPHA, premixed } from '../scene/palette';
-import { useStore } from '../state/store';
+import { runEnded, useStore } from '../state/store';
 import { useClockTick, useTimeState } from './clock';
 import { dtg, dtgTitle } from './dtg';
 import { formatClock } from './format';
@@ -302,6 +302,9 @@ export function Hud() {
   const session = useStore((s) => s.session);
   const lens = useStore((s) => s.lens);
   const playing = useStore((s) => s.playing);
+  // At the run's last tick nothing plays, though the rate is kept for a seek back: the rate chip shows it, as the play control
+  // does (Task 12d B3).
+  const ended = useStore(runEnded);
   const rate = useStore((s) => s.rate);
   // The session's UTC start: the DTG beside the clock is the clock's own tick from it (ruling 5, C11), never a second clock.
   const epochMs = useStore((s) => s.epochMs);
@@ -376,8 +379,8 @@ export function Hud() {
         <span className="dtg mono" data-testid="dtg" title={dtgTitle(epochMs, tick, session.tickHz, epochIgnored)}>
           {dtg(epochMs, tick, session.tickHz, compact)}
         </span>
-        <span className="rate-chip" title={playing ? 'Playing' : 'Paused'}>
-          {playing ? <PlayIcon /> : <PauseIcon />}
+        <span className="rate-chip" data-testid="rate-chip" title={ended ? 'The run is complete: nothing plays' : playing ? 'Playing' : 'Paused'}>
+          {playing && !ended ? <PlayIcon /> : <PauseIcon />}
           {rate / session.tickHz}×
         </span>
         <TimeChip />

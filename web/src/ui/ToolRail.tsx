@@ -6,6 +6,7 @@ import { cardInSlot, useCompact } from './layout';
 import { moveFocusIn, railButtonOf } from './ListPanel';
 import type { ListPanel, SlotPanel } from './lists';
 import { useOrders } from './OrdersPanel';
+import { RUN_ENDED_TITLE } from './refusal';
 
 /** The list slot's lists on the rail, top down (design §3.1). */
 const PANELS: ListPanel[] = ['tracks', 'drones', 'areas'];
@@ -106,7 +107,7 @@ export function ToolRail() {
         aria-pressed={drawing}
         aria-disabled={(ended && !drawing) || undefined}
         onClick={() => setDrawing(!drawing)}
-        title={ended && !drawing ? 'The run has ended: nothing more can be applied' : 'Draw a priority watch area (W)'}
+        title={ended && !drawing ? RUN_ENDED_TITLE : 'Draw a priority watch area (W)'}
       >
         <DrawIcon size={20} />
       </button>

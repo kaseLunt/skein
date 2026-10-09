@@ -726,7 +726,7 @@ describe('the track card shows only what the lens knows (design §5; Task 2 revi
     for (const lens of ['picture', 'truth'] as const) {
       const c = card(lens);
       expect([c.source, c.name]).toEqual(['station', 'T777']);
-      expect(c.summary).toMatch(/^Held by D3 since T\+00:09, 1 of its 123456\.75 slots\. /);
+      expect(c.summary).toMatch(/^Held since T\+00:09, now by D3, 1 of its 123456\.75 slots\. /);
       expect(c.facts.find((f) => f.label === 'Filter')?.value).toBe('NIS 98765.3 at D3 · 95 % bound 5.99');
       expect(c.identity).toEqual([{ tick: 93, text: 'T778 merged in' }]);
     }

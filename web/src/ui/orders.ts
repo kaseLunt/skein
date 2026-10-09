@@ -97,7 +97,10 @@ export function orderOf(orders: readonly OrderRecord[], input: OperatorInput, ti
   return orders.find((o) => appliedAs(o, input, tick))?.id ?? null;
 }
 
-function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: number, hz: number, own: boolean): OrderCard {
+/** What a card still SENT says beside its chip while paused (Task 12d B2): nothing reaches the station until play. */
+export const APPLIES_ON_PLAY = 'applies on play';
+
+function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: number, hz: number, own: boolean, paused: boolean): OrderCard {
   const i = o.input;
   // Applied (`appliedAs`) by the tick shown: after a seek back it waits again.
   const at = o.tick === null ? -1 : events.findIndex((e) => 'OperatorInput' in e.kind && appliedAs(o, e.kind.OperatorInput, e.tick));
@@ -125,18 +128,22 @@ function cardOf(o: OrderRecord, events: SimEvent[], index: NumberIndex, tick: nu
   const target = high !== null ? lensName(own)(high.id, high.number) : (name ?? title);
   const end = high?.end ?? null;
   const state: OrderState = o.refused !== null ? 'refused' : end !== null ? 'ended' : appliedAt !== null ? 'at-station' : 'sent';
-  const past = [state !== 'sent' ? `sent ${formatClock(o.sent, hz)}` : '', state === 'ended' ? `at station ${formatClock(appliedAt!, hz)}` : ''].filter((x) => x !== '').join(' · ');
+  const ahead = o.sent > tick;
+  // Still on its way and paused, it applies when played; an order ahead of the tick shown is not on its way here.
+  const waiting = state === 'sent' && !ahead && paused ? APPLIES_ON_PLAY : '';
+  const past = [state !== 'sent' ? `sent ${formatClock(o.sent, hz)}` : waiting, state === 'ended' ? `at station ${formatClock(appliedAt!, hz)}` : ''].filter((x) => x !== '').join(' · ');
   const detail = o.refused !== null ? refusalText(o.refused, name) : (end?.why ?? high?.merged ?? null);
-  return { id: o.id, title, state, past, detail, ahead: o.sent > tick, go, target };
+  return { id: o.id, title, state, past, detail, ahead, go, target };
 }
 
 /**
  * The Orders panel's cards at `tick`, newest first (design §4.10). Under View as (`own`) every track is named by its
- * identity, never by station number (the Lenses constraint); the cards and their states are the same.
+ * identity, never by station number (the Lenses constraint); the cards and their states are the same. While `paused`, a
+ * card still SENT says it applies on play (`APPLIES_ON_PLAY`) in its muted words beside the chip.
  */
-export function orderCards(orders: readonly OrderRecord[], events: SimEvent[], tick: number, hz: number, own = false): OrderCard[] {
+export function orderCards(orders: readonly OrderRecord[], events: SimEvent[], tick: number, hz: number, own = false, paused = false): OrderCard[] {
   const index = numberIndex(events);
-  return orders.map((o) => cardOf(o, events, index, tick, hz, own)).reverse();
+  return orders.map((o) => cardOf(o, events, index, tick, hz, own, paused)).reverse();
 }
 
 /** The orders in progress (the rail's badge): sent, not yet at the station, and not ahead of the tick shown. */
@@ -154,11 +161,11 @@ const NONE: OrdersView = { cards: [], count: 0 };
 
 /**
  * The orders now: the store's record at the landed tick (notes §3.2, as the alert queue reads it), in the session's clock,
- * named as the lens names tracks (under View as by identity, the Lenses constraint). The operator's in every lens, as the
- * alert queue is. Never a store value: derived state stays out of it.
+ * named as the lens names tracks (under View as by identity, the Lenses constraint), and paused or playing as the store
+ * says. The operator's in every lens, as the alert queue is. Never a store value: derived state stays out of it.
  */
-export function ordersNow(s: Pick<SkeinState, 'orders' | 'events' | 'landed' | 'session' | 'lens'>): OrdersView {
+export function ordersNow(s: Pick<SkeinState, 'orders' | 'events' | 'landed' | 'session' | 'lens' | 'playing'>): OrdersView {
   if (s.orders.length === 0) return NONE;
-  const cards = orderCards(s.orders, s.events, s.landed ?? 0, s.session?.tickHz ?? 10, s.lens === 'view');
+  const cards = orderCards(s.orders, s.events, s.landed ?? 0, s.session?.tickHz ?? 10, s.lens === 'view', !s.playing);
   return { cards, count: inProgress(cards) };
 }

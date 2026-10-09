@@ -2,14 +2,15 @@ import { useLayoutEffect, useMemo, useRef } from 'react';
 import { flyTo } from '../scene/CameraRig';
 import { ellipseInto } from '../scene/ellipse';
 import { LINE_PX } from '../scene/lineWidths';
-import { answersKey, usableInfo } from '../state/queryRule';
+import { answersKey, cardInfo, standsStill } from '../state/queryRule';
 import { type SkeinState, noticeTrackName, refusedAtEnd, runEnded, useStore } from '../state/store';
 import { trackPriorityInput } from '../transport/inputs';
 import { CardActions, CardHead, CardSection, Facts } from './Card';
 import { formatClock } from './format';
 import { CenterOnIcon } from './icons';
-import { pendingForTrack, priorityButton } from './intent';
+import { pendingForTrack, priorityButton, priorityWords } from './intent';
 import { FIGURE_HZ } from './rates';
+import { RUN_ENDED_TITLE } from './refusal';
 import { SymbolGlyph, trackInk } from './SymbolGlyph';
 import { trackCard } from './trackCard';
 import type { HistoryLine } from './trackHistory';
@@ -117,6 +118,9 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   // Live, as a click reads them: whether a priority input for the track is pending, and its HIGH flag.
   const sent = useStore((s) => waitingFor(s, origin, seq));
   const liveHigh = useStore((s) => trackHigh(s.curr, origin, seq) === true);
+  // Paused, a pending order says it applies on play (Task 12d B2); at the run's end the button is off (B3).
+  const playing = useStore((s) => s.playing);
+  const ended = useStore(runEnded);
   const lens = useStore((s) => s.lens);
   const viewDrone = useStore((s) => s.viewDrone);
   const coordFormat = useStore((s) => s.coordFormat);
@@ -137,13 +141,15 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   }, [lens]);
   // The frame, the log, the View-as query and the custodian's query once a second: a frame carrying events, or a later
   // answer from the same custodian, does not re-render the card. The custodian's answer only at the tick it answers for
-  // (`usableInfo`): no stale NIS after a seek. Sampled at once when the HIGH flag changes (the station applied an input), so
+  // (`usableInfo`): no stale NIS after a seek; and paused, only the paused tick's (`cardInfo`), so the NIS asks until it
+  // lands and then holds still, never an earlier tick's figure that then changes (Task 12d B4; `answers` reads it at once).
+  // Sampled at once when the HIGH flag changes (the station applied an input), so
   // the chip and the slot line change with the button (`priorityButton`) before the next paint; and when its answers change
   // (`answers`), a lens switch among them, so no word of the lens before outlives it.
   const sampled = useSampled(
     () => {
       const s = useStore.getState();
-      return { curr: s.curr, events: s.events, viewResult: s.viewResult, info: usableInfo(s.droneInfo, s.curr) };
+      return { curr: s.curr, events: s.events, viewResult: s.viewResult, info: cardInfo(s.droneInfo, s.curr, standsStill(s)) };
     },
     FIGURE_HZ,
     shallowEqual,
@@ -153,7 +159,7 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
   const card = useMemo(() => trackCard({ origin, seq }, { ...sampled, lens, viewDrone, coordFormat, info }, session), [origin, seq, sampled, lens, viewDrone, coordFormat, info, session]);
   const own = card.source === 'own';
   const button = priorityButton({ sent, sampled: { high: own ? liveHigh : card.high }, liveHigh });
-  const action = button === 'pending' ? 'Pending…' : button === 'clear' ? 'Clear high priority' : 'Set high priority';
+  const action = priorityWords(button, playing);
   const glyph = card.glyph && <SymbolGlyph cell={card.glyph.cell} ink={trackInk(card.glyph.age)} size={28} />;
   const chips = card.chips.map((c) => (
     <span key={c.text} className={`chip ${c.tone}`}>
@@ -233,16 +239,17 @@ export function TrackPanel({ origin, seq }: { origin: number; seq: number }) {
           </button>
         ) : (
           // While its order pends it is unavailable, never removed from the focus order: `aria-disabled`, not `disabled`, so
-          // the focus stays on it (R1; E12), and a press returns at once, sending nothing.
+          // the focus stays on it (R1; E12), and a press returns at once, sending nothing. At the run's end it is off as Watch
+          // area is, in the same words (Task 12d B3): a press then goes to the refusal, which says why and sends nothing.
           <button
             type="button"
             className="btn filled"
             data-testid="high-priority"
-            aria-disabled={button === 'pending' || undefined}
+            aria-disabled={button === 'pending' || ended || undefined}
             onClick={() => {
               if (button !== 'pending') toggleHighPriority();
             }}
-            title={PRIORITY_TITLE}
+            title={ended ? RUN_ENDED_TITLE : PRIORITY_TITLE}
           >
             {action}
           </button>

@@ -25,17 +25,17 @@ const reading = {
 };
 
 /** What the reading follows live (`rereads`). */
-type Followed = Pick<SkeinState, 'orders' | 'pending' | 'seeks' | 'lens'>;
+type Followed = Pick<SkeinState, 'orders' | 'pending' | 'seeks' | 'lens' | 'playing'>;
 
 /**
  * Whether a store change asks the orders' reading again at once (`useOrders`): the record changed; an input was sent,
  * scheduled, applied or discarded (`pending`: the frame that applies one clears it as the map's outline turns solid, so the
- * card says AT STATION in the same commit, Task 9 review m-3); a seek landed; or the lens switched. Never a frame alone
- * (`landed`, `curr`, `events`), which would read it at the frame rate while playing: `pending` changes on none (`stillPending`
- * keeps its array when nothing applies). Pure.
+ * card says AT STATION in the same commit, Task 9 review m-3); a seek landed; the lens switched; or play or pause (a card
+ * still SENT applies on play while paused, Task 12d B2). Never a frame alone (`landed`, `curr`, `events`), which would read
+ * it at the frame rate while playing: `pending` changes on none (`stillPending` keeps its array when nothing applies). Pure.
  */
 export function rereads(s: Followed, p: Followed): boolean {
-  return s.orders !== p.orders || s.pending !== p.pending || s.seeks !== p.seeks || s.lens !== p.lens;
+  return s.orders !== p.orders || s.pending !== p.pending || s.seeks !== p.seeks || s.lens !== p.lens || s.playing !== p.playing;
 }
 
 function sampleOrders(): void {

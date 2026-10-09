@@ -10,6 +10,7 @@ import {
   pendingForTrack,
   placeable,
   priorityButton,
+  priorityWords,
   quantised,
   sameInput,
   shownAreas,
@@ -220,6 +221,11 @@ describe('operator intent in the view (spec §7.5)', () => {
         for (const high of [false, true]) offers(priorityButton({ sent, sampled: { high }, liveHigh }), liveHigh, `${sent} ${liveHigh} ${high}`);
       }
     }
+  });
+
+  test("the button's words: a pending order, while paused, says it applies on play, and while playing waits as before; at the run's end the offer stands, the button off (Task 12d B2, B3)", () => {
+    expect([priorityWords('pending', false), priorityWords('pending', true)]).toEqual(['Pending · applies on play', 'Pending…']);
+    expect([priorityWords('set', false), priorityWords('set', true), priorityWords('clear', false), priorityWords('clear', true)]).toEqual(['Set high priority', 'Set high priority', 'Clear high priority', 'Clear high priority']);
   });
 
   test('the latest event at or before a tick: what the stage has reached of the log', () => {

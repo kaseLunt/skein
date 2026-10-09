@@ -1608,7 +1608,8 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   // then plays until each input applies, and reads each order's card at SENT and at AT STATION, and under View as. Frames
   // drawn in software run ~5.5× slower on CI, so 19.2 s × 5.5 × 1.6 = 169 s (it was 244 s from M1.5a's 27.7 s, before
   // the scene's canvas, M1.5c Task 7a, drew its frames faster). M1.5c Task 10's fix round adds the jump to the area's input
-  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s.
+  // and its card: 20.1–22.1 s over three runs, so 22.1 s × 5.5 × 1.6 = 195 s. Task 12d B2's paused words and their fit: 18.8,
+  // 19.2 and 19.6 s over three runs on one worker, within it.
   test.setTimeout(onCi(ciTimeout(22_100)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
@@ -1672,6 +1673,8 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   const newest = page.getByTestId('orders-panel').getByTestId('order-card').first();
   await expect(newest.locator('.order-title')).toHaveText('Watch area · Smoke watch · P1');
   await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  // Paused, nothing applies until play: its card says so beside the chip, in words a screen reader reads after it (Task 12d B2).
+  await expect(newest.locator('.past')).toHaveText('applies on play');
   await expect(page.getByTestId('orders-count')).toHaveText('1');
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // View as a drone (D1): it has not heard of the area, and the operator's pending input is not its
@@ -1721,9 +1724,13 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   expect(track.high).toBe(0);
   const button = page.getByTestId('high-priority');
   await expect(button).toHaveText('Set high priority');
+  const offered = (await button.boundingBox())!;
   await page.keyboard.press('h');
-  await expect(button).toHaveText('Pending…');
+  // Paused, its pending words say it applies on play, heard the same, on the one line the offer took (Task 12d B2).
+  await expect(button).toHaveText('Pending · applies on play');
+  await expect(button).toHaveAccessibleName('Pending · applies on play');
   await expect(button).toBeDisabled();
+  expect(await button.evaluate((el) => ({ cut: el.scrollWidth > el.clientWidth, height: el.getBoundingClientRect().height }))).toEqual({ cut: false, height: offered.height });
   // Its order, the newest card, named by the track's station number: SENT, and in progress.
   const named = `High priority · ${numberName(track.number)}`;
   await expect(newest.locator('.order-title')).toHaveText(named);
@@ -1731,8 +1738,9 @@ test('an operator draws a watch area and sets a track to high priority, each pen
   await expect(page.getByTestId('rail-orders')).toHaveText('1');
   // Paused, it stays pending; the frame's HIGH flag has not moved.
   await page.waitForTimeout(1200);
-  await expect(button).toHaveText('Pending…');
+  await expect(button).toHaveText('Pending · applies on play');
   await expect(newest.getByTestId('order-chip')).toHaveText('SENT');
+  await expect(newest.locator('.past')).toHaveText('applies on play');
   await page.evaluate(() => window.__skeinStore.getState().play());
   await expect(button).toHaveText('Clear high priority');
   await page.evaluate(() => window.__skeinStore.getState().pause());
@@ -4223,7 +4231,8 @@ test('opening or closing the card or the list, or a resize, renders the scene no
 
 test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the head marked, a click back there; RUN COMPLETE at the end (F9)', async ({ page }) => {
   // About 3.5 s here at its slowest of three (Test Ridges seeks fast); frames drawn in software run ~5.5× slower on CI,
-  // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor.
+  // so 3.5 s × 5.5 × 1.6 = 31 s, under the 60 s floor. Task 12d B3 plays its last two seconds and reads the controls at
+  // the end: 1.9, 1.9 and 1.8 s over three runs on one worker, within it.
   test.setTimeout(onCi(Math.max(60_000, Math.ceil(3_500 * 5.5 * 1.6))));
   await page.goto('/?scenario=/test-ridges.json&seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -4280,6 +4289,56 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   await page.evaluate(() => window.__skeinStore.getState().seek(window.__skeinStore.getState().session!.durationTicks));
   await expect(chip).toHaveText('RUN COMPLETE');
   await expect(page.getByRole('button', { name: 'Watch area' })).toBeDisabled();
+  // Played to its end (Task 12d B3): two seconds before it, a track's card open and its high priority control focused.
+  const end = await page.evaluate(() => window.__skeinStore.getState().session!.durationTicks);
+  await page.evaluate((t) => window.__skeinStore.getState().seek(t), end - 20);
+  await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, end - 20, { timeout: 20_000 });
+  const tracks = await page.evaluate(
+    (k) => {
+      const s = window.__skeinStore.getState();
+      const t = s.curr!.tracks;
+      if (t.length >= k.stride) s.select({ kind: 'track', origin: t[k.origin], seq: t[k.seq] });
+      return t.length / k.stride;
+    },
+    { stride: TRACK_STRIDE, origin: TRACK.origin, seq: TRACK.seq },
+  );
+  expect(tracks, 'premise: an operator track two seconds before the end').toBeGreaterThan(0);
+  const priority = page.getByTestId('high-priority');
+  const control = page.locator('.timeline > button').first();
+  await expect(priority).toHaveText(/^(Set|Clear) high priority$/);
+  await expect(priority).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(control).toHaveAccessibleName('Play');
+  await priority.focus();
+  await page.evaluate(() => window.__skeinStore.getState().play());
+  await expect(control).toHaveAccessibleName('Pause');
+  await expect(chip).toHaveText('RUN COMPLETE', { timeout: 20_000 });
+  // The play control shows the run ended: Play, off as an event button with nothing to go to is, and why; a press does
+  // nothing, nor Space.
+  await expect(control).toHaveAccessibleName('Play');
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
+  await expect(control).toHaveAttribute('title', 'The run is complete: seek back to play it again');
+  // The strip's rate chip says so too: nothing plays, though the rate is kept for a seek back.
+  await expect(page.getByTestId('rate-chip')).toHaveAttribute('title', 'The run is complete: nothing plays');
+  // Every control that applies an order is off as Watch area is, in its words, and the focus it held stays (R1).
+  await expect(priority).toBeFocused();
+  await expect(priority).toHaveAttribute('aria-disabled', 'true');
+  await expect(priority).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  await expect(page.getByRole('button', { name: 'Watch area', exact: true })).toHaveAttribute('title', 'The run has ended: nothing more can be applied');
+  // Pressed, it goes to the same refusal and sends nothing; the focus stays.
+  await page.keyboard.press('Enter');
+  await expect(page.getByTestId('toast')).toHaveText('High priority refused: the run has ended, so nothing more can be applied');
+  await expect(priority).toBeFocused();
+  expect(await page.evaluate(() => window.__skeinStore.getState().pending.length)).toBe(0);
+  const playing = () => page.evaluate(() => window.__skeinStore.getState().playing);
+  const was = await playing();
+  // Off, the play control keeps the focus (R1): Enter on it does nothing, nor does Space from the page.
+  await control.focus();
+  await page.keyboard.press('Enter');
+  await expect(control).toBeFocused();
+  await page.locator('body').click({ position: { x: 5, y: 5 } });
+  await page.keyboard.press(' ');
+  expect(await playing()).toBe(was);
+  await expect(control).toHaveAttribute('aria-disabled', 'true');
 });
 
 test("the laptop's strip: below 1500 px the exercise shortens, the DTG shows its day and time in Plex Mono 13 px muted with the full form leading its tooltip, and the message rate moves into the fleet's tooltip, still read out; in S10's order, T+, the DTG, the chip and the bell fit and show at 630 and 768 px tall, the message rate in its place at 1600; at 1500 px in replay, short of custody, everything whole beside the bell; a refused ?epoch= says so; the keys button, at the rail's foot since OD42 3, opens the list (design §3.2, §4.3; ruling 5; Review Focus 5; Task 5 review m-1, m-3 to m-5; M1.5c Task 7); R2: the exercise gives way first, and no other part shrinks, at 1366, 1499 and 1500 px; under its floor it leaves the strip (OD42 3), as the words change with no resize, and either side of where it leaves (M1.5d Task 7 review m-1, m-4, m-5); where the name is cut, Valley Watch (radio) in the same replay at 1500 px, it keeps its floor, its cap is set and is exactly the width it shows, no width is spare, SKEIN's tooltip names it, and it is cut 2 px under its first cut, within the full layout, and whole 1 px over it (Task 12b review I2); a screen reader meets the name once, in full, in every form (Task 12b review M9)", async ({ page }) => {
@@ -4744,7 +4803,8 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
 
 test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
-  // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s.
+  // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s. With every label's
+  // figure checked against the list (Task 12d A): 15.3, 16.3 and 15.3 s over three runs on one worker, within it.
   test.setTimeout(onCi(ciTimeout(23_800)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
@@ -6499,7 +6559,7 @@ test("the cards: a track is named by its station number in its label, its card a
   expect(await playing()).toBe(false);
   // The track card: its summary names its holders; eight facts; the filled action.
   await page.evaluate(([origin, seq]) => window.__skeinStore.getState().select({ kind: 'track', origin, seq }), [first.origin, first.seq]);
-  await expect(card.getByTestId('summary')).toHaveText(/^(Held by D\d+|Unheld)/, poll);
+  await expect(card.getByTestId('summary')).toHaveText(/^(Held (since T\+\d\d:\d\d, now )?by D\d+|Unheld)/, poll);
   await expect(card.locator('[data-fact]')).toHaveCount(8, poll);
   await expect(card.locator('[data-fact]', { hasText: 'Origin' }).locator('dd')).toHaveText(/^origin (D\d+|GS) · #\d+$/, poll);
   await expect(card.getByTestId('high-priority')).toHaveClass(/filled/);

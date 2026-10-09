@@ -39,10 +39,12 @@ const sameValues = (a: readonly unknown[], b: readonly unknown[]) => a.length ==
  * query"): each `poll` asks `transport` for query `kind` about the drone `sources.subject` names,
  * one query at a time, and hands each answer to `sources.deliver` if that drone is still the one
  * named. With none it delivers `null` once. `onChange` asks at once when the drone named or the
- * watched value changed. The panel runs one for its drone record; the "View as" lens can run another.
+ * watched value changed, or, with a query out, as soon as that one returns. The panel runs one for its drone record; the "View as" lens can run another.
  */
 export class QueryPoller<K extends QueryKind> {
   private busy = false;
+  /** A change came while a query was out (`onChange`): its answer is for before it, so ask again once it returns. */
+  private again = false;
   private holding = false;
   private stopped = false;
   private named: number | null | undefined = undefined;
@@ -66,6 +68,8 @@ export class QueryPoller<K extends QueryKind> {
     if (id === this.named && this.watched !== undefined && sameValues(watched, this.watched)) return;
     this.named = id;
     this.watched = watched;
+    // A query already out answers for before the change: one more once it returns (Task 12d B4: a pause's own tick).
+    if (this.busy) this.again = true;
     this.poll();
   }
 
@@ -82,6 +86,7 @@ export class QueryPoller<K extends QueryKind> {
     const transport = this.transport();
     if (!transport || this.busy) return;
     this.busy = true;
+    this.again = false;
     transport.query(this.kind, id).then(
       (result) => {
         this.busy = false;
@@ -93,6 +98,8 @@ export class QueryPoller<K extends QueryKind> {
         }
         this.holding = true;
         this.sources.deliver(result);
+        // A change came while it was out: ask again at once for after it.
+        if (this.again) this.poll();
       },
       // A refused query (a session restarting) is dropped: the next poll asks again.
       () => {
@@ -145,12 +152,13 @@ const setDroneInfo: (info: QueryResults['drone'] | null) => void = (info) => use
 
 /**
  * What asks the selection's query again at once: a new selection, even of the same drone (a track's
- * custodian selected right after the track), since selecting clears `droneInfo`; and a seek, which
- * drops it (the rule `usableInfo` states).
+ * custodian selected right after the track), since selecting clears `droneInfo`; a seek, which
+ * drops it (the rule `usableInfo` states); and a pause or play, so the paused tick's answer, the one a
+ * paused track card draws (`cardInfo`), comes without waiting for the next poll (Task 12d B4).
  */
 export const selectionWatch = (): readonly unknown[] => {
-  const { selection, seeks } = useStore.getState();
-  return [selection, seeks];
+  const { selection, seeks, playing } = useStore.getState();
+  return [selection, seeks, playing];
 };
 
 /** What asks the View-as query again at once: a seek, which drops the view (`usableView`). */

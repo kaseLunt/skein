@@ -132,7 +132,32 @@ describe('QueryPoller', () => {
     expect(transport.asked.map((a) => a.id)).toEqual([5, 5, 6, 6]);
   });
 
-  test("the selection's query watches the selection and the seeks: a seek asks again at once (I1)", () => {
+  test('a change while a query is out asks again as soon as it returns: the answer on its way is for before it (Task 12d B4)', async () => {
+    const transport = fakeTransport();
+    const got: unknown[] = [];
+    let playing = true;
+    const poller = new QueryPoller('drone', { subject: () => 5, deliver: (r) => got.push(r), watch: () => [playing] }, () => transport);
+    poller.onChange();
+    // Paused while the first query is out: nothing more until it returns, then one more at once.
+    playing = false;
+    poller.onChange();
+    expect(transport.asked).toHaveLength(1);
+    transport.asked[0].resolve({ id: 5, tick: 3878 });
+    await settle();
+    expect([got, transport.asked.length]).toEqual([[{ id: 5, tick: 3878 }], 2]);
+    transport.asked[1].resolve({ id: 5, tick: 3882 });
+    await settle();
+    // Once: the next answer asks nothing more of itself.
+    expect([got.length, transport.asked.length]).toEqual([2, 2]);
+    // The interval's own polls while one is out ask nothing more when it returns.
+    poller.poll();
+    poller.poll();
+    transport.asked[2].resolve({ id: 5, tick: 3882 });
+    await settle();
+    expect(transport.asked).toHaveLength(3);
+  });
+
+  test("the selection's query watches the selection, the seeks and the play state: a seek asks again at once (I1), a pause too (Task 12d B4)", () => {
     const none = new Float32Array(0);
     const frame = (tick: number, ticksStepped: number): Frame => ({
       tick,
@@ -152,6 +177,12 @@ describe('QueryPoller', () => {
     expect(selectionWatch()).toEqual(before);
     s.receiveFrame(frame(1000, 0), 200);
     expect(selectionWatch()).not.toEqual(before);
+    // A pause asks again at once, so the paused tick's answer, the one a paused card draws, comes without waiting for the
+    // next poll (Task 12d B4); and so does play.
+    useStore.setState({ playing: true });
+    const playing = selectionWatch();
+    useStore.setState({ playing: false });
+    expect(selectionWatch()).not.toEqual(playing);
   });
 
   test('a failed query is dropped and the next poll asks again', async () => {

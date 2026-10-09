@@ -86,7 +86,8 @@ describe('the track card (design §4.7, F20, F38)', () => {
     expect(chips(c)).toEqual(['neutral HIGH', 'attention SHORT 1 OF 2']);
     expect(c.glyph).toEqual({ cell: trackCell({ held: true, high: true, mark: false }), age: 1.2 });
     expect(c.fresh).toBe('measured 1.2 s ago');
-    expect(c.summary).toBe('Held by D7 since T+04:50, 1 of its 2 slots; D4 handing over. Last measured 1.2 s ago, moving NE at 5 m/s.');
+    // Held since it was confirmed (T+00:10), never unheld: the track's custody, through D4's handoff to D7 at T+04:50.
+    expect(c.summary).toBe('Held since T+00:10, now by D7, 1 of its 2 slots; D4 handing over. Last measured 1.2 s ago, moving NE at 5 m/s.');
     expect(facts(c)).toEqual([
       ['Position', 'E 400 m N 400 m', false],
       ['Speed', '5 m/s · 037° grid', false],

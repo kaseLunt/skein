@@ -180,7 +180,7 @@ test('@capture b-track-card: a held track selected from the Tracks list at T+05:
   await row.click();
   const panel = page.getByTestId('panel');
   await expect(panel).toHaveAttribute('data-selected', sel!);
-  await expect(panel.getByTestId('summary')).toHaveText(/^Held by D\d+/);
+  await expect(panel.getByTestId('summary')).toHaveText(/^Held (since T\+\d\d:\d\d, now )?by D\d+/);
   await expect(panel.locator('[data-fact]')).toHaveCount(8);
   // Moved off the row, so the shot shows the selected row, not a hovered one; then the fly and the labels settle.
   await page.mouse.move(800, 450);
@@ -668,7 +668,7 @@ test('@capture d-imagery-selected: Imagery at T+05:10, zoomed 3× about the firs
   }, LINK);
   await page.evaluate((t) => (window as unknown as Win).__skeinStore.getState().select({ kind: 'track', ...t }), track);
   await expect(page.getByTestId('panel')).toHaveAttribute('data-selected', `track:${track.origin}.${track.seq}`);
-  await expect(page.getByTestId('panel').getByTestId('summary')).toHaveText(/^Held by D\d+/);
+  await expect(page.getByTestId('panel').getByTestId('summary')).toHaveText(/^Held (since T\+\d\d:\d\d, now )?by D\d+/);
   const at = await page.waitForFunction(
     ({ kind, t }) => {
       const m = (window as unknown as Win).__skeinMarks;

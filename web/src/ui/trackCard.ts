@@ -137,7 +137,7 @@ export function trackCard(id: TrackId, s: TrackCardStore, session: TrackCardSess
     glyph: { cell: trackCell({ held, high: t.high, mark: needsMark(held, stale, t.number > 0 && custodyOpenAt(alertLog(s.events, session.tickHz), t.number, tick)) }), age: t.age },
     chips,
     fresh: `measured ${agoFact(t.age)}`,
-    summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, t.holders, tick), session.tickHz),
+    summary: trackSummary({ ...t, handover: t.handing }, heldSince(s.events, t.number, tick), session.tickHz),
     facts,
     covariance: { cee: t.cee, cen: t.cen, cnn: t.cnn, major: u.major, minor: u.minor },
     history: trackHistory(s.events, t.number, 6, tick),

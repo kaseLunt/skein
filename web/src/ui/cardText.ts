@@ -46,9 +46,11 @@ export function droneSummary(r: DecisionRecord, hz: number, forecastS: number, n
 }
 
 /**
- * The track card's summary: its custodians and since when, short of its slots, the drones handing it over, then its last
- * measurement and motion. A track only a handover reaches is held by the drone handing over, as the one holder rule has it
- * (`holders.ts`): never unheld (Task 4 review n-2).
+ * The track card's summary: since when the track has been held without a break (`since`, `heldSince`) and by whom now, short
+ * of its slots, the drones handing it over, then its last measurement and motion: `Held since T+00:00, now by D1 and D49.`
+ * (Task 12d B1: the time is the track's custody, never each custodian's); with no time known, `Held by D11 and D39.` A track
+ * only a handover reaches is held by the drone handing over, as the one holder rule has it (`holders.ts`): never unheld (Task
+ * 4 review n-2).
  */
 export function trackSummary(t: { holders: number[]; handover?: number[]; slots: number; age: number; speed: number; heading: number }, since: number | null, hz: number): string {
   const measured = measuredText(t.age, t.speed, t.heading);
@@ -58,11 +60,12 @@ export function trackSummary(t: { holders: number[]; handover?: number[]; slots:
     // Make-before-break (spec §7.2): no custodian yet, but the drone handing over watches until the next one reports.
     return `Held by ${and(handing)}, handing over: ${handing.length === 1 ? 'it watches' : 'they watch'} until a new custodian reports. ${measured}`;
   }
-  const when = since === null ? '' : ` since ${formatClock(since, hz)}`;
+  // The time is the track's (`heldSince`), so it leads and the custodians follow as they are now: never read as each one's.
+  const held = since === null ? `Held by ${and(t.holders)}` : `Held since ${formatClock(since, hz)}, now by ${and(t.holders)}`;
   // Short of its slots by the one custody rule (`custodyClass`): custodians only, a drone handing over never counts.
   const short = custodyClass({ custody: t.holders, handover: handing }, t.slots) === 'short' ? `, ${t.holders.length} of its ${t.slots} slots` : '';
   const over = handing.length === 0 ? '' : `; ${and(handing)} handing over`;
-  return `Held by ${and(t.holders)}${when}${short}${over}. ${measured}`;
+  return `${held}${short}${over}. ${measured}`;
 }
 
 /** A record's last measurement and motion: `Last measured 0.4 s ago, moving NE at 8 m/s.`, or `…, stationary.` */
@@ -71,14 +74,24 @@ export function measuredText(age: number, speed: number, heading: number): strin
   return `Last measured ${(Math.floor(age * 10) / 10).toFixed(1)} s ago, ${moving}.`;
 }
 
-/** Since when the custodians have held number `number`: the earliest of each one's latest win on it up to `upTo`; null if one has none. */
-export function heldSince(events: SimEvent[], number: number, holders: number[], upTo: number): number | null {
+/**
+ * Since when track number `number` has been held without a break, as of `upTo` (Task 12d B1): the tick its custody last
+ * came back from none held, by the engine's custody transitions for the number (`CustodyShort` with none held, then
+ * `CustodyShort` or `CustodyMet`: unheld by the one holder rule, a drone handing over holding it), else the tick it was
+ * confirmed; null while it is unheld, or when the log never confirmed the number. The track's custody, never a holder's: a
+ * drone that joins later, or one a handoff brought back with no win logged for the number, does not move it.
+ */
+export function heldSince(events: SimEvent[], number: number, upTo: number): number | null {
   let since: number | null = null;
-  for (const d of holders) {
-    let won = -1;
-    for (const e of events) if (e.tick <= upTo && 'Custody' in e.kind && e.kind.Custody.number === number && e.kind.Custody.drone === d) won = e.tick;
-    if (won < 0) return null;
-    since = since === null ? won : Math.min(since, won);
+  let unheld = false;
+  for (const e of events) {
+    if (e.tick > upTo) break;
+    const k = e.kind;
+    if ('TrackConfirmed' in k && k.TrackConfirmed.number === number) [since, unheld] = [e.tick, false];
+    // None held: its custody broke (a track that enters the picture unheld says so in its first tick too).
+    else if ('CustodyShort' in k && k.CustodyShort.number === number && k.CustodyShort.held === 0) [since, unheld] = [null, true];
+    // Held again, short of its slots or met: its custody came back.
+    else if (unheld && (('CustodyShort' in k && k.CustodyShort.number === number) || ('CustodyMet' in k && k.CustodyMet.number === number))) [since, unheld] = [e.tick, false];
   }
   return since;
 }
