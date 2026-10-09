@@ -683,6 +683,12 @@ describe('tiers', () => {
     expect(trackTexts(st)[0]).toEqual([13_000_004, 'T003']);
     landed(st, renumbered, FIGURE_MS, landing);
     expect(trackTexts(st)[0]).toEqual([13_000_004, 'T040']);
+    // A jump back to before (13, 4)'s confirmation, between ticks: the landed tick gives it no station number, so the landing's
+    // first frame names it by its own identity, never by the later moment's number (Task 12e+12f review m5).
+    const unconfirmed = scene([numbered(0, track(13, 4, 400, 300, true)), numbered(4, track(5, 216, 200, 300, true))]);
+    landed(st, unconfirmed, FIGURE_MS + 100, storeFrame(9000));
+    expect(st.refreshedAt).toBe(FIGURE_MS);
+    expect(trackTexts(st)).toEqual([[13_000_004, 'D13·#4'], [5_000_216, 'T004']]);
   });
 
   test("a landing makes only the tracks' names again: the figures keep their tick, a badge's count and a stale track's age among them (Task 12e)", () => {

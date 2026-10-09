@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { FLEET_STRIDE, type Frame } from '../transport/frame';
-import { type AreaFigures, figuresDue, figuresReady, frameShows, insideCounts, landingShown, newAreaFigures, publishAreaFigures, stepAreaFigures, subscribeAreaFigures } from './areaFigures';
+import { type AreaFigures, figuresDue, figuresReady, frameShows, insideCounts, landingShown, newAreaFigures, publishAreaFigures, stepAreaFigures, stepAreaFiguresFrom, subscribeAreaFigures } from './areaFigures';
 import type { ShownArea } from './intent';
 import { FIGURE_MS } from './rates';
 
@@ -98,11 +98,12 @@ describe('one owner for the area figures, the map label and the Areas list both 
     expect(step(f, false, areas, 'truth:null', two, null, 3 * FIGURE_MS)).toBe(true);
     expect(figuresDue(f, false, areas, 'truth:null', frame(1600, 0), 3 * FIGURE_MS + 300)).toBe(false);
     expect(figuresDue(f, false, areas, 'truth:null', frame(1600, 0), 4 * FIGURE_MS)).toBe(true);
-    // Whatever else is due stays due within the second: the tick, a new list of areas, a lens, a change of readiness.
+    // Whatever else is due stays due within the second: the tick, a new list of areas, a lens. A frame of the same lens that
+    // cannot give them is not (Task 12e+12f review I1, below).
     expect(figuresDue(f, true, areas, 'truth:null', null, 3 * FIGURE_MS + 300)).toBe(true);
     expect(figuresDue(f, false, [...areas], 'truth:null', null, 3 * FIGURE_MS + 300)).toBe(true);
     expect(figuresDue(f, false, areas, 'picture:null', null, 3 * FIGURE_MS + 300)).toBe(true);
-    expect(figuresDue(f, false, areas, 'truth:null', null, 3 * FIGURE_MS + 300, false)).toBe(true);
+    expect(figuresDue(f, false, areas, 'truth:null', null, 3 * FIGURE_MS + 300, false)).toBe(false);
     // A tick that finds the same figures tells no reader, but it is a reading all the same: a landing 300 ms after it waits.
     expect(step(f, true, areas, 'truth:null', two, null, 5 * FIGURE_MS)).toBe(false);
     expect(f.readAt).toBe(5 * FIGURE_MS);
@@ -112,7 +113,7 @@ describe('one owner for the area figures, the map label and the Areas list both 
   // The third cold visitor (Task 12e): under View as D39, paused, Highway corridor's figure went 0 → 1, label and row together.
   // The first frame drawn for View as holds no answer yet (the frame's fleet is the viewed drone alone, from its query), so it
   // read 0, and the answer that landed a few hundred ms later waited for the figures' tick.
-  test("under View as the figures read none yet, never a 0, until the display frame holds the viewed drone's answer; the frame that holds it reads them at once, between ticks (Task 12e)", () => {
+  test("under View as the figures read none yet, never a 0, until the display frame holds the viewed drone's answer; the answer is read at the figure tick, or at once a quiet second after the switch (Task 12e; Task 12e+12f review I1)", () => {
     const f = newAreaFigures();
     step(f, true, areas, 'picture:null', two);
     const empty = fleetOf([]);
@@ -124,15 +125,114 @@ describe('one owner for the area figures, the map label and the Areas list both 
     expect(stepAreaFigures(f, false, areas, 'view:7', null, 0, empty.fleet, empty.count, false)).toBe(true);
     expect([f.lens, f.counts, f.ready]).toEqual(['view:7', [null, null, null], false]);
     expect(stepAreaFigures(f, false, areas, 'view:7', null, 0, empty.fleet, empty.count, false)).toBe(false);
-    // The frame that holds the answer, between ticks: at once.
-    expect(stepAreaFigures(f, false, areas, 'view:7', null, 0, viewed.fleet, viewed.count, true)).toBe(true);
-    expect([f.counts, f.ready, f.version]).toEqual([[0, 0, 1], true, 3]);
-    // A landing under View as: the store drops the answer with the old tick, so none yet, then the next answer at once.
+    // The frame that holds the answer, 300 ms on: it waits for the figure tick, none yet standing until then.
+    expect(stepAreaFigures(f, false, areas, 'view:7', null, 300, viewed.fleet, viewed.count, true)).toBe(false);
+    expect([f.counts, f.version]).toEqual([[null, null, null], 2]);
+    expect(stepAreaFigures(f, true, areas, 'view:7', null, 700, viewed.fleet, viewed.count, true)).toBe(true);
+    expect([f.counts, f.ready, f.version, f.readAt]).toEqual([[0, 0, 1], true, 3, 700]);
+    // With no tick, a frame a quiet second after the switch reads it all the same.
+    const g = newAreaFigures();
+    stepAreaFigures(g, false, areas, 'view:7', null, 0, empty.fleet, empty.count, false);
+    expect(figuresDue(g, false, areas, 'view:7', null, FIGURE_MS - 1)).toBe(false);
+    expect(stepAreaFigures(g, false, areas, 'view:7', null, FIGURE_MS, viewed.fleet, viewed.count, true)).toBe(true);
+    expect(g.counts).toEqual([0, 0, 1]);
+  });
+
+  // The review of Tasks 12e and 12f (I1): under View as each seek frame drops the viewed drone's answer, so a drag's landings
+  // changed every figure twice, none yet at the landing and the figure again when the answer landed, about 230 ms apart:
+  // 70 changes over a 4 s drag, 14 per area, the Areas rows blinking with them.
+  test("under View as none yet only at a switch: a frame of the same lens that cannot give the figures is not due and reads nothing, the figures last read standing, never zeros; the answer is read as a landing, at once a quiet second after the last reading, else at the figure tick (main §9 rule 7; Task 12e+12f review I1)", () => {
+    const f = newAreaFigures();
+    const empty = fleetOf([]);
+    const inC = fleetOf([[700, 700]]);
+    const inA = fleetOf([[500, 500]]);
+    // View as D7, its figures read at the figure tick at 0 ms: D7 inside C.
+    expect(stepAreaFigures(f, true, areas, 'view:7', null, 0, inC.fleet, inC.count, true)).toBe(true);
+    expect([f.counts, f.version]).toEqual([[0, 0, 1], 1]);
+    // A landing: the store drops the answer with the old tick, so the frame that shows it holds no fleet. Not due: nothing is
+    // read, not as none yet nor as zeros, and the reading's time stands.
     const landed = frame(1800, 0);
-    expect(stepAreaFigures(f, false, areas, 'view:7', landed, 0, empty.fleet, empty.count, false)).toBe(true);
-    expect(f.counts).toEqual([null, null, null]);
-    expect(stepAreaFigures(f, false, areas, 'view:7', landed, 0, viewed.fleet, viewed.count, true)).toBe(true);
+    expect(figuresDue(f, false, areas, 'view:7', landed, 2 * FIGURE_MS, false)).toBe(false);
+    expect(figuresDue(f, true, areas, 'view:7', landed, 2 * FIGURE_MS, false)).toBe(false);
+    expect(stepAreaFigures(f, false, areas, 'view:7', landed, 2 * FIGURE_MS, empty.fleet, empty.count, false)).toBe(false);
+    expect([f.counts, f.ready, f.version, f.readAt, f.landing]).toEqual([[0, 0, 1], true, 1, 0, null]);
+    // Its answer, a quiet second after the last reading: read at once, as a landing is; the landing taken as read.
+    expect(stepAreaFigures(f, false, areas, 'view:7', landed, 2 * FIGURE_MS + 200, inA.fleet, inA.count, true)).toBe(true);
+    expect([f.counts, f.readAt, f.landing]).toEqual([[1, 0, 0], 2 * FIGURE_MS + 200, landed]);
+    // A drag's next landing 400 ms on: its frame without the answer reads nothing; its answer, within the quiet second, waits
+    // on every frame until the figure tick, which reads it.
+    const next = frame(1700, 0);
+    const t = 2 * FIGURE_MS + 600;
+    expect(stepAreaFigures(f, false, areas, 'view:7', next, t, empty.fleet, empty.count, false)).toBe(false);
+    expect(stepAreaFigures(f, false, areas, 'view:7', next, t + 200, inC.fleet, inC.count, true)).toBe(false);
+    expect(stepAreaFigures(f, false, areas, 'view:7', next, 3 * FIGURE_MS + 199, inC.fleet, inC.count, true)).toBe(false);
+    expect([f.counts, f.version]).toEqual([[1, 0, 0], 2]);
+    expect(stepAreaFigures(f, true, areas, 'view:7', next, 3 * FIGURE_MS + 250, inC.fleet, inC.count, true)).toBe(true);
+    expect([f.counts, f.version, f.readAt]).toEqual([[0, 0, 1], 3, 3 * FIGURE_MS + 250]);
+    // A third landing, its frame without the answer a figure tick: it reads nothing, never zeros, yet the tick is the clock's,
+    // so the answer, a quiet second after the last reading but not after that tick, waits for the next tick; with no tick, a
+    // frame a quiet second after it reads it.
+    const third = frame(1600, 0);
+    expect(stepAreaFigures(f, true, areas, 'view:7', third, 4 * FIGURE_MS + 300, empty.fleet, empty.count, false)).toBe(false);
+    expect([f.counts, f.ready, f.version, f.readAt, f.landing]).toEqual([[0, 0, 1], true, 3, 4 * FIGURE_MS + 300, next]);
+    expect(stepAreaFigures(f, false, areas, 'view:7', third, 4 * FIGURE_MS + 500, inA.fleet, inA.count, true)).toBe(false);
+    expect(figuresDue(f, false, areas, 'view:7', third, 5 * FIGURE_MS + 299, true)).toBe(false);
+    expect(figuresDue(f, false, areas, 'view:7', third, 5 * FIGURE_MS + 300, true)).toBe(true);
+    expect(stepAreaFigures(f, false, areas, 'view:7', third, 5 * FIGURE_MS + 300, inA.fleet, inA.count, true)).toBe(true);
+    expect(f.counts).toEqual([1, 0, 0]);
+    // A switch is the one place none yet is read: another viewed drone, at once, between ticks; then the Picture, at once.
+    expect(stepAreaFigures(f, false, areas, 'view:8', third, 5 * FIGURE_MS + 400, empty.fleet, empty.count, false)).toBe(true);
+    expect([f.lens, f.counts, f.ready]).toEqual(['view:8', [null, null, null], false]);
+    expect(stepAreaFigures(f, false, areas, 'picture:null', null, 5 * FIGURE_MS + 500, two.fleet, two.count, true)).toBe(true);
+    expect([f.lens, f.counts, f.ready]).toEqual(['picture:null', [2, 0, 1], true]);
+  });
+
+  // The review of Tasks 12e and 12f (m4, MU13): the label layer passed the readiness beside the fleet, and a call that took any
+  // frame of the lens as ready survived every test, reading a landing's empty View-as frame as zeros.
+  test("the owner's frame step reads the fleet and whether it can give the figures from the one display frame: under View as a landing's frame without the answer reads nothing, never zeros, at the figure tick too; in the Picture an empty fleet counts none inside (Task 12e+12f review m4)", () => {
+    const f = newAreaFigures();
+    const frameOf = (lens: 'picture' | 'view', fl: { fleet: Float32Array; count: number }) => ({ lens, fleet: fl.fleet, fleetCount: fl.count });
+    expect(stepAreaFiguresFrom(f, true, areas, 'view:7', null, 0, frameOf('view', fleetOf([[700, 700]])))).toBe(true);
     expect(f.counts).toEqual([0, 0, 1]);
+    // A landing: the store drops the answer with the old tick, so the frame's fleet is empty. At the figure tick: nothing read.
+    expect(stepAreaFiguresFrom(f, true, areas, 'view:7', frame(1800, 0), 2 * FIGURE_MS, frameOf('view', fleetOf([])))).toBe(false);
+    expect([f.counts, f.version]).toEqual([[0, 0, 1], 1]);
+    // Its answer, at the next figure tick: read.
+    expect(stepAreaFiguresFrom(f, true, areas, 'view:7', frame(1800, 0), 3 * FIGURE_MS, frameOf('view', fleetOf([[500, 500]])))).toBe(true);
+    expect(f.counts).toEqual([1, 0, 0]);
+    // The operator picture's empty fleet is the station's: no drone inside any area, read as such.
+    expect(stepAreaFiguresFrom(f, true, areas, 'picture:null', null, 4 * FIGURE_MS, frameOf('picture', fleetOf([])))).toBe(true);
+    expect(f.counts).toEqual([0, 0, 0]);
+  });
+
+  // Under View as the areas are the scenario's and the watch areas in the viewed drone's own copy of the intent (`stageAreas`):
+  // with its answer dropped at a landing, its watch areas leave the list, and come back with the answer.
+  test("a new list of areas between readings keeps each area's figure as last read and gives a new area its own at once, none yet where the frame cannot give it; it is no reading, so the rest wait for the clock (Task 12e+12f review I1)", () => {
+    const f = newAreaFigures();
+    const watch = square('W', 900, 900, 'applied');
+    const withWatch = [...areas, watch];
+    const inW = fleetOf([[900, 900]]);
+    const empty = fleetOf([]);
+    const inA = fleetOf([[500, 500]]);
+    expect(stepAreaFigures(f, true, withWatch, 'view:7', null, 0, inW.fleet, inW.count, true)).toBe(true);
+    expect(f.counts).toEqual([0, 0, 0, 1]);
+    // A landing drops the answer and the drone's watch area with it: the list re-keyed at once, each area's figure kept.
+    const landed = frame(1800, 0);
+    expect(stepAreaFigures(f, false, areas, 'view:7', landed, 300, empty.fleet, empty.count, false)).toBe(true);
+    expect([f.shown, f.counts, f.ready, f.readAt, f.landing]).toEqual([areas, [0, 0, 0], true, 0, null]);
+    // The answer brings it back, a new copy of it: its own figure at once, the others as last read until the clock reads them.
+    const back = [...areas, square('W', 900, 900, 'applied')];
+    expect(stepAreaFigures(f, false, back, 'view:7', landed, 500, inA.fleet, inA.count, true)).toBe(true);
+    expect([f.shown, f.counts, f.readAt]).toEqual([back, [0, 0, 0, 0], 0]);
+    expect(stepAreaFigures(f, true, back, 'view:7', landed, 1000, inA.fleet, inA.count, true)).toBe(true);
+    expect([f.counts, f.readAt, f.landing]).toEqual([[1, 0, 0, 0], 1000, landed]);
+    // A new area while the frame cannot give it: none yet for it alone; the answer reads it as a landing would.
+    const more = [...back, square('X', 300, 300, 'applied')];
+    expect(stepAreaFigures(f, false, more, 'view:7', frame(1700, 0), 1200, empty.fleet, empty.count, false)).toBe(true);
+    expect([f.counts, f.ready]).toEqual([[1, 0, 0, 0, null], false]);
+    expect(figuresDue(f, false, more, 'view:7', null, 1999, true)).toBe(false);
+    expect(stepAreaFigures(f, false, more, 'view:7', null, 2000, inA.fleet, inA.count, true)).toBe(true);
+    expect([f.counts, f.ready]).toEqual([[1, 0, 0, 0, 0], true]);
   });
 
   test("counts each area in the list's order from the display frame's fleet, as the list's rows and the labels show them", () => {

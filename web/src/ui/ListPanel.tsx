@@ -12,7 +12,7 @@ import { alertLog } from './alerts';
 import { type AreaFigures, areaFigures, areaFiguresVersion, figuresReady, frameShows, subscribeAreaFigures } from './areaFigures';
 import { exampleRef, exerciseArea, parseGridRef } from './gridRef';
 import { CenterOnIcon, SearchIcon } from './icons';
-import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
+import { type ListModel, type ListPanel, type ListRow, type RowIcon, type SlotPanel, TRACK_AGE_TITLE, areaModel, droneModel, focusAfter, isGhost, isLost, trackModel } from './lists';
 import { type UtmFrame, utmFrameOf } from './mgrs';
 import { LIST_HZ } from './rates';
 import { filterGroups } from './search';
@@ -71,6 +71,11 @@ export function goRow(query: string, frame: UtmFrame | null, area: Square): GoRo
   const go: GoRow['go'] = r.kind === 'point' ? { kind: 'point', e: r.e, n: r.n } : { kind: 'box', e0: r.e0, n0: r.n0, e1: r.e1, n1: r.n1 };
   return { label: `${GO_TO}${r.text}`, go, refused: null };
 }
+/**
+ * The one element that says what a track row's age measures, which each such row names as its description (Task 12e+12f
+ * review m7): the age's `title` reaches the pointer alone, never the keyboard, touch or a screen reader.
+ */
+const AGE_ID = 'list-age-title';
 /** How many animation frames a lens switch, or a seek landed, waits for the scene to draw the display frame it shows (M3). */
 const LENS_WAIT_FRAMES = 60;
 /** The keys that move the focus among a list's rows, the rail's buttons, or a slot card's entities (design §5). */
@@ -425,6 +430,10 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
         ))}
       </div>
       {model.note && <p className="list-note">{model.note}</p>}
+      {/* Hidden from everyone, heard only as the description of each row with an age (`aria-describedby`). */}
+      <span id={AGE_ID} hidden>
+        {TRACK_AGE_TITLE}
+      </span>
     </section>
   );
 }
@@ -432,7 +441,9 @@ export function ListSlot({ panel }: { panel: ListPanel }) {
 /**
  * A row (design §4.8): its mark, name, status and age, and in Truth the evaluator's column (R12). An option of the listbox:
  * a click or Enter selects it and flies to it. Space plays and pauses here, as everywhere outside a text field, and selects
- * nothing: the play key prevents the button's own press (`useShortcuts`, `pressesSpace`; the owner's ruling, 2026-10-09).
+ * nothing: the play key prevents the button's own press (`useShortcuts`, `routeKey`; the owner's ruling, 2026-10-09). A track
+ * row's age says what it measures to the pointer (its `title`) and, as the row's description, to the keyboard and a screen
+ * reader (`AGE_ID`; Task 12e+12f review m7).
  */
 function Row({
   row,
@@ -458,6 +469,7 @@ function Row({
       data-key={row.key}
       data-sel={row.select ? selectionKey(row.select) : undefined}
       aria-selected={selected}
+      aria-describedby={row.asideTitle === TRACK_AGE_TITLE ? AGE_ID : undefined}
       tabIndex={tabStop ? 0 : -1}
       onClick={() => {
         if (row.select) select(row.select);

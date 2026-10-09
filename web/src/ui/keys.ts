@@ -125,22 +125,64 @@ const ROVING = '[role="option"], [role="toolbar"] button';
  * slider and the laptop's rates menu have no Space of their own: there it plays and pauses too (F36).
  */
 export function pressesSpace(target: EventTarget | null, byKey: boolean): boolean {
-  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE) && !target.matches(ROVING);
+  return byKey && target instanceof HTMLElement && target.matches(PRESSED_BY_SPACE) && !roving(target);
+}
+
+/** Whether `target` is a roving control (`ROVING`): a list's row or a mark of the event strip. */
+function roving(target: EventTarget | null): boolean {
+  return target instanceof HTMLElement && target.matches(ROVING);
+}
+
+/** A keydown as `routeKey` reads it. */
+export type KeyPress = Pick<KeyboardEvent, 'key' | 'target' | 'ctrlKey' | 'altKey' | 'metaKey' | 'shiftKey' | 'repeat'>;
+
+/**
+ * What the page does with keydown `e`, the focus brought by a key or not (`byKey`), the keys list open or not: the shortcut to
+ * run, its default prevented; `'swallow'`, its default prevented and nothing run; or null, left to the focused element. A text
+ * field keeps every key (`typing`); a control the keyboard reached keeps Space, its press (`pressesSpace`); Ctrl, Alt or Meta
+ * leave a key to the browser. Space never presses a roving control (the owner's ruling, 2026-10-09: "nothing selected by
+ * Space"), modified or not (Task 12e+12f review m2: Ctrl+Space selected a row), and a held Space toggles play once, its
+ * auto-repeat swallowed wherever it plays (m3: each repeat toggled it). Shift+Space plays as Space does. Pure but for the store
+ * the shortcuts read.
+ */
+export function routeKey(e: KeyPress, byKey: boolean, keysOpen: boolean): Shortcut | 'swallow' | null {
+  if (typing(e.target)) return null;
+  const space = e.key === ' ';
+  const modified = e.ctrlKey || e.metaKey || e.altKey;
+  if (space && !modified && pressesSpace(e.target, byKey)) return null;
+  const hit = modified ? undefined : shortcutFor(e.key, keysOpen);
+  if (hit && !(space && e.repeat)) return hit;
+  return space && (hit !== undefined || roving(e.target)) ? 'swallow' : null;
+}
+
+/**
+ * Whether keyup `e` has its default prevented: Space on a roving control, and Space whose keydown the page took (`taken`:
+ * played, paused or swallowed). Chromium presses a button on neither a prevented keydown nor a prevented keyup; an engine that
+ * presses it from the keyup whatever became of the keydown would still select a row or jump from a mark, but not from a
+ * prevented keyup (Task 12e+12f review m1). Pure.
+ */
+export function keyupPrevented(e: Pick<KeyboardEvent, 'key' | 'target'>, taken: boolean): boolean {
+  return e.key === ' ' && (taken || roving(e.target));
 }
 
 /** How the focus came to where it is: whether a key was the latest input when it moved (Tab, a list's arrows, a script after a key). */
 const focusFrom = { key: false, byKey: false };
 
-/** Route key presses on the page to the operator view's shortcuts. */
+/** Route key presses on the page to the operator view's shortcuts (`routeKey`), and guard Space's keyup (`keyupPrevented`). */
 export function useShortcuts(): void {
   useEffect(() => {
+    // Whether the page took the latest Space's keydown, so its keyup presses nothing either.
+    let spaceTaken = false;
     const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
-      if (e.key === ' ' && pressesSpace(e.target, focusFrom.byKey)) return;
-      const hit = shortcutFor(e.key, useStore.getState().keysOpen);
-      if (!hit) return;
+      const route = routeKey(e, focusFrom.byKey, useStore.getState().keysOpen);
+      if (e.key === ' ') spaceTaken = route !== null;
+      if (route === null) return;
       e.preventDefault();
-      hit.run();
+      if (route !== 'swallow') route.run();
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (keyupPrevented(e, spaceTaken)) e.preventDefault();
+      if (e.key === ' ') spaceTaken = false;
     };
     // Captured before any element's own handler (a list's arrows stop theirs), so every key and press is seen.
     const keyed = () => (focusFrom.key = true);
@@ -150,8 +192,10 @@ export function useShortcuts(): void {
     window.addEventListener('pointerdown', pointed, true);
     window.addEventListener('focusin', focused, true);
     window.addEventListener('keydown', onKey);
+    window.addEventListener('keyup', onKeyUp, true);
     return () => {
       window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp, true);
       window.removeEventListener('keydown', keyed, true);
       window.removeEventListener('pointerdown', pointed, true);
       window.removeEventListener('focusin', focused, true);

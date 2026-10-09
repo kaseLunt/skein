@@ -17,7 +17,7 @@ import { isStale } from '../scene/trackState';
 import { type Selection, useStore } from '../state/store';
 import { type Frame, droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
-import { type AreaFigures, areaFigures, figuresReady, landingShown, publishAreaFigures, stepAreaFigures } from './areaFigures';
+import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFiguresFrom } from './areaFigures';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
@@ -1501,10 +1501,12 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
     // for a new list of areas and the first frame drawn for a lens, whether or not a label stands, so the Areas list follows
     // them with no label drawn; a new version is published to the list. The first frame that shows a landing (`landingShown`)
     // reads them at once only a quiet `FIGURE_MS` after their last reading, else the figure tick this layer owes itself does,
-    // so a drag's landings change them at most once a second (Task 12f). None yet while the frame cannot give them
-    // (`figuresReady`: under View as, before the viewed drone's answer), then at once from the first that can (Task 12e).
+    // so a drag's landings change them at most once a second (Task 12f). None yet only at a switch to a frame that cannot give
+    // them (`figuresReady`: under View as, before the viewed drone's answer; Task 12e); within the lens such a frame (a
+    // landing's, the answer dropped with the old tick) reads nothing, and the answer is read as a landing (Task 12e+12f I1).
+    // The fleet and its readiness come from the one display frame (`stepAreaFiguresFrom`; Task 12e+12f review m4).
     const readFigures = (tick: boolean, landing: Frame | null, now: number) => {
-      if (stepAreaFigures(areaFigures, tick, areaLabels.shown, drawn, landing, now, frameCache.fleet, frameCache.fleetCount, figuresReady(frameCache))) publishAreaFigures();
+      if (stepAreaFiguresFrom(areaFigures, tick, areaLabels.shown, drawn, landing, now, frameCache)) publishAreaFigures();
     };
     driver.update = (width, height) => {
       const now = performance.now();
