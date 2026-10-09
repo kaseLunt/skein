@@ -207,7 +207,7 @@ describe('one owner for the area figures, the map label and the Areas list both 
 
   // Under View as the areas are the scenario's and the watch areas in the viewed drone's own copy of the intent (`stageAreas`):
   // with its answer dropped at a landing, its watch areas leave the list, and come back with the answer.
-  test("a new list of areas between readings keeps each area's figure as last read and gives a new area its own at once, none yet where the frame cannot give it; it is no reading, so the rest wait for the clock (Task 12e+12f review I1)", () => {
+  test("under View as a new list of areas between readings keeps each area's figure as last read and gives a new area its own at once, none yet where the frame cannot give it; it is no reading, so the rest wait for the clock; in the operator's lenses a new list reads every figure at once (Task 12d fix I1; Task 12e+12f review I1)", () => {
     const f = newAreaFigures();
     const watch = square('W', 900, 900, 'applied');
     const withWatch = [...areas, watch];
@@ -233,6 +233,14 @@ describe('one owner for the area figures, the map label and the Areas list both 
     expect(figuresDue(f, false, more, 'view:7', null, 1999, true)).toBe(false);
     expect(stepAreaFigures(f, false, more, 'view:7', null, 2000, inA.fleet, inA.count, true)).toBe(true);
     expect([f.counts, f.ready]).toEqual([[1, 0, 0, 0, 0], true]);
+    // In the operator's lenses a new list is the station's (an area applied or sent, or a seek across one): every figure read
+    // at once, a reading that takes the landing shown as read (Task 12d fix I1), between ticks as at them.
+    const g = newAreaFigures();
+    stepAreaFigures(g, true, areas, 'picture:null', null, 0, inW.fleet, inW.count);
+    const sent = [...areas, square('S', 500, 500, 'pending')];
+    const seekLanded = frame(3100, 0);
+    expect(stepAreaFigures(g, false, sent, 'picture:null', seekLanded, 300, inA.fleet, inA.count)).toBe(true);
+    expect([g.counts, g.readAt, g.landing]).toEqual([[1, 0, 0, 1], 300, seekLanded]);
   });
 
   test("counts each area in the list's order from the display frame's fleet, as the list's rows and the labels show them", () => {

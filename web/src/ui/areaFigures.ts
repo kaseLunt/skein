@@ -108,8 +108,8 @@ function keptCounts(f: AreaFigures, shown: readonly ShownArea[], fleet: Float32A
 
 /**
  * Whether figures `f` are due at `now` (ms): the first frame drawn for another lens or viewed drone (a switch: read at once,
- * none yet if the frame cannot give them, `ready`, `figuresReady`); a new list of areas (each area's figure kept, a new one's
- * made); and what the clock reads (`readDue`). Within one lens a frame that cannot give them (a landing's View-as frame, the
+ * none yet if the frame cannot give them, `ready`, `figuresReady`); a new list of areas (under View as each area's figure
+ * kept, a new one's made); and what the clock reads (`readDue`). Within one lens a frame that cannot give them (a landing's View-as frame, the
  * viewed drone's answer dropped with the old tick) is due for nothing else: the figures last read stand, never none yet nor
  * zeros, and the answer, once it lands, is read as a landing is (Task 12e+12f review I1). Pure.
  */
@@ -120,10 +120,12 @@ export function figuresDue(f: AreaFigures, tick: boolean, shown: readonly ShownA
 /**
  * One frame of the owner, drawn at `now` (ms), for areas `shown` and the lens `lens` the display frame was drawn for, from its
  * fleet entries `fleet`: figures `f` read again at a switch or when the clock reads them (`figuresDue`), none yet (null each)
- * at a switch to a frame that cannot give them (`ready`, `figuresReady`); for a new list of areas between readings, each
- * area's figure kept and a new one's made (`keptCounts`), which is no reading. Whether what they show changed, which counts a
- * new version: a reading that finds the same figures for the same areas and lens tells no reader, though it counts as a
- * reading (`readAt`). Allocates only when due.
+ * at a switch to a frame that cannot give them (`ready`, `figuresReady`). A new list of areas: in the operator's lenses the
+ * station's (an area applied or sent, or a seek across one), every figure read at once (Task 12d fix I1); under View as the
+ * viewed drone's own copy of the intent, whose watch areas leave with its answer at a landing and come back with it, so
+ * between readings each area's figure is kept and a new one's made (`keptCounts`), which is no reading, the rest waiting for
+ * the clock (Task 12e+12f review I1). Whether what they show changed, which counts a new version: a reading that finds the
+ * same figures for the same areas and lens tells no reader, though it counts as a reading (`readAt`). Allocates only when due.
  */
 export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, now: number, fleet: Float32Array, count: number, ready = true): boolean {
   // A figure tick within the lens on a frame that cannot give them reads nothing, yet it is the clock's (`readAt`): the answer
@@ -131,7 +133,7 @@ export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly S
   if (tick && !ready && lens === f.lens) f.readAt = now;
   if (!figuresDue(f, tick, shown, lens, landing, now, ready)) return false;
   let counts: (number | null)[];
-  if (lens !== f.lens || (ready && readDue(f, tick, landing, now))) {
+  if (lens !== f.lens || (ready && (readDue(f, tick, landing, now) || !lens.startsWith('view:')))) {
     if (landing !== null) f.landing = landing;
     f.readAt = now;
     counts = ready ? insideCounts(shown, fleet, count) : shown.map(() => null);
