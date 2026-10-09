@@ -10,10 +10,10 @@ const FRAME = { epsg: 32611, origin_easting: 717195, origin_northing: 4029385 };
 /** Valley of Fire's exercise area, the tile, ENU m (`exerciseArea`). */
 const AREA = { e0: 0, n0: 0, e1: 10230, n1: 10230 };
 
-test("the search's placeholder writes the forms the lens names things by: a station number never under View as (Task 13 review I-2; the Lenses constraint)", () => {
-  expect([placeholderOf('tracks', 'picture'), placeholderOf('tracks', 'truth')]).toEqual(['T039 or D12·#26', 'T039 or D12·#26']);
-  expect(placeholderOf('tracks', 'view')).toBe('D12·#26');
-  for (const lens of ['picture', 'truth', 'view'] as const) expect([placeholderOf('drones', lens), placeholderOf('areas', lens)]).toEqual(['D12', 'Name']);
+test("the search's placeholder leads with a verb, so it reads as a hint and not a value typed, and writes the forms the lens names things by: a station number never under View as (Task 13 review I-2; the Lenses constraint; Task 12c item 6)", () => {
+  expect([placeholderOf('tracks', 'picture'), placeholderOf('tracks', 'truth')]).toEqual(['Find T039 or D12·#26', 'Find T039 or D12·#26']);
+  expect(placeholderOf('tracks', 'view')).toBe('Find D12·#26');
+  for (const lens of ['picture', 'truth', 'view'] as const) expect([placeholderOf('drones', lens), placeholderOf('areas', lens)]).toEqual(['Find D12', 'Find an area']);
 });
 
 test("the search's title names the forms it reads, a grid reference among them, following the lens: no station number under View as (E8; the Lenses constraint)", () => {

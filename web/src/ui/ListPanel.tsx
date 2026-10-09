@@ -31,11 +31,12 @@ export function railButtonOf(p: SlotPanel): string {
  * What each list's search finds, in the forms the lens writes (`rowMatches`): a station number, or an identity as the card's
  * Origin fact and View as's rows write it (the M1 form, `T12.26`, still matches but is shown nowhere); a drone; an area's
  * name. Under View as tracks are named by identity alone, and no station number shows (the Lenses constraint; Task 13
- * review I-2): the placeholder offers the identity's form only. Pure.
+ * review I-2): the placeholder offers the identity's form only. Each leads with a verb, so in the muted ink it reads as a
+ * hint, never as a value already typed (Task 12c item 6); the field's name is its own `aria-label`, not this. Pure.
  */
 export function placeholderOf(panel: ListPanel, lens: Lens): string {
-  if (panel === 'tracks') return lens === 'view' ? 'D12·#26' : 'T039 or D12·#26';
-  return panel === 'drones' ? 'D12' : 'Name';
+  if (panel === 'tracks') return lens === 'view' ? 'Find D12·#26' : 'Find T039 or D12·#26';
+  return panel === 'drones' ? 'Find D12' : 'Find an area';
 }
 /**
  * The search's tooltip (E8): the forms it reads, as the placeholder offers them, and a grid reference such as `example`, the

@@ -1507,7 +1507,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   await page.locator('.tool-rail button[data-panel="tracks"]').click();
   const list = page.getByTestId('list-slot');
   await expect(list).toHaveAttribute('data-panel', 'tracks');
-  await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'D12·#26');
+  await expect(page.getByTestId('list-search')).toHaveAttribute('placeholder', 'Find D12·#26');
   await expect(list.locator('button.list-row').first()).toBeVisible({ timeout: 20_000 });
   expect(await onScreen()).not.toMatch(/\bT\d{3}\b/);
   expect((await gridFigures(page)).length, 'the grid still on').toBeGreaterThanOrEqual(6);
