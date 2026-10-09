@@ -111,6 +111,11 @@ export function gridSegments(tile: TerrainHeader, heights: Uint16Array, lines: {
 export type GridPair = 'tb' | 'lr';
 /** The edge a figure stands at. */
 export type GridEdge = 'top' | 'bottom' | 'left' | 'right';
+/**
+ * Each pair's two edges, in the order a figure tries them: its first place at the top or the left, then its other at the
+ * bottom or the right, which it takes where the first is taken (Task 12c review I1).
+ */
+export const GRID_PAIR_EDGES: Readonly<Record<GridPair, readonly [GridEdge, GridEdge]>> = { tb: ['top', 'bottom'], lr: ['left', 'right'] };
 
 /**
  * The axis whose figures take the top and the bottom (Q18), from an easting's direction on the screen, (ex, ey) px, and a
@@ -194,8 +199,17 @@ function figureFrom(xy: Float64Array, count: number, r: StageRect, edge: GridEdg
  * none. Allocates nothing.
  */
 export function gridFigureAt(xy: Float64Array, count: number, r: StageRect, pair: GridPair, depth: number, out: { x: number; y: number; edge: GridEdge }): boolean {
-  if (count < 2) return false;
-  return figureFrom(xy, count, r, pair === 'tb' ? 'top' : 'left', depth, out) || figureFrom(xy, count, r, pair === 'tb' ? 'bottom' : 'right', depth, out);
+  const edges = GRID_PAIR_EDGES[pair];
+  return gridFigureFrom(xy, count, r, edges[0], depth, out) || gridFigureFrom(xy, count, r, edges[1], depth, out);
+}
+
+/**
+ * `gridFigureAt` at one `edge` alone: the place a figure takes where its line comes in by that edge. The label layer offers
+ * a figure its pair's other edge this way, centred on its line there too, for when its first place is taken (Task 12c
+ * review I1). Writes `out` and returns true; false for none. Allocates nothing.
+ */
+export function gridFigureFrom(xy: Float64Array, count: number, r: StageRect, edge: GridEdge, depth: number, out: { x: number; y: number; edge: GridEdge }): boolean {
+  return count >= 2 && figureFrom(xy, count, r, edge, depth, out);
 }
 
 /*

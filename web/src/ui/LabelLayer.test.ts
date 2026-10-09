@@ -1591,4 +1591,43 @@ describe("the MGRS grid's figures (design §4.4 F16; D3; E7)", () => {
       if (deg === 0) expect([[...edges.e], [...edges.n]]).toEqual([['top'], ['left']]);
     }
   });
+
+  test("a figure whose place at its pair's first edge is taken stands at the pair's other edge, centred on its line, never at an edge of the other axis (Task 12c review I1)", () => {
+    // The solver's slots by the edge a figure stands at, as above.
+    const EDGE_OF = ['left', 'right', 'bottom', 'top'];
+    const st = newLabelState(measure);
+    // A bar of chrome along the stage's top, as the lens bar lies: every easting's place at the top is under it.
+    st.chrome.set([0, 0, 800, 30]);
+    st.chromeCount = 1;
+    collectLabels(st, scene([]), 'near', newFocus(), 0, 800, 600);
+    const labels = gridLabels(TILE, HEIGHTS, FRAME, 100);
+    addGridLabels(st, labels, mapCamera(), 800, 600, VIEWPORT);
+    placeLabels(st, 800, 600, VIEWPORT);
+    const got = grid(st).map((i) => {
+      const line = labels.lines.find((l) => l.key === st.keys[i])!;
+      const [x0, y0, w, h] = [st.b.x[i], st.b.y[i], st.b.w[i], st.b.h[i]];
+      const edge = st.b.slot[i] < 0 ? 'hidden' : EDGE_OF[st.b.slot[i]];
+      // Straight down, 1 m per px: an easting at `at` m runs down x = at − 100, a northing across y = 800 − at.
+      const at = line.axis === 'e' ? line.key - KEY.grid - 717_050 : line.key - KEY.grid - GRID_NORTHING - 4_029_050;
+      const off = line.axis === 'e' ? x0 + w / 2 - (at - 100) : y0 + h / 2 - (800 - at);
+      const gaps: Record<string, number> = { top: y0, bottom: 600 - (y0 + h), left: x0, right: 800 - (x0 + w), hidden: NaN };
+      return { axis: line.axis, at, edge, centred: Math.abs(off) <= 0.5, gap: Math.round(gaps[edge]) };
+    });
+    const inset = GRID_LABEL_INSET_PX + NEAR_GAP_PX;
+    // Every easting in sight at the bottom, centred on its line, as far in from the bottom as it would stand from the top.
+    expect(got.filter((g) => g.axis === 'e')).toEqual([150, 250, 350, 450, 550, 650, 750, 850].map((at) => ({ axis: 'e', at, edge: 'bottom', centred: true, gap: inset })));
+    // The northings keep the left; no easting stands at the left or the right, the northings' pair.
+    expect(got.filter((g) => g.axis === 'n')).toEqual([250, 350, 450, 550, 650, 750].map((at) => ({ axis: 'n', at, edge: 'left', centred: true, gap: inset })));
+    // Each easting's own anchor is its place at the top, refused; it stands by its one other anchor, the bottom's.
+    for (const i of grid(st).filter((i) => labels.lines.find((l) => l.key === st.keys[i])!.axis === 'e')) {
+      expect([st.b.altCount[i], st.b.anchor[i]]).toEqual([1, 1]);
+    }
+    // With the top clear, each easting takes its first place again, at the top, by its own anchor.
+    const clear = newLabelState(measure);
+    collectLabels(clear, scene([]), 'near', newFocus(), 0, 800, 600);
+    addGridLabels(clear, labels, mapCamera(), 800, 600, VIEWPORT);
+    placeLabels(clear, 800, 600, VIEWPORT);
+    const eastings = grid(clear).filter((i) => labels.lines.find((l) => l.key === clear.keys[i])!.axis === 'e');
+    expect(eastings.map((i) => [EDGE_OF[clear.b.slot[i]], clear.b.anchor[i]])).toEqual(eastings.map(() => ['top', 0]));
+  });
 });

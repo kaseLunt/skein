@@ -8,7 +8,7 @@ import { LIFT_M, boundaryLabel } from '../scene/boundaryLines';
 import { heightAt } from '../scene/coords';
 import { type Focus, droneRelated, focus, trackRelated } from '../scene/focus';
 import { frameCache } from '../scene/frameCache';
-import { GRID_LABEL_INSET_PX, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
+import { GRID_LABEL_INSET_PX, GRID_PAIR_EDGES, type GridEdge, type GridLine, drawsGrid, gridFigure, gridFigureAt, gridFigureFrom, gridLines, gridSamples, gridStep, gridUprightAxis } from '../scene/grid';
 import { LINE_PX } from '../scene/lineWidths';
 import { GHOST_UNTRACKED, MARK, type Marks, TRACK_HELD, TRACK_HIGH, TRACK_SHORT, marks, pick, pickUnder } from '../scene/marks';
 import { DIM } from '../scene/palette';
@@ -763,8 +763,10 @@ export function gridLabels(tile: TerrainHeader, heights: Uint16Array, frame: Utm
 
 /** The camera's projection times its view, made once a frame for the grid's points (`addGridLabels`). */
 const gridMatrix = new THREE.Matrix4();
-/** Scratch: where a grid figure's centre stands, and the edge it stands at (`gridFigureAt`). */
+/** Scratch: where a grid figure's centre stands, and the edge it stands at (`gridFigureAt`, `gridFigureFrom`). */
 const gridAt: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+/** Scratch: the anchor a grid figure's one slot stands off (`gridAnchorInto`), px. */
+const gridAnchor = new Float64Array(2);
 /** Scratch: a point on the ground and the points a kilometre north and east of it, on the screen, px: each axis's direction. */
 const gridDir = new Float64Array(6);
 /** The near slots, as a mask: the four that stand a slot's gap off the anchor. */
@@ -780,6 +782,15 @@ const INTO: Readonly<Record<GridEdge, number>> = {
   right: SIDE_LEFT & NEAR_SLOTS,
 };
 
+/**
+ * The anchor whose slot `INTO[at.edge]` centres a figure on `at`, its centre: `back` px from it toward the edge it stands
+ * at (a slot's gap and half the figure across that edge), into `gridAnchor`.
+ */
+function gridAnchorInto(at: { x: number; y: number; edge: GridEdge }, back: number): void {
+  gridAnchor[0] = at.edge === 'left' ? at.x - back : at.edge === 'right' ? at.x + back : at.x;
+  gridAnchor[1] = at.edge === 'top' ? at.y - back : at.edge === 'bottom' ? at.y + back : at.y;
+}
+
 /** Point (x, y, z), three.js axes, on a `width × height` stage through `m`, a camera's projection times its view, px, into `out` at `o`. */
 function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, width: number, height: number, out: Float64Array, o: number): void {
   const w = m[3] * x + m[7] * y + m[11] * z + m[15];
@@ -793,11 +804,12 @@ function screenInto(m: THREE.Matrix4Tuple, x: number, y: number, z: number, widt
  * `GRID_LABEL_INSET_PX` and a slot's gap in. Each axis keeps to the edge pair its lines cross nearest to a right angle
  * (`gridUprightAxis`), so no edge carries both axes: north up, the eastings along the top and the northings down the left;
  * a line that comes in by neither edge of its pair has no figure. The figure takes the one slot that centres it there
- * (`INTO`, `LabelBuffers.ownMask`), or hides. Seen straight down, a line draped over any ground is drawn straight between its
- * ends, and those two are all it reads; tilted, a line rides over the ridges it crosses, so its samples are read and the
- * figure stands on the line as drawn (Review Focus 3). At the grid's priority, the lowest: placed after every other label,
- * so it displaces none and hides first; never dimmed, being the map's structure, as the boundary's label is. Allocates
- * nothing.
+ * (`INTO`, `LabelBuffers.ownMask`); that place taken, the one that centres it at its pair's other edge, where its line comes
+ * in there too (an other anchor, `gridFigureFrom`; Task 12c review I1); else it hides. Seen straight down, a line draped
+ * over any ground is drawn straight between its ends, and those two are all it reads; tilted, a line rides over the ridges
+ * it crosses, so its samples are read and the figure stands on the line as drawn (Review Focus 3). At the grid's priority,
+ * the lowest: placed after every other label, so it displaces none and hides first; never dimmed, being the map's
+ * structure, as the boundary's label is. Allocates nothing.
  */
 export function addGridLabels(st: LabelState, grid: GridLabels, camera: THREE.Camera, width: number, height: number, inside: StageRect): void {
   if (grid.lines.length === 0) return;
@@ -828,12 +840,28 @@ export function addGridLabels(st: LabelState, grid: GridLabels, camera: THREE.Ca
       screenInto(m, p[last], p[last + 1], p[last + 2], width, height, xy, 2);
       count = 2;
     }
-    if (!gridFigureAt(xy, count, inside, tb ? 'tb' : 'lr', GRID_LABEL_INSET_PX + back, gridAt)) continue;
-    const e = gridAt.edge;
-    const ax = e === 'left' ? gridAt.x - back : e === 'right' ? gridAt.x + back : gridAt.x;
-    const ay = e === 'top' ? gridAt.y - back : e === 'bottom' ? gridAt.y + back : gridAt.y;
+    const pair = tb ? 'tb' : 'lr';
+    const depth = GRID_LABEL_INSET_PX + back;
+    if (!gridFigureAt(xy, count, inside, pair, depth, gridAt)) continue;
+    const first = gridAt.edge;
+    gridAnchorInto(gridAt, back);
+    const ax = gridAnchor[0];
+    const ay = gridAnchor[1];
     const i = add(st, line.key, line.text, PRIORITY.grid, ax, ay, ax, ay, ax, ay, -1);
-    if (i >= 0) st.b.ownMask[i] = INTO[e];
+    if (i < 0) continue;
+    const b = st.b;
+    b.ownMask[i] = INTO[first];
+    // Its pair's other edge, where the line comes in there too: one other place, centred on the line, should the first be
+    // taken (Task 12c review I1). A figure already at the other edge (its line not in by the first) has none.
+    const other = GRID_PAIR_EDGES[pair][1];
+    if (first === other || b.alts >= MAX_ALTS || !gridFigureFrom(xy, count, inside, other, depth, gridAt)) continue;
+    gridAnchorInto(gridAt, back);
+    b.altStart[i] = b.alts;
+    b.altCount[i] = 1;
+    b.altX[b.alts] = gridAnchor[0];
+    b.altY[b.alts] = gridAnchor[1];
+    b.altMask[b.alts] = INTO[other];
+    b.alts++;
   }
 }
 

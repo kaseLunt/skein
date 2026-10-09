@@ -9,6 +9,7 @@ import { heightAt } from './coords';
 import {
   GRID_CULL_MARGIN_M,
   GRID_FINE_MPP,
+  GRID_PAIR_EDGES,
   GRID_SAMPLE_M,
   GRID_STYLE,
   type GridEdge,
@@ -19,6 +20,7 @@ import {
   gridBoxInto,
   gridFigure,
   gridFigureAt,
+  gridFigureFrom,
   gridLayout,
   gridLines,
   gridSamples,
@@ -113,6 +115,30 @@ test("a figure stands centred on its own line where the line comes into the visi
   expect(out).toEqual({ x: 600, y: 80, edge: 'top' });
   // A corner it only grazes (in at the top at x 1270, out by the right edge 10 px down): no room for the figure.
   expect(gridFigureAt(line(1265, -5, 1285, 15), 2, STAGE, 'tb', 30, out)).toBe(false);
+});
+
+test("a line's figure may also stand at its pair's other edge, where the line comes in there too, centred on it at the same depth: the bottom for the top, the right for the left (Task 12c review I1)", () => {
+  const out: { x: number; y: number; edge: GridEdge } = { x: 0, y: 0, edge: 'top' };
+  const line = (...p: number[]) => Float64Array.from(p);
+  // The pairs' edges in the order a figure tries them: its first place, then its other.
+  expect(GRID_PAIR_EDGES).toEqual({ tb: ['top', 'bottom'], lr: ['left', 'right'] });
+  // Seen north up: an easting at x 600 across the whole stage comes in at the bottom too, its centre 30 px up from it; a
+  // northing at y 400, at the right, 40 px in.
+  expect(gridFigureFrom(line(600, 900, 600, -100), 2, STAGE, 'bottom', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 714, edge: 'bottom' });
+  expect(gridFigureFrom(line(100, 400, 1500, 400), 2, STAGE, 'right', 40, out)).toBe(true);
+  expect(out).toEqual({ x: 1240, y: 400, edge: 'right' });
+  // At its first edge, the same place as `gridFigureAt` gives.
+  expect(gridFigureFrom(line(600, 900, 600, -100), 2, STAGE, 'top', 30, out)).toBe(true);
+  expect(out).toEqual({ x: 600, y: 30, edge: 'top' });
+  // A slanting easting, in at the top and out by the right edge: no place at the bottom.
+  expect(gridFigureFrom(line(1000, -100, 1400, 300), 2, STAGE, 'bottom', 30, out)).toBe(false);
+  // A slanting one in at the top and out at the bottom: centred on it at each, 30 px in.
+  const slant = line(500, -100, 700, 900);
+  expect(gridFigureFrom(slant, 2, STAGE, 'bottom', 30, out)).toBe(true);
+  expect([out.edge, out.y, Math.round(offLine(slant, 2, out.x, out.y) * 1e9)]).toEqual(['bottom', 714, 0]);
+  // One point is no line.
+  expect(gridFigureFrom(line(600, 300), 1, STAGE, 'top', 30, out)).toBe(false);
 });
 
 test('each axis takes the edge pair its lines cross nearest to a right angle: north up and turned 30°, the eastings the top and the bottom; turned 60° or 90°, the northings; a tie at 45° the eastings (Q18)', () => {

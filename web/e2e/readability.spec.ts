@@ -1078,6 +1078,15 @@ const IMAGERY_VIEWPORTS = [
   { width: 1600, height: 900 },
 ];
 /**
+ * Floors against a collapse of the grid's figures (Task 12c review I1): a figure whose place is taken stands at its pair's
+ * other edge rather than hide. Centred on its own line (Q18), a figure where the two axes meet at the fit (a line nearest a
+ * corner of the tile, which runs through the other axis's row) can hide in every scene, so these guard against collapse,
+ * not against every figure. The least each viewport shows over its nine scenes, two under its lowest measured run since
+ * the frames before the seek move placement; and the least any fit scene (`map`) shows.
+ */
+const GRID_COLLAPSE_TOTAL: Readonly<Record<string, number>> = { '1366x630': 76, '1366x768': 81, '1600x900': 84 };
+const GRID_COLLAPSE_AT_FIT = 13;
+/**
  * Each Imagery test's budget, ms: its slowest loaded run × 1.6 (the Timeouts constraint). Loaded, the QoS fix on (the headless
  * browser freed of Windows' efficiency-core throttling), while another worktree's full suites ran (44–99 % CPU): three runs
  * of the three took 48.3–88.9 s a test, so 88.9 s × 1.6 = 143 s (M1.5d Task 5 fix round). Before: the first session's loaded
@@ -1208,7 +1217,13 @@ for (const vp of IMAGERY_VIEWPORTS) {
     // The scenes are of Imagery and the grid: the drape drawn in each, the grid's lines on every map and its figures shown.
     expect(scenes.filter((s) => s.imageryOn !== 1).map(sceneName), 'scenes not drawn over the drape').toEqual([]);
     expect(map.filter((s) => s.gridSegments === 0).map(sceneName), 'map scenes without the grid drawn').toEqual([]);
-    expect(summary.gridFigures).toBeGreaterThan(0);
+    // The grid's coverage has not collapsed: over the nine scenes, and in each fit scene.
+    const least = GRID_COLLAPSE_TOTAL[`${vp.width}x${vp.height}`];
+    const collapsed = [
+      ...(summary.gridFigures < least ? [`${summary.gridFigures} over the nine scenes, under ${least}`] : []),
+      ...scenes.filter((s) => s.mode === 'map' && s.gridFigures < GRID_COLLAPSE_AT_FIT).map((s) => `${sceneName(s)}: ${s.gridFigures}, under ${GRID_COLLAPSE_AT_FIT}`),
+    ];
+    expect(collapsed, `grid figures by scene: ${scenes.map((s) => `${sceneName(s)} ${s.gridFigures}`).join(', ')}`).toEqual([]);
     // The grid's figures give way first (D3; Review Focus 3): the solver places them after every other label, so none
     // displaces one. These scenes hold no alert beside a figure for `hiddenHigh` to count, so the rank is read itself.
     expect(scenes.filter((s) => s.gridOutranking > 0).map((s) => `${sceneName(s)}: ${s.gridOutranking}`), 'grid figures ranked with or above another label').toEqual([]);
