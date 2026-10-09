@@ -1245,6 +1245,26 @@ describe('mission area labels (spec §7.5)', () => {
     expect(labelsOf(st, 'area').map((l) => l.text.heard)).toEqual([' drones inside', ' drones inside', ' drone inside', ' drones inside']);
   });
 
+  test("an area label keeps its place when only its figure's digits change; one more digit widens its box away from its point, the place kept while free (OD43)", () => {
+    const st = newLabelState(measure);
+    const camera = mapCamera();
+    const anchors = [area('A · P2', 500, 500)];
+    const placed = (now: number, inside: number) => {
+      collectLabels(st, scene([]), 'mid', newFocus(), now, 800, 600);
+      addAreaLabels(st, anchors, camera, 800, 600, fleetOf(Array.from({ length: inside }, (_, d): [number, number] => [495 + (d % 10), 495 + Math.floor(d / 10)])));
+      placeLabels(st, 800, 600);
+      const i = indexOf(st, KEY.area);
+      return { words: st.texts[i]!.line1, anchor: st.b.anchor[i], slot: st.b.slot[i], x: st.b.x[i], y: st.b.y[i], w: st.b.w[i] };
+    };
+    const three = placed(0, 3);
+    expect(three.words).toBe('A · P2 · 3');
+    // Another figure of as many digits (the type's figures are tabular): the same place, the same box.
+    expect(placed(FIGURE_MS, 5)).toEqual({ ...three, words: 'A · P2 · 5' });
+    // One more digit: one figure wider, the place kept, the box growing away from the point it stands by.
+    const twelve = placed(2 * FIGURE_MS, 12);
+    expect(twelve).toEqual({ ...three, words: 'A · P2 · 12', w: three.w + 7, x: three.slot % 4 === 1 ? three.x - 7 : three.slot % 4 >= 2 ? three.x - 3.5 : three.x });
+  });
+
   test("a label's unseen words follow its line 1 inside it, so a screen reader hears `· 44 drones inside` in one line; a label without any carries none (OD43)", () => {
     const writes = { n: 0 };
     const pool = fakePool(writes);

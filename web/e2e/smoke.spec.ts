@@ -7361,7 +7361,8 @@ test("the focus never falls to the page when what holds it changes: content that
   await page.keyboard.press('Enter');
   await page.keyboard.press(' ');
   expect(await page.evaluate(() => window.__skeinStore.getState().pending.length), 'one order pending, however often it is pressed').toBe(1);
-  await expect(page.getByTestId('high-priority')).toHaveText('Pending…');
+  // Paused, its pending words say it applies on play (Task 12d B2).
+  await expect(page.getByTestId('high-priority')).toHaveText('Pending · applies on play');
   expect(await landing()).toBe('high-priority');
 
   // 3. Orders: the pending order's Go to focused; back to 600, a track held there selected, and H (a page shortcut, so no
