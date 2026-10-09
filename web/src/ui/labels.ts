@@ -54,6 +54,21 @@ export interface LabelText {
   priority: number;
   /** Line 1 is an identifier, set in Plex Mono (design §4.2, F8): a drone, track, ghost or the station. */
   mono?: boolean;
+  /**
+   * Words a screen reader hears straight after line 1, never shown (`visually-hidden`): an area label's figure in words,
+   * ` drones inside`, so `Highway corridor · P2 · 44` is heard as `… 44 drones inside` (OD43).
+   */
+  heard?: string;
+}
+
+/**
+ * A mission area's map label (OD43): its name and priority as the stage gives them (`areaLabel`: `Highway corridor · P2`,
+ * `Junction west · pending`), then the drones inside it, `inside`, the figure the Areas list shows as `44 inside`, from the
+ * same count (`dronesInside`): `Highway corridor · P2 · 44`, `Junction watch · P1 · 0`. A pending area reads the same, its
+ * figure as its pending row in the Areas list shows it, at its own rank. Heard in words: `44 drones inside`.
+ */
+export function areaLabelText(text: string, inside: number, pending: boolean): LabelText {
+  return { line1: `${text} · ${inside}`, line2: '', tone: 'plain', priority: pending ? PRIORITY.areaPending : PRIORITY.area, heard: inside === 1 ? ' drone inside' : ' drones inside' };
 }
 
 /** A time since, `0:12` or `12:05`: whole seconds, minutes unbounded, so it changes at most once a second (rule 7). */

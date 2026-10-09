@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { ACTIVITY_CODE } from '../transport/frame';
-import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, badgeText, droneLabel, ghostLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
+import { PRIORITY, ageClock, altitudeAmplifier, altitudeText, areaLabelText, badgeText, droneLabel, ghostLabel, lostLabel, notInPictureText, tierOf, trackLabel } from './labels';
 
 describe('label tiers (spec §9 rule 5)', () => {
   test('detail follows zoom', () => {
@@ -114,6 +114,18 @@ test('an untracked ghost reads V8 · NOT IN PICTURE, just below a selected or HI
   expect(PRIORITY.high > PRIORITY.untracked && PRIORITY.untracked > PRIORITY.alert).toBe(true);
   // No other label stands at its priority, so the layer can count the placed untracked labels by it (`writeLabels`).
   expect(Object.entries(PRIORITY).filter(([, p]) => p === PRIORITY.untracked).map(([k]) => k)).toEqual(['untracked']);
+});
+
+test("an area's label: its name, its priority and the drones inside, the Areas list's `44 inside`, heard in words; a pending area's the same with pending for its priority (OD43)", () => {
+  expect(areaLabelText('Highway corridor · P2', 44, false)).toEqual({ line1: 'Highway corridor · P2 · 44', line2: '', tone: 'plain', priority: PRIORITY.area, heard: ' drones inside' });
+  // None inside reads 0, never a blank; one drone is one drone.
+  expect(areaLabelText('Junction watch · P1', 0, false)).toEqual({ line1: 'Junction watch · P1 · 0', line2: '', tone: 'plain', priority: PRIORITY.area, heard: ' drones inside' });
+  expect(areaLabelText('North road · P2', 1, false).heard).toBe(' drone inside');
+  // A pending area: the figure as the Areas list shows it on its pending row, its own rank.
+  expect(areaLabelText('Junction west · pending', 3, true)).toEqual({ line1: 'Junction west · pending · 3', line2: '', tone: 'plain', priority: PRIORITY.areaPending, heard: ' drones inside' });
+  // What a screen reader hears: the words, then the unseen ones after them.
+  const heard = (t: { line1: string; heard?: string }) => `${t.line1}${t.heard ?? ''}`;
+  expect([heard(areaLabelText('Highway corridor · P2', 44, false)), heard(areaLabelText('North road · P2', 1, false))]).toEqual(['Highway corridor · P2 · 44 drones inside', 'North road · P2 · 1 drone inside']);
 });
 
 test("the lens bar's count of untracked vehicles out of sight: `2 not in picture`, and nothing at none (design §4.5)", () => {

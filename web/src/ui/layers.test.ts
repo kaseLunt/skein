@@ -22,8 +22,8 @@ import { LOST_MARK_S, ON_DELAY_S } from './alerts';
 import { altitudeFact } from './cardText';
 import { dtg } from './dtg';
 import { formatClock } from './format';
-import { BADGE_BUCKET_PX, BADGE_MIN, badgeText, ghostLabel } from './labels';
-import { FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
+import { BADGE_BUCKET_PX, BADGE_MIN, areaLabelText, badgeText, ghostLabel } from './labels';
+import { AREA_LABEL_CAPTION, FOOTPRINT_OFF, GLOSSARY, GRID_OFF, LAYER_DEFAULTS, type LayerToggle, SIMULATED, SOURCES, type Swatch, layerGroups, toggleOff } from './layers';
 import { SwatchView } from './LayersPanel';
 import { coverageLegend } from './LensSwitch';
 import { mgrs } from './mgrs';
@@ -223,6 +223,14 @@ test("rows are named in 2525's terms (the standards rulings' legend rows): the f
   // Nothing on the map is named as a weapon would name it (the content boundary).
   const words = [...rows('truth').values(), ...rows('view').values()].flatMap((x) => [x.label, x.caption ?? '']).join(' ');
   expect(words).not.toMatch(/target|hostile|threat|weapon|engage|destroy|kill/i);
+});
+
+test("the first area row says what an area label's figure counts, the drones inside, in the Areas list's own words, in every lens (OD43)", () => {
+  for (const lens of ['picture', 'truth', 'view'] as const) expect([rows(lens).get('areaP1')!.caption, rows(lens).get('areaP2')!.caption]).toEqual([AREA_LABEL_CAPTION, undefined]);
+  expect(AREA_LABEL_CAPTION).toBe("each area's label: its name, its priority and the drones inside it now, the Areas list's count (44 inside)");
+  // The label's figure and the list's words for it are one count: `… · 44` on the map, `44 inside` in the list (`areaModel`).
+  expect(areaLabelText('Highway corridor · P2', 44, false).line1.endsWith(' · 44')).toBe(true);
+  expect(readFileSync(new URL('./lists.ts', import.meta.url), 'utf8')).toContain('aside: `${inside} inside`');
 });
 
 test("the group badge's row covers every form a badge takes: each task word `badgeText` writes is in its words, and its figures are tied to no one count (Task 12c review I2)", () => {

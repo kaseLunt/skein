@@ -757,19 +757,29 @@ describe('focus and context in the labels (spec §9 rule 6)', () => {
   });
 });
 
-/** A stand-in DOM node that counts every property it is given and every method called on it. */
+/** The stand-in nodes' parents: the `kids` list each was appended to. */
+const parents = new WeakMap<object, { kids: unknown[] }>();
+
+/**
+ * A stand-in DOM node that counts every property it is given and every method called on it. Its children (`kids`) follow
+ * `append` and `remove`, and words set on it replace them, as `textContent` does.
+ */
 function node(writes: { n: number }): Record<string, unknown> {
   const counted = (fields: Record<string, unknown>) =>
     new Proxy(fields, {
       set(t, k, v) {
         writes.n++;
         t[k as string] = v;
+        if (k === 'textContent' && Array.isArray(t.kids)) {
+          for (const c of t.kids as object[]) parents.delete(c);
+          t.kids = [];
+        }
         return true;
       },
     });
   const classes: Record<string, boolean> = {};
   const attrs: Record<string, string> = {};
-  return counted({
+  const fields: Record<string, unknown> = {
     style: counted({}),
     dataset: counted({}),
     classes,
@@ -788,7 +798,27 @@ function node(writes: { n: number }): Record<string, unknown> {
       writes.n++;
       delete attrs[name];
     },
-  });
+    kids: [] as unknown[],
+  };
+  const self = counted(fields);
+  const leave = (c: object) => {
+    const was = parents.get(c);
+    if (was) was.kids.splice(was.kids.indexOf(c), 1);
+    parents.delete(c);
+  };
+  fields.append = (...nodes: object[]) => {
+    writes.n++;
+    for (const c of nodes) {
+      leave(c);
+      (fields.kids as unknown[]).push(c);
+      parents.set(c, fields as { kids: unknown[] });
+    }
+  };
+  fields.remove = () => {
+    writes.n++;
+    leave(self);
+  };
+  return self;
 }
 
 function fakePool(writes: { n: number }): Pooled[] {
@@ -798,6 +828,7 @@ function fakePool(writes: { n: number }): Pooled[] {
       node(writes) as unknown as HTMLSpanElement,
       node(writes) as unknown as HTMLSpanElement,
       node(writes) as unknown as SVGLineElement,
+      node(writes) as unknown as HTMLSpanElement,
     ),
   );
 }
@@ -1102,18 +1133,19 @@ describe('mission area labels (spec §7.5)', () => {
       placeLabels(st, 800, 600);
       return labelsOf(st, 'area').map((l) => l.text.line1);
     };
+    // Each with the drones inside: none here (OD43).
     const scenario = [area('Junction watch · P1', 500, 500)];
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1 · 0']);
     const drawn = [...scenario, area('North arm · pending', 600, 600, true)];
-    expect(areaFrame(drawn)).toEqual(['Junction watch · P1', 'North arm · pending']);
+    expect(areaFrame(drawn)).toEqual(['Junction watch · P1 · 0', 'North arm · pending · 0']);
     // The same list again reuses its label texts: nothing is made per frame.
     const texts = labelsOf(st, 'area').map((l) => l.text);
     areaFrame(drawn);
     expect(labelsOf(st, 'area').map((l) => l.text)).toEqual(texts);
     expect(labelsOf(st, 'area')[1].text).toBe(texts[1]);
     // Applied: its priority in place of pending. After a seek back before it: gone.
-    expect(areaFrame([...scenario, area('North arm · P2', 600, 600)])).toEqual(['Junction watch · P1', 'North arm · P2']);
-    expect(areaFrame(scenario)).toEqual(['Junction watch · P1']);
+    expect(areaFrame([...scenario, area('North arm · P2', 600, 600)])).toEqual(['Junction watch · P1 · 0', 'North arm · P2 · 0']);
+    expect(areaFrame(scenario)).toEqual(['Junction watch · P1 · 0']);
     // Off the stage: not labelled.
     expect(areaFrame([area('Far · P1', 5000, 500)])).toEqual([]);
   });
@@ -1175,6 +1207,68 @@ describe('mission area labels (spec §7.5)', () => {
     expect([0, 1, 2, 3].map(placedAt)).toEqual([areaPriority(1, 5), areaPriority(2, 5), areaPriority(0, 5), areaPriority(3, 5)]);
   });
 
+  test("an area's label reads the drones inside, the count it ranks by and the Areas list shows, at the figures' rate: a count that changes waits for the next text tick, while a new list of areas, or a new lens, reads at once (OD43)", () => {
+    const st = newLabelState(measure);
+    const camera = mapCamera();
+    const anchors = [area('A · P2', 500, 500), area('B · P1', 600, 600, false, 2), area('C · pending', 700, 700, true)];
+    const words = (now: number, fleet: { fleet: Float32Array; fleetCount: number }, list = anchors, drawn = '') => {
+      collectLabels(st, scene([]), 'mid', newFocus(), now, 800, 600, undefined, drawn);
+      addAreaLabels(st, list, camera, 800, 600, fleet);
+      return list.map((_, k) => labelsOf(st, 'area').find((l) => l.key === KEY.area + k)?.text.line1 ?? null);
+    };
+    // Two drones in A, one in C, none in B: the pending area counts as its Areas list row does.
+    const first = fleetOf([
+      [500, 500],
+      [501, 499],
+      [700, 700],
+    ]);
+    expect(words(0, first)).toEqual(['A · P2 · 2', 'B · P1 · 0', 'C · pending · 1']);
+    // Half a second on, three in B: the rank follows at once, the figures wait for their tick.
+    const next = fleetOf([
+      [600, 600],
+      [601, 601],
+      [602, 599],
+    ]);
+    expect(words(500, next)).toEqual(['A · P2 · 2', 'B · P1 · 0', 'C · pending · 1']);
+    expect(st.b.priority[st.keys.indexOf(KEY.area + 1)]).toBe(areaPriority(0, 3));
+    expect(words(FIGURE_MS, next)).toEqual(['A · P2 · 0', 'B · P1 · 3', 'C · pending · 0']);
+    // Between ticks the text is the same object: nothing is made per frame.
+    const held = labelsOf(st, 'area')[1].text;
+    words(FIGURE_MS + 300, first);
+    expect(labelsOf(st, 'area')[1].text).toBe(held);
+    // The stage publishes another list (C applied and D drawn): every area's words at once, never another area's.
+    const applied = [anchors[0], anchors[1], area('C · P2', 700, 700), area('D · pending', 300, 350, true)];
+    expect(words(FIGURE_MS + 400, first, applied)).toEqual(['A · P2 · 2', 'B · P1 · 0', 'C · P2 · 1', 'D · pending · 0']);
+    // A new lens (under View as the frame holds the viewed drone alone) reads at once too.
+    expect(words(FIGURE_MS + 450, fleetOf([[700, 700]]), applied, 'view:7')).toEqual(['A · P2 · 0', 'B · P1 · 0', 'C · P2 · 1', 'D · pending · 0']);
+    // Each heard in words after its figure, unseen.
+    expect(labelsOf(st, 'area').map((l) => l.text.heard)).toEqual([' drones inside', ' drones inside', ' drone inside', ' drones inside']);
+  });
+
+  test("a label's unseen words follow its line 1 inside it, so a screen reader hears `· 44 drones inside` in one line; a label without any carries none (OD43)", () => {
+    const writes = { n: 0 };
+    const pool = fakePool(writes);
+    const host = node(writes) as unknown as HTMLElement;
+    const st = newLabelState(measure);
+    const camera = mapCamera();
+    const show = (now: number, fleet: { fleet: Float32Array; fleetCount: number }, marks: Mark[] = []) => {
+      collectLabels(st, scene(marks), 'mid', newFocus(), now, 800, 600);
+      addAreaLabels(st, [area('A · P2', 500, 500)], camera, 800, 600, fleet);
+      placeLabels(st, 800, 600);
+      writeLabels(st, pool, host, 'mid');
+      const p = pool[st.keys.indexOf(KEY.area)];
+      return { words: p.l1.textContent, heard: p.heard.textContent, inside: (p.l1 as unknown as { kids: unknown[] }).kids.includes(p.heard) };
+    };
+    expect(show(0, fleetOf([[500, 500]]))).toEqual({ words: 'A · P2 · 1', heard: ' drone inside', inside: true });
+    // A new figure: new words, and the unseen ones after them again.
+    expect(show(FIGURE_MS, fleetOf([[500, 500], [501, 501]]))).toEqual({ words: 'A · P2 · 2', heard: ' drones inside', inside: true });
+    // The same element showing a drone's label carries no unseen words.
+    collectLabels(st, scene([drone(6, 400, 300, ACTIVITY_CODE.Custody)]), 'mid', newFocus(), 2 * FIGURE_MS, 800, 600);
+    placeLabels(st, 800, 600);
+    writeLabels(st, pool, host, 'mid');
+    expect([pool[0].l1.textContent, (pool[0].l1 as unknown as { kids: unknown[] }).kids.includes(pool[0].heard)]).toEqual(['D6', false]);
+  });
+
   test('with no room at its vertex mean the label stands by its own outline, just inside or outside the middle of a side: above or below a level side, beside an upright one; it keeps that place while it stays free (OD42 1)', () => {
     const st = newLabelState(measure);
     // A 200 m square about (500, 500), its sides at x 300 and 500 px and y 200 and 400 px; the stage chrome over its middle.
@@ -1209,7 +1303,7 @@ describe('mission area labels (spec §7.5)', () => {
     const st = newLabelState(measure);
     // A 400 m square about (1000, 500): its middle 100 px past the stage's right edge, its west side at x 700 px.
     collectLabels(st, scene([]), 'mid', newFocus(), 0, 800, 600);
-    addAreaLabels(st, [area('East · P2', 1000, 500, false, 1, 200)], mapCamera(), 800, 600, NO_FLEET);
+    addAreaLabels(st, [area('E · P2', 1000, 500, false, 1, 200)], mapCamera(), 800, 600, NO_FLEET);
     placeLabels(st, 800, 600);
     const i = indexOf(st, KEY.area);
     // Right of the west side's middle (the fourth point), inside the square and the stage.
@@ -1291,11 +1385,12 @@ describe('mission area labels (spec §7.5)', () => {
     ],
   ];
   /**
-   * The 1600 × 900 fit's scale, m per px (Northwest spur's 1000 m are 65 px there), and each label's words as wide as the
-   * browser sets them at that fit (the boxes, 8 px wider, read 124, 90, 116, 118 and 114 px).
+   * The 1600 × 900 fit's scale, m per px (Northwest spur's 1000 m are 65 px there), and each label's words with no drone
+   * inside as wide as the browser sets them at that fit (OD43: `Highway corridor · P2 · 0`; the boxes, 8 px wider, read 141,
+   * 107, 133, 135 and 131 px; one more digit adds 7.2 px).
    */
   const FIT_MPP = 15.4;
-  const FIT_WORDS: Record<string, number> = { 'Highway corridor · P2': 116, 'North road · P2': 82, 'Northwest spur · P2': 108, 'Northeast basin · P2': 110, 'Junction watch · P1': 106 };
+  const FIT_WORDS: Record<string, number> = { 'Highway corridor · P2 · 0': 133, 'North road · P2 · 0': 99, 'Northwest spur · P2 · 0': 125, 'Northeast basin · P2 · 0': 127, 'Junction watch · P1 · 0': 123 };
   /** The map at that scale, straight down over the tile's middle, on a 1600 × 900 stage. */
   function fitCamera(): THREE.OrthographicCamera {
     const [halfW, halfH] = [(1600 * FIT_MPP) / 2, (900 * FIT_MPP) / 2];
@@ -1306,9 +1401,9 @@ describe('mission area labels (spec §7.5)', () => {
     camera.updateMatrixWorld();
     return camera;
   }
-  /** Valley Watch's area labels at the fit, no drone inside any. */
-  function valleyWatchAtFit(): { st: LabelState; camera: THREE.OrthographicCamera } {
-    const st = newLabelState((text) => FIT_WORDS[text] ?? measure(text));
+  /** Valley Watch's area labels at the fit, no drone inside any, their words as wide as `words` sets them. */
+  function valleyWatchAtFit(words = FIT_WORDS): { st: LabelState; camera: THREE.OrthographicCamera } {
+    const st = newLabelState((text) => words[text] ?? measure(text));
     const camera = fitCamera();
     const anchors = VALLEY_WATCH.map(([text, weight, polygon]) => areaAnchor(text, polygon, weight, false, () => 0));
     collectLabels(st, scene([]), 'mid', newFocus(), 0, 1600, 900);
@@ -1333,16 +1428,18 @@ describe('mission area labels (spec §7.5)', () => {
   test("an area's label never stands in a neighbour: at Valley Watch's 1600 × 900 fit, a place whose box's centre or a corner lies inside another area that does not hold the label's own point is refused, the own anchor's slots too; a place counts as inside only when its whole box lies inside its own outline (Task 12b review I1)", () => {
     const { st, camera } = valleyWatchAtFit();
     const [spur, junction] = [2, 4];
-    // Northwest spur, 65 px wide, its label 116 px: east of its east side the box lies in North road, 13 px away, which does
+    // Northwest spur, 65 px wide, its label 133 px: east of its east side the box lies in North road, 13 px away, which does
     // not hold the side, so every place there is refused; west of its west side it stands on open ground, near and far.
     for (const n of [6650, 6075, 7225]) {
       expect(placesAt(st, camera, spur, 3700, n).outside, `east of the east side at n ${n}`).toBe(0);
       expect(placesAt(st, camera, spur, 2700, n).outside, `west of the west side at n ${n}`).toBe(SIDE_LEFT);
     }
-    // North of its north side: by its west quarter the box ends 4 px short of North road, allowed; by the middle and the east
-    // quarter it reaches into North road, refused.
-    expect(placesAt(st, camera, spur, 2950, 7800).outside).toBe(SIDE_ABOVE);
-    expect([placesAt(st, camera, spur, 3200, 7800).outside, placesAt(st, camera, spur, 3450, 7800).outside]).toEqual([0, 0]);
+    // North of its north side the 133 px box reaches into North road at every point, 5 px by its west quarter, more by the
+    // middle and the east quarter: refused. A box that ends short of North road is allowed there: the label at its width
+    // before it carried a figure, 116 px, ends 4 px short by the west quarter (and still reaches in by the middle).
+    expect([2950, 3200, 3450].map((e) => placesAt(st, camera, spur, e, 7800).outside)).toEqual([0, 0, 0]);
+    const narrow = valleyWatchAtFit({ ...FIT_WORDS, 'Northwest spur · P2 · 0': 108 });
+    expect([2950, 3200].map((e) => placesAt(narrow.st, narrow.camera, spur, e, 7800).outside)).toEqual([SIDE_ABOVE, 0]);
     // South of its south side it would stand in Junction watch: the shared side is not strictly inside Junction watch, so it
     // does not hold the label's point.
     expect(placesAt(st, camera, spur, 3200, 5500).outside).toBe(0);
@@ -1357,7 +1454,7 @@ describe('mission area labels (spec §7.5)', () => {
     // Its own anchor's slots stand in the corridor, which holds the vertex mean, all but the far place above: its top-right
     // corner reaches North road.
     expect(st.b.ownMask[indexOf(st, KEY.area + junction)]).toBe(EVERY_SLOT ^ (1 << (FAR_SLOT + 2)));
-    // 71 px wide for a 114 px label: no place by its outline lies wholly inside it.
+    // 71 px wide for a 131 px label: no place by its outline lies wholly inside it.
     const i = indexOf(st, KEY.area + junction);
     expect(Array.from(st.b.altMask.slice(st.b.altStart[i], st.b.altStart[i] + st.b.altCount[i] / 2))).toEqual(new Array(st.b.altCount[i] / 2).fill(0));
   });

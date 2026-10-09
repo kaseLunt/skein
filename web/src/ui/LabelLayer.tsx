@@ -28,6 +28,7 @@ import {
   PRIORITY,
   type Tier,
   type Tone,
+  areaLabelText,
   badgeText,
   droneLabel,
   ghostLabel,
@@ -488,7 +489,8 @@ export function collectLabels(
 
 /** An area's label as the layer keeps it between the stage's lists (`addAreaLabels`): its text, anchors and rank's inputs. */
 interface AreaLabel {
-  label: LabelText;
+  /** Its name and priority (`Highway corridor · P2`), as the stage gives them; its label adds the drones inside (`areaLabelText`). */
+  text: string;
   /** Its vertex mean on the ground, three.js axes. */
   x: number;
   y: number;
@@ -580,15 +582,20 @@ function allowedSlots(st: LabelState, k: number, i: number, px: number, py: numb
  * outline from a far place. No place, the vertex mean's included, stands in a neighbour: a box whose centre or corner lies
  * inside another area that does not also hold the label's own point is refused (`allowedSlots`; Task 12b review I1). Ranked
  * among themselves by the drones of `fleet` (the display frame's, as the Areas list counts them) inside each, then P1 above
- * P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label. Their texts are
- * made when the stage publishes a new list, which it does only when the areas drawn change, so nothing is made per frame;
- * the rank, the outlines and the points on screen are read each frame, allocating nothing.
+ * P2, then the stage's order (`areaPriority`). An area none of whose anchors is on the stage gets no label. Each label reads
+ * its name, its priority and that same count, the Areas list's figure (`areaLabelText`, OD43: `Highway corridor · P2 · 44`),
+ * its text made at the figures' tick and at once for a new list or lens, never per frame; the rank, the outlines and the
+ * points on screen are read each frame, allocating nothing. A figure that changes keeps the label's remembered place while
+ * the place stays free and allowed; one more digit widens the box by one figure's width, away from the point it stands by
+ * (centred across for a place above or below), and the place is tried again at that width.
  */
 export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THREE.Camera, width: number, height: number, fleet: { fleet: Float32Array; fleetCount: number }): void {
   if (anchors !== st.areaSource) {
+    // Each area's words are cached under its place in the list: a new list makes them all again at once, never another's.
+    for (let k = Math.max(st.areas.length, anchors.length) - 1; k >= 0; k--) st.cache.delete(KEY.area + k);
     st.areaSource = anchors;
     st.areas = anchors.map((a) => ({
-      label: { line1: a.text, line2: '', tone: 'plain', priority: a.pending ? PRIORITY.areaPending : PRIORITY.area },
+      text: a.text,
       x: a.e,
       y: a.u,
       z: -a.n,
@@ -673,7 +680,16 @@ export function addAreaLabels(st: LabelState, anchors: AreaAnchor[], camera: THR
       if (ok) usable++;
     }
     if (!shown && usable === 0) continue;
-    const i = add(st, KEY.area + k, area.label, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
+    // Its words with the drones inside (OD43), made at the figures' tick (`FIGURE_MS`, when `collectLabels` drops the cache)
+    // from the count it ranks by this frame, and at once for a new list or lens; between ticks the same text, so a count that
+    // changes waits for the next tick, as every label figure does (D4). Its key is its label's, so its remembered place holds.
+    const key = KEY.area + k;
+    let text = st.cache.get(key);
+    if (!text) {
+      text = areaLabelText(area.text, area.inside, area.pending);
+      st.cache.set(key, text);
+    }
+    const i = add(st, key, text, area.pending ? PRIORITY.areaPending : areaPriority(rank, count), x, y, x, y, x, y, -1);
     if (i < 0) continue;
     // The vertex mean's slots, none in a neighbour.
     b.ownMask[i] = allowedSlots(st, k, i, x, y, EVERY_SLOT, false);
@@ -888,6 +904,8 @@ export interface Pooled {
   el: HTMLDivElement;
   l1: HTMLSpanElement;
   l2: HTMLSpanElement;
+  /** Line 1's unseen words (`LabelText.heard`), inside line 1 after its words while it has any, so they are heard as one line. */
+  heard: HTMLSpanElement;
   line: SVGLineElement;
   shown: boolean;
   /** The key of the label shown (`data-key`), so a test can follow one label from frame to frame. */
@@ -896,6 +914,9 @@ export interface Pooled {
   /** Line 1 set in Plex Mono (the `mono` class): an identifier's. */
   mono: boolean;
   line2: string;
+  /** The unseen words written into `heard`, and whether it stands in line 1 now. */
+  heardText: string;
+  heardIn: boolean;
   tone: Tone;
   priority: number;
   selected: boolean;
@@ -913,24 +934,28 @@ export interface Pooled {
 }
 
 /** Wrap a label's elements for the pool, hidden until placed. */
-export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElement, line: SVGLineElement): Pooled {
+export function pooled(el: HTMLDivElement, l1: HTMLSpanElement, l2: HTMLSpanElement, line: SVGLineElement, heard: HTMLSpanElement): Pooled {
   el.className = 'label';
   el.hidden = true;
   l1.className = 'l1';
   l2.className = TONE_CLASS.plain;
   l2.hidden = true;
+  heard.className = 'visually-hidden';
   line.setAttribute('stroke-width', String(LINE_PX.labelLeader));
   line.style.display = 'none';
   return {
     el,
     l1,
     l2,
+    heard,
     line,
     shown: false,
     key: NaN,
     line1: '',
     mono: false,
     line2: '',
+    heardText: '',
+    heardIn: false,
     tone: 'plain',
     priority: NaN,
     selected: false,
@@ -979,7 +1004,20 @@ function show(st: LabelState, p: Pooled, i: number): void {
   }
   if (p.line1 !== text.line1) {
     p.line1 = text.line1;
+    // New words replace all line 1 holds, its unseen words too: put back below.
     p.l1.textContent = text.line1;
+    p.heardIn = false;
+  }
+  // An area label's figure in words (OD43), heard straight after line 1's own and never shown.
+  const heard = text.heard ?? '';
+  if (p.heardText !== heard) {
+    p.heardText = heard;
+    p.heard.textContent = heard;
+  }
+  if (p.heardIn !== (heard !== '')) {
+    p.heardIn = heard !== '';
+    if (p.heardIn) p.l1.append(p.heard);
+    else p.heard.remove();
   }
   const mono = text.mono === true;
   if (p.mono !== mono) {
@@ -1343,7 +1381,7 @@ export function LabelLayer({ session }: { session: SessionInfo }) {
       host.append(el);
       const line = document.createElementNS(SVG_NS, 'line');
       svg.append(line);
-      pool.push(pooled(el, l1, l2, line));
+      pool.push(pooled(el, l1, l2, line, document.createElement('span')));
     }
     // Widths in the labels' own faces, measured again once a face loads: a width taken in the
     // metric-matched fallback never outlives it (build notes §6). The canvas renders on demand, so

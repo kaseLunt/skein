@@ -77,6 +77,11 @@ export const SIMULATED = 'Every symbol is in simulation context (2525D context 2
 export const FOOTPRINT_OFF = 'Not drawn under View as: the stage shows the drone’s own coverage';
 /** Why the MGRS grid's checkbox is off on a terrain with no UTM frame (a synthetic test world, E7): its row's caption there. */
 export const GRID_OFF = 'No grid on this terrain: it has no UTM frame';
+/**
+ * What an area label says, its figure last (OD43): the drones inside the area now, the count the Areas list shows in the same
+ * lens, in its words (`44 inside`); the first area row's caption.
+ */
+export const AREA_LABEL_CAPTION = "each area's label: its name, its priority and the drones inside it now, the Areas list's count (44 inside)";
 
 /** A color as three.js holds it (linear light, as the shaders mix) shown as the screen shows it: `#rrggbb` in sRGB. */
 const shown = (c: THREE.Color) => `#${c.getHexString()}`;
@@ -154,7 +159,8 @@ export function layerGroups(ctx: LayersContext): LayerGroup[] {
         { id: 'trails', label: 'Trail: the last 60 s', swatch: line(TRAIL_STYLE, COLORS.trackFresh), toggle: 'trails' },
         // Part of the trail: the trail's checkbox hides it with the rest (C13 lists trails as safe to hide; review m-1).
         { id: 'deadReckoned', label: 'Dead-reckoned since the last measurement', caption: 'dotted; shown with the trail', swatch: line(DR_STYLE, COLORS.trackStale), toggle: null },
-        { id: 'areaP1', label: 'Watch area P1 (high)', swatch: line(areaStyle(2)), toggle: null },
+        // What an area label's figure counts (OD43), in the Areas list's own words (`areaModel`'s `44 inside`).
+        { id: 'areaP1', label: 'Watch area P1 (high)', caption: AREA_LABEL_CAPTION, swatch: line(areaStyle(2)), toggle: null },
         { id: 'areaP2', label: 'Watch area P2 (normal)', swatch: line(areaStyle(1)), toggle: null },
         { id: 'orders', label: 'Order in progress', caption: 'dashed until at the station', swatch: line(areaStyle(1, true)), toggle: null },
         {

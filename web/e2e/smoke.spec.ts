@@ -4742,7 +4742,7 @@ test("the strip at 1280 × 720 (a 1920 × 1080 laptop at 150 %): no exercise stu
   await expect(dialog).toBeVisible(poll);
 });
 
-test("where the swarm works is named: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen (OD42 1; design §1 criterion 2)", async ({ page }) => {
+test("where the swarm works is named, with the drones inside: at Valley Watch seed 1's T+01:00 and T+05:10, the 1600 × 900 fit, every area with three or more drones inside, as the Areas list counts them, has its label on screen reading that count, every area label's figure is the Areas list's count for its area at the same tick, and a screen reader hears it in words (OD42 1; OD43; design §1 criterion 2)", async ({ page }) => {
   // A load, two seeks, the labels and the Areas list read at each: 14.1, 16.6 and 15.9 s over three runs on one worker, the
   // machine at about 65 % CPU from other sessions, and once 23.8 s, so 23.8 s × 5.5 × 1.6 = 210 s.
   test.setTimeout(onCi(ciTimeout(23_800)));
@@ -4751,30 +4751,50 @@ test("where the swarm works is named: at Valley Watch seed 1's T+01:00 and T+05:
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
   await page.evaluate(() => window.__skeinStore.getState().pause());
   const missing: Record<string, string[]> = {};
+  const wrong: Record<string, string[]> = {};
   for (const tick of [600, 3100]) {
     await page.evaluate((t) => window.__skeinStore.getState().seek(t), tick);
     await page.waitForFunction((t) => window.__skeinStore.getState().landed === t, tick, { timeout: 20_000 });
     await framesSettled(page);
-    // The area labels shown, read as the visitor sees the scene, with the Tracks list open.
-    const named = await page.evaluate(
+    // The area labels shown, read as the visitor sees the scene, with the Tracks list open: the words on screen (line 1's
+    // own text), and what a screen reader hears, those and the unseen words after them.
+    const labels = await page.evaluate(
       ({ start, span }) =>
         [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
           .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
-          .map((el) => el.textContent ?? ''),
+          .map((el) => ({ shown: el.querySelector('.l1')?.firstChild?.textContent ?? '', heard: el.textContent ?? '' })),
       { start: KEY.area, span: KEY_SPAN },
     );
-    // Where the swarm works: the Areas list's count, as `d-five-seconds.json` reads it.
+    // Every area's count as the Areas list shows it (`44 inside`), as `d-five-seconds.json` reads it.
     await page.evaluate(() => window.__skeinStore.getState().setListPanel('areas'));
     const rows = page.locator('.list-slot[data-panel="areas"] .list-row');
     await expect(rows.first()).toBeVisible();
-    const swarm = await rows.evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', inside: Number((el.querySelector('.aside')?.textContent ?? '0').split(' ')[0]) })).filter((r) => r.inside >= 3).map((r) => r.name));
+    const counts = await rows.evaluateAll((els) => els.map((el) => ({ name: el.querySelector('.name')?.textContent ?? '', aside: el.querySelector('.aside')?.textContent ?? '' })));
     await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
+    const inside = new Map(counts.map((r) => [r.name, Number(/^(\d+) inside$/.exec(r.aside)?.[1] ?? NaN)]));
+    const swarm = counts.filter((r) => (inside.get(r.name) ?? 0) >= 3).map((r) => r.name);
     expect(swarm.length, `areas with three or more drones inside at tick ${tick}`).toBeGreaterThan(0);
-    missing[tick] = swarm.filter((name) => !named.some((text) => text.startsWith(`${name} · `)));
-    console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; named ${named.join(', ')}`);
+    // Where the swarm works: named, with its count (`Highway corridor · P2 · 44`).
+    missing[tick] = swarm.filter((name) =>
+      labels.every((l) => {
+        const parts = l.shown.split(' · ');
+        return parts.length !== 3 || parts[0] !== name || !/^P[12]$/.test(parts[1]) || parts[2] !== String(inside.get(name));
+      }),
+    );
+    // Every label: its name, priority (or pending) and figure, the figure the list's count for that area, heard in words.
+    wrong[tick] = labels.flatMap(({ shown, heard }) => {
+      const m = /^(.+) · (P1|P2|pending) · (\d+)$/.exec(shown);
+      if (!m) return [`"${shown}": not name · priority · figure`];
+      const [, name, , figure] = m;
+      const problems: string[] = [];
+      if (Number(figure) !== inside.get(name)) problems.push(`"${shown}": the Areas list counts ${inside.get(name)} inside`);
+      if (heard !== `${shown} drone${figure === '1' ? '' : 's'} inside`) problems.push(`"${shown}" heard as "${heard}"`);
+      return problems;
+    });
+    console.log(`tick ${tick}: the swarm in ${swarm.join(', ')}; the list ${counts.map((r) => `${r.name} ${r.aside}`).join(', ')}; named ${labels.map((l) => l.shown).join(', ')}`);
     await framesSettled(page);
   }
-  expect(missing).toEqual({ 600: [], 3100: [] });
+  expect({ missing, wrong }).toEqual({ missing: { 600: [], 3100: [] }, wrong: { 600: [], 3100: [] } });
 });
 
 test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01:00 and T+05:10, at the 1280 × 720, 1366 × 768, 1600 × 900 and 1920 × 1080 fits, each from a fresh load and seek, every area label stands by a point of its own (its vertex mean or a point along its outline), and neither its centre nor a corner lies inside another area whose outline does not also hold that point (OD42 1; Task 12b review I1)", { tag: '@heavy' }, async ({ page }) => {
@@ -4849,10 +4869,12 @@ test("an area's label never stands in a neighbour: at Valley Watch seed 1's T+01
             const r = el.getBoundingClientRect();
             const [x0, y0, x1, y1] = [r.left - canvas.left, r.top - canvas.top, r.right - canvas.left, r.bottom - canvas.top];
             const [cx, cy] = [(x0 + x1) / 2, (y0 + y1) / 2];
-            const at = `"${el.textContent}" at (${Math.round(x0)}, ${Math.round(y0)})–(${Math.round(x1)}, ${Math.round(y1)})`;
+            // Its words on screen, line 1's own text: the area's name and priority, then the drones inside (OD43).
+            const shown = el.querySelector('.l1')?.firstChild?.textContent ?? '';
+            const at = `"${shown}" at (${Math.round(x0)}, ${Math.round(y0)})–(${Math.round(x1)}, ${Math.round(y1)})`;
             seen.push(at);
-            if (a?.text !== el.textContent) {
-              problems.push(`${at}: not area ${k}'s label ("${a?.text}")`);
+            if (/^(.+) · \d+$/.exec(shown)?.[1] !== a?.text) {
+              problems.push(`${at}: not area ${k}'s label ("${a?.text} · n")`);
               continue;
             }
             // Its points: the vertex mean, then every point along the outline.

@@ -856,11 +856,16 @@ test('@capture d-grid-imagery: Imagery at T+05:10, the MGRS grid on, zoomed 2× 
   await shot(page, 'd-grid-imagery');
 });
 
-/** The area labels on screen, their words (`Highway corridor · P2`), read as the scene shows them. */
+/**
+ * The area labels on screen, their words (`Highway corridor · P2 · 44`, the drones inside last: OD43), read as the scene
+ * shows them: line 1's own text, without the words only a screen reader hears.
+ */
 function areasNamed(page: Page): Promise<string[]> {
   return page.evaluate(
     ({ start, span }) =>
-      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')].filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span).map((el) => el.textContent ?? ''),
+      [...document.querySelectorAll<HTMLElement>('.label:not([hidden])')]
+        .filter((el) => Number(el.dataset.key) >= start && Number(el.dataset.key) < start + span)
+        .map((el) => el.querySelector('.l1')?.firstChild?.textContent ?? ''),
     { start: KEY.area, span: KEY_SPAN },
   );
 }
