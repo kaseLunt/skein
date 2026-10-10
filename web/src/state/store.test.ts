@@ -1343,6 +1343,13 @@ describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () =>
     expect(s().basemap).toBe('relief');
   });
 
+  test("the stage's loading cue reads that condition, and no bare test of the load drives it (the final review's m-5)", () => {
+    const chrome = readFileSync(new URL('../ui/StageChrome.tsx', import.meta.url), 'utf8');
+    const start = chrome.indexOf('function ImageryStatus()');
+    const cue = chrome.slice(start, chrome.indexOf('\n}\n', start));
+    expect([start >= 0, cue.includes('useStore(imageryLoading)'), /imageryState\s*===\s*'loading'/.test(chrome)]).toEqual([true, true, false]);
+  });
+
   test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed, its decoded bitmaps closed (m-5)", () => {
     const dispose = vi.fn();
     const close = vi.fn();
