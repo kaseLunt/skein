@@ -280,6 +280,11 @@ declare global {
     __skeinSceneStats: TestSceneStats;
     /** The Imagery loader's per-file bound, ms, which a test shortens to time out a stalled file (M1.5d Task 3 fix round, m-4). */
     __skeinImagery: { fetchMs: number };
+    /**
+     * The label layer's figure clock (`ui/figureClock.ts`; PR #10's CI fix): its period, ms, `FIGURE_MS` unless a test lengthens
+     * it or holds it (`Infinity`), and the ticks it has struck.
+     */
+    __skeinFigureClock: { ms: number; ticks: number };
   }
 }
 
@@ -2478,6 +2483,9 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
   // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 45.6, 47.3 and 43.9 s, then 49.6, 41.8 and 43.4 s, two batches
   // of three runs on one worker, so the slowest of the six, 49.6 s × 5.5 × 1.6 = 436 s; the quiet runs above set nothing.
+  // With the jump back's figure clock held, one jump and no retry (PR #10's CI fix): 35.2, 36.9 and 37.5 s over three runs on
+  // one worker, quiet, as before (36.8 to 37.0 s at the Task 12e+12f fix round), so the budget stands; and 181.4, 175.6 and
+  // 176.8 s with the test run on one efficiency core, the browser's GPU process with it (frames about 1.4 s, slower than CI's).
   test.setTimeout(onCi(ciTimeout(49_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
@@ -2620,17 +2628,20 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   const confirmedMark = strip.getByRole('button', { name: 'Track confirmed T015, T+09:29', exact: true });
   await confirmedMark.focus();
   /**
-   * The jump back from T+09:40, the scene still: its first frame, asked with the click, reads the figures (the first frame after
-   * a still second is a figure tick), and every animation frame from the landing's first drawn frame on gives the track
-   * labels shown, by key. `gap` is the time from that first frame to the landing's, each read in the frame that drew it (a
-   * callback asked after the canvas asked its own runs after it in the same frame); `before`, whether that first frame came
-   * before the landing reached the store, so the landing's own frame is not it.
+   * The jump back from T+09:40, the scene still, the label layer's figure clock held from the click to the window's end
+   * (`__skeinFigureClock.ms` at `Infinity`; PR #10's CI fix): no frame in it is a figure tick, on any runner, so only the
+   * landing can name a track again, and a name it fails to give stays on every frame read. Every animation frame from the
+   * landing's first drawn frame on, for `ms`, gives the track labels shown, by key. `ticks` counts the figure ticks struck from
+   * the click to the window's end; `gap` is the time from the jump's first frame to the landing's, each read in the frame that
+   * drew it (a callback asked after the canvas asked its own runs after it in the same frame), a measurement only. The clock is
+   * put back at the end, and a frame asked, so the figures read again at their own period.
    */
   const jumpBack = () =>
     page.evaluate(
-      async ({ start, span, ms }) => {
+      async ({ start, span, ms, figureMs }) => {
         const store = window.__skeinStore;
         const render = window.__skeinRender;
+        const clock = window.__skeinFigureClock;
         const frameAt = (drawn: () => boolean) =>
           new Promise<number>((resolve) => {
             const step = (ts: number) => (drawn() ? resolve(ts) : requestAnimationFrame(step));
@@ -2644,6 +2655,8 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
             landing = { frames, at: performance.now(), drawnAt: frameAt(() => render.frames > frames) };
           }
         });
+        clock.ms = Infinity;
+        const ticks = clock.ticks;
         const f0 = render.frames;
         (document.activeElement as HTMLElement).click();
         render.request();
@@ -2664,28 +2677,20 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
           requestAnimationFrame(step);
         });
         off();
-        const l = landing as unknown as { frames: number; drawnAt: Promise<number> };
-        return { gap: (await l.drawnAt) - read, before: l.frames > f0, samples };
+        const struck = clock.ticks - ticks;
+        clock.ms = figureMs;
+        render.request();
+        const l = landing as unknown as { drawnAt: Promise<number> };
+        return { gap: (await l.drawnAt) - read, ticks: struck, samples };
       },
-      { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000 },
+      { start: KEY.track, span: KEY_SPAN, ms: FIGURE_MS + 1000, figureMs: FIGURE_MS },
     );
-  // The premise (Task 12e+12f review m6): the landing's first frame is no figure tick, which would make every text again
-  // whatever the landing renames: it comes after the jump's first frame and within FIGURE_MS of it. A jump that misses it is
-  // made again from T+09:40, the scene still, three times at most; one that never meets it fails here, never passing for
-  // nothing.
-  const gapsSeen: number[] = [];
-  let back = await jumpBack();
-  gapsSeen.push(Math.round(back.gap));
-  while (!(back.before && back.gap < FIGURE_MS) && gapsSeen.length < 3) {
-    await page.evaluate(() => window.__skeinStore.getState().seek(5800));
-    await page.waitForFunction(() => window.__skeinStore.getState().landed === 5800, null, poll);
-    await framesSettled(page);
-    await confirmedMark.focus();
-    back = await jumpBack();
-    gapsSeen.push(Math.round(back.gap));
-  }
-  test.info().annotations.push({ type: 'timing', description: `the landing's first frame came ${gapsSeen.join(', ')} ms after the jump's first frame (FIGURE_MS ${FIGURE_MS})` });
-  expect(back.before && back.gap < FIGURE_MS, `premise: the landing drawn after the jump's first frame and within FIGURE_MS of it; ${gapsSeen.length} jumps, ${gapsSeen.join(', ')} ms`).toBe(true);
+  // The premise (Task 12e+12f review m6; the final review's m-2, made deterministic for PR #10's CI): no figure tick from the
+  // click to the window's end, the clock held, however long the runner takes to land the jump (about 1.6 s on CI, 0.23 s here;
+  // a tick would name every track again and hide a missing rename). A hold not honored fails here, never passing for nothing.
+  const back = await jumpBack();
+  test.info().annotations.push({ type: 'timing', description: `the landing's first frame came ${Math.round(back.gap)} ms after the jump's first frame, the figure clock held` });
+  expect(back.ticks, 'premise: the figure clock held from the jump to the end of the frames read, no figure tick').toBe(0);
   await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().curr!.tick), poll).toBe(5690);
   // The Tracks list at the landed tick: each track's name by its identity.
   await page.evaluate(() => window.__skeinStore.getState().setListPanel('tracks'));
@@ -4957,7 +4962,11 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
   // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 53.4, 52.6 and 54.9 s, then 51.2, 50.9 and 47.8 s, two batches
   // of three runs on one worker, so the slowest of the six, 54.9 s × 5.5 × 1.6 = 483 s; the quiet runs above set nothing.
-  test.setTimeout(onCi(ciTimeout(54_900)));
+  // With its two drags at a 4 s figure clock, each until two or three figures change (PR #10's CI fix): 59.5, 59.8 and 59.4 s
+  // over three runs on one worker, quiet, and 157.7, 157.1 and 153.8 s with the test run on one efficiency core, the
+  // browser's GPU process with it; re-timed by the same loaded rule: 67.6, 66.6 and 64.1 s, then 82.6, 63.9 and 65.0 s, two
+  // batches of three runs on one worker, so the slowest of the six, 82.6 s × 5.5 × 1.6 = 727 s.
+  test.setTimeout(onCi(ciTimeout(82_600)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -5088,17 +5097,26 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   const seek = judged(await sampled(1500, { kind: 'seek', tick: 300 }));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   // A drag of the timeline lands its seeks (Task 12e measured 119 of 120), yet the area figures change at most once a second
-  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet second after their last reading. Paused, from tick
-  // `from`, seeks sent each once the one before has landed, for `ms`; each change of an area label's figure timed as it is
-  // written (a mutation of the labels), never by a sampled frame, whose lag on a slow runner can be a frame. On (`on`): 30 s
-  // apart. Back and forth (`flip`, under View as D3; Task 12e+12f review I1), where each seek frame drops the viewed drone's
-  // answer, so the figures are read only once one stands at a figure tick: two landings on the other side of Highway corridor
-  // from the one its label counts (T+00:30 and T+00:40, where D3 is inside it; T+01:10 and T+01:20, where it is outside), then,
-  // unless a figure changed since the pair began, a hold until one does, 1.5 s at most, so each pass has a figure to read;
-  // past `ms` it goes on until three figures have changed, three times `ms` at most.
-  const dragged = (mode: 'on' | 'flip', from: number, ms: number) =>
+  // (main §9 rule 7; Task 12f): a landing reads them at once only a quiet period of the figure clock after their last
+  // reading, else the clock's tick does. The rule is relative: figures change no faster than the clock, whatever its period.
+  // So each drag runs with the label layer's figure clock lengthened to `DRAG_CLOCK_MS` (`__skeinFigureClock`; PR #10's CI
+  // fix), and put back after: a runner drawing in software lands these seeks 1.45 s apart (PR #10's CI), past FIGURE_MS,
+  // which no longer let the drag show the clock holding back landings faster than it; four seconds is 2.8 times CI's gap,
+  // past the runners' twofold variation between runs (PR #6), and they come faster here too (about 0.46 s). Paused, from
+  // tick `from`, seeks sent each once the one before has landed, for `ms` and on until `want` figures have changed, three
+  // times `ms` at most; each change of an area label's figure timed as it is written (a mutation of the labels), never by a
+  // sampled frame, whose lag on a slow runner can be a frame. On (`on`): 10 s apart, from 10 s past `from` to 250 s past it
+  // and back, and so on (T+00:40 to T+04:40: inside the run simulated by T+05:10, and no round as short as the clock's
+  // period, so its ticks never keep reading one moment, as a 30 s step round T+01:00 to T+05:00 did here, nine landings to
+  // the period). Back and forth (`flip`, under View as D3; Task 12e+12f review I1), where each seek frame drops the viewed
+  // drone's answer, so the figures are read only once one stands at a figure tick: two landings on the other side of Highway
+  // corridor from the one its label counts (T+00:30 and T+00:40, where D3 is inside it; T+01:10 and T+01:20, where it is
+  // outside), then, unless a figure changed since the pair began, a hold until one does, the clock's period and half a
+  // second at most, so each pass has a figure to read.
+  const DRAG_CLOCK_MS = 4 * FIGURE_MS;
+  const dragged = (mode: 'on' | 'flip', from: number, ms: number, want: number) =>
     page.evaluate(
-      ({ start, span, mode, from, ms }) =>
+      ({ start, span, mode, from, ms, want, period, figureMs }) =>
         new Promise<{ landed: number[]; changes: number[] }>((resolve) => {
           const figures = () => {
             const out = new Map<string, string>();
@@ -5109,6 +5127,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
             }
             return out;
           };
+          window.__skeinFigureClock.ms = period;
           const t0 = performance.now();
           const [landed, changes] = [[] as number[], [] as number[]];
           let last = figures();
@@ -5121,37 +5140,40 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
           const sleep = (n: number) => new Promise((r) => setTimeout(r, n));
           const land = async (t: number) => {
             void window.__skeinStore.getState().seek(t);
-            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < ms + 20_000) await sleep(4);
+            while (window.__skeinStore.getState().landed !== t && performance.now() - t0 < 3 * ms + 20_000) await sleep(4);
             landed.push(performance.now() - t0);
           };
+          const more = () => (performance.now() - t0 < ms || changes.length < want) && performance.now() - t0 < 3 * ms;
           void (async () => {
-            if (mode === 'on') for (let t = from + 300; performance.now() - t0 < ms; t += 300) await land(t);
+            if (mode === 'on') for (let k = 0; more(); k++) await land(from + 100 * (1 + (k % 48 <= 24 ? k % 48 : 48 - (k % 48))));
             else {
-              for (let t = from; (performance.now() - t0 < ms || changes.length < 3) && performance.now() - t0 < 3 * ms; ) {
+              for (let t = from; more(); ) {
                 // The side its label does not count it on (the side of `t` while it shows none yet), never `t` first.
                 const inside = figures().get('Highway corridor');
                 const side = inside === '1' || (inside !== '0' && t >= 700) ? [700, 800] : [300, 400];
                 const seen = changes.length;
                 for (const s of side[0] === t ? [side[1], side[0]] : side) await land((t = s));
                 const held = performance.now();
-                while (changes.length === seen && performance.now() - held < 1500) await sleep(4);
+                while (changes.length === seen && performance.now() - held < period + 500) await sleep(4);
               }
             }
             observer.disconnect();
+            window.__skeinFigureClock.ms = figureMs;
+            window.__skeinRender.request();
             resolve({ landed, changes });
           })();
         }),
-      { start: KEY.area, span: KEY_SPAN, mode, from, ms },
+      { start: KEY.area, span: KEY_SPAN, mode, from, ms, want, period: DRAG_CLOCK_MS, figureMs: FIGURE_MS },
     );
   const gaps = (at: number[]) => at.slice(1).map((t, k) => Math.round(t - at[k]));
-  /** A drag's premise, landings closer than a second apart and figures that change during it; and its rule. */
+  /** A drag's premise, landings closer than the clock's period and figures that change during it; and its rule. */
   const paced = (name: string, d: Awaited<ReturnType<typeof dragged>>) => {
-    console.log(`${name}: a drag's landings and area figure changes, ms: ${JSON.stringify({ landed: d.landed.map(Math.round), changes: d.changes.map(Math.round) })}`);
-    expect(Math.min(...gaps(d.landed)), `${name}: gaps between landings: ${gaps(d.landed)}`).toBeLessThan(FIGURE_MS);
+    console.log(`${name}: a drag's landings and area figure changes, the figure clock at ${DRAG_CLOCK_MS} ms, ms: ${JSON.stringify({ landed: d.landed.map(Math.round), changes: d.changes.map(Math.round) })}`);
+    expect(Math.min(...gaps(d.landed)), `${name}: gaps between landings: ${gaps(d.landed)}`).toBeLessThan(DRAG_CLOCK_MS);
     expect(d.changes.length, `${name}: area figure changes while dragging`).toBeGreaterThanOrEqual(2);
-    expect(Math.min(...gaps(d.changes)), `${name}: gaps between area figure changes: ${gaps(d.changes)}`).toBeGreaterThanOrEqual(FIGURE_MS - 50);
+    expect(Math.min(...gaps(d.changes)), `${name}: gaps between area figure changes: ${gaps(d.changes)}`).toBeGreaterThanOrEqual(DRAG_CLOCK_MS - 50);
   };
-  paced('picture', await dragged('on', 300, 3000));
+  paced('picture', await dragged('on', 300, 2 * DRAG_CLOCK_MS, 2));
   await page.evaluate(() => window.__skeinStore.getState().seek(300));
   await page.waitForFunction(() => window.__skeinStore.getState().landed === 300, null, { timeout: 20_000 });
   await page.evaluate(() => window.__skeinStore.getState().select({ kind: 'drone', id: 1 }));
@@ -5208,7 +5230,7 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
       { start: KEY.area, span: KEY_SPAN, switched },
     );
   await expect.poll(corridor, { timeout: 20_000 }).toBe('D3: Highway corridor · P2 · 1');
-  paced('under View as D3', await dragged('flip', 400, 3000));
+  paced('under View as D3', await dragged('flip', 400, 2 * DRAG_CLOCK_MS, 3));
   await page.evaluate(() => {
     const s = window.__skeinStore.getState();
     s.select(null);
