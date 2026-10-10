@@ -614,8 +614,8 @@ included, and a row selects with Enter or a click. The page's keydowns go throug
   checkbox, a radio, with its own Space keyup and its own Ctrl+Space. Reached by a click, the same
   control leaves Space to the play key, as since Task 6. Space is a button's platform press and the
   only key that toggles a native checkbox, so
-  taking it would leave the Layers panel's checkboxes with no key (WCAG 2.1.1). This is as built and
-  open to the owner's ruling; reading "everywhere" literally is a one-line change in `pressesSpace`.
+  taking it would leave the Layers panel's checkboxes with no key (WCAG 2.1.1). This is as built, and
+  the owner kept it (2026-10-09).
 
 Tested in `keys.test.ts` (a row and a strip mark leave Space to the play key, reached by the keyboard
 or not; a plain button reached by the keyboard keeps it; the keyup guard, a modified Space and a held
@@ -928,7 +928,7 @@ OD43 and OD44.
 - **Space, the area figures at a landing, the View-as lists, a claim's words** (OD44; Task 12f,
   `259136e`, `b3e7964`). Space on a list row or an event strip mark plays and pauses, the row selecting
   and the mark jumping with Enter or a click, while a native control the keyboard reached keeps Space
-  as its press, as built and open to the owner's ruling (§5); the area figures read a landing at once
+  as its press, as built and kept by the owner (§5); the area figures read a landing at once
   only a quiet `FIGURE_MS` after their last reading, else at the figure tick, so a dragged timeline
   changes them at most once a second (main §9 rule 4); the Tracks and Drones lists under View as read
   their rows only from a frame that holds the viewed drone's answer (§4.8); a drone's alternative names

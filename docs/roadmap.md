@@ -81,9 +81,6 @@ Open:
   the final local times, the shards reach 17.9, 13.1, 17.9 and 18.0 min; under the owner's ruling
   (2026-10-04) a fifth runner, with the tags rebalanced, is added only if a real shard exceeds about
   15 min (the [M1.5d release note](releases/m1-5d.md#ci)).
-- **Space on a keyboard-reached native control** (OD44 as built): a button, link, checkbox or radio
-  the keyboard reached keeps Space as its press, since Space is the only key that toggles a native
-  checkbox; reading OD44's "everywhere" literally would be a one-line change.
 - **The card's held-since boundary:** a custody gap shorter than the alarms' 10 s on-delay keeps the
   track card's held-since time, a controller's ruling the owner may change to the strict time, a gap
   of one tick restarting it (the [M1.5d release note](releases/m1-5d.md#honest-limits)).
@@ -100,7 +97,9 @@ Decided during M1.5d (2026-10-08 and 2026-10-09; details in the
   time, a paused pending order's words, the run's end shown ended, a value that moved while paused);
   then a third fresh visitor.
 - ~~Space~~ — OD44: Space plays and pauses everywhere outside text fields, list rows included; a row
-  selects with Enter or a click.
+  selects with Enter or a click. As built and kept by the owner (2026-10-09): a native control the
+  keyboard reached (a button, link, checkbox or radio) keeps Space as its press, since Space is the
+  only key that toggles a native checkbox.
 
 Decided during M1.5c and the planning of M2a's UI part and M1.5d (2026-10-01 to 2026-10-03; details
 in the [M1.5c release note](releases/m1-5c.md) and the plans):
