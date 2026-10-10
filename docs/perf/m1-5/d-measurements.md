@@ -750,3 +750,82 @@ The four `d-*` captures, the two five-second shots and the retaken `a-five-secon
 - **`a-five-seconds-1366` and `-1366x630`:** D1's card in the list slot, with `Tracks` to go back. Its footprint ring
   is drawn, the rest is dimmed, and the compact strip is shown. At 630 px the Zoom out button is faded, spent at the
   fit (Task 8).
+
+## The final figures at `aac56d4`
+
+The final tip, `aac56d4`: Tasks 12a to 12f and the fix round of the review of Tasks 12e and 12f. The release note's
+"On the final code" cites this section (M1.5d Task 13, 2026-10-09).
+
+### The gates on `aac56d4` (the fix round's, run once on this tree)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 aac56d4 -- crates` | Exit 0 (run again here) |
+| `npm run typecheck` · `npm run lint` | Clean |
+| `npx vitest run` | 105 files, 1,145 passed, 9 skipped |
+| Smoke and a11y in full (the default projects, one worker) | 70 passed (18.3 min): the 68 smoke tests (`grep -cE "^test\(" web/e2e/smoke.spec.ts`), axe and the probe spec; axe 0 violations in all 27 readings, 22 named states and 5 structure checks (counted from `a11y.spec.ts`, unchanged since `ee47927`) |
+| `@readability` in full (one worker) | 11 passed (21.8 min): across the 115 scene records in `results.json`, `overlaps`, `closePairs`, `hiddenHigh`, `outside`, `underChrome` and `outsideOrUnder` all 0, `fewestFriendlyPx` 56 to 78 |
+| `@capture`, the five-seconds and `c-layers` specs (one worker) | 6 passed (2.0 min); `d-five-seconds`' custody, trouble and swarm equal this folder's `d-five-seconds.json` at both ticks; at T+05:10 the 1600 × 900 shot names all five areas: `Highway corridor · P2 · 35`, `North road · P2 · 8`, `Northwest spur · P2 · 4`, `Northeast basin · P2 · 0`, `Junction watch · P1 · 2` |
+
+In the fix round's first capture pass (on `c0b45c5`) that shot named four, Junction watch unplaced. Ten runs of each
+build, alternating: `b3e7964` named five in 9 of 10, `aac56d4` in 10 of 10. Junction watch's place at that fit is the
+label placement's timing, older than the fix round; the capture reports it and gates nothing on it (OD42 1).
+
+### The build and the bundle (here)
+`npm run build` in the Task 13 worktree at `aac56d4` (its app code; the one change under `web/`, `smoke.spec.ts`'s comments
+and budgets, reaches no build), then the start-load loop:
+```
+$ cd web && for f in $(grep -oE 'assets/[^"]+\.(js|css)' dist/index.html | sort -u); do printf '%s ' "$f"; gzip -c "dist/$f" | wc -c; done
+assets/index-D2FVzlZi.css 7108
+assets/index-wIujy0HT.js 359442
+```
+**366,550 B** (JS 359,442 + CSS 7,108), as the fix round read it: 38,182 B under the 404,732 B ceiling (OD31); +354 B
+over `b3e7964` (366,196 B), +5,033 B over the measured close (`92b6f99`, 361,517 B) and +14,346 B over M1.5c's close
+(352,204 B).
+
+### Three smoke budgets re-timed under load
+By the loaded rule (above, "Loaded"): the measured runs on port 5297, one worker, while a second browser ran M1.5d's whole
+smoke suite on port 5299 (one worker, the default projects: 70 passed in 21.1 min, under the load it shared), the QoS
+watcher running throughout. Two batches of three runs each (`--repeat-each=3`): the first read by the list reporter,
+which prints tenths of a minute above 60 s; the second by the JSON reporter too, to the millisecond. Each budget is the
+slowest of the six, × 5.5 × 1.6 (`ciTimeout`).
+
+| Test (`smoke.spec.ts`) | First batch, s | Second batch, s | Slowest | Budget (× 5.5 × 1.6, then `onCi`) | Quiet, before |
+|---|---|---|---|---|---|
+| `] to a handoff pauses …` (the jump test) | 45.6, 47.3, 43.9 | 49.589, 41.790, 43.446 | 49.6 s | `ciTimeout(49_600)`, 436 s | 38.2 s (337 s) |
+| `the red toast: …` | 54.3, 1.0m, 56.9 | 57.821, 54.580, 47.661 | under 63 s, taken as 63 s | `ciTimeout(63_000)`, 554 s | 46.6 s (410 s) |
+| `where the swarm works is named …` | 53.4, 52.6, 54.9 | 51.225, 50.917, 47.780 | 54.9 s | `ciTimeout(54_900)`, 483 s | 47.1 s (414 s) |
+
+The load stretched the three by about 1.2 to 1.4× over their quiet runs below. The lists test was not re-timed: it stands
+at 169.8 s (1,495 s on CI), from its quiet runs of 150.5, 151.0 and 150.2 s (the fix round's).
+
+### The smoke suite, quiet, with the new budgets
+Then, the machine quiet but for the watcher, the default projects on port 5297, one worker: **70 passed (18.5 min)**, the
+chromium tests summing 1,043.6 s, axe 37.5 s and the probe spec 26.0 s. Among them: the jump test 36.6 s, the red toast
+test 47.4 s, the swarm test 46.1 s, and lists and instruments 149.3 s.
+
+### CI's shards, projected again
+As in Step 5 ("M1.5d's shards, projected"): each test's time in the quiet run above × its own ratio on M1.5c's PR (CI ÷
+local, the same test at `5d7f969`, matched by its title), and the tests M1.5c did not have (the strip at 1280, the swarm
+test, the area-neighbour test, the drape's cue, the focus audit) × 3.21; then each runner's setup as on the PR, and on
+shard 2 the `after` project at its two ratios (axe 37.5 s → 94.5 s, the probe spec 26.0 s → 45.1 s). The shards are the
+matrix's, listed with `--list` on the committed file (`--grep-invert @heavy --fully-parallel --shard=i/3`, and
+`--grep @heavy`). **Projected, not measured.**
+
+| Shard | Its tests | Here | Each test at its own ratio | All at 3.21 |
+|---|---|---|---|---|
+| 1 | 21 tests, `smoke.spec.ts:295` to `:2135` | 230.1 s | **17.9 min** | 14.0 min |
+| 2 | 21 tests, `:2173` to `:3976`; the unit checks; the `after` project | 197.4 s + 63.5 s | 13.1 min | 15.2 min |
+| 3 | 20 tests, `:4027` to `:7969` (the camera at its limits last) | 301.0 s | **17.9 min** | **17.8 min** |
+| 4 | `@heavy`: the area-neighbour test, the cursor readout, the context ring, play-click-pause, lists and instruments, the focus audit | 315.1 s | **18.0 min** | **18.2 min** |
+
+**The worst shard projects to 18.0 min** (shard 4, at each test's own ratio; 18.2 min at 3.21), and three of the four
+pass about 15 min, against Task 11's 14.8, 13.6, 14.6 and 13.9 min. Since that projection came Task 12's four new smoke
+tests (the strip at 1280, the swarm test, now 46.1 s, the area-neighbour test in `@heavy`, the drape's cue) and the grown
+ones (the jump test 19.8 → 36.6 s, the red toast 43.2 → 47.4 s, lists and instruments 136.0 → 149.3 s). **A fifth web runner is recommended** (the owner's call at the PR), with a rebalance: no plain split fits, since
+the `@heavy` shard alone projects to 18.0 min; spread perfectly, five runners carry about 13.7 min each (13.4 at 3.21).
+
+**The jump test's premise on CI.** The test now asserts that the landing's first drawn frame comes within `FIGURE_MS` of
+the jump's first frame (Task 12e+12f fix round, m6), and fails, loudly, after three jumps that miss it. Here the gap is
+233 ms; at CI's 3.21× it projects to about 750 ms, inside the 1,000 ms with a quarter of it to spare. A runner where the
+jump back takes over `FIGURE_MS` fails the test.

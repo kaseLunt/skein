@@ -71,12 +71,12 @@ here, is one line on screen.
 ```
 ┌─────────────────────────── UNCLASSIFIED // EXERCISE — SIMULATED DATA ────────────────────────────┐ 20
 │ SKEIN  Valley Watch · Valley of Fire, NV    T+05:10 ▶ 4×  [AT HEAD]                              │
-│   ● 11/12 held  1 unheld    ▮▮▮▯ 13 custody · 37 search    3.5 msg/s·drone    (bell) ▲ 2    ?    │ 44
+│   ● 11/12 held  1 unheld    ▮▮▮▯ 13 custody · 37 search    3.5 msg/s·drone    (bell) ▲ 2         │ 44
 ├─────┬──────────────────────┬────────────────────────────────────────────┬────────────────────────┤
 │ Trk │ TRACKS 12        [/] │ [Picture|Truth|View as] OPERATOR PICTURE   │ T039         [CUSTODY] │
 │ Drn │ NEEDS ATTENTION 1    │                                 [Map|3D]   │ Track · ground vehicle │
-│ Are │  ▲ T041 unheld 0:12  │                                            │ Held by D37 and D30    │
-│─────│ HELD 11              │   visible stage, 960 × 744 px:             │ since T+03:09. …       │
+│ Are │  ▲ T041 unheld 0:12  │                                            │ Held since T+03:09,    │
+│─────│ HELD 11              │   visible stage, 960 × 744 px:             │ now by D37 and D30. …  │
 │ Alr │  T039  D37 D30  0.2 s│   the exercise area, its boundary, and     │ Position 11S QA 2231 … │
 │ Ord │  …                   │   context terrain beyond it                │ Custodians 2 of 2  …   │
 │─────│                      │                                            │ WHY · HISTORY          │
@@ -85,7 +85,7 @@ here, is one line on screen.
 │  ?  │ list slot, 272 px    │   one canvas runs under both panels        │ inspector, 320 px      │
 ├─────┴──────────────────────┴────────────────────────────────────────────┴────────────────────────┤
 │ ▶ |◀ ▶|  ▮    ▮   ■     ▮      (Tracks lane)         T+05:10 / 20:00    11S QA 2231 3450         │
-│          ▮▮ ▮   ▮  ▮          (Custody lane)        1× 2× 4× 8× 16×    · 612 m                   │
+│          ▮▮ ▮   ▮  ▮          (Custody lane)        1× 2× 4× 8× 16×    · 612 m MSL               │
 │          ▮            ▮       (Orders lane)                                                      │
 │          ━━━━━━━━━━━━━●━━━━━━━━━━━━━━  Jumped to T+05:08 · D2 → D20 · T013                       │ 72
 └─────────────────────────── UNCLASSIFIED // EXERCISE — SIMULATED DATA ────────────────────────────┘ 20
@@ -95,7 +95,7 @@ here, is one line on screen.
 |---|---|---|
 | Banner, top and bottom | 20 px each | `UNCLASSIFIED // EXERCISE — SIMULATED DATA`, white on `#007a33`, 12 px Plex Sans 600 (OD10; both edges, as ruled) |
 | Status strip | 44 px | Mission-level state only (§4.3) |
-| Tool rail | 48 px | Panel and tool icons, with badges on Alerts and Orders |
+| Tool rail | 48 px | Panel and tool icons, with badges on Alerts and Orders; the Keys button (`?`) at its foot, at every width (OD42) |
 | List slot | 272 px, collapsible | One panel at a time: Tracks, Drones, Areas, Alerts, Orders or Layers |
 | Stage | The rest | One full-bleed canvas, running under the list slot and the inspector |
 | Inspector | 320 px | The selection's card; absent with no selection |
@@ -127,8 +127,39 @@ focus) (`6b3e3ef`, `e963fc2`; the card's heading is the `h2`): a focused control
 the card stays hands it to the `h2` (the final review's I-1, `5973554`).
 
 **What else changes:** the exercise name shortens to the scenario's name, the message rate moves into
-the fleet bar's tooltip, and the rates fold into one menu. Below 720 px tall, the timeline shrinks to
-56 px.
+the fleet bar's tooltip, the date-time group takes its short form, and the rates fold into one menu.
+Below 720 px tall, the timeline shrinks to 56 px.
+
+**The strip's crowding rule** (R2, the controller's ruling; its last step the owner's OD42). At any
+width, when the strip lacks room, its parts give way in one order and no other:
+1. the exercise name truncates behind an ellipsis, down to a floor of 80 px (below 1500 px the
+   scenario's name stands whole while room allows);
+2. then the message rate folds into the fleet bar's tooltip and leaves the row, no gap kept for it;
+3. then (M2a) the Mesh readout takes its compact form;
+4. then (M2a) its icon-only form: the mesh glyph and the count of groups out, its words on its
+   tooltip and its live region;
+5. then, rather than stand as a stub under its floor, the exercise name leaves the strip. `SKEIN`'s
+   tooltip names the exercise whenever the strip does not show it whole, and a screen reader hears
+   the name once in every form.
+
+The bell keeps its icon, its level's shape and its count at every width; `T+` and the date-time group
+never drop; no part but the exercise name shrinks. The Keys button stands at the tool rail's foot at
+every width (§3.1's sketch draws `?` there), so the strip holds it no more. A pure `stripLayout`
+decides each part's form from the strip's width and the parts' measured widths (`stripLayout.test.ts`).
+
+*Measured* (Chromium; Valley Watch seed 1 at T+04:20 replayed from T+04:21; M1.5d Tasks 7 and 12b):
+the parts that never yield took 1,192.4 px below 1500 px and 1,247.0 px at 1500 px and over with the
+Keys button in the strip, which with its gap took 52 px of them; the exercise's full name is 183.7 px,
+`Valley Watch` 74.9 px, and the message rate 87.5 px with a 24 px gap. With the Keys button at the
+rail, the full name is first cut below 1,490.1 px, and below 1500 px `Valley Watch` leaves the strip
+below 1,215.3 px; Valley Watch (radio)'s name is first cut below 1,531.7 px and shows 193.6 px at
+1500 px. At 1280 × 720, without the Mesh, the name stands whole. The Mesh's widths (148.0, 70.7 and
+about 31 px, each with a 24 px gap) are the M2a plan's stand-ins until that lane measures its built
+readout; with them and a two-digit bell, the name leaves the strip at 1280 px. **Test widths:**
+`smoke.spec.ts`'s laptop strip test reads 1366, 1499, 1500 and 1600 px, either side of where the
+compact name leaves (1213 and 1217 px) and either side of the radio name's first cut (1529 and
+1533 px); its 1280 test reads 1280 × 720; `stripLayout.test.ts` pins the order with the Mesh, whose
+widths the M2a lane restates.
 
 **What is gated:** the layout, through emulated captures at 1366 × 768 and at 1366 × 630 (what a
 1366 × 768 screen shows after the taskbar and browser chrome). The laptop's performance is reported
@@ -165,12 +196,19 @@ Every M1 token keeps its meaning. M1.5 adds neutrals only, and never a new hue f
 - Focus and context dims symbols and lines to 40 %, but label text keeps ≥ 4.5:1 on its dimmed pill
   (D3).
 - No diamond anywhere, on the map or in the chrome (2525's hostile frame), and no crosshair, reticle or
-  target box anywhere (F7).
+  target box drawn anywhere, as a symbol, an icon or a glyph (F7). The rule covers drawn marks: the
+  system pointer the draw tool sets while a vertex is placed is the platform's precision cursor and
+  carries no targeting meaning (Q8, M1.5d's design review).
 - Text contrast ≥ 4.5:1; non-text UI ≥ 3:1.
 
 *As built (M1.5c):* the two track inks, 5.59:1 for the stale one on its halo and 3.16:1 on lit
 terrain, and `--muted`'s 6:1 on both panel grounds are checked in `readability.test.ts`; the tokens
 live in `scene/palette.ts` and `ui/app.css`'s `:root`, which the same file holds equal.
+
+*As built (M1.5d):* the label pill under map text (`--pill`, the background at 0.86, was 0.85) holds
+the attention words at MIL-STD-1472H's 6:1 over every ground the map draws, 6.13:1 over a fresh track's
+ellipse outline, the hardest; `readability.test.ts` and the readability suite's 1472H block gate that
+pair, and no token or hue was added (Q21 item 4).
 
 ### 4.2 Type and glyphs
 
@@ -190,13 +228,13 @@ live in `scene/palette.ts` and `ui/app.css`'s `:root`, which the same file holds
 
 | Segment | Content |
 |---|---|
-| Wordmark · exercise | `SKEIN` · `Valley Watch · Valley of Fire, NV`, in muted ink, and the first thing to truncate |
+| Wordmark · exercise | `SKEIN` · `Valley Watch · Valley of Fire, NV`, in muted ink, and the first thing to truncate, to an 80 px floor; below it the name leaves the strip and `SKEIN`'s tooltip names it (§3.2) |
 | Mission clock | `T+05:10` in Plex Mono 15 px (TR2), then the Zulu date-time group `301405Z SEP 26` (2525D field W's short form; Plex Mono 13 px, muted; `301405Z` below 1500 px, with the full form in its tooltip), the playhead's instant from the session's UTC start, then the play-state icon and the rate. One clock with the timeline's: the DTG is read in the clock's own sample (`Hud.test.ts`; its format in `dtg.test.ts`). F10 amended: the start is a fact, not an invented date |
-| Time state (F9) | `AT HEAD` while the playhead is at the head (the latest tick played). `REPLAY · head T+07:40`, with a chevron icon, while behind it; a click returns to the head. `RUN COMPLETE` at the end, beside M1's disabled Draw |
+| Time state (F9) | `AT HEAD` while the playhead is at the head (the latest tick played). `REPLAY · head T+07:40`, with a chevron icon, while behind it; a click returns to the head. `RUN COMPLETE` at the end, beside M1's disabled Draw. *As built (M1.5d):* at the run's last tick nothing shows it playing: the play control shows Play, `aria-disabled` and titled `The run is complete: seek back to play it again`, and neither it nor Space toggles anything; the rate chip shows the paused icon, titled `The run is complete: nothing plays`; Set high priority is `aria-disabled` as Watch area is, in its words, `The run has ended: nothing more can be applied`. The focus stays where it was (R1), and a seek back plays on if the run was playing (OD43 2, `cc84369`) |
 | Custody figure | `● 11/12 held · 1 unheld`, as today. "Untracked" appears only in M1's "at least n" wording |
 | Mesh (M2a) · Authority (M3) | Reserved slots |
 | Fleet · message rate | The bar and `13 custody · 37 search` · M1d's `3.5 msg/s·drone`, or `— msg/s·drone` |
-| Alerts · keys | A bell in the worst unacknowledged level's token, and the count (`N` opens the panel) · `?` |
+| Alerts | A bell in the worst unacknowledged level's token and that level's shape (the square or the triangle), and the count (`N` opens the panel). The Keys button (`?`) stands at the tool rail's foot (§3.1, OD42) |
 
 **The other elements:**
 
@@ -207,17 +245,17 @@ live in `scene/palette.ts` and `ui/app.css`'s `:root`, which the same file holds
 | Lanes (F32) | Three 8 px lanes above the slider. Tracks: confirmations in track yellow, a lost track as a small red square, a likely duplicate as a muted tick half a lane tall. Custody: handoffs in friendly blue. Orders: marks in `--intent`. Below 720 px tall the lanes fold into one strip (`timelineMath.ts`'s `stripHeightPx`). M2 adds Comms and Exercise |
 | Notice line | Under the slider, one text at a time (D1): the jump notice ("Jumped to T+05:08 · …"), the strip's hover tip, a lane's name, "No earlier event", the branch notice |
 | Neutral toast (F45) | For operator feedback that is not an alert: `--panel-raised`, no severity icon, 4 s. It carries the refusals (orders, high priority, "the run has ended"), the lens preconditions (View as needs a drone, or is off while drawing), and the worker's notices. With the notice line, it houses today's 11 neutral notices. The red alert toast is the only other toast, and it sits above |
-| Cursor readout (F12) | `11S QA 2231 3450 · 612 m`: MGRS to 10 m, and elevation above sea level. A click switches to latitude and longitude, for every coordinate in the app (TR2). Bearings are labeled "grid": grid north is within about 1.5° of true |
+| Cursor readout (F12) | `11S QA 2231 3450 · 612 m MSL`: MGRS to 10 m, truncated, and the elevation above mean sea level, the datum the drone card names. A click switches to latitude and longitude, for every coordinate in the app (TR2). Bearings are labeled "grid": grid north is within about 1.5° of true |
 
 ### 4.4 Map treatment
 
 | Element | Rule |
 |---|---|
 | Relief | The default basemap (OD12): the hillshade and contours, as today |
-| Imagery (F14) | USDA NAIP 2022 (public domain), resampled to 2.5 m per pixel and converted to luminance only. Four 2048 px tiles over the exercise area, about 1.5 MB, at the JPEG quality the build tool picks. Remapped into Relief's luminance range, so every symbol-contrast check holds, with contours off by default. Fetched on the first switch. Never true color: the red-orange sandstone would collide with amber, red and track yellow. At 2.5 m it shows roads, washes and structures, never an identifiable vehicle or person |
+| Imagery (F14; as built, M1.5d) | USDA NAIP 2022 (public domain), six scenes of 12 June 2022 resampled to 2.5 m per pixel and kept as plain Rec. 709 luma: four 2048 px gray JPEGs over the exercise area, with `imagery.json` beside the tile, which never names it (the scenes, the request, the tone, the quality and the checksums; E2). The quality is the highest from 95 down whose four tiles total ≤ 1.5 MB: 73, 1,473,124 B (`budgets.test.ts`). The terrain's shader stretches each texel through the recorded tone, the mosaic's 0.5th to 99.5th luma percentiles (106.0 to 186.0 of 255, `imagery.json`) and a 1.5 gamma, into Relief's range [`terrainBase`, `terrainLit`] (E1, D2), so no ground is brighter than lit Relief and every symbol-contrast check holds; contours are off by default. Fetched on the first switch into four R8 textures; a failed or missing drape keeps Relief and says so; a load that takes longer than 100 ms shows a neutral `Loading imagery…` in the seek's status slot (Q17; §7's 100 ms). Never true color: the red-orange sandstone would collide with amber, red and track yellow. At 2.5 m it shows roads, washes and structures, never an identifiable vehicle or person |
 | Exercise boundary (F15) | A solid 2 px `--muted` line with corner ticks, labeled `EXERCISE AREA · 10.24 KM` at the lowest label priority. Solid, because it is present. `--muted` is close to the contour ink and to `--truth`, so a Truth capture checks that it still reads as a boundary |
 | Context terrain (TR6, F13) | A 30.72 km square at 40 m (1,179,648 B), at half luminance, with no contours, roads or labels. It loads after the first frame, and never reaches the engine. Zoom-out stops about 1.4× past the fit, which is itself clamped so the ring always covers the stage. The seam takes the tile's own edge heights. It stays Relief under Imagery. The budget's reasoning is in notes §6 |
-| Instruments (F16) | Zoom buttons, compass and scale; an off-screen chevron for the selection, which flies to it; an optional MGRS 1 km grid, off by default |
+| Instruments (F16; as built, M1.5d) | Zoom buttons, compass and scale; an off-screen chevron for the selection, which flies to it, and a quiet, unfocusable one for an entity hovered out of sight. A zoom button at its limit is spent (`aria-disabled`, its icon faded) and flies nothing. An optional MGRS grid, 1 km and 100 m when close, on the map only, off by default, its ink between the contours and the roads in contrast on lit ground, its figures placed by the label solver at the lowest priority (D3): each centred on its own line where the line comes into the visible stage, each axis at the edge pair its lines cross nearest to a right angle (north up, the eastings along the top and the northings down the left), and a figure whose place is taken stands at its pair's other edge (Q18). Over a symbol the compass and the scale bar yield their ground, never their words: the scale bar's pill and line and the compass's ring fade to DIM (0.4), while the distance and the N keep their ink at 4.5:1 or more (main §9 rule 7; OD42) |
 
 ### 4.5 Symbology: the slot maps (TR1)
 
@@ -292,6 +330,9 @@ S off each symbol, a documented deviation, since the banner marks the whole disp
   two-level age reached the trails with it in M1.5c), and the fade is by opacity (`1d04b35`). In 3D the trails keep the
   followed view's depth testing, so they draw through ridges; one depth policy for all ground
   overlays is M7's.
+  *As built (M1.5d):* the dotted run is drawn at the stale ink's full value, never faded for age
+  (3.16:1 on lit terrain, §4.1), since it is the one cue for where the track was last measured; a
+  selection's dim alone reaches it (Q4). The solid trail keeps its fade.
 - They show in Picture and Truth. View as hides them: they are not a drone's knowledge.
 - There are no drone or true-vehicle trails in M1.5.
 
@@ -300,6 +341,11 @@ S off each symbol, a documented deviation, since the banner marks the whole disp
 *As built (M1.5b):* the alphas are `FOOTPRINT_OUTLINE_ALPHA` (0.6), `FOOTPRINT_RING_ALPHA` (0.4)
 and `FOOTPRINT_FILL_ALPHA` (0.08). The outline is the pure `outlineLoops` (marching squares, then
 Chaikin), and M2a swaps `footprintAnswer(s)` (`2aac318`, `811f3dc`).
+*As built (M1.5d):* the outline and the ring are premixed over lit terrain, the ground they are drawn
+on (D11): as written, 4.85:1 and 3.09:1 there, 1.57:1 apart (`readability.test.ts`); over the
+footprint's own fill the ring reads 2.43:1, recorded, not gated. A loop round less than two cells of
+area, an island or a hole, is left to the fill, which draws every cell, so no ring a few pixels across
+reads as a point mark (`MIN_LOOP_CELLS`; Q3).
 
 ### 4.7 The card
 
@@ -311,14 +357,53 @@ A card runs top to bottom through a header, a summary, a facts grid, sections an
 | Part | Drone card (F20) | Track card (F20, F38) |
 |---|---|---|
 | Name | `D6` | The station number, `T039`: the operator's only track name |
-| Summary | "Holding T039 since T+03:55, when it outbid D4. It expects to see it about 72 % of the next 20 s, weighted by range." | "Held by D37 and D30 since T+03:09. Last measured 0.2 s ago, moving NE at 8 m/s." |
-| Facts | Position (MGRS) · Altitude (`249 m AGL · 861 m MSL`) · Speed and heading, with M1d's `0 m/s · hovering at its observation point` where it applies · Task · From GS · Last report | Position · Speed and heading · Custodians (`2 of 2`, amber when short) · Uncertainty (2σ) · Last measured · From GS · Filter: NIS at the custodian, with M1d's 5.99 bound · Origin: `origin D12 · #26`, the fused identity, shown only here |
+| Summary | "Holding T039 since T+03:55, when it outbid D4. It expects to see it about 72 % of the next 20 s, weighted by range." | "Held since T+03:09, now by D37 and D30. Last measured 0.2 s ago, moving NE at 8 m/s." (below) |
+| Facts | Position (MGRS) · Altitude (`249 m AGL · 861 m MSL`) · Speed and heading, with M1d's `0 m/s · hovering at its observation point` where it applies · Task · From GS · Last report | Position · Speed and heading · Custodians (`2 of 2`, amber when short; `1 of 1 · +1 holding` past its slots, below) · Uncertainty (2σ) · Last measured · From GS · Filter: NIS at the custodian, with M1d's 5.99 bound · Origin: `origin D12 · #26`, the fused identity, shown only here |
 | Sections | WHY · KNOWS · FILTER (NIS with M1d's 5.99 bound) · RADIO from M2 | COVARIANCE (the ellipse glyph and its axes) · CUSTODY HISTORY · IDENTITY (its merges) |
 | Actions | Quiet: `View as D6`, `Center on`, Footprint. No filled button until M3 gives drones orders | Filled: `Set high priority` (`H`) or `Clear high priority`. Quiet: `Center on` |
 
+**More custodians than slots** (M1.5d). The Custodians fact never counts more custodians than the
+track has slots: past them it reads the slots met and how many more hold it, `1 of 1 · +1 holding`,
+not in the attention ink. Its tooltip names the three causes the links cannot tell apart: a handover
+under way (the new custodian holds before the old one lets go, make-before-break); drones that claimed
+it in the same round, until each hears the other; or drones each holding their own track of the vehicle,
+which the ground station's picture joins into one. The summary above names every holder
+(`custodiansPastSlots`, `trackState.ts`; `trackSnapshot.test.ts`, `trackCard.test.ts`).
+
+**Held since** (M1.5d, OD43 2). The track summary's time is the track's unbroken custody, never a
+holder's: the tick its custody last came back from none held, by the engine's custody transitions for
+its number (`CustodyShort` with none held, then `CustodyShort` or `CustodyMet`), else its confirmation,
+read up to the tick shown. A drone handing over still holds it, so a handover never breaks the time.
+The sentence leads with that time and names the custodians as they are now:
+`Held since T+00:00, now by D1 and D49.`, or
+`Held since T+03:09, now by D37, 1 of its 2 slots; D12 handing over.` While unheld it reads
+`Unheld.`; with no time known, `Held by D11 and D39.`, the form of the past-slots case above. A gap
+that ends before the alarms' onset, `ON_DELAY_S` (10 s, F25), raises no alert and keeps the time; one
+still unheld at the onset restarts it where custody came back. The summary's tooltip says so:
+`Held since: the track's unbroken custody; a gap under 10 s, which raises no alert, does not restart it`.
+That boundary is a controller ruling the owner may overrule (`heldSince`, `cardText.ts`;
+`cardText.test.ts` on a track's own log, `trackCard.test.ts`; `cc84369`, `26aeffc`).
+
+**A paused card holds still** (M1.5d, OD43 2). While playback stands still, paused or at the run's last
+tick, a track card draws only its custodian's answer for the tick shown: until that answer lands its NIS
+reads `asking D1…`, as on a first selection, and then it holds (`cardInfo`, `standsStill`,
+`queryRule.ts`; `cc84369`). Before, a paused card could show an earlier tick's NIS and then change to
+the paused tick's at its next once-a-second read. The drone card keeps its rule, since its whole body
+is the drone's answer and asking would blank it at every pause: within about 0.5 s of a pause it
+catches up, at most twice, then holds; a track card under View as catches up once, at about +0.44 s.
+
 **WHY** (F21) restyles M1d's F6:
 - the chosen option first, with the friendly bar;
-- "held by Dn" on options another drone holds;
+- "held by Dn" on options another drone holds; *as built (M1.5d, Task 12f)*, `claimed by Dn`, since
+  the row reads the drone's own knowledge of another drone's claim, not a station fact: the row
+  `hold T012 · claimed by D11` under the caption
+  `Claimed by another drone, as it knows: taken only by outbidding it` (`claimedByText`,
+  `CLAIMED_CAPTION`, `reasonText.ts`; `259136e`), which wraps to two lines in the 320 px card. No other
+  place rendered "held by D…" from a drone's claims, and the station's facts (the Drones list's
+  `holding T008`, the track card's custodians and summary) are unchanged. A drone's picture can name
+  a vehicle by an identity the station gives to another, so its row can name a track the station's
+  lists show held by someone else: an identity matter for the M2 series, each part of the row
+  following its own rule (Task 12e);
 - look-alike rows told apart;
 - the math, `weight 1.0 × visibility 0.72 × travel 1.00 × (1 + 0.05)`, under "Show factors", closed by
   default.
@@ -333,7 +418,10 @@ is a quiet button in `--control`.
 
 The Tracks, Drones and Areas panels share one pattern:
 - a header with its count;
-- a search over names, and over identities an operator may type (`T12.26` or `12.26` finds `T039`);
+- a search over names, and over identities an operator may type (`T12.26` or `12.26` finds `T039`),
+  and from M1.5d over grid references, which add a Go to row (E8); its placeholder is a hint that
+  leads with a verb, `Find T039 or D12·#26` (`Find D12·#26` under View as), `Find D12` or
+  `Find an area`, in the muted ink, and the field is named by its own label (`Search tracks`);
 - sticky group headers;
 - 28 px rows.
 
@@ -341,14 +429,21 @@ Groups and rows (F23):
 
 | Panel | Groups, top to bottom | A row |
 |---|---|---|
-| Tracks | **Needs attention** (active attention entries, and unacknowledged losses, whose Go to reaches the last measured position) · **Held** · **Not yet held** (unheld under 10 s). A muted note, "at least n declared vehicles have no track", appears only when tracks are fewer than declared vehicles | Icon · `T039` · `held · D37 D30`, `unheld 0:12` or `stale 0:12` · age |
-| Drones | **Needs attention** (a clearance-guard event in the last 60 s) · **Custody** · **Searching** · **Idle**. M2a adds **Out of contact** first | Icon · `D12` · its task · AGL |
-| Areas | **Operator** · **Scenario** | Swatch · name · `P1` or `P2`, as M1d ships · drones inside now |
+| Tracks | **Needs attention** (active attention entries, and unacknowledged losses, whose Go to reaches the last measured position) · **Held** · **Not yet held** (unheld under 10 s). A muted note, "at least n declared vehicles have no track", appears only when tracks are fewer than declared vehicles | Icon · `T039` · `held · D37 D30`, `unheld 0:12` or `stale 0:12` · age, whole seconds since last measured; the row's accessible description reads `Time since last measured` (`aria-describedby` to one `hidden` element), and the age's `title` says the same to the pointer (M1.5d, Task 12e and its review's fix round) |
+| Drones | **Needs attention** (a clearance-guard event in the last 60 s) · **Custody** · **Searching** · **Idle**. M2a adds **Out of contact** first | Icon · `D12` · its task · AGL (`250 m AGL`); a guard row's status in the lists' clock form, `guard 0:05 · holding T039`, cut at the slot's width with the whole row on its tooltip (Q6) |
+| Areas | **Operator** · **Scenario** | Swatch · name · `P1` or `P2`, as M1d ships · drones inside now, the figure the area's map label carries (main §9 rule 4, OD43 1); after a switch to View as, no figure until the first figure tick after the viewed drone's answer; within the lens a frame without the answer keeps the figures last read (Task 12e and its review's fix round) |
 
 **Row behavior:**
 - Hover highlights the entity on the map, without selecting it.
-- A click or Enter selects it and flies to it.
+- A click or Enter selects it and flies to it. Space on a focused row plays and pauses, selects
+  nothing and leaves the focus on the row (M1.5d, OD44, §5; it selected the row before).
 - Rows re-sort at most once a second.
+- Under View as the Tracks and Drones lists read their rows only from a frame that holds the viewed
+  drone's answer, after a switch and after a landing; until then a list keeps what it showed, with no
+  row and no count after a switch, never an empty read (`frameGivesRows`, `frameGivesLanding`,
+  `ListPanel.tsx`; M1.5d, Task 12f, `259136e`). Measured, the rows show 1 frame (Drones) and 2 frames
+  (Tracks) after the answer, where before each read empty first and the Tracks rows came 19 frames
+  late. The Areas rows keep their own readiness rule (Task 12e).
 
 The Drones panel shows every drone's task, and opens its WHY in one click. That partly answers OD6's
 note that "Why?" is discoverable only by clicking a drone; the rest stays with M3 and M7.
@@ -367,7 +462,9 @@ The derivation rules are in notes §3 (F40).
 **Rules** (F27–F29):
 - **Every entry** names its entity, and offers Go to. Its time seeks there.
 - **The badge** shows the worst active level, and the count of active entries: those unresolved and
-  unacknowledged. Info entries never count.
+  unacknowledged. Info entries never count. The panel's head says the same count in words,
+  `4 unacknowledged` (`0 unacknowledged` with none), so it never reads as the Active section's count
+  of rows (M1.5d, Q13).
 - **Acknowledgment** dims an entry and never deletes it. Attention entries resolve by themselves when
   their condition clears. Repeats merge into one open entry per entity and condition.
 - **Acknowledgment follows ISA-18.2's states:** unacknowledged (filled, counted), acknowledged
@@ -395,7 +492,14 @@ engine refused.
 - **The chips.** The current state is a filled neutral chip, with past states in muted text beside it.
   A card's title reads, for example, `Watch area · Ridge watch · P1`.
 - **On the map,** an order's geometry is dashed until `AT STATION`.
-- **The rail's badge** counts orders still in progress.
+- **The rail's badge** counts orders still in progress: sent and not yet at the station, not ahead of
+  the tick shown. The panel's head says the same count in words, `0 in progress` (`1 in progress`
+  while one is SENT), so it never reads as the count of the cards below it (M1.5d, Task 12e).
+- **While paused** (M1.5d, OD43 2), an order the station has not applied, and not ahead of the tick
+  shown, says it waits for play: its card reads `SENT applies on play`, the words muted beside the chip,
+  and the track card's priority button `Pending · applies on play`, its accessible name the same;
+  playing, the button reads `Pending…` as before (`priorityWords`, `intent.ts`; `APPLIES_ON_PLAY`,
+  `orders.ts`; `cc84369`).
 
 ### 4.11 Layers and legend
 
@@ -404,8 +508,8 @@ toggles only where hiding is safe.
 
 | Group | Rows |
 |---|---|
-| Basemap | Relief or Imagery (`B`) · contours (on in Relief, off in Imagery) · roads · context terrain · the MGRS grid (off) · the exercise boundary (always on) |
-| Picture | Drones and their badges · tracks: fresh and stale, `HIGH`, the attention mark, in 2525's terms the area of uncertainty (2σ) and the speed leader · the pairing line (custody links) · trails, and dead-reckoned (dotted) · watch areas (P1, P2) · the selected drone's footprint · orders in progress · lost tracks |
+| Basemap | As built (M1.5d): the Relief or Imagery control (`B`), a pressed pair under the row's words, its caption the drape's source and date once loaded, or why it could not load · contours (on in Relief, off in Imagery at first, remembered per basemap) · roads · context terrain · the MGRS grid (on the map; 1 km, 100 m when close; off by default, and `aria-disabled` with its reason on a terrain with no UTM frame) · the exercise boundary (always on) |
+| Picture | Drones and their badges, and the group badge (`Group badge: 2 CUSTODY · 4 SEARCHING`: the drones without a label of their own inside one square of the screen, counted by task, shown from three; its figures regroup as the camera moves and do not sum to the strip's counts) · tracks: fresh and stale, `HIGH`, the attention mark (the row named "Attention mark", the Tracks list's group keeping "Needs attention", Q16), in 2525's terms the area of uncertainty (2σ) and the speed leader · the pairing line (custody links) · trails, and dead-reckoned (dotted) · watch areas (P1, P2), the first area row's caption saying what an area's label reads, "each area's label: its name, its priority and the drones inside it now, as the Areas list counts them" (OD43 1) · the selected drone's footprint · orders in progress · lost tracks |
 | Truth (Truth lens only) | Ghosts, tracked and untracked · error lines |
 | View as (View-as only) | The drone's search coverage, in M1d's F8 wording; the stage keeps its own legend too |
 
@@ -419,9 +523,13 @@ map layer's own style (`layers.test.ts`).
 
 **Motion** (F33). Main §9 rule 8 holds.
 - The camera's fly-to (at most 400 ms, eased out) is the only new transition, and §10 names it in rule
-  8.
+  8. *As built (M1.5d):* every camera move the operator asks for lasts at most 400 ms, the fly and the
+  switch between the map and 3D either way (`moveMs`, held by value in `flight.test.ts`); the switch to
+  3D took 500 ms until then.
 - Panels open and close without animation.
-- One pulse marks an attention onset, and one marks each drone an event jump names.
+- One pulse marks an attention onset, and one marks what an event jump reveals: each drone it names,
+  and the alert row or order card it opens (main §9 rule 8, amended at M1.5d to name a jump's reveal).
+  Each pulse runs its full length from the commit that draws it.
 - Reduced motion turns camera moves into cuts.
 
 **Icons** (TR4) are a hand-built SVG set in `web/src/ui/icons.tsx`.
@@ -483,6 +591,36 @@ View as (M1.5c).
 
 A test asserts that every key is bound once.
 
+*As built (M1.5d, OD44; Task 12f, `259136e`, `b3e7964`; its review's fix round, `5d76622`,
+`c0b45c5`).* The owner ruled that outside text fields Space plays and pauses everywhere, list rows
+included, and a row selects with Enter or a click. The page's keydowns go through one pure router
+(`routeKey`, `keys.ts`), and `pressesSpace` decides who else may take Space first:
+- **The two roving controls leave Space to the play key.** A list row (Tracks, Drones, Areas) selects
+  with Enter or a click, and an event strip mark jumps with Enter or a click; Space on either plays
+  and pauses, selects nothing, and the focus stays where it was (R1). This replaces M1.5b's rule that
+  Space selects a focused row (§10.1). Space's keyup is prevented there too (`keyupPrevented`, a
+  window listener, captured), and Ctrl, Alt or Meta with Space on a row or mark presses nothing.
+- **A held Space toggles once:** a Space keydown that repeats is swallowed wherever the play key
+  would take it, on the page, the map, a row and a mark.
+- **Text fields keep Space** for typing; the keys dialog keeps its own keys (only `?` and Esc act);
+  at the run's last tick Space does nothing (§4.3); a modified Space plays nothing, and Shift+Space
+  plays.
+- **A native control the keyboard reached keeps Space as its press:** a button, a `summary`, a link, a
+  checkbox, a radio, with its own Space keyup and its own Ctrl+Space. Reached by a click, the same
+  control leaves Space to the play key, as since Task 6. Space is a button's platform press and the
+  only key that toggles a native checkbox, so
+  taking it would leave the Layers panel's checkboxes with no key (WCAG 2.1.1). This is as built and
+  open to the owner's ruling; reading "everywhere" literally is a one-line change in `pressesSpace`.
+
+Tested in `keys.test.ts` (a row and a strip mark leave Space to the play key, reached by the keyboard
+or not; a plain button reached by the keyboard keeps it; the keyup guard, a modified Space and a held
+one) and in the smoke suite (Space on a focused Tracks row plays, then pauses, nothing selected, the
+focus kept, and Enter then selects it; a Space keyup on the row is cancelled; Ctrl+Space selects
+nothing; a held Space toggles once; Space in the search types a space; Space on the red toast's strip
+mark plays after its Enter jump, with no second jump). The suite runs Chromium alone: a Gecko-style
+click fired from the keyup after a prevented keydown, which the keyup guard insures against, is not
+tested.
+
 ## 6. What M2 and M3 slot in
 
 | From | Element | Place in the frame | Rule |
@@ -492,7 +630,7 @@ A test asserts that every key is bound once.
 | M2a | Group outlines | Map; a Layers row | Neutral |
 | M2a, M2c | Comms layer (`C`) | A Layers group; a `COMMS` tag in the lens bar | Neutral, with three independent cues: the pattern shows weakness (dotted, else solid), a chevron shows a one-way link, and the width shows a bridge (3 px, else 1.5 px). A weak one-way link is dotted with its chevron. Picture draws station-known links in `--link` (6.3:1 on lit terrain); Truth draws true links in `--truth` (3.3:1). The two inks are only 1.9:1 apart, so a lens never draws both (the F41 ruling) |
 | M2b | Order receipt | Orders chips `RECEIVED 31/50` → `DONE`; a receipt bar; a `31/50` badge on the map | Nothing blocks on receipt |
-| M2 | Search coverage by age (cold visitor #1) | A Layers row under Picture; `searched 0:42 ago` in Areas | Luminance only, beneath the areas |
+| M2 | Search coverage by age (cold visitor #1) | A Layers row under Picture; `searched 0:42 ago` in Areas | Luminance only, beneath the areas. From M1.5d's close: with it, an emphasis on where the swarm works, custody holders as well as searchers, the five-second test's open "where" (criterion 2, not met at M1.5); M2's review settles what the five-second key's "where" counts |
 | M2c | Degraded drones · interference (measured) | The north-east badge and a RADIO card section · a hatched neutral Layers row, on by default | Never a threat ring (M2 §6.6) |
 | M2c | Exercise control (`X`) | Floating at the visible stage's bottom left: the only light surface, with its white-cell band, a hatched stage frame and tag, its own log, and the *Exercise* lane. Never in Alerts or Orders | M2 §8 |
 | M2 | Alerts and lanes | The rows of §4.9; the *Comms* and *Exercise* lanes | §4.3 |
@@ -617,7 +755,8 @@ What M1.5b built where it differs from, or settles, the text above. Commits are 
   drone does not know them; a drone-side source waits for M2a's heartbeats (`7296a04`).
 - **Center on** (§4.7, §5). "Fly to" became "Center on", the C2 word for a view move that does not
   read as an order to the drone (`766d37c`). Space presses a keyboard-focused button, and selects a
-  focused list row; the pressed state is a 3 px `--control` bar (`e665af8`, `a5d455e`).
+  focused list row (superseded at M1.5d by OD44: Space on a focused row plays and pauses, §5); the
+  pressed state is a 3 px `--control` bar (`e665af8`, `a5d455e`).
 - **Camera** (§5). The 3D aim is closed-form (`aimAt`), the 3D focus height stays within reach of
   high drones, the zoom ends exactly inside its limits, and `whenMoved` compares exactly, including
   the controls' target, so a paused canvas draws no frames (`522046e`, `f4239da`, `58ba4ce`).
@@ -696,6 +835,129 @@ What M1.5c built where it differs from, or settles, the text above. Commits are 
   flagged. `c-alerts.json`'s `queueAt0510` records
   `{"counted":0,"worst":null,"nothingFlagged":true,"active":[]}`, so the bell reads "Alerts: nothing
   flagged" and the Active list is empty (`e8da7be`, `0fc3197`).
+
+### 10.3 As built in M1.5d
+
+What M1.5d built where it differs from, or settles, the text above. Commits are on M1.5d's branch,
+from `5d7f969` (M1.5c's merge); the plan is `f4b423e`, and the owner's decisions OD41 (D1–D11), OD42
+and OD43.
+
+- **The imagery** (§4.4; E1–E5, D1, D2). `build_tile.py --imagery` fetches the six USDA scenes of
+  12 June 2022 over the tile, keeps Rec. 709 luma, and writes four 2048 px gray JPEGs at 2.5 m with
+  `imagery.json` beside the tile, which never names them: the request, the scenes, the tone and each
+  tile's checksum, at quality 73, 1,473,124 B (`49643cd`, `a47118f`). The store fetches it on the
+  first `B`; the terrain's own shader maps each texel through the tone, the mosaic's 106.0 to 186.0
+  luma and a 1.5 gamma, into Relief's range; a failed, stalled or missing drape keeps Relief and says
+  why; the context ring stays Relief (`b1be622`, `49fe373`). A load past 100 ms shows `Loading
+  imagery…` in the seek's status slot (`2b3602f`, `626a7dc`). The drape's git cost is about 22 % of
+  the 6.7 MB pack at its commit, permanent (D1).
+- **Contours per basemap** (§4.11; E6). On in Relief and off in Imagery at first, each basemap
+  remembering the operator's last choice; while the first load runs the map keeps Relief's contours,
+  and they switch in the update that lands the drape (`b1be622`, `49fe373`).
+- **The grid** (§4.4; E7, D3). Zone 11's kilometer lines, 100 m once 100 m spans 64 px, straight in
+  the map's frame, draped every 50 m and drawn in paint order on the map, never in 3D; its ink
+  premixed at 1.67:1 on lit terrain, between the contours and the roads; culled to the ground in view,
+  under a twentieth of the 100 m step's 42,230 segments in `grid.test.ts`'s view (`8a2c462`, `8a4f483`,
+  `9b89583`). Its figures follow one rule: centred on their own line where it comes into the visible
+  stage, each axis at the edge pair its lines cross nearest to a right angle, and at the pair's other
+  edge where the first place is taken (Q18; `7614b74`, `273fba2`).
+- **Go to** (§4.8; E8). A grid reference typed into a list's search, `11S QA 2231 3450` or a short
+  form down to `2234`, offers a Go to row that centers its square, or frames a square of 1 km or
+  more, keeps the lens and marks nothing. Only the exercise area is read, since the pan clamp (OD41 D5)
+  holds the camera's focus to the tile; a reference elsewhere, malformed, or in another zone or square
+  is refused with why (`b2095ef`, `edd8837`, `26bbbb3`, `5ca11f2`).
+- **Hover kinds and the hover chevron** (§4.8; E9). A "Not in the picture" row's hover rings its
+  ghost, an area row's brightens its outline in `--control`, and an entity hovered out of sight gets a
+  quiet chevron at the visible stage's edge: `aria-hidden`, untabbable, never in the pointer's way
+  (`cf12a84`, `9745afa`).
+- **One focus rule and its audit** (§3.2, §5; E12, R1). Content that leaves under the focus hands it to
+  its container's heading; a control that only becomes unavailable is `aria-disabled` and keeps it: Set
+  high priority while its order pends, View as with no drone or while drawing, Watch area at the run's
+  end, and a spent zoom button. The focus audit (`@heavy`) walks every such path and never finds
+  `<body>`; an order card's Go to keeps M1.5c's rescue to the Orders heading (`cf12a84`, `2b0ce75`,
+  `9745afa`).
+- **Two rates** (main §9 rule 7; D4, E13). Text figures change once a second (`FIGURE_HZ`); the drone
+  and View-as queries and the furniture reads keep twice a second (`QUERY_HZ`), so the footprint, the
+  coverage wash and the labels' clearance keep their pace, and the clock four times a second; a card
+  reads its query's answer with its other figures (`9ac2c70`, `ea7d395`).
+- **The Truth count** (§4.5; D7). The lens bar's `n not in picture` writes on the figures' tick, so it
+  no longer flickers at 16× (`9ac2c70`, `ea7d395`).
+- **The strip** (§3.2, §4.3; R2, OD42). The crowding rule of §3.2 (`ce4addd`, `13ac74f`); the bell
+  shows its worst level by the rows' shape as well as hue (`ce4addd`); under its floor the exercise
+  name leaves the strip for `SKEIN`'s tooltip, and the Keys button stands at the rail's foot
+  (`baa59ee`, `9991c5f`).
+- **The carried fixes** (§4.4, §4.6, §4.3; D11, Task 8). The footprint's lines premixed over lit
+  terrain; the zoom pair spent at its limits, on a turned map too; the readout's `m MSL`, as the card
+  reads; roads and area outlines drawn in paint order on the map, so they never dip under the coarser
+  mesh; the pressed states and the rail's as an inset 3 px `--control` bar; the laptop rate menu's
+  border in `--muted` (`affb379`, `2c0195e`, `280a93a`). The ground under the pointer, in 3D and on a
+  tilted map, is the first ground its ray meets: a bounded march, then halving (`e96e132`, `70af5fc`).
+- **Frame hygiene and the probe** (main §8.2; E15). The compass, scale bar, zoom pair, readout and hover
+  chevron step with the canvas's frames, so a still page asks for no animation frame; the probe
+  (`m1-5d-1`) counts long animation frames, plays in Imagery, times the panels and the basemap switch,
+  and measures the cold load on both sides of the worker (`9b89583`, `0a5855a`).
+- **The custody fact** (§4.7). Past its slots it reads `1 of 1 · +1 holding`, its tooltip the three
+  causes (`da9e58f`, `667756b`, `2260625`).
+- **Rule 8** (§4.12). Every camera move the operator asks for is at most 400 ms (`da9e58f`,
+  `667756b`).
+- **Area labels** (main §9 rule 4; OD42). By points along their own outline as well as their vertex
+  mean, never in a neighbour, ranked by the drones inside (`11d4cd1`, `e9e7a2a`).
+- **Area labels carry the drones inside** (main §9 rule 4, §4.8, §4.11; OD43 1).
+  `Highway corridor · P2 · 44`, heard as `… 44 drones inside`: the Areas list's figure, from one owner
+  of the count that reads it at the figures' tick and at once on a new list of areas, a lens's first
+  drawn frame and a landing, so a label and its row change on one frame (`areaFigures.ts`; `8e93ab1`,
+  `ed3f2d0`). The swarm smoke test reads both on every animation frame, playing, after a seek, under
+  View as and while an area pends (`aededa9`). The Layers legend's first area row says what the figure
+  counts (`3f2852c`).
+- **The second visitor's four small defects** (OD43 2). The track summary's held-since time (§4.7;
+  `cc84369`, `26aeffc`); a paused pending order's words (§4.10); the run's end shown ended, the play
+  control and Set high priority off (§4.3); a paused track card that holds still (§4.7) (`cc84369`,
+  `23eb916`, `138e6d2`).
+- **The third visitor's defects** (Task 12e; `533456f`, `c0f3028`). The first frame that shows a
+  landing names every track by the landed tick's station number, its figures still waiting for their
+  tick, so a jump back never leaves a later moment's number on a track (main §9 rule 7); after a switch
+  to View as the area figures read none yet, label and row, until the viewed drone's answer (§4.8); the
+  Orders head reads `0 in progress` (§4.10); a track row's age explains itself as
+  `Time since last measured` (§4.8). A drone's WHY naming a track the station's lists show held by
+  another drone is by design, an identity matter for the M2 series (§4.7).
+- **Space, the area figures at a landing, the View-as lists, a claim's words** (OD44; Task 12f,
+  `259136e`, `b3e7964`). Space on a list row or an event strip mark plays and pauses, the row selecting
+  and the mark jumping with Enter or a click, while a native control the keyboard reached keeps Space
+  as its press, as built and open to the owner's ruling (§5); the area figures read a landing at once
+  only a quiet `FIGURE_MS` after their last reading, else at the figure tick, so a dragged timeline
+  changes them at most once a second (main §9 rule 4); the Tracks and Drones lists under View as read
+  their rows only from a frame that holds the viewed drone's answer (§4.8); a drone's alternative names
+  another drone's claim as `claimed by Dn` (§4.7).
+- **The review of Tasks 12e and 12f, and its fix round** (`5d76622`, `c0b45c5`, `aac56d4`). Approved
+  with fixes, one Important and seven Minor. Under View as the area figures read none yet only at a
+  switch; within the lens a frame without the drone's answer reads nothing, the figures last read
+  standing, never zeros, and a figure tick on it stays on the reading clock, so the answer is read at a
+  figure tick and a drag under View as changes the figures at most once a second, label and row
+  together; under View as a new list of areas keeps each area's figure, while in the operator's lenses
+  it reads every figure at once (main §9 rule 4). Space's keyup is prevented on a row or mark, a
+  modified Space presses nothing there, and a held Space toggles once (§5). A track row's age is the
+  row's accessible description (§4.8). The jump test's premise is asserted.
+- **The furniture's yield** (§4.4; OD42). Its ground fades, never its words (`1d3a81c`, `9624e9d`).
+- **The polish** (OD42, left to the controller). The dotted tail at the stale ink's full value (Q4);
+  the guard row's clock form (Q6); the legend's "Attention mark" (Q16); the pill at 0.86 (Q21 item 4);
+  the Alerts head's `N unacknowledged` (Q13) (`e55f38b`); the footprint's small loops left to the fill
+  (Q3; `7614b74`, `3099a6c`); the group badge's legend row (`7c56a21`, `ee47927`); the search's
+  placeholders as hints (`cbae1bc`); the drape's loading cue (Q17); captures of the Truth group, the
+  three lanes each marked and a custody world's alert (Q13–Q15; `9cf9e88`, `e303c4b`).
+- **Captures** (§8). Beside the four `d-*` shots of §8, `d-five-seconds-0100` and `-0510` (criterion
+  2's two screenshots), `d-offscreen-chevron`, `d-stale-tail`, `d-footprint-imagery` and
+  `d-grid-imagery` (`191bbac`, `b9dcd5e`), and `c-layers-truth` and `c-alerts-custody` (`9cf9e88`).
+  The captures are git-ignored.
+- **The four pass checks** (§1; the M1.5d release note gives each with its evidence). Readability
+  passes: the first audit, at `ac82d31`, failed rules 7 and 8, both fixed (the yield and rule 8,
+  above); the re-audit, at `aededa9`, passed all nine rules and the five added checks, with four minor
+  findings recorded as limits. **The five-second test is not met:** three fresh visitors each answered
+  five of six, each missing a different "where". OD42 1 fixed the first visit's miss and OD43 1 the
+  second's; the third visitor read the swarm from its search groups and skipped Northwest spur, whose
+  four inside held custody. The area emphasis goes to M2's coverage layer (§6's Picture row), and M2's
+  review takes up what the key's "where" counts. The cold visitors' routed items passed at all three
+  visits. The design review passed: every trait at its target, every partial naming its deferred piece
+  and milestone, and §4.13 clean.
 
 ## Appendix A. Lattice-class traits and M1.5's targets
 
