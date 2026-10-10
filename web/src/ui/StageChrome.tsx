@@ -5,7 +5,7 @@ import { flyTo, view } from '../scene/CameraRig';
 import { scaleBar } from '../scene/cameraMath';
 import { MIN_MPP } from '../scene/controls';
 import { ZOOM_STEP } from '../scene/flight';
-import { SETTLE_AT, useStore } from '../state/store';
+import { SETTLE_AT, imageryLoading, useStore } from '../state/store';
 import { AlertToast } from './AlertToast';
 import { LensSwitch, coverageLegend, lensTag } from './LensSwitch';
 import { OffscreenChevron } from './OffscreenChevron';
@@ -74,14 +74,15 @@ const LOADING_IMAGERY = 'Loading imagery…';
 
 /**
  * The drape's loading cue (Q17): `Loading imagery…` in the long seek's status slot, bottom centre of the visible stage, in
- * its neutral pill, while the Imagery load (`imageryState` `loading`) has taken longer than `IMAGERY_CUE_MS`; on a slow
- * link `B` otherwise seems to do nothing, the map staying on Relief until the drape lands. Gone the moment the load ends:
- * drawn, or failed (the failure keeps its neutral toast, top centre). Whatever panel the list slot shows. Heard politely,
+ * its neutral pill, while the Imagery load (`imageryState` `loading`), Imagery chosen (`imageryLoading`), has taken longer
+ * than `IMAGERY_CUE_MS`; on a slow link `B` otherwise seems to do nothing, the map staying on Relief until the drape lands.
+ * Gone the moment the load ends, drawn or failed (the failure keeps its neutral toast, top centre), and the moment Relief is
+ * chosen again, the load running on unseen (the final review's m-5). Whatever panel the list slot shows. Heard politely,
  * from a live region always on the page and empty but while the cue shows, as the seek's target is; the pill is hidden
  * from assistive technology.
  */
 function ImageryStatus() {
-  const loading = useStore((s) => s.imageryState === 'loading');
+  const loading = useStore(imageryLoading);
   // Set by the timer alone, and read only while loading: a load that ends sooner never shows it.
   const [late, setLate] = useState(false);
   useEffect(() => {

@@ -11,7 +11,7 @@ import { MAX_NAMED } from '../ui/timelineMath';
 import { usableInfo } from './queryRule';
 import { followRenames } from './renames';
 import { sameHover } from './selection';
-import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, runEnded, settleStatus, timelineTick, useStore } from './store';
+import { RATES, SETTLE_STATUS_MS, SETTLE_STATUS_TICKS, type SkeinState, applyBranch, imageryLoading, runEnded, settleStatus, timelineTick, useStore } from './store';
 
 const t = (origin: number, seq: number) => ({ origin, seq });
 
@@ -1314,6 +1314,33 @@ describe('the basemap (design §4.4 F14, §4.11; E5, E6; Review Focus 1)', () =>
     // The next switch shows it at once, fetching nothing.
     s().setBasemap('imagery');
     expect([s().basemap, s().layers.contours, load.mock.calls.length]).toEqual(['imagery', false, 1]);
+  });
+
+  // The final review (m-5): B, then B again while the drape loaded, left `Loading imagery…` up on Relief until the fetch
+  // ended, up to 30 s a file on a stalled host, and a failure then said the map stays on Relief, which the operator chose.
+  test("the drape's load speaks only while Imagery is the chosen basemap: its loading cue, and its failure's toast; a load Relief was chosen again during ends in the background, saying nothing, the Basemap caption alone telling (the final review's m-5)", async () => {
+    const s = () => useStore.getState();
+    // The cue's condition: a load running, Imagery chosen.
+    const cue = (basemap: SkeinState['basemap'], imageryState: SkeinState['imageryState']) => imageryLoading({ basemap, imageryState });
+    expect([cue('imagery', 'loading'), cue('relief', 'loading'), cue('imagery', 'idle'), cue('imagery', 'failed'), cue('relief', 'idle')]).toEqual([true, false, false, false, false]);
+    // B: the cue's load. B again while it loads: Relief, the load still running, the cue gone; B once more: back.
+    s().setBasemap('imagery');
+    expect([s().imageryState, imageryLoading(s())]).toEqual(['loading', true]);
+    s().setBasemap('relief');
+    expect([s().imageryState, imageryLoading(s())]).toEqual(['loading', false]);
+    s().setBasemap('imagery');
+    expect([imageryLoading(s()), load.mock.calls.length]).toEqual([true, 1]);
+    // Relief chosen again, and the load fails: no toast; the map stays on Relief, the caption says it could not be loaded.
+    s().setBasemap('relief');
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(s().imageryState).toBe('failed'));
+    expect([s().basemap, s().toast, imageryLoading(s())]).toEqual(['relief', null, false]);
+    // The next B tries again, and its failure, Imagery chosen, says so.
+    s().setBasemap('imagery');
+    expect([load.mock.calls.length, imageryLoading(s())]).toEqual([2, true]);
+    resolve({ problem: 'failed', why: 'imagery-ne.jpg not loaded' });
+    await vi.waitFor(() => expect(s().toast).toBe('Imagery could not be loaded: the map stays on Relief'));
+    expect(s().basemap).toBe('relief');
   });
 
   test("a new session starts on Relief, its contours on and each basemap's memory at its default; the drape stays for the same tile, and another tile's is disposed, its decoded bitmaps closed (m-5)", () => {

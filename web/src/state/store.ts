@@ -480,7 +480,10 @@ export const useStore = create<SkeinState>()((set, get) => ({
         return;
       }
       set({ imageryState: 'failed', basemap: 'relief', ...contoursFor(now, { basemap: 'relief', imagery: now.imagery }) });
-      now.showToast(r.problem === 'none' ? 'This terrain has no imagery: the map stays on Relief' : 'Imagery could not be loaded: the map stays on Relief');
+      // Said only while Imagery is the chosen basemap: Relief chosen again during the load hears nothing of it (the final
+      // review's m-5); the Basemap caption says it could not be loaded.
+      if (now.basemap === 'imagery')
+        now.showToast(r.problem === 'none' ? 'This terrain has no imagery: the map stays on Relief' : 'Imagery could not be loaded: the map stays on Relief');
       console.warn(`imagery not loaded: ${r.why}`);
     });
   },
@@ -691,6 +694,15 @@ function leftLens(s: SkeinState, lens: Lens, viewDrone: number | null): Partial<
 
 /** The basemap the map shows: Imagery only once its drape is loaded (E6). */
 export const shownBasemap = (s: Pick<SkeinState, 'basemap' | 'imagery'>): Basemap => (s.basemap === 'imagery' && s.imagery !== null ? 'imagery' : 'relief');
+
+/**
+ * Whether the drape's loading cue shows (`Loading imagery…`, Q17): while an Imagery load runs and Imagery is the chosen
+ * basemap. A load that Relief was chosen again during runs on in the background and says nothing; its failure raises no
+ * toast either (`setBasemap`), the Basemap caption alone telling (the final review's m-5). Pure.
+ */
+export function imageryLoading(s: Pick<SkeinState, 'basemap' | 'imageryState'>): boolean {
+  return s.imageryState === 'loading' && s.basemap === 'imagery';
+}
 
 /** `next`'s contours, for the basemap it shows, the last shown one's choice remembered (E6); unchanged when the map shows the same. */
 function contoursFor(prev: SkeinState, next: Pick<SkeinState, 'basemap' | 'imagery'>): Pick<SkeinState, 'layers' | 'contourMemory'> {
