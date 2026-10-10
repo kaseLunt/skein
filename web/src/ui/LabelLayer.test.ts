@@ -39,6 +39,7 @@ import {
   writeLabels,
 } from './LabelLayer';
 import { landingShown } from './areaFigures';
+import { figureClock } from './figureClock';
 import { GRID_NORTHING, KEY, KEY_SPAN, isKey } from './labelKeys';
 import { EVERY_SLOT, FAR_SLOT, MAX_LABELS, NEAR_GAP_PX } from './labelSolver';
 import { type LabelText, PRIORITY, type Tier, gridLabelText } from './labels';
@@ -534,6 +535,108 @@ describe('badge figures (D5, spec §9 rule 7)', () => {
     expect(Array.from(st.b.ref.subarray(i * 4, i * 4 + 4))).toEqual([100, 108.5, 162, 149.5]);
     expect(st.b.slot[i]).toBe(0);
     expect(st.b.x[i]).toBe(162 + 6);
+  });
+});
+
+// PR #10's CI fix: the figure clock's hook for the browser tests (`window.__skeinFigureClock`). Unset, it is the shipped clock,
+// which every other test here runs on; a smoke test lengthens it (the swarm test's drag windows) or holds it (the jump test's
+// jump back), and puts it back after.
+describe("the figure clock's test hook (`figureClock`; PR #10's CI fix)", () => {
+  /** Runs `body` with the clock's period at `ms`, then puts the period back, whatever happens. */
+  const withClock = (ms: number, body: () => void) => {
+    const before = figureClock.ms;
+    figureClock.ms = ms;
+    try {
+      body();
+    } finally {
+      figureClock.ms = before;
+    }
+  };
+  const six = [0, 1, 2, 3, 4, 5].map((k) => drone(k + 1, 110 + 12 * k, 110, ACTIVITY_CODE.Search));
+  const seven = [...six, drone(7, 110, 130, ACTIVITY_CODE.Search)];
+  /** The cluster's six or seven drones and track (21, 64) numbered `num`. */
+  const at = (num: number, joined = false) => scene([...(joined ? seven : six), numbered(num, track(21, 64, 400, 300, true))]);
+  const shown = (st: LabelState) => [labelsOf(st, 'badge')[0].text.line1, labelsOf(st, 'track')[0].text.line1];
+
+  test('unset, it is the shipped clock: FIGURE_MS, the period every other test here runs on, each refresh a tick it counts', () => {
+    expect(figureClock.ms).toBe(FIGURE_MS);
+    const st = newLabelState(measure);
+    const ticks = figureClock.ticks;
+    frame(st, scene(six), 'mid', 0);
+    frame(st, scene(seven), 'mid', FIGURE_MS - 1);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 SEARCHING');
+    frame(st, scene(seven), 'mid', FIGURE_MS);
+    expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 SEARCHING');
+    expect(figureClock.ticks - ticks).toBe(2);
+    expect(labelFrameDue(FIGURE_MS, FIGURE_MS, FIGURE_MS + 1)).toBe(FIGURE_MS + QUERY_MS);
+    expect(labelFrameDue(FIGURE_MS, FIGURE_MS + QUERY_MS, FIGURE_MS + QUERY_MS)).toBe(2 * FIGURE_MS);
+    expect(readsFurniture(0, 900, FIGURE_MS, false)).toBe(true);
+  });
+
+  test("lengthened, the texts refresh no faster than its period, and the frame owed and the furniture read follow it; a drag's landings still name the tracks at once", () => {
+    const period = 3 * FIGURE_MS;
+    withClock(period, () => {
+      const st = newLabelState(measure);
+      frame(st, scene(six), 'mid', 0);
+      frame(st, scene(seven), 'mid', period - 1);
+      expect(labelsOf(st, 'badge')[0].text.line1).toBe('6 SEARCHING');
+      // Owed at the period, not at FIGURE_MS; the furniture read rides it, and QUERY_MS besides.
+      expect(labelFrameDue(0, period - 1, period - 1)).toBe(period);
+      expect(readsFurniture(0, 900, FIGURE_MS, false)).toBe(false);
+      expect(readsFurniture(0, 900, 900 + QUERY_MS, false)).toBe(true);
+      expect(readsFurniture(0, period - 1, period, false)).toBe(true);
+      frame(st, scene(seven), 'mid', period);
+      expect(labelsOf(st, 'badge')[0].text.line1).toBe('7 SEARCHING');
+      // A drag, a seek landing every 30 ms for three periods, each on a scene whose badge count and number for (21, 64) differ
+      // from the last one's: the refreshes a period apart, the figures changing only on one, each landing naming the track.
+      const dragged = newLabelState(measure);
+      const refreshes: number[] = [];
+      const changes: number[] = [];
+      let badge = '';
+      for (let k = 0, t = 0; t <= 3 * period; k++, t += 30) {
+        const before = dragged.refreshedAt;
+        landed(dragged, k % 2 === 0 ? at(12) : at(15, true), t, storeFrame(1000 + k));
+        if (dragged.refreshedAt !== before) refreshes.push(t);
+        const [text, name] = shown(dragged);
+        if (text !== badge) {
+          changes.push(t);
+          badge = text;
+        }
+        expect(name, `the landing at ${t} ms`).toBe(k % 2 === 0 ? 'T012' : 'T015');
+      }
+      expect(refreshes.length).toBeGreaterThanOrEqual(3);
+      for (let n = 1; n < refreshes.length; n++) expect(refreshes[n] - refreshes[n - 1]).toBeGreaterThanOrEqual(period);
+      for (const t of changes) expect(refreshes).toContain(t);
+    });
+  });
+
+  test("held (Infinity), nothing refreshes on time and no frame is owed for the figures, the furniture still read every QUERY_MS; only a landing names a track again, so a name the landing does not give stays (the jump test's premise)", () => {
+    withClock(Infinity, () => {
+      const st = newLabelState(measure);
+      const ticks = figureClock.ticks;
+      // The layer's first frame reads all the same: nothing was read before it.
+      landed(st, at(12), 0, storeFrame(5800));
+      expect(shown(st)).toEqual(['6 SEARCHING', 'T012']);
+      expect(figureClock.ticks - ticks).toBe(1);
+      // Ten minutes of frames that show no landing, a seventh drone in the cluster and (21, 64) T015 now: nothing changes.
+      for (const t of [FIGURE_MS, 10 * FIGURE_MS, 600_000]) landed(st, at(15, true), t, null);
+      expect(shown(st)).toEqual(['6 SEARCHING', 'T012']);
+      expect(figureClock.ticks - ticks).toBe(1);
+      // No frame owed for the figures, however long after; the furniture's at QUERY_MS, and none once it is read.
+      expect(labelFrameDue(0, 600_000, 600_000)).toBeNull();
+      expect(labelFrameDue(0, 600_000 - 100, 600_000)).toBe(600_000 - 100 + QUERY_MS);
+      expect(readsFurniture(0, 600_000, 600_000 + QUERY_MS - 1, false)).toBe(false);
+      expect(readsFurniture(0, 600_000, 600_000 + QUERY_MS, false)).toBe(true);
+      // A landing names (21, 64) by the landed tick's number, and nothing else: the badge's figure stays held, no tick struck.
+      landed(st, at(15, true), 600_100, storeFrame(5690));
+      expect(shown(st)).toEqual(['6 SEARCHING', 'T015']);
+      expect(figureClock.ticks - ticks).toBe(1);
+    });
+    // Put back, the next frame is a tick.
+    const st = newLabelState(measure);
+    landed(st, at(12), 0, storeFrame(5800));
+    landed(st, at(15, true), FIGURE_MS, null);
+    expect(shown(st)).toEqual(['7 SEARCHING', 'T015']);
   });
 });
 

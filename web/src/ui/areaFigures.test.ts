@@ -1,6 +1,7 @@
 import { describe, expect, test } from 'vitest';
 import { FLEET_STRIDE, type Frame } from '../transport/frame';
 import { type AreaFigures, figuresDue, figuresReady, frameShows, insideCounts, landingShown, newAreaFigures, publishAreaFigures, stepAreaFigures, stepAreaFiguresFrom, subscribeAreaFigures } from './areaFigures';
+import { figureClock } from './figureClock';
 import type { ShownArea } from './intent';
 import { FIGURE_MS } from './rates';
 
@@ -108,6 +109,39 @@ describe('one owner for the area figures, the map label and the Areas list both 
     expect(step(f, true, areas, 'truth:null', two, null, 5 * FIGURE_MS)).toBe(false);
     expect(f.readAt).toBe(5 * FIGURE_MS);
     expect(figuresDue(f, false, areas, 'truth:null', frame(1500, 0), 5 * FIGURE_MS + 300)).toBe(false);
+  });
+
+  // PR #10's CI fix: the quiet period is the label layer's figure clock (`figureClock`, a hook for the browser tests alone), so
+  // the rule holds whatever its period. Unset it is FIGURE_MS, which every other test here runs on.
+  test("the quiet period is the figure clock's: unset, FIGURE_MS; lengthened, a landing reads at once only that long after the last reading; held (Infinity), no landing reads, while the tick, a lens and a new list of areas still do", () => {
+    expect(figureClock.ms).toBe(FIGURE_MS);
+    const before = figureClock.ms;
+    const lens = 'picture:null';
+    try {
+      const period = 3 * FIGURE_MS;
+      figureClock.ms = period;
+      const f = newAreaFigures();
+      expect(step(f, true, areas, lens, two, null, 0)).toBe(true);
+      // A landing 1.45 s on (PR #10's CI landed a drag's seeks that far apart): it waits for the period, and is read at it.
+      const first = frame(1800, 0);
+      expect(figuresDue(f, false, areas, lens, first, 1450)).toBe(false);
+      expect(figuresDue(f, false, areas, lens, first, period - 1)).toBe(false);
+      expect(step(f, false, areas, lens, three, first, period)).toBe(true);
+      expect([f.counts, f.readAt]).toEqual([[0, 3, 0], period]);
+      // Held: no landing reads, however long after; the tick, a lens switch and a new list of areas read at once.
+      figureClock.ms = Infinity;
+      const second = frame(1700, 0);
+      expect(figuresDue(f, false, areas, lens, second, period + 1e9)).toBe(false);
+      expect(figuresDue(f, true, areas, lens, second, period + 1)).toBe(true);
+      expect(figuresDue(f, false, areas, 'truth:null', second, period + 1)).toBe(true);
+      expect(figuresDue(f, false, [...areas], lens, second, period + 1)).toBe(true);
+    } finally {
+      figureClock.ms = before;
+    }
+    // Put back: a landing a quiet FIGURE_MS after a reading reads at once again.
+    const g = newAreaFigures();
+    step(g, true, areas, lens, two, null, 0);
+    expect(figuresDue(g, false, areas, lens, frame(1800, 0), FIGURE_MS)).toBe(true);
   });
 
   // The third cold visitor (Task 12e): under View as D39, paused, Highway corridor's figure went 0 → 1, label and row together.

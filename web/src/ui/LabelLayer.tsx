@@ -18,6 +18,7 @@ import { type Selection, useStore } from '../state/store';
 import { type Frame, droneState } from '../transport/frame';
 import type { SessionInfo, TerrainHeader } from '../transport/types';
 import { type AreaFigures, areaFigures, landingShown, publishAreaFigures, stepAreaFiguresFrom } from './areaFigures';
+import { figureClock } from './figureClock';
 import { chevronDriver, overSymbols } from './furniture';
 import { GRID_NORTHING, KEY, TRACK_ORIGIN, isKey, trackOfKey } from './labelKeys';
 import { boxInside, evenOdd, standsIn } from './areaPlaces';
@@ -41,7 +42,7 @@ import {
 } from './labels';
 import { type StageRect, stageBounds, watchChrome } from './layout';
 import { type UtmFrame, utmFrameOf } from './mgrs';
-import { FIGURE_MS, QUERY_MS } from './rates';
+import { QUERY_MS } from './rates';
 import { dronesInside } from './reasonText';
 import { trackName } from './trackNames';
 
@@ -97,8 +98,8 @@ export interface LabelState {
   base: Float32Array;
   dim: Uint8Array;
   /**
-   * Texts by text key, recomputed at most every `FIGURE_MS`, once a second (null: a drone left to a badge), and at once for
-   * a new lens.
+   * Texts by text key, recomputed at most every `FIGURE_MS`, once a second (the figure clock, `figureClock`; null: a drone left
+   * to a badge), and at once for a new lens.
    */
   cache: Map<number, LabelText | null>;
   refreshedAt: number;
@@ -329,7 +330,8 @@ const NO_DRONES: readonly number[] = [];
  * toward a badge in their screen bucket (spec §9 rule 5). With a selection (`f`), the labels of
  * what it does not relate to are dimmed, a badge when none of its drones is related (spec §9 rule 6); a ghost's name never
  * dims (design §4.5, which closes D3's limit). Texts come
- * from a cache refreshed every `FIGURE_MS`, so figures (ages, altitudes, badge counts)
+ * from a cache refreshed every `FIGURE_MS` (the figure clock's period, `figureClock.ms`, which only a browser test changes;
+ * each refresh a tick it counts), so figures (ages, altitudes, badge counts)
  * change at most once a second (spec §9 rule 7; D4), while a track's state (held, high, short, stale) is in its text's key,
  * so a step shows on its frame (Review Focus 2); `drawn` names the lens the marks were drawn for
  * (`lens:viewDrone`), and a new one drops the cache at once, so a station number never labels a
@@ -362,8 +364,9 @@ export function collectLabels(
     st.cache.clear();
     st.numbers.clear();
   }
-  if (now - st.refreshedAt >= FIGURE_MS) {
+  if (now - st.refreshedAt >= figureClock.ms) {
     st.refreshedAt = now;
+    figureClock.ticks++;
     st.cache.clear();
     st.numbers.clear();
   }
@@ -1179,27 +1182,28 @@ export function writeLabels(st: LabelState, pool: Pooled[], host: HTMLElement, t
 
 /**
  * When the label layer is owed a frame after one drawn at `now` (ms, one clock), or null: the figures are refreshed at most
- * every `FIGURE_MS` (last at `refreshedAt`) and the furniture read at most every `QUERY_MS` (last at `chromeAt`), two rates
- * (D4), so a frame that did not read one of them leaves it for a frame at or after its next read, the earlier of the two.
- * The canvas renders on demand (Task 8b) and may draw no such frame of its own: a paused seek's figures would never show,
- * nor the labels move off a notice that came. A frame that read both owes nothing.
+ * every `FIGURE_MS` (last at `refreshedAt`; the figure clock's period, `figureClock.ms`) and the furniture read at most every
+ * `QUERY_MS` (last at `chromeAt`), two rates (D4), so a frame that did not read one of them leaves it for a frame at or after
+ * its next read, the earlier of the two. The canvas renders on demand (Task 8b) and may draw no such frame of its own: a
+ * paused seek's figures would never show, nor the labels move off a notice that came. A frame that read both owes nothing;
+ * nor is a frame owed for the figures while a browser test holds the clock (`Infinity`).
  */
 export function labelFrameDue(refreshedAt: number, chromeAt: number, now: number): number | null {
-  const due = Math.min(refreshedAt < now ? refreshedAt + FIGURE_MS : Infinity, chromeAt < now ? chromeAt + QUERY_MS : Infinity);
+  const due = Math.min(refreshedAt < now ? refreshedAt + figureClock.ms : Infinity, chromeAt < now ? chromeAt + QUERY_MS : Infinity);
   return due === Infinity ? null : due;
 }
 
 /**
  * Whether a label frame at `now` reads the stage furniture again: whenever it refreshes the figures (last at `refreshedAt`,
- * every `FIGURE_MS`), every `QUERY_MS` besides (last read at `chromeAt`), so labels clear a notice within half a second,
- * and at once when the visible stage moved (a panel opened or closed, a resize). Read with every figure refresh, the two
- * never keep apart for long: a stage change read off the figures' tick is read again at most once at `QUERY_MS`, and again
- * with the figures at their next tick, which reads both. So a paused canvas, rendering on demand, owes at most two frames
- * after a change (`labelFrameDue`: one furniture read, one figure refresh), then none, never one to each by turns for as
- * long as it is paused (Task 8b review C1).
+ * every `FIGURE_MS`, the figure clock's period), every `QUERY_MS` besides (last read at `chromeAt`), so labels clear a notice
+ * within half a second, and at once when the visible stage moved (a panel opened or closed, a resize). Read with every figure
+ * refresh, the two never keep apart for long: a stage change read off the figures' tick is read again at most once at
+ * `QUERY_MS`, and again with the figures at their next tick, which reads both. So a paused canvas, rendering on demand, owes
+ * at most two frames after a change (`labelFrameDue`: one furniture read, one figure refresh), then none, never one to each
+ * by turns for as long as it is paused (Task 8b review C1).
  */
 export function readsFurniture(refreshedAt: number, chromeAt: number, now: number, stageMoved: boolean): boolean {
-  return now - refreshedAt >= FIGURE_MS || now - chromeAt >= QUERY_MS || stageMoved;
+  return now - refreshedAt >= figureClock.ms || now - chromeAt >= QUERY_MS || stageMoved;
 }
 
 /**

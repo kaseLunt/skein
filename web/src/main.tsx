@@ -10,6 +10,7 @@ import { marks } from './scene/marks';
 import { sceneStats } from './scene/sceneStats';
 import { ATLAS_COLS, ATLAS_SCALE, buildSymbolAtlas } from './scene/symbolAtlas';
 import { useStore } from './state/store';
+import { figureClock } from './ui/figureClock';
 import { labelSwitches } from './ui/LabelLayer';
 import { stageBounds } from './ui/layout';
 import './ui/app.css';
@@ -34,6 +35,9 @@ import './ui/app.css';
 // Test use only (M1.5d Task 3 fix round, m-4): the Imagery loader, whose per-file bound a smoke test shortens to time out a
 // stalled file without waiting `IMAGERY_FETCH_MS`.
 (window as unknown as { __skeinImagery: typeof imageryLoader }).__skeinImagery = imageryLoader;
+// Test use only (PR #10's CI fix): the label layer's figure clock, which a smoke test lengthens so that a drag on a runner
+// drawing in software still lands faster than it, or holds so that only a landing renames a track, and whose ticks it counts.
+(window as unknown as { __skeinFigureClock: typeof figureClock }).__skeinFigureClock = figureClock;
 // Test use only (notes §9 item 1): the slot maps' sprite check, its module fetched on the first call. The page hands it the
 // atlas builder, already in this chunk, so the module imports no three.js and three stays in the main chunk.
 (window as unknown as { __skeinSlotSprites: () => Promise<ReturnType<typeof import('./scene/slotSprites').slotSprites>> }).__skeinSlotSprites = () =>

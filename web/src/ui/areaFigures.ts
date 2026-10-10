@@ -1,8 +1,8 @@
 import type { FrameCache } from '../scene/frameCache';
 import type { SkeinState } from '../state/store';
 import type { Frame } from '../transport/frame';
+import { figureClock } from './figureClock';
 import type { ShownArea } from './intent';
-import { FIGURE_MS } from './rates';
 import { dronesInside } from './reasonText';
 
 /*
@@ -91,10 +91,11 @@ export function insideCounts(shown: readonly ShownArea[], fleet: Float32Array, c
  * frame that shows a landing, or an answer after none yet, only when they were last read `FIGURE_MS` or more before (`readAt`);
  * else the figure tick reads it, which the layer owes itself (`labelFrameDue`): a slider drag lands its seeks, and its figures
  * still change at most once a second (Task 12f), under View as too, where the answer lands after the landing (Task 12e+12f
- * review I1). Pure.
+ * review I1). The quiet period is the figure clock's (`figureClock.ms`, `FIGURE_MS` unless a browser test changes it), so the
+ * rule holds whatever its period, and once they are read a held clock (`Infinity`) reads no landing. Pure but for that hook.
  */
 function readDue(f: AreaFigures, tick: boolean, landing: Frame | null, now: number): boolean {
-  return tick || (((landing !== null && landing !== f.landing) || !f.ready) && now - f.readAt >= FIGURE_MS);
+  return tick || (((landing !== null && landing !== f.landing) || !f.ready) && now - f.readAt >= figureClock.ms);
 }
 
 /** What makes an area the same one in another list: its name, priority and outline (`Areas`' signature, less its state). */
