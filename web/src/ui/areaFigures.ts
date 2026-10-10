@@ -37,10 +37,16 @@ export interface AreaFigures {
   readAt: number;
   /** Counts each reading that changed what they show: a reader follows the version, never the frame. */
   version: number;
+  /**
+   * Each area's figure as of the last reading in this lens, by `areaKey`, apart from what is published, with a new area's
+   * figure made since (`keptCounts`): an area that leaves the list between readings and comes back shows the figure last read,
+   * not one read off the clock (the final review's I-1). Replaced at each reading, so a switch clears it; no reader shows it.
+   */
+  kept: Map<string, number | null>;
 }
 
 export function newAreaFigures(): AreaFigures {
-  return { shown: [], counts: [], ready: true, lens: '', landing: null, readAt: -Infinity, version: 0 };
+  return { shown: [], counts: [], ready: true, lens: '', landing: null, readAt: -Infinity, version: 0, kept: new Map() };
 }
 
 /** The figures the label layer published last: replaced field by field, never a new object (`areaLabels`' pattern). */
@@ -95,13 +101,13 @@ function readDue(f: AreaFigures, tick: boolean, landing: Frame | null, now: numb
 const areaKey = ({ area }: ShownArea): string => `${area.name}|${area.priority}|${area.polygon.map((p) => `${p.e},${p.n}`).join(' ')}`;
 
 /**
- * The figures for a new list of areas `shown` between readings: each area's as last read in `f`, and a new area's from fleet
- * entries `fleet` (`count` of them), or none yet with no fleet that can give it (null). Pure.
+ * The figures for a new list of areas `shown` between readings: each area's as last read, or made, in `f`'s lens (`kept`), in
+ * the list published or not, so one that left with the answer and came back keeps its figure (the final review's I-1); a new
+ * area's from fleet entries `fleet` (`count` of them), or none yet with no fleet that can give it (null). Pure.
  */
 function keptCounts(f: AreaFigures, shown: readonly ShownArea[], fleet: Float32Array | null, count: number): (number | null)[] {
-  const last = new Map(f.shown.map((a, k) => [areaKey(a), f.counts[k]] as const));
   return shown.map((a) => {
-    const kept = last.get(areaKey(a));
+    const kept = f.kept.get(areaKey(a));
     return kept !== undefined ? kept : fleet === null ? null : dronesInside(a.area.polygon, fleet, count);
   });
 }
@@ -123,9 +129,10 @@ export function figuresDue(f: AreaFigures, tick: boolean, shown: readonly ShownA
  * at a switch to a frame that cannot give them (`ready`, `figuresReady`). A new list of areas: in the operator's lenses the
  * station's (an area applied or sent, or a seek across one), every figure read at once (Task 12d fix I1); under View as the
  * viewed drone's own copy of the intent, whose watch areas leave with its answer at a landing and come back with it, so
- * between readings each area's figure is kept and a new one's made (`keptCounts`), which is no reading, the rest waiting for
- * the clock (Task 12e+12f review I1). Whether what they show changed, which counts a new version: a reading that finds the
- * same figures for the same areas and lens tells no reader, though it counts as a reading (`readAt`). Allocates only when due.
+ * between readings each area's figure is kept as last read, whether or not the list published since held it, and a new one's
+ * made (`keptCounts`, `kept`), which is no reading, the rest waiting for the clock (Task 12e+12f review I1; the final review's
+ * I-1). Whether what they show changed, which counts a new version: a reading that finds the same figures for the same areas
+ * and lens tells no reader, though it counts as a reading (`readAt`). Allocates only when due.
  */
 export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly ShownArea[], lens: string, landing: Frame | null, now: number, fleet: Float32Array, count: number, ready = true): boolean {
   // A figure tick within the lens on a frame that cannot give them reads nothing, yet it is the clock's (`readAt`): the answer
@@ -137,7 +144,12 @@ export function stepAreaFigures(f: AreaFigures, tick: boolean, shown: readonly S
     if (landing !== null) f.landing = landing;
     f.readAt = now;
     counts = ready ? insideCounts(shown, fleet, count) : shown.map(() => null);
-  } else counts = keptCounts(f, shown, ready ? fleet : null, count);
+    f.kept = new Map(shown.map((a, k) => [areaKey(a), counts[k]]));
+  } else {
+    counts = keptCounts(f, shown, ready ? fleet : null, count);
+    // A new area's figure made now is kept as one read: should it leave and come back before the clock reads, it keeps it.
+    for (const [k, a] of shown.entries()) f.kept.set(areaKey(a), counts[k]);
+  }
   const changed = shown !== f.shown || lens !== f.lens || counts.length !== f.counts.length || counts.some((n, k) => n !== f.counts[k]);
   if (!changed) return false;
   f.shown = shown;

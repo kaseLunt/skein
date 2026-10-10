@@ -220,10 +220,11 @@ describe('one owner for the area figures, the map label and the Areas list both 
     const landed = frame(1800, 0);
     expect(stepAreaFigures(f, false, areas, 'view:7', landed, 300, empty.fleet, empty.count, false)).toBe(true);
     expect([f.shown, f.counts, f.ready, f.readAt, f.landing]).toEqual([areas, [0, 0, 0], true, 0, null]);
-    // The answer brings it back, a new copy of it: its own figure at once, the others as last read until the clock reads them.
+    // The answer brings it back, a new copy of it: its figure as last read, as the others', until the clock reads them (the
+    // final review's I-1).
     const back = [...areas, square('W', 900, 900, 'applied')];
     expect(stepAreaFigures(f, false, back, 'view:7', landed, 500, inA.fleet, inA.count, true)).toBe(true);
-    expect([f.shown, f.counts, f.readAt]).toEqual([back, [0, 0, 0, 0], 0]);
+    expect([f.shown, f.counts, f.readAt]).toEqual([back, [0, 0, 0, 1], 0]);
     expect(stepAreaFigures(f, true, back, 'view:7', landed, 1000, inA.fleet, inA.count, true)).toBe(true);
     expect([f.counts, f.readAt, f.landing]).toEqual([[1, 0, 0, 0], 1000, landed]);
     // A new area while the frame cannot give it: none yet for it alone; the answer reads it as a landing would.
@@ -241,6 +242,61 @@ describe('one owner for the area figures, the map label and the Areas list both 
     const seekLanded = frame(3100, 0);
     expect(stepAreaFigures(g, false, sent, 'picture:null', seekLanded, 300, inA.fleet, inA.count)).toBe(true);
     expect([g.counts, g.readAt, g.landing]).toEqual([[1, 0, 0, 1], 300, seekLanded]);
+  });
+
+  // The final review (I-1): kept from the last publication, a watch area the viewed drone holds was new again each time its
+  // answer brought it back, since the landing's frame had published the list without it, so it was read from the answer at
+  // once: 1 → 2 → 3 over two landings 455 ms apart, between figure ticks (in the browser, 12 changes 716–954 ms apart).
+  test("under View as a watch area that leaves with the answer at a landing and comes back with it shows the figure last read until the clock reads it; a new area's figure, made at once, is kept the same way; a switch clears them, none yet, and an area new to the lens reads its own at once (main §9 rule 7; the final review's I-1)", () => {
+    const f = newAreaFigures();
+    const S = square('S', 500, 500);
+    // The viewed drone's copy of the intent holds watch area W: a new object with each answer.
+    const W = () => square('W', 900, 900, 'applied');
+    const X = () => square('X', 300, 300, 'applied');
+    /** `w` drones inside W and `x` inside X. */
+    const inside = (w: number, x = 0) =>
+      fleetOf([...Array.from({ length: w }, (_, k) => [900 + k, 900] as [number, number]), ...Array.from({ length: x }, (_, k) => [300 + k, 300] as [number, number])]);
+    const empty = fleetOf([]);
+    const at = (now: number, tick: boolean, shown: ShownArea[], fl: { fleet: Float32Array; count: number }, landing: Frame | null, lens = 'view:7') =>
+      stepAreaFigures(f, tick, shown, lens, landing, now, fl.fleet, fl.count, fl.count > 0);
+    // A figure tick at 0 ms reads W at 1.
+    expect(at(0, true, [S, W()], inside(1), null)).toBe(true);
+    expect(f.counts).toEqual([0, 1]);
+    // A drag: each landing's frame drops the answer, W with it; the answer lands 60 ms on, W back, within the quiet second,
+    // two drones inside it and then three.
+    const watch: (number | null)[] = [];
+    for (const [t, w] of [
+      [455, 2],
+      [910, 3],
+    ]) {
+      const landed = frame(1800 - t, 0);
+      at(t, false, [S], empty, landed);
+      expect(f.counts).toEqual([0]);
+      at(t + 60, false, [S, W()], inside(w), landed);
+      watch.push(f.counts[1]);
+    }
+    // W shows the figure last read, 1, at each return, never the answer's 2 and 3 off the clock; the reading's time stands.
+    expect([watch, f.readAt]).toEqual([[1, 1], 0]);
+    // The figure tick reads it.
+    expect(at(FIGURE_MS, true, [S, W()], inside(3), frame(890, 0))).toBe(true);
+    expect([f.counts, f.readAt]).toEqual([[0, 3], FIGURE_MS]);
+    // A new area between readings, with the answer: its own figure at once, 1. A landing takes it and W away, and the answer
+    // brings both back within the quiet second: each shows the figure it had, W as last read and X as made, never the
+    // answer's 2 and 4; the figure tick reads them.
+    at(FIGURE_MS + 100, false, [S, W(), X()], inside(3, 1), null);
+    expect(f.counts).toEqual([0, 3, 1]);
+    const next = frame(1000, 0);
+    at(FIGURE_MS + 300, false, [S], empty, next);
+    at(FIGURE_MS + 360, false, [S, W(), X()], inside(4, 2), next);
+    expect([f.counts, f.readAt]).toEqual([[0, 3, 1], FIGURE_MS]);
+    at(2 * FIGURE_MS, true, [S, W(), X()], inside(4, 2), next);
+    expect(f.counts).toEqual([0, 4, 2]);
+    // A switch to another drone clears them: none yet at once, its answer not in; it brings W, new to this lens, which reads
+    // the new drone's own figure at once, never the last one's 4; the rest stay none yet until the clock reads them.
+    at(2 * FIGURE_MS + 100, false, [S], empty, next, 'view:8');
+    expect([f.lens, f.counts, f.ready]).toEqual(['view:8', [null], false]);
+    at(2 * FIGURE_MS + 400, false, [S, W()], inside(1), next, 'view:8');
+    expect([f.counts, f.ready]).toEqual([[null, 1], false]);
   });
 
   test("counts each area in the list's order from the display frame's fleet, as the list's rows and the labels show them", () => {
