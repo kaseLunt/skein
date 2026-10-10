@@ -6967,8 +6967,11 @@ test("the cards: a track is named by its station number in its label, its card a
   // nothing. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI. PR #10's
   // CI fix (round 2) mounts the drone card again with its clock at 8 s and runs the window for two periods and on until the
   // position has changed twice (about 16.5 s, from 5 s): re-timed by the same rule, two batches of three runs, 52.6, 48.3,
-  // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s.
-  test.setTimeout(onCi(ciTimeout(52_800)));
+  // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s. Its round 3 plays the card's clock by hand and waits
+  // on answers, not a period: 12 answers in about 7 s here (34.4, 35.6 and 33.9 s for the test, quiet). Re-timed by the
+  // same rule, 43.7, 42.9, 63.9, 42.5, 46.3 and 40.7 s (the window 8.2 to 9.3 s in each), so 63.9 s × 5.5 × 1.6 = 562.3 s.
+  // On a runner whose answers land 6 s apart the window takes about 72 s (17.6 s on CI's third run).
+  test.setTimeout(onCi(ciTimeout(63_900)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -7118,23 +7121,31 @@ test("the cards: a track is named by its station number in its label, its card a
   await expect.poll(playing, poll).toBe(false);
   // The drone card's words change once a second at any speed (D4): its query lands twice a second, for the footprint and
   // the NIS trace, but its position, speed and altitude wait for the card's own clock (`useSampled` at `FIGURE_HZ`), which
-  // reads the answer last landed. The rule is relative: they change no faster than the card's clock, whatever its period,
-  // however fast the answers land. A runner drawing in software lands an answer about every 2 s, each behind a frame drawn
-  // in software (PR #10's CI: none in this window's former 5 s), which no longer lets a 1 s clock hold anything back; so
-  // the card is mounted again with its clock at `CARD_CLOCK_MS`: while it mounts, the page's `setInterval` gives its 1 s
-  // sampling interval that period (exactly one interval, or the premise fails), and is put back before the run plays.
-  // Then, at 16×, for twice the period and on until the position has changed twice, four periods at most: the answers
-  // outnumber the clock's reads, elapsed / period + 1 (the premise: the clock has answers to hold back), the position
-  // changes at least twice (a moving drone, measured), and no figure changes more often than the clock reads (a card that
-  // read its answer live would change with each: 8 or 9 times in 5 s here at a 1 s clock, before this window).
-  const CARD_CLOCK_MS = 8 * FIGURE_MS;
+  // reads the answer last landed. The rule is relative: they change only when the card's clock reads, however many answers
+  // land between its reads. How fast answers land is the runner's: about every 0.5 s here, 2 to 3 s on a runner drawing in
+  // software, 5.9 s on PR #10's CI (its third run: a clock at 8 s then read 3 times over 3 answers, nothing to hold back),
+  // so no period fixed in advance is sure to have answers to hold back. The test plays the clock itself: the card is
+  // mounted again with its sampler captured (while it mounts, the page's `setInterval` gives its 1 s sampling interval an
+  // hour and hands the test its handler, exactly one, or the premise fails; then it is put back). Then, at 4× (the run has
+  // 222 s of wall time left there; at 16×, 55 s, which a runner's slow answers could outlast), each time 3 new answers have
+  // landed the clock reads once, three times, and 3 answers more land after its last read: the answers outnumber the reads
+  // by construction (each wait bounded, 60 s, or the premise fails), the position changes at least twice (a moving drone
+  // and a clock that reads), and no figure changes more often than the clock read (a card that read its answer live would
+  // change with each, 12 times or more).
+  const [CLOCK_READS, ANSWERS_PER_READ] = [3, 3];
   await page.evaluate(() => window.__skeinStore.getState().select(null));
   await expect(card.locator('[data-fact]')).toHaveCount(0, poll);
-  const mapped = await page.evaluate(
-    async ({ d, from, to }) => {
+  const captured = await page.evaluate(
+    async ({ d, from }) => {
+      const w = window as unknown as { __cardClock: () => void };
       const real = window.setInterval;
       let n = 0;
-      window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => real(handler, ms === from ? (n++, to) : ms, ...args)) as typeof window.setInterval;
+      window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => {
+        if (ms !== from) return real(handler, ms, ...args);
+        n++;
+        w.__cardClock = handler as () => void;
+        return real(handler, 3_600_000, ...args);
+      }) as typeof window.setInterval;
       try {
         window.__skeinStore.getState().select({ kind: 'drone', id: d });
         // The card's sampler starts as it mounts, asking…, before its first answer: on until that answer shows.
@@ -7145,13 +7156,14 @@ test("the cards: a track is named by its station number in its label, its card a
       }
       return n;
     },
-    { d: two[0], from: 1000 / FIGURE_HZ, to: CARD_CLOCK_MS },
+    { d: two[0], from: 1000 / FIGURE_HZ },
   );
-  expect(mapped, 'premise: the card mounted again, its one sampling interval at the card clock').toBe(1);
+  expect(captured, "premise: the card mounted again, its one sampling interval's handler captured").toBe(1);
   await expect(card.locator('[data-fact="Position"] dd')).toBeVisible(poll);
   const watched = await page.evaluate(
-    async ({ d, period }) => {
+    async ({ d, reads, perRead }) => {
       const store = window.__skeinStore;
+      const clock = (window as unknown as { __cardClock: () => void }).__cardClock;
       const counts: Record<string, number> = {};
       const last = new Map<string, string>();
       const read = () => {
@@ -7172,26 +7184,42 @@ test("the cards: a track is named by its station number in its label, its card a
         if (info !== null && info.id === d && info.tick !== answered) [answered, answers] = [info.tick, answers + 1];
       });
       const s = store.getState();
-      const t0 = performance.now();
-      s.setRate(160);
-      s.play();
       const ended = () => store.getState().curr!.tick >= store.getState().session!.durationTicks;
-      while ((performance.now() - t0 < 2 * period || (counts.Position ?? 0) < 2) && performance.now() - t0 < 4 * period && !ended()) await new Promise((r) => setTimeout(r, 50));
+      // Until `perRead` more answers have landed, 60 s at most: how long it took, or null.
+      const awaitAnswers = async () => {
+        const [from, began] = [answers, performance.now()];
+        while (answers - from < perRead && performance.now() - began < 60_000 && !ended()) await new Promise((r) => setTimeout(r, 20));
+        return answers - from >= perRead ? Math.round(performance.now() - began) : null;
+      };
+      const t0 = performance.now();
+      s.setRate(40);
+      s.play();
+      const waits: (number | null)[] = [];
+      let clocked = 0;
+      while (clocked < reads) {
+        const waited = await awaitAnswers();
+        waits.push(waited);
+        if (waited === null) break;
+        clock();
+        clocked++;
+      }
+      // Answers after the last read, none of them read: the last read's own render lands meanwhile.
+      if (clocked === reads) waits.push(await awaitAnswers());
       const elapsed = performance.now() - t0;
       const stopped = ended();
       s.pause();
       observer.disconnect();
       off();
-      return { elapsed: Math.round(elapsed), answers, counts, stopped };
+      return { elapsed: Math.round(elapsed), answers, counts, clocked, waits, stopped };
     },
-    { d: two[0], period: CARD_CLOCK_MS },
+    { d: two[0], reads: CLOCK_READS, perRead: ANSWERS_PER_READ },
   );
-  const reads = Math.floor(watched.elapsed / CARD_CLOCK_MS) + 1;
-  console.log(`cards: the drone card's facts changed over ${watched.elapsed} ms at 16×, its clock at ${CARD_CLOCK_MS} ms (${reads} reads at most), ${watched.answers} answers landed: ${JSON.stringify(watched.counts)}`);
+  const every = Math.round(watched.elapsed / Math.max(1, watched.answers));
+  console.log(`cards: the drone card's clock read ${watched.clocked} times, each after ${ANSWERS_PER_READ} new answers, then ${ANSWERS_PER_READ} more (waits ${JSON.stringify(watched.waits)} ms); ${watched.answers} answers over ${watched.elapsed} ms at 4×, one every ${every} ms; the facts changed ${JSON.stringify(watched.counts)}`);
   expect(watched.stopped, 'premise: still playing through the window').toBe(false);
-  expect(watched.answers, `premise: the answers outnumber the card clock's reads (${reads})`).toBeGreaterThan(reads);
+  expect({ clocked: watched.clocked, waits: watched.waits.length, last: watched.waits.at(-1) !== null }, `premise: each read, and the stretch after the last, had ${ANSWERS_PER_READ} new answers (waits ${JSON.stringify(watched.waits)} ms)`).toEqual({ clocked: CLOCK_READS, waits: CLOCK_READS + 1, last: true });
   expect(watched.counts.Position ?? 0, 'the position changed twice in the window').toBeGreaterThanOrEqual(2);
-  for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.elapsed} ms at 16×`).toBeLessThanOrEqual(reads);
+  for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.answers} answers and ${watched.clocked} reads of the card's clock`).toBeLessThanOrEqual(watched.clocked);
   // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
   // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
   // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
