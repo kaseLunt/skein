@@ -247,47 +247,54 @@ log, and nothing else. Each template has a unit test on recorded fixtures.
   track's own log from Valley Watch seed 1, both sides of the boundary checked against the alarms' own
   log.
 - **The area figures have one owner** (`ui/areaFigures.ts`). The label layer steps it on every canvas
-  frame; it reads `dronesInside` on the display frame for every area in the list, labelled or not, at
-  the layer's figure tick (`FIGURE_MS`) and at once on a new list of areas, on the first frame drawn for
-  another lens or viewed drone, and on the first frame that shows a landing, and publishes a version
-  only when a figure, the areas or the lens change. The labels' words and the Areas list's rows both
-  read that publication, the list through `useSyncExternalStore` in the microtask after the canvas
-  frame that published, before it is painted; the labels' rank still follows the frame's own count.
-  Under View as, after a switch (`lens !== f.lens`: the lens or the viewed drone changes), it reads none
-  yet while the frame cannot give the figures (`figuresReady`: the frame holds the viewed drone, from
-  its query; Task 12e). Since the review's fix round (`5d76622`, `aac56d4`), within the lens a frame
-  that cannot give them is due for nothing (`figuresDue`: `ready && readDue(...)`), so the figures last
-  read stand, never none yet and never zeros; a figure tick on such a frame stays on the reading clock
-  (`readAt = now`, nothing read); and the answer is read as a landing is, so after a switch the figures
-  show at the first tick after the answer (up to about 1.2 s), and during a fast drag under View as
-  only when a tick finds an answer standing. `stepAreaFiguresFrom(f, tick, shown, lens, landing, now,
-  frameCache)` reads the fleet and its readiness from the one display frame. Under View as a new list
-  of areas between readings keeps each area's figure (`keptCounts`, keyed by name, priority and
-  outline), since the drone's own copy of the intent leaves and returns with its answer; in the
-  operator's lenses a new list reads every figure at once, as Task 12d made it. A landing is read at
-  once only when the last
-  reading (`AreaFigures.readAt`, set by every reading, a tick that finds the same figures included) is
-  `FIGURE_MS` or more behind; otherwise the figure tick, which the layer already owes itself
-  (`labelFrameDue`), reads it and takes the landing as read (`figuresDue`, which now takes the frame's
-  time; Task 12f, `259136e`). The tick, a new list of areas, a lens and a change of readiness stay due
-  at once. `areaFigures.test.ts` pins the quiet second (a landing a quiet second on reads at once, not
-  1 ms sooner; a drag's next landing 400 ms on waits for the tick), and the swarm smoke test's drag
-  window times each label's figure change by a mutation observer: changes 1,132 and 1,137 ms apart,
-  against 232 to 461 ms with every landing read at once. The cost: after a paused seek the area figures
-  can show the previous reading for up to a second while the Tracks list and the track labels show the
-  landed tick; and before the camera rig has framed the stage the layer owes no frame, so a landing
-  deferred then waits for the next reading (the first moments of a load).
+  frame; it reads `dronesInside` on the display frame for every area in the list, labelled or not, at the
+  layer's figure tick (`FIGURE_MS`) and at once on a new list of areas, on the first frame drawn for
+  another lens or viewed drone, and on the first frame that shows a landing, and publishes a version only
+  when a figure, the areas or the lens change. The labels' words and the Areas list's rows both read that
+  publication, the list through `useSyncExternalStore` in the microtask after the canvas frame that
+  published, before it is painted; the labels' rank still follows the frame's own count. Under View as,
+  after a switch (`lens !== f.lens`: the lens or the viewed drone changes), it reads none yet while the
+  frame cannot give the figures (`figuresReady`: the frame holds the viewed drone, from its query; Task
+  12e). Since the review's fix round (`5d76622`, `aac56d4`), within the lens a frame that cannot give
+  them is due for nothing (`figuresDue`: `ready && readDue(...)`), so the figures last read stand, never
+  none yet and never zeros; a figure tick on such a frame stays on the reading clock (`readAt = now`,
+  nothing read); and the answer is read as a landing is, so after a switch the figures show at the first
+  tick after the answer (up to about 1.2 s;
+  [record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)), and during a fast drag under
+  View as only when a tick finds an answer standing.
+  `stepAreaFiguresFrom(f, tick, shown, lens, landing, now, frameCache)` reads the fleet and its readiness
+  from the one display frame. Under View as a new list of areas between readings keeps each area's figure
+  as of the last reading (`keptCounts` from `AreaFigures.kept`, keyed by name, priority and outline),
+  since the drone's own copy of the intent leaves and returns with its answer. `kept` is apart from the
+  list published, which a returning watch area was missing from until the final review's I-1 (`2bba4b1`);
+  a new area's figure is made from the frame at once, or none yet where the frame cannot give it, and
+  kept with them until the next reading; each reading replaces `kept`, so a switch clears it. In the
+  operator's lenses a new list reads every figure at once, as Task 12d made it. A landing is read at once
+  only when the last reading (`AreaFigures.readAt`, set by every reading, a tick that finds the same
+  figures included) is `FIGURE_MS` or more behind; otherwise the figure tick, which the layer already
+  owes itself (`labelFrameDue`), reads it and takes the landing as read (`figuresDue`, which now takes
+  the frame's time; Task 12f, `259136e`). The tick, a new list of areas, a lens and a change of readiness
+  stay due at once. `areaFigures.test.ts` pins the quiet second (a landing a quiet second on reads at
+  once, not 1 ms sooner; a drag's next landing 400 ms on waits for the tick), and the swarm smoke test's
+  drag window times each label's figure change by a mutation observer: changes 1,139 and 1,148 ms apart
+  in Task 13's run, against 232 to 461 ms with every landing read at once
+  ([record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). The cost: after a paused seek
+  the area figures can show the previous reading for up to a second while the Tracks list and the track
+  labels' names show the landed tick (their ages wait for the tick); and before the camera rig has framed
+  the stage the layer owes no frame, so a landing deferred then waits for the next reading (the first
+  moments of a load).
 - **The lists under View as** (Task 12f). `frameGivesRows` (pure, `ListPanel.tsx`): the display frame
   is drawn for the lens and the viewed drone and, under View as, holds the drone's answer
   (`figuresReady`). Every list but Areas reads its rows only from such a frame, and reads again on the
   first one after a switch and after a landing (`frameGivesLanding`: `frameShows` and
   `frameGivesRows`, since under View as the store drops the answer with the old tick).
 - **Names at a landing** (Task 12e). `collectLabels` caches each label's text under its identity and
-  state, and remakes it at the figure tick or a lens switch; a track's station number is in neither
-  key. So on the first frame that shows a landing (`landingShown`, once a landing), a track whose cached
-  text names a number it no longer holds is named again by the landed number, line 1 only, its line 2
-  kept to the tick. A dragged timeline lands its seeks (119 of 120 steps in Task 12e's measure), so
-  remaking every text at a landing would change the figures at each one.
+  state, and remakes it at the figure tick or a lens switch; a track's station number is in neither key.
+  So on the first frame that shows a landing (`landingShown`, once a landing), a track whose cached text
+  names a number it no longer holds is named again by the landed number, line 1 only, its line 2 kept to
+  the tick. A dragged timeline lands its seeks (119 of 120 steps in Task 12e's measure;
+  [record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)), so remaking every text at a
+  landing would change the figures at each one.
 - **A paused track card** draws only its custodian's answer for the tick shown (`cardInfo`,
   `standsStill`, `state/queryRule.ts`). Standing still, its re-read key adds the landed tick, so the
   pause, a frame landing after it and the paused tick's answer each read the card at once. The
@@ -397,8 +404,9 @@ as the inverse of `mgrs` within the map's own 100 km square, which the whole exe
   byte-identical (E2); it records the request, the scenes and their date, the tone, the quality and
   each tile's bytes and SHA-256.
 - **In the browser.** Fetched only on the first switch to Imagery, and uploaded as four R8 mipmapped
-  textures: about 22 MB of GPU memory. The decoded bitmaps stay referenced for a context restore, about
-  64 MB more of main memory.
+  textures: about 22 MB of GPU memory. The decoded bitmaps stay referenced for a context restore, 64 MiB
+  (about 67 MB) more of main memory. The renderer uploads them again only in a frame drawn, so a restore
+  asks one (`RenderPacer`'s `webglcontextrestored` listener; the final review's m-4).
 - **The gray test.** `budgets.test.ts` reads each JPEG's frame header and asserts one gray component at
   2048 × 2048, its bytes and its SHA-256 against `imagery.json`, and that `tile.json` never names the
   imagery; `test_build_tile.py` checks the build offline, the network mocked.

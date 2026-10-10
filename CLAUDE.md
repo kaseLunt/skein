@@ -47,7 +47,7 @@ reconnaissance mission. Spec: `docs/specs/2026-09-24-skein-design.md`. Status: `
 - `cd web && npm run wasm && npm run dev` — app at http://localhost:5190
 - `cd web && npm run wasm && npm test && npm run build && npm run smoke`
 - `cd web && npm run wasm && npm run build && CAPTURE=1 npx playwright test --grep @capture --workers=1` — screenshots in `web/captures/m1c/`, `m1d/`, `m1-5/` (M1.5d's `d-*` shots among them, with the five-second pair `d-five-seconds-0100` and `-0510`; one worker: side by side, long seeks time out)
-- `cd web && npm run wasm && npm run build && READABILITY=1 npx playwright test --grep @readability --workers=1` — spec §9 reference scenes, the Imagery scenes and the report-only MIL-STD-1472H block; `web/captures/readability/results.json` holds the figures
+- `cd web && npm run wasm && npm run build && READABILITY=1 npx playwright test --grep @readability --workers=1` — spec §9 reference scenes, the Imagery scenes and the MIL-STD-1472H block (reported; one pair gated); `web/captures/readability/results.json` holds the figures
 - `cd web && npm run wasm && npm run build && PERF=1 npx playwright test --grep @perf --headed` — the §8.2 probe on this desktop
 - `?probe=1` on the app (`?probe=light` on a phone; `?coverWait=<s>` bounds its waits) runs the §8.2 probe on any machine; `node tools/perf/probe-table.mjs docs/perf/m1-5/*.json` prints the budgets (M1's in `docs/perf/m1/`). A timed run needs a quiet machine and the interference guard in `docs/perf/m1-5/measurements.md`
 - URL flags for tests and devices: `?lookahead=0` turns the look-ahead off; `?snapshotBudget=<MiB>` sets the snapshot budget (8–64)

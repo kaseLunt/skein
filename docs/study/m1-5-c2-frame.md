@@ -67,21 +67,21 @@ Three rules shape everything below:
 
 And "walk me through what M1.5d added, and how M1.5 was judged":
 
-> M1.5d puts the map on real ground, then audits the whole frame. A gray 2022 aerial drape can
-> replace the hillshade, drawn through a fixed tone into the hillshade's own brightness range, so
-> every symbol keeps the contrast it had. An MGRS grid can be laid over the map, and a grid
-> reference typed into a search flies there. Text figures change once a second and geometry twice,
-> and the status strip gives way in one measured order. Then the four checks M1.5 was built to pass
-> ran against it: a readability audit, a five-second test with cold visitors, the cold visitors'
-> routed items, and a design review against the traits of a professional C2 console, with the
-> budgets measured on the desktop. Each failure became a fix or an owner's ruling. The most visible is the area labels. The first visitor could
-> not name where the swarm worked, because at the fit the labels gave way to the symbols round
-> them; the second read the swarm into an empty area beside it. Now they stand by their own
-> outlines, busiest first, and carry the drones inside, the Areas list's figure on the same frame.
-> Three of the four checks pass. The five-second test does not: the third visitor, with every area
-> named and counted, still answered from the search groups and skipped an area that custody pairs
-> held. Each of three visitors missed a different "where", so it is recorded as not met, and the
-> emphasis it needs belongs to M2's coverage layer.
+> M1.5d puts the map on real ground, then audits the whole frame. A gray 2022 aerial drape can replace
+> the hillshade, drawn through a fixed tone into the hillshade's own brightness range, so every symbol
+> keeps the contrast it had. An MGRS grid can be laid over the map, and a grid reference typed into a
+> search flies there. Text figures change once a second and geometry twice, and the status strip gives
+> way in one measured order. Then the four checks M1.5 was built to pass ran against it: a readability
+> audit, a five-second test with cold visitors, the cold visitors' routed items, and a design review
+> against the traits of a professional C2 console, with the budgets measured on the desktop. Each failure
+> became a fix or an owner's ruling. The most visible is the area labels. The first visitor could not
+> name where the swarm worked, because at the fit the labels gave way to the symbols round them; the
+> second read the swarm into an empty area beside it. Now they stand by their own outlines, busiest
+> first, and carry the drones inside, the Areas list's figure on the same frame. Three of the four checks
+> pass. The five-second test does not: the third visitor, with every area named and counted, still
+> answered from the search groups and skipped an area that custody pairs held. Each of three visitors
+> missed a different "where", so it is recorded as not met, and the emphasis it needs belongs to M2's
+> coverage layer.
 
 Two more rules shape M1.5d:
 - **Display only.** The imagery, the grid and Go to never reach the worker or the engine:
@@ -399,8 +399,8 @@ query (M1.5b; M2a swaps the source). The fill draws every cell at 0.08; the outl
 `smoothOutline` (`web/src/scene/footprintOutline.ts`) is pure and position-independent: cells and a
 grid in, closed ground loops out.
 
-**Marching squares on an indicator.** Sample 1 inside the set and 0 outside at each cell's centre,
-and take the 0.5 contour. Every crossing lies halfway between an inside centre and an outside one,
+**Marching squares on an indicator.** Sample 1 inside the set and 0 outside at each cell's center,
+and take the 0.5 contour. Every crossing lies halfway between an inside center and an outside one,
 which is the midpoint of the cell edge they share, so the raw loop's vertices are the midpoints of
 the boundary edges:
 
@@ -460,7 +460,7 @@ that is free:
 
 "Free" means: inside the visible stage, clear of every obstacle but its own, and `LABEL_GAP_PX` (2 px)
 from every placed label, leader and piece of furniture. Near slots keep 6 px from their symbol's box,
-far slots 24 px. Boxes go into 64 px buckets, so each test touches a few neighbours.
+far slots 24 px. Boxes go into 64 px buckets, so each test touches a few neighbors.
 
 | Priority | Label |
 |---|---|
@@ -484,7 +484,7 @@ hidden alerts.
 
 **Insets: the visible stage.** The canvas runs under the docked panels, so "inside the screen" is not
 enough: the solver gets the canvas less the panels over it (960 × 744 px at 1600 × 900 with both
-open). A symbol whose centre lies within 16 px of that stage (`EDGE_PX`) still shows in part, so it
+open). A symbol whose center lies within 16 px of that stage (`EDGE_PX`) still shows in part, so it
 stays an obstacle and keeps its label.
 
 **Obstacles: the furniture.** Every piece of stage furniture marked `data-chrome` (the lens bar,
@@ -501,20 +501,27 @@ areaPriority(rank, count) = 3 − rank / 2^⌈log₂(2·count)⌉
 
 The step is a power of two, so every rank is a float32 the solver holds exactly, and the last stays
 above 2.5: every area above a searching drone, none above a held track. An area's label may also not
-stand in a neighbour: a place is refused where the box's centre or a corner lies inside another area
+stand in a neighbor: a place is refused where the box's center or a corner lies inside another area
 that does not also hold the label's own point.
 
-**The figure inside the label** (OD43 1). Each area's label reads `Highway corridor · P2 · 44`. IBM
-Plex is set with tabular figures, so a figure of as many digits keeps the box's width and the label
-keeps its remembered place; one more digit widens the box by one figure (7.2 px at 12 px), away from
-the point it stands by. The figure comes from one owner (`web/src/ui/areaFigures.ts`) that the Areas
-list reads too, so the label and its row change on the same frame. Two readers on two 1 Hz clocks of
-different phase had disagreed for up to two seconds while playing (18 of 56 sampled frames at 4×):
-one clock, one owner. Under View as the figure waits for the viewed drone's answer: after a switch it
-shows none until the first figure tick after the answer, never 0 and then 1 (Task 12e, then the
-review's fix round). Within the lens, a frame without the answer (each seek frame drops it) reads
-nothing, so the figures last read stand; reading them as none yet there made every figure change
-twice at each landing of a drag, which the review found and the fix round removed.
+**The figure inside the label** (OD43 1). Each area's label reads `Highway corridor · P2 · 44`. IBM Plex
+is set with tabular figures, so a figure of as many digits keeps the box's width and the label keeps its
+remembered place; one more digit widens the box by one figure (7.2 px at 12 px), away from the point it
+stands by. The figure comes from one owner (`web/src/ui/areaFigures.ts`) that the Areas list reads too,
+so the label and its row change on the same frame. Two readers on two 1 Hz clocks of different phase had
+disagreed for up to two seconds while playing (18 of 56 sampled frames at 4×;
+[record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)): one clock, one owner. Under View
+as the figure waits for the viewed drone's answer: after a switch it shows none until the first figure
+tick after the answer, never 0 and then 1 (Task 12e, then the review's fix round). Within the lens, a
+frame without the answer (each seek frame drops it) reads nothing, so the figures last read stand;
+reading them as none yet there made every figure change twice at each landing of a drag, which the review
+found and the fix round removed. The final review found one more path off the clock: a watch area of the
+drone's own leaves with its answer at a landing and comes back with it, and the keep looked only at the
+list last published, so on its return its figure was read again. The owner now keeps each area's figure
+as of the last reading, by the area's key and apart from what it published (`kept`), a figure made for a
+new area since kept with them. In the review's probe the drone's watch area then changed 6 times, 1,136
+to 2,327 ms apart and with the other areas, against 12 times, 716 to 954 ms apart
+([record](../perf/m1-5/d-measurements.md#the-final-review-and-its-code-round)).
 
 ## 10. Luminance and contrast
 
@@ -661,15 +668,16 @@ refreshes the figures, and twice a second besides (`readsFurniture`): after a ch
 owes at most two frames, one furniture read and one figure refresh, then none (`labelFrameDue`; the
 alternation was found in M1.5c's Task 8b review).
 
-**One figure, one clock** (OD43). The same lesson at the next level: the Areas list and the area
-labels read the same count on clocks of their own and disagreed for up to two seconds. One owner now
-reads the drones inside every area at the figure tick, and at once on a new list of areas, a lens's
-first drawn frame and a landing, and both readers follow its version (§9). A dragged timeline lands
-its seeks one after another, so a landing is read at once only a quiet `FIGURE_MS` after the last
-reading, else at the figure tick (Task 12f): in a drag with landings about 455 ms apart the figures
-changed 1,132 and 1,137 ms apart, against 232 to 461 ms when every landing was read at once. The
-price is a trade between two rules: after a paused seek the area figures can show the previous
-reading for up to a second while the track labels already show the landed tick.
+**One figure, one clock** (OD43). The same lesson at the next level: the Areas list and the area labels
+read the same count on clocks of their own and disagreed for up to two seconds. One owner now reads the
+drones inside every area at the figure tick, and at once on a new list of areas, a lens's first drawn
+frame and a landing, and both readers follow its version (§9). A dragged timeline lands its seeks one
+after another, so a landing is read at once only a quiet `FIGURE_MS` after the last reading, else at the
+figure tick (Task 12f): in a drag with landings about 455 ms apart the figures changed 1,139 and 1,148 ms
+apart, against 232 to 461 ms when every landing was read at once
+([record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). The price is a trade between
+two rules: after a paused seek the area figures can show the previous reading for up to a second while
+the track labels already show the landed tick.
 
 **A name is not a figure.** A track's station number is its identity on screen, and it can change
 between two moments (a merge, a renumbering). After a jump back, labels that waited for the figure
@@ -711,9 +719,9 @@ Mesh's from its built readout.
 | The grid's ink | 1.67:1 on lit terrain, between the contours and the roads; the 100 m step's 42,230 segments, under a twentieth drawn in the test's view | `grid.test.ts`, `readability.test.ts` |
 | The footprint's inks | Outline 4.85:1, ring 3.09:1 on lit terrain, 1.57:1 apart; the ring 2.43:1 over the fill | `readability.test.ts` |
 | Labels at the close | 0 overlaps, close pairs, hidden alerts, labels outside or under the furniture in 75 reference scenes and 27 Imagery scenes; the most isolated drone 56 friendly pixels (floor 40) | [d-measurements](../perf/m1-5/d-measurements.md) |
-| An area label against its list row | 0 frames apart, read on every animation frame playing at 4×, after a paused seek, under View as and while an area pends; before the one owner, 10 of 73, 46 of 210, 20 of 195 and 14 of 222 | the smoke test `where the swarm works is named` |
+| An area label against its list row | 0 frames apart, read on every animation frame playing at 4×, after a paused seek, under View as and while an area pends; before the one owner, 10 of 73, 46 of 210, 20 of 195 and 14 of 222 | the smoke test `where the swarm works is named`; [record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f) |
 | The attention words on a label's pill | 6.13:1 at the hardest ground, the pill at 0.86 (gated at 6:1) | `readability.test.ts` |
-| The scale bar's words while it yields | 10.39:1 against the faded pill (13.47:1 undimmed); a glyph with a drone's stroke behind it 3.81:1 | the readability re-audit, from capture pixels (the release note) |
+| The scale bar's words while it yields | 10.39:1 against the faded pill (13.47:1 undimmed); a glyph with a drone's stroke behind it 3.81:1 | the readability re-audit, from capture pixels ([record](../perf/m1-5/d-measurements.md#the-readability-re-audit-at-aededa9)) |
 | The five-second test | Five of six answers at each of three visits, each missing a different "where": not met | the [M1.5d release note](../releases/m1-5d.md), against [`d-five-seconds.json`](../perf/m1-5/d-five-seconds.json) |
 | A character at 12 px, 70 cm | 14.97′, 12.63′, 10.92′ (24″, 27″, 14″ at 125 %); a capital alone 11.38′, 9.6′, 8.3′ | `hfe.test.ts` |
 | The fonts | 111,888 B committed, 61,688 B fetched at a cold load; layout shift 0.0006 while loading | [d-measurements](../perf/m1-5/d-measurements.md) |
@@ -743,8 +751,9 @@ checks' outcomes and the five-second answers beside the visitors'.
   not, at the stale ink's full value (3.16:1).
 - **The five-second test is not met:** three visitors each missed one "where", the last by reading
   the swarm from its search groups; the emphasis it needs is M2's coverage layer.
-- **A yielding instrument over a symbol:** the scale bar's words keep 10.39:1 against their pill, but
-  a glyph pixel with a drone's stroke behind it reads 3.81:1.
+- **A yielding instrument over a symbol:** the scale bar's words keep 10.39:1 against their pill, but a
+  glyph pixel with a drone's stroke behind it reads 3.81:1
+  ([record](../perf/m1-5/d-measurements.md#the-readability-re-audit-at-aededa9)).
 - **The imagery is a fixed 2022 grayscale still,** its stretch and gamma chosen once; tuning it (the
   hillshade blend, anisotropy, a brightness control) is M7's. The Imagery scenes prove the drape is
   on, not what it draws: a shader that drew it flat would pass them, and only
@@ -755,11 +764,12 @@ checks' outcomes and the five-second answers beside the visitors'.
   edges of their pair are taken, and the readability suite's floor guards against their collapse, not
   every figure. Its ink sits between the contours and the roads on lit ground only; on Imagery's dark
   ground the order inverts.
-- **Greedy placement can hide a label while room remains:** eight places a label are not every
-  place, and area labels rank below held tracks and drones. Junction watch, the P1 area, went unnamed
-  at 1600 × 900 at T+01:00 with no drone inside (at Task 12d's tip; where a label stands depends on the
-  frames before a seek), and at tick 11,000 with five inside at three of the five fits, where tracks
-  crowd its box. A label at its vertex mean may still straddle its own outline.
+- **Greedy placement can hide a label while room remains:** eight places a label are not every place, and
+  area labels rank below held tracks and drones. Junction watch, the P1 area, went unnamed at 1600 × 900
+  at T+01:00 with no drone inside (at Task 12d's tip; where a label stands depends on the frames before a
+  seek), and at tick 11,000 with five inside at three of the five fits
+  ([record](../perf/m1-5/d-measurements.md#the-readability-re-audit-at-aededa9)), where tracks crowd its
+  box. A label at its vertex mean may still straddle its own outline.
 - **A label can stand for a symbol under the list panel:** a mark within 16 px of the visible stage
   keeps its label.
 - **The ground under the pointer** in 3D is found by a bounded march and halving; within a degree of

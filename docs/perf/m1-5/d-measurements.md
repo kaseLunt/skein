@@ -104,7 +104,8 @@ against 56–86 s, with the load spread over all 20 cores.
 - drivers: unchanged since September;
 - a remote session: the console session;
 - Vulkan layers: none loaded;
-- M1.5d's code, by an A/B on the same machine: M1.5c's `5d7f969` 83.8 s, M1.5d's `ee4477e` 82.8 s;
+- M1.5d's code, by an A/B on the same machine: M1.5c's `5d7f969` 83.8 s, M1.5d Task 5's tree before its rebase 82.8 s
+  (rebased as `d37a492`);
 - SwiftShader's own throughput: a heavy full-screen shader drew at 23 ms a frame.
 
 **The watcher.** A PowerShell script in the session's scratch directory, not committed, opts the current user's
@@ -366,7 +367,7 @@ Task 7a's (first frame on screen 182, 189 and 209 ms; the first canvas frame 298
 
 **Not comparable with M1.5c's** (Task 10's fix round): the load seek and `pace.fromLoad` read about 2 s later (the
 seek waits for the cold load's rest), and the full run's interactions start from the card view, not the fit. At 60 Hz
-an interaction that waits for the next frame reads up to 16.7 ms; at M1.5c's 359 Hz, up to 2.8 ms. So select, lens
+an interaction that waits for the next frame reads up to 16.7 ms; at M1.5c's 359 Hz, up to 2.78 ms. So select, lens
 and command read 13–19 ms here against 1–8 ms then, most likely the display rather than the code; the scrub's first
 frame read 16.09 ms against M1.5c's 21.3 ms.
 
@@ -456,7 +457,7 @@ canvas's own frames over 10 s, 01:04:05–01:04:37:
 test `paused and still` gates `rafs` ≤ 4 in its window).
 
 ### The strip's widths under R2 (Task 7)
-The smoke run's log (above, 00:05:39), Valley Watch seed 1 at tick 2,600 replayed from 2,900:
+The smoke run's log (above, 00:05:39), Valley Watch seed 1 at tick 2,600 replayed from 2,610:
 ```
 the laptop's strip: 99 px to spare at 1366 × 630, 99 px at 1366 × 768; the bell: Alerts: nothing flagged
 the strip at 1500 × 900 in replay: 0 px to spare; the exercise cut by 42 px; the bell 24 px, Alerts: nothing flagged
@@ -483,8 +484,8 @@ three times on one worker, with the watcher, through the scratch config:
 
 | Test (`smoke.spec.ts`) | Quiet | In the full suite, quiet | Loaded | The budget, before → after |
 |---|---|---|---|---|
-| the three lenses (`:1225`) | 47.6, 47.9, 46.9 s | 46.3 s | 57.2, 51.9, **59.9 s** (59,999 ms) | `ciTimeout(52_900)`, 466 s → `ciTimeout(60_000)`, 528 s |
-| the cards (`:5930`) | 31.5, 31.2, 30.8 s | 32.4 s | **39.4 s** (39,488 ms), 34.5, 37.4 s | `ciTimeout(38_100)`, 336 s → `ciTimeout(39_500)`, 347.6 s |
+| the three lenses (`:1225`) | 47.6, 47.9, 46.9 s | 46.3 s | 57.2, 51.9, **59.9 s** (59,999 ms) | `ciTimeout(52_900)`, 465 s → `ciTimeout(60_000)`, 528 s |
+| the cards (`:5930`) | 31.5, 31.2, 30.8 s | 32.4 s | **39.4 s** (39,488 ms), 34.5, 37.4 s | `ciTimeout(38_100)`, 335 s → `ciTimeout(39_500)`, 347.6 s |
 
 Each budget is now the slowest loaded run, taken up to 60 s and 39.5 s, × 5.5 × 1.6 (`ciTimeout`); each test's comment
 records both sets of runs, and no `(est.)` is left in `smoke.spec.ts`. The load stretched these two tests by about
@@ -533,8 +534,9 @@ Table V is M1.5d's (`docs/perf/m1-5/d-desktop.json (probe at 92b6f99; the deskto
 ```
 key response 17.2 ms of 100; pointing 19.3 ms of 200; local update 16.2 ms of 500; host update 183.8 ms of 2000; error feedback null ms of 200
 ```
-Each row conforms. The worst figures behind them: the lens key 17.2 ms, select 19.3 ms, the scrub's first frame 16.2 ms
-and a scrub landed 183.8 ms. Error feedback is still not timed by the probe.
+Each row conforms. The worst figures behind them: the lens key 17.19 ms, select 19.29 ms, the scrub's first frame 16.19
+ms and a scrub landed 183.8 ms (the probe reads 17.199, 19.299 and 16.199 ms; the block rounds them as it prints). Error
+feedback is still not timed by the probe.
 
 ## Step 5: CI's shards
 
@@ -545,15 +547,17 @@ list reporter logged each test's time; above 60 s it prints tenths of a minute (
 
 | Job | Its tests, summed on CI | The job, start to end |
 |---|---|---|
-| web, shard 1 of 4 | 21 tests, 644.1 s | 12.5 min |
-| web, shard 2 of 4 | 20 tests, 317.3 s; the unit checks; the `after` project (axe `1.2m`, the probe spec 35.9 s) | 9.4 min |
-| web, shard 3 of 4 | 20 tests, 716.8 s | 13.7 min |
-| web, shard 4 of 4 | `@heavy`: lists and instruments `2.7m`, the camera at its limits `1.8m`: 270.0 s | 5.9 min |
+| web, shard 1 of 4 | 21 tests, 644.1 s | 12.5 min (12 min 28 s) |
+| web, shard 2 of 4 | 20 tests, 317.3 s; the unit checks; the `after` project (axe `1.2m`, the probe spec 35.9 s) | 9.4 min (9 min 26 s) |
+| web, shard 3 of 4 | 20 tests, 716.8 s | 13.7 min (13 min 40 s) |
+| web, shard 4 of 4 | `@heavy`: lists and instruments `2.7m`, the camera at its limits `1.8m`: 270.0 s | 5.9 min (5 min 55 s) |
 
-Each runner's setup, the job less its tests, so: 105.9, 105.2 and 84.0 s on shards 1, 3 and 4, and 138.8 s on shard
-2 with the unit checks (its `after` project's 107.9 s apart). The PR's earlier run, 37265109517 at `ef5af08` (before one
-fix to the alerts test), took 12.9, 7.9, 13.9 and 7.3 min (`c-measurements.md`). The `@heavy` shard, its two tests the
-same in both runs, took 7.3 and 5.9 min: a runner's own variation of 1.4 min.
+The minutes are the run page's, rounded to tenths (the exact durations beside them). Each runner's setup, the job less
+its tests, was taken from those rounded minutes: 105.9, 105.2 and 84.0 s on shards 1, 3 and 4, and 138.8 s on shard 2
+with the unit checks (its `after` project's 107.9 s apart). From the exact durations they read 103.9, 103.2, 85.0 and
+140.8 s, within 2 s, so a projection below that adds them can move by 0.1 min. The PR's earlier run, 37265109517 at
+`ef5af08` (before one fix to the alerts test), took 12.9, 7.9, 13.9 and 7.3 min (`c-measurements.md`). The `@heavy`
+shard, its two tests the same in both runs, took 7.3 and 5.9 min: a runner's own variation of 1.4 min.
 
 ### The CI-to-local ratio, from matched tests
 **The same tests, timed here:** M1.5c's suite, checked out at `5d7f969` in a scratch worktree. Its `node_modules` and
@@ -751,12 +755,132 @@ The four `d-*` captures, the two five-second shots and the retaken `a-five-secon
   is drawn, the rest is dimmed, and the compact strip is shown. At 630 px the Zoom out button is faded, spent at the
   fit (Task 8).
 
-## The final figures at `aac56d4`
+## The readability re-audit at `aededa9`
 
-The final tip, `aac56d4`: Tasks 12a to 12f and the fix round of the review of Tasks 12e and 12f. The release note's
-"On the final code" cites this section (M1.5d Task 13, 2026-10-09).
+A fresh readability auditor re-checked Task 12d's tip, `aededa9`, on 2026-10-09, judging every rule afresh. It worked in a
+detached worktree through port 5298, the QoS watcher running: `npm ci`, `npm run wasm`, `npm run build`, then
+`READABILITY=1 npx playwright test --grep @readability --workers=1` (11 passed, 24.5 min), `CAPTURE=1 npx playwright test
+--grep @capture --workers=1` (51 passed, 18.6 min) and `npx playwright test e2e/a11y.spec.ts --no-deps` (1 passed, 38.1 s),
+with a scratch probe of the camera moves and the figures' rates. Its figures were read from that run's
+`web/captures/readability/results.json` and `rates.json` and from the captures, which `@readability` and `@capture`
+regenerate on any machine and which are never committed (`.gitignore:8`). The auditor's report stays outside the
+repository, as the visitors' do; these are its measurements:
 
-### The gates on `aac56d4` (the fix round's, run once on this tree)
+| Figure | Value | How it was read |
+|---|---|---|
+| Ground chroma at 3×, p50 | 17 in each Imagery scene, against Relief's 20 | capture pixels, e.g. `imagery-3100-1600x900-map-3x.png` against `valley-watch-3100-1600x900-map-3x.png` |
+| The drape drawn | `imageryOn` 1 in all 27 Imagery scenes | `results.json` |
+| Least `friendlyPx`; least drone edge over the drape | 56 (tick 3,100, 1600 × 900, the map; the gate 40); 5.7432… at 1366 × 768 and 1600 × 900, 6.0250… at 1366 × 630, `sidesOffInk` 0 | `results.json` |
+| Label counts | 75 reference scenes: `overlaps`, `closePairs`, `hiddenHigh`, `outside` and `underChrome` 0, least `minGapPx` 2; the 27 Imagery scenes the same; the run sweep with the cover 0 ticks of 120 with a hidden label, without it 1 (tick 7,200); Truth 0 hidden, `unaccounted {}` | `results.json` |
+| The yielding scale bar's words against their faded pill | 10.39:1 (`valley-watch-4200-1280x720`, `-11000-1366x630`, `-6000-1366x630` and `-4200-1920x1080`, each `-map-3x.png`), 10.35:1 (`-6000-1366x768`, `-11000-1600x900`); undimmed 13.47:1 (`-3100-1600x900-map-3x.png`) | capture pixels: the glyph core against the pill above and below the words |
+| The compass's N while yielding | 9.95:1 and 10.02:1 | capture pixels |
+| N1: a glyph pixel with a drone's stroke behind it | 3.81:1 measured (`valley-watch-11000-1366x630-map-3x.png`, the arch under "5"; `valley-watch-4200-1280x720-map-3x.png`, the arch under "m"); 3.78:1 computed, text ink over the friendly ink under the pill at 0.4 × 0.86 | capture pixels; `contrast.ts`'s formula |
+| The area figures' rate | at most 3 changes in 5 s at 16×, label and Areas row agreeing on all 24 frames sampled | the auditor's probe |
+| Figures' rates, a 5,000 ms window (limits 21 for clocks, 6 for the rest) | mid tier: clocks 10, figures 3, labels 3 (each area label 3), badges 2; near tier: clocks 10, labels 4 | `rates.json` |
+| Camera moves | headless at 1600 × 900, map→3D 379.2 ms and 3D→map 392.1 ms from the first moving frame to still, frames drawn in software every 187.8–242 ms; under emulated reduced motion, no moving frame | the auditor's probe (`06-motion-rate.json`); the lengths themselves are `flight.ts`'s, each held at most 400 ms by value in `flight.test.ts` |
+| Lines | profiles read 2 px: area outlines, the exercise boundary, the Highway corridor leader, the 4× leader and ellipse | capture pixels |
+| Type | `minFontPx` 12 in all 75 reference and 27 Imagery scenes; `bannerAndFonts.outside` `[]` in all 6 states; five Plex files fetched, 88,992 B | `results.json` |
+| Axe | 22 states, 0 violations | the a11y spec |
+| N2: Junction watch | no label at the fit at tick 11,000, with 5 drones inside, at 1600 × 900, 1280 × 720 and 1366 × 630; labeled at 1366 × 768 and 1920 × 1080 and in every 3× and 3D view; at 1600 × 900, labeled at the fit at ticks 3,100, 4,200 and 6,000 | the captures, e.g. `valley-watch-11000-1600x900-map.png` |
+| N3 | the draft outline and its vertex handle cross the words of a `4 SEARCHING` badge while a watch area is drawn | `m1c/valley-watch-3100-draw.png` and its two companions |
+| D6 | the `GS` label stands while its symbol is under the opaque list panel | `m1-5/b-footprint.png`, `d-footprint-imagery.png` |
+| N4 | the capture's `d-five-seconds.json` adds `named` and `fits`; this folder's key holds the answers alone, the same answers | the capture's JSON against `d-five-seconds.json` |
+
+## The gates at Tasks 12d, 12e and 12f's tips
+
+From the three tasks' reports, each gate run once on its tip (the browser suites on one worker, through port 5297, the QoS
+watcher on):
+
+| Gate | Task 12d's tip, `aededa9` (its fix round) | Task 12e's tip, `c0f3028` | Task 12f's tip, `b3e7964` |
+|---|---|---|---|
+| The engine untouched (`git diff --quiet 5d7f969 … -- crates`) | exit 0 | exit 0 | exit 0 |
+| tsc · lint | clean | clean | clean |
+| `npx vitest run` | 105 files, 1,131 passed, 9 skipped | 105 files, 1,135 passed, 9 skipped | 105 files, 1,139 passed, 9 skipped |
+| Smoke (and a11y) | 68 passed (16.1 min); a11y 1 passed (38.4 s), 27 readings, 0 violations | smoke and a11y together, 70 passed (17.7 min) | smoke and a11y together, 70 passed (17.8 min) |
+| `@readability` | 11 passed (21.5 min) | 11 passed (21.9 min) | 11 passed (21.9 min) |
+| `@capture` | the five-seconds and `c-layers` specs, 5 passed (1.8 min); the whole suite 51 passed (16.4 min) at `b908a05`, whose last commit changed tests only | the five-seconds and `c-layers` specs, 6 passed (2.0 min) | the same, 6 passed (2.1 min) |
+| Bundle (the start-load loop) | 365,931 B (358,823 + 7,108): +582 B on `b908a05`, +1,098 B on `ee47927` | 366,098 B (358,990 + 7,108): +167 B | 366,196 B (359,088 + 7,108): +98 B |
+
+`@readability` read every count 0 at each tip, and `fewestFriendlyPx` 56 to 78 at Tasks 12e and 12f.
+
+## Figures from Tasks 12c to 12f
+
+Each figure the notes quote from a task's runs, with its run. Where a smoke test logs it, the line is quoted from Task
+13's quiet run at `aac56d4` (below, "The smoke suite, quiet, with the new budgets").
+
+| Figure | Quoted in | Its run |
+|---|---|---|
+| The grid's corner collision and split axis | the release note's limits | Task 12c's fix round, its `@readability` Imagery grid scenes and their captures: at 1366 × 768 northing 39 runs about 30 px under the tile's north edge, through the eastings' row, its left place meeting easting 18 and its right easting 27; at 1366 × 768, T+10:00, eastings 18–21 stand at the top and 22–27 at the bottom |
+| Valley Watch (radio)'s first cut, 1,531.7 px, and its 193.6 px at 1500 px | design §3.2 | the laptop's strip smoke test logs `Valley Watch (radio) in the same replay: cut to 193.6 px at 1500 px, first cut below 1531.7 px` |
+| Two clocks before one owner: 18 of 56 frames apart at 4× | the study note §9 | Task 12d's review, its probe sampling label and row every animation frame for 12 s at 4× |
+| Before one owner: 10 of 73, 46 of 210, 20 of 195 and 14 of 222 labels apart from their rows | the study note §14 | Task 12d's fix round, the swarm test's four windows run against `b908a05`'s build, its red |
+| One figure, one clock, since | the release note, the study note | the swarm test logs `one figure, one clock: {"playing":{"frames":15,"compared":74,"differ":[],…},"seek":{"frames":42,"compared":210,"differ":[],…},"view":{"frames":42,"compared":210,"differ":[],…},"viewSeek":{"frames":45,"compared":225,"differ":[],…},"send":{"frames":39,"compared":234,"differ":[],…}}` |
+| A paused card: the drone card changing twice within about 0.5 s (+230 and +461 ms), the track card under View as once (+438 ms); a second NIS figure in the DOM, painted in none of 12 pauses | the release note's limits; design §4.7 | Task 12d's review, its probes sampling across a pause on every animation frame and every 50 ms |
+| A dragged timeline lands its seeks: 119 of 120 | the build notes §4 | Task 12e, a 120-step slider drag (each step about 0.7 s on that machine, so a count, not a rate) |
+| A drag in the Picture: landings about 455 ms apart, area figure changes 1,139 and 1,148 ms apart | the release note, the build notes, the study note §13 | the swarm test logs `picture: a drag's landings and area figure changes, ms: {"landed":[233,684,1139,1594,2055,2512,2970,3431],"changes":[687,1826,2974]}`; Task 12f's own run read 1,132 and 1,137 ms |
+| … with every landing read at once: gaps 232 to 461 ms | the same | Task 12f's mutant M12 (Task 12d's behavior), its run of the same window |
+| A drag under View as: area figure changes 1,000 and 1,165 ms apart | the release note | the swarm test logs `under View as D3: a drag's landings and area figure changes, ms: {"landed":[449,917,1391,1396,2168,2862],"changes":[931,1931,3096]}`; the fix round's last four runs read `[918,2081,3263]`, `[915,3069,4249]`, `[935,2101,3268]` and `[921,2087,3238]` |
+| … before the fix: gaps 224 to 694 ms | the same | the fix round's red run against `b3e7964`'s build: `227,690,451,232,224,694,228` |
+| The lists under View as: rows 1 frame (Drones) and 2 frames (Tracks) after the answer, never an empty read | the release note; design §4.8 | the lists test logs `the lists under View as, from the switch: {"drones":{"frames":3,"answerToRows":1,"read":["\|0","1\|1"],"early":[],…},"tracks":{"frames":4,"answerToRows":2,"read":["\|0","11\|11"],"early":[],…}}` |
+| … before: an empty read first, the Tracks rows 19 frames late | the same | Task 12f's red run of the lists test against `c0f3028`'s build |
+| After a switch to View as, the area figures up to about 1.2 s later | the release note's limits; the build notes | the rule worked through: the switch's reading starts the figure clock, and the answer, which lands about 230–460 ms on (Task 12e measured 265 and 459 ms), is read at the next figure tick, a second after the switch and a drawn frame |
+| The jump's premise: 233 ms | the release note's fix round and CI | the jump test's annotation `the landing's first frame came 233 ms after the jump's first frame (FIGURE_MS 1000)`; the fix round read 233 ms at the first jump in each run |
+| The review of Tasks 12e and 12f: ten mutants, five surviving; the fix round's 14, each killed by a test (N8 surviving the e2e and dying by the unit test) | the release note | the review's and the fix round's mutant tables |
+| Under View as, a held watch area's outline and label vanishing at each landing for 230–470 ms | the release note's limits | the final whole-branch review's probe at `ade607b`: a 600 m watch area sent around D3, View as D3, twelve paused seeks between ticks 150 and 550; 12 of 12 landings blanked it in the conclusive run (9 of 12 and 2 of 10 in two earlier runs, with the area on the corridor's outline) |
+
+## The final review and its code round
+
+A fresh review of the whole branch at `ade607b` (2026-10-09) found it needing fixes: no Critical finding, two Important
+(I-1, I-2) and seven Minor (m-1 to m-7). I-1, m-4 and m-5 were fixed in code by the round below; I-2, m-1, m-3, m-6 and
+m-7 in the documents; m-2, the jump test's premise on CI, is stated as a risk (below, "CI's shards, projected again"). A
+check of the documents against their sources, 112 rows covering about 300 figures and claims, found five Important
+findings (the re-audit's, the tips' and Tasks 12c to 12f's figures uncited, CI's projection not under the owner's ruling,
+the budgets' CI values halved) and sixteen Minor; each is fixed in these documents, the three sections above among them.
+
+| Finding | The fix | Its test | Measured |
+|---|---|---|---|
+| I-1: under View as, a watch area that left with the viewed drone's answer and came back was read off the clock on its return | `2bba4b1`: `AreaFigures.kept` holds each area's figure as of the last reading, by `areaKey`, apart from the published list, and a figure made for a new area between readings is kept with them; each reading replaces it, so a switch still clears to none yet, and a genuinely new area is still read at once | `areaFigures.test.ts`, `under View as a watch area that leaves with the answer…`; red on `ade607b`'s source: `expected [ [ 2, 3 ], +0 ] to deeply equal [ [ 1, 1 ], +0 ]` | The review's probe, run unchanged on the fix as a scratch spec (Valley Watch seed 1, View as D3, twelve seeks between ticks 150 and 550): `Probe watch` changed 6 times, gaps 1,136, 2,314, 1,149, 1,139 and 2,327 ms, at the same moments as Highway corridor's and North road's (`[2334, 3470, 5784, 6933, 8072, 10399]` ms for all three); on `ade607b`, 12 times, 716–954 ms apart. The label still leaves at each landing and comes back with the answer (m-6) |
+| m-4: paused, the canvas stayed blank after a WebGL context restore until the next input | `4c482a4`: `RenderPacer` listens for `webglcontextrestored` on the canvas and asks a frame; the listener is removed on unmount | `RenderPacer.test.ts` (new): the restore asks one frame; red on `ade607b`'s pacer, 1 call where 2 were expected | The review's probe, run unchanged as a scratch spec: before the loss against after the restore with no frame asked, a mean per-channel difference of 0.00 (25.86 on `ade607b`); after one asked frame 0.00; Relief against Imagery 17.17 |
+| m-5: the drape's loading cue and its failure toast followed the load, not the operator's choice | `ad38c8c`: the pure `imageryLoading(s)` (`imageryState` `loading` and Imagery chosen) drives the cue, and the failure toast is raised only while Imagery is chosen; the Basemap caption still reports a background load on Relief | `store.test.ts`, `the drape's load speaks only while Imagery is the chosen basemap…`; `53a7486`: the cue's selector, read from `StageChrome.tsx`'s source | — |
+
+Mutants: 10, each applied to the committed file, its tests run and the file restored, and each killed: MA, MB, MB2 and MC
+(I-1: the keep from the published list, a new area given none yet, a new area's made figure not kept, a reading merged
+into `kept`), MD and MD2 (m-4: the listener not installed, never removed), ME1 to ME4 (m-5: the cue without its basemap
+clause and inverted, the toast whatever the basemap and inverted). The cue's selector reverted to
+`s.imageryState === 'loading'` survived the suite; it dies by `53a7486`'s test (1 failed of 72).
+
+## The final figures at `53a7486`
+
+The final tip, `53a7486`: Tasks 12a to 12f, the fix round of the review of Tasks 12e and 12f (`aac56d4`), and the final
+review's code round (`2bba4b1`, `4c482a4`, `ad38c8c`; `53a7486` adds one unit test). The release note's "On the final
+code" cites this section (M1.5d Task 13, 2026-10-09). The code round changed no e2e test and no placement code
+(`git diff --quiet ade607b 53a7486 -- web/e2e web/src/scene/LabelLayer.tsx` exits 0), so `@readability`, the three
+loaded re-times, the quiet smoke run and the CI projection below stand as taken at `aac56d4`.
+
+### The gates on the final code (the code round's, run once)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 53a7486 -- crates` | Exit 0 (run again here) |
+| `npm run typecheck` · `npm run lint` | Clean, at `ad38c8c` and at `53a7486` |
+| `npx vitest run` | 106 files, 1,149 passed, 9 skipped, at `53a7486`; 1,148 at `ad38c8c` (105 files and 1,145 at `ade607b`): the new `RenderPacer.test.ts`, and the I-1, m-4, m-5 and selector tests |
+| Smoke and a11y in full (the default projects, one worker) | 70 passed (18.5 min) at `ad38c8c`, the smoke file 17.4 min; axe 0 violations in all 27 readings, 22 named states and 5 structure checks |
+| `@readability` | Not run on the code round: it changed no placement code, and area labels rank by the frame's live count. As at `aac56d4` (below): 11 passed (21.8 min), every count 0 |
+| `@capture`, the five-seconds and `c-layers` specs (one worker) | 6 passed (2.1 min) at `ad38c8c`; `d-five-seconds`' custody, trouble and swarm equal this folder's `d-five-seconds.json` at both ticks. At T+05:10 the 1600 × 900 shot named four areas (`Highway corridor · P2 · 35`, `North road · P2 · 8`, `Northwest spur · P2 · 4`, `Northeast basin · P2 · 0`), Junction watch's label not placed; the other three fits named all five at both ticks. Four more runs of `d-five-seconds` (`--repeat-each=4`, 4 passed, 4.3 min) each named all five at T+05:10, with `Junction watch · P1 · 2`: 4 of 5 runs at this tip. At T+01:00 the 1600 × 900 shot left Junction watch unnamed in all five runs (named at the three other fits) |
+
+Junction watch's place at that fit is the label placement's timing (below, at `aac56d4`); the capture reports it and
+gates nothing on it (OD42 1).
+
+### The build and the bundle on the final code
+`npm run build` at `ad38c8c` (the code round's), then the start-load loop: `assets/index-D2idl-bi.js` 359,546 B and
+`assets/index-D2FVzlZi.css` 7,108 B, **366,654 B**: +104 B on `aac56d4`'s 366,550 B (the JS gained 104 B, the CSS
+unchanged), 38,078 B under the 404,732 B ceiling (OD31), +5,137 B over the measured close (`92b6f99`, 361,517 B) and
++14,450 B over M1.5c's close (352,204 B). The entry names the lazy `ProbePanel` chunk by a hash of its content, and that
+chunk embeds the build commit, so a later test- or docs-only commit can move the bundle by a byte: the final review read
+366,551 B at `ade607b`, two commits after `aac56d4`'s 366,550 B that changed tests and documents only. `53a7486` changes
+a unit test only.
+
+### The gates on `aac56d4` (the fix round's, run once on that tree)
 
 | Gate | Result |
 |---|---|
@@ -769,9 +893,10 @@ The final tip, `aac56d4`: Tasks 12a to 12f and the fix round of the review of Ta
 
 In the fix round's first capture pass (on `c0b45c5`) that shot named four, Junction watch unplaced. Ten runs of each
 build, alternating: `b3e7964` named five in 9 of 10, `aac56d4` in 10 of 10. Junction watch's place at that fit is the
-label placement's timing, older than the fix round; the capture reports it and gates nothing on it (OD42 1).
+label placement's timing, older than the fix round; the capture reports it and gates nothing on it (OD42 1). At the
+final tip it named five in 4 of 5 runs (above).
 
-### The build and the bundle (here)
+### The build and the bundle at `aac56d4`
 `npm run build` in the Task 13 worktree at `aac56d4` (its app code; the one change under `web/`, `smoke.spec.ts`'s comments
 and budgets, reaches no build), then the start-load loop:
 ```
@@ -790,14 +915,14 @@ watcher running throughout. Two batches of three runs each (`--repeat-each=3`): 
 which prints tenths of a minute above 60 s; the second by the JSON reporter too, to the millisecond. Each budget is the
 slowest of the six, × 5.5 × 1.6 (`ciTimeout`).
 
-| Test (`smoke.spec.ts`) | First batch, s | Second batch, s | Slowest | Budget (× 5.5 × 1.6, then `onCi`) | Quiet, before |
+| Test (`smoke.spec.ts`) | First batch, s | Second batch, s | Slowest | Budget (× 5.5 × 1.6; `onCi` doubles it on CI) | Quiet, before |
 |---|---|---|---|---|---|
-| `] to a handoff pauses …` (the jump test) | 45.6, 47.3, 43.9 | 49.589, 41.790, 43.446 | 49.6 s | `ciTimeout(49_600)`, 436 s | 38.2 s (337 s) |
-| `the red toast: …` | 54.3, 1.0m, 56.9 | 57.821, 54.580, 47.661 | under 63 s, taken as 63 s | `ciTimeout(63_000)`, 554 s | 46.6 s (410 s) |
-| `where the swarm works is named …` | 53.4, 52.6, 54.9 | 51.225, 50.917, 47.780 | 54.9 s | `ciTimeout(54_900)`, 483 s | 47.1 s (414 s) |
+| `] to a handoff pauses …` (the jump test) | 45.6, 47.3, 43.9 | 49.589, 41.790, 43.446 | 49.6 s | `ciTimeout(49_600)`, 436 s (872 s on CI) | 38.2 s (336 s) |
+| `the red toast: …` | 54.3, 1.0m, 56.9 | 57.821, 54.580, 47.661 | under 63 s, taken as 63 s | `ciTimeout(63_000)`, 554 s (1,108 s on CI) | 46.6 s (410 s) |
+| `where the swarm works is named …` | 53.4, 52.6, 54.9 | 51.225, 50.917, 47.780 | 54.9 s | `ciTimeout(54_900)`, 483 s (966 s on CI) | 47.1 s (414 s) |
 
 The load stretched the three by about 1.2 to 1.4× over their quiet runs below. The lists test was not re-timed: it stands
-at 169.8 s (1,495 s on CI), from its quiet runs of 150.5, 151.0 and 150.2 s (the fix round's).
+at 169.8 s (1,494 s; 2,988 s on CI), from its quiet runs of 150.5, 151.0 and 150.2 s (the fix round's).
 
 ### The smoke suite, quiet, with the new budgets
 Then, the machine quiet but for the watcher, the default projects on port 5297, one worker: **70 passed (18.5 min)**, the
@@ -807,7 +932,7 @@ test 47.4 s, the swarm test 46.1 s, and lists and instruments 149.3 s.
 ### CI's shards, projected again
 As in Step 5 ("M1.5d's shards, projected"): each test's time in the quiet run above × its own ratio on M1.5c's PR (CI ÷
 local, the same test at `5d7f969`, matched by its title), and the tests M1.5c did not have (the strip at 1280, the swarm
-test, the area-neighbour test, the drape's cue, the focus audit) × 3.21; then each runner's setup as on the PR, and on
+test, the area-neighbor test, the drape's cue, the focus audit) × 3.21; then each runner's setup as on the PR, and on
 shard 2 the `after` project at its two ratios (axe 37.5 s → 94.5 s, the probe spec 26.0 s → 45.1 s). The shards are the
 matrix's, listed with `--list` on the committed file (`--grep-invert @heavy --fully-parallel --shard=i/3`, and
 `--grep @heavy`). **Projected, not measured.**
@@ -817,15 +942,25 @@ matrix's, listed with `--list` on the committed file (`--grep-invert @heavy --fu
 | 1 | 21 tests, `smoke.spec.ts:295` to `:2135` | 230.1 s | **17.9 min** | 14.0 min |
 | 2 | 21 tests, `:2173` to `:3976`; the unit checks; the `after` project | 197.4 s + 63.5 s | 13.1 min | 15.2 min |
 | 3 | 20 tests, `:4027` to `:7969` (the camera at its limits last) | 301.0 s | **17.9 min** | **17.8 min** |
-| 4 | `@heavy`: the area-neighbour test, the cursor readout, the context ring, play-click-pause, lists and instruments, the focus audit | 315.1 s | **18.0 min** | **18.2 min** |
+| 4 | `@heavy`: the area-neighbor test, the cursor readout, the context ring, play-click-pause, lists and instruments, the focus audit | 315.1 s | **18.0 min** | **18.2 min** |
 
 **The worst shard projects to 18.0 min** (shard 4, at each test's own ratio; 18.2 min at 3.21), and three of the four
-pass about 15 min, against Task 11's 14.8, 13.6, 14.6 and 13.9 min. Since that projection came Task 12's four new smoke
-tests (the strip at 1280, the swarm test, now 46.1 s, the area-neighbour test in `@heavy`, the drape's cue) and the grown
-ones (the jump test 19.8 → 36.6 s, the red toast 43.2 → 47.4 s, lists and instruments 136.0 → 149.3 s). **A fifth web runner is recommended** (the owner's call at the PR), with a rebalance: no plain split fits, since
-the `@heavy` shard alone projects to 18.0 min; spread perfectly, five runners carry about 13.7 min each (13.4 at 3.21).
+project past about 15 min, against Task 11's 14.8, 13.6, 14.6 and 13.9 min. Since that projection came Task 12's four new
+smoke tests (the strip at 1280, the swarm test, now 46.1 s, the area-neighbor test in `@heavy`, the drape's cue) and the
+grown ones: the jump test from 19.8 s (its budget comment's slowest quiet run, Task 10's fix round) to 36.6 s; the red
+toast from 43.2 s (its comment's slowest of M1.5c Task 10's fix round) to 47.4 s; lists and instruments from 136.0 s (Step
+5's table) to 149.3 s.
+
+**These shards are projected, and they await the measured shard times of M1.5d's PR.** Under the owner's ruling
+(2026-10-04), a fifth web runner is added only if a real shard exceeds about 15 min, and that is the owner's call. It
+would need the tags rebalanced, since the `@heavy` tests share one runner, which a fifth `--shard` part would not
+relieve, and project to 18.0 min on it; spread perfectly, five runners carry about 13.7 min each (13.4 at 3.21). M1.5c's
+PR is the precedent: its shards projected past 15 min (16.5, 18.3, 17.4 and 13.9 min) and measured 12.9, 7.9, 13.9 and
+7.3 min in its first run.
 
 **The jump test's premise on CI.** The test now asserts that the landing's first drawn frame comes within `FIGURE_MS` of
-the jump's first frame (Task 12e+12f fix round, m6), and fails, loudly, after three jumps that miss it. Here the gap is
-233 ms; at CI's 3.21× it projects to about 750 ms, inside the 1,000 ms with a quarter of it to spare. A runner where the
-jump back takes over `FIGURE_MS` fails the test.
+the jump's first frame (Task 12e+12f fix round, m6), and after three jumps that miss it, it fails with the gaps: loudly,
+never vacuously. Here the gap is 233 ms. At CI's 3.21× it would read about 750 ms, but that is optimistic: the gap is one
+worker seek, which scales like the wall-clock tests (1.3–2× on CI), plus at least one frame drawn in software, which
+scales like the frame-bound tests (4–7×), and the three tries repeat the same cost. So the risk that a CI run misses the
+premise is moderate.

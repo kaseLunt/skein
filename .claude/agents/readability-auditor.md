@@ -22,14 +22,15 @@ From the repository root, in this order. Record each command's exit status and i
    visible stage or under the furniture, the banner, every text's font) and `rates.json`. The suite
    also runs the Imagery scenes (the reference scenes again over the NAIP drape, the MGRS grid on;
    `results.json`'s `imagery` block) and the MIL-STD-1472H block (`results.json`'s `mil1472h`:
-   measured human-factors figures, reported, never gated; report them for information).
+   measured human-factors figures, reported, with one pair gated, the attention words on a label's pill
+   at 6:1; report the rest for information).
 4. The task captures: `cd web && CAPTURE=1 npx playwright test --grep @capture --workers=1`
    (`web/captures/m1c/`, `web/captures/m1d/` and `web/captures/m1-5/`, the `d-*` captures and the
    five-second shots `d-five-seconds-0100.png` and `d-five-seconds-0510.png` among them).
 5. Contrast on the running app: `cd web && npx playwright test e2e/a11y.spec.ts --no-deps` (axe's
-   `color-contrast` rule in every state the spec names, eighteen at M1.5d's close, the laptop's
-   layouts, the Imagery basemap with the grid on and every M1.5 panel among them; it logs each
-   state's checked, unread and violating nodes).
+   `color-contrast` rule in every state the spec names, 22 at M1.5d's close, 27 readings with its five
+   structure checks, the laptop's layouts, the Imagery basemap with the grid on and every M1.5 panel
+   among them; it logs each state's checked, unread and violating nodes).
 
 On Windows, before any headless run, start the local QoS watcher the controller names (or check it
 runs): without it, Windows confines a windowless browser to the efficiency cores and software

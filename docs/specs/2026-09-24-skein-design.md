@@ -684,7 +684,8 @@ held Space toggles once. The keys list is a modal dialog: while it is open, only
 | Determinism | Same seed twice → identical digest stream; native vs WASM digest streams identical (CI gate). From M1.5c, the display events are restore-invariant: a run restored at a snapshot emits the events a straight run does (`display_events_regenerate_identically_after_a_restore`) |
 | Metrics summary | Per-scenario summary JSON committed; PRs show behavioral diffs |
 | Web unit (vitest) | Frame decoding, transport, label placement, lens state. From M1.5, font coverage: each committed IBM Plex file's character table against the characters the view shows. From M1.5c, the slot maps of every symbol (`slotMaps.test.ts`), each symbol's frame against its SIDC (`symbolGeometry.test.ts`), and the alert count against ISA-18.2's lines (`alertCount.test.ts`, its 20-seed run opt-in under `ALERTS=1`). From M1.5d, the imagery header test (`budgets.test.ts`: one gray component, its size, its checksums) |
-| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture. From M1.5d, the focus audit (`@heavy`: content that leaves under the focus never drops it to the page); the swarm gate (at the five-second test's two ticks every area with three or more drones inside is named at the fit, and every area label reads its Areas list row's figure, on every animation frame, playing, after a seek, under View as and while an area pends); and the readability suite's Imagery scenes with a report-only MIL-STD-1472H block |
+| Web smoke (Playwright) | App loads, simulation runs, selection and lenses work, no console errors; screenshots captured. From M1.5, the classification banner at both edges, never covered, and every label inside the visible stage, clear of the stage furniture. From M1.5d, the focus audit (`@heavy`: content that leaves under the focus never drops it to the page); the swarm gate (at the five-second test's two ticks every area with three or more drones inside is named at the fit, and every area label reads its Areas list row's figure, on every animation frame, playing, after a seek, under View as and while an area pends) |
+| Readability (Playwright, opt-in) | `READABILITY=1`: the reference scenes, and from M1.5d the Imagery scenes and the MIL-STD-1472H block (reported; one pair gated, the attention words on a label's pill at 6:1) |
 | Accessibility | axe contrast checks on the running app |
 
 Byte-exact comparisons are limited to native/WASM parity and replay. Everything else asserts
@@ -750,26 +751,30 @@ claims cite a test or benchmark.
 2. Symbols are screen-space: constant pixel size, dark halo for contrast over any terrain.
    Altitude is a stalk and a number, never perspective shrinkage.
 3. The tactical map is the default operating view; 3D perspective is one keypress away.
-4. Labels never overlap: collision-aware placement prioritized selected > high priority >
-   alerts > others; low priority hides first; displaced labels get leader lines. Tested: zero
-   overlaps in reference scenes. From M1.5d an area's label may stand by points along its own
-   outline (each side's middle, then its quarter points) as well as its vertex mean, just inside
-   first, else just outside, never in a neighbour (a place is refused where the box's centre or a
-   corner lies inside another area that does not also hold the label's own point), a far place with
-   a leader that meets the outline across; area labels rank by the drones inside, then P1 above P2,
-   between searching drones and held tracks and drones (owner decision OD42). Each area's label reads
-   its name, its priority and the drones inside, `Highway corridor · P2 · 44` (a pending area's
-   `· pending ·` in place of its priority): the Areas list's figure from the same count, changing at
-   the text figures' rate (rule 7) and on the same frame as the list's row. Where the lens shows the
-   list no count the label shows none; under View as both count the viewed drone alone (owner
-   decision OD43). A landing is read at once only when the figures were last read a quiet second or
-   more before, else at the next figure tick, so a dragged timeline changes them at most once a
-   second; after a paused seek they can show the previous reading for up to a second while the track
-   labels show the landed tick. Under View as they show none only after a switch, until the first
-   figure tick after the viewed drone's answer; within the lens a frame without the answer reads
-   nothing, so the figures last read stand, never zeros, and a drag changes them at most once a
-   second there too. Under View as a new list of areas keeps each area's figure; in the operator's
-   lenses a new list reads every figure at once.
+4. Labels never overlap: collision-aware placement prioritized selected > high priority > alerts >
+   others; low priority hides first; displaced labels get leader lines. Tested: zero overlaps in
+   reference scenes. From M1.5d an area's label may stand by points along its own outline (each
+   side's middle, then its quarter points) as well as its vertex mean, just inside first, else just
+   outside, never in a neighbor (a place is refused where the box's center or a corner lies inside
+   another area that does not also hold the label's own point), a far place with a leader that meets
+   the outline across; area labels rank by the drones inside, then P1 above P2, between searching
+   drones and held tracks and drones (owner decision OD42). Each area's label reads its name, its
+   priority and the drones inside, `Highway corridor · P2 · 44` (a pending area's `· pending ·` in
+   place of its priority): the Areas list's figure from the same count, changing at the text
+   figures' rate (rule 7), but for a new list of areas (below), and on the same frame as the list's
+   row. Where the lens shows the list no count the label shows none; under View as both count the
+   viewed drone alone (owner decision OD43). A landing is read at once only when the figures were
+   last read a quiet second or more before, else at the next figure tick, so a dragged timeline
+   changes them at most once a second; after a paused seek they can show the previous reading for up
+   to a second while the track labels' names show the landed tick. Under View as they show none only
+   after a switch, until the first figure tick after the viewed drone's answer (but for an area new
+   to the lens, below); within the lens a frame without the answer reads nothing, so the figures
+   last read stand, never zeros, and a drag changes them at most once a second there too. Under View
+   as a new list of areas keeps each area's figure as last read, an area that left with the viewed
+   drone's answer and came back included, and an area new to the lens (the drone's own watch area
+   when its answer first lands) is given its own figure at once, kept until the figure tick; in the
+   operator's lenses a new list (an area drawn or applied) reads every figure at once, off the
+   figure clock.
 5. Detail follows zoom: aggregated badges ("6 searching") when zoomed out, individuals zoomed in.
 6. Focus and context: selection highlights related entities and dims others to ~40%.
 7. One type family, IBM Plex: Sans, with Mono for identifiers, clocks and coordinates; tabular
