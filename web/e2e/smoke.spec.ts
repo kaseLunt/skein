@@ -1235,7 +1235,7 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // corner's zoom, its settling and the 5 s window): 38.8, 39.7 and 40.3 s over three runs on one worker at about 40 % CPU,
   // so 40.3 s × 5.5 × 1.6 = 355 s. Its fix round reads the count's accounting twice, each after the frames settle (about
   // 3 s more): 46 s estimated, the reviewer's single run under load, so 46 s × 5.5 × 1.6 = 405 s. Its own runs, 61.4, 64.8
-  // and 106.9 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
+  // and 106.9 s, were taken at 100 % CPU while another task's suites ran, before the QoS watcher, and set nothing. M1.5d
   // Task 3 adds the Basemap control's pass (a load of the drape, two switches): 46.7, 48.2 and 48.3 s with it before that
   // fix round, on a loaded machine, so 48.3 s and the round's 3 s: 51.3 s estimated, 51.3 s × 5.5 × 1.6 = 452 s. Its runs on
   // the fix round (163.5–175.6 s) came while a paused seek to 3,100 took 93–138 s on its base build too, and are no basis.
@@ -1246,7 +1246,8 @@ test("the three lenses: picture, truth with ghosts, and one drone's own knowledg
   // so 52.9 s × 5.5 × 1.6 = 466 s. Task 4's fix round shows the grid under View as and turns it off again, a frame
   // or two each: paired in one session, this version took 2.3 and 2.3 min and the one before it 2.4 and 2.4 min, so
   // nothing measurable. That session ran every seek-heavy test at 2–4× its basis, on either version, so its runs are no
-  // basis and the budget stays. M1.5d Task 11 timed it, so the estimates above are replaced, with the QoS watcher on (the
+  // basis and the budget stays. M1.5d Task 11 timed it by the loaded rule this file keeps (the slowest of three runs beside
+  // a second browser running the smoke suite, × 5.5 × 1.6), so the estimates above are replaced, with the QoS watcher on (the
   // headless browser freed of Windows' efficiency-core throttling; `docs/perf/m1-5/d-measurements.md`): 57.2, 51.9 and
   // 59.999 s over three runs on one worker while a second browser ran the smoke suite throughout, the processor near
   // 100 %; 47.6, 47.9 and 46.9 s on a quiet machine. So the loaded 59.999 s, taken as 60 s: 60 s × 5.5 × 1.6 = 528 s,
@@ -2473,8 +2474,11 @@ test('] to a handoff pauses, selects the track it names, and labels and pulses b
   // and a jump back from there, read on each frame (Task 12e): 38.2, 35.5 and 37.4 s over three runs on one worker, the
   // machine shared with another worktree's sweep, so 38.2 s × 5.5 × 1.6 = 337 s. With the jump back's premise asserted, the
   // jump made again at most twice (Task 12e+12f fix round): 37.0, 36.9 and 36.8 s over three runs on one worker, each meeting
-  // it at the first jump, within the budget, which stands.
-  test.setTimeout(onCi(ciTimeout(38_200)));
+  // it at the first jump, within the budget, which stood. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the
+  // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
+  // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 45.6, 47.3 and 43.9 s, then 49.6, 41.8 and 43.4 s, two batches
+  // of three runs on one worker, so the slowest of the six, 49.6 s × 5.5 × 1.6 = 436 s; the quiet runs above set nothing.
+  test.setTimeout(onCi(ciTimeout(49_600)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -3653,8 +3657,12 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   // closes: 35.3–37.1 s in three runs on a loaded machine. M1.5c Task 10's fix round adds two jumps onto the loss, a played
   // second, a fly and a click on the lost square: 42.0–43.2 s over three runs, so 43.2 s × 5.5 × 1.6 = 381 s. M1.5d Task 12f
   // adds Space on the loss's mark, a moment played: 46.5, 46.6 and 45.0 s over three runs on one worker, so 46.6 s × 5.5 ×
-  // 1.6 = 410 s.
-  test.setTimeout(onCi(ciTimeout(46_600)));
+  // 1.6 = 410 s. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the slowest run while a second browser runs
+  // the smoke suite, the QoS watcher on, × 5.5 × 1.6; `docs/perf/m1-5/d-measurements.md`, "The final figures"): 54.3 s, a run
+  // the list reporter printed as 1.0m (tenths of a minute, so under 63 s) and 56.9 s, then 57.8, 54.6 and 47.7 s, two
+  // batches of three runs on one worker, the second read to the millisecond. So the slowest of the six, taken as 63 s:
+  // 63 s × 5.5 × 1.6 = 554 s; the quiet runs above set nothing.
+  test.setTimeout(onCi(ciTimeout(63_000)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?scenario=/cut-off.json&seed=1&lookahead=0&epoch=2026-09-30T13:59:50Z');
@@ -4945,8 +4953,11 @@ test("where the swarm works is named, with the drones inside: at Valley Watch se
   // 12e): 34.8, 33.9 and 33.9 s, the machine shared with another worktree's sweep, so 34.8 s × 5.5 × 1.6 = 307 s. With a
   // drag's landings and figure changes timed (Task 12f): 37.9, 37.8 and 37.7 s over three runs on one worker, so 37.9 s ×
   // 5.5 × 1.6 = 334 s. With a paused seek and a drag under View as (Task 12e+12f fix round): 46.0, 47.1, 46.3 and 46.5 s over
-  // four runs on one worker, so 47.1 s × 5.5 × 1.6 = 414 s.
-  test.setTimeout(onCi(ciTimeout(47_100)));
+  // four runs on one worker, so 47.1 s × 5.5 × 1.6 = 414 s. M1.5d Task 13 re-timed it by the loaded rule this file keeps (the
+  // slowest run while a second browser runs the smoke suite, the QoS watcher on, × 5.5 × 1.6;
+  // `docs/perf/m1-5/d-measurements.md`, "The final figures"): 53.4, 52.6 and 54.9 s, then 51.2, 50.9 and 47.8 s, two batches
+  // of three runs on one worker, so the slowest of the six, 54.9 s × 5.5 × 1.6 = 483 s; the quiet runs above set nothing.
+  test.setTimeout(onCi(ciTimeout(54_900)));
   await page.setViewportSize({ width: 1600, height: 900 });
   await page.goto('/?seed=1&lookahead=0');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
@@ -6821,10 +6832,12 @@ test("the cards: a track is named by its station number in its label, its card a
   // still windows' 0.5 s longer waits: 30.1, 28.8 and 30.0 s in three runs, one worker, about 40 % CPU; 30.1 s × 5.5 × 1.6 =
   // 265 s. Its fix round adds a held track's card with its custodian's answer and an unheld track's paused seek (about
   // 2.5 s): 38.1 s estimated, the reviewer's single run under load, so 38.1 s × 5.5 × 1.6 = 336 s. Its own runs, 49.7, 52.3
-  // and 52.7 s, were taken at 100 % CPU while another task's suites ran, and are no basis; re-time from a quiet run. M1.5d
-  // Task 11 timed it with the QoS watcher on (`docs/perf/m1-5/d-measurements.md`): 39.488, 34.5 and 37.4 s over three runs
-  // on one worker while a second browser ran the smoke suite throughout, the processor near 100 %; 31.5, 31.2 and 30.8 s on
-  // a quiet machine. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI.
+  // and 52.7 s, were taken at 100 % CPU while another task's suites ran, before the QoS watcher, a load nobody controlled,
+  // so they set nothing. The budget follows the loaded rule this file keeps (the M1.5d plan's "Timeouts under load";
+  // `docs/perf/m1-5/d-measurements.md`, "Loaded"): the slowest of three runs taken while a second browser runs the smoke
+  // suite, the QoS watcher on, × 5.5 × 1.6 (`ciTimeout`). M1.5d Task 11 timed it so: 39.488, 34.5 and 37.4 s over three runs
+  // on one worker, the processor near 100 %; its quiet runs, 31.5, 31.2 and 30.8 s, are recorded beside them and set
+  // nothing. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI.
   test.setTimeout(onCi(ciTimeout(39_500)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
