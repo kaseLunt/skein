@@ -74,17 +74,17 @@ jobs:
   # toolchain, `npm ci`, WASM, build, browser) took 1.4 to 1.7 min on M1.5c's PR, 2.3 with the unit checks.
   # Measured on M1.5c's PR with this matrix: 12.9, 7.9, 13.9 and 7.3 min (run 37265109517), then 12.5, 9.4, 13.7 and
   # 5.9 min (run 37270956185), each under about 15 min, so the owner's ruling (2026-10-04) kept four web runners.
-  # M1.5d, projected, not measured (`docs/perf/m1-5/d-measurements.md`, Step 5). CI ran M1.5c's 63 tests 3.21× their
-  # time on the desktop, matched test by test on that run: 1.91× for the @heavy pair, 4.18× for shard 3's frame-bound
-  # tests. Unchanged, M1.5d's tests at their own ratios project to 14.9, 10.6 (with the unit checks and the `after`
-  # specs), 22.9 and 8.5 min (every test at 3.21×: 12.5, 12.8, 17.7 and 12.7): shard 3, holding M1.5d's longer tests,
-  # passed about 15 min. So M1.5d moves tests between the parts this matrix makes, the matrix itself unchanged: the
-  # cursor readout, the context ring's load and play-click-pause are tagged @heavy, the camera at its limits is not, and
-  # the wheel test and the laptop sit in shard 2's span of `smoke.spec.ts`. That projects to 14.8, 13.6, 14.6 and
-  # 13.9 min (at 3.21×: 12.3, 14.4, 14.7 and 14.1), the fewest edits that fit four runners. The worst shard's 0.2 min of
-  # margin is less than a runner's own variation (the @heavy shard took 7.3 and 5.9 min in M1.5c's PR's two runs), so it
-  # is flagged for the owner at M1.5d's PR, where the shards are measured: a fifth web runner, rebalanced, projects to
-  # 12.9 min at most.
+  # M1.5d, projected, not measured (`docs/perf/m1-5/d-measurements.md`, "CI's shards, projected again"). CI ran M1.5c's
+  # 63 tests 3.21× their time on the desktop, matched test by test on that run: 1.91× for the @heavy pair, 4.18× for
+  # shard 3's frame-bound tests. M1.5d Task 11 moved tests between the parts this matrix makes, the matrix itself
+  # unchanged: the cursor readout, the context ring's load and play-click-pause are tagged @heavy, the camera at its
+  # limits is not, and the wheel test and the laptop sit in shard 2's span of `smoke.spec.ts`. With M1.5d's final tests
+  # (the eight-scene area-neighbor test joining @heavy) at their quiet local times and their own ratios, the shards
+  # project to 17.9, 13.1 (with the unit checks and the `after` specs), 17.9 and 18.0 min (every test at 3.21×: 14.0,
+  # 15.2, 17.8 and 18.2): three past about 15 min, the @heavy shard the worst, its tests on one runner that a fifth
+  # `--shard` part would not relieve. They await M1.5d's PR's measured shard times. Under the owner's ruling
+  # (2026-10-04) a fifth web runner, with the tags rebalanced, is added only if a real shard exceeds about 15 min, the
+  # owner's call; spread perfectly, five runners carry about 13.7 min each.
   # Every check still runs: the unit checks once, and every browser test in exactly one shard, since a test is @heavy or
   # not (`--grep` and `--grep-invert` part them) and `--shard` parts the rest. The list reporter logs each test's time, for
   # the next rebalance.
