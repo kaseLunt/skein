@@ -20,7 +20,8 @@ import { FAR_GAP_PX, LABEL_GAP_PX, NEAR_GAP_PX } from '../src/ui/labelSolver';
 import { PRIORITY } from '../src/ui/labels';
 import { TRACK_AGE_TITLE } from '../src/ui/lists';
 import { gridText, utmFrameOf } from '../src/ui/mgrs';
-import { FIGURE_MS, PULSE_MS } from '../src/ui/rates';
+import { FIGURE_HZ, FIGURE_MS, PULSE_MS } from '../src/ui/rates';
+import { TOAST_MS } from '../src/ui/alerts';
 import { LANE_NAMES, LANE_OF, THUMB_PX, jumpNotice, laneAt, laneBox, markOf, prevEvent, stripHeightPx, stripX, tipLeft } from '../src/ui/timelineMath';
 import { numberName, ownName } from '../src/ui/trackNames';
 import { SNAPSHOT_INTERVAL } from '../src/worker/session';
@@ -2332,8 +2333,10 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
   // With the look-ahead, as the app ships: it pins that the look-ahead keeps seek equal to live (C14).
   await page.goto('/?scenario=/crossing.json&seed=3');
   await page.waitForFunction(() => window.__skeinStore.getState().session !== null);
-  // Live: the frames playback posts at 16×, over 3 s.
-  const live = await page.evaluate(async () => {
+  // Live: the frames playback posts at 16×, over 3 s and on until more than 20 have come, 20 s at most. A runner drawing in
+  // software posts fewer, its core shared by the worker and the frames (PR #10's sweep at CI speed: 14 in 3 s), so the
+  // count closes the window as well as the time. Crossing runs 600 s, 37.5 s at 16×: the window ends well short of it.
+  const { seen: live, ended, ms } = await page.evaluate(async () => {
     const store = window.__skeinStore;
     const seen: { tick: number; arrays: string }[] = [];
     const off = store.subscribe((s, p) => {
@@ -2343,12 +2346,16 @@ test('a frame at a tick reached by playing is the frame a seek to that tick show
     });
     store.getState().setRate(160);
     store.getState().play();
-    await new Promise((resolve) => setTimeout(resolve, 3000));
+    const began = performance.now();
+    while ((performance.now() - began < 3000 || seen.length <= 20) && performance.now() - began < 20_000) await new Promise((resolve) => setTimeout(resolve, 50));
     store.getState().pause();
     off();
-    return seen;
+    const s = store.getState();
+    return { seen, ended: s.curr!.tick >= s.session!.durationTicks, ms: Math.round(performance.now() - began) };
   });
-  expect(live.length).toBeGreaterThan(20);
+  console.log(`seek equals live: ${live.length} frames played over ${ms} ms at 16×`);
+  expect(ended, 'premise: the run had not ended').toBe(false);
+  expect(live.length, 'the frames played').toBeGreaterThan(20);
   // The same ticks by seeking, latest first, so each seek goes back to a snapshot and re-simulates.
   // Not the last frame played: the engine stands there after the pause, and a seek to it would
   // compare the engine with itself.
@@ -3666,7 +3673,9 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   // the smoke suite, the QoS watcher on, × 5.5 × 1.6; `docs/perf/m1-5/d-measurements.md`, "The final figures"): 54.3 s, a run
   // the list reporter printed as 1.0m (tenths of a minute, so under 63 s) and 56.9 s, then 57.8, 54.6 and 47.7 s, two
   // batches of three runs on one worker, the second read to the millisecond. So the slowest of the six, taken as 63 s:
-  // 63 s × 5.5 × 1.6 = 554 s; the quiet runs above set nothing.
+  // 63 s × 5.5 × 1.6 = 554 s; the quiet runs above set nothing. PR #10's CI fix (round 2) times its acknowledgment and
+  // growth in the page and holds the timer from (c): by the same rule, 52.0, 50.2, 47.5, 49.7, 53.8 and 53.4 s, under 63 s,
+  // which stays the budget's.
   test.setTimeout(onCi(ciTimeout(63_000)));
   const poll = { timeout: 20_000 };
   await page.setViewportSize({ width: 1600, height: 900 });
@@ -3792,12 +3801,42 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   const entry = (n: number) => ({ ackKey: `lost:${n}:1@1`, key: `lost:${n}:1`, number: n, track: { origin: 1, seq: n }, e: 0, n: 0 });
   const raise = (...numbers: number[]) => page.evaluate((es) => window.__skeinStore.getState().showAlertToast({ entries: es, onset: 1 }), numbers.map(entry));
   const toast = page.getByTestId('alert-toast');
+  /**
+   * In the page, `ms` after the toast's last raise by the page's clock, where its timer runs: acknowledges `ack` or grows the
+   * toast to `grow`, and reads the toast's words in the commit that shows the change. On a slow runner a 5 s wait between
+   * round trips outlasted the toast's 8 s (PR #10's sweep at CI speed: the growth came after the close), so whether the
+   * toast was still up when the page acted is returned, a premise each step asserts.
+   */
+  const actAt = (ms: number, act: { ack: string } | { grow: ReturnType<typeof entry>[] }) =>
+    page.evaluate(
+      async ({ ms, act }) => {
+        const w = window as unknown as { __toast: { at: number; seq: number | null }[] };
+        const raised = w.__toast.filter((x) => x.seq !== null).pop()!.at;
+        await new Promise((resolve) => setTimeout(resolve, Math.max(0, raised + ms - performance.now())));
+        const s = window.__skeinStore.getState();
+        const [up, after] = [s.alertToast !== null, Math.round(performance.now() - raised)];
+        const words = () => document.querySelector('[data-testid="alert-toast"]')?.textContent ?? '';
+        const before = words();
+        const shown = new Promise<string>((resolve) => {
+          const observer = new MutationObserver(() => {
+            if (words() === before) return;
+            observer.disconnect();
+            resolve(words());
+          });
+          observer.observe(document.body, { subtree: true, childList: true, characterData: true });
+          setTimeout(() => (observer.disconnect(), resolve(words())), 2000);
+        });
+        if ('ack' in act) s.ackAlert(act.ack);
+        else s.showAlertToast({ entries: act.grow, onset: 1 });
+        return { up, after, words: await shown };
+      },
+      { ms, act },
+    );
   // (a) An acknowledgment that leaves an entry keeps the 8 s from the raise, and the region says nothing of it.
   await raise(91, 92);
   await expect(toast).toBeVisible(poll);
-  await page.waitForTimeout(5000);
-  await page.evaluate(() => window.__skeinStore.getState().ackAlert('lost:91:1@1'));
-  await expect(toast).toContainText('Track lost: T092');
+  const acked = await actAt(5000, { ack: 'lost:91:1@1' });
+  expect(acked, `premise: up at the acknowledgment, ${acked.after} ms after the raise`).toMatchObject({ up: true, words: expect.stringContaining('Track lost: T092') });
   await expect(toast).toHaveCount(0, poll);
   const a = await timeline();
   expect(a.map((x) => x.seq === null), 'one raise, then its close').toEqual([false, true]);
@@ -3811,8 +3850,8 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await lens.focus();
   await raise(93);
   await toast.getByRole('button', { name: 'Acknowledge' }).focus();
-  await page.waitForTimeout(5000);
-  await raise(93, 94);
+  const grown = await actAt(5000, { grow: [93, 94].map(entry) });
+  expect(grown, `premise: up at the growth, ${grown.after} ms after the raise`).toMatchObject({ up: true, words: expect.stringContaining('Tracks lost: T093, T094') });
   await expect(toast).toHaveCount(0, poll);
   const b = await timeline();
   expect(b.map((x) => x.seq === null), 'two raises, then a close').toEqual([false, false, true]);
@@ -3820,6 +3859,16 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   expect([sinceFirst >= 12_800, sinceGrowth >= 7_900 && sinceGrowth <= 9_500], `closed ${Math.round(sinceFirst)} ms after the first raise, ${Math.round(sinceGrowth)} after the growth`).toEqual([true, true]);
   expect(await back(), 'the focus back on the lens switch after the timer closed the toast').toBe(true);
   expect(await said(), 'each raise said once').toEqual(['Track lost: T093', 'Tracks lost: T093, T094']);
+  // (c) to (f) read the toast up across round trips, which a slow runner can stretch past its 8 s, and a close by its timer
+  // would hand the focus back as the controls under test do. From here the page's `setTimeout` for `TOAST_MS`, the timer each
+  // raise sets, runs an hour, each counted, so only the switch's close and the controls close it; (a) and (b) timed it.
+  await page.evaluate((ms) => {
+    const w = window as unknown as { __toastTimers: number; __toastTimersBack: () => void };
+    const real = window.setTimeout;
+    w.__toastTimers = 0;
+    window.setTimeout = ((handler: TimerHandler, delay?: number, ...args: unknown[]) => real(handler, delay === ms ? (w.__toastTimers++, 3_600_000) : delay, ...args)) as typeof window.setTimeout;
+    w.__toastTimersBack = () => (window.setTimeout = real);
+  }, TOAST_MS);
   // (c) A lens switch with the toast up: its words follow the lens, the region says nothing again (Task 8 review m-2).
   await raise(95);
   await expect(toast).toContainText('Track lost: T095');
@@ -3855,7 +3904,13 @@ test("the red toast: a lost row's facts whole in MGRS and in latitude and longit
   await page.keyboard.press('Enter');
   await expect(toast).toHaveCount(0, poll);
   expect(await page.evaluate(() => (document.activeElement as HTMLElement | null)?.dataset.testid ?? document.activeElement?.tagName)).toBe('bell');
-  console.log(`toast: closed ${Math.round(closedA)} ms after a raise (an entry acknowledged at 5 s), ${Math.round(sinceFirst)} ms after a raise grown at 5 s`);
+  const held = await page.evaluate(() => {
+    const w = window as unknown as { __toastTimers: number; __toastTimersBack: () => void };
+    w.__toastTimersBack();
+    return w.__toastTimers;
+  });
+  expect(held, 'premise: each raise from (c) on set its timer, held (95 to 98)').toBe(4);
+  console.log(`toast: closed ${Math.round(closedA)} ms after a raise (an entry acknowledged at ${acked.after} ms), ${Math.round(sinceFirst)} ms after a raise grown at ${grown.after} ms, ${Math.round(sinceGrowth)} ms after the growth`);
 });
 
 test('opens on the tactical map framing the whole tile, and P and M switch to 3D and back at the same scale', async ({ page }) => {
@@ -4452,10 +4507,35 @@ test('the time chip: AT HEAD at the head; REPLAY · head T+… behind it, the he
   const [playGlyph, pauseGlyph] = [await glyph(control), await glyph(rateChip)];
   expect(playGlyph).not.toBe(pauseGlyph);
   await priority.focus();
-  await page.evaluate(() => window.__skeinStore.getState().play());
-  await expect(control).toHaveAccessibleName('Pause');
-  // Playing, each shows the other glyph.
-  await expect.poll(async () => [await glyph(control), await glyph(rateChip)], { timeout: 20_000 }).toEqual([pauseGlyph, playGlyph]);
+  // Playing, each shows the other glyph, read in the commit that shows the play: the run has 20 ticks left, half a second at
+  // 4×, which a runner drawing in software spends between two reads from here (PR #10's CI read the end's glyphs). React
+  // commits the play in a microtask; the worker's frames that carry the run on are tasks, so none comes before this read.
+  const shown = await page.evaluate(
+    () =>
+      new Promise<{ label: string | null; glyphs: string[]; title: string | null; playing: boolean }>((resolve) => {
+        const control = document.querySelector<HTMLElement>('.timeline > button')!;
+        const rate = document.querySelector<HTMLElement>('[data-testid="rate-chip"]')!;
+        const read = () => ({
+          label: control.getAttribute('aria-label'),
+          glyphs: [control.querySelector('svg')!.outerHTML, rate.querySelector('svg')!.outerHTML],
+          title: rate.getAttribute('title'),
+          playing: window.__skeinStore.getState().playing,
+        });
+        const observer = new MutationObserver(() => {
+          if (control.getAttribute('aria-label') !== 'Pause') return;
+          observer.disconnect();
+          resolve(read());
+        });
+        observer.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-label'] });
+        window.__skeinStore.getState().play();
+        // A control that never says Pause: what it shows, after the expect timeout's 20 s.
+        setTimeout(() => {
+          observer.disconnect();
+          resolve(read());
+        }, 20_000);
+      }),
+  );
+  expect(shown).toEqual({ label: 'Pause', glyphs: [pauseGlyph, playGlyph], title: 'Playing', playing: true });
   await expect(chip).toHaveText('RUN COMPLETE', { timeout: 20_000 });
   // At the end each shows what it shows paused, not only its name and title: the control Play, the rate chip Pause.
   await expect.poll(async () => [await glyph(control), await glyph(rateChip)], { timeout: 20_000 }).toEqual([playGlyph, pauseGlyph]);
@@ -5909,8 +5989,11 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   // lane's suites alongside). Its fix round adds the stalled file's pass (m-4: a 1.5 s bound, a third load): 20.8, 21.4 and
   // 20.0 s on one worker at about 90 % CPU from other processes, so 21.4 s × 5.5 × 1.6 = 189 s. M1.5d Task 8's fix round
   // (review I-1, m-3) adds Zoom out spent on the turned map, a keyboard press, a wheel step in and a step out, and settled
-  // waits: 28.9, 27.8 and 27.1 s on one worker at about 20 % CPU, so 28.9 s × 5.5 × 1.6 = 255 s.
-  test.setTimeout(onCi(ciTimeout(28_900)));
+  // waits: 28.9, 27.8 and 27.1 s on one worker at about 20 % CPU, so 28.9 s × 5.5 × 1.6 = 255 s. PR #10's CI fix (round
+  // 2) waits out an 8 s bound on the stalled file, not 1.5 s: re-timed by the loaded rule this file keeps (two batches of
+  // three runs on one worker while a second browser runs the smoke suite, the QoS watcher on), 40.9, 39.3, 40.4, 40.3,
+  // 35.5 and 39.4 s, so 40.9 s × 5.5 × 1.6 = 360 s, which `onCi` doubles on CI.
+  test.setTimeout(onCi(ciTimeout(40_900)));
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   // The north-east tile fails once (Review Focus 1), held until the test lets it go, so the map is read while the drape loads.
@@ -6048,13 +6131,35 @@ test('the context ring loads once, after the first frame; at the farthest zoom-o
   const ground = await stageCrop(page);
   // A file that stalls (m-4): the load gives it up after the loader's bound, shortened here from `IMAGERY_FETCH_MS` so the
   // test need not wait it out; the map stays Relief and says so again, and the control leaves "loading…" for the failure.
-  await page.evaluate(() => (window.__skeinImagery.fetchMs = 1500));
+  // The bound is each file's, the header's before the stalled tile's: short enough to save the test its 30 s, long enough
+  // that the header, read between frames drawn in software, never meets it first (at 1.5 s, on a runner drawing a frame
+  // about every 1.9 s, the load gave up after 2,005 ms without asking for the tile). The stalled tile asked for is asserted.
+  const STALL_BOUND_MS = 8_000;
+  await page.evaluate((ms) => (window.__skeinImagery.fetchMs = ms), STALL_BOUND_MS);
   stallSw = true;
-  const [seq, pressed] = [await page.evaluate(() => window.__skeinStore.getState().toastSeq), Date.now()];
+  // Each state the load passes through, as the store sets it, timed in the page from before the press: read after the press
+  // instead, a runner drawing in software can find the stalled file already given up (PR #10's CI read `failed` where the
+  // load had to say `loading`). The state stood at `failed` from the failure above, so only a recorded change counts.
+  type Recorded = { __imageryStates: [string, number][]; __imageryOff: () => void };
+  await page.evaluate(() => {
+    const w = window as unknown as Recorded;
+    w.__imageryStates = [];
+    w.__imageryOff = window.__skeinStore.subscribe((next, prev) => {
+      if (next.imageryState !== prev.imageryState) w.__imageryStates.push([next.imageryState, performance.now()]);
+    });
+  });
+  const seq = await page.evaluate(() => window.__skeinStore.getState().toastSeq);
   await page.keyboard.press('b');
-  expect(await page.evaluate(() => window.__skeinStore.getState().imageryState)).toBe('loading');
-  await expect.poll(() => page.evaluate(() => window.__skeinStore.getState().imageryState), { timeout: 20_000 }).toBe('failed');
-  expect([swStalled, Date.now() - pressed >= 1500]).toEqual([true, true]);
+  const states = () => page.evaluate(() => (window as unknown as Recorded).__imageryStates.map(([state]) => state));
+  await expect.poll(states, { timeout: 20_000 }).toEqual(['loading', 'failed']);
+  const recorded = await page.evaluate(() => {
+    const w = window as unknown as Recorded;
+    w.__imageryOff();
+    return w.__imageryStates;
+  });
+  // The stalled tile asked for, so the files are fetched in turn and nothing after it was, and given up no sooner than the
+  // bound: its fetch began at or after `loading`.
+  expect([swStalled, recorded[1][1] - recorded[0][1] >= STALL_BOUND_MS], `loading at ${recorded[0][1]} ms, failed at ${recorded[1][1]} ms`).toEqual([true, true]);
   // Said again: the words shown anew (the count also moves when the last notice's time clears it).
   expect(
     await page.evaluate((was) => {
@@ -6859,8 +6964,11 @@ test("the cards: a track is named by its station number in its label, its card a
   // `docs/perf/m1-5/d-measurements.md`, "Loaded"): the slowest of three runs taken while a second browser runs the smoke
   // suite, the QoS watcher on, × 5.5 × 1.6 (`ciTimeout`). M1.5d Task 11 timed it so: 39.488, 34.5 and 37.4 s over three runs
   // on one worker, the processor near 100 %; its quiet runs, 31.5, 31.2 and 30.8 s, are recorded beside them and set
-  // nothing. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI.
-  test.setTimeout(onCi(ciTimeout(39_500)));
+  // nothing. So the loaded 39.488 s, taken as 39.5 s: 39.5 s × 5.5 × 1.6 = 347.6 s, which `onCi` doubles on CI. PR #10's
+  // CI fix (round 2) mounts the drone card again with its clock at 8 s and runs the window for two periods and on until the
+  // position has changed twice (about 16.5 s, from 5 s): re-timed by the same rule, two batches of three runs, 52.6, 48.3,
+  // 45.4, 52.8, 50.1 and 45.9 s, so 52.8 s × 5.5 × 1.6 = 464.7 s.
+  test.setTimeout(onCi(ciTimeout(52_800)));
   const poll = { timeout: 20_000 };
   await atFiveTen(page);
   const release = await holdNotices(page);
@@ -7009,35 +7117,81 @@ test("the cards: a track is named by its station number in its label, its card a
   await page.keyboard.press(' ');
   await expect.poll(playing, poll).toBe(false);
   // The drone card's words change once a second at any speed (D4): its query lands twice a second, for the footprint and
-  // the NIS trace, but its position, speed and altitude change at most once a second, so at most 6 times over 5 s at 16×
-  // (8 to 9 times when the card read the answer live). The position changes at least once: the window measured a moving drone.
-  await page.evaluate((d) => window.__skeinStore.getState().select({ kind: 'drone', id: d }), two[0]);
-  await expect(card.locator('[data-fact="Position"] dd')).toBeVisible(poll);
-  const windowMs = 5000;
-  const changed = await page.evaluate(async (ms) => {
-    const counts: Record<string, number> = {};
-    const last = new Map<string, string>();
-    const read = () => {
-      for (const el of document.querySelectorAll<HTMLElement>('[data-testid="panel"] [data-fact]')) {
-        const [fact, text] = [el.dataset.fact!, el.querySelector('dd')?.textContent ?? ''];
-        if (last.has(fact) && last.get(fact) !== text) counts[fact] = (counts[fact] ?? 0) + 1;
-        last.set(fact, text);
+  // the NIS trace, but its position, speed and altitude wait for the card's own clock (`useSampled` at `FIGURE_HZ`), which
+  // reads the answer last landed. The rule is relative: they change no faster than the card's clock, whatever its period,
+  // however fast the answers land. A runner drawing in software lands an answer about every 2 s, each behind a frame drawn
+  // in software (PR #10's CI: none in this window's former 5 s), which no longer lets a 1 s clock hold anything back; so
+  // the card is mounted again with its clock at `CARD_CLOCK_MS`: while it mounts, the page's `setInterval` gives its 1 s
+  // sampling interval that period (exactly one interval, or the premise fails), and is put back before the run plays.
+  // Then, at 16×, for twice the period and on until the position has changed twice, four periods at most: the answers
+  // outnumber the clock's reads, elapsed / period + 1 (the premise: the clock has answers to hold back), the position
+  // changes at least twice (a moving drone, measured), and no figure changes more often than the clock reads (a card that
+  // read its answer live would change with each: 8 or 9 times in 5 s here at a 1 s clock, before this window).
+  const CARD_CLOCK_MS = 8 * FIGURE_MS;
+  await page.evaluate(() => window.__skeinStore.getState().select(null));
+  await expect(card.locator('[data-fact]')).toHaveCount(0, poll);
+  const mapped = await page.evaluate(
+    async ({ d, from, to }) => {
+      const real = window.setInterval;
+      let n = 0;
+      window.setInterval = ((handler: TimerHandler, ms?: number, ...args: unknown[]) => real(handler, ms === from ? (n++, to) : ms, ...args)) as typeof window.setInterval;
+      try {
+        window.__skeinStore.getState().select({ kind: 'drone', id: d });
+        // The card's sampler starts as it mounts, asking…, before its first answer: on until that answer shows.
+        const t0 = performance.now();
+        while (document.querySelector('[data-testid="panel"] [data-fact="Position"] dd') === null && performance.now() - t0 < 60_000) await new Promise((r) => setTimeout(r, 10));
+      } finally {
+        window.setInterval = real;
       }
-    };
-    read();
-    const observer = new MutationObserver(read);
-    observer.observe(document.querySelector('[data-testid="panel"]')!, { subtree: true, childList: true, characterData: true });
-    const s = window.__skeinStore.getState();
-    s.setRate(160);
-    s.play();
-    await new Promise((resolve) => setTimeout(resolve, ms));
-    s.pause();
-    observer.disconnect();
-    return counts;
-  }, windowMs);
-  console.log(`cards: the drone card's facts changed over ${windowMs} ms at 16×: ${JSON.stringify(changed)}`);
-  for (const fact of ['Position', 'Speed', 'Altitude']) expect(changed[fact] ?? 0, `${fact} changes over ${windowMs} ms at 16×`).toBeLessThanOrEqual(windowMs / FIGURE_MS + 1);
-  expect(changed.Position ?? 0, 'the position changed in the window').toBeGreaterThan(0);
+      return n;
+    },
+    { d: two[0], from: 1000 / FIGURE_HZ, to: CARD_CLOCK_MS },
+  );
+  expect(mapped, 'premise: the card mounted again, its one sampling interval at the card clock').toBe(1);
+  await expect(card.locator('[data-fact="Position"] dd')).toBeVisible(poll);
+  const watched = await page.evaluate(
+    async ({ d, period }) => {
+      const store = window.__skeinStore;
+      const counts: Record<string, number> = {};
+      const last = new Map<string, string>();
+      const read = () => {
+        for (const el of document.querySelectorAll<HTMLElement>('[data-testid="panel"] [data-fact]')) {
+          const [fact, text] = [el.dataset.fact!, el.querySelector('dd')?.textContent ?? ''];
+          if (last.has(fact) && last.get(fact) !== text) counts[fact] = (counts[fact] ?? 0) + 1;
+          last.set(fact, text);
+        }
+      };
+      read();
+      const observer = new MutationObserver(read);
+      observer.observe(document.querySelector('[data-testid="panel"]')!, { subtree: true, childList: true, characterData: true });
+      // Each answer about the drone for a new tick, as it lands.
+      let answered = store.getState().droneInfo?.tick ?? -1;
+      let answers = 0;
+      const off = store.subscribe((next) => {
+        const info = next.droneInfo;
+        if (info !== null && info.id === d && info.tick !== answered) [answered, answers] = [info.tick, answers + 1];
+      });
+      const s = store.getState();
+      const t0 = performance.now();
+      s.setRate(160);
+      s.play();
+      const ended = () => store.getState().curr!.tick >= store.getState().session!.durationTicks;
+      while ((performance.now() - t0 < 2 * period || (counts.Position ?? 0) < 2) && performance.now() - t0 < 4 * period && !ended()) await new Promise((r) => setTimeout(r, 50));
+      const elapsed = performance.now() - t0;
+      const stopped = ended();
+      s.pause();
+      observer.disconnect();
+      off();
+      return { elapsed: Math.round(elapsed), answers, counts, stopped };
+    },
+    { d: two[0], period: CARD_CLOCK_MS },
+  );
+  const reads = Math.floor(watched.elapsed / CARD_CLOCK_MS) + 1;
+  console.log(`cards: the drone card's facts changed over ${watched.elapsed} ms at 16×, its clock at ${CARD_CLOCK_MS} ms (${reads} reads at most), ${watched.answers} answers landed: ${JSON.stringify(watched.counts)}`);
+  expect(watched.stopped, 'premise: still playing through the window').toBe(false);
+  expect(watched.answers, `premise: the answers outnumber the card clock's reads (${reads})`).toBeGreaterThan(reads);
+  expect(watched.counts.Position ?? 0, 'the position changed twice in the window').toBeGreaterThanOrEqual(2);
+  for (const fact of ['Position', 'Speed', 'Altitude']) expect(watched.counts[fact] ?? 0, `${fact} changes over ${watched.elapsed} ms at 16×`).toBeLessThanOrEqual(reads);
   // An unheld track's card holds no custodian's answer, before a seek or after it, so no answer tells it a seek landed: the
   // landing itself reads it again at once (Task 2 review I1). T010 (origin 1, seq 22) is unheld from 2,596 to 2,604 (OD26);
   // a paused seek back to 150, before it is in the picture, shows its card's landed words by the next task, never the old
