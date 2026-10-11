@@ -674,10 +674,36 @@ drones inside every area at the figure tick, and at once on a new list of areas,
 frame and a landing, and both readers follow its version (§9). A dragged timeline lands its seeks one
 after another, so a landing is read at once only a quiet `FIGURE_MS` after the last reading, else at the
 figure tick (Task 12f): in a drag with landings about 455 ms apart the figures changed 1,139 and 1,148 ms
-apart, against 232 to 461 ms when every landing was read at once
-([record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). The price is a trade between
+apart, against 232 to 461 ms when every landing was read at once (Task 13's run, at the shipped 1 s;
+[record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). The price is a trade between
 two rules: after a paused seek the area figures can show the previous reading for up to a second while
 the track labels already show the landed tick.
+
+**A test's premise is a race too** (PR #10's CI fix). The drag window above and the jump test proved
+their rules only if a seek landed sooner than the 1 s clock: the drag needed landings closer than it, the
+jump its landing before the next tick. On CI, where every frame is drawn in software and takes about a
+second, landings came 1.45–1.65 s apart and both failed, though no product behavior was wrong. The fix
+makes the clock a parameter, a test hook no app code sets (`window.__skeinFigureClock`): the drag windows
+run it at 4 s, 2.8× CI's landings, and assert changes at least that apart (4,107, 4,102 and 4,124 ms
+here); the jump test holds it and asserts no tick struck, a premise that checks itself. The rule is
+relative, figures no faster than the clock whatever its period, so it can be proved at 4 s while
+`rates.ts` and the unit tests hold the shipped 1 s. Reproduced first at CI's speed (one efficiency core,
+frames 1,412 ms), both tests failed there before the fix and pass after
+([record](../perf/m1-5/d-measurements.md#pr-10s-ci-fix)). The second CI run, on a runner about 1.5×
+slower, failed three more of the same kind: a glyph read in round trips after the run had ended, a load
+state read after the load had given up, and a card's 1 s clock with no answers to hold back. A sweep of
+the whole suite at a setting slower than that run found two more. Each now reads in the page, in the
+commit that shows the change, or at a period the test sets and asserts took, so the premise holds on
+any runner or fails loudly ([record](../perf/m1-5/d-measurements.md#round-2-run-2s-failures)). The third
+run showed that a period set in advance can still be outrun: the card's answers are paced by the query's
+round trip, one query out at a time, not by the runner's speed alone, and CI landed them 5.9 s apart
+against the 8 s clock. So the test now reads the card's clock itself, once after every three answers:
+the answers outnumber the reads by construction
+([record](../perf/m1-5/d-measurements.md#round-3-run-3s-failure)). The fourth run failed the opposite way:
+a fast worker beat a slow page, a small run's far seek landing inside the two frames the test waited before
+it read the status pill. The pill is now read in the commit that mounts it, from an observer set before the
+seek, and an audit of all 37 sites that sample a moment fixed 14 more
+([record](../perf/m1-5/d-measurements.md#round-4-run-4s-failure)).
 
 **A name is not a figure.** A track's station number is its identity on screen, and it can change
 between two moments (a merge, a renumbering). After a jump back, labels that waited for the figure

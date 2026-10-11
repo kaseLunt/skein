@@ -806,7 +806,9 @@ watcher on):
 ## Figures from Tasks 12c to 12f
 
 Each figure the notes quote from a task's runs, with its run. Where a smoke test logs it, the line is quoted from Task
-13's quiet run at `aac56d4` (below, "The smoke suite, quiet, with the new budgets").
+13's quiet run at `aac56d4` (below, "The smoke suite, quiet, with the new budgets"). The drag and jump rows are history
+since PR #10's CI fix (below), which runs the drag windows at a 4 s figure clock and holds the clock across the jump; the
+fix's own runs follow them.
 
 | Figure | Quoted in | Its run |
 |---|---|---|
@@ -817,14 +819,15 @@ Each figure the notes quote from a task's runs, with its run. Where a smoke test
 | One figure, one clock, since | the release note, the study note | the swarm test logs `one figure, one clock: {"playing":{"frames":15,"compared":74,"differ":[],…},"seek":{"frames":42,"compared":210,"differ":[],…},"view":{"frames":42,"compared":210,"differ":[],…},"viewSeek":{"frames":45,"compared":225,"differ":[],…},"send":{"frames":39,"compared":234,"differ":[],…}}` |
 | A paused card: the drone card changing twice within about 0.5 s (+230 and +461 ms), the track card under View as once (+438 ms); a second NIS figure in the DOM, painted in none of 12 pauses | the release note's limits; design §4.7 | Task 12d's review, its probes sampling across a pause on every animation frame and every 50 ms |
 | A dragged timeline lands its seeks: 119 of 120 | the build notes §4 | Task 12e, a 120-step slider drag (each step about 0.7 s on that machine, so a count, not a rate) |
-| A drag in the Picture: landings about 455 ms apart, area figure changes 1,139 and 1,148 ms apart | the release note, the build notes, the study note §13 | the swarm test logs `picture: a drag's landings and area figure changes, ms: {"landed":[233,684,1139,1594,2055,2512,2970,3431],"changes":[687,1826,2974]}`; Task 12f's own run read 1,132 and 1,137 ms |
+| A drag in the Picture at the shipped 1 s clock, before PR #10's CI fix: landings about 455 ms apart, area figure changes 1,139 and 1,148 ms apart | the release note, the build notes, the study note §13, each as history | the swarm test logs `picture: a drag's landings and area figure changes, ms: {"landed":[233,684,1139,1594,2055,2512,2970,3431],"changes":[687,1826,2974]}`; Task 12f's own run read 1,132 and 1,137 ms |
 | … with every landing read at once: gaps 232 to 461 ms | the same | Task 12f's mutant M12 (Task 12d's behavior), its run of the same window |
-| A drag under View as: area figure changes 1,000 and 1,165 ms apart | the release note | the swarm test logs `under View as D3: a drag's landings and area figure changes, ms: {"landed":[449,917,1391,1396,2168,2862],"changes":[931,1931,3096]}`; the fix round's last four runs read `[918,2081,3263]`, `[915,3069,4249]`, `[935,2101,3268]` and `[921,2087,3238]` |
+| A drag under View as at the shipped 1 s clock, before PR #10's CI fix: area figure changes 1,000 and 1,165 ms apart | the release note | the swarm test logs `under View as D3: a drag's landings and area figure changes, ms: {"landed":[449,917,1391,1396,2168,2862],"changes":[931,1931,3096]}`; the fix round's last four runs read `[918,2081,3263]`, `[915,3069,4249]`, `[935,2101,3268]` and `[921,2087,3238]` |
 | … before the fix: gaps 224 to 694 ms | the same | the fix round's red run against `b3e7964`'s build: `227,690,451,232,224,694,228` |
 | The lists under View as: rows 1 frame (Drones) and 2 frames (Tracks) after the answer, never an empty read | the release note; design §4.8 | the lists test logs `the lists under View as, from the switch: {"drones":{"frames":3,"answerToRows":1,"read":["\|0","1\|1"],"early":[],…},"tracks":{"frames":4,"answerToRows":2,"read":["\|0","11\|11"],"early":[],…}}` |
 | … before: an empty read first, the Tracks rows 19 frames late | the same | Task 12f's red run of the lists test against `c0f3028`'s build |
 | After a switch to View as, the area figures up to about 1.2 s later | the release note's limits; the build notes | the rule worked through: the switch's reading starts the figure clock, and the answer, which lands about 230–460 ms on (Task 12e measured 265 and 459 ms), is read at the next figure tick, a second after the switch and a drawn frame |
-| The jump's premise: 233 ms | the release note's fix round and CI | the jump test's annotation `the landing's first frame came 233 ms after the jump's first frame (FIGURE_MS 1000)`; the fix round read 233 ms at the first jump in each run |
+| The jump's premise, before PR #10's CI fix: 233 ms | the release note's fix round | the jump test's annotation `the landing's first frame came 233 ms after the jump's first frame (FIGURE_MS 1000)`; the fix round read 233 ms at the first jump in each run |
+| Since PR #10's CI fix: the drags at a 4 s clock, the Picture's changes 4,107, 4,102 and 4,124 ms apart; the jump with the clock held, 233 ms, no tick struck | the release note, the build notes, the study note §13 | the swarm test logs `picture: a drag's landings and area figure changes, the figure clock at 4000 ms, ms: …` and the jump test annotates `the landing's first frame came 233 ms after the jump's first frame, the figure clock held`; below, "PR #10's CI fix", for each run |
 | The review of Tasks 12e and 12f: ten mutants, five surviving; the fix round's 14, each killed by a test (N8 surviving the e2e and dying by the unit test) | the release note | the review's and the fix round's mutant tables |
 | Under View as, a held watch area's outline and label vanishing at each landing for 230–470 ms | the release note's limits | the final whole-branch review's probe at `ade607b`: a 600 m watch area sent around D3, View as D3, twelve paused seeks between ticks 150 and 550; 12 of 12 landings blanked it in the conclusive run (9 of 12 and 2 of 10 in two earlier runs, with the area on the corridor's outline) |
 
@@ -832,10 +835,11 @@ Each figure the notes quote from a task's runs, with its run. Where a smoke test
 
 A fresh review of the whole branch at `ade607b` (2026-10-09) found it needing fixes: no Critical finding, two Important
 (I-1, I-2) and seven Minor (m-1 to m-7). I-1, m-4 and m-5 were fixed in code by the round below; I-2, m-1, m-3, m-6 and
-m-7 in the documents; m-2, the jump test's premise on CI, is stated as a risk (below, "CI's shards, projected again"). A
-check of the documents against their sources, 112 rows covering about 300 figures and claims, found five Important
-findings (the re-audit's, the tips' and Tasks 12c to 12f's figures uncited, CI's projection not under the owner's ruling,
-the budgets' CI values halved) and sixteen Minor; each is fixed in these documents, the three sections above among them.
+m-7 in the documents; m-2, the jump test's premise on CI, was stated as a risk, which PR #10's first CI run met (below,
+"PR #10's CI fix"). A check of the documents against their sources, 112 rows covering about 300 figures and claims,
+found five Important findings (the re-audit's, the tips' and Tasks 12c to 12f's figures uncited, CI's projection not
+under the owner's ruling, the budgets' CI values halved) and sixteen Minor; each is fixed in these documents, the three
+sections above among them.
 
 | Finding | The fix | Its test | Measured |
 |---|---|---|---|
@@ -849,15 +853,376 @@ into `kept`), MD and MD2 (m-4: the listener not installed, never removed), ME1 t
 clause and inverted, the toast whatever the basemap and inverted). The cue's selector reverted to
 `s.imageryState === 'loading'` survived the suite; it dies by `53a7486`'s test (1 failed of 72).
 
-## The final figures at `53a7486`
+## PR #10's CI fix
 
-The final tip, `53a7486`: Tasks 12a to 12f, the fix round of the review of Tasks 12e and 12f (`aac56d4`), and the final
-review's code round (`2bba4b1`, `4c482a4`, `ad38c8c`; `53a7486` adds one unit test). The release note's "On the final
-code" cites this section (M1.5d Task 13, 2026-10-09). The code round changed no e2e test and no placement code
-(`git diff --quiet ade607b 53a7486 -- web/e2e web/src/scene/LabelLayer.tsx` exits 0), so `@readability`, the three
-loaded re-times, the quiet smoke run and the CI projection below stand as taken at `aac56d4`.
+PR #10's first CI run, `38026205082` (head `6937293`), passed the engine jobs and web shards 1 and 4, and failed one smoke
+test on each of shards 2 and 3, each on its own timing premise (below, "CI's shards, measured on PR #10"):
+- shard 3, the swarm test (`smoke.spec.ts:4947`): `picture: gaps between landings: 1450,1457`;
+- shard 2, the jump test (`smoke.spec.ts:2471`): `premise: … 3 jumps, 1650, 1617, 1617 ms`.
 
-### The gates on the final code (the code round's, run once)
+**The cause.** Each premise was a wall-clock race between a seek's landing and the label layer's 1 s figure clock
+(`FIGURE_MS`), and the runner's speed decided it. A seek lands when the worker's frame reaches the main thread, and the main
+thread waits on frames drawn in software, each ending in a pixel read-back; on CI's 2 vCPUs a frame takes about a second,
+so landings came 1.45–1.65 s apart, past `FIGURE_MS`. The jump test needed the landing's first frame within `FIGURE_MS` of
+the jump's first, so that the landing's frame was no figure tick (a tick makes every text again and would hide a missing
+rename); on CI a tick always came first, and its three tries repeated the same cost (the final review's m-2). The swarm
+test's drag windows needed landings closer than `FIGURE_MS`; on CI each landing came more than a second after the last
+reading and was read at once, rightly (changes 1,450 ms apart), but the window could no longer show the rule, and Task
+12f's M12 (every landing read at once) would pass there. No product assertion failed.
+
+**The reproduction at CI's speed.** The whole run started under one efficiency core (`start /affinity`), and the browser's
+GPU process, where the software renderer draws and which launches outside the inherited mask, given the same core by a
+scratch enforcer while the run lasted: frames 1,412 ms, the jump's landing 1,533–1,550 ms after its first frame (CI
+1,617–1,650), the drags' landings 1,351–1,368 ms apart (CI 1,450–1,457); both premises failed with CI's messages. With the
+renderer confined to two cores and the GPU process free, nothing slowed; with the GPU process confined too, the frame went
+from under 300 ms to 669 ms and the jump's gap from 233 to 683 ms.
+
+**The hook** (`70af062`). The label layer's figure clock, `figureClock = { ms: FIGURE_MS, ticks: 0 }`
+(`web/src/ui/figureClock.ts`), exposed in `main.tsx` as `window.__skeinFigureClock` under a "Test use only" comment, as the
+other `window.__skein*` hooks are (`__skeinImagery`, the label layer's switches): a writable module object that holds the
+shipped value, read by the code directly. Its period times the labels' text refresh (`collectLabels`), the frame the layer
+owes itself for it (`labelFrameDue`), the furniture read that rides it (`readsFurniture`) and the area figures' quiet period
+after a reading (`readDue`); each refresh counts a tick. No app code writes it: it ships unset, its period `FIGURE_MS`, and
+unset the layer behaves as before. Like the other hooks it is in the production build; gating the `window.__skein*` hooks
+out of production builds is M7's ([roadmap](../../roadmap.md)). A test holds the clock with `Infinity`, never a large finite
+period: the owed frame's timer fires at once past about 24.8 days.
+
+**The tests** (`82b3772`):
+- **The jump test** holds the clock from just before the click to the end of its frames, then puts it back and asks a
+  frame. No frame in the window can be a figure tick on any runner, so only the landing can rename a track. The premise is
+  now deterministic and self-checking: no tick struck in the window (`ticks` 0); one jump, no retry loop. The gap is kept as
+  an annotation: `the landing's first frame came 233 ms after the jump's first frame, the figure clock held` here.
+- **The swarm test's two drag windows** run with the clock at `DRAG_CLOCK_MS`, 4 s (`4 * FIGURE_MS`), set at the
+  window's start and put back at its end, and assert landings closer than the period, at least two changes, and changes
+  at least the period less 50 ms apart. 4 s is 2.8× CI's 1.45 s landings. The Picture drag's seeks now go 10 s apart
+  from T+00:40 to T+04:40 and back: at 30 s steps round T+01:00 to T+05:00, nine landings to a round, about 4.1 s here,
+  the 4 s ticks kept reading the same moment. The windows prove the rule at a 4 s period, not at the shipped 1 s; the 1
+  s value is held by `rates.ts` (`readability.test.ts`'s cadence scan), the clock's use of it by the unit tests (unset
+  is `FIGURE_MS`, and every cadence test runs on it), and the shipped period's browser behavior by the other smoke
+  tests that wait on `FIGURE_MS`.
+- **Unit tests for the hook:** `LabelLayer.test.ts` (unset, lengthened, held) and `areaFigures.test.ts` (the quiet period is
+  the clock's).
+
+| The two tests, three runs each (`--repeat-each=3`, one worker) | The jump test | The swarm test |
+|---|---|---|
+| Normal speed, quiet | 35.248, 36.904 and 37.531 s; the landing 233 ms after the jump's first frame, no tick struck | 59.503, 59.766 and 59.407 s; the Picture drags' landings about 455 ms apart, changes 4,107, 4,102 and 4,124 ms apart; the View-as drags' changes 4,004, 4,006; 4,002, 4,004; 4,006, 4,004 ms apart |
+| CI's speed (one efficiency core, the GPU process with it; `6 passed (16.8m)`) | 181.4, 175.6 and 176.8 s; frames 1,484, 1,386 and 1,468 ms; no tick struck | 157.7, 157.1 and 153.8 s; the Picture drags' landings 1,331 to 2,731 ms apart, changes 4,064, 4,038 and 4,073 ms apart; the View-as drags' changes 8,100, 8,040; 4,083, 8,079; 8,096, 4,086 ms apart (some ticks fall on frames without the viewed drone's answer: slower than the clock, never faster) |
+
+**Mutants**, each applied alone, the app built, the test run, the file restored:
+- Task 12e's M5 (the driver passes no landing to `collectLabels`): killed at both speeds, the jump test reading
+  `21.64 labelled T012, listed T015` on all 84 animation frames sampled (3 at CI's speed).
+- Task 12f's M12 (every landing read at once): killed at both speeds, `picture: gaps between area figure changes:
+  249,225,456,455,…` here and `1388,1362,1368,1412` at CI's speed, gaps that before the fix passed the old ≥ 950 ms bound
+  at that speed.
+- The hook's own, H1 to H6, each killed by the unit tests; H1 also in the browser, the jump test failing its new premise
+  (`Expected: 0, Received: 1`).
+
+**The swarm test's budget**, re-timed by the loaded rule (the test grew from 45.5 s at `6937293` to about 59.6 s; above,
+"Loaded"): the measured runs on port 5297, one worker, while a second browser ran M1.5d's whole smoke suite on port 5299,
+the QoS watcher on, two batches of three: 67.605, 66.634 and 64.066 s, then 82.555, 63.881 and 65.040 s. The slowest, taken
+as 82.6 s: `ciTimeout(82_600)`, 82.6 s × 5.5 × 1.6 = 726.88 s (1,453.76 s on CI under `onCi`), up from `ciTimeout(54_900)`
+(483 s; 966 s on CI); the spec's comment rounds it to 727 s. The jump test's stands at `ciTimeout(49_600)`: its time did not
+grow (35.2–37.5 s, against 36.6 s in Task 13's suite).
+
+### Round 2: run 2's failures
+
+PR #10's second run, `38033224893` (head `82b3772`), passed the jump test (shard 2) and failed three other smoke tests
+that run 1 had passed, on a runner about 1.5× slower than run 1's on the same jobs (below, "CI's shards, measured on PR
+#10"): the time chip (`smoke.spec.ts:4458`, the glyph poll); the cards test (`:7040`, `the position changed in the
+window`, 0); and the context ring's Imagery test (`:6055`, `failed` read where `loading` was expected, `@heavy`).
+
+**Could the figure clock reach them?** No. No smoke test shares a page (no `beforeAll`, serial mode, shared context or
+`test.use`): every test has its own page in a fresh context, and the hook's state dies with it. Within a test the jump test
+and the swarm test's drags each put the clock back, the three failing tests never touch it, and the cards' figures do not
+read it at all (they come from the drone query's answer, sampled by `useSampled` at `FIGURE_HZ`).
+
+**The slow setting.** Round 1's one efficiency core with the browser's GPU process, plus a CPU load of its own on that
+core (a scratch loop, busy 3 ms then idle about 7, at AboveNormal priority, holding about 16 % of the core), and `CI=1`,
+so budgets double and `expect` waits 15 s, as on CI: 1.11× and 1.20× run 2 on the two tests timed with it. All three tests
+failed there with run 2's messages. Behind the cards: at T+05:10, D7's card open, 20 s at 16×, the drone's answers
+reached the page at 3,877, 5,813, 7,714, 9,627 … ms (about every 1.9 s), the card's Position changed 2–17 ms after each,
+and a 1 s timer in the page fired only every 1.9 s, one canvas frame drawn between each: the main thread draws a frame in
+software, then reads what waited.
+
+**The causes and the fixes** (`fa64ec9`, `smoke.spec.ts` alone, no source change). Each is round 1's kind, a premise that
+a runner's speed decides:
+- **The time chip** played the run's last 20 ticks, half a second at 4×, then read the two glyphs in separate round trips;
+  on the slow runner the run had ended before the first read. Now a mutation observer set up before `play()`, in the same
+  `page.evaluate`, reads both glyphs, the control's name, the rate chip's title and the store's `playing` in the commit that
+  shows the play: `{ label: 'Pause', glyphs: [pause, play], title: 'Playing', playing: true }`.
+- **The context ring's Imagery test** read `imageryState` in a round trip after B while a 1.5 s per-file bound ran. Now a
+  store subscription installed before the press records each state, and the record must read exactly
+  `['loading', 'failed']`. At that speed the header's fetch, done only between frames drawn in software, also outlasted
+  1.5 s, so the shortened bound is `STALL_BOUND_MS` = 8 s (the default 30 s), with two premises asserted: the stalled tile
+  was asked for, and `failed` came at least the bound after `loading`.
+- **The cards** test's rule is that the drone card's figures change no faster than its own clock (`useSampled` at
+  `FIGURE_HZ`), however fast its query lands; on a slow runner a 5 s window can hold no answer, and a 1 s clock has nothing
+  to hold back. Now the card is mounted again with its clock at `CARD_CLOCK_MS` = 8 s (the test maps the page's
+  `setInterval` for exactly the sampler's 1 s period while the card mounts, asserts it took, and restores it before the run
+  plays); the window runs twice the period and on until the position has changed twice, four periods at most. Premises:
+  still playing, the answers outnumber the clock's reads (`elapsed / period + 1`), the position changed at least twice; the
+  rule: Position, Speed and Altitude change at most that many times. A test-side mapping, not a product hook, since
+  `LIST_HZ` equals `FIGURE_HZ` and a period keyed on the rate would slow the lists too.
+
+**The sweep at CI's speed.** The whole default suite at the slow setting, one worker, the three fixes in: 1.4 h (5,038 s),
+66 passed, 2 failed, 2 did not run (the `after` project, which depends on chromium passing). The three fixed tests passed:
+the time chip 10.3 s, the context ring 145.5 s, the cards 189.8 s. It found two more:
+- **Seek equals live** (`:2332`): `expect(live.length).toBeGreaterThan(20)` received 14, counting the frames playback posts
+  in a fixed 3 s at 16×. Now the window runs 3 s and on until more than 20 frames have come, 20 s at most, with the premise
+  that the run had not ended (24 frames over 5,994 ms at the slow setting).
+- **The red toast** (`:3667`): step (b) received `[false, true, false, true]`, the toast closed before its growth, after
+  round trips longer than its 8 s. Now steps (a) and (b) act in the page 5 s after the raise by the page's clock and read
+  the toast in the commit that shows the change, asserting it was still up; from step (c), which tests words and focus, not
+  the timer, the toast's `setTimeout` for `TOAST_MS` runs an hour (premise: exactly 4 such timers). The rule's bounds are
+  unchanged: closed 7.9 to 9.5 s after the raise an acknowledgment left, at least 12.8 s after the first raise and 7.9 to
+  9.5 s after the growth.
+
+Both fixed, at the slow setting, with the `after` project: 4 passed in 7.2 min (seek equals live 9.6 s, the probe 43.3 s).
+At normal speed, in the full smoke run at `fa64ec9`: the time chip 1.9 s, the context ring 35.4 s, the cards 43.5 s (31
+answers over 16,022 ms, each figure changed twice, 3 reads at most), seek equals live 3.4 s (169 frames over 3,044 ms), the
+red toast 45.2 s (closed 8,001 ms after a raise acknowledged at 5,000 ms, 13,002 ms after one grown at 5,000 ms, 8,002 ms
+after the growth).
+
+**Mutants**, one per fixed test, each applied alone, built, the test run at normal speed, the file restored; each killed:
+
+| Test | Mutant (the rule it breaks) | Result |
+|---|---|---|
+| The time chip | `Hud.tsx`: playing shows the pause glyph | the glyphs read `[pause, pause]` in the commit that shows the play |
+| The context ring (Imagery) | `store.ts`, `setBasemap`: a load never says it is loading | the record read `[]`, expected `['loading', 'failed']` |
+| The cards | `DronePanel.tsx`: the card resamples on every answer, its clock bypassed | `Position changes over 16330 ms at 16×`, 30, at most 3 |
+| Seek equals live | `timeline.ts`: the preview's frame also answers the seek | landed `400`, expected `481` |
+| The red toast | `AlertToast.tsx`: a growth no longer restarts the 8 s | `closed 8002 ms after the first raise, 3002 after the growth` |
+
+**Budgets**, re-timed by the loaded rule (above, "Loaded"; two batches of three on port 5297, one worker, while a second
+browser ran the smoke suite on port 5299, the QoS watcher on):
+
+| Test | Six loaded runs, s | Slowest | Budget (× 5.5 × 1.6; `onCi` doubles it on CI) |
+|---|---|---|---|
+| The context ring | 40.9, 39.3, 40.4, 40.3, 35.5, 39.4 | 40.877 s | `ciTimeout(28_900)` → `ciTimeout(40_900)`, 359.92 s (719.84 s on CI) |
+| The cards | 52.6, 48.3, 45.4, 52.8, 50.1, 45.9 | 52.755 s | `ciTimeout(39_500)` → `ciTimeout(52_800)`, 464.64 s (929.28 s on CI) |
+| The red toast | 52.0, 50.2, 47.5, 49.7, 53.8, 53.4 | 53.811 s | `ciTimeout(63_000)` kept: under 63 s |
+
+The time chip is shorter than before and seek equals live unchanged at normal speed (3.4 s on the default 60 s), so
+neither was re-timed. Round 3 raised the cards' budget again (below). On CI the shards grow by about the cards' and the
+stalled file's added waits (some 11 s and 6.5 s of real time, in shards 3 and 4), not by their budgets.
+
+**Limits and two notes, not changed:**
+- The mutants were run at normal speed only; each fixed test also passed at the slow setting, so that the mutants die there
+  too is inferred, not measured.
+- The red toast keeps two absolute upper bounds (closed at most 9.5 s after the raise an acknowledgment left, and after the
+  growth), which a busy main thread could stretch; at the slow setting the latest close was 8,334 ms, 1,166 ms inside.
+- The three lenses' Truth-count window (`Truth's count over 5000 ms at 16×`) saw 0 changes in 14 of 16 runs; it asserts
+  upper bounds only (at most 6 changes, none closer than `FIGURE_MS` − 50 ms, no write unchanged), so it passes on any
+  runner but proves its rule only in a run where the count changes.
+- The Plex test's fixed `test.setTimeout(60_000)` is not doubled by `onCi`: 24.3 s on CI run 2 (40 %), 52.5 s at the slow
+  setting (87 %).
+
+### Round 3: run 3's failure
+
+PR #10's third run, `38044576932` (head `fa64ec9`), passed every test fixed in rounds 1 and 2 and failed one, the cards
+test, on shard 3 (`smoke.spec.ts:7192`): `premise: the answers outnumber the card clock's reads (3)`, expected more than
+3, received 3. Its log: `cards: the drone card's facts changed over 17577 ms at 16×, its clock at 8000 ms (3 reads at
+most), 3 answers landed: {"Position":2,"Altitude":2,"Speed":2,"From GS":2,"Last report":1}`.
+
+**The cause.** CI's runner landed the drone's answers about 5.9 s apart, where round 2's slow setting landed them about
+2.6 s apart, so the 8 s clock had answers to hold back there and not on CI. Shard 3's other tests took in run 3 what they
+took in run 2 (the map under the docked card 28.2 s, the lens bar 26.1 s), so CI is not slower overall than that setting:
+the answers are paced by the query's round trip (`QueryPoller`: one query out at a time, polled at `QUERY_HZ`, answered by
+the worker between its loops, delivered by the page between its frames), which a runner's mix of threads sets, not its
+speed alone. A period fixed in advance can be outrun.
+
+**The reproduction.** Round 2's setting with a heavier load, two loads on the same efficiency core, each busy 5 ms then
+idle 5 ms (the heavy setting): the test at `fa64ec9` failed with CI's message, `the drone card's facts changed over 21353
+ms at 16×, its clock at 8000 ms (3 reads at most), 3 answers landed`, its answers about 7.1 s apart. One such load was not
+enough (6 answers in 16.7 s; passed).
+
+**The fix** (`540e00b`, `smoke.spec.ts` alone): the test plays the card's clock itself. While the card mounts again, the
+page's `setInterval` gives the sampler's 1 s interval an hour and hands the test its handler, exactly one (a premise), and
+is put back. At 4×, three times, the test waits until 3 new answers about the drone have landed (60 s at most) and then
+calls the clock once; 3 more answers then land with no read. The answers outnumber the reads by construction, on any
+runner whose answers land within 20 s of each other, and the test fails loudly beyond that. Premises: each of the four
+waits had its 3 answers, and the run still playing; the positive control, the position changed at least twice. The rule:
+Position, Speed and Altitude change at most once per read, 3 over 12 answers or more. At 4×, not 16×: from T+05:10 Valley
+Watch has 55 s of wall time left at 16× and 222 s at 4×, and twelve answers 7 s apart take 84 s.
+
+| Setting | Runs | The window's log | The test |
+|---|---|---|---|
+| Normal speed | 1 + 3 | 12 answers in 6.6–7.4 s, one every 550–617 ms; Position 3, Speed 3, Altitude 2–3 changes | 33.9, 35.6, 34.4 s (3 of 3) |
+| Round 2's slow setting | 3 | 12 answers in 38.7–48.3 s, one every 3.2–4.0 s; Position 3 each, Speed 1–3, Altitude 2–3 | 228.7, 212.3, 222.4 s (3 of 3) |
+| The heavy setting | 1 | 12 answers in 99.8 s, one every 8,313 ms (waits 31.8, 23.7, 24.1, 20.2 s); Position 3 | 412.3 s |
+
+**The mutant** (the card resamples on every answer, `DronePanel.tsx`'s answers key with the answer's tick) dies at both
+speeds tried: `Position changes over 12 answers and 3 reads of the card's clock`: 7 at normal speed (Speed 7, Altitude 5),
+13 over 13 answers at round 2's slow setting (Speed 12, Altitude 9).
+
+**The budget**, by the loaded rule (two batches of three on port 5297 while a second browser ran the smoke suite on port
+5299, the QoS watcher on): 43.7, 42.9, 63.9, 42.5, 46.3 and 40.7 s, the window 8.2 to 9.3 s in each (one answer every 681
+to 771 ms). Quiet, the test is shorter than round 2's (33.9 to 35.6 s against 43.5 s), but the slowest loaded run, 63.9 s,
+is over round 2's 52.8 s, so the budget follows it: `ciTimeout(52_800)` → `ciTimeout(63_900)`, 63.9 s × 5.5 × 1.6 =
+562.32 s (1,124.64 s on CI); the outlier's extra time fell outside its window. On CI the test grows by the window, about
+12 answers × 5.9 s, some 71 s against run 3's 17.6 s, so shard 3 by about a minute.
+
+**Gates:** typecheck and lint clean; `npx vitest run` 106 files, 1,153 passed, 9 skipped. No full smoke run: the change is
+the one test's window, no smoke test shares a page or state (above, "Round 2"), and the page's `setInterval` is put back
+before the window and the held interval cleared when the card unmounts. A test-only change: no build or bundle figure.
+
+### Round 4: run 4's failure
+
+PR #10's fourth run, `38048585103` (head `540e00b`), passed shards 1, 3 and 4, shard 3 whole for the first time, the
+cards test holding, and failed shard 2 on a test no run had failed, M1.5a's long-seek status test, "a seek far past the
+frame drawn says where it is, clear of the other chrome, until it lands" (`smoke.spec.ts:2773`): at `:2805`
+`expect(seen.during).toMatch(…)` received null, in 1.6 s.
+
+**The cause, the opposite shape of rounds 2 and 3:** there the page waited on a slow worker; here a fast worker beat a slow
+page. A far seek's status shows at once (the target more than `SETTLE_STATUS_TICKS`, 500, past the frame drawn, React
+committing it in a microtask) and goes as the exact frame is drawn. The test sought Test Ridges to its end with
+`lookahead=0` (the whole run to simulate, about 270 ms here), waited two animation frames (`painted()`) and then read the
+pill; a runner drawing a frame in about a second lands that seek inside the two frames, and the pill comes and goes
+unread.
+
+**The reproduction:** CPU throttling through the browser's DevTools protocol at rate 4 on every page, by a scratch hook
+taken out before the commit (a main-thread loop ran 4.5× slower at rate 4): the test at `540e00b` failed 2 of 6 with CI's
+failure, `Received has value: null`.
+
+**The fix** (`7ab8d2c`, `smoke.spec.ts` alone): the pill is read in the commit that mounts it, from a mutation observer set
+before the seek: its first text, the live region's words in the same commit, its `aria-hidden` and roles, and its box and
+overlaps with the furniture at that moment. Premise: it showed. The test also asserts the far-seek rule's "at once", the
+first mutation before a zero-delay timer set just after the seek call. Rate 4: 6 of 6; normal speed: 3 of 3. Its mutant
+(the far-seek clause removed, so a far seek waits its 250 ms like a near one) dies at both speeds.
+
+**Two sweeps of the whole default suite:**
+- **Throttled at rate 4** (`CI=1`, one worker): 70 passed in 21.4 min, against 18.4 min at normal speed. The throttle slows
+  script, not drawing (a frame is drawn in the GPU process, which it does not slow): the tests that are mostly script ran
+  2 to 2.5× slower, the median test 1.21×.
+- **Slow frames, a fast worker** (the run's GPU processes alone on one efficiency core under two loads, the page's main
+  thread and the worker on every core, plus rate 4): CI's shape, frames of 260 to 525 ms on Test Ridges and a seek landing
+  within two of them. 59 passed, 9 failed, 2 not run (the `after` project) in 2.0 h, about 2.5× slower than CI on the
+  frame-heavy tests. Four failures were races, each fixed: the red toast's absolute bound (`closed 14338 ms after its
+  raise`), the swarm test's fixed 4 s drag clock (landings 3.6 to 7.3 s apart), the drape cue's `pauseAt` (`Cannot
+  fast-forward to the past`) and the lists' Space pairs (the tick they left was the runner's). Five were budgets, each
+  judged against CI's own times and left: the event strip's pixel poll (CI 1.2 min for the whole test), the wheel test
+  (CI 1.7 min), the tactical map (CI 16.4 s), the Plex test (CI 24.3 s) and the banner (CI 44.1 s).
+
+**The races, fixed:**
+- **The red toast's upper bounds:** beside each raise the page sets a timer of its own for `TOAST_MS`, and the close must
+  come no later than it fires, so the page's lateness delays both alike; the lower bounds stay (7.9 s; 12.8 s from the
+  first raise), as timers never fire early. At the GPU setting: closed 14,374 and 14,300 ms after the raise, before the
+  page's own 8 s, 2 of 2. Its mutant (the toast's timer at `TOAST_MS + 1500`) dies at both speeds.
+- **The swarm test's drag clock:** its period is measured first, four seeks each sent once the one before landed, and set
+  to at least 4 s and at least three times the slowest landing gap (here 444 to 451 ms, so 4 s; at the GPU setting 3.6 to
+  7.2 s, so 22 s). Each figure change is stamped with its frame's own time (`document.timeline.currentTime`), not when the
+  observer ran after the frame's render: at round 2's slow setting two changes had read 10,701 ms apart at an 11 s clock,
+  and now 11,016 and 11,000 ms, 10,999 and 11,000 ms (2 of 2); here 4,000 ms exactly.
+- **The drape cue's paused clock:** paused a minute past the page's own clock as read, not a second past the test
+  process's.
+- **The lists' scene:** back to T+05:10, the seek's landing waited for, after the last Space pair.
+
+**A static audit** of every assertion in `smoke.spec.ts` and `a11y.spec.ts` that samples a state at a moment where
+something comes and goes, and of every read of transient chrome: 37 sites, 14 fixed and 23 judged fine.
+- **Fixed:** the far seek (CI run 4); a later tick after a fixed 1.2 s of play, and a mark back under the pointer 100 ms
+  after a drag, now polled; the reference scenes' labels and the label click's target after fixed waits, now
+  `framesSettled` (a quiet stretch scaled to the runner's frame); the alerts focus after a wait in the test's process, now
+  on the page's clock; three refusal or failure notices of 4 s, now held (`holdNotices`, in 17 tests in all); and the five
+  from the GPU sweep (the red toast, the swarm's period and its stamps, the drape cue, the lists).
+- **Fine:** a counter or an observer records the state (a held Space's toggles, the handoff's pulse); the state lasts
+  (the alerts panel after a landing, the notice line's box); the order is by frames, not time (the chevron, the focus after
+  Escape, a spent zoom button, a fly's footprint the test drives); a negative check with nothing pending (the event strip,
+  a pending order while paused, no frame in 1.5 s at three trail sites); or the notice or toast is held.
+- **Still vacuous:** the three lenses' Truth-count window, fine on any runner (upper bounds only) but seeing a change in
+  only 2 of 16 runs logged; left to the owner (above, "Round 2").
+
+**Budgets**, by the loaded rule (two batches of three of the four tests whose time or timing changed, on port 5297, while
+a second browser ran the smoke suite on port 5299, the QoS watcher on):
+
+| Test | Six loaded runs, s | Slowest | Budget (× 5.5 × 1.6; `onCi` doubles it on CI) |
+|---|---|---|---|
+| The reference scenes | 37.1, 36.6, 35.4, 37.4, 37.5, 32.0 | 37.5 s | 25.1 s × 5.5 × 1.6 = 220.88 s → `ciTimeout(37_500)`, 330 s (660 s on CI) |
+| A click on a label | 16.8, 17.6, 13.8, 15.3, 16.4, 12.0 | 17.6 s | 16.0 s × 5.5 × 1.6 = 140.8 s → `ciTimeout(17_600)`, 154.88 s (309.76 s on CI) |
+| The red toast | 51.3, 48.6, 49.4, 53.9, 49.9, 47.1 | 53.9 s | `ciTimeout(63_000)` kept |
+| The swarm | 64.7, 64.8, 63.9, 63.0, 62.6, 67.2 | 67.2 s | `ciTimeout(82_600)` kept |
+
+Quiet, the reference scenes went from 16.3 to 31.9 s (`framesSettled` per scene) and the label click from 9.5 to 11.5 s.
+
+**Gates:** typecheck and lint clean; `npx vitest run` 106 files, 1,153 passed, 9 skipped (a test-only change); smoke and
+a11y in full at normal speed, 70 passed (18.7 min), axe 0 violations in all 27 readings (seek equals live 169 frames over
+3,068 ms; the red toast closed 8,001 ms after a raise and after a growth; the swarm's landings 231 to 445 ms apart, its
+clock 4 s); the 13 changed tests 3 of 3 each at rate 4 (39 passed, 22.4 min), and the swarm test 3 of 3 again there after
+its stamp fix. Both mutants, the far seek's and the toast's, killed at normal speed and at rate 4.
+
+**Noted, not changed:** at the first test of one run at the GPU setting, `window.__skeinStore` read undefined in the
+setup's first wait, 212 ms in. It did not repeat in two reruns, and the store is set synchronously at module load
+(`main.tsx:22`); the fixer rebuilt `dist/` during that run, the likeliest cause.
+
+## The final figures at `7ab8d2c`
+
+The final tip, `7ab8d2c`: Tasks 12a to 12f, the fix round of the review of Tasks 12e and 12f (`aac56d4`), the final
+review's code round (`2bba4b1`, `4c482a4`, `ad38c8c`; `53a7486` adds one unit test), the owner's rulings recorded
+(`6937293`, documents only) and PR #10's CI fix (`70af062`, `82b3772`; round 2, `fa64ec9`; round 3, `540e00b`; round 4,
+`7ab8d2c`; each round from the second `smoke.spec.ts` alone). The release note's "On the final code" cites this section
+(M1.5d Task 13). Neither the code round nor the CI fix changed placement: the code round left `LabelLayer.tsx`
+untouched (`git diff --quiet ade607b 53a7486 -- web/e2e web/src/scene/LabelLayer.tsx` exits 0), and the CI fix only
+reads the layer's period from the hook, `FIGURE_MS` unless a test sets it. So `@readability`, two of the three loaded
+re-times, the quiet smoke run and the CI projection below stand as taken at `aac56d4`, and the captures as taken at
+`ad38c8c`.
+
+### The gates at `7ab8d2c` (round 4's, run once)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 7ab8d2c -- crates` | Exit 0 (run again here); `git diff fa64ec9 7ab8d2c -- web/src` empty |
+| `npm run typecheck` · `npm run lint` | Clean |
+| `npx vitest run` | 106 files, 1,153 passed, 9 skipped |
+| Smoke and a11y in full (the default projects, one worker) | 70 passed (18.7 min); axe 0 violations in all 27 readings |
+| The changed tests at rate 4 | All 13, 3 of 3 each (above, "Round 4") |
+| The bundle | No source file changed since `fa64ec9`: the same code as its 366,695 B (below), whose figure moves by a byte with the commit |
+
+### The gates at `540e00b` (round 3's, run once)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 540e00b -- crates` | Exit 0 (run again here); `git diff fa64ec9 540e00b -- web/src` empty |
+| `npm run typecheck` · `npm run lint` | Clean |
+| `npx vitest run` | 106 files, 1,153 passed, 9 skipped |
+| The cards test | 3 of 3 at normal speed, 3 of 3 at round 2's slow setting, 1 of 1 at the heavy setting (above, "Round 3") |
+| Smoke and a11y in full | Not run on round 3, a single test's change: as last run in full at `fa64ec9` (below), 70 passed (18.4 min) |
+| The bundle | No source file changed since `fa64ec9`: it stands at 366,695 B (below) |
+
+### The gates at `fa64ec9` (round 2's, run once)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 fa64ec9 -- crates` | Exit 0 (run again here); `git diff 82b3772 fa64ec9 -- web/src` empty |
+| `npm run typecheck` · `npm run lint` | Clean |
+| `npx vitest run` | 106 files, 1,153 passed, 9 skipped (as round 1: no source file changed) |
+| Smoke and a11y in full (the default projects, one worker) | 70 passed (18.4 min); axe 0 violations in all 27 readings. Round 2's five tests as above, "Round 2" |
+| The CI-speed sweep | 66 passed, 2 failed and fixed, 2 not run and then passed at that setting (above, "Round 2") |
+| `@readability`, `@capture` | Not run: no source file changed since `82b3772`; as at `aac56d4` and `ad38c8c` (below) |
+
+### The build and the bundle at `fa64ec9`
+The start-load loop over round 2's build: `index-Coe7BpSf.js` 359,587 B and `index-D2FVzlZi.css` 7,108 B, **366,695 B**,
+38,037 B under the 404,732 B ceiling (OD31). Round 2 changed no source file. The build embeds `__BUILD_COMMIT__`
+(`vite.config.ts`: the short HEAD, with `-dirty` when tracked files differ) in the lazy `ProbePanel` chunk, which the
+entry names by its content hash, so the entry's hash and its gzipped size (±1 B, the string's compression) change with
+each commit and with a dirty tree: round 1's 366,696 B (`index-C68DKBV0.js`), round 2's 366,695 B and round 4's
+366,694 B (`540e00b-dirty`, `index-DKPozk55.js`) are the same code. Two builds in a row match; builds at different
+commits do not.
+
+### The gates at `82b3772` (the CI fix's, run once)
+
+| Gate | Result |
+|---|---|
+| `git diff --quiet 5d7f969 82b3772 -- crates` | Exit 0 (run again here) |
+| `npm run typecheck` · `npm run lint` | Clean |
+| `npx vitest run` | 106 files, 1,153 passed, 9 skipped: 1,149 before, and the hook's four new tests |
+| Smoke and a11y in full (the default projects, one worker) | 70 passed (18.4 min); axe 0 violations in all 27 readings. Among them the jump test 35.1 s and the swarm test 60.1 s, its drags' changes 4,073 ms apart in the Picture, 4,004 and 4,003 ms under View as |
+| `@readability`, `@capture` | Not run on the CI fix, which changed no placement and no capture spec: as at `aac56d4` and `ad38c8c` (below) |
+
+### The build and the bundle at `82b3772`
+The start-load loop over the CI fix's build: `index-C68DKBV0.js` 359,588 B and `index-D2FVzlZi.css` 7,108 B, **366,696 B**:
++42 B on `ad38c8c`'s 366,654 B (the hook's module and its `window` line), 38,036 B under the 404,732 B ceiling (OD31),
++5,179 B over the measured close (`92b6f99`, 361,517 B) and +14,492 B over M1.5c's close (352,204 B).
+
+### The gates on the final review's code round (run once)
 
 | Gate | Result |
 |---|---|
@@ -871,7 +1236,7 @@ loaded re-times, the quiet smoke run and the CI projection below stand as taken 
 Junction watch's place at that fit is the label placement's timing (below, at `aac56d4`); the capture reports it and
 gates nothing on it (OD42 1).
 
-### The build and the bundle on the final code
+### The build and the bundle at `ad38c8c`
 `npm run build` at `ad38c8c` (the code round's), then the start-load loop: `assets/index-D2idl-bi.js` 359,546 B and
 `assets/index-D2FVzlZi.css` 7,108 B, **366,654 B**: +104 B on `aac56d4`'s 366,550 B (the JS gained 104 B, the CSS
 unchanged), 38,078 B under the 404,732 B ceiling (OD31), +5,137 B over the measured close (`92b6f99`, 361,517 B) and
@@ -921,8 +1286,13 @@ slowest of the six, × 5.5 × 1.6 (`ciTimeout`).
 | `the red toast: …` | 54.3, 1.0m, 56.9 | 57.821, 54.580, 47.661 | under 63 s, taken as 63 s | `ciTimeout(63_000)`, 554 s (1,108 s on CI) | 46.6 s (410 s) |
 | `where the swarm works is named …` | 53.4, 52.6, 54.9 | 51.225, 50.917, 47.780 | 54.9 s | `ciTimeout(54_900)`, 483 s (966 s on CI) | 47.1 s (414 s) |
 
-The load stretched the three by about 1.2 to 1.4× over their quiet runs below. The lists test was not re-timed: it stands
-at 169.8 s (1,494 s; 2,988 s on CI), from its quiet runs of 150.5, 151.0 and 150.2 s (the fix round's).
+The load stretched the three by about 1.2 to 1.4× over their quiet runs below. Since PR #10's CI fix the swarm test's
+budget is `ciTimeout(82_600)` (above, "PR #10's CI fix"), and since its round 2 the context ring's `ciTimeout(40_900)`
+(the red toast's kept) and since its round 3 the cards' `ciTimeout(63_900)`, and since its round 4 the reference scenes'
+`ciTimeout(37_500)` and the label click's `ciTimeout(17_600)`, the red toast's and the swarm's kept (above, "Round 2",
+"Round 3" and "Round 4"). The lists
+test was not re-timed: it stands at 169.8 s (1,494 s; 2,988 s on CI), from its quiet runs of 150.5, 151.0 and 150.2 s
+(the fix round's).
 
 ### The smoke suite, quiet, with the new budgets
 Then, the machine quiet but for the watcher, the default projects on port 5297, one worker: **70 passed (18.5 min)**, the
@@ -951,16 +1321,65 @@ grown ones: the jump test from 19.8 s (its budget comment's slowest quiet run, T
 toast from 43.2 s (its comment's slowest of M1.5c Task 10's fix round) to 47.4 s; lists and instruments from 136.0 s (Step
 5's table) to 149.3 s.
 
-**These shards are projected, and they await the measured shard times of M1.5d's PR.** Under the owner's ruling
+**These shards were projected; PR #10 measures them (below, "CI's shards, measured on PR #10").** Under the owner's ruling
 (2026-10-04), a fifth web runner is added only if a real shard exceeds about 15 min, and that is the owner's call. It
 would need the tags rebalanced, since the `@heavy` tests share one runner, which a fifth `--shard` part would not
 relieve, and project to 18.0 min on it; spread perfectly, five runners carry about 13.7 min each (13.4 at 3.21). M1.5c's
 PR is the precedent: its shards projected past 15 min (16.5, 18.3, 17.4 and 13.9 min) and measured 12.9, 7.9, 13.9 and
 7.3 min in its first run.
 
-**The jump test's premise on CI.** The test now asserts that the landing's first drawn frame comes within `FIGURE_MS` of
-the jump's first frame (Task 12e+12f fix round, m6), and after three jumps that miss it, it fails with the gaps: loudly,
-never vacuously. Here the gap is 233 ms. At CI's 3.21× it would read about 750 ms, but that is optimistic: the gap is one
-worker seek, which scales like the wall-clock tests (1.3–2× on CI), plus at least one frame drawn in software, which
-scales like the frame-bound tests (4–7×), and the three tries repeat the same cost. So the risk that a CI run misses the
-premise is moderate.
+**The jump test's premise on CI**, as Task 13 judged it: the test asserted that the landing's first drawn frame came
+within `FIGURE_MS` of the jump's first frame (Task 12e+12f fix round, m6), and after three jumps that missed it, failed with
+the gaps. Here the gap was 233 ms; at CI's 3.21× it would have read about 750 ms, but the gap is one worker seek (1.3–2× on
+CI) plus at least one frame drawn in software (4–7×), so the risk was judged moderate. PR #10's first run missed it at
+1,617–1,650 ms, and the CI fix replaced the premise with a held clock (above, "PR #10's CI fix").
+
+### CI's shards, measured on PR #10
+
+Each job's time as the run reports it.
+
+| Job | Run 1, `38026205082` (head `6937293`) | Run 2, `38033224893` (head `82b3772`) | Run 3, `38044576932` (head `fa64ec9`) | Run 4, `38048585103` (head `540e00b`) | Run 5, `38069881529` (head `7ab8d2c`) |
+|---|---|---|---|---|---|
+| rust | 7 min 5 s | 8 min 25 s | 8 min 21 s | 8 min 22 s | 8 min 24 s |
+| custody | 6 min 0 s | 7 min 29 s | 8 min 55 s | 9 min 13 s | 7 min 54 s |
+| contact | 4 min 4 s | 6 min 13 s | 6 min 15 s | 6 min 23 s | 5 min 38 s |
+| parity | 14 min 24 s | 13 min 52 s | 13 min 20 s | 16 min 26 s | 17 min 1 s |
+| web, shard 1 of 4 | 15 min 43 s | 15 min 41 s | 15 min 48 s | 16 min 16 s | 16 min 43 s |
+| web, shard 2 of 4 | 14 min 3 s; the jump test failed | 10 min 43 s | 10 min 51 s | 10 min 59 s; the long-seek status test (`:2805`) failed | 15 min 50 s |
+| web, shard 3 of 4 | 12 min 13 s; the swarm test failed | 19 min 53 s; the time chip (`:4458`) and the cards test (`:7040`) failed | 18 min 9 s; the cards test (`:7192`) failed | 12 min 53 s | 19 min 4 s |
+| web, shard 4 of 4 (`@heavy`) | 12 min 24 s | 17 min 44 s; the context ring's Imagery test (`:6055`) failed | 14 min 34 s | 11 min 34 s | 18 min 27 s |
+
+A shard that held a failing test is not a whole measure. In run 1 those were shards 2 and 3: the swarm test stopped
+after 45.3 s, at its first drag window, where it takes about 60 s here whole since the CI fix, and the jump test made
+three jumps, where it now makes one. Shards 1 and 4, every test passing, took 15 min 43 s and 12 min 24 s, against 17.9
+and 18.0 min projected. In run 2 they were shards 3 and 4, each with a test failing on a premise that round 2 replaced;
+shards 1 and 2, every test passing, took 15 min 41 s and 10 min 43 s. Run 2's runner was about 1.5× slower than run 1's
+on the same jobs (contact 4 min 4 s → 6 min 13 s; shard 4 12 min 24 s → 17 min 44 s). In run 3 it
+was shard 3 alone, the cards test failing on round 2's premise; shards 1, 2 and 4, every test passing, took 15 min 48 s,
+10 min 51 s and 14 min 34 s. In run 4 it was shard 2 alone, the long-seek status test failing; shards 1, 3 and 4, every
+test passing, took 16 min 16 s, 12 min 53 s (shard 3 whole for the first time) and 11 min 34 s. Run 5 passed: every job
+green and all four shards whole, at 16 min 43 s, 15 min 50 s, 19 min 4 s and 18 min 27 s.
+
+**Run 4 against run 5, by the list reporter's per-test times** in each shard's log. The sum of the test times by shard:
+
+| Shard | Run 4, min | Run 5, min |
+|---|---|---|
+| 1 | 14.5 | 14.9 |
+| 2 | 8.4 | 13.0 |
+| 3 | 11.4 | 17.5 |
+| 4 (`@heavy`) | 10.2 | 16.8 |
+
+Tests round 4 left untouched grew 50 to 75 % in run 5's shards 2 to 4: the camera at its limits 120 → 192 s, paused and
+still 96 → 168 s, the cursor readout 66 → 126 s, and the area-neighbor test (`an area's label never stands in a
+neighbour`) 108 → 162 s. Round 4's own tests grew too, lists and instruments 270 → 450 s; shard 1's barely moved. The
+reading: each shard runs on a runner VM of its own, and its time follows that VM, up to about 1.5× across these five
+runs.
+
+**Against the owner's ruling** (2026-10-04: a fifth web runner only if a real shard exceeds about 15 min, the owner's
+call), each shard's whole passes: shard 1 at 15 min 43 s, 15 min 41 s, 15 min 48 s, 16 min 16 s and 16 min 43 s; shard 2
+at 10 min 43 s, 10 min 51 s and 15 min 50 s; shard 3 at 12 min 53 s and 19 min 4 s; shard 4 at 12 min 24 s, 14 min 34 s,
+11 min 34 s and 18 min 27 s. Every shard has passed whole above about 15 min at least once, shard 1 in every run, so
+the ruling's condition is met. A fifth runner would need the tags rebalanced, since the `@heavy` shard alone reached
+18 min 27 s. The owner decided (2026-10-11): M1.5d merges on four
+shards, and a small CI-only PR right after the merge adds the fifth web runner, rebalances the `@heavy` tests and
+measures itself on its own PR.

@@ -942,7 +942,9 @@ OD43 and OD44.
   and came back, only since the final review's round, below), while in the operator's lenses it reads
   every figure at once (main §9 rule 4). Space's keyup is prevented on a row or mark, a
   modified Space presses nothing there, and a held Space toggles once (§5). A track row's age is the
-  row's accessible description (§4.8). The jump test's premise is asserted.
+  row's accessible description (§4.8). The jump test's premise is asserted; since PR #10's CI fix it
+  holds the label layer's figure clock across the jump and asserts no tick struck, so only the landing
+  can rename a track on any runner ([record](../perf/m1-5/d-measurements.md#pr-10s-ci-fix)).
 - **The final review and its code round** (`2bba4b1`, `4c482a4`, `ad38c8c`, `53a7486`). Needs fixes, two
   Important and seven Minor. Under View as a new list of areas keeps each area's figure as last read, by
   the area's key and apart from the list published (`AreaFigures.kept`), so a watch area of the drone's

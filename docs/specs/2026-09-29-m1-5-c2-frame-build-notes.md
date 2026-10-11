@@ -271,18 +271,28 @@ log, and nothing else. Each template has a unit test on recorded fixtures.
   kept with them until the next reading; each reading replaces `kept`, so a switch clears it. In the
   operator's lenses a new list reads every figure at once, as Task 12d made it. A landing is read at once
   only when the last reading (`AreaFigures.readAt`, set by every reading, a tick that finds the same
-  figures included) is `FIGURE_MS` or more behind; otherwise the figure tick, which the layer already
-  owes itself (`labelFrameDue`), reads it and takes the landing as read (`figuresDue`, which now takes
-  the frame's time; Task 12f, `259136e`). The tick, a new list of areas, a lens and a change of readiness
-  stay due at once. `areaFigures.test.ts` pins the quiet second (a landing a quiet second on reads at
-  once, not 1 ms sooner; a drag's next landing 400 ms on waits for the tick), and the swarm smoke test's
-  drag window times each label's figure change by a mutation observer: changes 1,139 and 1,148 ms apart
-  in Task 13's run, against 232 to 461 ms with every landing read at once
-  ([record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). The cost: after a paused seek
-  the area figures can show the previous reading for up to a second while the Tracks list and the track
-  labels' names show the landed tick (their ages wait for the tick); and before the camera rig has framed
-  the stage the layer owes no frame, so a landing deferred then waits for the next reading (the first
-  moments of a load).
+  figures included) is the figure clock's period or more behind (`figureClock.ms`, `FIGURE_MS` in the
+  app); otherwise the figure tick, which the layer already owes itself (`labelFrameDue`), reads it and
+  takes the landing as read (`figuresDue`, which now takes the frame's time; Task 12f, `259136e`). The
+  tick, a new list of areas, a lens and a change of readiness stay due at once. `areaFigures.test.ts`
+  pins the quiet second (a landing a quiet second on reads at once, not 1 ms sooner; a drag's next
+  landing 400 ms on waits for the tick), and the swarm smoke test's two drag windows time each label's
+  figure change by a mutation observer. At the shipped 1 s Task 13's run read changes 1,139 and 1,148 ms
+  apart, against 232 to 461 ms with every landing read at once
+  ([record](../perf/m1-5/d-measurements.md#figures-from-tasks-12c-to-12f)). Since PR #10's CI fix the
+  windows run the clock at 4 s, so that a runner drawing in software, whose landings come 1.45 s apart,
+  still lands faster than it, and assert changes at least the period less 50 ms apart: 4,107, 4,102 and
+  4,124 ms in the Picture here. The clock is a test hook (`web/src/ui/figureClock.ts`,
+  `{ ms: FIGURE_MS, ticks: 0 }`, `window.__skeinFigureClock`): its period times the text refresh
+  (`collectLabels`), the owed frame (`labelFrameDue`), the furniture read (`readsFurniture`) and the
+  quiet period (`readDue`), and each refresh counts a tick. No app code writes it; it ships unset, as the
+  other `window.__skein*` hooks do, until M7 gates them out of production. The jump test holds it
+  (`Infinity`) across its jump back and asserts no tick struck, so only the landing can rename a track
+  ([record](../perf/m1-5/d-measurements.md#pr-10s-ci-fix)). The cost: after a paused seek the area
+  figures can show the previous reading for up to a second while the Tracks list and the track labels'
+  names show the landed tick (their ages wait for the tick); and before the camera rig has framed the
+  stage the layer owes no frame, so a landing deferred then waits for the next reading (the first moments
+  of a load).
 - **The lists under View as** (Task 12f). `frameGivesRows` (pure, `ListPanel.tsx`): the display frame
   is drawn for the lens and the viewed drone and, under View as, holds the drone's answer
   (`figuresReady`). Every list but Areas reads its rows only from such a frame, and reads again on the
